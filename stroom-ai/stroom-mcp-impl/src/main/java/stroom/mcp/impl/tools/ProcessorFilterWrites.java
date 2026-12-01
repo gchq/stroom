@@ -372,6 +372,14 @@ class ProcessorFilterWrites {
     /// @return It, in milliseconds since the epoch.
     /// @throws ToolRefusal if it isn't an ISO time.
     static long isoMs(final String text) {
+        return isoMs(text, "created_after");
+    }
+
+    /// @param text An ISO time, e.g. `2026-10-09T21:30:00Z` (a time without an offset, or a date, is UTC).
+    /// @param name The argument it was given as, for the refusal.
+    /// @return It, in milliseconds since the epoch.
+    /// @throws ToolRefusal if it isn't an ISO time.
+    static long isoMs(final String text, final String name) {
         final String given = text.strip();
         try {
             return OffsetDateTime.parse(given).toInstant().toEpochMilli();
@@ -386,7 +394,7 @@ class ProcessorFilterWrites {
         try {
             return LocalDate.parse(given).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
         } catch (final DateTimeParseException e) {
-            throw new ToolRefusal("created_after '" + text + "' is not an ISO time, e.g. 2026-10-09T21:30:00Z");
+            throw new ToolRefusal(name + " '" + text + "' is not an ISO time, e.g. 2026-10-09T21:30:00Z");
         }
     }
 

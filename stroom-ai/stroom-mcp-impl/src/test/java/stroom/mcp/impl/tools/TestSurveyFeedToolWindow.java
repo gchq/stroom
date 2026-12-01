@@ -1,0 +1,280 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.AiConfig;
+import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.docref.DocRef;
+import stroom.feed.shared.FeedDoc;
+import stroom.meta.shared.Meta;
+import stroom.meta.shared.MetaFields;
+import stroom.meta.shared.MetaRow;
+import stroom.meta.shared.Status;
+import stroom.query.api.ExpressionItem;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
+import stroom.security.api.SecurityContext;
+import stroom.util.json.JsonUtil;
+import stroom.util.shared.ResultPage;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+
+/// survey_feed over a window of time: every stream created in it read, call by call, and what they cover.
+class TestSurveyFeedToolWindow {
+
+    private static final String FEED = "ACME-VPN";
+    private static final String BUILD = "acme-v1";
+    // Well before now: a window measured from now would hold none of the feed's streams.
+    private static final long NEWEST = Instant.parse("2020-03-04T12:00:00Z").toEpochMilli();
+
+    private final BuildWorld world = new BuildWorld();
+    private final StreamReader streamReader = Mockito.mock(StreamReader.class);
+    private final FeedNames feedNames = Mockito.mock(FeedNames.class);
+    private final AiAuditLog auditLog = Mockito.mock(AiAuditLog.class);
+    private final Consent consent = new Consent(() -> auditLog);
+    private final BuildPlan plan = Mockito.mock(BuildPlan.class);
+    private final SurveyFeedTool tool = new SurveyFeedTool(streamReader, feedNames, world.guard(),
+            new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)), consent,
+            new FewerStreams(Mockito.mock(SecurityContext.class)), world.documentAccess, auditLog,
+            besideFeed(), world::records, () -> plan, AiConfig::new);
+    private final List<Meta> metas = new ArrayList<>();
+
+    TestSurveyFeedToolWindow() {
+        Mockito.when(plan.withNext(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));
+        Mockito.when(world.documentAccess.canViewData()).thenReturn(true);
+        Mockito.when(feedNames.resolve(anyString(), anyString(), any(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.when(streamReader.find(any(), anyInt(), anyBoolean())).thenAnswer(find -> {
+            final ExpressionOperator terms = find.getArgument(0);
+            final int limit = find.getArgument(1);
+            final boolean newestFirst = find.getArgument(2);
+            final Comparator<Meta> byTime = Comparator.comparingLong(Meta::getCreateMs);
+            return new ResultPage<>(metas.stream()
+                    .filter(meta -> matches(terms, meta))
+                    .sorted(newestFirst
+                            ? byTime.reversed()
+                            : byTime)
+                    .limit(limit)
+                    .map(meta -> new MetaRow(meta, null, Map.of()))
+                    .toList());
+        });
+    }
+
+    @Test
+    void theLatestHoursAreTheStreamsBeforeTheNewestNotBeforeNow() {
+        // Seen in eval case 142: "the latest 48 hours" measured from now held fewer streams than the user meant.
+        // A stream an hour for five hours, the newest well in the past.
+        for (int i = 0; i < 5; i++) {
+            stream(10 + i, NEWEST - Duration.ofHours(4 - i).toMillis(), logins(2));
+        }
+
+        final Map<String, Object> result = json(call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 2}"));
+
+        // Created after 10:00 up to 12:00: the streams of 11:00 and 12:00 (10:00 is two hours before, outside).
+        assertThat(result.get("streams_read")).isEqualTo(List.of(13, 14));
+        assertThat(result).containsEntry("saturated", true);
+        assertThat((String) result.get("coverage")).isEqualTo("covered: every one of the 2 stream(s) created in the "
+                                                              + "2 hours to the newest stream "
+                                                              + "(2020-03-04T12:00:00.000Z) read");
+        assertThat(map(result.get("window"))).containsEntry("streams", 2).containsEntry("left", 0);
+        // When they were made, and their records.
+        assertThat(map(result.get(StreamCoverage.KEY))).containsEntry("hours_of_day_utc", List.of(11, 12));
+    }
+
+    @Test
+    void theLatestHoursOfAFeedOfOneStreamReadIt() {
+        stream(10, NEWEST, logins(3));
+
+        final Map<String, Object> result = json(call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 48}"));
+
+        assertThat(result.get("streams_read")).isEqualTo(List.of(10));
+        assertThat(result).containsEntry("saturated", true);
+    }
+
+    @Test
+    void aWindowHoldingNoStreamsIsRefused() {
+        stream(10, NEWEST, logins(3));
+
+        final ToolResult result = call("{\"feed\": \"ACME-VPN\", \"from\": \"2019-01-01T00:00:00Z\", "
+                                       + "\"to\": \"2019-01-02T00:00:00Z\"}");
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("No Raw Events streams of feed 'ACME-VPN' were created in "
+                                           + "2019-01-01T00:00:00.000Z to 2019-01-02T00:00:00.000Z");
+    }
+
+    @Test
+    void aWindowOfAFeedWithNoStreamsIsRefused() {
+        final ToolResult result = call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 48}");
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("No Raw Events streams of feed 'ACME-VPN' were created in the latest 48 "
+                                           + "hours");
+    }
+
+    @Test
+    void aWindowEndingBeforeItStartsOrGivenWithOtherPicksIsRefused() {
+        stream(10, NEWEST, logins(3));
+
+        assertThat(call("{\"feed\": \"ACME-VPN\", \"from\": \"2020-03-04T00:00:00Z\", "
+                        + "\"to\": \"2020-03-03T00:00:00Z\"}").text()).contains("is after to");
+        assertThat(call("{\"feed\": \"ACME-VPN\", \"from\": \"2020-03-04T00:00:00Z\", "
+                        + "\"to\": \"2020-03-04T00:00:00Z\"}").text()).contains("is empty");
+        assertThat(call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 48, \"max_streams\": 20}").text())
+                .contains("reads every stream created in it");
+        assertThat(call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 0}").text())
+                .contains("latest_hours must be a whole number from 1");
+        Mockito.verify(streamReader, Mockito.never()).readHead(Mockito.anyLong(), anyInt(), anyInt());
+    }
+
+    @Test
+    void moreStreamsThanACallReadsAreConfirmedByTheUserThenReadCallByCall() {
+        sampleFeedInABuild();
+        for (int i = 0; i < 130; i++) {
+            stream(1000 + i, NEWEST - Duration.ofMinutes(10L * (129 - i)).toMillis(), logins(1));
+        }
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 48}";
+
+        // Without a form, the user can't confirm it: nothing is read.
+        assertThat(call(args, BuildToolCalls.context()).text()).startsWith("Not done: Survey every one of the 130 "
+                                                                          + "streams of feed 'ACME-VPN' created in "
+                                                                          + "the 48 hours");
+        Mockito.verify(streamReader, Mockito.never()).readHead(Mockito.anyLong(), anyInt(), anyInt());
+
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        final Map<String, Object> first = json(call(args, user.context()));
+
+        assertThat(user.shown()).singleElement().asString().contains("over 2 calls");
+        assertThat((List<?>) first.get("streams_read")).hasSize(SurveyWindow.STREAMS_A_CALL);
+        assertThat(first).containsEntry("saturated", false);
+        assertThat((String) first.get("coverage")).startsWith("NOT COVERED: 100 of the 130 streams created in");
+        assertThat((String) first.get("hint")).contains("again with the same window", "next 30");
+
+        // Read on: not asked again, and the rest are read.
+        final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
+
+        assertThat((List<?>) second.get("streams_read")).hasSize(30);
+        assertThat(second).containsEntry("saturated", true);
+        assertThat(map(second.get("window"))).containsEntry("read", 130).containsEntry("left", 0);
+
+        final Map<String, Object> after = json(call(args, BuildToolCalls.context()));
+
+        assertThat(after.get("streams_read")).isEqualTo(List.of());
+        assertThat((String) after.get("coverage")).startsWith("covered: every one of the 130 stream(s)");
+    }
+
+    // Whether a stream's meta matches the find's terms: its create time, the others taken as matched (the feed,
+    // its type, not deleted).
+    private static boolean matches(final ExpressionItem item, final Meta meta) {
+        if (item instanceof final ExpressionOperator operator) {
+            if (operator.getOp() == Op.NOT) {
+                return true;
+            }
+            final List<ExpressionItem> children = operator.getChildren() == null
+                    ? List.of()
+                    : operator.getChildren();
+            return operator.getOp() == Op.OR
+                    ? children.stream().anyMatch(child -> matches(child, meta))
+                    : children.stream().allMatch(child -> matches(child, meta));
+        }
+        final ExpressionTerm term = (ExpressionTerm) item;
+        if (!MetaFields.CREATE_TIME.getFldName().equals(term.getField())) {
+            return true;
+        }
+        final long created = meta.getCreateMs();
+        return switch (term.getCondition()) {
+            case GREATER_THAN -> created > Instant.parse(term.getValue()).toEpochMilli();
+            case GREATER_THAN_OR_EQUAL_TO -> created >= Instant.parse(term.getValue()).toEpochMilli();
+            case LESS_THAN_OR_EQUAL_TO -> created <= Instant.parse(term.getValue()).toEpochMilli();
+            case BETWEEN -> {
+                final String[] ends = term.getValue().split(",");
+                yield created >= Instant.parse(ends[0]).toEpochMilli()
+                      && created <= Instant.parse(ends[1]).toEpochMilli();
+            }
+            default -> true;
+        };
+    }
+
+    private void stream(final long id, final long createMs, final String text) {
+        final Meta meta = Meta.builder().id(id).feedName(FEED).typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(createMs).build();
+        metas.add(meta);
+        Mockito.when(streamReader.meta(id)).thenReturn(meta);
+        Mockito.when(streamReader.readHead(eq(id), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(text, false, 1));
+    }
+
+    private static SourceTypeRegistries besideFeed() {
+        final SourceTypeRegistries registries = Mockito.mock(SourceTypeRegistries.class);
+        Mockito.when(registries.registry(any(), anyString())).thenReturn(Optional.empty());
+        return registries;
+    }
+
+    private void sampleFeedInABuild() {
+        final DocRef feed = world.inBuild(BUILD, FeedDoc.TYPE, FEED, "feed-1");
+        Mockito.when(feedNames.feedsNamed(FEED)).thenReturn(List.of(feed));
+    }
+
+    private static String logins(final int count) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            out.append("time=2020-03-04T10:%02d:00Z action=login user=u%d\n".formatted(i, i));
+        }
+        return out.toString();
+    }
+
+    private ToolResult call(final String arguments) {
+        return call(arguments, BuildToolCalls.context());
+    }
+
+    private ToolResult call(final String arguments, final ToolCallContext context) {
+        final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, arguments);
+        return tool.execute(call, context);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> map(final Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    private static Map<String, Object> json(final ToolResult result) {
+        assertThat(result.isError()).as(result.text()).isFalse();
+        return new LinkedHashMap<>(JsonUtil.readValue(result.text(), Map.class));
+    }
+}

@@ -332,7 +332,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                              + "build, the results are kept in (and continued from) the build's survey doc; once "
                              + "the build's scope over an aggregated feed's source types is chosen "
                              + "(record_source_types), only the scope's records are surveyed, the others counted by "
-                             + "source type. Reads only, apart from that doc.")
+                             + "source type. stream_coverage says when the streams read were made (days, hours of "
+                             + "the day) and which are quiet against the busiest. Reads only, apart from that "
+                             + "doc.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(FEED_ARG, "The feed that already holds the raw data.")
                         .addStringProperty(STREAM_TYPE_ARG, "Stream type to sample.")
@@ -406,6 +408,17 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                         .addBooleanProperty(AGGREGATED_ARG, "True when the user says the feed aggregates several "
                                                             + "sources: the survey looks harder for the field "
                                                             + "that tells them apart, and asks the user.")
+                        .addStringProperty(SurveyWindow.FROM_ARG, "A window of time to survey instead of a spread over "
+                                                                  + "the feed's life (ISO, e.g. "
+                                                                  + "2026-11-22T00:00:00Z; to= its end): every "
+                                                                  + "stream created in it is read, "
+                                                                  + SurveyWindow.STREAMS_A_CALL + " a call (more "
+                                                                  + "are confirmed by the user in a form, then "
+                                                                  + "read call by call).")
+                        .addStringProperty(SurveyWindow.TO_ARG, "The window's end (see from).")
+                        .addIntegerProperty(SurveyWindow.LATEST_HOURS_ARG, "A window of the N hours before the "
+                                                                           + "feed's newest stream (not before "
+                                                                           + "now), read as from= is.")
                         .addStringProperty(FIND_ARG, "With build: a source type registry row's name (e.g. one the "
                                                      + "user nominated that the survey hasn't met). Reads the "
                                                      + "feed's streams not surveyed yet, newest first (or just "
@@ -424,6 +437,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 throw new ToolRefusal("You don't have permission to view data, so the feed's streams can't be "
                                       + "read.");
             }
+            refuseWindowWith(request);
             final List<Meta> chosen = metas(request.streamIds());
             final String feed = feed(call, context, request, chosen);
             // A search for one source type's records reads as many streams as it takes: no fewer to agree to.
@@ -478,7 +492,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 NullSafe.isBlankString(stringArg(call, FIND_ARG))
                         ? null
                         : stringArg(call, FIND_ARG).strip(),
-                maxStreams != null);
+                maxStreams != null,
+                stringArg(call, SurveyWindow.FROM_ARG),
+                stringArg(call, SurveyWindow.TO_ARG),
+                bounded(call, SurveyWindow.LATEST_HOURS_ARG, 1, SurveyWindow.MOST_HOURS));
     }
 
     // The streams named, by id.
@@ -686,9 +703,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     signature)));
         }
         final CallProgress progress = CallProgress.of(context);
+        final WindowRead windowRead = windowRead(call, context, feed, request, skip, progress);
         final List<Meta> streams;
         final Map<String, String> span;
-        if (!chosen.isEmpty()) {
+        if (windowRead != null) {
+            streams = windowRead.batch();
+            span = windowRead.span();
+        } else if (!chosen.isEmpty()) {
             // Streams named are read, even ones the build's survey record read before (in part, say): only the
             // ones the call says to skip are not.
             streams = chosen.stream().filter(meta -> !request.skipStreamIds().contains(meta.getId())).toList();
@@ -707,9 +728,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         // sample's are. Seen in production: a 750 KB sample read only to its 108th record of 1,000 hid most of its
         // kinds of event; and in Ask Stroom AI, a one-stream feed read to its 334th record of 1,000 was called
         // covered.
-        final boolean exhausted = chosen.isEmpty() && streams.size() < request.maxStreams();
-        final Limits limits = limits(request, !chosen.isEmpty() || exhausted);
+        // A window's streams are read whole, as a feed's last ones are: every one of them is the survey's.
+        final boolean exhausted = windowRead != null
+                ? windowRead.last()
+                : chosen.isEmpty() && streams.size() < request.maxStreams();
+        final Limits limits = limits(request, !chosen.isEmpty() || exhausted || windowRead != null);
         final SurveyRecords kept = new SurveyRecords(build, record, state, request.examples(), fewer);
+        if (windowRead != null && streams.isEmpty()) {
+            return keep(context, kept, windowAllRead(feed, windowRead), Map.of());
+        }
         if (streams.isEmpty() && !skip.isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("feed", feed);
@@ -843,9 +870,17 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 : scopes.reader);
         noteDepth(result, reading, depth);
         noteScope(result, scopes, reading, depth, keptSources, profiles);
-        settleInPart(call, context, request, result, reading, depth, state, !chosen.isEmpty() || exhausted);
+        settleInPart(call, context, request, result, reading, depth, state, !chosen.isEmpty() || exhausted
+                                                                             || windowRead != null);
         noteGone(result, gone, dropped);
         noteGoAhead(result, state);
+        if (windowRead != null) {
+            noteWindow(result, windowRead, reading.streamsRead().size());
+        }
+        // When the streams read were made, and which are quiet: not for a build's own samples, made when uploaded.
+        if (chosen.isEmpty() || !inABuild(feed)) {
+            StreamCoverage.of(reading.perStream).ifPresent(coverage -> result.put(StreamCoverage.KEY, coverage));
+        }
         if (atInput) {
             result.put(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);
         }
@@ -877,6 +912,126 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             buildRecords.get().forgetSourceTypeAnswer(build, feed);
         }
         return withSourcesSaid(keptResult, build, feed);
+    }
+
+    // A window of time is given in place of the streams to read, or of how many: not with them.
+    private static void refuseWindowWith(final Request request) {
+        if (request.from() == null && request.to() == null && request.latestHours() == null) {
+            return;
+        }
+        if (!request.streamIds().isEmpty() || request.find() != null || request.maxStreamsGiven()) {
+            throw new ToolRefusal("A window of time (" + SurveyWindow.FROM_ARG + "/" + SurveyWindow.TO_ARG + " or "
+                                  + SurveyWindow.LATEST_HOURS_ARG + ") reads every stream created in it: give it "
+                                  + "without " + STREAM_IDS_ARG + ", " + FIND_ARG + " or " + MAX_STREAMS_ARG + ".");
+        }
+    }
+
+    // The window's streams to read in this call: those created in it not read yet, oldest first, up to a call's
+    // worth. More than a call reads are put to the user first, in a form, before any is read. Null without a window.
+    private WindowRead windowRead(final ToolCall call,
+                                  final ToolCallContext context,
+                                  final String feed,
+                                  final Request request,
+                                  final Set<Long> skip,
+                                  final CallProgress progress) {
+        final ExpressionOperator feedTerms = ExpressionOperator.builder().op(Op.AND)
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
+                .addTextTerm(MetaFields.TYPE, Condition.EQUALS, request.streamType())
+                .build();
+        final SurveyWindow window = SurveyWindow.of(request.from(), request.to(), request.latestHours(), () -> {
+            final List<Meta> newest = find(ExpressionOperator.builder().op(Op.AND)
+                    .addOperator(feedTerms)
+                    .addOperator(FeedSampling.notDeleted())
+                    .build(), 1, true);
+            return newest.isEmpty()
+                    ? null
+                    : newest.getFirst().getCreateMs();
+        });
+        if (window == null) {
+            return null;
+        }
+        progress.say("Finding the streams of feed '" + feed + "' created in " + window.said());
+        final List<Meta> in = find(window.terms(feedTerms), SurveyWindow.MOST_STREAMS + 1, false);
+        if (in.size() > SurveyWindow.MOST_STREAMS) {
+            throw new ToolRefusal("More than " + String.format("%,d", SurveyWindow.MOST_STREAMS) + " "
+                                  + request.streamType() + " streams of feed '" + feed + "' were created in "
+                                  + window.said() + ": give a narrower window.");
+        }
+        if (in.isEmpty()) {
+            throw new ToolRefusal("No " + request.streamType() + " streams of feed '" + feed + "' were created in "
+                                  + window.said() + ": give a window within the feed's streams' times (a survey "
+                                  + "without a window says their time_range).");
+        }
+        final List<Meta> left = in.stream().filter(meta -> !skip.contains(meta.getId())).toList();
+        if (left.size() > SurveyWindow.STREAMS_A_CALL && left.size() == in.size()) {
+            final int calls = (in.size() + SurveyWindow.STREAMS_A_CALL - 1) / SurveyWindow.STREAMS_A_CALL;
+            final Map<String, Object> details = new LinkedHashMap<>();
+            details.put("feed", feed);
+            details.put("window", window.said());
+            details.put("streams", in.size());
+            details.put("calls", calls + " (" + SurveyWindow.STREAMS_A_CALL + " streams a call)");
+            consent.require(call, context, Consent.Request.confirmation(NAME, "Survey every one of the "
+                                                                              + in.size() + " streams of feed '"
+                                                                              + feed + "' created in "
+                                                                              + window.said() + ", over " + calls
+                                                                              + " calls", details));
+        }
+        return new WindowRead(window, in.size(), left.size(), left.subList(0, Math.min(SurveyWindow.STREAMS_A_CALL,
+                left.size())), span(in));
+    }
+
+    // Every stream created in the window read before this call: nothing more to read in it.
+    private static Map<String, Object> windowAllRead(final String feed, final WindowRead windowRead) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("feed", feed);
+        result.put("streams_read", List.of());
+        result.put("records_read", 0);
+        result.put("saturated", true);
+        result.put("shapes", List.of());
+        result.put("new_shapes", 0);
+        result.put("locations", List.of());
+        result.put("time_range", windowRead.span());
+        result.put("window", windowSaid(windowRead, 0));
+        result.put("coverage", "covered: every one of the " + windowRead.total() + " stream(s) created in "
+                               + windowRead.window().said() + " has been read");
+        result.put("hint", "Every stream in the window has been read: go on with the plan (build_status).");
+        return result;
+    }
+
+    // What the window's streams came to: how many are read, and how many are left for the next call; the survey isn't
+    // covered until every one is read.
+    private static void noteWindow(final Map<String, Object> result, final WindowRead windowRead, final int readNow) {
+        final int leftAfter = Math.max(0, windowRead.left() - readNow);
+        result.put("window", windowSaid(windowRead, leftAfter));
+        final String said = windowRead.window().said();
+        if (leftAfter > 0) {
+            result.put("saturated", false);
+            result.put("coverage", "NOT COVERED: " + (windowRead.total() - leftAfter) + " of the "
+                                   + windowRead.total() + " streams created in " + said + " read; "
+                                   + leftAfter + " left");
+            result.put("hint", "Call " + NAME + " again with the same window: it reads the next "
+                               + Math.min(SurveyWindow.STREAMS_A_CALL, leftAfter) + " of them.");
+        } else if (Boolean.TRUE.equals(result.get("saturated"))) {
+            result.put("coverage", "covered: every one of the " + windowRead.total() + " stream(s) created in "
+                                   + said + " read");
+        } else if (result.get("coverage") instanceof final String coverage) {
+            result.put("coverage", coverage.replace("every stream in the feed", "every stream in the window"));
+        }
+    }
+
+    private static Map<String, Object> windowSaid(final WindowRead windowRead, final int left) {
+        final Map<String, Object> said = new LinkedHashMap<>();
+        said.put("said", windowRead.window().said());
+        said.put(SurveyWindow.FROM_ARG, windowRead.window().fromMs() == null
+                ? null
+                : FeedSampling.iso(windowRead.window().fromMs()));
+        said.put(SurveyWindow.TO_ARG, windowRead.window().toMs() == null
+                ? null
+                : FeedSampling.iso(windowRead.window().toMs()));
+        said.put("streams", windowRead.total());
+        said.put("read", windowRead.total() - left);
+        said.put("left", left);
+        return said;
     }
 
     // The user's go-ahead with the survey as it is, where they gave one: it stands while reading on finds no new kind
@@ -3086,7 +3241,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                            String sourceTypeField,
                            boolean aggregated,
                            String find,
-                           boolean maxStreamsGiven) {
+                           boolean maxStreamsGiven,
+                           String from,
+                           String to,
+                           Integer latestHours) {
 
     }
 
@@ -3249,6 +3407,16 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     /// @param picked     How many streams were picked to read.
     /// @param maxStreams Streams the call reads.
     /// @param limits     How much of each stream was read.
+    // A window's streams: the window, how many were created in it, how many of those are left to read, this call's
+    // share of them, and when the first and last were made.
+    private record WindowRead(SurveyWindow window, int total, int left, List<Meta> batch, Map<String, String> span) {
+
+        // Whether this call reads the last of them.
+        private boolean last() {
+            return batch.size() == left;
+        }
+    }
+
     private record Outcome(String feed,
                            Map<String, String> span,
                            List<Meta> chosen,
