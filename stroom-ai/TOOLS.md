@@ -7042,8 +7042,9 @@ names both keys (`value_key: "*"` for items holding their values under keys of t
 An old/new property-change list (2026-11-23, told by shape, `NameValueLists.changes`: see DESIGN.md, Old/new
 property-change lists) under an Update is drafted as its Before and After snapshots, `{"path":
 "EventDetail/Update/Before/<Object>/Data", "change": {"list": ..., "name_key": ..., "old_key": ..., "new_key":
-...}}` and the same in After (a Data per property of that side's value, JSON text of one value unwrapped, an added
-property in After only, a removed one in Before only), the object the one another entry of the rule writes in a
+...}}` and the same in After (a Data per property of that side's value, JSON text of one value unwrapped, a
+structured value nested Data by its shape (2026-12-02: see build_translation_xslt), an added property in After only,
+a removed one in Before only), the object the one another entry of the rule writes in a
 snapshot (the catalogue's affected object), else `Object`; an array of targets each holding one is a group over the
 targets in each snapshot, an object per target with a Data per key and a Data per property. Elsewhere it is an array
 of objects as before. Which key holds the old value (2026-11-23) is the user's to say: the result's `change_lists`
@@ -7693,6 +7694,12 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     rest. The old key: a change of the list in the mapping, else what a group in Before reads, else the items'
     order. The mapping changed is generated and checked again and kept as changed, and a warning starting "Old/new
     lists written as a Data per property in each Update snapshot" names each change and its rules.
+  * **Structured old/new values** (2026-12-02): a Data per property writes a value that is a JSON object or list
+    (as parsed, or as JSON text, encoded twice too) as nested Data by its shape (`ChangeData`, the same in the
+    XSLT and in the check): an object a Data per key, a list of name/value items a Data per name, any other list a
+    Data per item named by its position; a single value (or a list of one) its Value as before. Below
+    3 levels of Data an object or list is written as its JSON text, and a warning starting "Old/new list
+    <list>: the values of" names the properties of the sample that are.
   * Stream meta the mapping reads (`stroom:meta('Name')`) that no sample stream carries is a warning, as is a
     time read in a named zone that the event doesn't record.
   * **Shared templates** (`TranslationDocs.sharedWarnings`, on an `ok` result): a warning for each shared template
