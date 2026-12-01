@@ -106,9 +106,12 @@ import stroom.pipeline.stepping.client.event.SteppingCodeChangeEvent;
 import stroom.pipeline.stepping.client.presenter.CodeChangeReviewPresenter;
 import stroom.pipeline.stepping.client.presenter.CodeDiffCardRenderer;
 import stroom.preferences.client.DateTimeFormatter;
+import stroom.preferences.client.UserPreferencesPresenter;
 import stroom.query.client.event.QueryCodeChangeEvent;
 import stroom.query.client.presenter.TimeZones;
 import stroom.query.shared.QueryDoc;
+import stroom.security.client.api.ClientSecurityContext;
+import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
 import stroom.svg.shared.SvgImage;
 import stroom.task.client.Task;
@@ -315,6 +318,8 @@ public class AskStroomAiPresenter
     private final TimeZones timeZones;
     private final AskStroomAiClient askStroomAiClient;
     private final Provider<AskStroomAiConfigPresenter> askStroomAiConfigPresenterProvider;
+    private final Provider<UserPreferencesPresenter> userPreferencesPresenterProvider;
+    private final ClientSecurityContext clientSecurityContext;
     private final Provider<DownloadChatPresenter> downloadChatPresenterProvider;
     private final Provider<AiMemoryPresenter> memoryPresenterProvider;
     private final Provider<AiToolApprovalsPresenter> toolApprovalsPresenterProvider;
@@ -417,6 +422,8 @@ public class AskStroomAiPresenter
     };
     // How the chat is shown: DOCK, DIALOG or TAB, or null if hidden.
     private DockType shownAs;
+    // Where the chat was last shown, to tell whether a dock previewed in User Preferences moves it.
+    private DockBehaviour shownBehaviour;
     private boolean docked;
     private AskStroomAiTabPresenter tabPresenter;
     /**
@@ -496,6 +503,8 @@ public class AskStroomAiPresenter
                                 final MarkdownConverter markdownConverter,
                                 final AskStroomAiClient askStroomAiClient,
                                 final Provider<AskStroomAiConfigPresenter> askStroomAiConfigPresenterProvider,
+                                final Provider<UserPreferencesPresenter> userPreferencesPresenterProvider,
+                                final ClientSecurityContext clientSecurityContext,
                                 final Provider<DownloadChatPresenter> downloadChatPresenterProvider,
                                 final Provider<AiMemoryPresenter> memoryPresenterProvider,
                                 final Provider<AiToolApprovalsPresenter> toolApprovalsPresenterProvider,
@@ -518,6 +527,8 @@ public class AskStroomAiPresenter
         this.markdownConverter = markdownConverter;
         this.askStroomAiClient = askStroomAiClient;
         this.askStroomAiConfigPresenterProvider = askStroomAiConfigPresenterProvider;
+        this.userPreferencesPresenterProvider = userPreferencesPresenterProvider;
+        this.clientSecurityContext = clientSecurityContext;
         this.downloadChatPresenterProvider = downloadChatPresenterProvider;
         this.memoryPresenterProvider = memoryPresenterProvider;
         this.toolApprovalsPresenterProvider = toolApprovalsPresenterProvider;
@@ -871,6 +882,8 @@ public class AskStroomAiPresenter
             }
         });
 
+        addRegisteredHandler(AiSettingsChangeEvent.getType(), this::onSettingsChange);
+
         // Listen for dock splitter resize events to persist the new size.
         addRegisteredHandler(DockResizeEvent.getType(), event -> {
             if (docked) {
@@ -961,6 +974,7 @@ public class AskStroomAiPresenter
      * Shows the chat in the panel (docked), in a dialog or in a content tab.
      */
     private void showAs(final DockBehaviour dockBehaviour, final Size dockSize) {
+        shownBehaviour = dockBehaviour;
         final DockType dockType = dockBehaviour.getDockType();
         getView().setTabMode(dockType == DockType.TAB);
         if (dockType == DockType.DOCK) {
@@ -1137,6 +1151,11 @@ public class AskStroomAiPresenter
                         .enabled(hasChat)
                         .command(() -> memoryPresenterProvider.get().show(currentChat)))
                 .withIconMenuItem(item -> item
+                        .icon(SvgImage.USER)
+                        .text("User Preferences")
+                        .command(this::onUserPreferences))
+                // The settings that apply to everyone, for administrators only.
+                .withIconMenuItemIf(isAdmin(), item -> item
                         .icon(SvgImage.SETTINGS)
                         .text("Settings")
                         .command(this::onChangeConfig))
@@ -4204,21 +4223,33 @@ public class AskStroomAiPresenter
         }
     }
 
-    private void onChangeConfig() {
-        // Read again first: the dialog saves everything it shows, so it must not show settings an administrator has
-        // changed since they were loaded.
-        askStroomAiClient.refreshSettings(() -> askStroomAiClient.getDisplayConfig(config -> {
-            getDockBehaviourFromPrefs(dockBehaviour -> {
-                final AskStroomAiConfigPresenter askStroomAiConfigPresenter = askStroomAiConfigPresenterProvider.get();
-                askStroomAiConfigPresenter.show(
-                        config, this::updateConfig, dockBehaviour, this::onDockBehaviourChange);
-            });
-        }, this), this);
+    // The user's own settings, on the Stroom AI tab of User Preferences.
+    private void onUserPreferences() {
+        userPreferencesPresenterProvider.get().show(AiUserPreferencesTab.TAB_NAME);
     }
 
-    private void updateConfig(final AskStroomAiConfig config) {
-        askStroomAiClient.setConfig(config, this);
-        readModel();
+    // The settings that apply to everyone.
+    private void onChangeConfig() {
+        askStroomAiConfigPresenterProvider.get().show();
+    }
+
+    private boolean isAdmin() {
+        return clientSecurityContext.hasAppPermission(AppPermission.MANAGE_PROPERTIES_PERMISSION);
+    }
+
+    // The user changed their settings in User Preferences: a dock to preview while the dialog is open (put back on
+    // Cancel, and not saved here, as the dialog saves it on OK), or settings just saved, to read again.
+    private void onSettingsChange(final AiSettingsChangeEvent event) {
+        final DockBehaviour dockBehaviour = event.getDockBehaviour();
+        if (shownAs != null && dockBehaviour != null && !dockBehaviour.equals(shownBehaviour)) {
+            getDockSize(dockSize -> Scheduler.get().scheduleDeferred(() -> {
+                hideShown();
+                Scheduler.get().scheduleDeferred(() -> showAs(dockBehaviour, dockSize));
+            }));
+        }
+        if (event.isSaved()) {
+            readModel();
+        }
     }
 
     private void readModel() {

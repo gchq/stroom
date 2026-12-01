@@ -4,7 +4,7 @@
              xmlns:l="urn:import:stroom.item.client"
              xmlns:form="urn:import:stroom.widget.form.client"
              xmlns:tickbox="urn:import:stroom.widget.tickbox.client.view">
-    <g:FlowPanel styleName="max default-min-sizes dock-container-vertical">
+    <g:FlowPanel styleName="max default-min-sizes form">
         <form:FormGroup identity="model"
                         label="Model">
             <g:SimplePanel ui:field="modelRef"/>
@@ -16,10 +16,10 @@
             <l:SelectionBox ui:field="dockLocationSelectionBox"/>
         </form:FormGroup>
         <form:FormGroup identity="chatSystemPrompt" label="Chat System Prompt">
-            <g:TextArea ui:field="chatSystemPrompt" width="100%" visibleLines="5"/>
+            <g:TextArea ui:field="chatSystemPrompt" addStyleNames="aiConfig-prompt" visibleLines="5"/>
         </form:FormGroup>
         <form:FormGroup identity="historySummaryPrompt" label="History Summary Prompt">
-            <g:TextArea ui:field="historySummaryPrompt" width="100%" visibleLines="3"/>
+            <g:TextArea ui:field="historySummaryPrompt" addStyleNames="aiConfig-prompt" visibleLines="3"/>
         </form:FormGroup>
         <form:FormGroup identity="showToolCalls"
                         helpText="Show the tools the agent calls, with their arguments and results, in each turn's activity. Turning this off only hides them: the agent still uses its tools.">

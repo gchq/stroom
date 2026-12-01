@@ -50,6 +50,7 @@ import stroom.ai.client.AiToolPolicyEditViewImpl;
 import stroom.ai.client.AiToolPolicyMembersPresenter;
 import stroom.ai.client.AiToolPolicyMembersPresenter.AiToolPolicyMembersView;
 import stroom.ai.client.AiToolPolicyMembersViewImpl;
+import stroom.ai.client.AiUserPreferencesTabRegistrar;
 import stroom.ai.client.AskStroomAiConfigPresenter;
 import stroom.ai.client.AskStroomAiConfigPresenter.AskStroomAiConfigView;
 import stroom.ai.client.AskStroomAiConfigViewImpl;
@@ -117,6 +118,9 @@ public class AskStroomAIModule extends PluginModule {
                 AiToolApprovalsPresenter.class,
                 AiToolApprovalsView.class,
                 AiToolApprovalsViewImpl.class);
+
+        // The Stroom AI tab of User Preferences.
+        bind(AiUserPreferencesTabRegistrar.class).asEagerSingleton();
 
         // Security > MCP Tool Policies
         bindPlugin(AiToolPoliciesPlugin.class);

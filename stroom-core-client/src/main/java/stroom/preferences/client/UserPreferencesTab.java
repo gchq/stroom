@@ -1,0 +1,73 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.preferences.client;
+
+import stroom.task.client.TaskMonitorFactory;
+import stroom.ui.config.shared.UserPreferences;
+import stroom.widget.tab.client.presenter.TabData;
+
+import com.gwtplatform.mvp.client.Layer;
+
+/// A tab that another part of Stroom adds to the User Preferences dialog, for settings of its own that are kept in
+/// the user's preferences (e.g. the Stroom AI settings). Its own buttons act on its settings only: Set As Default,
+/// Revert To Default and, where [#isApplyToAllUsersAllowed()], Apply To All Users. A new tab is made each time the
+/// dialog is opened (see [UserPreferencesTabs]).
+public interface UserPreferencesTab {
+
+    /// @return The tab, with its name.
+    TabData getTabData();
+
+    /// @return What the tab shows.
+    Layer getLayer();
+
+    /// Puts the focus in the tab, when the dialog opens on it.
+    void focus();
+
+    /// Shows the settings as they are held for the user.
+    ///
+    /// @param userPreferences The user's preferences, as read from the server when the dialog opened.
+    void read(UserPreferences userPreferences);
+
+    /// Puts the settings shown into the preferences to save, when the user presses OK.
+    ///
+    /// @param builder The preferences to save.
+    void write(UserPreferences.Builder builder);
+
+    /// Called once the dialog has closed.
+    ///
+    /// @param ok True if the user pressed OK and the preferences were saved, false if they cancelled.
+    void onHide(boolean ok);
+
+    /// Makes the settings shown the defaults for everyone who has not chosen their own. Only shown to users who
+    /// may set the defaults.
+    ///
+    /// @param taskMonitorFactory Shows the change in progress.
+    void setAsDefault(TaskMonitorFactory taskMonitorFactory);
+
+    /// Shows the default settings in the tab, so that, on OK, the user follows the defaults again.
+    ///
+    /// @param taskMonitorFactory Shows the defaults being read.
+    void revertToDefault(TaskMonitorFactory taskMonitorFactory);
+
+    /// @return True if this user may replace every user's settings of this tab with the defaults.
+    boolean isApplyToAllUsersAllowed();
+
+    /// Replaces every user's settings of this tab with the defaults, after asking the user to confirm.
+    ///
+    /// @param taskMonitorFactory Shows the change in progress.
+    void applyToAllUsers(TaskMonitorFactory taskMonitorFactory);
+}

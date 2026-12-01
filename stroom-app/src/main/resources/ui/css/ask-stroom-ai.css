@@ -2082,9 +2082,13 @@ mark.ai-chat-list-hit {
     background: var(--curve-tab__background-color--hover);
 }
 
-.aiConfigTableAnalysis-note {
-    margin-bottom: 10px;
-    color: var(--control__text-color--disabled);
+/* The prompts in the Stroom AI settings: as wide as the form, and as tall as the user drags them. */
+textarea.aiConfig-prompt {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 80px;
+    height: 120px;
+    resize: vertical;
 }
 
 /* ---- Smooth expanding and collapsing in the chat ---- */

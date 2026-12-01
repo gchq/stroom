@@ -11,6 +11,8 @@
         <g:FlowPanel styleName="preferencesViewImpl-buttons button-group">
             <b:Button ui:field="setAsDefault" addStyleNames="allow-focus" text="Set As Default"/>
             <b:Button ui:field="revertToDefault" addStyleNames="allow-focus" text="Revert To Default"/>
+            <b:Button ui:field="applyToAllUsers" addStyleNames="allow-focus" text="Apply To All Users"
+                      title="Replace every user's settings on this tab with the defaults"/>
         </g:FlowPanel>
     </g:FlowPanel>
 </ui:UiBinder>

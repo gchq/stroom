@@ -20,15 +20,11 @@ import stroom.ai.shared.AskStroomAiConfig;
 import stroom.ai.shared.AskStroomAiConfig.DockLocation;
 import stroom.ai.shared.AskStroomAiConfig.DockType;
 import stroom.ai.shared.AskStroomAiResource;
-import stroom.dispatch.client.RestErrorHandler;
-import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
 import stroom.preferences.client.UserPreferencesManager;
-import stroom.task.client.TaskMonitorFactory;
 import stroom.ui.config.shared.UserPreferences;
 
 import com.google.gwt.junit.GWTMockUtilities;
-import org.fusesource.restygwt.client.DirectRestService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,8 +33,6 @@ import org.mockito.Mockito;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -359,74 +353,6 @@ class TestAskStroomAiClientDefaults {
             client.getDisplayConfig(config -> client.setDefaultAskStroomAIConfig(config.copy().modelRef(model).build(),
                     success -> {
                     }, null), null);
-        }
-    }
-
-    // Runs each call at once against the resource given, as the server would answer it.
-    private static final class FakeRestFactory implements RestFactory {
-
-        private final Object resource;
-
-        FakeRestFactory(final Object resource) {
-            this.resource = resource;
-        }
-
-        @Override
-        public <T extends DirectRestService> Resource<T> create(final T service) {
-            @SuppressWarnings("unchecked") final T answering = (T) resource;
-            return new Resource<>() {
-                @Override
-                public <R> MethodExecutor<T, R> method(final Function<T, R> function) {
-                    return new Executor<>(() -> function.apply(answering));
-                }
-
-                @Override
-                public MethodExecutor<T, Void> call(final Consumer<T> consumer) {
-                    return new Executor<>(() -> {
-                        consumer.accept(answering);
-                        return null;
-                    });
-                }
-            };
-        }
-    }
-
-    private static final class Executor<T extends DirectRestService, R>
-            implements RestFactory.MethodExecutor<T, R>, RestFactory.TaskExecutor<T, R> {
-
-        private final Supplier<R> call;
-        private Consumer<R> onSuccess = result -> {
-        };
-
-        Executor(final Supplier<R> call) {
-            this.call = call;
-        }
-
-        @Override
-        public RestFactory.TaskExecutor<T, R> taskMonitorFactory(final TaskMonitorFactory taskMonitorFactory) {
-            return this;
-        }
-
-        @Override
-        public RestFactory.TaskExecutor<T, R> taskMonitorFactory(final TaskMonitorFactory taskMonitorFactory,
-                                                                 final String taskMessage) {
-            return this;
-        }
-
-        @Override
-        public RestFactory.MethodExecutor<T, R> onSuccess(final Consumer<R> resultConsumer) {
-            this.onSuccess = resultConsumer;
-            return this;
-        }
-
-        @Override
-        public RestFactory.MethodExecutor<T, R> onFailure(final RestErrorHandler errorHandler) {
-            return this;
-        }
-
-        @Override
-        public void exec() {
-            onSuccess.accept(call.get());
         }
     }
 }

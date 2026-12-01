@@ -25,4 +25,7 @@ public interface UserPreferencesUiHandlers extends UiHandlers {
     void onSetAsDefault();
 
     void onRevertToDefault();
+
+    /// Replaces every user's settings of the selected tab with the defaults (offered on tabs that allow it only).
+    void onApplyToAllUsers();
 }

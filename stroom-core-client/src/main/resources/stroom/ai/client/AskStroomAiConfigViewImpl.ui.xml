@@ -1,24 +1,5 @@
 <!DOCTYPE ui:UiBinder SYSTEM "http://dl.google.com/gwt/DTD/xhtml.ent">
 <ui:UiBinder xmlns:ui="urn:ui:com.google.gwt.uibinder"
-             xmlns:g="urn:import:com.google.gwt.user.client.ui"
-             xmlns:b="urn:import:stroom.widget.button.client"
-             xmlns:tab="urn:import:stroom.widget.tab.client.view">
-    <g:FlowPanel styleName="max dock-container-vertical form">
-        <g:FlowPanel styleName="dock-min linkTabPanelViewImpl">
-            <tab:LinkTabBar ui:field="tabBar" styleName="linkTabPanelViewImpl-middle linkTabBar"/>
-        </g:FlowPanel>
-        <tab:LayerContainerImpl ui:field="layerContainer" styleName="dock-max"/>
-        <g:FlowPanel styleName="button-group dock-min">
-            <b:Button ui:field="restoreFromDefaults"
-                      text="Restore From Defaults"
-                      addStyleNames="allow-focus"/>
-            <b:Button ui:field="setDefaults"
-                      text="Set As Default"
-                      addStyleNames="allow-focus"/>
-            <b:Button ui:field="resetAllUsers"
-                      text="Reset Everyone to Defaults…"
-                      title="Reset every user's chat settings (model, prompts, dock position and so on) to the defaults"
-                      addStyleNames="allow-focus"/>
-        </g:FlowPanel>
-    </g:FlowPanel>
+             xmlns:g="urn:import:com.google.gwt.user.client.ui">
+    <g:SimplePanel ui:field="content" styleName="max"/>
 </ui:UiBinder>

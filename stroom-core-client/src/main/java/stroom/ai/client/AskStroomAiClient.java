@@ -151,8 +151,12 @@ public class AskStroomAiClient {
         }, taskMonitorFactory);
     }
 
-    // The settings as the user's own: the default model is no model, so that the default is followed.
-    private static AskStroomAiConfig ownChoices(final AskStroomAiConfig config,
+    /// The settings as the user's own: the default model is no model, so that the default is followed.
+    ///
+    /// @param config        The settings, with the model shown to the user.
+    /// @param defaultConfig The defaults.
+    /// @return The settings to save for the user.
+    static AskStroomAiConfig ownChoices(final AskStroomAiConfig config,
                                                 final AskStroomAiConfig defaultConfig) {
         final DocRef model = config.getModelRef();
         final DocRef defaultModel = NullSafe.get(defaultConfig, AskStroomAiConfig::getModelRef);

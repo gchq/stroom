@@ -45,12 +45,16 @@ public final class UserPreferencesViewImpl
     Button setAsDefault;
     @UiField
     Button revertToDefault;
+    @UiField
+    Button applyToAllUsers;
 
     @Inject
     public UserPreferencesViewImpl(final Binder binder) {
         widget = binder.createAndBindUi(this);
         setAsDefault.setIcon(SvgImage.OK);
         revertToDefault.setIcon(SvgImage.UNDO);
+        applyToAllUsers.setIcon(SvgImage.USERS);
+        applyToAllUsers.setVisible(false);
     }
 
     @Override
@@ -73,6 +77,11 @@ public final class UserPreferencesViewImpl
         setAsDefault.setVisible(visible);
     }
 
+    @Override
+    public void setApplyToAllUsersVisible(final boolean visible) {
+        applyToAllUsers.setVisible(visible);
+    }
+
     @UiHandler("setAsDefault")
     void onClickSetAsDefault(final ClickEvent event) {
         if (getUiHandlers() != null) {
@@ -84,6 +93,13 @@ public final class UserPreferencesViewImpl
     void onClickRevertToDefault(final ClickEvent event) {
         if (getUiHandlers() != null) {
             getUiHandlers().onRevertToDefault();
+        }
+    }
+
+    @UiHandler("applyToAllUsers")
+    void onClickApplyToAllUsers(final ClickEvent event) {
+        if (getUiHandlers() != null) {
+            getUiHandlers().onApplyToAllUsers();
         }
     }
 
