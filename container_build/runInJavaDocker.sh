@@ -37,6 +37,17 @@ IFS=$'\n\t'
   NC='\033[0m' # No Colour
 }
 
+# Only use Github action log grouping when in CI
+if [[ -n "${CI}" ]]; then
+  GRP_START="::group::"
+  GRP_END="::endgroup::"
+else
+  GRP_START=""
+  GRP_END=""
+fi
+export GRP_START
+export GRP_ERD
+
 
 determine_host_address() {
   if [ "$(uname)" == "Darwin" ]; then
@@ -203,7 +214,7 @@ docker_login
 # for an example of how to hash the build context so we can pull or push
 # depending on whether there is already an image for the hash.
 
-echo "::group::Building docker image ${image_tag}"
+echo "${GRP_START}Building docker image ${image_tag}"
 echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
 docker build \
   --tag "${image_tag}" \
@@ -213,7 +224,8 @@ docker build \
   --build-arg "DOCKER_HOST_IP=${host_ip}" \
   --build-arg "DOCKER_GROUP_ID=${docker_group_id}" \
   "${local_repo_root}/container_build/docker_java"
-echo "::endgroup::"
+
+[[ -n "${GRP_END}" ]] && echo "::endgroup::"
 
 
   #--workdir "${dest_dir}" \
@@ -227,7 +239,7 @@ echo "::endgroup::"
 # pulls/pushes with dockerhub
 
 # shellcheck disable=SC2145
-echo "::group::Running docker image ${image_tag} for function ${func}"
+echo "${GRP_START}Running docker image ${image_tag} for function ${func}"
 echo -e "${GREEN}Running image ${BLUE}${image_tag}${NC} with command" \
   "${BLUE}${run_cmd[*]}${NC}"
 
@@ -298,4 +310,4 @@ docker run \
   "${image_tag}" \
   "${run_cmd[@]}"
 
-echo "::endgroup::"
+[[ -n "${GRP_END}" ]] && echo "::endgroup::"
