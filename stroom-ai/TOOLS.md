@@ -7129,14 +7129,28 @@ shallowest path the schema has for it outside EventDetail where no other is as s
     without a build, nothing is asked or kept. Seen in user test chat 182: the user said "Cut them" in the chat,
     nothing kept it, and `create_processor_filter` was refused for want of a clean step; hidden until `step_sample`
     stepped past each stream's head (eval cases 56, 60, 61: a 25,486-character value at record 85).
-  * **Held XML, each node once** (`HeldXmlPaths`, 2026-11-21): a held XML field's element is read as
-    `<field>/<path>` and as `<field>//<name>`, an attribute under both and as `<field>//@<name>` too (all still
-    readable, and the note offers `//`); the draft maps each node by one of them: its full path when its name is found
-    at one depth, `//<name>` only when found at several, never both, and an attribute only under its element's chosen
-    path (the others are taken, so not drafted as Data). Seen in chat 182: a Teams message body's `//p` and `/div/p`,
-    `//@alt`, `//emoji/@alt` and `/div/p/emoji/@alt`, each value written two or three times. A time held in XML is a
-    time field once, by the same path (2026-11-22): `time_candidates`, the time chosen and the timestamp fields note
-    list it as the draft maps it, not also by its other paths.
+  * **One record-structure model** (`XmlFields`, `XmlPaths`, `LocalCheck.withHeldFields`, 2026-12-01, replacing
+    `HeldXmlPaths`): XML is flattened one way for a record's own XML, XML held in a field and the profile alike, a
+    held value's paths those of the same XML standalone with its field (and root) before them
+    (`EventData/EventData/Data[@Name='TargetUserName']` held, `EventData/Data[@Name='TargetUserName']` standalone).
+    One path a node: `//` is reader syntax (a mapping may read `payload//User`; the checks and conditions follow it)
+    and never a field of the list. Siblings of one name are keyed `[@attr='v']` by whichever attribute tells them
+    apart, found by shape (every sibling has it, unique within its parent, words not numbers, recurring across
+    records where there are two or more, the siblings holding something besides it; the fewest distinct values
+    wins); siblings no attribute tells apart share their path, every value kept. Attributes by local name: `@name`
+    for one in no namespace, `@*:name` for a namespaced one (never `{namespace}name`). An element of mixed content is
+    its whole string value; one holding only elements is no field; a blank leaf an empty value (the mapping check's
+    "nothing reads" list leaves out fields blank in every record). Held values are parsed once each, to a fixed
+    point: JSON in held XML in JSON, double-encoded JSON, and XML fragments with no single root (read in a root of
+    their own; the generated `mcp:parse-xml` falls back to `parse-xml-fragment()`). A held JSON key is valued as a
+    JSON record's own (an array a list, a repeated key every value). Conditions and values use one path evaluator
+    (`XmlPaths`: steps by local name, `//`, `[@attr='v']` either quote, `[n]`, `@name`/`@*:name`), held or not; the
+    generator reads a field through the innermost held field of either kind. Two fields reading one node by
+    different paths, both written, are warned of as one value written twice (`WrittenTwice.sameNodeWarnings`).
+  * **Data names** (`DataNames`, 2026-12-01): a draft names each Data by the item its field holds
+    (`TargetUserName`, `Name` for `System/Provider/@Name`), told apart by the steps before them where two would be
+    alike (`actor.name`, `target.name`); a `data_name` holding `/`, `@`, `[`, `(` or `*` is refused by the mapping's
+    validation with the item's name offered.
   * **Held documents kept whole** (`HeldMarkup`, decided by the user 2026-11-22, chat 183): a field the draft would
     read through `xml_fields` is first told structured data or a document. (1) A sibling field (the same parent in
     the record) whose values name a format, in 4 of 5 of the records holding the XML: an XML or JSON type
