@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -242,14 +243,12 @@ class InPlaceInduction {
     ///
     /// @param context The call's context.
     /// @param build   The build.
-    /// @param source  The source's name, for a new notes doc's.
     /// @param scope   What it covers ([#scope]).
-    /// @param feeds   The feeds to survey, as the user chose them.
+    /// @param feeds   The feeds to survey, as the user chose them (the first names a new notes doc).
     /// @return What was read and written: `status` (`described_in_place`, or `not_read` where the XSLT can't be
     /// read back), `xslt`, `pipelines`, `feeds`, `event_types`, `written` and `not_written` (with who can).
     Map<String, Object> describe(final ToolCallContext context,
                                  final String build,
-                                 final String source,
                                  final Scope scope,
                                  final List<String> feeds) {
         final DocRef xsltRef = scope.translation().xslt();
@@ -301,7 +300,7 @@ class InPlaceInduction {
         final Catalogue before = catalogueNotes.catalogue(build).orElse(null);
         final Catalogue catalogue = readBack(CatalogueFromMapping.read(rebuilt.mapping(), before), before)
                 .withCheckedFeeds(feeds);
-        catalogueNotes.write(context.session(), build, source, catalogue, reading(rebuilt.mapping(),
+        catalogueNotes.write(context.session(), build, notesFeed(feeds), catalogue, reading(rebuilt.mapping(),
                 scope.preProcessed()));
         final List<String> notWritten = new ArrayList<>();
         final List<String> packed = new ArrayList<>();
@@ -380,8 +379,8 @@ class InPlaceInduction {
                 ? Optional.empty()
                 : besidePipeline(pipeline);
         original.ifPresent(found -> catalogueNotes.carryInto(build, pipeline));
-        catalogueNotes.catalogue(build).ifPresent(carried -> catalogueNotes.write(context.session(), build, build,
-                carried.withCheckedFeeds(feeds)));
+        catalogueNotes.catalogue(build).ifPresent(carried -> catalogueNotes.write(context.session(), build,
+                notesFeed(feeds), carried.withCheckedFeeds(feeds)));
         final List<String> notWritten = new ArrayList<>();
         final List<String> packed = new ArrayList<>();
         xsltPack.ifPresent(pack -> packed.add("XSLT '" + xslt.getName() + "' is in " + pack));
@@ -440,7 +439,8 @@ class InPlaceInduction {
         final List<String> feeds = JsonValues.strings(described.get(FEEDS));
         catalogueNotes.catalogue(build).ifPresent(catalogue -> {
             if (!catalogue.checkedFeeds().equals(feeds) && !feeds.isEmpty()) {
-                catalogueNotes.write(context.session(), build, build, catalogue.withCheckedFeeds(feeds), null);
+                catalogueNotes.write(context.session(), build, notesFeed(feeds),
+                        catalogue.withCheckedFeeds(feeds), null);
             }
         });
         final Map<String, Object> out = new LinkedHashMap<>();
@@ -536,6 +536,13 @@ class InPlaceInduction {
     }
 
     // What the user lacks, and who can write it in place instead: the induction is kept in the build until then.
+    // The feed a new notes doc of the build is named for: the first chosen ([FeedDocNames]), none when none was.
+    private static String notesFeed(final List<String> feeds) {
+        return feeds.isEmpty()
+                ? ""
+                : feeds.getFirst();
+    }
+
     private static String whoCan(final List<String> lacking) {
         return "Not written in place: it needs " + String.join(", and ", lacking) + ". The document's owner, or "
                + "anyone with those permissions, can describe it in place (start a build from it as you did); until "

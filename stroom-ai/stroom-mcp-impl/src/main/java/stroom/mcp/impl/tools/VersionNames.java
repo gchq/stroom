@@ -261,7 +261,7 @@ final class VersionNames {
                 .map(matcher -> name.substring(0, matcher.start()) + to + name.substring(matcher.end()));
     }
 
-    /// A shared module's version, from its name: the version token after its last space (`ACME common V1.1`), else
+    /// A shared module's version, from its name: the version token after its last space (`ACME - Common V1.1`), else
     /// [#FIRST_MODULE_VERSION] (the first version's name has none).
     ///
     /// @param name A module's name.
@@ -274,10 +274,10 @@ final class VersionNames {
     }
 
     /// Whether a name is an aggregated feed's shared module's of that base name: the base itself (its first
-    /// version), or the base and a version token after a space (`ACME common V1.1`). The base may hold version
+    /// version), or the base and a version token after a space (`ACME - Common V1.1`). The base may hold version
     /// tokens of its own (a feed named `ACME-V2`): only what follows it is the module's version.
     ///
-    /// @param base The module's name with no version, e.g. `ACME common`.
+    /// @param base The module's name with no version, e.g. `ACME - Common`.
     /// @param name A name.
     /// @return True if it is a version of that module's name.
     static boolean isModuleName(final String base, final String name) {
@@ -286,13 +286,13 @@ final class VersionNames {
 
     /// The name of a new version of an aggregated feed's shared module (its common module or helpers): the base
     /// name and the highest version of those given with its last part one higher. A name that is the base alone
-    /// is [#FIRST_MODULE_VERSION], so the first new version of `ACME common` is `ACME common V1.1` (decided by the
+    /// is [#FIRST_MODULE_VERSION], so the first new version of `ACME - Common` is `ACME - Common V1.1` (decided by the
     /// user, 2026-11-17: a promoted module changes only by a new version).
     ///
-    /// @param base  The module's name with no version, e.g. `ACME common`.
+    /// @param base  The module's name with no version, e.g. `ACME - Common`.
     /// @param names The module's names known (the version changed, the feed's newest): those not the module's
     ///              are passed over.
-    /// @return The new version's name, e.g. `ACME common V1.2` after `ACME common V1.1`.
+    /// @return The new version's name, e.g. `ACME - Common V1.2` after `ACME - Common V1.1`.
     static String nextModule(final String base, final Collection<String> names) {
         List<Long> highest = parts(FIRST_MODULE_VERSION.substring(1));
         String letter = "V";

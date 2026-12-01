@@ -241,8 +241,8 @@ class TestE2eSourceTypePipelines extends AbstractE2eTest {
         assertThat(folderOf(commonUuid)).endsWith("PegaWc/Common/V1.0");
         assertThat(folderOf(securityUuid)).isEqualTo(folderOf(pipeline))
                 .endsWith("PegaWc/" + SECURITY + "/Events/V1.0");
-        assertThat(documentsIn("System/" + folder + "/Helpers/V1.0", "XSLT", feed + " helpers")).hasSize(1);
-        final String helpersUuid = documentsIn("System/" + folder + "/Helpers/V1.0", "XSLT", feed + " helpers")
+        assertThat(documentsIn("System/" + folder + "/Helpers/V1.0", "XSLT", feed + " - Helpers")).hasSize(1);
+        final String helpersUuid = documentsIn("System/" + folder + "/Helpers/V1.0", "XSLT", feed + " - Helpers")
                 .getFirst().getUuid();
 
         // A later build changes the security group alone: its scope names the group, no source type added. The
@@ -304,7 +304,7 @@ class TestE2eSourceTypePipelines extends AbstractE2eTest {
         assertThat(translationOutput(pipeline, stream, loginAt)).doesNotContain("LoginV2");
         assertThat(readXslt(securityVersion).getData()).contains("LoginV2", "uuid='" + commonUuid + "'");
         assertThat(readXslt(commonUuid).getData()).contains("uuid='" + helpersUuid + "'");
-        assertThat(documentsIn("System/" + folder + "/Common/V1.0", "XSLT", feed + " common")).hasSize(1);
+        assertThat(documentsIn("System/" + folder + "/Common/V1.0", "XSLT", feed + " - Common")).hasSize(1);
         assertThat(translationOutput(versionPipeline, stream, loginAt)).contains("LoginV2");
         final Map<String, Map<String, Object>> promotedRows = rows(registryUuid(folder, feed));
         assertThat((Map<String, Object>) promotedRows.get("PegaSecurityEvent").get("pipeline"))
@@ -406,7 +406,7 @@ class TestE2eSourceTypePipelines extends AbstractE2eTest {
     // The registry beside the feed: its UUID.
     private String registryUuid(final String folder, final String feed) {
         final List<ExplorerNode> registries = documentsIn("System/" + folder, "Documentation",
-                feed + SourceTypeRegistry.SUFFIX);
+                SourceTypeRegistry.docName(feed));
         assertThat(registries).hasSize(1);
         return registries.getFirst().getUuid();
     }

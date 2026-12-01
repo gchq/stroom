@@ -207,8 +207,8 @@ class TestRebuildMappingTool {
         block.put("fields", List.of());
         block.put("event_types", List.of(logon));
         block.put("catch_all", Map.of("status", "confirmed"));
-        final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "Acme source notes").getUuid();
-        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme source notes").version("v0")
+        final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\nAcme's VPN.\n\n" + SourceNotes.block(block) + "\n").build());
         world.editByHand(uuid, code -> code.replace("'login'", "'signin'"));
         world.forms = true;
@@ -236,7 +236,7 @@ class TestRebuildMappingTool {
         // build_translation_xslt saved with the catch-all unconfirmed.
         final Map<String, Object> made = new LinkedHashMap<>();
         made.put(RecordSourceNotesTool.CONFIRMING, Map.of(RecordSourceNotesTool.RECORDS, Map.of("Logon", 1)));
-        final String notes = catalogueNotes("Acme source notes", made);
+        final String notes = catalogueNotes("Acme - Source notes", made);
         assertThat(world.builds.catalogueConfirmedThroughTool(BUILD)).isTrue();
 
         readBackWithAHandEdit();
@@ -248,7 +248,8 @@ class TestRebuildMappingTool {
 
     @Test
     void aCatalogueMadeByTheToolSaysSoWithoutItsConfirmationsState() {
-        catalogueNotes("Acme source notes", Map.of(RecordSourceNotesTool.MADE_BY, RecordSourceNotesTool.MADE_BY_TOOL));
+        catalogueNotes("Acme - Source notes", Map.of(RecordSourceNotesTool.MADE_BY,
+                RecordSourceNotesTool.MADE_BY_TOOL));
 
         assertThat(world.builds.catalogueConfirmedThroughTool(BUILD)).isTrue();
         readBackWithAHandEdit();
@@ -257,7 +258,7 @@ class TestRebuildMappingTool {
 
     @Test
     void aCatalogueReadBackFromAHandWrittenTranslationIsNotPutThroughTheGuard() {
-        final String notes = catalogueNotes("Acme source notes", Map.of());
+        final String notes = catalogueNotes("Acme - Source notes", Map.of());
 
         readBackWithAHandEdit();
 
@@ -270,13 +271,13 @@ class TestRebuildMappingTool {
     void theGuardReadsTheOriginFromTheNotesTheCatalogueIsReadFrom() {
         // The catalogue in one notes doc (read back from a hand-written translation), the confirmation's state in
         // another: the catalogue isn't one the tool made.
-        catalogueNotes("Acme source notes", Map.of());
-        final String other = world.inBuild(BUILD, DocumentationDoc.TYPE, "Other source notes").getUuid();
+        catalogueNotes("Acme - Source notes", Map.of());
+        final String other = world.inBuild(BUILD, DocumentationDoc.TYPE, "Other - Source notes").getUuid();
         final Map<String, Object> block = new LinkedHashMap<>();
         block.put("source", "Other");
         block.put("fields", List.of());
         block.put(RecordSourceNotesTool.CONFIRMING, Map.of(RecordSourceNotesTool.RECORDS, Map.of("Logon", 1)));
-        world.world.docs.put(other, DocumentationDoc.builder().uuid(other).name("Other source notes").version("v0")
+        world.world.docs.put(other, DocumentationDoc.builder().uuid(other).name("Other - Source notes").version("v0")
                 .data("# Other source notes\n\n" + SourceNotes.block(block) + "\n").build());
 
         assertThat(world.builds.catalogueConfirmedThroughTool(BUILD)).isFalse();

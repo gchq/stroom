@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -85,7 +86,7 @@ import java.util.regex.Pattern;
 /// A later build finds the modules a group imports through its XSLT's imports (a new group's through the registry,
 /// which names the feed's newest), beside the feed. A promoted module is never changed in place (decided by the user,
 /// 2026-11-17): a change to it makes a new version of it in the build ([#newModuleVersion]: its version bumped,
-/// `<feed> common V1.1` after `<feed> common`), imported only by the build's group, so the feed's other groups keep
+/// `<feed> - Common V1.1` after `<feed> - Common`), imported only by the build's group, so the feed's other groups keep
 /// importing the version they import now. Each module versions on its own, but the chain is by UUID: a common module
 /// importing a helpers' new version is a new version too. Working copies of modules from builds opened before this
 /// are refused at promotion; [#toOriginals] still points the build's modules at the originals of unchanged copies.
@@ -93,8 +94,8 @@ class SourceTypeGroups {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SourceTypeGroups.class);
 
-    /// What a feed's common module is named after: `<feed> common`.
-    static final String COMMON_SUFFIX = " common";
+    // What ends a feed's common module's name, before any version: `<feed> - Common`.
+    private static final String COMMON_SUFFIX = FeedDocNames.SEPARATOR + FeedDocNames.COMMON;
     // The registry's keys of the feed's modules.
     private static final String HELPERS_KEY = "helpers";
     private static final String COMMON_KEY = "common";
@@ -149,14 +150,26 @@ class SourceTypeGroups {
     }
 
     /// @param feed A feed's name.
-    /// @return The name of its common module.
+    /// @return The name of its common module, `<feed> - Common` ([FeedDocNames]).
     static String commonName(final String feed) {
-        return feed + COMMON_SUFFIX;
+        return FeedDocNames.name(feed, FeedDocNames.COMMON);
+    }
+
+    /// Refuses a source type group named `common` or `helpers` (any case): its pipeline and XSLT,
+    /// `<feed> <group> V1.0`, would read as the feed's shared modules' (decided by the user, 2026-12-01).
+    ///
+    /// @param group The group's name.
+    static void refuseReservedGroup(final String group) {
+        if (FeedDocNames.isReservedGroup(group)) {
+            throw new ToolRefusal("A source type group can't be called '" + group.strip() + "': the feed's shared "
+                                  + "modules are its " + FeedDocNames.COMMON + " and " + FeedDocNames.HELPERS
+                                  + ". Ask the user for a name for its source types. Nothing was written.");
+        }
     }
 
     /// @param name An XSLT's name.
-    /// @return The feed whose common module it is, by its name (`<feed> common`, or a version of it,
-    /// `<feed> common V1.1`); empty for any other name.
+    /// @return The feed whose common module it is, by its name (`<feed> - Common`, or a version of it,
+    /// `<feed> - Common V1.1`); empty for any other name.
     static Optional<String> feedOfCommon(final String name) {
         if (name == null) {
             return Optional.empty();
@@ -238,9 +251,8 @@ class SourceTypeGroups {
         final List<String> candidates = new ArrayList<>(NullSafe.list(feeds));
         if (candidates.isEmpty()) {
             guard.folderContents(build).stream()
-                    .filter(doc -> DocumentationDoc.TYPE.equals(doc.type())
-                                   && doc.name().endsWith(SourceTypeRegistry.SUFFIX))
-                    .map(doc -> doc.name().substring(0, doc.name().length() - SourceTypeRegistry.SUFFIX.length()))
+                    .filter(doc -> DocumentationDoc.TYPE.equals(doc.type()))
+                    .flatMap(doc -> FeedDocNames.feedOf(doc.name(), FeedDocNames.SOURCE_TYPES).stream())
                     .forEach(candidates::add);
         }
         for (final String feed : candidates) {
@@ -271,9 +283,8 @@ class SourceTypeGroups {
         final List<String> candidates = new ArrayList<>(NullSafe.list(feeds));
         if (candidates.isEmpty()) {
             guard.folderContents(build).stream()
-                    .filter(doc -> DocumentationDoc.TYPE.equals(doc.type())
-                                   && doc.name().endsWith(SourceTypeRegistry.SUFFIX))
-                    .map(doc -> doc.name().substring(0, doc.name().length() - SourceTypeRegistry.SUFFIX.length()))
+                    .filter(doc -> DocumentationDoc.TYPE.equals(doc.type()))
+                    .flatMap(doc -> FeedDocNames.feedOf(doc.name(), FeedDocNames.SOURCE_TYPES).stream())
                     .forEach(candidates::add);
         }
         for (final String feed : candidates) {
@@ -385,6 +396,7 @@ class SourceTypeGroups {
         final Map<String, Object> state = registry.found().state();
         final String feed = registry.feed();
         final String field = JsonValues.text(state.get("field"));
+        refuseReservedGroup(group);
         refuseSecondGroup(build, state, group);
         final List<String> types = sourceTypes(build, state, group, sourceTypes, keptTypes);
         final String naming = given.style().naming();
@@ -1403,8 +1415,9 @@ class SourceTypeGroups {
         }
         for (final Map<String, Object> doc : docs) {
             final String name = String.valueOf(doc.get("name"));
-            if (DocumentationDoc.TYPE.equals(doc.get("type")) && name.endsWith(SourceTypeRegistry.SUFFIX)) {
-                final String feed = name.substring(0, name.length() - SourceTypeRegistry.SUFFIX.length());
+            if (DocumentationDoc.TYPE.equals(doc.get("type"))
+                && FeedDocNames.isNamed(name, FeedDocNames.SOURCE_TYPES)) {
+                final String feed = FeedDocNames.feedOf(name, FeedDocNames.SOURCE_TYPES).orElseThrow();
                 registries.registry(build, feed).filter(found -> !found.promoted()).ifPresent(found -> {
                     String json = ToolJson.dumps(found.state());
                     for (final Map.Entry<String, String> entry : back.entrySet()) {

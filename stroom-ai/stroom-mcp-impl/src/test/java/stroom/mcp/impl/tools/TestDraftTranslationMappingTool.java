@@ -559,8 +559,8 @@ class TestDraftTranslationMappingTool {
     @Test
     void theDraftFollowsTheBuildsSourceNotes() {
         // The user's documentation, kept in the build by record_source_notes: the draft follows its catalogue.
-        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes").getUuid();
-        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme source notes").version("v0")
+        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", \"fields\": [], "
                       + "\"events\": [{\"event\": \"login\", \"description\": \"A user logged in\", "
                       + "\"event_detail\": \"Authenticate\", \"type_id\": \"Logon\", \"field\": \"action\", "
@@ -757,7 +757,7 @@ class TestDraftTranslationMappingTool {
     @Test
     void theSystemTheUserGaveIsKeptForTheBuildAndAnotherIsRefused() {
         // From the chat 163 review: the user answered Test, and a later draft was given Prod.
-        world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes");
+        world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes");
         final Map<String, Object> first = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
                 "build", "acme-v1", "system_name", "Acme Gateway", "environment", "Test"));
         assertThat(ToolJson.dumps(first.get("mapping"))).contains("Acme Gateway").contains("Test");
@@ -777,7 +777,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aSystemTheUserChangedReplacesTheOneKept() {
-        world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes");
+        world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes");
         world.call(tool, Map.of("samples", Map.of("acme.csv", CSV), "build", "acme-v1",
                 "system_name", "Acme Gateway", "environment", "Test"));
 
@@ -820,8 +820,8 @@ class TestDraftTranslationMappingTool {
         // Seen in eval case 112 (2026-11-27): the proposals refused for the JSON cut said to draft with
         // long_values=whole; the draft was refused for the empty catalogue's catch-all, and the user was asked to
         // keep every record as Unknown before any event type was catalogued.
-        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes").getUuid();
-        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme source notes").version("v0")
+        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", \"fields\": [], "
                       + "\"event_types\": [], \"catch_all\": {\"status\": \"proposed\"}}\n-->\n")
                 .build());
@@ -846,7 +846,7 @@ class TestDraftTranslationMappingTool {
 
     @Test
     void aBuildWithNoCatalogueYetIsDraftedFromTheDraftsOwnRules() {
-        world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes");
+        world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes");
 
         final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
                 "build", "acme-v1"));
@@ -867,8 +867,8 @@ class TestDraftTranslationMappingTool {
         final String types = "{\"type_id\": \"Alert-Malware\", \"title\": \"Malware\", \"event_detail\": "
                              + "\"Alert\", \"recognised_by\": [{\"when\": [{\"field\": \"kind\", "
                              + "\"equals\": \"malware\"}]}], \"status\": \"confirmed\"}";
-        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes").getUuid();
-        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme source notes").version("v0")
+        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", "
                       + "\"fields\": [], \"event_types\": [" + types + "], \"catch_all\": {\"status\": "
                       + "\"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
@@ -909,8 +909,8 @@ class TestDraftTranslationMappingTool {
         final String types = "{\"type_id\": \"Update-User\", \"title\": \"Update user\", \"event_detail\": "
                              + "\"Update\", \"recognised_by\": [{\"when\": [{\"field\": \"Operation\", "
                              + "\"equals\": \"Update user.\"}]}], \"status\": \"confirmed\"}";
-        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes").getUuid();
-        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme source notes").version("v0")
+        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", "
                       + "\"fields\": [], \"event_types\": [" + types + "], \"catch_all\": {\"status\": "
                       + "\"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
@@ -980,8 +980,8 @@ class TestDraftTranslationMappingTool {
     private void notes(final String logoff, final String catchAll) {
         final String types = type("Authenticate-Logon", "Logon", "login", "confirmed") + ", "
                              + type("Authenticate-Logoff", "Logoff", "logout", logoff);
-        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes").getUuid();
-        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme source notes").version("v0")
+        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", \"fields\": [], "
                       + "\"event_types\": [" + types + "], \"catch_all\": {\"status\": \"" + catchAll
                       + "\"}}\n-->\n")

@@ -159,7 +159,7 @@ class TestE2eSourceDocs extends AbstractE2eTest {
                 "documents", List.of(Map.of("title", "audit log reference", "text", REFERENCE))));
         final List<Map<String, Object>> kept = list(noted, "documents_kept");
         assertThat(kept).as("the reference kept verbatim in Stroom").hasSize(1);
-        assertThat(kept.getFirst()).containsEntry("name", "Acme directory reference - audit log reference");
+        assertThat(kept.getFirst()).containsEntry("name", feed + " - Reference - audit log reference");
         assertThat(documentation((String) kept.getFirst().get("uuid"))).as("its tables as the vendor wrote them")
                 .contains("| 4625 | An account failed to log on |");
 
@@ -214,8 +214,8 @@ class TestE2eSourceDocs extends AbstractE2eTest {
         final Map<String, Object> result = agreed("promote_build", args("build", build, "destinations", Map.of(
                 "Feed", folder, "Pipeline", folder, "XSLT", folder, "TextConverter", folder)));
         dump("promote_build", result.get("promoted"));
-        for (final String name : List.of("Acme directory source notes",
-                "Acme directory reference - audit log reference")) {
+        for (final String name : List.of(feed + " - Source notes",
+                feed + " - Reference - audit log reference")) {
             assertThat(documentsIn(folder, "Documentation", name)).as("'%s' beside the feed, in %s", name, folder)
                     .isNotEmpty();
         }

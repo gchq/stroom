@@ -56,6 +56,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -101,17 +102,41 @@ class TestSourceTypeGroups {
         Mockito.when(world.sampleStreamTexts.read(List.of(1L))).thenAnswer(inv -> new SampleStreamTexts.Texts(
                 Map.of("stream 1", sample), List.of()));
         // The build holds the feed's registry, as record_source_types made it.
-        world.world.inBuild(BUILD, DocumentationDoc.TYPE, "PEGA source types", "r");
+        world.world.inBuild(BUILD, DocumentationDoc.TYPE, "PEGA - Source types", "r");
         // The registry as last written, as the build holds it.
         Mockito.when(world.registries.registry(eq(BUILD), eq("PEGA"))).thenAnswer(inv -> Optional.of(written.isEmpty()
                 ? registry()
-                : new SourceTypeRegistries.Found(new SurveyRecord("r", "PEGA source types", written.getLast()), false,
+                : new SourceTypeRegistries.Found(new SurveyRecord("r", "PEGA - Source types", written.getLast()), false,
                         SourceTypeRegistry.read(written.getLast()))));
         Mockito.when(world.registries.writeRegistry(any(), eq(BUILD), eq("PEGA"), any(), anyString()))
                 .thenAnswer(inv -> {
                     written.add(inv.getArgument(4));
-                    return new SurveyRecord("r", "PEGA source types", inv.getArgument(4));
+                    return new SurveyRecord("r", "PEGA - Source types", inv.getArgument(4));
                 });
+    }
+
+    @Test
+    void theFeedsSharedModulesAreNamedFeedDashWhatAndNoGroupsXsltReadsAsOne() {
+        // External test note 2 (2026-12-01): '<feed> common' and '<feed> helpers' beside '<feed> - Survey'.
+        assertThat(SourceTypeGroups.commonName("ACME-DOOR")).isEqualTo("ACME-DOOR - Common");
+        assertThat(HelpersXslt.docName("ACME-DOOR")).isEqualTo("ACME-DOOR - Helpers");
+        assertThat(SourceTypeGroups.feedOfCommon("ACME-DOOR - Common V1.1")).contains("ACME-DOOR");
+        // Probe 2026-12-01: a group called "common" made 'ACME common V1.0', taken for the common module.
+        final String commonGroupXslt = SourceTypeGroups.pipelineName("ACME", "common");
+        assertThat(SourceTypeGroups.feedOfCommon(commonGroupXslt)).isEmpty();
+        assertThat(VersionNames.isModuleName(SourceTypeGroups.commonName("ACME"), commonGroupXslt)).isFalse();
+        assertThat(VersionNames.isModuleName(HelpersXslt.docName("ACME"),
+                SourceTypeGroups.pipelineName("ACME", "helpers"))).isFalse();
+    }
+
+    @Test
+    void aGroupNamedCommonOrHelpersIsRefusedInAnyCase() {
+        for (final String name : List.of("common", "COMMON", " helpers ")) {
+            assertThatThrownBy(() -> SourceTypeGroups.refuseReservedGroup(name)).as(name)
+                    .isInstanceOf(ToolRefusal.class)
+                    .hasMessageContaining("can't be called '" + name.strip() + "'");
+        }
+        SourceTypeGroups.refuseReservedGroup("common events");
     }
 
     @Test
@@ -225,30 +250,30 @@ class TestSourceTypeGroups {
                 "EventSource/Generator", "EventSource/Device");
         // The build holds the group, the feed's common module and helpers: no dispatcher.
         final Map<String, String> docs = xsltsInBuild();
-        assertThat(docs).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA common", "PEGA helpers");
+        assertThat(docs).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA - Common", "PEGA - Helpers");
         // The group keeps its mapping, its module importing the build's common module by UUID (which imports the
         // helpers), with the registry's rows to tell its records by; the wrapper's entries went to the common module.
         final XsltDoc groupXslt = world.xslt(docs.get("PEGA PEGA security V1.0"));
         final TranslationMapping kept = keptMapping(groupXslt);
         assertThat(kept.module().kind()).isEqualTo(SourceTypeModule.GROUP);
-        assertThat(kept.module().common()).isEqualTo("uuid='" + docs.get("PEGA common") + "', name='PEGA common'");
+        assertThat(kept.module().common()).isEqualTo("uuid='" + docs.get("PEGA - Common") + "', name='PEGA - Common'");
         assertThat(kept.module().helpers()).isNull();
         assertThat(kept.module().rows()).extracting(SourceTypeModule.Row::name).containsExactly("PegaSecurityEvent",
                 "PegaIntegration", "PegaDB");
         assertThat(kept.common()).isEmpty();
-        assertThat(ModuleChecks.hrefs(groupXslt.getData())).containsExactly("uuid='" + docs.get("PEGA common")
-                                                                            + "', name='PEGA common'");
+        assertThat(ModuleChecks.hrefs(groupXslt.getData())).containsExactly("uuid='" + docs.get("PEGA - Common")
+                                                                            + "', name='PEGA - Common'");
         assertThat(groupXslt.getData()).contains("<xsl:template match=\"/\">", "<Events Version=",
                 "mode=\"pega_security\"", "$value = 'PegaDB'");
-        final XsltDoc commonXslt = world.xslt(docs.get("PEGA common"));
-        assertThat(ModuleChecks.hrefs(commonXslt.getData())).containsExactly("uuid='" + docs.get("PEGA helpers")
-                                                                             + "', name='PEGA helpers'");
+        final XsltDoc commonXslt = world.xslt(docs.get("PEGA - Common"));
+        assertThat(ModuleChecks.hrefs(commonXslt.getData())).containsExactly("uuid='" + docs.get("PEGA - Helpers")
+                                                                             + "', name='PEGA - Helpers'");
         final TranslationMapping common = keptMapping(commonXslt);
         assertThat(common.module().kind()).isEqualTo(SourceTypeModule.COMMON);
         // The feed's shared decisions replace the mapping's: the registry's Environment.
         assertThat(ToolJson.dumps(common.toJson(DumpMode.COMPACT)))
                 .contains("\"value\": \"Prod\"").doesNotContain("Test");
-        assertThat(world.xslt(docs.get("PEGA helpers")).getData()).isEqualTo(HelpersXslt.generate());
+        assertThat(world.xslt(docs.get("PEGA - Helpers")).getData()).isEqualTo(HelpersXslt.generate());
         // The registry's row translated, by the group and its XSLT.
         final Map<String, Object> row = rowNamed(written.getLast(), "PegaSecurityEvent");
         assertThat(row).containsEntry("status", SourceTypeRegistry.TRANSLATED).containsEntry("group",
@@ -269,7 +294,7 @@ class TestSourceTypeGroups {
         final Map<String, Object> saved = world.call(tool, given);
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA common", "PEGA helpers");
+        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA - Common", "PEGA - Helpers");
         final String uuid = xsltsInBuild().get("PEGA PEGA security V1.0");
         assertThat(JsonValues.mapOrEmpty(saved.get("saved"))).containsEntry("name", "PEGA PEGA security V1.0");
         assertThat(String.valueOf(saved.get("name_note"))).contains("'PEGA PEGA security V1.0'",
@@ -283,7 +308,7 @@ class TestSourceTypeGroups {
         final Map<String, Object> again = world.call(tool, given);
 
         assertThat(again.get("problems")).as("%s", again).isEqualTo(List.of());
-        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA common", "PEGA helpers");
+        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA - Common", "PEGA - Helpers");
         assertThat(JsonValues.mapOrEmpty(again.get("saved"))).containsEntry("uuid", uuid);
         assertThat(again).doesNotContainKey("name_note");
     }
@@ -323,20 +348,20 @@ class TestSourceTypeGroups {
     void aSecondGroupLeavesTheWrappersPartsToTheCommonModule() {
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final Map<String, String> before = xsltsInBuild();
-        final String commonCode = world.xslt(before.get("PEGA common")).getData();
+        final String commonCode = world.xslt(before.get("PEGA - Common")).getData();
 
         final Map<String, Object> saved = world.call(tool, args(integration(), "PEGA integration",
                 List.of("PegaIntegration")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
         final Map<String, String> docs = xsltsInBuild();
-        assertThat(docs.get("PEGA common")).isEqualTo(before.get("PEGA common"));
-        assertThat(world.xslt(docs.get("PEGA common")).getData()).isEqualTo(commonCode);
+        assertThat(docs.get("PEGA - Common")).isEqualTo(before.get("PEGA - Common"));
+        assertThat(world.xslt(docs.get("PEGA - Common")).getData()).isEqualTo(commonCode);
         final TranslationMapping kept = keptMapping(world.xslt(docs.get("PEGA PEGA integration V1.0")));
         // Its wrapper entries are the common module's (its own System Name aside): left to it.
         assertThat(kept.common()).isEmpty();
         assertThat(ModuleChecks.hrefs(world.xslt(docs.get("PEGA PEGA integration V1.0")).getData())).singleElement()
-                .satisfies(href -> assertThat(href).contains(docs.get("PEGA common")));
+                .satisfies(href -> assertThat(href).contains(docs.get("PEGA - Common")));
 
         // Regenerated from its kept mapping alone, by uuid: built again as the group it is.
         final Map<String, Object> again = world.call(tool, Map.of("uuid", docs.get("PEGA PEGA integration V1.0"),
@@ -358,10 +383,10 @@ class TestSourceTypeGroups {
                 .doesNotContain("EventSource/System").contains("EventTime", "EventSource/Device");
         final Map<String, String> docs = xsltsInBuild();
         // The feed's common module holds no group's names, nor a System part to call.
-        final TranslationMapping common = keptMapping(world.xslt(docs.get("PEGA common")));
+        final TranslationMapping common = keptMapping(world.xslt(docs.get("PEGA - Common")));
         assertThat(common.common()).noneSatisfy(entry -> assertThat(entry.strippedPath())
                 .startsWith("EventSource/System"));
-        assertThat(world.xslt(docs.get("PEGA common")).getData()).doesNotContain("PEGA Security", "PEGA DB");
+        assertThat(world.xslt(docs.get("PEGA - Common")).getData()).doesNotContain("PEGA Security", "PEGA DB");
         // The group writes its own System, each record's name by its source type.
         final XsltDoc group = world.xslt(docs.get("PEGA PEGA app V1.0"));
         assertThat(ToolJson.dumps(keptMapping(group).toJson(DumpMode.COMPACT)))
@@ -390,13 +415,13 @@ class TestSourceTypeGroups {
     @Test
     void aLaterGroupNamedPerSourceTypeDoesntLeaveItsSystemToTheCommonModule() {
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
-        final String commonCode = world.xslt(xsltsInBuild().get("PEGA common")).getData();
+        final String commonCode = world.xslt(xsltsInBuild().get("PEGA - Common")).getData();
 
         final Map<String, Object> saved = world.call(tool, args(perSourceType(integration(), "PegaIntegration",
                 "PEGA Calls"), "PEGA rest", List.of("PegaIntegration", "PegaDB")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(world.xslt(xsltsInBuild().get("PEGA common")).getData()).isEqualTo(commonCode);
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).isEqualTo(commonCode);
         final XsltDoc rest = world.xslt(xsltsInBuild().get("PEGA PEGA rest V1.0"));
         // The common module's System part not called: the group writes its own.
         assertThat(rest.getData()).doesNotContain("name=\"pega_common_system\"").contains("pega_common_device");
@@ -416,11 +441,11 @@ class TestSourceTypeGroups {
         final Map<String, String> first = xsltsInBuild();
         final String folder = world.world.folder("System/Feeds/PEGA").uuid;
         first.values().forEach(uuid -> world.world.move(uuid, folder));
-        final String commonCode = world.xslt(first.get("PEGA common")).getData();
+        final String commonCode = world.xslt(first.get("PEGA - Common")).getData();
         final String securityCode = world.xslt(first.get("PEGA PEGA security V1.0")).getData();
         final String promoted = written.getLast();
         Mockito.when(world.registries.registry(isNull(), eq("PEGA"))).thenReturn(Optional.of(
-                new SourceTypeRegistries.Found(new SurveyRecord("p", "PEGA source types", promoted), true,
+                new SourceTypeRegistries.Found(new SurveyRecord("p", "PEGA - Source types", promoted), true,
                         SourceTypeRegistry.read(promoted))));
         written.add(registry().doc().text());
         final Map<String, Object> mapping = withGenerator(integration(), "Pega integration bus");
@@ -433,11 +458,11 @@ class TestSourceTypeGroups {
         assertThat(xsltsInBuild()).containsOnlyKeys("PEGA PEGA integration V1.0");
         final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0"));
         assertThat(group.getData()).contains("Pega integration bus", "pega_common_event_time",
-                "uuid='" + first.get("PEGA common") + "'").doesNotContain("pega_common_generator");
+                "uuid='" + first.get("PEGA - Common") + "'").doesNotContain("pega_common_generator");
         assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
                 .anySatisfy(note -> assertThat(note).startsWith("EventSource/Generator: this group writes its own"));
         // The shared module and the first group's events as they were.
-        assertThat(world.xslt(first.get("PEGA common")).getData()).isEqualTo(commonCode).contains("Pega")
+        assertThat(world.xslt(first.get("PEGA - Common")).getData()).isEqualTo(commonCode).contains("Pega")
                 .doesNotContain("Pega integration bus");
         assertThat(world.xslt(first.get("PEGA PEGA security V1.0")).getData()).isEqualTo(securityCode);
     }
@@ -455,7 +480,7 @@ class TestSourceTypeGroups {
         final Map<String, Object> refused = world.call(tool, args(integration(), "PEGA integration",
                 List.of("PegaIntegration")));
 
-        assertThat(String.valueOf(refused.get("error"))).contains("common module ('PEGA common') can't be found",
+        assertThat(String.valueOf(refused.get("error"))).contains("common module ('PEGA - Common') can't be found",
                 "'PEGA security'", "Nothing was saved");
         assertThat(xsltsInBuild()).isEmpty();
     }
@@ -477,7 +502,7 @@ class TestSourceTypeGroups {
                 .filter(intro -> intro.startsWith("The Generator this group gives")).findFirst().orElseThrow());
         assertThat(ToolJson.dumps(world.formsShown.get(asked))).contains("\"examples\": [\"Pega platform\"]");
         final Map<String, String> docs = xsltsInBuild();
-        final XsltDoc common = world.xslt(docs.get("PEGA common"));
+        final XsltDoc common = world.xslt(docs.get("PEGA - Common"));
         assertThat(common.getData()).contains("PEGA audit trail").doesNotContain("PEGA Security");
         final XsltDoc group = world.xslt(docs.get("PEGA PEGA security V1.0"));
         assertThat(group.getData()).contains("Pega platform (PEGA Security)").doesNotContain("pega_common_generator");
@@ -500,7 +525,7 @@ class TestSourceTypeGroups {
                 List.of("PegaSecurityEvent")));
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        final String common = xsltsInBuild().get("PEGA common");
+        final String common = xsltsInBuild().get("PEGA - Common");
         assertThat(world.xslt(common).getData()).contains(FeedGenerators.PLACEHOLDER)
                 .doesNotContain("PEGA Security");
         assertThat(world.xslt(xsltsInBuild().get("PEGA PEGA security V1.0")).getData())
@@ -514,7 +539,7 @@ class TestSourceTypeGroups {
         final Map<String, Object> again = world.call(tool, given);
 
         assertThat(again.get("problems")).as("%s", again).isEqualTo(List.of());
-        assertThat(xsltsInBuild().get("PEGA common")).isEqualTo(common);
+        assertThat(xsltsInBuild().get("PEGA - Common")).isEqualTo(common);
         assertThat(world.xslt(common).getData()).contains("PEGA audit trail")
                 .doesNotContain(FeedGenerators.PLACEHOLDER);
         assertThat(JsonValues.mapOrEmpty(SourceTypeRegistry.read(written.getLast()).get("generator")))
@@ -528,7 +553,7 @@ class TestSourceTypeGroups {
                 .data("<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"3.0\">"
                       + "<xsl:template name=\"event-meta\"><Meta/></xsl:template></xsl:stylesheet>").build());
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
-        final String commonUuid = xsltsInBuild().get("PEGA common");
+        final String commonUuid = xsltsInBuild().get("PEGA - Common");
         final Map<String, Object> calling = new LinkedHashMap<>(integration());
         calling.put("shared", List.of(Map.of("href", SourceTypeGroups.href("u-meta", "Event Meta"), "template",
                 "event-meta", "at", "Meta")));
@@ -538,7 +563,7 @@ class TestSourceTypeGroups {
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
         // The common module saved again, in place, importing the library; the group imports only the common module.
-        assertThat(xsltsInBuild().get("PEGA common")).isEqualTo(commonUuid);
+        assertThat(xsltsInBuild().get("PEGA - Common")).isEqualTo(commonUuid);
         assertThat(ModuleChecks.hrefs(world.xslt(commonUuid).getData()))
                 .anySatisfy(href -> assertThat(href).contains("u-meta"));
         final String integrationCode = world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.0")).getData();
@@ -566,7 +591,7 @@ class TestSourceTypeGroups {
         assertThat(String.valueOf(group.get("group_next"))).contains("create_feed", "group='PEGA integration'",
                 "create_pipeline", "the group's XSLT", "'PEGA PEGA integration V1.0'");
         assertThat(xsltsInBuild()).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA PEGA integration V1.0",
-                "PEGA common", "PEGA helpers");
+                "PEGA - Common", "PEGA - Helpers");
         // The registry says where it goes: its output feed to make, its reference data kept.
         // The registry says where it goes: its own pipeline to make, its output feed to make, its reference data
         // kept; the other group's Events go into the feed's.
@@ -608,8 +633,8 @@ class TestSourceTypeGroups {
         final Map<String, String> docs = xsltsInBuild();
         final List<Map<String, Object>> listed = List.of(
                 doc(docs.get("PEGA PEGA security V1.0"), "PEGA PEGA security V1.0", null),
-                doc(docs.get("PEGA helpers"), "PEGA helpers", "o-helpers"),
-                doc(docs.get("PEGA common"), "PEGA common", "o-common"));
+                doc(docs.get("PEGA - Helpers"), "PEGA - Helpers", "o-helpers"),
+                doc(docs.get("PEGA - Common"), "PEGA - Common", "o-common"));
 
         final List<String> done = world.groups.toOriginals(world.context(), BUILD, listed);
 
@@ -618,9 +643,9 @@ class TestSourceTypeGroups {
         // The group (new) imports the common module's original, which imports the helpers' original; the kept
         // mappings name them too.
         assertThat(world.xslt(docs.get("PEGA PEGA security V1.0")).getData()).contains("uuid='o-common'")
-                .doesNotContain("uuid='" + docs.get("PEGA common") + "'");
+                .doesNotContain("uuid='" + docs.get("PEGA - Common") + "'");
         assertThat(keptMapping(world.xslt(docs.get("PEGA PEGA security V1.0"))).module().common()).contains("o-common");
-        assertThat(world.xslt(docs.get("PEGA common")).getData()).contains("uuid='o-helpers'");
+        assertThat(world.xslt(docs.get("PEGA - Common")).getData()).contains("uuid='o-helpers'");
     }
 
     @Test
@@ -669,7 +694,7 @@ class TestSourceTypeGroups {
         assertThat(group).containsEntry("name", "PEGA back end").containsEntry("mode", "pega_back_end");
         assertThat(JsonValues.strings(group.get("source_types"))).containsExactly("PegaIntegration", "PegaDB");
         // One XSLT, one pipeline, for both source types; the third passed over.
-        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA PEGA back end V1.0", "PEGA common", "PEGA helpers");
+        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA PEGA back end V1.0", "PEGA - Common", "PEGA - Helpers");
         assertThat(ModuleChecks.marker(world.xslt(xsltsInBuild().get("PEGA PEGA back end V1.0")).getData()))
                 .hasValueSatisfying(marker -> assertThat(marker.sourceTypes()).containsExactly("PegaIntegration",
                         "PegaDB"));
@@ -1055,7 +1080,7 @@ class TestSourceTypeGroups {
         // Decided by the user (2026-11-17): a promoted module is never changed in place. The group's new version
         // imports the common module's new version; the feed's other group keeps importing the one it imports.
         final Map<String, String> promoted = promotedFeed();
-        final String commonCode = world.xslt(promoted.get("PEGA common")).getData();
+        final String commonCode = world.xslt(promoted.get("PEGA - Common")).getData();
         final String securityCode = world.xslt(promoted.get("PEGA PEGA security V1.0")).getData();
         eventMetaLibrary();
         final Map<String, Object> calling = new LinkedHashMap<>(integration());
@@ -1069,19 +1094,19 @@ class TestSourceTypeGroups {
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
         // The common module's new version (V1.1: the promoted one has no version of its own), not the helpers'.
-        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA common V1.1", "PEGA PEGA integration V1.1");
-        final String common = xsltsInBuild().get("PEGA common V1.1");
+        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA - Common V1.1", "PEGA PEGA integration V1.1");
+        final String common = xsltsInBuild().get("PEGA - Common V1.1");
         assertThat(world.world.records().entry(BUILD, common)).containsEntry("version_of", promoted.get(
-                "PEGA common")).doesNotContainKey("copy_of");
+                "PEGA - Common")).doesNotContainKey("copy_of");
         assertThat(ModuleChecks.hrefs(world.xslt(common).getData()))
                 .anySatisfy(href -> assertThat(href).contains("u-meta"))
-                .anySatisfy(href -> assertThat(href).contains(promoted.get("PEGA helpers")));
+                .anySatisfy(href -> assertThat(href).contains(promoted.get("PEGA - Helpers")));
         assertThat(ModuleChecks.hrefs(world.xslt(xsltsInBuild().get("PEGA PEGA integration V1.1")).getData()))
-                .singleElement().satisfies(href -> assertThat(href).contains(common, "PEGA common V1.1"));
+                .singleElement().satisfies(href -> assertThat(href).contains(common, "PEGA - Common V1.1"));
         // Nothing promoted rewritten: the other group imports the promoted common module as before.
-        assertThat(world.xslt(promoted.get("PEGA common")).getData()).isEqualTo(commonCode);
+        assertThat(world.xslt(promoted.get("PEGA - Common")).getData()).isEqualTo(commonCode);
         assertThat(world.xslt(promoted.get("PEGA PEGA security V1.0")).getData()).isEqualTo(securityCode)
-                .contains("uuid='" + promoted.get("PEGA common") + "'");
+                .contains("uuid='" + promoted.get("PEGA - Common") + "'");
         assertThat(JsonValues.strings(JsonValues.mapOrEmpty(saved.get("group")).get("notes")))
                 .anySatisfy(note -> assertThat(note).contains("event-meta", "as a new version of it in this build"));
         // The registry names the feed's newest, for a new group to import.
@@ -1090,21 +1115,21 @@ class TestSourceTypeGroups {
 
         // Saved again in the build: its new version changed where it is, not another made.
         world.call(tool, again);
-        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA common V1.1", "PEGA PEGA integration V1.1");
+        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA - Common V1.1", "PEGA PEGA integration V1.1");
 
         // The feed's groups import different versions: said, as information.
         assertThat(world.groups.mixedModuleVersions(BUILD)).singleElement().satisfies(line -> assertThat(line)
-                .contains("different versions of its common module", "'PEGA common' (PEGA security)",
-                        "'PEGA common V1.1' (PEGA integration)"));
+                .contains("different versions of its common module", "'PEGA - Common' (PEGA security)",
+                        "'PEGA - Common V1.1' (PEGA integration)"));
     }
 
     @Test
     void aCommonModulesFeedIsToldFromItsNameOrAVersionOfIt() {
         // Seen reviewing the docs' group line: a version's name no longer ended with " common".
-        assertThat(SourceTypeGroups.feedOfCommon("PEGA common")).contains("PEGA");
-        assertThat(SourceTypeGroups.feedOfCommon("PEGA common V1.1")).contains("PEGA");
-        assertThat(SourceTypeGroups.feedOfCommon("ACME common feed common V2")).contains("ACME common feed");
-        assertThat(SourceTypeGroups.feedOfCommon("PEGA helpers V1.1")).isEmpty();
+        assertThat(SourceTypeGroups.feedOfCommon("PEGA - Common")).contains("PEGA");
+        assertThat(SourceTypeGroups.feedOfCommon("PEGA - Common V1.1")).contains("PEGA");
+        assertThat(SourceTypeGroups.feedOfCommon("ACME common feed - Common V2")).contains("ACME common feed");
+        assertThat(SourceTypeGroups.feedOfCommon("PEGA - Helpers V1.1")).isEmpty();
         assertThat(SourceTypeGroups.feedOfCommon("PEGA common copy")).isEmpty();
         assertThat(SourceTypeGroups.feedOfCommon(null)).isEmpty();
     }
@@ -1114,15 +1139,15 @@ class TestSourceTypeGroups {
         // The generator writes the helpers otherwise now: a promoted one changes only by a new version, and the
         // common module importing it (by UUID) is a new version too, imported only by the build's group.
         final Map<String, String> promoted = promotedFeed();
-        final String helpers = promoted.get("PEGA helpers");
+        final String helpers = promoted.get("PEGA - Helpers");
         final String older = HelpersXslt.generate().replaceFirst("version=\"" + HelpersXslt.VERSION + "\"",
                 "version=\"0\"");
         assertThat(HelpersXslt.isCurrent(older)).isFalse();
         // As the tools saved them, an older generator's: out of date, not edited by hand (which is asked about).
         world.world.docs.put(helpers, world.xslt(helpers).copy().data(older).description(XsltVersionHistory
-                .withPending(world.xslt(helpers).getDescription(), null, "jane", "Older helpers", "stroom-mcp 0.1",
+                .withPending(world.xslt(helpers).getDescription(), null, "jane", "Older - Helpers", "stroom-mcp 0.1",
                         Instant.parse("2026-10-01T00:00:00Z"), older)).build());
-        final String commonCode = world.xslt(promoted.get("PEGA common")).getData();
+        final String commonCode = world.xslt(promoted.get("PEGA - Common")).getData();
         final Map<String, Object> again = new LinkedHashMap<>(args(security(), "PEGA security",
                 List.of("PegaSecurityEvent")));
         again.remove("own_output_feed");
@@ -1130,23 +1155,24 @@ class TestSourceTypeGroups {
         final Map<String, Object> saved = world.call(tool, again);
 
         assertThat(saved.get("problems")).as("%s", saved).isEqualTo(List.of());
-        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA helpers V1.1", "PEGA common V1.1", "PEGA PEGA security V1.1");
-        final String helpersVersion = xsltsInBuild().get("PEGA helpers V1.1");
-        final String commonVersion = xsltsInBuild().get("PEGA common V1.1");
+        assertThat(xsltsInBuild()).containsOnlyKeys("PEGA - Helpers V1.1", "PEGA - Common V1.1",
+                "PEGA PEGA security V1.1");
+        final String helpersVersion = xsltsInBuild().get("PEGA - Helpers V1.1");
+        final String commonVersion = xsltsInBuild().get("PEGA - Common V1.1");
         assertThat(world.xslt(helpersVersion).getData()).isEqualTo(HelpersXslt.generate());
         assertThat(world.world.records().entry(BUILD, helpersVersion)).containsEntry("version_of", helpers);
         assertThat(ModuleChecks.hrefs(world.xslt(commonVersion).getData())).singleElement()
-                .isEqualTo(SourceTypeGroups.href(helpersVersion, "PEGA helpers V1.1"));
+                .isEqualTo(SourceTypeGroups.href(helpersVersion, "PEGA - Helpers V1.1"));
         assertThat(keptMapping(world.xslt(commonVersion)).module().helpers())
-                .isEqualTo(SourceTypeGroups.href(helpersVersion, "PEGA helpers V1.1"));
+                .isEqualTo(SourceTypeGroups.href(helpersVersion, "PEGA - Helpers V1.1"));
         assertThat(ModuleChecks.hrefs(world.xslt(xsltsInBuild().get("PEGA PEGA security V1.1")).getData()))
                 .singleElement().satisfies(href -> assertThat(href).contains(commonVersion));
         // The promoted ones as they were: the other group's chain is production's.
         assertThat(world.xslt(helpers).getData()).isEqualTo(older);
-        assertThat(world.xslt(promoted.get("PEGA common")).getData()).isEqualTo(commonCode);
+        assertThat(world.xslt(promoted.get("PEGA - Common")).getData()).isEqualTo(commonCode);
         assertThat(world.groups.mixedModuleVersions(BUILD)).hasSize(2)
-                .anySatisfy(line -> assertThat(line).contains("helpers", "'PEGA helpers' (PEGA integration)",
-                        "'PEGA helpers V1.1' (PEGA security)"));
+                .anySatisfy(line -> assertThat(line).contains("helpers", "'PEGA - Helpers' (PEGA integration)",
+                        "'PEGA - Helpers V1.1' (PEGA security)"));
     }
 
     @Test
@@ -1206,7 +1232,7 @@ class TestSourceTypeGroups {
         assertThat(run.outputFeed()).isEmpty();
         assertThat(world.groups.groupOf(BUILD, xsltsInBuild().get("PEGA PEGA security V1.0")))
                 .hasValueSatisfying(found -> assertThat(found.group()).isEqualTo("PEGA security"));
-        assertThat(world.groups.groupOf(BUILD, xsltsInBuild().get("PEGA common"))).isEmpty();
+        assertThat(world.groups.groupOf(BUILD, xsltsInBuild().get("PEGA - Common"))).isEmpty();
     }
 
     @Test
@@ -1296,7 +1322,7 @@ class TestSourceTypeGroups {
     private static String securityDraft() {
         final TranslationMapping mapping = TranslationMapping.parse(security());
         final TranslationMapping alone = mapping.withModule(new SourceTypeModule(SourceTypeModule.GROUP,
-                "PEGA security", "pega_security", List.of("PegaSecurityEvent"), null, "PEGA helpers", List.of(), null,
+                "PEGA security", "pega_security", List.of("PegaSecurityEvent"), null, "PEGA - Helpers", List.of(), null,
                 "sourcetype", List.of(new SourceTypeModule.Row("PegaSecurityEvent", "value", "PegaSecurityEvent"))));
         final XsltGenerator.Generated generated = XsltGenerator.generate(alone, TranslationWorld.SCHEMA,
                 TranslationWorld.VERSION);
@@ -1373,12 +1399,12 @@ class TestSourceTypeGroups {
                 "MicrosoftTeams"), "by", "user", "at", "2026-11-23T00:00:00Z"));
         azure.add(SourceTypeRegistry.render(state));
         Mockito.when(world.registries.registry(eq(BUILD), eq(AZURE))).thenAnswer(inv -> Optional.of(
-                new SourceTypeRegistries.Found(new SurveyRecord("az", AZURE + " source types", azure.getLast()),
+                new SourceTypeRegistries.Found(new SurveyRecord("az", AZURE + " - Source types", azure.getLast()),
                         false, SourceTypeRegistry.read(azure.getLast()))));
         Mockito.when(world.registries.writeRegistry(any(), eq(BUILD), eq(AZURE), any(), anyString()))
                 .thenAnswer(inv -> {
                     azure.add(inv.getArgument(4));
-                    return new SurveyRecord("az", AZURE + " source types", inv.getArgument(4));
+                    return new SurveyRecord("az", AZURE + " - Source types", inv.getArgument(4));
                 });
         sample = """
                 {"CreationTime": "2026-11-10T00:00:15.000Z", "Workload": "ExchangeOnline", "Operation": "Send", \
@@ -1437,8 +1463,8 @@ class TestSourceTypeGroups {
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         world.call(tool, args(integration(), "PEGA integration", List.of("PegaIntegration")));
         final Map<String, String> docs = xsltsInBuild();
-        assertThat(docs).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA PEGA integration V1.0", "PEGA common",
-                "PEGA helpers");
+        assertThat(docs).containsOnlyKeys("PEGA PEGA security V1.0", "PEGA PEGA integration V1.0", "PEGA - Common",
+                "PEGA - Helpers");
         final String folder = world.world.folder("System/Feeds/PEGA").uuid;
         docs.values().forEach(uuid -> world.world.move(uuid, folder));
         world.world.add("Pipeline", "PEGA PEGA security", folder, "o-security");
@@ -1553,7 +1579,7 @@ class TestSourceTypeGroups {
         state.put("system_name", "PEGA");
         state.put("rows", List.of(row("PegaSecurityEvent", "PEGA Security"), row("PegaIntegration", null),
                 row("PegaDB", null)));
-        return new SourceTypeRegistries.Found(new SurveyRecord("r", "PEGA source types",
+        return new SourceTypeRegistries.Found(new SurveyRecord("r", "PEGA - Source types",
                 SourceTypeRegistry.render(state)), false, state);
     }
 

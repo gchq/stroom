@@ -422,9 +422,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Optional<String> unsurveyed = unsurveyed(build);
         final Optional<String> carried = carriedFromPromoted(build);
         final String givenSource = stringArg(call, SOURCE_ARG);
-        final Map<String, Object> notesNow = notes.notesOf(context, build, givenSource);
+        final Map<String, Object> notesNow = notes.notesOf(build);
+        // The source the notes' text is of (their doc is named for the build's feed, whatever is given).
         final String source = NullSafe.nonBlankStringElse(givenSource,
-                NullSafe.nonBlankStringElse(ToolText.str(notesNow.getOrDefault("source", "")), build));
+                NullSafe.nonBlankStringElse(ToolText.str(notesNow.getOrDefault("source", "")),
+                        NullSafe.nonBlankStringElse(BuildDocFeed.of(plan, build), build)));
         final Calling calling = new Calling(call, context, build, source, notesNow, current(build, notesNow));
         final List<Map<?, ?>> proposals = RecordSourceNotesTool.objects(call, PROPOSALS_ARG);
         final List<String> explain = CatalogueExplanations.explainArg(call);
@@ -622,7 +624,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return result;
         }
         final Map<String, Object> described = inPlaceProvider.get().describe(calling.context(), calling.build(),
-                calling.source(), scope, feeds.get());
+                scope, feeds.get());
         result.put(STATUS, described.remove(STATUS));
         result.putAll(described);
         if ("described_in_place".equals(result.get(STATUS))) {
@@ -1330,7 +1332,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (!roles.isEmpty()) {
                 details.put("timeline roles", new Consent.Listed(roles));
             }
-            final DocRef notesDoc = notes.notesDoc(calling.build(), calling.source());
+            final DocRef notesDoc = notes.notesDoc(calling.build());
             details.put("every row", notesDoc.getName());
             final Consent.Request request = Consent.Request.confirmation(NAME, formText(accept), details)
                     // The acceptance a button, the user's amendments or question typed under it (asked for by the
@@ -1700,7 +1702,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // The source notes doc, where every row is: linked as the caller opens documents (Stroom AI's chat, or Stroom's
     // URL for a client outside it), at its top; its name quoted before it exists.
     private String notesLink(final Calling calling) {
-        final DocRef notesDoc = notes.notesDoc(calling.build(), calling.source());
+        final DocRef notesDoc = notes.notesDoc(calling.build());
         return notesDoc.getUuid() == null
                 ? "'" + notesDoc.getName() + "'"
                 : calling.context().links().document(notesDoc);

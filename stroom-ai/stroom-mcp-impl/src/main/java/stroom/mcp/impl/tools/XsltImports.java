@@ -53,7 +53,7 @@ final class XsltImports {
 
     /// @param href An import's href.
     /// @return It as said to the user: the name it gives, quoted, with its UUID where it gives one
-    /// (`'ACME common' (u-1)`); else the href, quoted.
+    /// (`'ACME - Common' (u-1)`); else the href, quoted.
     static String named(final String href) {
         final Matcher name = NAME_PART.matcher(NullSafe.string(href));
         if (!name.find()) {

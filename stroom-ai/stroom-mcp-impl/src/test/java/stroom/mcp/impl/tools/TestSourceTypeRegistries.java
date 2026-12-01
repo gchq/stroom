@@ -52,7 +52,7 @@ class TestSourceTypeRegistries {
 
     private static final String BUILD = "pega-v2";
     private static final String FEED = "PEGA";
-    private static final String REGISTRY = "PEGA source types";
+    private static final String REGISTRY = "PEGA - Source types";
 
     private final WriteGuard guard = Mockito.mock(WriteGuard.class);
     private final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);

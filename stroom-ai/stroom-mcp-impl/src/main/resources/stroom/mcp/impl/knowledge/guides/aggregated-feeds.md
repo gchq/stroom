@@ -34,7 +34,7 @@ Terms:
   `|`), each item stripped and compared exactly. A combination's row matches each part: `Teams System = Teams +
   System`, `Teams = Teams + *` (`*` any value, none too; a part of no value falls to `(no value)` otherwise). Rows are tried in order: of a list holding several rows' items, the
   first row's takes the record, so put the rarer, more telling item first.
-* **Registry**: `<feed> source types`, a Documentation doc made in the build and promoted beside the feed. One row a
+* **Registry**: `<feed> - Source types`, a Documentation doc made in the build and promoted beside the feed. One row a
   source type, tried in order (the first match wins), each with its status: `translated`, `parked` (for a later
   build), `dropped` (never, on the user's word) or `new` (met after the registry was made).
 * **Scope**: the source types a build covers, which are its one source type group. The survey, samples,
@@ -105,8 +105,8 @@ is a later build's, after this one is promoted.
 * A group's XSLT translates each of its source types; within them, its rules tell the event types apart.
 * A group's events come only from its own source types: a value naming one of the feed's other source types (a
   Device or System Name, say) doesn't belong in its translation.
-* The first group of a feed makes `<feed> common` (the wrapper's or record's shared Event parts: time, System,
-  Generator, Device, and the site's shared calls) and `<feed> helpers`; later groups reuse them and keep only what
+* The first group of a feed makes `<feed> - Common` (the wrapper's or record's shared Event parts: time, System,
+  Generator, Device, and the site's shared calls) and `<feed> - Helpers`; later groups reuse them and keep only what
   differs, said in `group.notes` (a shared call of a later group's is added to the common module). A group writes
   its whole Event. Imports are a chain: the group imports only the common module, which imports the helpers and the
   site's libraries; a module imported twice in one stylesheet is refused.
@@ -199,7 +199,7 @@ is held while a clash remains, and refuses a plan naming another group's index n
   lacks, only ever added) and the index changes (fields added, forward only).
 * One open build per aggregated feed: another is refused, naming the open one. Finish (promote) or abandon it first.
 * A later build never changes a promoted common or helpers module in place: a change to one (a shared call added,
-  the helpers out of date) makes a new version of it, `<feed> common V1.1` (one with no version is V1.0), imported
+  the helpers out of date) makes a new version of it, `<feed> - Common V1.1` (one with no version is V1.0), imported
   only by the build's group; the feed's other groups keep the versions they import. Promotion puts it in a version
   folder beside its predecessor's (`Common/V1.1`). When groups import different versions, `module_versions` (build_status,
   review_coverage) says so: information, nothing to fix. An older build's working copy of a module is refused at

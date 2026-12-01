@@ -44,7 +44,7 @@ import java.util.regex.Pattern;
 /// Source notes: what the user's vendor or event reference documentation says about a source, kept so the tools use
 /// it.
 ///
-/// record_source_notes keeps the documents themselves verbatim (Documentation docs `<source> reference - <title>`,
+/// record_source_notes keeps the documents themselves verbatim (Documentation docs `<feed> - Reference - <title>`,
 /// to read and search later) and the notes condensed from them: a field dictionary (each source field's meaning, its
 /// codes, the event-logging element it belongs in); catalogue_event_types keeps the catalogue of event types
 /// beside it (stroom-ai/DESIGN.md, Event type catalogue: each event type, how its records are recognised, and what
@@ -61,10 +61,6 @@ import java.util.regex.Pattern;
 /// `event_logging_path`, `values`), the catalogue ([#CATALOGUE_KEYS]), `documents` and `references`.
 public final class SourceNotes {
 
-    /// The end of a notes doc's name: `<source> source notes`.
-    public static final String NOTES_SUFFIX = " source notes";
-    /// Between the source and the title in a kept document's name: `<source> reference - <title>`.
-    public static final String REFERENCE_INFIX = " reference - ";
 
     // What a draft entry read from a field's own values, kept when a note maps the field elsewhere.
     private static final List<String> KEPT_FROM_VALUES = List.of("time_format", "timezone");

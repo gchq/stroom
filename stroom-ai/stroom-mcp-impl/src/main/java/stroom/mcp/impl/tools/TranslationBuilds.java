@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -640,7 +641,7 @@ class TranslationBuilds {
                 .build()).getVersion();
     }
 
-    /// The source notes kept in a build (its `<source> source notes` docs), read as one.
+    /// The source notes kept in a build (its `<feed> - Source notes` doc), read as one.
     ///
     /// @param build The build.
     /// @return `fields` and the catalogue ([SourceNotes#merged]); none when the build can't be listed (notes are
@@ -649,7 +650,8 @@ class TranslationBuilds {
         final List<Map<String, Object>> found = new ArrayList<>();
         try {
             for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
-                if (DocumentationDoc.TYPE.equals(doc.type()) && doc.name().endsWith(SourceNotes.NOTES_SUFFIX)) {
+                if (DocumentationDoc.TYPE.equals(doc.type())
+                    && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES)) {
                     documentAccess.read(doc.docRef(), DocumentationDoc.class)
                             .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)))
                             .ifPresent(found::add);
@@ -675,7 +677,8 @@ class TranslationBuilds {
         }
         try {
             for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
-                if (DocumentationDoc.TYPE.equals(doc.type()) && doc.name().endsWith(SourceNotes.NOTES_SUFFIX)) {
+                if (DocumentationDoc.TYPE.equals(doc.type())
+                    && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES)) {
                     final Optional<Map<String, Object>> notes = documentAccess.read(doc.docRef(),
                                     DocumentationDoc.class)
                             .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)))
@@ -712,7 +715,7 @@ class TranslationBuilds {
         }
         try {
             for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
-                if (DocumentationDoc.TYPE.equals(doc.type()) && doc.name().endsWith(SurveyDoc.docName(""))) {
+                if (DocumentationDoc.TYPE.equals(doc.type()) && FeedDocNames.isNamed(doc.name(), FeedDocNames.SURVEY)) {
                     documentAccess.read(doc.docRef(), DocumentationDoc.class)
                             .map(read -> SurveyDoc.readState(BuildRecords.bodyText(read)))
                             .ifPresent(found::add);
@@ -788,7 +791,7 @@ class TranslationBuilds {
         try {
             for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
                 if (kept == null && DocumentationDoc.TYPE.equals(doc.type())
-                    && doc.name().endsWith(SourceNotes.NOTES_SUFFIX)) {
+                    && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES)) {
                     kept = documentAccess.read(doc.docRef(), DocumentationDoc.class)
                             .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)))
                             .map(notes -> JsonValues.map(notes.get(RecordSourceNotesTool.CONFIRMING)))

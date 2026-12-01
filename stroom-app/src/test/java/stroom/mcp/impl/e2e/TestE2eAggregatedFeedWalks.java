@@ -258,7 +258,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         json("record_source_types", args("build", "walk-newrow-assess", "feed", feed));
         promote("walk-newrow-assess", Map.of());
         final List<ExplorerNode> assessed = documentsIn("System/" + folder, "Documentation",
-                feed + SourceTypeRegistry.SUFFIX);
+                SourceTypeRegistry.docName(feed));
         assertThat(assessed).hasSize(1);
         final String registryUuid = assessed.getFirst().getUuid();
         assertThat(rows(SourceTypeRegistry.read(documentation(registryUuid)))).doesNotContainKey("PowerBI");
@@ -520,7 +520,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         assertThat(folderOf(firstPipeline)).startsWith("System/" + folder + "/" + firstName);
         // The registry beside the feed; the survey doc stays in the build, nobody asked where it goes (decided
         // 2026-11-13).
-        assertThat(documentsIn("System/" + folder, "Documentation", feed + SourceTypeRegistry.SUFFIX)).hasSize(1);
+        assertThat(documentsIn("System/" + folder, "Documentation", SourceTypeRegistry.docName(feed))).hasSize(1);
         assertThat(documentsIn("System/" + folder, "Documentation", feed + " - Survey")).isEmpty();
         assertThat(documentsIn("System/MCP Workspace/" + first, "Documentation", feed + " - Survey")).hasSize(1);
         assertThat(formMessages()).noneMatch(message -> message.contains("survey doc")
@@ -658,7 +658,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
 
         // Beside the feed: both groups translated, each by its own pipeline; the value no row matches not added.
         final Map<String, Object> registry = SourceTypeRegistry.read(documentation(documentsIn("System/" + folder,
-                "Documentation", feed + SourceTypeRegistry.SUFFIX).getFirst().getUuid()));
+                "Documentation", SourceTypeRegistry.docName(feed)).getFirst().getUuid()));
         final Map<String, Map<String, Object>> rows = rows(registry);
         assertThat(rows.get(firstType)).containsEntry("status", SourceTypeRegistry.TRANSLATED)
                 .containsEntry("group", firstName);
@@ -760,7 +760,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
     // The registry beside the feed, read.
     private Map<String, Object> registryBeside(final String folder, final String feed) {
         return SourceTypeRegistry.read(documentation(documentsIn("System/" + folder, "Documentation",
-                feed + SourceTypeRegistry.SUFFIX).getFirst().getUuid()));
+                SourceTypeRegistry.docName(feed)).getFirst().getUuid()));
     }
 
     // --- the steps ---

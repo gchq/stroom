@@ -22,6 +22,8 @@ import stroom.ai.api.ElasticIndexTemplates.IndexTemplate;
 import stroom.ai.api.ElasticIndexTemplates.IndexTemplates;
 import stroom.ai.api.ElasticIndexTemplates.ReadException;
 import stroom.ai.api.ElasticIndexTemplates.Status;
+import stroom.ai.impl.tools.FeedDocNames;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.indexing.EcsSchema;
@@ -62,8 +64,6 @@ class IndexExamples {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(IndexExamples.class);
 
-    /// The name a build's kept example takes after its index name.
-    static final String EXAMPLE_SUFFIX = " example index template";
     /// Where an example the user pasted came from.
     static final String PASTED = "as the user pasted it";
     /// What an example read from an index's fields holds.
@@ -271,39 +271,41 @@ class IndexExamples {
     }
 
     /// Keeps the example index template the user pasted (and its components) in the build, verbatim: a summarised
-    /// conversation lost it, and the agent proposed a template of its own as the user's example.
+    /// conversation lost it, and the agent proposed a template of its own as the user's example. One doc a build,
+    /// named for its feed (`<feed> - Example index template`, [FeedDocNames]), holds the example of each index;
+    /// one given again for an index replaces its earlier one.
     ///
     /// @param build      The build.
     /// @param indexName  The index the example is for.
     /// @param example    The example, as given.
     /// @param components Its component templates, as given.
     /// @param how        Where it came from, when not pasted (an existing index the user chose to follow).
-    void keepExample(final String build,
-                     final String indexName,
-                     final String example,
-                     final List<String> components,
-                     final String how) {
-        final StringBuilder text = new StringBuilder();
-        text.append("# Example index template for ").append(indexName).append("\n\n")
-                .append(Character.toUpperCase(how.charAt(0))).append(how.substring(1))
-                .append(", kept so the index template follows it even if the conversation no longer holds it.\n\n")
-                .append("```\n").append(example.strip()).append("\n```\n");
-        components.forEach(component -> text.append("\n```\n").append(component.strip()).append("\n```\n"));
+    /// @return The name of the doc it is kept in.
+    String keepExample(final String build,
+                       final String indexName,
+                       final String example,
+                       final List<String> components,
+                       final String how) {
+        final String name = exampleDocName(build);
+        final Optional<WriteGuard.BuildDoc> there = guard.folderContents(build).stream()
+                .filter(doc -> DocumentationDoc.TYPE.equals(doc.type()) && name.equals(doc.name()))
+                .findFirst();
+        final Map<String, Object> byIndex = new LinkedHashMap<>(there
+                .map(doc -> examplesIn(documentWrites.text(doc.docRef())))
+                .orElse(Map.of()));
         final Map<String, Object> kept = new LinkedHashMap<>();
         kept.put("example", example);
         kept.put("components", components);
         kept.put("how", how);
-        text.append("\n<!-- stroom-mcp example\n").append(ToolJson.dumps(kept)).append("\n-->\n");
-        final String name = indexName + EXAMPLE_SUFFIX;
-        final Optional<WriteGuard.BuildDoc> there = guard.folderContents(build).stream()
-                .filter(doc -> DocumentationDoc.TYPE.equals(doc.type()) && name.equals(doc.name()))
-                .findFirst();
+        byIndex.put(indexName, kept);
+        final String text = exampleText(name, byIndex);
         if (there.isPresent()) {
-            documentWrites.writeText(there.get().docRef(), text.toString());
+            documentWrites.writeText(there.get().docRef(), text);
         } else {
-            guard.createFilled(DocumentationDoc.TYPE, name, build,
-                    ref -> documentWrites.writeText(ref, text.toString()), false, ROLE);
+            guard.createFilled(DocumentationDoc.TYPE, name, build, ref -> documentWrites.writeText(ref, text), false,
+                    ROLE);
         }
+        return name;
     }
 
     /// @param pipelineUuid The indexing pipeline.
@@ -315,33 +317,70 @@ class IndexExamples {
             if (build.isEmpty()) {
                 return Optional.empty();
             }
-            final List<String> names = indexNames.stream()
-                    .filter(NullSafe::isNonEmptyString)
-                    .map(name -> name + EXAMPLE_SUFFIX)
-                    .toList();
+            final String name = exampleDocName(build.get());
             final Optional<DocumentationDoc> doc = guard.folderContents(build.get()).stream()
-                    .filter(entry -> DocumentationDoc.TYPE.equals(entry.type()) && names.contains(entry.name()))
+                    .filter(entry -> DocumentationDoc.TYPE.equals(entry.type()) && name.equals(entry.name()))
                     .findFirst()
                     .flatMap(entry -> documentAccess.read(entry.docRef(), DocumentationDoc.class));
             if (doc.isEmpty()) {
                 return Optional.empty();
             }
-            final Matcher found = EXAMPLE_BLOCK.matcher(NullSafe.string(doc.get().getData()));
-            if (!found.find()) {
-                return Optional.empty();
-            }
-            final Map<?, ?> kept = (Map<?, ?>) ToolJson.loads(found.group(1));
-            final List<String> components = kept.get("components") instanceof final List<?> list
-                    ? list.stream().map(String::valueOf).toList()
-                    : List.of();
-            return Optional.of(new Kept(String.valueOf(kept.get("example")), components,
-                    NullSafe.nonBlankStringElse(kept.get("how") == null
-                            ? null
-                            : String.valueOf(kept.get("how")), PASTED)));
+            final Map<String, Object> byIndex = examplesIn(NullSafe.string(doc.get().getData()));
+            return indexNames.stream()
+                    .filter(NullSafe::isNonEmptyString)
+                    .map(byIndex::get)
+                    .filter(Map.class::isInstance)
+                    .map(Map.class::cast)
+                    .findFirst()
+                    .map(IndexExamples::kept);
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("No example read for {}: {}", pipelineUuid, e.getMessage()));
             return Optional.empty();
         }
+    }
+
+    // The name of the build's example doc: for its feed.
+    private String exampleDocName(final String build) {
+        return FeedDocNames.name(BuildDocFeed.of(plan, build), FeedDocNames.EXAMPLE_INDEX_TEMPLATE);
+    }
+
+    // The examples an example doc's block holds, by index name: none when it has no block.
+    private static Map<String, Object> examplesIn(final String text) {
+        final Matcher found = EXAMPLE_BLOCK.matcher(NullSafe.string(text));
+        if (!found.find()) {
+            return Map.of();
+        }
+        return JsonValues.mapAt(JsonValues.map(ToolJson.loads(found.group(1))), "indexes");
+    }
+
+    // An example doc's text: each index's example verbatim, then the block the tools read back.
+    private static String exampleText(final String name, final Map<String, Object> byIndex) {
+        final StringBuilder text = new StringBuilder();
+        text.append("# ").append(name).append("\n\n")
+                .append("The user's example index template for each index, kept so the index template follows it "
+                        + "even if the conversation no longer holds it.\n");
+        byIndex.forEach((index, value) -> {
+            final Kept kept = kept((Map<?, ?>) value);
+            text.append("\n## ").append(index).append("\n\n")
+                    .append(Character.toUpperCase(kept.how().charAt(0))).append(kept.how().substring(1))
+                    .append(".\n\n```\n").append(kept.example().strip()).append("\n```\n");
+            kept.components().forEach(component -> text.append("\n```\n").append(component.strip())
+                    .append("\n```\n"));
+        });
+        text.append("\n<!-- stroom-mcp example\n").append(ToolJson.dumps(Map.of("indexes", byIndex)))
+                .append("\n-->\n");
+        return text.toString();
+    }
+
+    // One index's example as kept.
+    private static Kept kept(final Map<?, ?> kept) {
+        final List<String> components = kept.get("components") instanceof final List<?> list
+                ? list.stream().map(String::valueOf).toList()
+                : List.of();
+        return new Kept(String.valueOf(kept.get("example")), components,
+                NullSafe.nonBlankStringElse(kept.get("how") == null
+                        ? null
+                        : String.valueOf(kept.get("how")), PASTED));
     }
 
     /// The component templates given now, by name, with those of names given earlier in the session: kept so the

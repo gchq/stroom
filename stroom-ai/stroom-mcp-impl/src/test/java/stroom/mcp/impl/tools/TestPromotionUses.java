@@ -113,12 +113,12 @@ class TestPromotionUses {
         // An index named for nothing to test with is promoted as before, whatever writes to it.
         listed(LuceneIndexDoc.TYPE, "plain", "ACME Index");
         listed(XsltDoc.TYPE, "ix-x", "acme-index-XSLT");
-        listed(DocumentationDoc.TYPE, "reg", "ACME" + SourceTypeRegistry.SUFFIX);
+        listed(DocumentationDoc.TYPE, "reg", SourceTypeRegistry.docName("ACME"));
         pipeline("ip", null, Map.of("index", new DocRef(LuceneIndexDoc.TYPE, "written"), "xslt",
                 new DocRef(XsltDoc.TYPE, "ix-x")));
         stored.put("ix-x", XsltDoc.builder().uuid("ix-x").name("acme-index-XSLT").data("")
                 .description(KeptMapping.withMapping("", "index", Map.of("index_name", "ACME-TEST"))).build());
-        stored.put("reg", DocumentationDoc.builder().uuid("reg").name("ACME" + SourceTypeRegistry.SUFFIX)
+        stored.put("reg", DocumentationDoc.builder().uuid("reg").name(SourceTypeRegistry.docName("ACME"))
                 .data("{\"index_doc\": {\"uuid\": \"registered\"}}").build());
         verifyDashboard("d1", "t1");
         verifyDashboard("d2", "t2");

@@ -42,7 +42,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
 /// `catalogue_event_types`' start choice offering to describe an existing hand-written pipeline in place (decided
@@ -94,10 +93,10 @@ class TestCatalogueDescribeInPlace {
                 new XsltUsers.Users("tr", List.of(new XsltUsers.User(new DocRef(PipelineDoc.TYPE, "prod-ev",
                         "ACME-Events"), true, List.of("ACME-A", "ACME-B"))), volumes, true));
         Mockito.when(inPlace.scope("prod-ev")).thenReturn(Optional.of(scope));
-        Mockito.when(inPlace.describe(any(), eq(BUILD), anyString(), any(), anyList())).thenAnswer(inv -> {
+        Mockito.when(inPlace.describe(any(), eq(BUILD), any(), anyList())).thenAnswer(inv -> {
             final Map<String, Object> out = new LinkedHashMap<>();
             out.put("status", "described_in_place");
-            out.put("feeds", inv.getArgument(4));
+            out.put("feeds", inv.getArgument(3));
             return out;
         });
     }
@@ -116,7 +115,7 @@ class TestCatalogueDescribeInPlace {
                 "ACME-A (Raw Events): 4 streams", "ACME-B (Raw Events): 4 streams", "survey call");
         // Then which feeds the survey covers: every one, as answered.
         assertThat(user.shown()).hasSize(2);
-        Mockito.verify(inPlace).describe(any(), eq(BUILD), anyString(), eq(scope), eq(List.of("ACME-A",
+        Mockito.verify(inPlace).describe(any(), eq(BUILD), eq(scope), eq(List.of("ACME-A",
                 "ACME-B")));
         assertThat(world.records().startFrom(BUILD).orElseThrow()).containsEntry("choice",
                 InPlaceInduction.IN_PLACE);
@@ -198,7 +197,7 @@ class TestCatalogueDescribeInPlace {
 
         call(Map.of("build", BUILD), user.context());
 
-        Mockito.verify(inPlace).describe(any(), eq(BUILD), anyString(), eq(scope), eq(List.of("ACME-B")));
+        Mockito.verify(inPlace).describe(any(), eq(BUILD), eq(scope), eq(List.of("ACME-B")));
     }
 
     @Test
@@ -208,17 +207,17 @@ class TestCatalogueDescribeInPlace {
 
         assertThat(text(Map.of("build", BUILD), user.context())).contains("names none of the feeds",
                 "survey_feeds=");
-        Mockito.verify(inPlace, Mockito.never()).describe(any(), any(), any(), any(), any());
+        Mockito.verify(inPlace, Mockito.never()).describe(any(), any(), any(), any());
     }
 
     @Test
     void anXsltThatCouldntBeReadBackIsDescribedAsFarAsItCanBeTheHintSayingWhy() {
         // Decided by the user (2026-11-25): no mapping; its catalogue proposed from the survey's evidence.
-        Mockito.when(inPlace.describe(any(), eq(BUILD), anyString(), any(), anyList())).thenAnswer(inv -> {
+        Mockito.when(inPlace.describe(any(), eq(BUILD), any(), anyList())).thenAnswer(inv -> {
             final Map<String, Object> out = new LinkedHashMap<>();
             out.put("status", "described_in_place");
             out.put(InPlaceInduction.MAPPING_NOT_READ, "nothing in it reads as a mapping");
-            out.put("feeds", inv.getArgument(4));
+            out.put("feeds", inv.getArgument(3));
             return out;
         });
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
@@ -253,7 +252,7 @@ class TestCatalogueDescribeInPlace {
         final Map<String, Object> described = call(Map.of("build", BUILD, "survey_feeds", List.of("ACME-A")),
                 BuildToolCalls.context());
         assertThat(described).containsEntry("status", "described_in_place");
-        Mockito.verify(inPlace).describe(any(), eq(BUILD), anyString(), eq(scope), eq(List.of("ACME-A")));
+        Mockito.verify(inPlace).describe(any(), eq(BUILD), eq(scope), eq(List.of("ACME-A")));
     }
 
     @Test
@@ -268,7 +267,7 @@ class TestCatalogueDescribeInPlace {
         call(Map.of("build", BUILD), user.context());
 
         assertThat(user.shown()).hasSize(1);
-        Mockito.verify(inPlace).describe(any(), eq(BUILD), anyString(), any(), eq(List.of("ACME-A")));
+        Mockito.verify(inPlace).describe(any(), eq(BUILD), any(), eq(List.of("ACME-A")));
     }
 
     @Test

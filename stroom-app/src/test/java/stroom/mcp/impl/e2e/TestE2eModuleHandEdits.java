@@ -91,13 +91,13 @@ class TestE2eModuleHandEdits extends AbstractE2eTest {
                 promoted.stream());
 
         assertThat(formsSince(formsBefore)).filteredOn(form -> form.message().startsWith(MODULE_FORM))
-                .singleElement().satisfies(form -> assertThat(form.message()).contains("'" + feed + " common' was "
+                .singleElement().satisfies(form -> assertThat(form.message()).contains("'" + feed + " - Common' was "
                                                                                        + "changed in Stroom since "
                                                                                        + "the tools saved it",
                         "EventSource/Generator is now \"Pega by hand\"", "shared call(s)"));
         final String version = uuidOf(map(integration, "common"));
         assertThat(version).isNotEqualTo(promoted.common());
-        assertThat(String.valueOf(map(integration, "common").get("name"))).isEqualTo(feed + " common V1.1");
+        assertThat(String.valueOf(map(integration, "common").get("name"))).isEqualTo(feed + " - Common V1.1");
         assertThat(readXslt(version).getData()).contains("<Generator>Pega by hand</Generator>", library);
         assertThat(String.valueOf(KeptMapping.readMapping(readXslt(version).getDescription()).orElseThrow()
                 .payload().get("mapping"))).contains("Pega by hand");

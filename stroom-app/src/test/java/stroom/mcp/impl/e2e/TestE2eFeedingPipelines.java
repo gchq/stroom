@@ -153,11 +153,11 @@ class TestE2eFeedingPipelines extends AbstractE2eTest {
         final HandWritten first = vpn("System/Feeds/ProvA", "PROVA", "PROV-V1.0-EVENTS");
         final HandWritten second = vpn("System/Feeds/ProvB", "PROVB", "PROV-V1.1-EVENTS");
         // The newer version keeps its mapping and the link to its source notes, as the tools write them.
-        final String notes = documentationDoc("System/Feeds/ProvB", "PROV source notes", "# PROV source notes\n");
+        final String notes = documentationDoc("System/Feeds/ProvB", "PROV - Source notes", "# PROV - Source notes\n");
         editXslt(second.xslt(), doc -> doc.copy().description(KeptMapping.withSourceNotes(KeptMapping.withMapping(
                 "Hand-written, then read into a mapping.", KeptMapping.TRANSLATION, Map.of("schema_version",
                         VERSION, "mapping", Map.of("input", "json"))), new DocRef(DocumentationDoc.TYPE, notes,
-                "PROV source notes"))).build());
+                "PROV - Source notes"))).build());
         processAll();
         final List<Long> events = new ArrayList<>();
         for (final String feed : List.of("PROVA", "PROVB")) {

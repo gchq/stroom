@@ -16,9 +16,9 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
-import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
 import stroom.documentation.shared.DocumentationDoc;
@@ -58,7 +58,7 @@ final class SourceNotesLinks {
         try {
             return guard.folderContents(build).stream()
                     .filter(doc -> DocumentationDoc.TYPE.equals(doc.type())
-                                   && NullSafe.string(doc.name()).endsWith(SourceNotes.NOTES_SUFFIX))
+                                   && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES))
                     .findFirst()
                     .map(doc -> new DocRef(DocumentationDoc.TYPE, guard.copyOf(doc.docRef()).orElse(doc.uuid()),
                             doc.name()));

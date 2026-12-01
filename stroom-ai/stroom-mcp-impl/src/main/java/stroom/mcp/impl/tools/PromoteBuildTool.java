@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -29,7 +30,6 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.generation.ModuleChecks;
 import stroom.ai.impl.tools.generation.SourceTypeModule;
-import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
@@ -1268,8 +1268,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         for (final Map<String, Object> doc : docs) {
             final String name = String.valueOf(doc.get("name"));
             final String uuid = String.valueOf(doc.get("uuid"));
-            final boolean survey = name.endsWith(" - Survey");
-            final boolean registry = name.endsWith(SourceTypeRegistry.SUFFIX);
+            final boolean survey = FeedDocNames.isNamed(name, FeedDocNames.SURVEY);
+            final boolean registry = FeedDocNames.isNamed(name, FeedDocNames.SOURCE_TYPES);
             if (!DocumentationDoc.TYPE.equals(doc.get("type")) || doc.get("working_copy_of") != null
                 || !(survey || registry)) {
                 continue;
@@ -1286,7 +1286,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 out.put(uuid, KEEP);
                 continue;
             }
-            final String feed = name.substring(0, name.length() - SourceTypeRegistry.SUFFIX.length());
+            final String feed = FeedDocNames.feedOf(name, FeedDocNames.SOURCE_TYPES).orElseThrow();
             feedFolder(feed, docs, destinations).ifPresent(folder -> out.put(uuid, folders.ownFolder(folder, feed)));
         }
         return out;
@@ -1304,8 +1304,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final Optional<String> feed = docs.stream()
                 .filter(doc -> DocumentationDoc.TYPE.equals(doc.get("type")))
                 .map(doc -> String.valueOf(doc.get("name")))
-                .filter(name -> name.endsWith(SourceTypeRegistry.SUFFIX))
-                .map(name -> name.substring(0, name.length() - SourceTypeRegistry.SUFFIX.length()))
+                .flatMap(name -> FeedDocNames.feedOf(name, FeedDocNames.SOURCE_TYPES).stream())
                 .findFirst();
         final Optional<String> folder = feed.flatMap(name -> feedFolder(name, docs, destinations)
                 .map(found -> folders.ownFolder(found, name)));
@@ -1416,7 +1415,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         final String name = String.valueOf(doc.get("name"));
         String target = firstGiven(destinations.get(uuid), destinations.get(type));
         if (target == null && DocumentationDoc.TYPE.equals(type)
-            && (name.endsWith(" source notes") || name.contains(" reference - "))) {
+            && (FeedDocNames.isNamed(name, FeedDocNames.SOURCE_NOTES) || FeedDocNames.isReference(name))) {
             // The source's notes and reference documents: beside the feed, where later work on it looks (in the
             // source's own folder, as its registry is: seen in chat 177, the notes went to the parent of the
             // sources while the registry went to the source's folder).
@@ -1499,8 +1498,7 @@ class PromoteBuildTool extends AbstractBuiltInTool {
         if (name == null) {
             name = ofType(docs, DocumentationDoc.TYPE).stream()
                     .map(doc -> String.valueOf(doc.get("name")))
-                    .filter(named -> named.endsWith(SourceTypeRegistry.SUFFIX))
-                    .map(named -> named.substring(0, named.length() - SourceTypeRegistry.SUFFIX.length()))
+                    .flatMap(named -> FeedDocNames.feedOf(named, FeedDocNames.SOURCE_TYPES).stream())
                     .findFirst()
                     .orElse(null);
         }

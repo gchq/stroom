@@ -112,7 +112,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(rows.get("PegaRULES")).containsEntry("reason", "left for a later build");
         assertThat(strings(written, "scope")).containsExactly("PegaDB");
         assertThat(written).containsEntry("group", "PEGA databases");
-        assertThat(map(written, "registry")).containsEntry("name", feed + " source types");
+        assertThat(map(written, "registry")).containsEntry("name", feed + " - Source types");
 
         final Map<String, Object> after = json("build_status", args("build", build));
         assertThat(stepState(after, "source_types")).isEqualTo("done");
@@ -268,7 +268,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
                                                   || message.contains("survey's findings"));
         json("record_source_types", args("build", "pega-assess", "feed", feed));
         promote("pega-assess", Map.of());
-        final String registryUuid = besideTheFeed(folder, feed + " source types");
+        final String registryUuid = besideTheFeed(folder, feed + " - Source types");
         assertThat(documentsIn("System/" + folder, "Documentation", feed + " - Survey")).isEmpty();
 
         // A later build surveys the feed afresh (the streams read again), and its registry is a working copy of
@@ -295,7 +295,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         // Promoted, the registry's working copy is written back over the one beside the feed; the survey doc
         // stays in the build again.
         promote(build, Map.of());
-        assertThat(besideTheFeed(folder, feed + " source types")).isEqualTo(registryUuid);
+        assertThat(besideTheFeed(folder, feed + " - Source types")).isEqualTo(registryUuid);
         assertThat(documentsIn("System/" + folder, "Documentation", feed + " - Survey")).isEmpty();
         assertThat(map(SourceTypeRegistry.read(documentation(registryUuid)), "scope")).containsEntry("build", build);
     }

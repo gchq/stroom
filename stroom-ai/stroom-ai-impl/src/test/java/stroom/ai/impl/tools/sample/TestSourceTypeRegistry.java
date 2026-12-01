@@ -47,7 +47,7 @@ class TestSourceTypeRegistry {
     void itsReadablePartSaysTheFieldTheRowsAndWhy() {
         final String text = SourceTypeRegistry.render(registry());
 
-        assertThat(text).startsWith("# ACME source types");
+        assertThat(text).startsWith("# ACME - Source types");
         assertThat(text).contains("aggregates 2 source type(s), told apart by the field `LogFilePath`");
         assertThat(text).contains("Environment: Prod; System Name by default: Acme");
         assertThat(text).contains("Parked: mail audit, PegaDB.");
@@ -66,7 +66,7 @@ class TestSourceTypeRegistry {
     void aDocWithNoBlockIsNoRegistry() {
         assertThat(SourceTypeRegistry.read("# x")).isNull();
         assertThat(SourceTypeRegistry.read(null)).isNull();
-        assertThat(SourceTypeRegistry.docName("ACME")).isEqualTo("ACME source types");
+        assertThat(SourceTypeRegistry.docName("ACME")).isEqualTo("ACME - Source types");
     }
 
     @Test

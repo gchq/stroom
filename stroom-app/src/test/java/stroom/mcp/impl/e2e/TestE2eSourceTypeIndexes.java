@@ -152,7 +152,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         final Map<String, Object> inherited = json("get_field_conventions", args());
         dump("get_field_conventions inherited", inherited);
         assertThat(inherited).containsEntry("status", "chosen").containsEntry("backend", backend);
-        assertThat(String.valueOf(inherited.get("settled"))).contains(feed + SourceTypeRegistry.SUFFIX,
+        assertThat(String.valueOf(inherited.get("settled"))).contains(SourceTypeRegistry.docName(feed),
                 "shared decisions");
         // An index of its own for the build's group, named like the first's with the group in it.
         final String ownName = FeedIndexes.groupIndexName(index, List.of(SECURITY), INTEGRATION);
@@ -163,7 +163,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
                 ? "elasticsearch"
                 : "lucene";
         assertThat(refusal("get_field_conventions", args("backend", other))).contains(
-                feed + SourceTypeRegistry.SUFFIX, "change_shared");
+                SourceTypeRegistry.docName(feed), "change_shared");
         // The security group's index, not asked to share: refused, naming a name of the group's own.
         assertThat(refusal("draft_index_mapping", args("backend", backend, "index_name", index, "convention",
                 "stroom-flat", "events_stream_ids", laterEvents))).contains("is the index of group(s) " + SECURITY,
@@ -918,7 +918,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
     // The feed's registry, beside it.
     private Map<String, Object> registry(final String folder, final String feed) {
         return SourceTypeRegistry.read(documentation(documentsIn("System/" + folder, "Documentation",
-                feed + SourceTypeRegistry.SUFFIX).getFirst().getUuid()));
+                SourceTypeRegistry.docName(feed)).getFirst().getUuid()));
     }
 
     private List<String> luceneFields(final DocRef index) {

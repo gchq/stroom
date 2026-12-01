@@ -165,7 +165,7 @@ class TestInPlaceInduction {
                 .contentStoreContentPackId("vpn-pack").build());
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
 
-        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope,
+        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, scope,
                 List.of("VPN-A"));
 
         assertThat(described).containsEntry("status", "described_in_place").doesNotContainKey("not_written");
@@ -192,7 +192,7 @@ class TestInPlaceInduction {
         inRepository(GitRepoDoc.builder().uuid("repo").name("Our content").build());
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
 
-        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope,
+        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, scope,
                 List.of("VPN-A"));
 
         assertThat(described).doesNotContainKey("content_pack").doesNotContainKey("not_written");
@@ -213,7 +213,7 @@ class TestInPlaceInduction {
         assertThat(scope.translation().xslt().getUuid()).isEqualTo("hand-xslt");
         assertThat(scope.preProcessed()).isFalse();
 
-        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope,
+        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, scope,
                 List.of("VPN-A", "VPN-B"));
 
         assertThat(described).containsEntry("status", "described_in_place").doesNotContainKey("not_written");
@@ -269,7 +269,7 @@ class TestInPlaceInduction {
         induction.setSampleFieldNames(() -> sampleFields);
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
 
-        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope,
+        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, scope,
                 List.of("VPN-A"));
 
         Mockito.verify(sampleFields).of(any(), Mockito.eq(BUILD), Mockito.eq("hand-pipeline"),
@@ -287,7 +287,7 @@ class TestInPlaceInduction {
         Mockito.when(sampleFields.of(any(), anyString(), anyString(), anyString())).thenReturn(List.of());
         induction.setSampleFieldNames(() -> sampleFields);
 
-        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, "VPN",
+        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD,
                 induction.scope("hand-pipeline").orElseThrow(), List.of("VPN-A"));
 
         assertThat(described).containsEntry("status", "described_in_place").doesNotContainKey("left_out");
@@ -304,7 +304,7 @@ class TestInPlaceInduction {
                 .data(UNREADABLE).description(USERS_TEXT).build());
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
 
-        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope,
+        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, scope,
                 List.of("VPN-A", "VPN-B"));
 
         assertThat(described).containsEntry("status", "described_in_place").doesNotContainKey("not_written");
@@ -356,7 +356,7 @@ class TestInPlaceInduction {
                 .data(UNREADABLE).description(USERS_TEXT).build());
         Mockito.when(world.documentAccess.canEdit(any())).thenReturn(false);
         Mockito.when(world.documentAccess.canCreate(any(), anyString())).thenReturn(false);
-        induction.describe(BuildToolCalls.context(), BUILD, "VPN", induction.scope("hand-pipeline").orElseThrow(),
+        induction.describe(BuildToolCalls.context(), BUILD, induction.scope("hand-pipeline").orElseThrow(),
                 List.of("VPN-A"));
         catalogueNotes.write(null, BUILD, "VPN", new Catalogue(List.of(), null, null).withCatchAllConfirmedByUser());
 
@@ -370,10 +370,10 @@ class TestInPlaceInduction {
     @Test
     void describedAgainOnlyTheHiddenBlocksChange() {
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
-        induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope, List.of("VPN-A"));
+        induction.describe(BuildToolCalls.context(), BUILD, scope, List.of("VPN-A"));
         final String once = ((XsltDoc) world.docs.get("hand-xslt")).getDescription();
 
-        induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope, List.of("VPN-A"));
+        induction.describe(BuildToolCalls.context(), BUILD, scope, List.of("VPN-A"));
 
         final String twice = ((XsltDoc) world.docs.get("hand-xslt")).getDescription();
         assertThat(twice).startsWith(USERS_TEXT);
@@ -390,7 +390,7 @@ class TestInPlaceInduction {
         Mockito.when(world.documentAccess.canCreate(any(), anyString())).thenReturn(false);
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
 
-        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope,
+        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, scope,
                 List.of("VPN-A"));
 
         assertThat(described).containsEntry("status", "described_in_place");
@@ -418,7 +418,7 @@ class TestInPlaceInduction {
     @Test
     void theConfirmedCatalogueIsWrittenBackBesideThePipeline() {
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
-        induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope, List.of("VPN-A", "VPN-B"));
+        induction.describe(BuildToolCalls.context(), BUILD, scope, List.of("VPN-A", "VPN-B"));
         final Catalogue confirmed = catalogueNotes.catalogue(BUILD).orElseThrow()
                 .confirmedByUser(Set.of("vpn-login", "vpn-logout")).withCatchAllConfirmedByUser();
         catalogueNotes.write(null, BUILD, "VPN", confirmed);
@@ -455,7 +455,7 @@ class TestInPlaceInduction {
         assertThat(scope.translation().stage()).isEqualTo(Stage.TRANSLATION);
         assertThat(scope.preProcessed()).isTrue();
         assertThat(scope.said(ToolTimeZone.UTC)).contains("after a pre-processor");
-        induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope, List.of("VPN-A"));
+        induction.describe(BuildToolCalls.context(), BUILD, scope, List.of("VPN-A"));
         assertThat(((XsltDoc) world.docs.get("pre")).getDescription()).isNull();
         assertThat(TranslationInputs.at(world.records().startFrom(BUILD).orElseThrow())).contains(
                 new TranslationInputs.At("hand-pipeline", "translationFilter"));
@@ -470,7 +470,7 @@ class TestInPlaceInduction {
                         new DocRef(XsltDoc.TYPE, "hand-xslt"))));
         final InPlaceInduction.Scope scope = induction.scope("hand-pipeline").orElseThrow();
 
-        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, "VPN", scope,
+        final Map<String, Object> described = induction.describe(BuildToolCalls.context(), BUILD, scope,
                 List.of("VPN-A"));
 
         assertThat(described).containsEntry("status", "described_in_place");

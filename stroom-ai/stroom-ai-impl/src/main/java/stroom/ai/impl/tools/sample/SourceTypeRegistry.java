@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.sample;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
@@ -26,7 +27,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The source type registry of an aggregated feed: a Documentation doc, `<feed> source types`, with a part for people
+/// The source type registry of an aggregated feed: a Documentation doc, `<feed> - Source types`, with a part for people
 /// (an account of the feed and a table, a row a source type) and a machine block the tools read and write
 /// (`<!-- stroom-mcp source types {...} -->`), never shown as text. Its format is what is stored, so it changes only
 /// in ways a registry already kept still reads.
@@ -54,8 +55,6 @@ import java.util.regex.Pattern;
 /// the feed's shared indexing decisions and its groups' indexes ([FeedIndexes]).
 public final class SourceTypeRegistry {
 
-    /// What a feed's registry is named after.
-    public static final String SUFFIX = " source types";
     /// Translated by a source type group.
     public static final String TRANSLATED = "translated";
     /// Left for a later build.
@@ -79,7 +78,7 @@ public final class SourceTypeRegistry {
     /// @param feed A feed's name.
     /// @return The name of its registry.
     public static String docName(final String feed) {
-        return feed + SUFFIX;
+        return FeedDocNames.name(feed, FeedDocNames.SOURCE_TYPES);
     }
 
     /// @param markdown A registry's text, or null.

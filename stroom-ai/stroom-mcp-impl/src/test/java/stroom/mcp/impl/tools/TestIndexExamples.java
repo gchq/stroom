@@ -22,6 +22,7 @@ import stroom.ai.api.ElasticIndexTemplates.IndexTemplates;
 import stroom.ai.api.ElasticIndexTemplates.Status;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.search.elastic.shared.ElasticIndexDoc;
@@ -42,6 +43,31 @@ import static org.mockito.ArgumentMatchers.any;
 class TestIndexExamples {
 
     private final IndexingWorld world = new IndexingWorld();
+
+    @Test
+    void theUsersExamplesAreKeptInOneDocNamedForTheBuildsFeedEachByItsIndex() {
+        // External test note 2 (2026-12-01): the example was kept as '<index> example index template', not named
+        // for the feed as the build's other shared docs are.
+        world.processing.feeds.facts.sources = List.of("ACME");
+        world.world.inBuild("acme-b", PipelineDoc.TYPE, "ACME indexing", "p1");
+
+        final String name = world.examples.keepExample("acme-b", "acme-v1", "{\"a\": 1}", List.of(),
+                IndexExamples.PASTED);
+        world.examples.keepExample("acme-b", "acme-v2", "{\"b\": 2}", List.of("{\"c\": 3}"), IndexExamples.PASTED);
+        world.examples.keepExample("acme-b", "acme-v1", "{\"a\": 10}", List.of(), IndexExamples.PASTED);
+
+        assertThat(name).isEqualTo("ACME - Example index template");
+        assertThat(world.world.created).filteredOn(made -> made.startsWith("Documentation:"))
+                .containsExactly("Documentation:ACME - Example index template");
+        assertThat(world.examples.keptExample("p1", List.of("acme-v1")))
+                .hasValueSatisfying(kept -> assertThat(kept.example()).isEqualTo("{\"a\": 10}"));
+        assertThat(world.examples.keptExample("p1", List.of("other", "acme-v2"))).hasValueSatisfying(kept -> {
+            assertThat(kept.example()).isEqualTo("{\"b\": 2}");
+            assertThat(kept.components()).containsExactly("{\"c\": 3}");
+            assertThat(kept.how()).isEqualTo(IndexExamples.PASTED);
+        });
+        assertThat(world.examples.keptExample("p1", List.of("acme-v3"))).isEmpty();
+    }
 
     @Test
     @SuppressWarnings("unchecked")

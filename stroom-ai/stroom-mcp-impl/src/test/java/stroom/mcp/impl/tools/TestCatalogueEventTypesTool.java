@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.McpElicitations;
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
@@ -59,7 +60,7 @@ class TestCatalogueEventTypesTool {
 
     private static final String BUILD = "acme";
     // The source notes doc, linked as the chat opens it (no section: the doc opens at its top).
-    private static final String NOTES_LINK = "[acme source notes](?action=open-doc&docType=Documentation&docUuid=";
+    private static final String NOTES_LINK = "[Source notes](?action=open-doc&docType=Documentation&docUuid=";
     private static final String TABLE_HEADER = "| Event type | Recognised by | Records | Translated as |";
 
     private final BuildWorld world = new BuildWorld();
@@ -678,7 +679,7 @@ class TestCatalogueEventTypesTool {
         assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
                 .startsWith("Accept all 2 event types, or type your amendments, or ask about any of them")
                 .doesNotContain("|")
-                .contains("summarised in the chat", "every row: [acme source notes]("));
+                .contains("summarised in the chat", "every row: [Source notes]("));
         assertThat(high).containsEntry("status", "needs_showing").containsEntry("confirmed_now",
                 List.of("Authenticate-Logon", "Authenticate-Logoff"));
         // The medium ones as a summary too, each worth a look (decided by the user 2026-11-20).
@@ -1248,7 +1249,7 @@ class TestCatalogueEventTypesTool {
         assertThat(notes).containsEntry("summary", "The audit log.");
         assertThat(SourceNotes.catalogue(notes).eventType("Authenticate-Logon")).isNotNull();
         assertThat(world.guard().folderContents(BUILD).stream()
-                .filter(doc -> doc.name().endsWith(SourceNotes.NOTES_SUFFIX))).hasSize(1);
+                .filter(doc -> FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES))).hasSize(1);
     }
 
 
@@ -1480,12 +1481,12 @@ class TestCatalogueEventTypesTool {
     }
 
     private Map<String, Object> notes() {
-        return notesTool.notesOf(BuildToolCalls.context(), BUILD, null);
+        return notesTool.notesOf(BUILD);
     }
 
     private String notesText() {
         return world.guard().folderContents(BUILD).stream()
-                .filter(doc -> doc.name().endsWith(SourceNotes.NOTES_SUFFIX))
+                .filter(doc -> FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES))
                 .map(doc -> world.body(doc.docRef().getUuid()))
                 .findFirst()
                 .orElseThrow();

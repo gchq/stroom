@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -688,7 +689,7 @@ class StroomBuildFacts implements BuildFacts {
     public boolean catalogued(final List<Map<String, Object>> docs) {
         for (final Map<String, Object> doc : docs) {
             if (DocumentationDoc.TYPE.equals(doc.get("type"))
-                && String.valueOf(doc.get("name")).endsWith(SourceNotes.NOTES_SUFFIX)) {
+                && FeedDocNames.isNamed(String.valueOf(doc.get("name")), FeedDocNames.SOURCE_NOTES)) {
                 final Optional<Map<String, Object>> notes = documentAccess.read(new DocRef(DocumentationDoc.TYPE,
                                 String.valueOf(doc.get("uuid"))), DocumentationDoc.class)
                         .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)));

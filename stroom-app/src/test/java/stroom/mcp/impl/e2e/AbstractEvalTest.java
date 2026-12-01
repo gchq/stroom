@@ -1621,7 +1621,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @return The registry, as [SourceTypeRegistry#read] reads it, or null if there is none.
     Map<String, Object> registryBesideFeed(final String feed) {
         final List<ExplorerNode> found = documentsIn("System/" + FEEDS, "Documentation",
-                feed + SourceTypeRegistry.SUFFIX);
+                SourceTypeRegistry.docName(feed));
         return found.isEmpty()
                 ? null
                 : SourceTypeRegistry.read(documentation(found.getFirst().getUuid()));

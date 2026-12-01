@@ -64,7 +64,7 @@ class TestBuildPlanSourceTypes {
     @Test
     void theStepIsDoneOnceTheRegistryIsWrittenAndTheScopeChosen() {
         surveyed(Map.of("field", "sourcetype"));
-        facts.docs.add(FakeBuildFacts.doc("Documentation", "r", "ACME source types"));
+        facts.docs.add(FakeBuildFacts.doc("Documentation", "r", "ACME - Source types"));
         assertThat(state(status(), "source_types")).isEqualTo("to do");
         surveyed(Map.of("field", "sourcetype", "scope", Map.of("source_types", List.of("PegaDB"))));
         assertThat(state(status(), "source_types")).isEqualTo("done");
@@ -75,7 +75,7 @@ class TestBuildPlanSourceTypes {
         // record_source_types before survey_feed: the registry and its scope are in the build, no survey state yet,
         // the group's translation saved (as in the eval: next offered record_source_types after each step).
         facts.sources = List.of("ACME");
-        facts.docs.add(FakeBuildFacts.doc("Documentation", "r", "ACME source types"));
+        facts.docs.add(FakeBuildFacts.doc("Documentation", "r", "ACME - Source types"));
         facts.docs.add(FakeBuildFacts.doc("XSLT", "x", "ACME Identity"));
         facts.mappings.put("x", FakeBuildFacts.kept("translation", Map.of()));
         assertThat(state(status(), "source_types")).isEqualTo("to do");
@@ -99,7 +99,7 @@ class TestBuildPlanSourceTypes {
         surveyed(Map.of("field", "sourcetype"));
         assertThat(plan.plannedSteps("b")).extracting(step -> step.get("step"))
                 .containsExactly("source_types", "covered", "promoted");
-        facts.docs.add(FakeBuildFacts.doc("Documentation", "r", "ACME source types"));
+        facts.docs.add(FakeBuildFacts.doc("Documentation", "r", "ACME - Source types"));
         assertThat(state(status(), "source_types")).isEqualTo("done");
     }
 

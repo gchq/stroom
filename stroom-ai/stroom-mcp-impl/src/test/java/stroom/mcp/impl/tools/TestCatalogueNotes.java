@@ -55,7 +55,7 @@ class TestCatalogueNotes {
 
         final String said = notes.carryInto(BUILD, pipeline).orElseThrow();
 
-        assertThat(said).contains("'Acme source notes' carried into the build", "2 event type(s)");
+        assertThat(said).contains("'Acme - Source notes' carried into the build", "2 event type(s)");
         final Catalogue carried = notes.catalogue(BUILD).orElseThrow();
         assertThat(carried.eventTypes()).extracting(EventType::typeId).containsExactly("Authenticate-Logon",
                 "Authenticate-Logoff");
@@ -76,7 +76,7 @@ class TestCatalogueNotes {
         assertThat(notes.carryBesideFeeds(BUILD, List.of("OTHER"))).isEmpty();
         final String said = notes.carryBesideFeeds(BUILD, List.of("acme")).orElseThrow();
 
-        assertThat(said).contains("'Acme source notes' carried into the build", "2 event type(s)");
+        assertThat(said).contains("'Acme - Source notes' carried into the build", "2 event type(s)");
         final Catalogue carried = notes.catalogue(BUILD).orElseThrow();
         assertThat(carried.eventTypes()).extracting(EventType::typeId).containsExactly("Authenticate-Logon",
                 "Authenticate-Logoff");
@@ -88,7 +88,7 @@ class TestCatalogueNotes {
         assertThat(world.docs.values().stream()
                 .filter(DocumentationDoc.class::isInstance)
                 .map(DocumentationDoc.class::cast)
-                .filter(doc -> doc.getName().equals("Acme source notes")))
+                .filter(doc -> doc.getName().equals("Acme - Source notes")))
                 .hasSize(2);
     }
 
@@ -106,7 +106,7 @@ class TestCatalogueNotes {
         final String text = world.docs.values().stream()
                 .filter(DocumentationDoc.class::isInstance)
                 .map(DocumentationDoc.class::cast)
-                .filter(doc -> doc.getName().equals("Acme source notes") && !doc.getUuid().equals("promoted-notes"))
+                .filter(doc -> doc.getName().equals("Acme - Source notes") && !doc.getUuid().equals("promoted-notes"))
                 .findFirst()
                 .orElseThrow()
                 .getData();
@@ -140,7 +140,7 @@ class TestCatalogueNotes {
         final String description = ((XsltDoc) world.docs.get(xslt.getUuid())).getDescription();
         final DocRef linked = KeptMapping.readSourceNotes(description).orElseThrow();
         assertThat(world.docs.get(linked.getUuid())).isInstanceOf(DocumentationDoc.class);
-        assertThat(linked.getName()).isEqualTo("Acme source notes");
+        assertThat(linked.getName()).isEqualTo("Acme - Source notes");
         assertThat(KeptMapping.withoutBlock(description, null)).isEqualTo(own);
         assertThat(KeptMapping.readSourceNotes(((XsltDoc) world.docs.get("build-index-xslt")).getDescription()))
                 .isEmpty();
@@ -183,14 +183,14 @@ class TestCatalogueNotes {
         final BuildWorld.Node events = world.folder("System/Feeds/Acme/Events");
         final DocRef pipeline = world.add(PipelineDoc.TYPE, "Acme-Events", events.uuid, "promoted-pipeline")
                 .docRef();
-        world.add(DocumentationDoc.TYPE, "Acme source notes", source.uuid, "promoted-notes");
+        world.add(DocumentationDoc.TYPE, "Acme - Source notes", source.uuid, "promoted-notes");
         final Map<String, Object> block = new LinkedHashMap<>();
         block.put("source", "Acme");
         block.put("fields", List.of());
         block.put("event_types", List.of(type("Authenticate-Logon", "login"), type("Authenticate-Logoff",
                 "logout")));
         block.put("catch_all", Map.of("status", "confirmed"));
-        world.docs.put("promoted-notes", DocumentationDoc.builder().uuid("promoted-notes").name("Acme source notes")
+        world.docs.put("promoted-notes", DocumentationDoc.builder().uuid("promoted-notes").name("Acme - Source notes")
                 .version("v0").data("# Acme source notes\n\nAcme's VPN.\n\n" + SourceNotes.block(block) + "\n")
                 .build());
         world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD);

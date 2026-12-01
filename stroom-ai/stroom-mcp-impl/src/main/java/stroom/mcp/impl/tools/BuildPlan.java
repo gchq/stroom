@@ -16,13 +16,13 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
-import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.data.shared.StreamTypeNames;
 import stroom.docref.DocRef;
@@ -2379,7 +2379,7 @@ public class BuildPlan {
                 ? Map.of()
                 : JsonValues.mapOrEmpty(surveyState.get(SourceTypeProfiles.STATE_KEY));
         final boolean registry = documentation.stream()
-                .anyMatch(doc -> String.valueOf(doc.get("name")).endsWith(SourceTypeRegistry.SUFFIX));
+                .anyMatch(doc -> FeedDocNames.isNamed(String.valueOf(doc.get("name")), FeedDocNames.SOURCE_TYPES));
         final boolean aggregated = said.get(SourceTypeProfiles.FIELD) != null || registry
                                    || (!Boolean.FALSE.equals(said.get("aggregated"))
                                        && facts.registryBeside(sources));

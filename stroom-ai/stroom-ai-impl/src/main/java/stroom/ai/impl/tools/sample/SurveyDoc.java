@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.sample;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
@@ -101,7 +102,7 @@ public final class SurveyDoc {
     /// @param feed A feed's name.
     /// @return The name of its survey document.
     public static String docName(final String feed) {
-        return feed + " - Survey";
+        return FeedDocNames.name(feed, FeedDocNames.SURVEY);
     }
 
     /// @param instant A time.

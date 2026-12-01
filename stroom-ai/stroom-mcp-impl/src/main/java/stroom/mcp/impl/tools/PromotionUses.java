@@ -16,9 +16,9 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
-import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.dashboard.shared.ComponentConfig;
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.QueryComponentSettings;
@@ -160,7 +160,7 @@ final class PromotionUses {
                         .filter(name -> name != null)
                         .ifPresent(name -> planned.add(String.valueOf(name).toLowerCase(Locale.ROOT)));
             } else if (DocumentationDoc.TYPE.equals(doc.get("type"))
-                       && String.valueOf(doc.get("name")).endsWith(SourceTypeRegistry.SUFFIX)) {
+                       && FeedDocNames.isNamed(String.valueOf(doc.get("name")), FeedDocNames.SOURCE_TYPES)) {
                 try {
                     documentAccess.read(ref(doc), DocumentationDoc.class)
                             .map(DocumentationDoc::getData)

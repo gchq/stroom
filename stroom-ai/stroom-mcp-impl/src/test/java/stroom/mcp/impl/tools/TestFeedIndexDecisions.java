@@ -171,7 +171,7 @@ class TestFeedIndexDecisions {
 
     @Test
     void whereTheSharedDecisionsAreKeptIsSaid() {
-        assertThat(FeedIndexDecisions.kept("PEGA")).isEqualTo("the registry 'PEGA source types' (its machine "
+        assertThat(FeedIndexDecisions.kept("PEGA")).isEqualTo("the registry 'PEGA - Source types' (its machine "
                                                               + "block: the feed's shared decisions)");
     }
 

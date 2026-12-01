@@ -167,7 +167,7 @@ class TestPromoteBuildTool {
     void aBuildDescribingAPipelineInPlaceWithOnlyItsDescriptionHasNothingToPromote() {
         // The notes' working copy (written back as the catalogue was confirmed) and a test feed are nothing new.
         listed(doc(FeedDoc.TYPE, "f", "ACME-MCP-TEST", null), docWorkingCopy(doc(DocumentationDoc.TYPE, "n",
-                "ACME source notes", null), "notes-beside"));
+                "ACME - Source notes", null), "notes-beside"));
         docs.facts.startFrom = inPlace();
 
         final String refused = docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(Map.of(
@@ -703,8 +703,8 @@ class TestPromoteBuildTool {
                 doc(PipelineDoc.TYPE, "ev", "AZURE Messaging", "Events"),
                 doc(XsltDoc.TYPE, "x", "AZURE Messaging", "Events"),
                 doc(PipelineDoc.TYPE, "ix", "AZURE Messaging Indexing", "Indexing"),
-                doc(DocumentationDoc.TYPE, "r", "AZURE source types", null),
-                doc(DocumentationDoc.TYPE, "sn", "azure source notes", null));
+                doc(DocumentationDoc.TYPE, "r", "AZURE - Source types", null),
+                doc(DocumentationDoc.TYPE, "sn", "azure - Source notes", null));
         final String expected = "System/Feeds/AZURE/  (new)\n"
                                 + "├── Events/  (new)\n"
                                 + "│   └── V1.0/  (new)\n"
@@ -713,8 +713,8 @@ class TestPromoteBuildTool {
                                 + "├── Indexing/  (new)\n"
                                 + "│   └── V1.0/  (new)\n"
                                 + "│       └── AZURE Messaging Indexing  (Pipeline)\n"
-                                + "├── AZURE source types  (Documentation)\n"
-                                + "└── azure source notes  (Documentation)";
+                                + "├── AZURE - Source types  (Documentation)\n"
+                                + "└── azure - Source notes  (Documentation)";
 
         // The parent of the sources given by type, as the agent gave it: a folder of the source's own in it.
         assertThat(String.valueOf(review(Map.of("Pipeline", "/Feeds", "XSLT", "/Feeds")).get("layout")))
@@ -740,8 +740,8 @@ class TestPromoteBuildTool {
                 .thenReturn(List.of(new DocRef(FeedDoc.TYPE, "az", feed)));
         docs.facts.sources = List.of(feed);
         module("gx", feed + " M365 Messaging", "group", "M365 Messaging");
-        module("cx", feed + " common", "common", null);
-        module("hx", feed + " helpers", "helpers", null);
+        module("cx", feed + " - Common", "common", null);
+        module("hx", feed + " - Helpers", "helpers", null);
         world.inBuild(BUILD, FeedDoc.TYPE, feed + OutputFeeds.TEST_FEED, "t");
         final DocRef output = world.inBuild(BUILD, FeedDoc.TYPE, "AZURE-M365-MESSAGING-EVENTS", "of");
         world.records().update(BUILD, output, entry -> entry.put(BuildFeeds.GROUP_OUTPUT, "M365 Messaging"));
@@ -756,8 +756,8 @@ class TestPromoteBuildTool {
         listed(doc(FeedDoc.TYPE, "t", feed + OutputFeeds.TEST_FEED, null),
                 doc(FeedDoc.TYPE, "of", "AZURE-M365-MESSAGING-EVENTS", null),
                 doc(XsltDoc.TYPE, "gx", feed + " M365 Messaging", "Events"),
-                doc(XsltDoc.TYPE, "cx", feed + " common", "Events"),
-                doc(XsltDoc.TYPE, "hx", feed + " helpers", "Events"),
+                doc(XsltDoc.TYPE, "cx", feed + " - Common", "Events"),
+                doc(XsltDoc.TYPE, "hx", feed + " - Helpers", "Events"),
                 doc(PipelineDoc.TYPE, "ev", "Azure M365 Messaging", "Events"),
                 doc(DocumentationDoc.TYPE, "evd", "Azure M365 Messaging", "Events"),
                 doc(ElasticIndexDoc.TYPE, "ei", "Azure M365 Messaging Index", "Indexing"),
@@ -766,8 +766,8 @@ class TestPromoteBuildTool {
                 doc(XsltDoc.TYPE, "ixx", "Azure M365 Messaging Indexing", "Indexing"),
                 doc(DocumentationDoc.TYPE, "ixd", "Azure M365 Messaging Indexing", "Indexing"),
                 doc(DashboardDoc.TYPE, "dash", "Azure M365 Messaging-VERIFY", "Indexing"),
-                doc(DocumentationDoc.TYPE, "r", feed + " source types", null),
-                doc(DocumentationDoc.TYPE, "sn", feed + " source notes", null));
+                doc(DocumentationDoc.TYPE, "r", feed + " - Source types", null),
+                doc(DocumentationDoc.TYPE, "sn", feed + " - Source notes", null));
         final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds", "XSLT", "/Feeds", "ElasticIndex",
                 "/Feeds", "Documentation", "/Feeds", "Dashboard", "/Feeds");
 
@@ -790,12 +790,12 @@ class TestPromoteBuildTool {
                 + "│           └── Azure M365 Messaging-VERIFY  (Dashboard)\n"
                 + "├── Common/  (new)\n"
                 + "│   └── V1.0/  (new)\n"
-                + "│       └── Azure-Audit-V1.0-EVENTS common  (XSLT)\n"
+                + "│       └── Azure-Audit-V1.0-EVENTS - Common  (XSLT)\n"
                 + "├── Helpers/  (new)\n"
                 + "│   └── V1.0/  (new)\n"
-                + "│       └── Azure-Audit-V1.0-EVENTS helpers  (XSLT)\n"
-                + "├── Azure-Audit-V1.0-EVENTS source notes  (Documentation)\n"
-                + "└── Azure-Audit-V1.0-EVENTS source types  (Documentation)\n\n"
+                + "│       └── Azure-Audit-V1.0-EVENTS - Helpers  (XSLT)\n"
+                + "├── Azure-Audit-V1.0-EVENTS - Source notes  (Documentation)\n"
+                + "└── Azure-Audit-V1.0-EVENTS - Source types  (Documentation)\n\n"
                 + "Left in the workspace: Azure-Audit-V1.0-EVENTS-MCP-TEST (Feed)\n\n"
                 + "Where each role goes (destinations keyed by the role change it):\n"
                 + "- Events: System/Feeds/Azure-Audit-V1.0-EVENTS/M365 Messaging/Events/V1.0 (proposed: the "
@@ -911,14 +911,14 @@ class TestPromoteBuildTool {
         // As TestE2eSourceDocs has it: promoted beside the feed, where later work on it looks.
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME-DIR", null), doc(DocumentationDoc.TYPE, "n",
-                "Acme directory source notes", null), doc(DocumentationDoc.TYPE, "r",
-                "Acme directory reference - audit log reference", null));
+                "ACME-DIR - Source notes", null), doc(DocumentationDoc.TYPE, "r",
+                "ACME-DIR - Reference - audit log reference", null));
 
         assertThat(review(Map.of("Feed", "System/Feeds/Acme")).get("layout"))
                 .isEqualTo("System/Feeds/Acme/\n"
                            + "├── ACME-DIR  (Feed)\n"
-                           + "├── Acme directory reference - audit log reference  (Documentation)\n"
-                           + "└── Acme directory source notes  (Documentation)");
+                           + "├── ACME-DIR - Reference - audit log reference  (Documentation)\n"
+                           + "└── ACME-DIR - Source notes  (Documentation)");
     }
 
     @Test
@@ -926,13 +926,13 @@ class TestPromoteBuildTool {
         // Decided 2026-11-13: the survey doc always stays in the build, unasked; the registry goes beside the feed.
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME-DIR", null), doc(DocumentationDoc.TYPE, "s", "ACME-DIR - Survey", null),
-                doc(DocumentationDoc.TYPE, "r", "ACME-DIR source types", null));
+                doc(DocumentationDoc.TYPE, "r", "ACME-DIR - Source types", null));
 
         final Map<String, Object> shown = review(Map.of("Feed", "System/Feeds/Acme"));
 
         assertThat(shown.get("layout")).isEqualTo("System/Feeds/Acme/\n"
                                                   + "├── ACME-DIR  (Feed)\n"
-                                                  + "└── ACME-DIR source types  (Documentation)\n\n"
+                                                  + "└── ACME-DIR - Source types  (Documentation)\n\n"
                                                   + "Left in the workspace: ACME-DIR - Survey (Documentation)");
         assertThat(shown).doesNotContainKey("registries");
     }
@@ -1055,9 +1055,9 @@ class TestPromoteBuildTool {
         // edited by hand (BuildChecks, from GeneratedDrift.moduleEdits); like any hand edit, it only warns.
         exists("System/Feeds/Acme");
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
-        final String edited = "Pipeline 'ACME-Events': its imported module 'ACME common' was edited by hand in Stroom "
-                              + "since the tools saved it (by john.smith, 2026-11-20): EventSource/Generator is now "
-                              + "\"ACME by hand\" (was \"ACME\"). It runs as edited; a later build that adds to it "
+        final String edited = "Pipeline 'ACME-Events': its imported module 'ACME - Common' was edited by hand in "
+                              + "Stroom since the tools saved it (by john.smith, 2026-11-20): EventSource/Generator is "
+                              + "now \"ACME by hand\" (was \"ACME\"). It runs as edited; a later build that adds to it "
                               + "asks the user whether to keep the edit (read into its mapping) or discard it";
         docs.facts.checks = List.of(edited);
 
@@ -1549,20 +1549,20 @@ class TestPromoteBuildTool {
         // Decided by the user (2026-11-17): an aggregated feed's shared modules change only by a new version too. A
         // build opened before keeps its working copy of one: not written back, refused saying what to do.
         exists("System/Feeds/Acme");
-        world.add(XsltDoc.TYPE, "ACME common", world.folder("System/Feeds/Acme").uuid, "x-prod");
-        world.docs.put("x-prod", XsltDoc.builder().uuid("x-prod").name("ACME common").version("v0")
+        world.add(XsltDoc.TYPE, "ACME - Common", world.folder("System/Feeds/Acme").uuid, "x-prod");
+        world.docs.put("x-prod", XsltDoc.builder().uuid("x-prod").name("ACME - Common").version("v0")
                 .data(commonModule("v1")).build());
         world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Events", "p");
-        final DocRef copy = world.inBuild(BUILD, XsltDoc.TYPE, "ACME common", "x-copy");
-        world.docs.put("x-copy", XsltDoc.builder().uuid("x-copy").name("ACME common").version("v0")
+        final DocRef copy = world.inBuild(BUILD, XsltDoc.TYPE, "ACME - Common", "x-copy");
+        world.docs.put("x-copy", XsltDoc.builder().uuid("x-copy").name("ACME - Common").version("v0")
                 .data(commonModule("v2")).build());
         world.records().update(BUILD, copy, entry -> entry.put("copy_of", "x-prod"));
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
-        docs.facts.docs.add(FakeBuildFacts.doc(XsltDoc.TYPE, "x-copy", "ACME common", "working_copy_of", "x-prod"));
+        docs.facts.docs.add(FakeBuildFacts.doc(XsltDoc.TYPE, "x-copy", "ACME - Common", "working_copy_of", "x-prod"));
 
         assertThat(docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(args(Map.of("Pipeline",
                 "/Feeds/Acme"), null))))
-                .contains("XSLT 'ACME common' is a working copy")
+                .contains("XSLT 'ACME - Common' is a working copy")
                 .contains("build_translation_xslt of the build's group makes the new version of it")
                 .contains("Nothing was changed");
         assertThat(((XsltDoc) world.docs.get("x-prod")).getData()).isEqualTo(commonModule("v1"));
@@ -1574,16 +1574,16 @@ class TestPromoteBuildTool {
         // predecessor in a version folder as a pipeline's new version is. The build's other documents don't join
         // it there: they aren't the module's.
         exists("System/Feeds/Acme");
-        world.add(XsltDoc.TYPE, "ACME common", world.folder("System/Feeds/Acme").uuid, "x-common");
-        world.docs.put("x-common", XsltDoc.builder().uuid("x-common").name("ACME common").version("v0")
+        world.add(XsltDoc.TYPE, "ACME - Common", world.folder("System/Feeds/Acme").uuid, "x-common");
+        world.docs.put("x-common", XsltDoc.builder().uuid("x-common").name("ACME - Common").version("v0")
                 .data(commonModule("v1")).build());
         world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Events", "p");
-        final DocRef version = world.inBuild(BUILD, XsltDoc.TYPE, "ACME common V1.1", "x-v11");
-        world.docs.put("x-v11", XsltDoc.builder().uuid("x-v11").name("ACME common V1.1").version("v0")
+        final DocRef version = world.inBuild(BUILD, XsltDoc.TYPE, "ACME - Common V1.1", "x-v11");
+        world.docs.put("x-v11", XsltDoc.builder().uuid("x-v11").name("ACME - Common V1.1").version("v0")
                 .data(commonModule("v2")).build());
         world.records().update(BUILD, version, entry -> entry.put("version_of", "x-common"));
         listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
-        docs.facts.docs.add(FakeBuildFacts.doc(XsltDoc.TYPE, "x-v11", "ACME common V1.1", "version_of",
+        docs.facts.docs.add(FakeBuildFacts.doc(XsltDoc.TYPE, "x-v11", "ACME - Common V1.1", "version_of",
                 "x-common"));
         final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
 
@@ -1592,12 +1592,12 @@ class TestPromoteBuildTool {
                                                   + "├── ACME-Events  (Pipeline)\n"
                                                   + "└── Common/  (new)\n"
                                                   + "    └── V1.1/  (new)\n"
-                                                  + "        └── ACME common V1.1  (XSLT)");
+                                                  + "        └── ACME - Common V1.1  (XSLT)");
         final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.answering(Map.of("value", true)),
                 DocumentationWorld.args(args(destinations, shown.get("review_id"))));
 
         assertThat(promoted.get("promoted")).asList().contains(
-                "moved XSLT 'ACME common V1.1' to System/Feeds/Acme/Common/V1.1",
+                "moved XSLT 'ACME - Common V1.1' to System/Feeds/Acme/Common/V1.1",
                 "moved Pipeline 'ACME-Events' to System/Feeds/Acme");
         assertThat(promoted).doesNotContainKey("updated_in_place");
         assertThat(((XsltDoc) world.docs.get("x-common")).getData()).isEqualTo(commonModule("v1"));
@@ -2326,7 +2326,7 @@ class TestPromoteBuildTool {
         return Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline", Map.of("name", "ACME-Events", "uuid", "p"),
                 InPlaceInduction.IN_PLACE, Map.of(InPlaceInduction.XSLT, Map.of("type", XsltDoc.TYPE, "uuid", "px",
                         "name", "ACME-Events"), "notes", Map.of("type", DocumentationDoc.TYPE, "uuid",
-                        "notes-beside", "name", "ACME source notes")));
+                        "notes-beside", "name", "ACME - Source notes")));
     }
 
 

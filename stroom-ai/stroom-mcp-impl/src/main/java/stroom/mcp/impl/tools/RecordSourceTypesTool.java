@@ -58,7 +58,7 @@ import java.util.stream.Stream;
 /// `record_source_types` - the plan's source types step for an aggregated feed: each source type the build's survey
 /// counted is profiled (by the registry's rows, so a pattern's source type is one), the profiles are shown to the
 /// user as a table, the user chooses in a form which source types go in the build's one source type group and what it
-/// is called (its scope), and the feed's source type registry (`<feed> source types`) is written in the build,
+/// is called (its scope), and the feed's source type registry (`<feed> - Source types`) is written in the build,
 /// through [WriteGuard]. An assessment writes
 /// the registry without a scope. Rows are a value each, or patterns where the values are many structured ones,
 /// confirmed by the user; a registry beside the feed is carried on from (a working copy), its rows and statuses kept
@@ -183,7 +183,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                              + "one group, one pipeline; any number of source types) and keeps or changes its "
                              + "name; the others are parked for later builds. Naming an existing group adds the "
                              + "chosen source types to it, or, none chosen, changes it alone. Then it writes the "
-                             + "feed's registry ('<feed> source types') in the build. An assessment build writes the "
+                             + "feed's registry ('<feed> - Source types') in the build. An assessment build writes the "
                              + "registry without a scope. Where the field's values are many paths or names, it "
                              + "proposes anchored patterns, and where they are lists (`DNS, File Server`), a row "
                              + "an item; either confirmed by the user. Rows given again keep every "
@@ -1270,6 +1270,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             throw new ToolRefusal("The source type group has no name: ask the user what to call it, and call " + NAME
                                   + " again with " + GROUP_ARG + ". Nothing was written.");
         }
+        SourceTypeGroups.refuseReservedGroup(name);
         return groups.stream().filter(group -> group.equalsIgnoreCase(name.strip())).findFirst()
                 .orElse(name.strip());
     }

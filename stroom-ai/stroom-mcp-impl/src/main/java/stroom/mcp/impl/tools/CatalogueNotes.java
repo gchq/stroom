@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolText;
@@ -180,14 +181,14 @@ class CatalogueNotes {
     }
 
     /// Writes the catalogue into the build's source notes, its other notes kept: the doc the build has, else a new
-    /// one named for the source.
+    /// one named for the feed, `<feed> - Source notes`.
     ///
     /// @param session   The session (the doc must be the build's).
     /// @param build     The build.
-    /// @param source    The source's name, for a new doc's.
+    /// @param feed      The build's feed, for a new doc's name (and its text, for notes naming no source).
     /// @param catalogue The catalogue.
-    void write(final ToolSession session, final String build, final String source, final Catalogue catalogue) {
-        write(session, build, source, catalogue, null);
+    void write(final ToolSession session, final String build, final String feed, final Catalogue catalogue) {
+        write(session, build, feed, catalogue, null);
     }
 
     /// As [#write(ToolSession, String, String, Catalogue)], with how the catalogue reads its records kept in the
@@ -196,16 +197,17 @@ class CatalogueNotes {
     ///
     /// @param session   The session (the doc must be the build's).
     /// @param build     The build.
-    /// @param source    The source's name, for a new doc's.
+    /// @param feed      The build's feed, for a new doc's name (and its text, for notes naming no source).
     /// @param catalogue The catalogue.
     /// @param reading   The reading keys, or null to keep the reading the notes have.
     void write(final ToolSession session,
                final String build,
-               final String source,
+               final String feed,
                final Catalogue catalogue,
                final Map<String, Object> reading) {
         final Optional<WriteGuard.BuildDoc> there = notesDoc(build);
-        final String name = there.map(WriteGuard.BuildDoc::name).orElse(source + SourceNotes.NOTES_SUFFIX);
+        final String name = there.map(WriteGuard.BuildDoc::name)
+                .orElse(FeedDocNames.name(feed, FeedDocNames.SOURCE_NOTES));
         final String text = there.map(doc -> documentWrites.text(doc.docRef())).orElse("");
         final Map<String, Object> notes = new LinkedHashMap<>(NullSafe.map(SourceNotes.readNotes(text)));
         if (NullSafe.isBlankString(ToolText.str(notes.getOrDefault("summary", "")))) {
@@ -229,7 +231,8 @@ class CatalogueNotes {
                 ? RecordSourceNotesTool.MADE_BY_TOOL
                 : RecordSourceNotesTool.MADE_BY_READ_BACK);
         final String written = RecordSourceNotesTool.textWithCatalogue(NullSafe.nonBlankStringElse(
-                ToolText.str(notes.getOrDefault("source", "")), source), notes, given);
+                ToolText.str(notes.getOrDefault("source", "")), NullSafe.nonBlankStringElse(feed, build)), notes,
+                given);
         if (there.isPresent()) {
             guard.checkInBuild(session, there.get().docRef());
             documentWrites.writeText(there.get().docRef(), written);
@@ -290,7 +293,7 @@ class CatalogueNotes {
     private Optional<WriteGuard.BuildDoc> notesDoc(final String build) {
         return guard.folderContents(build).stream()
                 .filter(doc -> DocumentationDoc.TYPE.equals(doc.type())
-                               && doc.name().endsWith(SourceNotes.NOTES_SUFFIX))
+                               && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES))
                 .findFirst();
     }
 
@@ -310,7 +313,7 @@ class CatalogueNotes {
                     .map(ExplorerNode::getDocRef)
                     .filter(Objects::nonNull)
                     .filter(child -> DocumentationDoc.TYPE.equals(child.getType())
-                                     && NullSafe.string(child.getName()).endsWith(SourceNotes.NOTES_SUFFIX))
+                                     && FeedDocNames.isNamed(child.getName(), FeedDocNames.SOURCE_NOTES))
                     .findFirst();
             if (notes.isPresent()) {
                 return notes;

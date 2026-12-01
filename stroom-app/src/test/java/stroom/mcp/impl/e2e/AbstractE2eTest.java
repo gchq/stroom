@@ -846,7 +846,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                         .getChildren(folder.getDocRef()))
                 .stream()
                 .filter(node -> DocumentationDoc.TYPE.equals(node.getType())
-                                && node.getName().endsWith(" source notes"))
+                                && node.getName().endsWith(" - Source notes"))
                 .toList();
         assertThat(notes).as("the source notes of %s", build).hasSize(1);
         return documentation(notes.getFirst().getUuid());
@@ -866,7 +866,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                                 .getChildren(folder.get().getDocRef()))
                         .stream()
                         .filter(node -> DocumentationDoc.TYPE.equals(node.getType())
-                                        && node.getName().endsWith(" source notes"))
+                                        && node.getName().endsWith(" - Source notes"))
                         .findFirst();
                 if (notes.isPresent()) {
                     final Matcher block = NOTES_BLOCK.matcher(documentation(notes.get().getUuid()));

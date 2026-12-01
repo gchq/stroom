@@ -1072,12 +1072,11 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 how = "read through Stroom from Elastic Index doc '" + draft.readDoc + "', which the user chose to "
                       + "follow: " + IndexExamples.FIELDS_ONLY;
             }
-            examples.keepExample(build.get(), indexName, pasted != null
+            final String kept = examples.keepExample(build.get(), indexName, pasted != null
                     ? pasted
                     : draft.exampleTemplate, components, how);
-            exampleNotes.add("the example is kept in build " + build.get() + " ('" + indexName
-                             + IndexExamples.EXAMPLE_SUFFIX + "'): propose_index_template follows it even if it "
-                             + "isn't given again");
+            exampleNotes.add("the example is kept in build " + build.get() + " ('" + kept + "'): "
+                             + "propose_index_template follows it even if it isn't given again");
         } catch (final RuntimeException e) {
             // Keeping it is a convenience; the plan stands without it.
             LOGGER.warn(() -> LogUtil.message(

@@ -363,6 +363,21 @@ class TestRecordSourceTypesTool {
     }
 
     @Test
+    void aGroupNamedForTheFeedsSharedModulesIsRefused() {
+        // Probe 2026-12-01: a group called "common" or "helpers" made '<feed> common V1.0', read as a version of the
+        // feed's common module (decided by the user, 2026-12-01: refused, any case).
+        for (final String name : List.of("common", "Helpers")) {
+            final GroupUser user = new GroupUser(List.of("PegaDB"), name);
+
+            final Map<String, Object> refused = called(user.context(), Map.of("group", name));
+
+            assertThat(String.valueOf(refused.get("error"))).as(name)
+                    .contains("can't be called '" + name + "'", "Nothing was written");
+            assertThat(written).isEmpty();
+        }
+    }
+
+    @Test
     void aGroupWithNoSourceTypeChosenIsRefused() {
         final GroupUser user = new GroupUser(List.of(), "PEGA databases");
 

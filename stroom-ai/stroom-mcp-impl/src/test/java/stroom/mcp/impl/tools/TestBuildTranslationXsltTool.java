@@ -190,7 +190,7 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aTranslationSavedInABuildWithSourceNotesLinksToThemAndARebuildKeepsTheLink() {
-        final DocRef notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "ACME source notes");
+        final DocRef notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "ACME - Source notes");
 
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
                 "build", "acme-v1", "name", "ACME-Events"));
@@ -794,8 +794,8 @@ class TestBuildTranslationXsltTool {
         block.put("fields", List.of());
         block.put("event_types", List.of(notCaught));
         block.put("catch_all", Map.of("status", "confirmed", "allow_unknown", "status lines carry no activity"));
-        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes").getUuid();
-        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme source notes").version("v0")
+        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n" + SourceNotes.block(block) + "\n")
                 .build());
 
@@ -1930,8 +1930,8 @@ class TestBuildTranslationXsltTool {
         block.put("fields", List.of());
         block.put("event_types", List.of(type));
         block.put("catch_all", Map.of("status", "confirmed"));
-        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme source notes").getUuid();
-        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme source notes").version("v0")
+        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n" + SourceNotes.block(block) + "\n")
                 .build());
     }

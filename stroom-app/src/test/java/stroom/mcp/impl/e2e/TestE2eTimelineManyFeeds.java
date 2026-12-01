@@ -188,10 +188,10 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
                 type("vpn-config-change", "Unknown", null).withTimelineRole("action", TimelineRoles.FROM_GIVEN)),
                 null, null));
         final String block = SourceNotes.block(new LinkedHashMap<>(catalogue.toJson()));
-        final String notes = documentationDoc(folderPath, "TLVPN source notes", "# TLVPN source notes\n\n" + block
+        final String notes = documentationDoc(folderPath, "TLVPN - Source notes", "# TLVPN - Source notes\n\n" + block
                                                                                  + "\n");
         editXslt(vpn.xslt(), doc -> doc.copy().description(KeptMapping.withSourceNotes("Hand-written.",
-                new DocRef(DocumentationDoc.TYPE, notes, "TLVPN source notes"))).build());
+                new DocRef(DocumentationDoc.TYPE, notes, "TLVPN - Source notes"))).build());
         processAll();
         final long events = streamsOf("TLVPN").stream()
                 .filter(meta -> "Events".equals(meta.getTypeName()))

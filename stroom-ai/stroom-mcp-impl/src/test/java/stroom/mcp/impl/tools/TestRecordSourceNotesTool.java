@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.validation.EventSchema;
@@ -31,6 +32,7 @@ import org.mockito.Mockito;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -44,7 +46,8 @@ class TestRecordSourceNotesTool {
                                          + "\"EventSource/User/Id\"}]";
     private final BuildWorld world = new BuildWorld();
     private final HeldSchemas heldSchemas = Mockito.mock(HeldSchemas.class);
-    private final BuildPlan plan = new BuildPlan(new FakeBuildFacts(), world.guard(),
+    private final FakeBuildFacts facts = new FakeBuildFacts();
+    private final BuildPlan plan = new BuildPlan(facts, world.guard(),
             new Consent(() -> Mockito.mock(AiAuditLog.class)), new BuildMemory());
     private final EventVersions eventVersions = new EventVersions(heldSchemas, new Consent(
             () -> Mockito.mock(AiAuditLog.class)), new BuildMemory(),
@@ -54,6 +57,8 @@ class TestRecordSourceNotesTool {
 
     @BeforeEach
     void setUp() {
+        // The build's feed, which its shared docs are named for.
+        facts.sources = List.of("ACME");
         Mockito.when(heldSchemas.eventVersions()).thenReturn(List.of("4.1.0", "3.5.2"));
         Mockito.when(heldSchemas.eventSchema("4.1.0")).thenReturn(schema());
     }
@@ -95,12 +100,12 @@ class TestRecordSourceNotesTool {
         final List<?> kept = (List<?>) noted.get("documents_kept");
         assertThat(kept).hasSize(1);
         final Map<?, ?> reference = (Map<?, ?>) kept.getFirst();
-        assertThat(reference.get("name")).isEqualTo("Acme directory reference - audit log reference");
+        assertThat(reference.get("name")).isEqualTo("ACME - Reference - audit log reference");
         // The reference kept verbatim in Stroom, its tables as the vendor wrote them.
         assertThat(world.body(String.valueOf(reference.get("uuid")))).isEqualTo("# audit log reference\n\nSource: "
                                                                                  + "audit.md\n\n| 4625 | An account "
                                                                                  + "failed to log on |\n");
-        assertThat(noted).containsEntry("type", "Documentation").containsEntry("name", "Acme directory source notes")
+        assertThat(noted).containsEntry("type", "Documentation").containsEntry("name", "ACME - Source notes")
                 .containsEntry("fields", 2).containsKey("next");
         assertThat(noted.get("hint")).isEqualTo("draft_translation_mapping with build= drafts from these notes. The "
                                                 + "event types the documentation describes go through "
@@ -109,7 +114,7 @@ class TestRecordSourceNotesTool {
         final String text = world.body(String.valueOf(noted.get("uuid")));
         assertThat(text).startsWith("# Acme directory source notes\n\nThe directory audit log.\n\n## Field dictionary")
                 .contains("| usr | Account name |  |  | EventSource/User/Id | documentation |")
-                .contains("## Sources\n\n- https://acme.example/audit\n- `Acme directory reference - audit log "
+                .contains("## Sources\n\n- https://acme.example/audit\n- `ACME - Reference - audit log "
                           + "reference` (kept in Stroom)");
         final Map<String, Object> notes = SourceNotes.readNotes(text);
         assertThat(notes.get("source")).isEqualTo("Acme directory");
@@ -118,7 +123,7 @@ class TestRecordSourceNotesTool {
                 Map.of("field", "usr", "meaning", "Account name", "event_logging_path", "EventSource/User/Id")));
         // No catalogue until catalogue_event_types makes one.
         assertThat(SourceNotes.catalogue(notes)).isNull();
-        assertThat(notes.get("documents")).isEqualTo(List.of("Acme directory reference - audit log reference"));
+        assertThat(notes.get("documents")).isEqualTo(List.of("ACME - Reference - audit log reference"));
         assertThat(notes.get("references")).isEqualTo(List.of("https://acme.example/audit"));
     }
 
@@ -139,8 +144,8 @@ class TestRecordSourceNotesTool {
 
         // The doc already there, written again: not a second one.
         assertThat(world.created.stream().filter(made -> made.startsWith("Documentation:")))
-                .containsExactly("Documentation:Acme directory reference - part 1",
-                        "Documentation:Acme directory source notes", "Documentation:Acme directory reference - part 2");
+                .containsExactly("Documentation:ACME - Reference - part 1",
+                        "Documentation:ACME - Source notes", "Documentation:ACME - Reference - part 2");
         assertThat(first).doesNotContain("part 2");
         final Map<String, Object> notes = SourceNotes.readNotes(world.body(String.valueOf(again.get("uuid"))));
         // usr given again: the new one.
@@ -149,8 +154,8 @@ class TestRecordSourceNotesTool {
                 .containsExactly("evt", "usr");
         assertThat((List<?>) notes.get("fields")).anyMatch(field -> "The account".equals(((Map<?, ?>) field)
                 .get("meaning")));
-        assertThat(notes.get("documents")).isEqualTo(List.of("Acme directory reference - part 1",
-                "Acme directory reference - part 2"));
+        assertThat(notes.get("documents")).isEqualTo(List.of("ACME - Reference - part 1",
+                "ACME - Reference - part 2"));
         assertThat(again).containsEntry("fields", 2);
     }
 
@@ -179,7 +184,7 @@ class TestRecordSourceNotesTool {
 
         assertThat(noted.get("documents_kept")).isEqualTo(List.of(Map.of("uuid", table.getUuid(), "name",
                 "status codes", "already_in_stroom", true)));
-        assertThat(world.created).doesNotContain("Documentation:Acme directory reference - status codes");
+        assertThat(world.created).doesNotContain("Documentation:ACME - Reference - status codes");
         assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
                         + "\"t\", \"uuid\": \"nope\"}]}").text())
                 .startsWith("No Documentation doc 'nope' in this Stroom.");
@@ -229,6 +234,47 @@ class TestRecordSourceNotesTool {
                         + "\"x\"}]}").text()).isEqualTo("fields[0].meaning is required");
         assertThat(call("{\"build\": \"acme\", \"summary\": \"s\"}").text()).isEqualTo("Give source");
         assertThat(world.created).isEmpty();
+    }
+
+    @Test
+    void theNotesAndReferencesAreNamedForTheBuildsFeedNotTheSourceGiven() {
+        // External test note 2 (2026-12-01): the notes were named '<source> source notes' from the free text given
+        // (or the build's kebab-case name), not for the feed as the survey is.
+        facts.sources = List.of("ACME-DOOR");
+
+        final Map<String, Object> noted = json(call("{\"build\": \"onboard-acme-door\", \"source\": \"Acme door "
+                                                    + "controller\", \"summary\": \"s\", \"documents\": [{\"title\": "
+                                                    + "\"Event codes\", \"text\": \"x\"}]}"));
+
+        assertThat(noted).containsEntry("name", "ACME-DOOR - Source notes");
+        assertThat(world.created).filteredOn(made -> made.startsWith("Documentation:"))
+                .containsExactly("Documentation:ACME-DOOR - Reference - Event codes",
+                "Documentation:ACME-DOOR - Source notes");
+        assertThat(tool.notesDoc("onboard-acme-door").getName()).isEqualTo("ACME-DOOR - Source notes");
+    }
+
+    @Test
+    void aBuildWithNoFeedYetNamesItsNotesWithoutALeadingSpaceOrDash() {
+        // Probe 2026-12-01: a blank source gave ' source notes'.
+        facts.sources = List.of();
+
+        final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"Acme\", \"summary\": "
+                                                    + "\"s\"}"));
+
+        assertThat(noted).containsEntry("name", "Source notes");
+        assertThat(RecordSourceNotesTool.notesName(Map.of(), "")).isEqualTo("Source notes");
+    }
+
+    @Test
+    void aReferenceDocWhoseTitleEndsAsTheNotesDoIsNotTheNotesDoc() {
+        // Probe 2026-12-01: a kept vendor document titled '... source notes' was taken for the build's notes, which
+        // would then have been written over it.
+        final String reference = FeedDocNames.reference("ACME", "Vendor - Source notes");
+        final Map<String, WriteGuard.BuildDoc> contents = new LinkedHashMap<>();
+        contents.put(DocumentationDoc.TYPE + "\n" + reference, new WriteGuard.BuildDoc(DocumentationDoc.TYPE,
+                "uuid-reference", reference, List.of(), "", null));
+
+        assertThat(RecordSourceNotesTool.notesName(contents, "ACME")).isEqualTo("ACME - Source notes");
     }
 
     @Test

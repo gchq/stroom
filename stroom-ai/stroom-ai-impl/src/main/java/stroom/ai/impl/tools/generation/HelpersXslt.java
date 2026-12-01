@@ -16,12 +16,13 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.validation.XmlTrees;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/// The feed's helpers module (`<feed> helpers`): the generator's helper functions (`mcp:json-to-xml`,
+/// The feed's helpers module (`<feed> - Helpers`): the generator's helper functions (`mcp:json-to-xml`,
 /// `mcp:parse-xml`, `mcp:zone`), written once for an aggregated feed and imported by its common module, which each
 /// source type group imports; never inline in a group, so every group of a feed runs one copy of them. Versioned with
 /// the generator: [#VERSION] changes whenever what it writes does, and a build writes it again when the saved one
@@ -30,17 +31,15 @@ public final class HelpersXslt {
 
     /// The version of the helpers this generator writes, in the module's mark.
     public static final int VERSION = 1;
-    /// What a feed's helpers module is named after.
-    public static final String SUFFIX = " helpers";
 
     private HelpersXslt() {
         // Static only.
     }
 
     /// @param feed A feed's name.
-    /// @return The name of its helpers module.
+    /// @return The name of its helpers module, `<feed> - Helpers` ([FeedDocNames]).
     public static String docName(final String feed) {
-        return feed + SUFFIX;
+        return FeedDocNames.name(feed, FeedDocNames.HELPERS);
     }
 
     /// @return The helpers module's XSLT, the same to the byte for a version.

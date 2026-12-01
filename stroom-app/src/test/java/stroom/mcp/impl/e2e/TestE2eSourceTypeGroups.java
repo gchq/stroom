@@ -165,7 +165,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 "change", "Created"));
         dump("write_documentation", documented);
         final String docText = documentation(uuidOf(documented));
-        assertThat(docText).contains("source type group PEGA security's (PegaSecurityEvent)", FEED + " source types",
+        assertThat(docText).contains("source type group PEGA security's (PegaSecurityEvent)", FEED + " - Source types",
                 "`EventDetail/Authenticate/User/Id`", "`EventTime/TimeCreated`");
 
         // Processing: the group's pipeline writes valid Events for its own source type alone; the rest passed over,

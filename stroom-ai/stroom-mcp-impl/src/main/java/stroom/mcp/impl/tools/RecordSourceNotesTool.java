@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -54,9 +55,9 @@ import java.util.Set;
 import java.util.function.Function;
 
 /// `record_source_notes` - keeps the user's vendor or event reference documentation in Stroom, and the notes condensed
-/// from it, as Documentation docs in the build: each document verbatim (`<source> reference - <title>`), and `<source>
-/// source notes` with the field dictionary and the catalogue of event types, carried as a block the tools read back
-/// ([SourceNotes]). It keeps fields and documents only: the event types, documented ones among them (basis
+/// from it, as Documentation docs in the build, named for the build's feed: each document verbatim
+/// (`<feed> - Reference - <title>`), and `<feed> - Source notes` with the field dictionary and the catalogue of event
+/// types, carried as a block the tools read back ([SourceNotes]). It keeps fields and documents only: the event types, documented ones among them (basis
 /// documentation), are proposed and confirmed through `catalogue_event_types`, which keeps the catalogue in the same
 /// notes doc ([#recordCatalogue]). Called again for the same source, the notes doc is updated: what earlier calls
 /// recorded stays unless given again.
@@ -154,7 +155,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                 .description(BuildPlan.onboardingLabel(NAME)
                              + "Keep the user's vendor or event reference documentation in Stroom, and the notes "
                              + "condensed from it, as Documentation docs in the build: each document verbatim "
-                             + "('<source> reference - <title>'), and '<source> source notes' with the field "
+                             + "('<feed> - Reference - <title>'), and '<feed> - Source notes' with the field "
                              + "dictionary. The notes are read back by the tools: draft_translation_mapping "
                              + "(build=) drafts from them (fields where the dictionary puts them), and "
                              + "write_documentation lists the source fields with their meanings. Promotion puts them "
@@ -176,7 +177,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                 fieldNote()))
                         .addProperty(REFERENCES_ARG, stringArraySchema("Titles or links of the documents used."))
                         .addProperty(DOCUMENTS_ARG, list("The user's documents themselves, kept verbatim in Stroom "
-                                                         + "as Documentation docs '<source> reference - <title>', "
+                                                         + "as Documentation docs '<feed> - Reference - <title>', "
                                                          + "to read and search later (find_in_content pattern=an "
                                                          + "event id).", referenceDocument()))
                         .required(BUILD_ARG, SOURCE_ARG, SUMMARY_ARG)
@@ -213,9 +214,11 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         // Called again for the same source (a long manual sent a part at a time), the build's docs are updated, not
         // made twice: the build refuses a second doc of one name.
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
-        final List<Map<String, Object>> keptDocs = keep(context.session(), contents, build, source, documents);
+        // Named for the build's feed, never the source's free text (decided by the user, 2026-12-01).
+        final String feed = BuildDocFeed.of(plan, build);
+        final List<Map<String, Object>> keptDocs = keep(context.session(), contents, build, feed, documents);
 
-        final String notesName = notesName(contents, source);
+        final String notesName = notesName(contents, feed);
         final Map<String, Object> earlier = earlierNotes(contents, notesName);
         final String summary = NullSafe.isBlankString(givenSummary)
                 ? text(earlier.get("summary"))
@@ -260,7 +263,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     private List<Map<String, Object>> keep(final ToolSession session,
                                            final Map<String, WriteGuard.BuildDoc> contents,
                                            final String build,
-                                           final String source,
+                                           final String feed,
                                            final List<Map<String, Object>> documents) {
         final List<Map<String, Object>> keptDocs = new ArrayList<>();
         for (final Map<String, Object> document : documents) {
@@ -272,7 +275,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         for (final Map<String, Object> document : documents) {
             if (NullSafe.isEmptyString(text(document.get("uuid")))) {
                 final String title = text(document.get("title"));
-                final String name = cut(source + SourceNotes.REFERENCE_INFIX + title);
+                final String name = cut(FeedDocNames.reference(feed, title));
                 final String origin = text(document.get("source"));
                 final String body = "# " + title + "\n\n" + (origin.isEmpty()
                         ? ""
@@ -309,8 +312,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     ///
     /// @param context    The call's context.
     /// @param build      The build.
-    /// @param source     The source's name (its notes doc is `<source> source notes`; the build's one notes doc
-    ///                   when it has one already).
+    /// @param source     The source's name, for the notes' text (the doc is named for the build's feed,
+    ///                   [#notesName]).
     /// @param catalogue  The catalogue.
     /// @param confirming The confirmation in progress ([#CONFIRMING]), or null for none.
     /// @return The notes doc's `uuid` and `name`.
@@ -320,7 +323,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                         final Catalogue catalogue,
                                         final Map<String, Object> confirming) {
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
-        final String notesName = notesName(contents, source);
+        final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
         final Map<String, Object> earlier = earlierNotes(contents, notesName);
         // Each event type's timeline role settled as it is written: the schema's filled in (again, should its element
         // or Action have changed), a given one kept (decided 2026-11-25).
@@ -347,12 +350,12 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
 
     /// The build's source notes doc, as [#recordCatalogue] writes it.
     ///
-    /// @param build  The build.
-    /// @param source The source's name (its notes doc is `<source> source notes` when the build has none yet).
-    /// @return The doc: its name always, its UUID once it exists (else null).
-    DocRef notesDoc(final String build, final String source) {
+    /// @param build The build.
+    /// @return The doc: its name always (`<feed> - Source notes` when the build has none yet), its UUID once it
+    /// exists (else null).
+    DocRef notesDoc(final String build) {
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
-        final String name = notesName(contents, NullSafe.string(source));
+        final String name = notesName(contents, BuildDocFeed.of(plan, build));
         final WriteGuard.BuildDoc there = contents.get(DocumentationDoc.TYPE + "\n" + name);
         return there == null
                 ? new DocRef(DocumentationDoc.TYPE, null, name)
@@ -404,38 +407,32 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         return contents;
     }
 
-    /// @param context The call's context.
-    /// @param build   The build.
-    /// @param source  The source's name, if given: the notes doc named for it is read when the build has one.
+    /// @param build The build.
     /// @return The build's source notes (the doc [#notesName] picks), or empty without any.
-    Map<String, Object> notesOf(final ToolCallContext context, final String build, final String source) {
-        final Map<String, WriteGuard.BuildDoc> contents = new LinkedHashMap<>();
-        guard.folderContents(build).forEach(doc -> contents.putIfAbsent(doc.type() + "\n" + doc.name(), doc));
-        return earlierNotes(contents, notesName(contents, NullSafe.string(source)));
+    Map<String, Object> notesOf(final String build) {
+        final Map<String, WriteGuard.BuildDoc> contents = contents(build);
+        return earlierNotes(contents, notesName(contents, BuildDocFeed.of(plan, build)));
     }
 
-    /// The name of the build's source notes doc: the one named for the source; else the one the build has
-    /// already (named for the build, say, by an earlier call with no source); else a new one's, for the source.
-    /// A build keeps one notes doc. Seen in testing: classify_kinds wrote its proposals to a second doc, named for
-    /// the source, and read the first, named for the build, so the confirmation found nothing to confirm.
+    /// The name of the build's source notes doc: `<feed> - Source notes` ([FeedDocNames]); else the notes doc the
+    /// build has already (made before the build had a feed); else a new one's. A build keeps one notes doc. A kept
+    /// reference document is never taken for it, whatever its title ends with.
     ///
     /// @param contents The build folder's docs, keyed by type and name.
-    /// @param source   The source's name (blank when not given).
+    /// @param feed     The build's feed ([BuildDocFeed]; blank when it has none yet).
     /// @return The notes doc's name.
-    static String notesName(final Map<String, WriteGuard.BuildDoc> contents, final String source) {
-        final String named = source + SourceNotes.NOTES_SUFFIX;
+    static String notesName(final Map<String, WriteGuard.BuildDoc> contents, final String feed) {
+        final String named = FeedDocNames.name(feed, FeedDocNames.SOURCE_NOTES);
         final List<String> existing = contents.values().stream()
                 .filter(doc -> DocumentationDoc.TYPE.equals(doc.type())
-                               && doc.name().endsWith(SourceNotes.NOTES_SUFFIX))
+                               && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES))
                 .map(WriteGuard.BuildDoc::name)
                 .toList();
         if (existing.contains(named)) {
             return named;
         }
         return existing.stream()
-                .filter(name -> name.equalsIgnoreCase(named))
                 .findFirst()
-                .or(() -> existing.stream().findFirst())
                 .orElse(named);
     }
 
@@ -476,7 +473,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         }
         final DocumentationDoc made = guard.createFilled(DocumentationDoc.TYPE, name, build,
                 ref -> documentWrites.writeText(ref, text), false, null);
-        if (name.endsWith(SourceNotes.NOTES_SUFFIX)) {
+        if (FeedDocNames.isNamed(name, FeedDocNames.SOURCE_NOTES)) {
             // Notes made after the translation was written: its XSLT links to them now.
             SourceNotesLinks.linkTranslations(guard, documentAccess, build);
         }
