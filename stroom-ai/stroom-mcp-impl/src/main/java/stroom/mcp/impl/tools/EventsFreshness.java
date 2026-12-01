@@ -116,9 +116,11 @@ class EventsFreshness {
     /// The pipeline's last code change: when the code it runs last changed (the documents its fingerprint covers,
     /// the pipeline's own elements and properties, and every XSLT those XSLTs import or include, directly or not).
     /// A save that changes no code (an XSLT's description, its version history comment, a source notes link) is no
-    /// change: for a pipeline in a build, the digest of that code is kept in its record entry with the time it was
-    /// first seen ([#CODE_SINCE]), and that time is used while the code stays the same. Code first seen, or changed
-    /// since, is dated by the latest save of those documents. Without the build's record, the latest save is used.
+    /// change: for a pipeline in a build, the digest of the code it was last processed with is kept in its record
+    /// entry with the time that code was first seen ([#CODE_SINCE], recorded by [#recordCodeChange]), and that time
+    /// is used while the code stays the same. Code changed since, or never processed, is dated by the latest save of
+    /// those documents. Without the build's record, the latest save is used. Nothing is written: this is for read
+    /// paths (build_status, check_events and the tools that read Events for an index).
     ///
     /// @param pipelineUuid A pipeline.
     /// @return When, and which document; [CodeChange#NONE] when none of them can be read (then no Events are old).
@@ -126,7 +128,21 @@ class EventsFreshness {
         final Code code = code(pipelineUuid);
         return code.digest() == null
                 ? code.latest()
-                : sinceCodeChanged(pipelineUuid, code.digest(), code.latest());
+                : sinceCodeChanged(pipelineUuid, code.digest(), code.latest(), false);
+    }
+
+    /// As [#codeChange], recording the code in the pipeline's build record entry ([#CODE_SINCE]) where it is new or
+    /// changed: for the processing calls (create_processor_filter, reprocess_streams), before they process, so the
+    /// Events they make are current while the code stays the same, whatever is saved later that changes no code.
+    /// Events made before the change stay old.
+    ///
+    /// @param pipelineUuid A pipeline.
+    /// @return When its code last changed, as [#codeChange] says it.
+    CodeChange recordCodeChange(final String pipelineUuid) {
+        final Code code = code(pipelineUuid);
+        return code.digest() == null
+                ? code.latest()
+                : sinceCodeChanged(pipelineUuid, code.digest(), code.latest(), true);
     }
 
     /// The digest of the code a pipeline runs, as [#codeChange] judges it (the code its build record entry keeps
@@ -177,10 +193,13 @@ class EventsFreshness {
         return new Code(latest, XsltCode.sha256(code.toString()));
     }
 
-    // When the code was first seen as it is now, as the pipeline's record entry keeps it, recording it where the code
-    // is new or changed (dated by the latest save); the latest save for a pipeline outside a build or without its
-    // record.
-    private CodeChange sinceCodeChanged(final String pipelineUuid, final String digest, final CodeChange latest) {
+    // When the code was first seen as it is now, as the pipeline's record entry keeps it; where the code is new or
+    // changed, its latest save, recorded when asked to (processing). The latest save for a pipeline outside a build
+    // or without its record.
+    private CodeChange sinceCodeChanged(final String pipelineUuid,
+                                        final String digest,
+                                        final CodeChange latest,
+                                        final boolean record) {
         if (recordsProvider == null || guardProvider == null || latest.atMs() == 0) {
             return latest;
         }
@@ -194,6 +213,9 @@ class EventsFreshness {
                     .get(CODE_SINCE));
             if (digest.equals(since.get("digest")) && since.get("at") instanceof final Number at) {
                 return new CodeChange(at.longValue(), JsonValues.text(since.get("what")));
+            }
+            if (!record) {
+                return latest;
             }
             final Map<String, Object> now = new LinkedHashMap<>();
             now.put("digest", digest);

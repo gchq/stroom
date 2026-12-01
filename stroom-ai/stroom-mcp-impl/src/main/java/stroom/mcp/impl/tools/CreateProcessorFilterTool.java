@@ -298,7 +298,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         // The code processed is dated now, before processing writes Events, so a later save that changes no code
         // leaves them current (EventsFreshness keeps when the code was first seen as it is).
         if (freshnessProvider != null) {
-            freshnessProvider.get().codeChange(pipelineUuid);
+            freshnessProvider.get().recordCodeChange(pipelineUuid);
         }
         // Not while check_events reports ok: false for the Events it would index (decided by the user, 2026-12-01).
         if (holdsProvider != null) {

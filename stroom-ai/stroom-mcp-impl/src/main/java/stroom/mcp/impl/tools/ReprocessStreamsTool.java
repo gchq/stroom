@@ -212,7 +212,7 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         // The code processed is dated now, before processing writes Events, so a later save that changes no code
         // leaves them current (EventsFreshness keeps when the code was first seen as it is).
         if (freshnessProvider != null) {
-            freshnessProvider.get().codeChange(pipelineUuid);
+            freshnessProvider.get().recordCodeChange(pipelineUuid);
         }
         // As create_processor_filter: not while check_events reports ok: false for the Events it would index.
         if (holdsProvider != null) {

@@ -20,14 +20,18 @@ import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.meta.shared.Meta;
+import stroom.meta.shared.MetaRow;
+import stroom.meta.shared.Status;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
+import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -90,7 +94,7 @@ class TestEventsFreshness {
         // link) or its version history comment written after processing is no change of the code it runs.
         eventsPipeline(1_000L, 2_000L, 1_500L, 0L);
         // Dated when processed (create_processor_filter, reprocess_streams): the code as it is, first seen now.
-        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(2_000L);
+        assertThat(freshness.recordCodeChange("ev").atMs()).isEqualTo(2_000L);
         events(41L, 7L, "ev", 2_500L);
 
         world.docs.put("x", ((XsltDoc) world.docs.get("x")).copy().description("Linked to the source notes")
@@ -108,6 +112,81 @@ class TestEventsFreshness {
                 .updateTimeMs(10_000L).build());
         assertThat(freshness.codeChange("ev").atMs()).isEqualTo(10_000L);
         assertThat(freshness.old(List.of(41L))).extracting(EventsFreshness.Old::stream).containsExactly(41L);
+    }
+
+    @Test
+    void readingFreshnessLeavesTheBuildRecordAsItIsOnlyProcessingRecordsTheCode() {
+        // Seen in lane 9's review: build_status and check_events wrote code_since into the build record whenever
+        // they first saw new code; only the processing calls (create_processor_filter, reprocess_streams) record it.
+        eventsPipeline(1_000L, 2_000L, 1_500L, 0L);
+        events(41L, 7L, "ev", 2_500L);
+        events(42L, 8L, "ev", 1_000L);
+        final String before = recordText();
+
+        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(2_000L);
+        assertThat(freshness.old(List.of(41L, 42L))).extracting(EventsFreshness.Old::stream).containsExactly(42L);
+        assertThat(freshness.oldSaid(List.of(42L), "x")).isPresent();
+        assertThat(freshness.codeDigest("ev")).isPresent();
+
+        assertThat(recordText()).isEqualTo(before);
+        assertThat(world.records().entry("acme-v1", "ev")).doesNotContainKey(EventsFreshness.CODE_SINCE);
+
+        // Processing records it: the code as it is, dated by its latest save.
+        assertThat(freshness.recordCodeChange("ev").atMs()).isEqualTo(2_000L);
+        assertThat(world.records().entry("acme-v1", "ev").get(EventsFreshness.CODE_SINCE)).asString()
+                .contains("at=2000");
+        // Read again: the record's date is used, and the record left as it is.
+        final String recorded = recordText();
+        world.docs.put("x", ((XsltDoc) world.docs.get("x")).copy().description("Linked to the source notes")
+                .updateTimeMs(9_000L).build());
+        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(2_000L);
+        assertThat(recordText()).isEqualTo(recorded);
+        // A pipeline outside a build, or one that can't be read, records nothing.
+        assertThat(freshness.recordCodeChange("missing")).isEqualTo(EventsFreshness.CodeChange.NONE);
+        assertThat(recordText()).isEqualTo(recorded);
+    }
+
+    @Test
+    void codeChangedSinceItWasProcessedIsDatedByItsLatestSaveUntilProcessedAgain() {
+        eventsPipeline(1_000L, 2_000L, 1_500L, 0L);
+        freshness.recordCodeChange("ev");
+        events(41L, 7L, "ev", 2_500L);
+        // The code changes after processing: read paths date it by the save, recording nothing.
+        world.docs.put("tc", ((TextConverterDoc) world.docs.get("tc")).copy().data("<dataSplitter/>")
+                .updateTimeMs(10_000L).build());
+        final String before = recordText();
+
+        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(10_000L);
+        assertThat(freshness.old(List.of(41L))).extracting(EventsFreshness.Old::stream).containsExactly(41L);
+        assertThat(recordText()).isEqualTo(before);
+
+        // Processed again: Events made since are current, and stay so after a save that changes no code.
+        assertThat(freshness.recordCodeChange("ev").atMs()).isEqualTo(10_000L);
+        events(43L, 7L, "ev", 11_000L);
+        world.docs.put("x", ((XsltDoc) world.docs.get("x")).copy().description("v2 documented")
+                .updateTimeMs(12_000L).build());
+        assertThat(freshness.old(List.of(41L, 43L))).extracting(EventsFreshness.Old::stream).containsExactly(41L);
+    }
+
+    @Test
+    void theBuildsFactsBuildStatusReadsLeaveTheRecordAsItIs() {
+        // build_status reads the plan's facts: the build's current Events, dated by EventsFreshness.
+        eventsPipeline(1_000L, 2_000L, 1_500L, 0L);
+        Mockito.when(streamReader.meta(7L)).thenReturn(Meta.builder().id(7L).typeName("Raw Events")
+                .status(Status.UNLOCKED).build());
+        Mockito.when(streamReader.find(Mockito.any(), Mockito.anyInt(), Mockito.anyBoolean()))
+                .thenReturn(new ResultPage<>(List.of(new MetaRow(Meta.builder().id(41L).feedName("ACME-TEST")
+                        .typeName("Events").status(Status.UNLOCKED).parentDataId(7L).pipelineUuid("ev")
+                        .createMs(2_500L).build(), null, Map.of()))));
+        final StroomBuildFacts facts = new StroomBuildFacts(null, null, world.documentAccess, streamReader,
+                world.pipelineShapes, null, null, null, null, null, null, null, null);
+        facts.setFreshness(freshness);
+        final String before = recordText();
+
+        assertThat(facts.eventsStreams(Map.of("name", "ACME-TEST"), List.of("ev")).current()).containsExactly(41L);
+
+        assertThat(recordText()).isEqualTo(before);
+        assertThat(world.records().entry("acme-v1", "ev")).doesNotContainKey(EventsFreshness.CODE_SINCE);
     }
 
     @Test
@@ -165,6 +244,11 @@ class TestEventsFreshness {
             world.docs.put("common", XsltDoc.builder().uuid("common").name(COMMON).data("<xsl:stylesheet/>")
                     .updateTimeMs(commonMs).build());
         }
+    }
+
+    // The build's record as kept (none yet: empty).
+    private String recordText() {
+        return String.valueOf(world.records().load("acme-v1"));
     }
 
     private void events(final long id, final long parent, final String pipeline, final long createMs) {
