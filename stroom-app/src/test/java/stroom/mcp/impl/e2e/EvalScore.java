@@ -1354,6 +1354,17 @@ final class EvalScore {
         }
     }
 
+    /// Whether a stream's create time is within a processor filter's create time bounds, as its tracker applies
+    /// them: both inclusive, either absent for no bound.
+    ///
+    /// @param createMs The stream's create time.
+    /// @param minMs    The filter's minimum create time, or null.
+    /// @param maxMs    The filter's maximum create time, or null.
+    /// @return Whether the filter's bounds take the stream.
+    static boolean withinCreateTimes(final long createMs, final Long minMs, final Long maxMs) {
+        return (minMs == null || createMs >= minMs) && (maxMs == null || createMs <= maxMs);
+    }
+
     /// The raw streams a build's raw-stream checks are scored on (the records passed over, each raw stream's Events
     /// stream): those its processor filters cover, as raw streams outside them aren't the build's (seen in case 66:
     /// the sample uploaded twice, the build scoped to one stream and the user asked to delete the other, which was

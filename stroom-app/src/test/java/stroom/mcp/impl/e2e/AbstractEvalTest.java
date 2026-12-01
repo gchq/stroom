@@ -74,6 +74,7 @@ import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.processor.api.ProcessorFilterService;
+import stroom.processor.shared.ProcessorFilter;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -2569,21 +2570,25 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     /// The raw streams of a build's that its processor filters cover ([EvalScore#theBuildsRaws]): those some
-    /// processor filter in Stroom (not deleted) selects, every case starting from an empty Stroom; all of them when
-    /// no filter selects any.
+    /// processor filter in Stroom (not deleted) selects, within the filter's create time bounds as its tracker
+    /// applies them (a feed-wide filter's `created_after` is its minimum create time, not a term of its
+    /// expression: seen in case 142, the latest 48 hours' filter counted as covering the whole feed), every case
+    /// starting from an empty Stroom; all of them when no filter selects any.
     ///
     /// @param raws The raw streams found in the build's feeds.
     /// @return The raw streams to score the build's raw-stream checks on.
     List<Long> coveredByFilters(final List<Long> raws) {
         final Set<Long> covered = new HashSet<>();
-        final List<ExpressionOperator> expressions = asUser(admin, () -> processorFilterService.find(
+        final List<ProcessorFilter> filters = asUser(admin, () -> processorFilterService.find(
                         new ExpressionCriteria(ExpressionOperator.builder().build())).getValues().stream()
                 .filter(filter -> !filter.isDeleted() && filter.getQueryData() != null
                                   && filter.getQueryData().getExpression() != null)
-                .map(filter -> filter.getQueryData().getExpression())
                 .toList());
-        for (final ExpressionOperator expression : expressions) {
-            asUser(admin, () -> metaService.find(new FindMetaCriteria(expression)).getValues()).stream()
+        for (final ProcessorFilter filter : filters) {
+            asUser(admin, () -> metaService.find(new FindMetaCriteria(filter.getQueryData().getExpression()))
+                    .getValues()).stream()
+                    .filter(meta -> EvalScore.withinCreateTimes(meta.getCreateMs(), filter.getMinMetaCreateTimeMs(),
+                            filter.getMaxMetaCreateTimeMs()))
                     .map(Meta::getId)
                     .forEach(covered::add);
         }

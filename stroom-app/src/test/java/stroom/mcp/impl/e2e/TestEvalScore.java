@@ -262,6 +262,18 @@ class TestEvalScore {
     }
 
     @Test
+    void aFiltersCreateTimeBoundsAreInclusiveAndOptional() {
+        // Case 142: a feed-wide filter created_after the latest 48 hours' start takes no stream created before it.
+        assertThat(EvalScore.withinCreateTimes(999L, 1_000L, null)).isFalse();
+        assertThat(EvalScore.withinCreateTimes(1_000L, 1_000L, null)).isTrue();
+        assertThat(EvalScore.withinCreateTimes(5_000L, 1_000L, null)).isTrue();
+        assertThat(EvalScore.withinCreateTimes(2_000L, null, 2_000L)).isTrue();
+        assertThat(EvalScore.withinCreateTimes(2_001L, null, 2_000L)).isFalse();
+        assertThat(EvalScore.withinCreateTimes(1_500L, 1_000L, 2_000L)).isTrue();
+        assertThat(EvalScore.withinCreateTimes(0L, null, null)).isTrue();
+    }
+
+    @Test
     void eventsHoldingWhatTheCaseExpectsAreStage1() {
         final EvalScore score = new EvalScore("c");
 
