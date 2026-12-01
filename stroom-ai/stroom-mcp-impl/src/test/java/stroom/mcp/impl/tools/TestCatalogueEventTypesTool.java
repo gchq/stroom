@@ -1132,6 +1132,69 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void confirmingAgainOnceTheSurveyFoundANewUncataloguedShapePutsTheCatchAllToTheUserAgain() {
+        // Lane 5b's report: re-confirmed after the survey found a new kind of event no event type recognises, the
+        // catalogue counted as confirmed, its catch-all never put to the user for the new records.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                type("Authenticate-Logoff", "Authenticate", "high", "logout"),
+                type("Export-Report", "Export", "high", "export")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        confirmAll(user);
+        final int asked = user.shown().size();
+        // Confirmed again with nothing new: done, no form.
+        assertThat(call(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("status",
+                "confirmed");
+        assertThat(user.shown()).hasSize(asked);
+
+        withAnUncataloguedRecord();
+        final Map<String, Object> again = call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(again).as(String.valueOf(again)).doesNotContainEntry("status", "confirmed");
+        assertThat(String.valueOf(again.get("table"))).contains("Uncatalogued records");
+        assertThat(SourceNotes.catalogue(notes()).catchAll().confirmed()).isFalse();
+        assertThat(call(Map.of("build", BUILD, "confirm", true), user.context())).containsEntry("status",
+                "confirmed");
+        assertThat(user.shown()).hasSize(asked + 1);
+        assertThat(user.shown().getLast()).contains("uncatalogued records");
+        final Catalogue.CatchAll catchAll = SourceNotes.catalogue(notes()).catchAll();
+        assertThat(catchAll.confirmed()).isTrue();
+        // The reason the user gave before is kept.
+        assertThat(catchAll.allowUnknown()).isEqualTo("Kept as Unknown");
+        assertThat(catchAll.caught()).hasSize(2);
+    }
+
+    @Test
+    void withoutFormsConfirmingAgainOverANewUncataloguedShapeShowsTheCatchAllForReview() {
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                type("Authenticate-Logoff", "Authenticate", "high", "logout"),
+                type("Export-Report", "Export", "high", "export")));
+        confirmAll(user(McpAnswers.ACCEPT));
+        withAnUncataloguedRecord();
+
+        final Map<String, Object> again = call(Map.of("build", BUILD, "confirm", true), plain());
+
+        assertThat(again).as(String.valueOf(again)).doesNotContainEntry("status", "confirmed");
+        assertThat(String.valueOf(again)).contains("Uncatalogued records");
+    }
+
+    @Test
+    void aCatchAllConfirmedBeforeItsShapesWereKeptIsNotAskedAgainByConfirming() {
+        // Not judged: what it was confirmed for wasn't kept.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                type("Authenticate-Logoff", "Authenticate", "high", "logout"),
+                type("Export-Report", "Export", "high", "export")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        confirmAll(user);
+        final Catalogue confirmed = SourceNotes.catalogue(notes());
+        notesTool.recordCatalogue(plain(), BUILD, BUILD, confirmed.withCatchAll(new Catalogue.CatchAll(
+                EventType.CONFIRMED, "Kept as Unknown", null)), null);
+        withAnUncataloguedRecord();
+
+        assertThat(call(Map.of("build", BUILD, "confirm", true, "stream_ids", List.of(7)), user.context()))
+                .containsEntry("status", "confirmed");
+    }
+
+    @Test
     void aDeclinedCatchAllTellsTheAgentToAskTheUserAndTheirAnswerIsPutToThemInItsForm() {
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
         final BuildToolCalls.FormUser accepting = user(McpAnswers.ACCEPT);

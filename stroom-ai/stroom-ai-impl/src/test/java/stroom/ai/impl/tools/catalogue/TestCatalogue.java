@@ -160,6 +160,19 @@ class TestCatalogue {
                 .build();
     }
 
+    @Test
+    void aCatchAllCoversTheKindsItWasConfirmedForWhateverTheirRecordsNow() {
+        final Catalogue.CatchAll catchAll = Catalogue.CatchAll.CONFIRMED.caughtFor(Map.of("a", 2, "b", 1));
+
+        assertThat(catchAll.coversKinds(Map.of("a", 9))).isTrue();
+        assertThat(catchAll.coversKinds(Map.of())).isTrue();
+        assertThat(catchAll.coversKinds(Map.of("a", 1, "c", 1))).isFalse();
+        // More records of a kind is no new kind, though covers counts them.
+        assertThat(catchAll.covers(Map.of("a", 9))).isFalse();
+        // What it was confirmed for not kept: not judged.
+        assertThat(Catalogue.CatchAll.CONFIRMED.coversKinds(Map.of("c", 1))).isTrue();
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> cast(final Map<?, ?> map) {
         return (Map<String, Object>) map;

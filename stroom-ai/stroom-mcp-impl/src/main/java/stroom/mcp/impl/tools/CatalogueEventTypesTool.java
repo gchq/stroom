@@ -1257,10 +1257,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
 
     private Map<String, Object> confirmed(final Calling calling) {
-        final Catalogue catalogue = catchAllForms.withCatchAllTranslation(calling);
+        final Catalogue given = catchAllForms.withCatchAllTranslation(calling);
         final Map<String, Object> confirming = confirming(calling.notesNow());
         final CatalogueReading.Records read = read(calling);
-        final CatalogueCheckResult check = check(calling, catalogue, read);
+        final CatalogueCheckResult check = check(calling, given, read);
+        // Confirmed again once the survey found a new kind of event no event type recognises: the catch-all is put
+        // to the user again, as a proposal's change puts it (decided by the user, 2026-12-02); more records of the
+        // kinds it was confirmed for don't ask again (decision 7), nor does one whose kinds weren't kept.
+        final Catalogue.CatchAll was = given.catchAll();
+        final Catalogue catalogue = !was.confirmed() || was.coversKinds(signatures(check))
+                ? given
+                : given.withCatchAll(new Catalogue.CatchAll(EventType.PROPOSED, was.allowUnknown(),
+                        was.translation()));
         if (check.refused()) {
             throw new ToolRefusal(notConfirmable(check));
         }

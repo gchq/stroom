@@ -223,6 +223,14 @@ public record Catalogue(List<EventType> eventTypes, CatchAll catchAll, Scope sco
                                                                                       <= caught.get(shape.getKey()));
         }
 
+        /// @param shapes The uncatalogued records now, by their shape's signature.
+        /// @return True if it was confirmed for every one of their kinds, whatever their records now (more of the
+        /// same is no new kind of event); true too where what it was confirmed for wasn't kept, which can't be
+        /// judged.
+        public boolean coversKinds(final Map<String, Integer> shapes) {
+            return caught == null || caught.keySet().containsAll(shapes.keySet());
+        }
+
         /// Reads one from JSON-like values, laxly, every error collected.
         ///
         /// @param reader The reader, collecting the errors.
