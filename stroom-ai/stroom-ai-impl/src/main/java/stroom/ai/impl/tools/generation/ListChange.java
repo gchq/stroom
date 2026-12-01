@@ -42,9 +42,11 @@ import java.util.stream.Collectors;
 ///   requires After.
 ///
 /// A value held as JSON text of a string or an array of one scalar is unwrapped to it (`"[\"true\"]"` is `true`,
-/// `"\"Sam T\""` is `Sam T`); a longer array or an object stays as its JSON text; a JSON array of scalars (as the
-/// parser writes it) is joined with `, `, as a name/value list's pair's is. In a group's fields (`for_each` over
-/// targets each holding a list, `targetResources[].modifiedProperties`) the list is a key of the item.
+/// `"\"Sam T\""` is `Sam T`). For one property by name, a longer array or an object stays as its JSON text and a
+/// JSON array of scalars (as the parser writes it) is joined with `, `, as a name/value list's pair's is; a Data per
+/// property writes a structured value as nested Data by its shape ([ChangeData], 2026-12-02). In a group's fields
+/// (`for_each` over targets each holding a list, `targetResources[].modifiedProperties`) the list is a key of the
+/// item.
 ///
 /// @param list    The list field (a JSON key path, e.g. `event.ModifiedProperties`; a key of the item in a group).
 /// @param name    The property read, by its name; null for a Data per property.
@@ -199,6 +201,12 @@ public record ListChange(String list, String name, String nameKey, String oldKey
     /// @return The xpath of an item's name, relative to the item.
     public String nameOfItem() {
         return "string(" + key(nameKey) + ")";
+    }
+
+    /// @return The xpath of an item's key on its side, relative to the item, as it is (the value [ChangeData]
+    /// writes).
+    public String sideOfItem() {
+        return key(sideKey());
     }
 
     /// @return The xpath of an item's value on its side, relative to the item, unwrapped: one string.

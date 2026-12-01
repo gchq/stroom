@@ -189,7 +189,7 @@ varies; `not: true` for
 | `meta` | A stream meta attribute |
 | `lookup: {map, field}` | A reference data lookup; `key_fields: [a, b]` in place of `field` for a key of several fields (reference-data guide) |
 | `pair: {list, name, name_key, value_key}` | One pair of a JSON name/value list, by its name: `name_key` holds each pair's name, `value_key` its value (`*`: each item's one other key, as `{"name": "IS_ADMIN", "boolValue": true}`); the draft and the catalogue give the keys |
-| `change: {list, name, name_key, old_key, new_key}` | One property of a JSON old/new list, by its name: its old value below `Update/Before`, its new below `Update/After` (the path says which); JSON text of one value unwrapped (`["true"]` is `true`), a longer array kept as its text; in a group's fields the list is a key of the item; the draft and the catalogue give the keys |
+| `change: {list, name, name_key, old_key, new_key}` | One property of a JSON old/new list, by its name: its old value below `Update/Before`, its new below `Update/After` (the path says which); JSON text of one value unwrapped (`["true"]` is `true`), a longer array kept as its text; without `name`, at a Data path, a Data per property, a structured value nested Data by its shape; in a group's fields the list is a key of the item; the draft and the catalogue give the keys |
 
 | Modifier | |
 | --- | --- |

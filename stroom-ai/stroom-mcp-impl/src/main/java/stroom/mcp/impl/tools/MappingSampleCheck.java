@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.draft.CheckedRecords;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.generation.ChangeData;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.DropRule;
 import stroom.ai.impl.tools.generation.EventRule;
@@ -195,6 +196,8 @@ final class MappingSampleCheck {
         // Data a rule's own records never hold.
         warnings.addAll(LocalCheck.dataNotHeld(checked));
         warnings.addAll(LocalCheck.mapKeysNotHeld(checked));
+        // Old/new list values nested deeper than Data is written: kept as their JSON text there.
+        warnings.addAll(ChangeData.cutWarnings(mapping, found.records()));
         // Rules the sample never reached: this check says nothing of them.
         final List<String> unreached = LocalCheck.rulesUnreached(checked);
         if (!unreached.isEmpty()) {

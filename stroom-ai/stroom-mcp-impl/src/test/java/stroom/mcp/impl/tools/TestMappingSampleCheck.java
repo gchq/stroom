@@ -248,6 +248,33 @@ class TestMappingSampleCheck {
     }
 
     @Test
+    void anOldNewListsValuesNestedPastTheCapAreSaidToBeKeptAsText() {
+        // Decided by the user 2026-12-02: a structured value is nested Data, to 3 levels; below them its JSON text,
+        // which the check says.
+        final Map<String, Object> deep = Map.of("a", Map.of("b", Map.of("c", Map.of("d", 1))));
+        final Map<String, Object> policy = new LinkedHashMap<>(Map.of("Name", "Policy", "NewValue",
+                ToolJson.dumps(deep)));
+        policy.put("OldValue", null);
+        final List<Object> changes = List.of(policy, Map.of("Name", "Methods", "OldValue", "[]", "NewValue",
+                "[{\"MethodType\":6}]"));
+        final String sample = ToolJson.dumps(Map.of("time", "2026-10-01T00:00:00.000Z", "Changes",
+                ToolJson.dumps(changes)));
+        final Map<String, Object> json = JsonUtil.readValue("""
+                {"input": "json", "json_layout": "lines", "json_fields": ["Changes"],
+                 "common": [{"path": "EventTime/TimeCreated", "field": "time"}],
+                 "events": [{"name": "set", "fields": [{"path": "EventDetail/TypeId", "value": "Update"},
+                   {"path": "EventDetail/Update/After/Object/Data", "change": {"list": "Changes", "name_key": "Name",
+                    "old_key": "OldValue", "new_key": "NewValue"}}]}]}""", Map.class);
+
+        final List<String> warnings = strings(MappingSampleCheck.check(TranslationMapping.fromJson(json),
+                List.of(sample), null, TranslationWorld.SCHEMA, false, Clock.systemUTC()).get("warnings"));
+
+        assertThat(warnings).filteredOn(warning -> warning.startsWith("Old/new list")).containsExactly(
+                "Old/new list Changes: the values of Policy nest more than 3 levels of Data deep; below the third "
+                + "level each object or list is written as its JSON text");
+    }
+
+    @Test
     void pairAndChangeEntriesAreTheLoopsTheyAreAndReadTheirLists() {
         // Seen in chat 188: a Data per pair was warned of as giving several values without repeat (the agent then
         // tried repeat: true three times, refused each time), and the lists the pair entries read were said to be

@@ -247,6 +247,10 @@ public final class XsltGenerator {
     private final boolean zoneFunctionWanted;
     private final String dataFunction;
     private boolean dataFunctionUsed;
+    // The functions writing an old/new list's property values as Data (ChangeData), where a Data per property is.
+    private final boolean changeFunctionWanted;
+    private final String changeFunction;
+    private final String changeNodeFunction;
     private final Map<List<String>, List<Run>> dataPlans = new HashMap<>();
     private final Map<List<String>, String> dataTemplates = new HashMap<>();
     private final Map<FieldMapping, String> tokenCache = new IdentityHashMap<>();
@@ -342,6 +346,12 @@ public final class XsltGenerator {
         taken.addAll(keyedFunctions.values());
         taken.add("json-to-xml");
         this.dataFunction = XsltNames.uniqueName(own(XsltNames.styleName("data", naming)), taken, naming);
+        taken.add(dataFunction);
+        this.changeFunctionWanted = mapping.everyEntry().stream().anyMatch(FieldMapping::dataPerChange);
+        this.changeFunction = XsltNames.uniqueName(own(XsltNames.styleName("change-data", naming)), taken, naming);
+        taken.add(changeFunction);
+        this.changeNodeFunction = XsltNames.uniqueName(own(XsltNames.styleName("change-data-node", naming)), taken,
+                naming);
         this.render = new RenderXslt(base -> own(XsltNames.styleName(base, naming)));
         this.fillsTemplates = mapping.allEntries().stream().anyMatch(entry -> entry.fillTemplate() != null);
         this.namesMasks = mapping.allEntries().stream().anyMatch(entry -> entry.maskNames() != null);
@@ -1145,6 +1155,13 @@ public final class XsltGenerator {
             // The object changed is written in After whatever the list holds: the schema requires After.
             return null;
         }
+        if (entry.dataPerChange() && entry.change().source() != null && entry.change().source().xml()) {
+            // XML items (Prop Name="..." Old="..."/) have no text of their own: whether any is written, not whether
+            // any has text (seen 2026-12-02: the Before of an XML list's attribute values never written).
+            return "exists(" + (frames.isEmpty()
+                    ? source(null, entry.xpath(), null)
+                    : itemXpath(entry.item(), entry.xpath())) + ")";
+        }
         if (entry.repeat() && !entry.hasMap()) {
             // Several values (a key given again, as rcpt= once per recipient): whether any has text. Seen in eval
             // case 50: normalize-space() over them all, which takes one, failed every record with two recipients.
@@ -1514,17 +1531,17 @@ public final class XsltGenerator {
     }
 
     // An old/new list's Data per property on its side (ListChange, 2026-11-23): a loop over the properties it writes,
-    // each a Data named by its property, holding its old value (Before) or its new value (After), unwrapped. In a
-    // group's fields the list is a key of the item.
+    // each a Data named by its property, holding its old value (Before) or its new value (After): a single value
+    // unwrapped, a structured one nested Data by its shape (ChangeData, 2026-12-02). In a group's fields the list is
+    // a key of the item.
     private void emitDataPerChange(final XmlElement parent, final FieldMapping entry) {
         final ListChange change = entry.change();
         final String items = frames.isEmpty()
                 ? source(null, entry.xpath(), null)
                 : itemXpath(entry.item(), entry.xpath());
         final XmlElement loop = parent.addElement(XSL, "for-each", "select", items);
-        final XmlElement element = loop.addElement(ns, "Data");
-        element.addElement(XSL, "attribute", "name", "Name", "select", change.nameOfItem());
-        element.addElement(XSL, "attribute", "name", "Value", "select", change.valueOfItem());
+        loop.addElement(XSL, "sequence", "select", ChangeData.call(changeFunction, change.nameOfItem(),
+                change.sideOfItem()));
     }
 
     // A Data entry written out in full, as a template would hold it: equal tokens write the same Data.
@@ -3400,6 +3417,9 @@ public final class XsltGenerator {
         if (zoneFunctionWanted && module == null) {
             // A module's comes from the feed's helpers module.
             out.add(zoneFunction());
+        }
+        if (changeFunctionWanted) {
+            out.addAll(ChangeData.functions(ns, changeFunction, changeNodeFunction));
         }
         if (dataFunctionUsed) {
             final XmlElement function = XmlElement.create(XSL, "function", "name", "mcp:" + dataFunction, "as",

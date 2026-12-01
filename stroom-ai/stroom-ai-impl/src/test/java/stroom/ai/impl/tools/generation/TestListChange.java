@@ -98,11 +98,12 @@ class TestListChange extends XsltRuns {
         assertThat(value(after, "JobTitle")).isEqualTo("Analyst");
         assertThat(value(before, "Manager")).isEqualTo("kate");
         assertThat(having(after, EVT, "Data", "Name", "Manager")).isEmpty();
-        // A longer array as JSON text stays as its text; an array as parsed is joined, as a pair's is.
+        // A list of one value is the value; a longer one, as JSON text or as parsed, a Data per value by position
+        // (2026-12-02: kept as its text, or joined, before).
         assertThat(value(before, "Licences")).isEqualTo("E3");
-        assertThat(value(after, "Licences")).isEqualTo("[\"E3\",\"E5\"]");
+        assertThat(dataTrees(after)).contains("Licences{1=E3, 2=E5}");
         assertThat(value(before, "Tags")).isEqualTo("a");
-        assertThat(value(after, "Tags")).isEqualTo("a, b");
+        assertThat(dataTrees(after)).contains("Tags{1=a, 2=b}");
     }
 
     @Test
@@ -169,6 +170,31 @@ class TestListChange extends XsltRuns {
     }
 
     @Test
+    void aStructuredValueIsNestedDataByShape() {
+        // Eval case 134 (2026-12-02): StrongAuthenticationMethod's new value, a list of objects as JSON text, was
+        // written as one Data holding the text, its pairs left unread.
+        final TranslationMapping mapping = ruleMapping(snapshots("Before"), snapshots("After"));
+        final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final XmlElement events = transform(result.xslt(), """
+                <array xmlns="http://www.w3.org/2013/XSL/json"><map>
+                <string key="time">2026-09-28T10:00:00.000Z</string><string key="host">h</string>
+                <array key="ModifiedProperties">\
+                <map><string key="Name">StrongAuthenticationMethod</string><string key="OldValue">[]</string>\
+                <string key="NewValue">[{"MethodType":6,"Default":true},{"MethodType":7,"Default":false}]</string>\
+                </map></array>
+                </map></array>""");
+
+        assertThat(invalid(events, XSD)).isEmpty();
+        final XmlElement update = find(children(events, "Event").getFirst(), "EventDetail/Update");
+        // Its old value empty ([]): nothing in Before, as a property added is written in After only.
+        assertThat(descendant(update, "Before")).isNull();
+        assertThat(dataTrees(find(update, "After/User"))).containsExactly(
+                "StrongAuthenticationMethod{1{MethodType=6, Default=true}, 2{MethodType=7, Default=false}}");
+    }
+
+    @Test
     void theMappingKeepsTheChangeFormItsSideThePaths() {
         final FieldMapping read = FieldMapping.fromJson(named("Before"));
 
@@ -199,6 +225,23 @@ class TestListChange extends XsltRuns {
                 "events", List.of(rule("update", List.of(), List.of(json("""
                         {"path": "EventDetail/TypeId", "value": "x"}"""), snapshots("After")))))))
                 .hasMessageContaining("list of JSON or XML").hasMessageContaining("input is data_splitter");
+    }
+
+    /// @param in An element.
+    /// @return Its child Data, each as `Name=Value` or `Name{child, ...}` ([ChangeData.Node#render()]'s form).
+    static List<String> dataTrees(final XmlElement in) {
+        return in.childElements(EVT, "Data").stream().map(TestListChange::dataTree).toList();
+    }
+
+    private static String dataTree(final XmlElement data) {
+        final List<XmlElement> children = data.childElements(EVT, "Data");
+        if (children.isEmpty()) {
+            return data.get("Name") + (data.get("Value") == null
+                    ? ""
+                    : "=" + data.get("Value"));
+        }
+        return data.get("Name") + "{" + String.join(", ", children.stream().map(TestListChange::dataTree).toList())
+               + "}";
     }
 
     // The Value of the one Data of the name in an element.
