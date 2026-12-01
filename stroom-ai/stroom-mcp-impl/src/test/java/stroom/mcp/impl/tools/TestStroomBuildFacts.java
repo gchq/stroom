@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamReader.RawText;
 import stroom.docref.DocRef;
+import stroom.docstore.api.DocFinder;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.feed.shared.FeedDoc;
 import stroom.meta.shared.Meta;
@@ -46,6 +47,7 @@ import org.mockito.Mockito;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -300,6 +302,49 @@ class TestStroomBuildFacts {
     }
 
     @Test
+    void eventsOfTheOldCodePastTheNewestFiftyAreStillToReprocess() {
+        // Found in a review (L-05, 2026-12-02): the translation's code changed at 2,000. Ten raw streams were
+        // processed before it (old Events 101-110); a feed filter then processed 50 newly arrived raw streams with
+        // the new code (Events 111-160). Only the feed's newest 50 Events streams were read, so the old ones were
+        // missed: no raw stream to reprocess, and the plan's processing done. Now counted by their own query.
+        final BuildWorld world = new BuildWorld();
+        final EventsWorld events = new EventsWorld(world);
+        for (long id = 101; id <= 110; id++) {
+            events.add(id, id - 100, "ev", 1_000L);
+        }
+        for (long id = 111; id <= 160; id++) {
+            events.add(id, id - 100, "ev", 2_500L + id);
+        }
+        // Past the newest too: another pipeline's old Events, and old Events from a raw stream since deleted.
+        events.add(90, 95, "other", 900L);
+        events.add(91, 96, "ev", 900L);
+        Mockito.when(events.streamReader.meta(96L)).thenReturn(raw(96, Status.DELETED));
+
+        final BuildFacts.EventsStreams found = events.facts().eventsStreams(Map.of("name", "ACME"), List.of("ev"));
+
+        assertThat(found.staleRaw()).as("raw streams 1-10, whose Events the old code wrote")
+                .containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
+        assertThat(found.current()).hasSize(50);
+        // Their own query: Events of the pipeline, made before its code changed, as many as OLD_EVENTS.
+        assertThat(events.asked).anySatisfy(asked -> assertThat(asked.limit()).isEqualTo(StroomBuildFacts.OLD_EVENTS));
+    }
+
+    @Test
+    void noOldEventsLeftOnceReprocessedOrBeforeAnyCodeChangeIsKnown() {
+        // Reprocessed, the old Events are marked deleted (Stroom supersedes them): none left to reprocess.
+        final BuildWorld world = new BuildWorld();
+        final EventsWorld events = new EventsWorld(world);
+        for (long id = 111; id <= 170; id++) {
+            events.add(id, id - 100, "ev", 2_500L + id);
+        }
+        events.add(101, 1, "ev", 1_000L);
+        events.status(101, Status.DELETED);
+
+        assertThat(events.facts().eventsStreams(Map.of("name", "ACME"), List.of("ev")).staleRaw()).isEmpty();
+    }
+
+
+    @Test
     void theFieldsProcessingReportedAsReadByNoRuleAreThoseTheXsltDoesNotNameNow() throws IOException {
         // Asked for by the user: a build doesn't go on with fields silently unmapped. Found from the Events streams'
         // parents, so a build working from an existing feed is covered too.
@@ -438,5 +483,72 @@ class TestStroomBuildFacts {
         state.put("format", format);
         state.put("shapes", Map.of("a", Map.of("examples", list)));
         return state;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // A feed's Events streams of a build's events pipeline, ev, whose code last changed at 2,000, found as Stroom's
+    // meta search finds them: newest (highest id) first, cut to the page size asked for.
+    private static final class EventsWorld {
+
+        private final BuildWorld world;
+        private final StreamReader streamReader = Mockito.mock(StreamReader.class);
+        private final DocFinder docFinder = Mockito.mock(DocFinder.class);
+        private final Map<Long, Meta> metas = new LinkedHashMap<>();
+        private final List<Asked> asked = new ArrayList<>();
+
+        EventsWorld(final BuildWorld world) {
+            this.world = world;
+            final DocRef xslt = new DocRef(XsltDoc.TYPE, "x", "ACME-Translation");
+            final DocRef converter = new DocRef(TextConverterDoc.TYPE, "tc", "ACME-CSV");
+            PipelineLayers.given(world.pipelineService, "ev", PipelineLayers.of(PipelineLayers.layer("ev")
+                    .chain("dsParser", "DSParser", "translationFilter", "XSLTFilter")
+                    .property("dsParser", "textConverter", converter)
+                    .property("translationFilter", "xslt", xslt)));
+            world.inBuild("acme-v1", PipelineDoc.TYPE, "ACME-Events", "ev");
+            world.docs.put("ev", PipelineDoc.builder().uuid("ev").name("ACME-Events").updateTimeMs(1_000L).build());
+            world.docs.put("x", XsltDoc.builder().uuid("x").name(xslt.getName()).data("<xsl:stylesheet/>")
+                    .updateTimeMs(2_000L).build());
+            world.docs.put("tc", TextConverterDoc.builder().uuid("tc").name(converter.getName())
+                    .updateTimeMs(1_500L).build());
+            Mockito.when(streamReader.meta(Mockito.anyLong())).thenAnswer(inv -> {
+                final long id = inv.getArgument(0);
+                return metas.getOrDefault(id, raw(id, Status.UNLOCKED));
+            });
+            Mockito.when(streamReader.find(Mockito.any(), Mockito.anyInt(), Mockito.anyBoolean())).thenAnswer(inv -> {
+                final int limit = inv.getArgument(1);
+                asked.add(new Asked(inv.getArgument(0), limit));
+                return new ResultPage<>(metas.values().stream()
+                        .filter(meta -> "Events".equals(meta.getTypeName()))
+                        .sorted(Comparator.comparingLong(Meta::getId).reversed())
+                        .limit(limit)
+                        .map(meta -> new MetaRow(meta, null, Map.of()))
+                        .toList());
+            });
+        }
+
+        void add(final long id, final long parent, final String pipeline, final long createMs) {
+            metas.put(id, Meta.builder().id(id).feedName("ACME").typeName("Events").parentDataId(parent)
+                    .pipelineUuid(pipeline).status(Status.UNLOCKED).createMs(createMs).build());
+        }
+
+        void status(final long id, final Status status) {
+            metas.put(id, metas.get(id).copy().status(status).build());
+        }
+
+        StroomBuildFacts facts() {
+            final StroomBuildFacts facts = new StroomBuildFacts(null, null, world.documentAccess, streamReader,
+                    world.pipelineShapes, null, null, null, null, null, null, null, null);
+            facts.setFreshness(new EventsFreshness(world.pipelineShapes, world.documentAccess, () -> docFinder,
+                    world::guard, () -> streamReader, world::records));
+            return facts;
+        }
+    }
+
+    // A meta search asked for, and its page size.
+    private record Asked(ExpressionOperator expression, int limit) {
+
     }
 }

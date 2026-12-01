@@ -80,6 +80,8 @@ class StroomBuildFacts implements BuildFacts {
                                                                   + "(\\S+) \\(");
     // The most Error streams of a raw stream, and characters of each, read for those lines.
     private static final int ERROR_STREAMS = 20;
+    /// The most Events streams of a build's pipeline read as made before its code last changed, past the newest.
+    static final int OLD_EVENTS = 1_000;
     private static final int ERROR_TEXT = 4 * 1024 * 1024;
 
     /// What a survey doc's name ends with: `<feed> - Survey`.
@@ -458,11 +460,60 @@ class StroomBuildFacts implements BuildFacts {
                     .distinct()
                     .forEach(staleRaw::add);
         }
+        // Events of the old code past the newest read above, by their own query (found in a review, 2026-12-02: a
+        // feed filter wrote newer Events from arriving streams, and the old ones beyond the newest 50 were missed,
+        // so the plan's processing was done while Events of the old code were still in the feed).
+        final Set<Long> madeAnew = new HashSet<>();
+        current.forEach(meta -> madeAnew.add(meta.getParentMetaId()));
+        for (final String translation : translations) {
+            final long change = freshness.codeChange(translation).atMs();
+            if (change == 0) {
+                continue;
+            }
+            olderEvents(String.valueOf(feed.get("name")), translation, change).stream()
+                    .map(Meta::getParentMetaId)
+                    .filter(Objects::nonNull)
+                    .filter(parent -> !madeAnew.contains(parent) && !staleRaw.contains(parent))
+                    .distinct()
+                    .forEach(staleRaw::add);
+        }
         final Set<Long> kept = new TreeSet<>(current.stream().map(Meta::getId).toList());
         return new EventsStreams(current.stream().map(Meta::getId).toList(), all.stream()
                 .map(Meta::getId)
                 .filter(id -> !kept.contains(id))
                 .toList(), staleRaw);
+    }
+
+    // The feed's Events streams the pipeline made before the time, from a raw stream still there: up to OLD_EVENTS.
+    private List<Meta> olderEvents(final String feed, final String pipelineUuid, final long beforeMs) {
+        final ExpressionOperator expression = ExpressionOperator.builder().op(Op.AND)
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
+                .addTextTerm(MetaFields.TYPE, Condition.EQUALS, StreamTypeNames.EVENTS)
+                .addDocRefTerm(MetaFields.PIPELINE, Condition.IS_DOC_REF, new DocRef(PipelineDoc.TYPE, pipelineUuid))
+                .addDateTerm(MetaFields.CREATE_TIME, Condition.LESS_THAN, StreamProcessing.iso(beforeMs))
+                .build();
+        final List<Meta> found;
+        try {
+            found = NullSafe.list(NullSafe.get(streamReader.find(expression, OLD_EVENTS, true),
+                            ResultPage::getValues)).stream()
+                    .map(MetaRow::getMeta)
+                    .filter(Objects::nonNull)
+                    .filter(meta -> meta.getStatus() != Status.DELETED)
+                    .filter(meta -> pipelineUuid.equals(meta.getPipelineUuid()))
+                    .filter(meta -> !EventsFreshness.current(meta.getCreateMs(), beforeMs))
+                    .toList();
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to find the older Events of pipeline {} in feed {}", pipelineUuid, feed, e);
+            return List.of();
+        }
+        final Set<Long> gone = GoneStreams.of(streamReader, found.stream()
+                .map(Meta::getParentMetaId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList());
+        return found.stream()
+                .filter(meta -> meta.getParentMetaId() == null || !gone.contains(meta.getParentMetaId()))
+                .toList();
     }
 
     @Override
