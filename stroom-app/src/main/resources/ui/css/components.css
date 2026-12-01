@@ -1500,8 +1500,14 @@
 	gap: var(--control__gap--horizontal);
 }
 
+/* The buttons share the width of the dialog, and wrap onto another line when it is too narrow for them, rather
+   than overflowing it with a horizontal scroll bar. */
+.preferencesViewImpl-buttons {
+    flex-wrap: wrap;
+}
+
 .preferencesViewImpl-buttons button {
-    width: 250px;
+    flex: 1 1 auto;
 }
 
 .default-min-sizes {

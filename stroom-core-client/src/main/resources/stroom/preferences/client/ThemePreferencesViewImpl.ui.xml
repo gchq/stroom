@@ -25,13 +25,15 @@
                         label="Font Size">
             <item:SelectionBox ui:field="fontSize" addStyleNames="w-100"/>
         </form:FormGroup>
-        <form:FormGroup identity="userPreferencesEnableTransparency"
-                        label="Enable Transparency">
-            <tickbox:CustomCheckBox ui:field="enableTransparency"/>
+        <form:FormGroup>
+            <tickbox:CustomCheckBox ui:field="enableTransparency"
+                                    identity="userPreferencesEnableTransparency"
+                                    label="Enable Transparency"/>
         </form:FormGroup>
-        <form:FormGroup identity="userPreferencesHideConditionalStyles"
-                        label="Hide Conditional Styles">
-            <tickbox:CustomCheckBox ui:field="hideConditionalStyles"/>
+        <form:FormGroup>
+            <tickbox:CustomCheckBox ui:field="hideConditionalStyles"
+                                    identity="userPreferencesHideConditionalStyles"
+                                    label="Hide Conditional Styles"/>
         </form:FormGroup>
     </g:FlowPanel>
 </ui:UiBinder>
