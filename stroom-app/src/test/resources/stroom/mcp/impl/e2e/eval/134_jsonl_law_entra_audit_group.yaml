@@ -43,7 +43,7 @@ expected:
     EventDetail/Update/After/User/Name: [Ari Bloom, Bea Okafor, Cal Mendes]
     EventDetail/Delete/User/Id: ["2de58cbe5d1d4c0180f3de1f1daba765gus.pereira@example.org", "3bf19f691718420f984aaf7a4a674254cal.mendes@example.org", "40c9ad45cd114898ac970ef5b4e7081acal.mendes@example.org"]
   # Encoded values and JSON text kept whole, or the other tables' records translated: in none.
-  forbidden_texts: ["\"SharePoint Admins\"", "[\"Bea Okafor\"]", "[true]", "[false]", "[{\"key\":\"UserType\",\"value\":\"Member\"}]", Microsoft-Windows-Security-Auditing, Palo Alto Networks, syslog-collector01]
+  forbidden_texts: ["\"SharePoint Admins\"", "[\"Bea Okafor\"]", "[true]", "[false]", "[{\"MethodType\":6,\"Default\":true},{\"MethodType\":7,\"Default\":false}]", "[{\"key\":\"UserType\",\"value\":\"Member\"}]", Microsoft-Windows-Security-Auditing, Palo Alto Networks, syslog-collector01]
   data:
     # AdditionalDetails: a Data per pair, named by its key, on every event.
     - {at: "EventDetail/Update|EventDetail/Create|EventDetail/Delete|EventDetail/Authenticate", name: UserType, value: Member}
@@ -51,6 +51,10 @@ expected:
     # A property changed: a Data of the object named by the property, each side's value, unwrapped.
     - {at: "EventDetail/Update/Before/User", name: AccountEnabled, value: "true", every: false}
     - {at: "EventDetail/Update/After/User", name: AccountEnabled, value: "false", every: false}
+    # A structured value (StrongAuthenticationMethod's list of methods): nested Data by its shape (decided by the
+    # user 2026-12-02), a Data per method by position holding a Data per key.
+    - {at: "EventDetail/Update/After/User/Data/Data", name: MethodType, value: "6", every: false}
+    - {at: "EventDetail/Update/After/User/Data/Data", name: Default, value: "false", every: false}
   typed:
     - select: {text: Update user}
       paths: ["Update/Before/User/Id", "Update/After/User/Id", "Update/After/User/Name"]
