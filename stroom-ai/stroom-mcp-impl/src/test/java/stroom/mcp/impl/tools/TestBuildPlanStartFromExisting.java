@@ -133,12 +133,15 @@ class TestBuildPlanStartFromExisting {
     }
 
     @Test
-    void draftingANewTranslationLeavesTheCatalogueNotNeededOnceTranslated() {
+    void draftingANewTranslationKeepsTheCatalogueToDoUntilCatalogued() {
+        // Decided by the user (2026-12-01): a translation mapping no longer makes the catalogue "not needed".
         facts.startFrom = Map.of("choice", ExistingTranslations.DRAFT, "pipeline", EXISTING);
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
                 FakeBuildFacts.doc("XSLT", "x", "ACME-V1.1-Events"));
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
-        assertThat(TestBuildPlan.states(status()).get(BuildPlan.CATALOGUE)).isEqualTo("not needed");
+        assertThat(TestBuildPlan.states(status()).get(BuildPlan.CATALOGUE)).isEqualTo("to do");
+        facts.catalogued = true;
+        assertThat(TestBuildPlan.states(status()).get(BuildPlan.CATALOGUE)).isEqualTo("done");
     }
 
     @Test

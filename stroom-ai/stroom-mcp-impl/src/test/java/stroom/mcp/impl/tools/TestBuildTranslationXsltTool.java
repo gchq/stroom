@@ -20,6 +20,7 @@ import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.SourceNotes;
@@ -754,6 +755,32 @@ class TestBuildTranslationXsltTool {
         assertThat(followed).containsEntry("user_says", "follow what I confirmed: status checks are logoffs");
         assertThat((String) followed.get("hint")).startsWith("Nothing saved. The user wants what they confirmed "
                                                              + "followed, as they say (user_says)");
+    }
+
+    @Test
+    void aTranslationIsNotSavedIntoABuildWhoseCatalogueIsToDo() {
+        // Decided by the user (2026-12-01), seen in eval 140: the catalogue skipped after three prompts, and a
+        // 28k-character mapping saved. The plan's catalogue step says whether it is to do.
+        world.facts.catalogued = false;
+        world.facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "Acme"),
+                FakeBuildFacts.doc("Documentation", "s", "Acme - Survey"));
+        world.facts.ownRaw = List.of(7L);
+        world.facts.survey = Map.of("saturated", true, "streams", List.of(7L));
+
+        final ToolResult refused = tool.execute(BuildToolCalls.call(BuildTranslationXsltTool.NAME,
+                        JsonUtil.writeValueAsString(Map.of("mapping", TranslationWorld.mapping(), "build", "acme-v1",
+                                "name", "N", "sample", SAMPLE), false)), BuildToolCalls.context());
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("Nothing saved: build 'acme-v1' has no catalogue of event types the "
+                                              + "user has confirmed")
+                .contains("catalogue_event_types build=acme-v1");
+        assertThat(world.world.created).isEmpty();
+
+        // Catalogued: past the gate, to the mapping's own checks.
+        world.facts.catalogued = true;
+        assertThat(world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build", "acme-v1", "name", "N",
+                "sample", SAMPLE))).containsKey("sample_check");
     }
 
     @Test

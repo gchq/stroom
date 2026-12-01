@@ -425,10 +425,17 @@ class TestBuildPlan {
         facts.catalogued = true;
         assertThat(states(plan.status("b", new DocRef("Feed", "f", "ACME"))).get("catalogue")).isEqualTo("done");
 
-        // A build whose translation is written already has no need of it.
+        // A translation saved from a mapping doesn't make it "not needed" (decided by the user, 2026-12-01; seen in
+        // eval 140: the catalogue skipped after three prompts): to do until catalogued.
         facts.catalogued = false;
         facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "ACME"), FakeBuildFacts.doc("XSLT", "x", "ACME-T"));
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
+        assertThat(states(plan.status("b", null)).get("catalogue")).isEqualTo("to do");
+        // A translation written by hand keeps no mapping: none needed.
+        facts.mappings = Map.of();
+        facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "ACME"), FakeBuildFacts.doc("XSLT", "x", "ACME-T"),
+                FakeBuildFacts.doc("Pipeline", "ev", "ACME-Events"));
+        facts.stages = Map.of("ev", "translation");
         assertThat(states(plan.status("b", null)).get("catalogue")).isEqualTo("not needed");
     }
 
@@ -454,9 +461,12 @@ class TestBuildPlan {
         assertThat(states(plan.status("b", null)).get("surveyed")).isEqualTo("done");
         facts.unreadableSurveys.clear();
 
-        // A build whose translation is written already has no need of it, as of the classify step.
+        // A translation mapping not catalogued yet: the survey the catalogue reads is to do (decided by the user,
+        // 2026-12-01); once catalogued, not needed.
         facts.docs = List.of(FakeBuildFacts.doc("Feed", "f", "ACME"), FakeBuildFacts.doc("XSLT", "x", "ACME-T"));
         facts.mappings = Map.of("x", FakeBuildFacts.kept("translation", Map.of()));
+        assertThat(states(plan.status("b", null)).get("surveyed")).isEqualTo("to do");
+        facts.catalogued = true;
         assertThat(states(plan.status("b", null)).get("surveyed")).isEqualTo("not needed");
     }
 

@@ -553,7 +553,12 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private Map<String, Object> built(final ToolCall call, final ToolCallContext context, final Build b) {
         final Request request = b.request;
         if (request.build() != null || request.uuid() != null) {
-            // A save: refused first, whatever the mapping, while the build's catch-all is unconfirmed.
+            // A save: refused first, whatever the mapping, while the build's catalogue is to do or its catch-all
+            // unconfirmed.
+            final Optional<String> uncatalogued = plan.uncatalogued(buildOf(request));
+            if (uncatalogued.isPresent()) {
+                throw new ToolRefusal(uncatalogued.get());
+            }
             refuseUnconfirmedCatchAll(buildOf(request));
         }
         // Nor over an XSLT the build's start keeps as it is (described in place, or a copy not read back yet).

@@ -871,6 +871,39 @@ public class BuildPlan {
         }
     }
 
+    /// Why a translation can't be saved into the build yet: its plan has the catalogue to do (decided by the user,
+    /// 2026-12-01: a catalogue gate once a translation exists). A build whose plan skips the catalogue, or has it
+    /// done, saves; a copy read back, or a pipeline described in place, are held by their own gates
+    /// ([#awaitingCatalogue], [TranslationDocs#refuseByStart]).
+    ///
+    /// @param build The build, or null.
+    /// @return The refusal, with the plan's next step; empty when the catalogue isn't to do, or the plan can't be
+    /// read (the plan is advice: a save is never refused over a plan that can't be read).
+    public Optional<String> uncatalogued(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Optional.empty();
+        }
+        try {
+            final Map<String, Object> status = status(build, null);
+            final boolean toDo = JsonValues.listOrEmpty(status.get("steps")).stream()
+                    .map(JsonValues::mapOrEmpty)
+                    .anyMatch(step -> CATALOGUE.equals(step.get("step")) && "to do".equals(step.get("state")));
+            if (!toDo) {
+                return Optional.empty();
+            }
+            final Map<String, Object> next = JsonValues.mapOrEmpty(status.get("next"));
+            return Optional.of("Nothing saved: build '" + build + "' has no catalogue of event types the user has "
+                               + "confirmed, and a translation is saved only from one: its records' event types "
+                               + "are agreed with the user first (" + CatalogueEventTypesTool.NAME + " build="
+                               + build + "), then draft_translation_mapping build=" + build + " follows the "
+                               + "catalogue. The plan's next step: " + next.get("step") + " (" + next.get("call")
+                               + ").");
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Build {}'s catalogue wasn't checked: {}", build, e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
     // A pipeline's stage, or null where Stroom can't load it.
     private String stageOf(final Map<String, Object> doc) {
         try {
@@ -1207,9 +1240,18 @@ public class BuildPlan {
                         ? Boolean.TRUE
                         : inducting
                                 ? Boolean.FALSE
-                                : hasMapping(xslts, "translation") || !translation.isEmpty()
+                                // Not "not needed" because a translation mapping exists (decided by the user,
+                                // 2026-12-01; seen in eval 140: the catalogue skipped after three prompts, a
+                                // 28k-character mapping written): to do until catalogued. A translation written by
+                                // hand keeps no mapping, and needs none.
+                                : !hasMapping(xslts, "translation") && !translation.isEmpty()
                                         ? null
                                         : Boolean.FALSE);
+        if (!inPlace && readBackFailed == null && !inducting && Boolean.FALSE.equals(done.get(CATALOGUE))
+            && done.get(SURVEYED) == null) {
+            // The catalogue reads the survey: to do with it, where a translation mapping is not catalogued yet.
+            done.put(SURVEYED, Boolean.FALSE);
+        }
         done.put("translation", hasMapping(xslts, "translation")
                                 || (readBackFailed == null && existing && !translation.isEmpty()
                                     && xslts.stream().anyMatch(x -> !"index".equals(x.get("mapping")))));
