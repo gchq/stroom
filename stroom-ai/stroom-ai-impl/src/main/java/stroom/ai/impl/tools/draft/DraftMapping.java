@@ -1031,6 +1031,9 @@ public final class DraftMapping {
         private final Map<String, Object> mapping = new LinkedHashMap<>();
         private final List<Map<String, Object>> common = new ArrayList<>();
         private final Set<String> taken = new HashSet<>();
+        // The fields the draft leaves out of every rule on purpose (held texts read into their parts, the other
+        // paths of held-XML nodes, a wrapped line, a record key): a draft from the catalogue leaves them out too.
+        private final Set<String> notMapped = new LinkedHashSet<>();
         private List<String> names = new ArrayList<>();
         private Map<String, List<String>> values = new LinkedHashMap<>();
         private Map<String, String> types = new LinkedHashMap<>();
@@ -1101,6 +1104,7 @@ public final class DraftMapping {
             heldFields = heldPairs(heldFields);
             heldFields = heldXml(heldFields, true);
             taken.addAll(heldFields);
+            notMapped.addAll(heldFields);
             wrappedLines();
             final String keyTime = keyedTime();
             final String timeField = keyTime != null
@@ -1125,8 +1129,8 @@ public final class DraftMapping {
                 && (JsonValues.truthy(sourceNotes.get(FIELDS)) || SourceNotes.catalogue(sourceNotes) != null)) {
                 // The user's documentation says where fields belong, and the catalogue what each event type is and
                 // how its records are recognised: they win over guesses from names.
-                applied = SourceNotes.applyToDraft(mapping, names, values, sourceNotes, detailCheck, records,
-                        matches);
+                applied = SourceNotes.applyToDraft(mapping, names, values,
+                        SourceNotes.withNotMapped(sourceNotes, notMapped), detailCheck, records, matches);
                 rest = withNotes(applied, rest);
             }
             if (applied == null || !Boolean.TRUE.equals(applied.get(SourceNotes.CATALOGUED))) {
@@ -1400,6 +1404,7 @@ public final class DraftMapping {
             // Each node mapped once, by one of the paths it is read by (chat 182: a value written three times).
             final Set<String> otherPaths = HeldXmlPaths.leftOut(names, xmlFields);
             taken.addAll(otherPaths);
+            notMapped.addAll(otherPaths);
             heldXmlOtherPaths.addAll(otherPaths);
             final List<String> allXml = new ArrayList<>(already);
             allXml.addAll(xmlFields);
@@ -1630,6 +1635,7 @@ public final class DraftMapping {
                 return;
             }
             taken.addAll(wrapped);
+            notMapped.addAll(wrapped);
             final List<String> relays = EventTimes.relayFields(spec).stream()
                     .filter(name -> names.contains(name) && !wrapped.contains(name))
                     .toList();
@@ -1761,7 +1767,10 @@ public final class DraftMapping {
             final String keyField = spec.keyField();
             names.stream()
                     .filter(name -> name.equals(keyField) || name.endsWith("/" + keyField))
-                    .forEach(taken::add);
+                    .forEach(name -> {
+                        taken.add(name);
+                        notMapped.add(name);
+                    });
             if (spec.lineName() != null) {
                 // Each line's own name, under itself (SYSCALL/type): the record's is the lead field.
                 names.stream().filter(name -> name.endsWith("/" + spec.leadField())).forEach(taken::add);

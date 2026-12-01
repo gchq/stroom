@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheck;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
@@ -854,9 +855,9 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(fields(rule).get("EventDetail/Search/Query/Raw")).containsEntry("xpath", xpath);
         assertThat(JsonValues.maps(rule.get("fields")))
                 .noneMatch(field -> "event.original.details.query_text".equals(field.get("field")));
-        // The held JSON's other keys are Data, and the texts holding them are kept as Data too.
-        assertThat(dataNames(rule)).contains("event.original.details.scope", "event.original.client",
-                "event.original", "event.original.details");
+        // The held JSON's other keys are Data; the texts holding them aren't, as the plain draft leaves them out.
+        assertThat(dataNames(rule)).contains("event.original.details.scope", "event.original.client")
+                .doesNotContain("event.original", "event.original.details");
     }
 
     @Test
@@ -1181,6 +1182,52 @@ class TestCatalogueTranslation extends DraftFixtures {
         // The field placement's kept, as the control.
         assertThat(readsDataFields(rule)).as(String.valueOf(rule)).contains("host");
         assertThat(readsDataFields(rule)).as(String.valueOf(rule)).contains("usr", "name");
+    }
+
+    // Seen in eval cases 133, 135 to 137: rules drafted from the catalogue wrote held XML, JSON and pairs texts
+    // whole as Data, and the '//' aliases of held XML nodes as Data of their own, which the plain draft leaves out
+    // (its note: "The text itself isn't mapped").
+    @Test
+    void rulesFromTheCatalogueLeaveOutWhatThePlainDraftDoes() {
+        final String sample = """
+                {"time": "2026-10-01T08:00:00Z", "evt": "read", "usr": "alice", \
+                "detail": "{\\"path\\": \\"/srv/a\\", \\"size\\": 3}", \
+                "payload": "<Event><Data><Hashes>SHA256=AB12</Hashes><Image>a.exe</Image></Data></Event>", \
+                "extra": "proto=tcp dport=443 sport=50000"}
+                {"time": "2026-10-01T08:01:00Z", "evt": "read", "usr": "bob", \
+                "detail": "{\\"path\\": \\"/srv/b\\", \\"size\\": 5}", \
+                "payload": "<Event><Data><Hashes>SHA256=CD34</Hashes><Image>b.exe</Image></Data></Event>", \
+                "extra": "proto=udp dport=53 sport=50001"}
+                {"time": "2026-10-01T08:02:00Z", "evt": "write", "usr": "carol", \
+                "detail": "{\\"path\\": \\"/srv/c\\", \\"size\\": 7}", \
+                "payload": "<Event><Data><Hashes>SHA256=EF56</Hashes><Image>c.exe</Image></Data></Event>", \
+                "extra": "proto=tcp dport=22 sport=50002"}
+                """;
+        final Map<String, Object> plain = draft(sample, null);
+        final List<String> held = List.of("detail", "payload", "extra");
+        assertThat(mappingOf(plain).get("json_fields")).as("held JSON").isEqualTo(List.of("detail"));
+        assertThat(allDataFields(mappingOf(plain))).as("the plain draft").doesNotContainAnyElementsOf(held)
+                .noneMatch(name -> name.contains("//"));
+        final Map<String, Object> notes = notes(List.of(
+                type("File-Read", "File read", "View", null, null, way(eq("evt", "read")))), true);
+
+        final Map<String, Object> catalogued = draft(sample, notes);
+
+        assertThat(JsonValues.maps(mappingOf(catalogued).get("events"))).extracting(rule -> rule.get("name"))
+                .contains("file_read", "uncatalogued");
+        assertThat(allDataFields(mappingOf(catalogued))).as("from the catalogue").doesNotContainAnyElementsOf(held)
+                .noneMatch(name -> name.contains("//"))
+                .contains("payload/Event/Data/Hashes", "detail.path", "proto");
+    }
+
+    // The fields every rule of a mapping writes as Data.
+    private static List<String> allDataFields(final Map<String, Object> mapping) {
+        return JsonValues.maps(mapping.get("events")).stream()
+                .flatMap(rule -> JsonValues.maps(rule.get("fields")).stream())
+                .filter(field -> ToolText.str(field.get("path")).endsWith("/Data"))
+                .map(field -> ToolText.str(field.get("field")))
+                .distinct()
+                .toList();
     }
 
     private static Map<String, Object> applyCounted(final Map<String, Object> mapping,

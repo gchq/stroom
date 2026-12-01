@@ -30,6 +30,7 @@ import stroom.util.shared.NullSafe;
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -110,6 +111,11 @@ public final class SourceNotes {
     /// at): a draft from the catalogue counts the records its own drop rules drop over them cut so, as the
     /// catalogue's check does. Put there by the draft's tool ([#withStringCut]); never in the user's documentation.
     public static final String STRING_CUT = "string_cut";
+    /// The notes' key for the fields the plain draft leaves out of every rule on purpose (held texts read into their
+    /// parts, the other paths of held-XML nodes, a wrapped line, a record key): a draft from the catalogue leaves
+    /// them out of its rules' Data too, so its note ("The text itself isn't mapped") and its mapping agree. Put
+    /// there by the draft ([#withNotMapped]); never in the user's documentation.
+    public static final String NOT_MAPPED = "not_mapped";
     private static final String EVENT_DETAIL = "EventDetail/";
 
     private SourceNotes() {
@@ -440,7 +446,7 @@ public final class SourceNotes {
         applied.putAll(CatalogueTranslation.apply(mapping, names, values, catalogue, catchAllReason(notes, catalogue),
                 detailFields, detailCheck, records, matches, changeSides(notes),
                 JsonValues.maps(notes.get(EXISTING_RULES)), JsonValues.maps(notes.get(EXISTING_DROPS)),
-                stringCut(notes)));
+                stringCut(notes), Set.copyOf(JsonValues.strings(notes.get(NOT_MAPPED)))));
         return applied;
     }
 
@@ -453,6 +459,19 @@ public final class SourceNotes {
         }
         final Map<String, Object> out = new LinkedHashMap<>(notes);
         out.put(STRING_CUT, cut);
+        return out;
+    }
+
+    /// @param notes     The source notes, or null.
+    /// @param notMapped The fields the draft leaves out of every rule on purpose ([#NOT_MAPPED]).
+    /// @return A copy of the notes with them, or the notes as they are where there are none or no notes.
+    public static Map<String, Object> withNotMapped(final Map<String, Object> notes,
+                                                    final Collection<String> notMapped) {
+        if (notes == null || notMapped.isEmpty()) {
+            return notes;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(notes);
+        out.put(NOT_MAPPED, List.copyOf(notMapped));
         return out;
     }
 

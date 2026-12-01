@@ -119,6 +119,8 @@ final class CatalogueTranslation {
     // The pipeline's stringTruncateLength: the records' drops are counted over them cut so, as processing (and the
     // catalogue's check) reads them.
     private final int stringCut;
+    // The fields the plain draft leaves out of every rule on purpose (SourceNotes.NOT_MAPPED): never Data here.
+    private final Set<String> notMapped;
 
     @SuppressWarnings("checkstyle:ParameterNumber")
     private CatalogueTranslation(final Map<String, Object> mapping,
@@ -132,9 +134,11 @@ final class CatalogueTranslation {
                                  final Map<String, String> changeSides,
                                  final List<Map<String, Object>> existingRules,
                                  final List<Map<String, Object>> existingDrops,
-                                 final int stringCut) {
+                                 final int stringCut,
+                                 final Set<String> notMapped) {
         this.mapping = mapping;
         this.stringCut = stringCut;
+        this.notMapped = Set.copyOf(notMapped);
         this.changeSides = Map.copyOf(changeSides);
         this.existingRules = NullSafe.list(existingRules);
         this.existingDrops = NullSafe.list(existingDrops);
@@ -255,8 +259,49 @@ final class CatalogueTranslation {
                                      final List<Map<String, Object>> existingRules,
                                      final List<Map<String, Object>> existingDrops,
                                      final int stringCut) {
+        return apply(mapping, names, values, catalogue, catchAllReason, detailFields, detailCheck, records, matches,
+                changeSides, existingRules, existingDrops, stringCut, Set.of());
+    }
+
+    /// As [#apply(Map, List, Map, Catalogue, String, List, Function, List, PairMatches, Map, List, List, int)],
+    /// leaving out of every rule's Data (the catch-all's too) and of the Description the fields the plain draft
+    /// leaves out on purpose: held texts read into their parts, the other paths of held-XML nodes, a wrapped line,
+    /// a record key ([SourceNotes#NOT_MAPPED]). Seen in eval cases 133 and 135 to 137: rules from the catalogue
+    /// wrote held XML, JSON and pairs texts whole as Data, and held-XML nodes' `//` aliases as Data of their own,
+    /// where the draft's note said the text itself isn't mapped.
+    ///
+    /// @param mapping        The draft's mapping, changed in place.
+    /// @param names          The records' fields.
+    /// @param values         Each field's values.
+    /// @param catalogue      The catalogue.
+    /// @param catchAllReason Why the catch-all writes Unknown, or null.
+    /// @param detailFields   The notes' action element entries.
+    /// @param detailCheck    The schema's check of an action element.
+    /// @param records        The sample's records, as the draft reads them (whole).
+    /// @param matches        The call's regex matches.
+    /// @param changeSides    The user's answers of which key of each old/new list holds the value before.
+    /// @param existingRules  The build's existing mapping's `events` rules; none for a new build.
+    /// @param existingDrops  The build's existing mapping's own `drop_when` entries; none for a new build.
+    /// @param stringCut      The pipeline's stringTruncateLength; 0 or less where nothing is cut.
+    /// @param notMapped      The fields the plain draft leaves out of every rule on purpose; none for none.
+    /// @return What was done, as the other forms say.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    static Map<String, Object> apply(final Map<String, Object> mapping,
+                                     final List<String> names,
+                                     final Map<String, List<String>> values,
+                                     final Catalogue catalogue,
+                                     final String catchAllReason,
+                                     final List<Map<String, Object>> detailFields,
+                                     final Function<String, String> detailCheck,
+                                     final List<Map<String, Object>> records,
+                                     final PairMatches matches,
+                                     final Map<String, String> changeSides,
+                                     final List<Map<String, Object>> existingRules,
+                                     final List<Map<String, Object>> existingDrops,
+                                     final int stringCut,
+                                     final Set<String> notMapped) {
         return new CatalogueTranslation(mapping, names, values, catalogue, detailFields, detailCheck, records,
-                matches, changeSides, existingRules, existingDrops, stringCut)
+                matches, changeSides, existingRules, existingDrops, stringCut, notMapped)
                 .apply(catchAllReason);
     }
 
@@ -635,13 +680,16 @@ final class CatalogueTranslation {
         }
         final int fixed = fields.size();
         for (final String name : names) {
-            if (!inCommon.contains(name) && !NullSafe.isEmptyCollection(values.get(name)) && !emptyEverywhere(name)) {
+            if (!inCommon.contains(name) && !notMapped.contains(name) && !NullSafe.isEmptyCollection(values.get(name))
+                && !emptyEverywhere(name)) {
                 fields.add(entry(PATH, data, DATA_NAME, name, FIELD, name));
             }
         }
         if (fields.size() == fixed && !names.isEmpty() && UNKNOWN.equals(detail)) {
             // Every field read in common: an Unknown with no Data has no action element's content.
-            fields.add(entry(PATH, data, DATA_NAME, names.getFirst(), FIELD, names.getFirst()));
+            final String first = names.stream().filter(name -> !notMapped.contains(name)).findFirst()
+                    .orElse(names.getFirst());
+            fields.add(entry(PATH, data, DATA_NAME, first, FIELD, first));
         }
         final Map<String, Object> rule = new LinkedHashMap<>();
         rule.put(NAME, catchAllName);
@@ -877,7 +925,7 @@ final class CatalogueTranslation {
         // the catalogue's words for it (seen in the agent eval: every ticket event described as 'A ticket is
         // closed', its comment kept as Data).
         final String freeText = names.stream()
-                .filter(name -> DraftMapping.FREE_TEXT.matcher(name).matches()
+                .filter(name -> DraftMapping.FREE_TEXT.matcher(name).matches() && !notMapped.contains(name)
                                 && !NullSafe.isEmptyCollection(values.get(name))
                                 && (own.isEmpty() || own.stream().anyMatch(record -> hasText(record.get(name)))))
                 .findFirst()
@@ -976,7 +1024,8 @@ final class CatalogueTranslation {
         final Set<String> taken = readBy(common);
         detailFields.forEach(entry -> taken.add(ToolText.str(entry.get(FIELD))));
         return names.stream()
-                .filter(name -> !taken.contains(name) && !NullSafe.isEmptyCollection(values.get(name)))
+                .filter(name -> !taken.contains(name) && !notMapped.contains(name)
+                                && !NullSafe.isEmptyCollection(values.get(name)))
                 .toList();
     }
 
