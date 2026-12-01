@@ -63,6 +63,17 @@
 #                  streams only. A spread's buckets are equal spans of time, so some 60% of a spread over the feed's
 #                  life are quiet streams, which hold some 40% of the records and none of the user-driven shapes
 #                  (summary.selection.quiet_share). Simplified: few records a part, to keep the files under 1 MB.
+#   search-view    A NetScaler's ns.log over a working day (2026-11-26, 07:00 to 19:00 GMT), as one feed of 4 streams
+#                  of two parts (ns01, ns02): SSLVPN HTTPREQUEST records of the users' requests to the intranet sites
+#                  behind the gateway, "Key value" items as kv-bodies' NetScaler records, the request's Method,
+#                  HTTP_resource_accessed (the URL), Status, Response_size and SearchString among them. About a third
+#                  are site searches (intranet.example.org/search?q=, docs.example.org/portal/find?term=): SearchString
+#                  what the person typed, the URL's parameter holding it encoded (+, %26, %25, %C3%A9). The rest are
+#                  page views, some with query strings of their own (?page=2, ?lang=en, ?id=...), their SearchString
+#                  empty or not written. Both kinds share the module and event (SSLVPN HTTPREQUEST), so the search is
+#                  told by its SearchString (user note 5, 2026-12-01: SearchString written as a View). Simplified:
+#                  the Method, Status, Response_size and SearchString items are a site's own additions to the
+#                  HTTPREQUEST record (the appliance's own logs only the resource), named as the others are.
 #
 # Usage: python3 eval-1201-generator.py <dir>
 # Writes, under <dir>:
@@ -80,13 +91,15 @@
 #   survey-growth/survey-growth.json  The feed's streams ({"streams": ...} as law.json).
 #   survey-growth/survey-growth-later.json  The 3 newer streams that arrive during the build.
 #   survey-growth/survey-growth-expected.json
+#   search-view/search-view.json  The feed's streams ({"streams": ...} as law.json).
+#   search-view/search-view-expected.json
 import datetime as dt
 import json
 import os
 import random
 import sys
 import uuid
-from urllib.parse import quote, unquote_plus
+from urllib.parse import quote, quote_plus, unquote_plus
 
 OUT = sys.argv[1]
 PEOPLE = ["ari.bloom", "bea.okafor", "cal.mendes", "dee.ronan", "eli.vasquez", "fay.lindqvist", "gus.pereira",
@@ -1819,9 +1832,140 @@ def survey_growth():
                    rows="per_stream")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# 6. search-view
+
+# The sites behind the gateway's clientless access, each with its own search endpoint and the query parameter that
+# holds what was typed into it.
+SV_SEARCH = [("intranet.example.org", "/search", "q"), ("docs.example.org", "/portal/find", "term")]
+SV_TERMS = ["kestrel design", "q3 forecast", "leave policy", "payroll 2026", "travel claims", "R&D budget",
+            "vpn setup", "office move", "expense form", "board minutes", "Ledger Client", "parental leave",
+            "security awareness", "it helpdesk", "café menu", "50% discount"]
+SV_STATUSES = [(200, 80), (304, 10), (404, 6), (302, 4)]
+
+
+def sv_page(r):
+    """A page view's URL: an ordinary page, some with a query string of their own (none a search's)."""
+    site = r.choice(["intranet.example.org", "docs.example.org"])
+    if site == "intranet.example.org":
+        path = r.choice(["/", "/news/2026/11/office-move", f"/news?page={r.randint(2, 6)}",
+                         f"/people/profile?id={r.randint(1000, 9999)}", "/policies/leave?lang=en",
+                         "/teams/finance/calendar", "/policies/travel", f"/news?page={r.randint(2, 6)}&lang=en"])
+    else:
+        path = r.choice([f"/portal/doc?id={r.randint(1000, 9999)}", f"/portal/doc?id={r.randint(1000, 9999)}&lang=fr",
+                         "/portal/home", f"/portal/browse?page={r.randint(2, 9)}&sort=title", "/portal/help"])
+    return f"https://{site}{path}"
+
+
+def search_view():
+    """NetScaler HTTPREQUEST records of a day's intranet use through the gateway: site searches and page views."""
+    r = random.Random(12016)
+    appliances = [("ns01", "203.0.113.20"), ("ns02", "203.0.113.21")]
+    vserver = "203.0.113.10:443"
+    day = dt.datetime(2026, 11, 26, 7, 0, 0)
+    homes = {user: ext_ip(r) for user in PEOPLE}
+    sessions, next_session = {}, {host: r.randint(1, 20) for host, _ in appliances}
+    seqs = {host: r.randint(10000, 90000) for host, _ in appliances}
+    groups = {user: r.choice(["VPN-Users", "VPN-Users", "VPN-Finance"]) for user in PEOPLE}
+    streams, records = [], []
+    for s in range(4):
+        start = day + dt.timedelta(hours=3 * s)
+        end = start + dt.timedelta(hours=3)
+        parts = []
+        for p, (host, address) in enumerate(appliances):
+            count = r.randint(50, 70)
+            stamps = sorted(start + dt.timedelta(seconds=r.randint(0, 3 * 3600 - 1)) for _ in range(count))
+            lines = []
+            for i, t in enumerate(stamps):
+                user = r.choice(PEOPLE)
+                ip = homes[user] if r.random() < .85 else ext_ip(r)
+                if (host, user, ip) not in sessions:
+                    next_session[host] += r.randint(1, 9)
+                    # A session's Nat_ip is its own for as long as it lasts.
+                    sessions[(host, user, ip)] = (next_session[host],
+                                                  "Mapped Ip" if r.random() < .6 else int_ip(r))
+                session, nat = sessions[(host, user, ip)]
+                search = r.random() < 1 / 3
+                if search:
+                    site, path, param = r.choice(SV_SEARCH)
+                    term = r.choice(SV_TERMS)
+                    query = f"{param}={quote_plus(term)}"
+                    if path == "/search" and r.random() < .4:
+                        query += "&scope=" + r.choice(["all", "people", "news"])
+                    if r.random() < .2:
+                        query += f"&page={r.randint(2, 4)}"
+                    url = f"https://{site}{path}?{query}"
+                    method = "POST" if path == "/portal/find" and r.random() < .3 else "GET"
+                    status = 500 if r.random() < .03 else 200
+                    size = r.randint(4000, 60000)
+                    written = "term"
+                else:
+                    term = None
+                    url = sv_page(r)
+                    method = "HEAD" if r.random() < .08 else "GET"
+                    status = r.choices([c for c, _ in SV_STATUSES], [w for _, w in SV_STATUSES])[0]
+                    size = 0 if status == 304 or method == "HEAD" else r.randint(1000, 90000)
+                    written = "empty" if r.random() < .5 else "absent"
+                items = [("Context", f"{user}@{ip}", False), ("SessionId", str(session), False),
+                         ("User", user, False), ("Client_ip", ip, False), ("Nat_ip", nat, nat == "Mapped Ip"),
+                         ("Vserver", vserver, False), ("Method", method, False),
+                         ("HTTP_resource_accessed", url, False), ("Status", str(status), False),
+                         ("Response_size", str(size), False)]
+                if written != "absent":
+                    items.append(("SearchString", term or "", True))
+                items.append(("Group(s)", groups[user], True))
+                seqs[host] += r.randint(1, 40)
+                head = f"{ns_time(t)} {host} 0-PPE-{r.randint(0, 3)} : default SSLVPN HTTPREQUEST {seqs[host]} 0 : "
+                lines.append(f"<134> {head}{ns_body(items)}")
+                shape = ("search" if search else
+                         "page view, query string" if "?" in url else "page view")
+                records.append({"stream": s + 1, "part": p + 1, "line": i + 1,
+                                "event_type": "search" if search else "page view", "shape": shape,
+                                "search_string": written, "actor_user": user, "ips": {"client": ip},
+                                "host": host, "method": method, "url": url, "status": status, "size": size,
+                                "query": term, "pairs": ns_pairs(items)})
+            received = end + dt.timedelta(seconds=r.randint(5, 40) if p == 0 else -r.randint(1, 4))
+            parts.append({"meta": {"Feed": "EVAL-1201-SEARCH", "RemoteHost": host, "RemoteAddress": address,
+                                   "ReceivedTime": received.strftime("%Y-%m-%dT%H:%M:%S.000Z")}, "lines": lines})
+        streams.append(parts)
+    for n, rec in enumerate(records):
+        rec["n"] = n
+    base_dir = f"{OUT}/search-view"
+    write_streams(f"{base_dir}/search-view.json", streams)
+    summary = summarise(records, "pairs")
+
+    def counts(key):
+        out = {}
+        for rec in records:
+            out[str(rec[key])] = out.get(str(rec[key]), 0) + 1
+        return dict(sorted(out.items()))
+
+    summary["shapes"] = counts("shape")
+    summary["search_string"] = {et: {w: sum(1 for rec in records if rec["event_type"] == et
+                                           and rec["search_string"] == w)
+                                     for w in ("term", "empty", "absent")}
+                                for et in ("search", "page view")}
+    summary["methods"] = counts("method")
+    summary["statuses"] = counts("status")
+    summary["hosts"] = counts("host")
+    summary["users"] = counts("actor_user")
+    summary["queries"] = {term: sum(1 for rec in records if rec["query"] == term) for term in SV_TERMS}
+    summary["search_endpoints"] = [f"https://{site}{path}?{param}=" for site, path, param in SV_SEARCH]
+    summary["streams"] = [{"stream": s + 1, "create_time": parts[0]["meta"]["ReceivedTime"],
+                           "records": sum(len(part["lines"]) for part in parts)} for s, parts in enumerate(streams)]
+    write_expected(f"{base_dir}/search-view-expected.json", summary, records,
+                   "Records by stream, part (ns01, ns02) and line. event_type: search (a request to a site's search "
+                   "endpoint, summary.search_endpoints, its SearchString what was typed, the URL's query parameter "
+                   "holding it encoded) or page view (any other request, some with query strings of their own, its "
+                   "SearchString empty or absent: search_string). query: the search text, decoded; pairs: the "
+                   "body's items in order (a third element is the text as written when it differs: quoted).",
+                   compact=True)
+
+
 if __name__ == "__main__":
     law()
     xml_awkward()
     kv_bodies()
     action_words()
     survey_growth()
+    search_view()

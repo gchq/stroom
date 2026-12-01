@@ -364,5 +364,69 @@ for k in ("spread_35", "spread_40_after_35"):
     check(share(reads[k])["quiet_share"] > feed_share["quiet_record_share"] + .1, f"sg {k} not mostly quiet")
     check(share(reads[k])["quiet_share"] > share(latest48)["quiet_share"], f"sg {k} less quiet than the 48 hours")
 
+# ---- search-view
+summary, recs = load_expected(f"{D}/search-view/search-view-expected.json")
+recount(recs, summary)
+sv_streams = json.load(open(f"{D}/search-view/search-view.json", encoding="utf-8"))["streams"]
+by_pos = {(r_["stream"], r_["part"], r_["line"]): r_ for r_ in recs}
+endpoints = {(u.split("/", 3)[2], "/" + u.split("/", 3)[3].split("?")[0], u.split("?")[1].rstrip("="))
+             for u in summary["search_endpoints"]}
+sv_header = re.compile(r"<134> (\d\d/\d\d/\d{4}:\d\d:\d\d:\d\d) GMT (ns0[12]) 0-PPE-\d : default SSLVPN HTTPREQUEST "
+                       r"(\d+) 0 : (.*)$")
+doc_ip = re.compile(r"^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d+$")
+seen, last_created, sv_shapes = 0, "", Counter()
+for s, parts in enumerate(sv_streams):
+    created = parts[0]["meta"]["ReceivedTime"]
+    check(created > last_created, f"sv stream {s + 1} created out of order")
+    last_created = created
+    check(all(part["meta"]["ReceivedTime"] <= created for part in parts), f"sv stream {s + 1} create time")
+    check(summary["streams"][s] == {"stream": s + 1, "create_time": created,
+                                    "records": sum(len(part["lines"]) for part in parts)}, f"sv stream {s + 1}")
+    for p, part in enumerate(parts):
+        for i, line in enumerate(part["lines"]):
+            rec = by_pos[(s + 1, p + 1, i + 1)]
+            seen += 1
+            m = sv_header.match(line)
+            check(m and m.group(2) == part["meta"]["RemoteHost"] == rec["host"], f"sv header {rec['n']}")
+            body = m.group(4)
+            in_order(line, rec["pairs"], f"sv {rec['n']}")
+            # The body's items, re-read: " - " between them, SessionId's dash glued to its value.
+            items = re.split(r"(?<=\d)- (?=User )| - ", body)
+            got = []
+            for item in items:
+                k, v = (item.split(": ", 1) if item.startswith("SessionId: ") else item.split(" ", 1))
+                got.append([k, v[1:-1] if v.startswith('"') and v.endswith('"') else v])
+            check(got == [p_[:2] for p_ in rec["pairs"]], f"sv items {rec['n']}")
+            pairs = dict(got)
+            check(doc_ip.match(pairs["Client_ip"]) is not None, f"sv client ip {rec['n']}")
+            url = pairs["HTTP_resource_accessed"]
+            host_, rest = url[len("https://"):].split("/", 1)
+            path, _, qs = ("/" + rest).partition("?")
+            check(host_.endswith(".example.org"), f"sv domain {rec['n']}")
+            params = dict(kv.split("=", 1) for kv in qs.split("&")) if qs else {}
+            endpoint = [e for e in endpoints if e[0] == host_ and e[1] == path]
+            search = bool(endpoint)
+            check(search == (rec["event_type"] == "search"), f"sv kind {rec['n']}")
+            check(search == bool(pairs.get("SearchString")), f"sv SearchString iff search {rec['n']}")
+            if search:
+                check(unquote_plus(params[endpoint[0][2]]) == pairs["SearchString"] == rec["query"],
+                      f"sv query {rec['n']}")
+            else:
+                check(rec["query"] is None and pairs.get("SearchString", "") == "", f"sv page view {rec['n']}")
+                check(rec["search_string"] == ("empty" if "SearchString" in pairs else "absent"),
+                      f"sv page view's SearchString {rec['n']}")
+                check(not any(e[1] in url for e in endpoints), f"sv page view names a search endpoint {rec['n']}")
+            check([pairs["Method"], url, pairs["Status"], pairs["Response_size"]]
+                  == [rec["method"], rec["url"], str(rec["status"]), str(rec["size"])], f"sv fields {rec['n']}")
+            sv_shapes[rec["shape"]] += 1
+check(seen == len(recs), "sv record count")
+check(dict(sv_shapes) == summary["shapes"], "sv shapes")
+# A third or so searches; page views with query strings of their own, empty and absent SearchStrings all there.
+share = summary["event_types"]["search"] / len(recs)
+check(.25 <= share <= .4, f"sv search share {share}")
+check(summary["shapes"]["page view, query string"] > 0 and summary["search_string"]["page view"]["empty"] > 0
+      and summary["search_string"]["page view"]["absent"] > 0, "sv page view shapes")
+check(300 <= len(recs) <= 600, "sv size")
+
 print("\n".join(problems[:40]) if problems else "all checks passed")
 print(len(problems), "problems")
