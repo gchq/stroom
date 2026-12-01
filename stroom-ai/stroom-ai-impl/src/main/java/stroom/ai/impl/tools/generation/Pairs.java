@@ -103,10 +103,13 @@ public final class Pairs {
         bodies.put(BRACKETED, "{key}: \\[([^\\]]*)\\]");
         starts.put(EQUALS, KEY_START);
         bodies.put(EQUALS, "{key}=" + UNQUOTED);
+        // A quoted value's characters a run at a time, then each escape and the run after it ("unrolled"): the same
+        // values as (?:[^"\\]|\\.)*, which Java's regex repeats with a recursion a character, overflowing its stack
+        // on a long value (lane 2b, 2026-12-02: a 10,000-character value read for a source type).
         starts.put(QUOTED, KEY_START);
-        bodies.put(QUOTED, "{key}=\"((?:[^\"\\\\]|\\\\.)*)\"");
+        bodies.put(QUOTED, "{key}=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"");
         starts.put(SINGLE_QUOTED, KEY_START);
-        bodies.put(SINGLE_QUOTED, "{key}='((?:[^'\\\\]|\\\\.)*)'");
+        bodies.put(SINGLE_QUOTED, "{key}='([^'\\\\]*(?:\\\\.[^'\\\\]*)*)'");
         // A key (a colon after it or not) and its value after the text's start or a dash, the value (its quotes off)
         // to the next dash before a part: "Context grace@203.0.113.9 - User grace - Nat_ip \"Mapped Ip\"" (seen in
         // chat 163: a gateway's bodies so written, read by some 25 extract entries the agent wrote by hand), and

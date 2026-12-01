@@ -23,6 +23,7 @@ import net.sf.saxon.s9api.XPathCompiler;
 import net.sf.saxon.s9api.XPathSelector;
 import net.sf.saxon.s9api.XdmAtomicValue;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -213,6 +214,26 @@ class TestPairScanner {
         final Map<String, String> read = new LinkedHashMap<>();
         scan.pairs().forEach(pair -> read.put(pair.key(), pair.value()));
         assertThat(read).containsEntry("User", "bob").containsEntry("Vserver", "10.1.1.1:443");
+    }
+
+    @Test
+    @Timeout(10)
+    void aLongQuotedValueAndALongRunAreReadWithoutOverflowInLinearTime() {
+        // Lane 2b (2026-12-02): a quoted value's regex repeated an alternation a character at a time, so Java's
+        // regex recursed once a character and overflowed its stack on a 10,000-character value (a source type
+        // reading of the awkward values' long one); and a long run with no = after it was searched for a key from
+        // every position in it (the 250,000-character URL that once took seven minutes to profile).
+        final String value = "L".repeat(50_000) + "\\\" escaped";
+        final String single = "S".repeat(50_000);
+        final Map<String, String> read = new LinkedHashMap<>();
+        PairScanner.scan("msg=\"" + value + "\" a=1 b='" + single + "'")
+                .pairs().forEach(pair -> read.put(pair.key(), pair.value()));
+        assertThat(read).containsEntry("msg", value).containsEntry("a", "1").containsEntry("b", single);
+        assertThat(PairScanner.regexValue("x msg=\"" + value + "\"", Pairs.QUOTED, "msg")).isEqualTo(value);
+        final String run = "https://api.example.com/x" + "0123456789abcdef".repeat(15_625);
+        read.clear();
+        PairScanner.scan("a=1;url=" + run + ";b=2").pairs().forEach(pair -> read.put(pair.key(), pair.value()));
+        assertThat(read).containsEntry("url", run).containsEntry("b", "2");
     }
 
     private static Map<String, String> pairs(final String... keysAndValues) {

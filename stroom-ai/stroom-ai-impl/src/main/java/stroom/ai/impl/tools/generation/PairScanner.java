@@ -56,8 +56,12 @@ public final class PairScanner {
     private static final Pattern DASHED_KEY = Pattern.compile("[A-Za-z][A-Za-z0-9_()]*(?::[A-Za-z][A-Za-z0-9_]*)?");
     // A colon after a word and before a space: a `key: value`.
     private static final Pattern COLON_AFTER_WORD = Pattern.compile("[A-Za-z0-9_]: ");
-    // A key= in a text, for which separator parts the text's pairs.
-    private static final Pattern EQUALS_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]*=(?![=>])");
+    // A key= in a text (group 1), for which separator parts the text's pairs. Tried only where a run of a key's
+    // characters starts, its digits, dots and dashes before the key passed over, and each run taken whole
+    // (possessive): otherwise a long run with no = after it (a 250,000-character URL) is scanned to its end from
+    // every position in it (lane 2b, 2026-12-02). It finds the keys the plain regex finds.
+    private static final Pattern EQUALS_KEY = Pattern.compile(
+            "(?<![A-Za-z0-9_.-])[0-9.-]*+([A-Za-z_][A-Za-z0-9_.-]*+)=(?![=>])");
     // The separators a list of pairs is parted by, each value read to it, spaces and all.
     private static final String LIST_SEPARATORS = ";,\t";
     // Pairs joined by & or | with no white space (a query string): values holding no = or white space.
@@ -355,13 +359,13 @@ public final class PairScanner {
     // to white space.
     private char separator(final int from, final int to) {
         final Matcher key = EQUALS_KEY.matcher(text).region(from, to);
-        if (!key.find() || !text.substring(from, key.start()).isBlank()) {
+        if (!key.find() || !text.substring(from, key.start(1)).isBlank()) {
             return ' ';
         }
         final int[] counts = new int[LIST_SEPARATORS.length()];
         int spaced = 0;
         while (key.find()) {
-            int before = key.start() - 1;
+            int before = key.start(1) - 1;
             while (before >= from && text.charAt(before) == ' ') {
                 before--;
             }
@@ -370,7 +374,7 @@ public final class PairScanner {
                     : LIST_SEPARATORS.indexOf(text.charAt(before));
             if (at >= 0) {
                 counts[at]++;
-            } else if (before < key.start() - 1) {
+            } else if (before < key.start(1) - 1) {
                 spaced++;
             }
         }
