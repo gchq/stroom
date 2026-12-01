@@ -437,7 +437,9 @@ class TestE2eRestyle extends AbstractE2eTest {
             }
             final Node parent = variable.getParentNode();
             if (!"template".equals(parent.getLocalName())) {
-                if (!"stylesheet".equals(parent.getLocalName())) {
+                // A function's own variables are the generator's fixed helper code (a surveyed source type
+                // field's reading functions, say), which the style doesn't govern.
+                if (!"stylesheet".equals(parent.getLocalName()) && !"function".equals(parent.getLocalName())) {
                     return true;
                 }
                 continue;

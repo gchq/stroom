@@ -405,6 +405,10 @@ class TestE2eForkedSchema extends AbstractE2eTest {
                 .containsEntry("catch_all", true);
         assertThat(jsonOf(draftedRules.getLast())).as("its records written as Unknown").contains("EventDetail/Unknown");
         completed.put("events", mapping().get("events"));
+        // The feed surveyed by the build first, its stream read (the catalogue the save needs reads the survey).
+        final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
+        dump("survey_feed", surveyed);
+        assertThat(ids(surveyed, "streams_read")).containsExactly(raw);
         surveyAndCatalogue(build);
         final Map<String, Object> fromDraft = agreed("build_translation_xslt", args("mapping", completed,
                 "stream_ids", List.of(raw), "build", build, "name", feed + "-Draft", "feeds", List.of(feed)));
@@ -440,9 +444,6 @@ class TestE2eForkedSchema extends AbstractE2eTest {
         dump("review_coverage", coverage);
         assertThat(list(coverage, "missed")).as("every record translated").isEmpty();
         assertThat((String) coverage.get("tell_user")).startsWith("No untranslated events");
-        final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
-        dump("survey_feed", surveyed);
-        assertThat(ids(surveyed, "streams_read")).containsExactly(raw);
         final Map<String, Object> explained = json("explain_processing", args("pipeline_uuid", pipeline));
         dump("explain_processing", explained);
         assertThat(jsonOf(explained.get("subject"))).contains(feed + "-Events");

@@ -250,7 +250,9 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
         agreed("write_documentation", args("build", BUILD, "pipeline_uuid", pipeline, "markdown",
                 "## Purpose and data\n\nLogons.\n", "change", "Created", "stream_ids", List.of(raw)));
         promote(BUILD);
-        assertThat(findFolder("System/MCP Workspace/" + BUILD)).as("promoted").isEmpty();
+        // Promotion leaves the build's survey doc (and its record) in the workspace (DESIGN.md, promotion: "The
+        // survey doc and the build record stay in the build"); everything else is promoted.
+        assertThat(workspaceLeft(BUILD)).as("promoted").isSubsetOf(FEED + " - Survey", "Build record");
         return new Production(raw, pipeline, xslt);
     }
 

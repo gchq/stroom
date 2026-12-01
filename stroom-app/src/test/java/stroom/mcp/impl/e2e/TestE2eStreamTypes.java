@@ -381,6 +381,14 @@ class TestE2eStreamTypes extends AbstractE2eTest {
         assertThat(strings(draft, "notes")).as("the draft names the current translation's lookups")
                 .anyMatch(note -> note.contains("Ask the user whether the new version keeps these lookups"));
 
+        // A translation is saved only into a catalogued build (decided by the user, 2026-12-01: the catalogue
+        // gate): refused first, naming the catalogue; surveyed and catalogued, then saved.
+        assertThat(refusal("build_translation_xslt", args("mapping", badgeMapping(false), "stream_ids",
+                List.of(eventsRaw), "build", build, "name", eventsFeed + "-Events-V2")))
+                .contains("catalogue_event_types build=" + build);
+        // Surveyed, which starts the build's events stage (its catalogue to do), then catalogued.
+        json("survey_feed", args("feed", eventsFeed, "build", build));
+        surveyAndCatalogue(build);
         final Map<String, Object> without = agreed("build_translation_xslt", args("mapping", badgeMapping(false),
                 "stream_ids", List.of(eventsRaw), "build", build, "name", eventsFeed + "-Events-V2"));
         assertThat(without).containsEntry("ok", true);
@@ -410,11 +418,10 @@ class TestE2eStreamTypes extends AbstractE2eTest {
         assertThat(userName(stepOutput((String) keeping.get("uuid"), eventsRaw, 1, "translationFilter")))
                 .as("the new version's lookup fills the event")
                 .isEqualTo("Bob Brown");
-        // A build on an existing translation goes through the catalogue before it is stepped (decided by the user,
-        // 2026-11-25: every existing translation is surveyed and catalogued first, whichever route makes it).
-        final Map<String, Object> next = map(client.json("build_status", args("build", build)), "next");
-        assertThat(next).as("the version recorded, the catalogue is next").containsEntry("step", "catalogue");
-        assertThat(map(next, "call")).containsEntry("tool", "catalogue_event_types");
+        // A build on an existing translation is surveyed and catalogued first, whichever route makes it (decided by
+        // the user, 2026-11-25), before its translation is saved (2026-12-01): done by now.
+        assertThat(map(client.json("build_status", args("build", build)), "steps"))
+                .as("the catalogue done before the translation").containsEntry("catalogue", "done");
 
         final Map<String, Object> dropped = agreed("create_pipeline", args("build", build,
                 "name", eventsFeed + "-Events-V2-NoRef", "version_of", eventsUuid, "keep_references", false));

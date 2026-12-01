@@ -814,6 +814,26 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         return JsonUtil.readValue(block.group(1), Map.class);
     }
 
+    /// @param build A build.
+    /// @return The names of the documents still in its workspace folder or its subfolders (none once the folder is
+    /// gone); folders themselves are not listed.
+    List<String> workspaceLeft(final String build) {
+        final List<String> left = new ArrayList<>();
+        findFolder("System/MCP Workspace/" + build).ifPresent(folder -> documentsIn(folder, left));
+        return left;
+    }
+
+    private void documentsIn(final ExplorerNode folder, final List<String> into) {
+        for (final ExplorerNode child : securityContext.asProcessingUserResult(() -> explorerNodeService
+                .getChildren(folder.getDocRef()))) {
+            if (ExplorerConstants.FOLDER_TYPE.equals(child.getType())) {
+                documentsIn(child, into);
+            } else {
+                into.add(child.getName());
+            }
+        }
+    }
+
     /// The build's source notes doc as the user reads it: its field dictionary, its "Event types" table (every
     /// event type, with its records) and its JSON block.
     ///
