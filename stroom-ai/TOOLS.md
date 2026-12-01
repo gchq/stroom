@@ -321,7 +321,7 @@ list an entry a line, then `… N more` and the jq query for the rest; `ToolOutp
 error, refused, notes, user_chose, problems, `failed` (a failed verify_index's checks that didn't pass, 8,000
 characters, 2026-11-23), unplaced, `check.problems`, `check.unplaced`, `schema_check.problems`,
 `schema_check.unfilled` (a draft's schema check, 2026-11-22; seen in chats 184 to 186: read from the saved draft 17
-times), `check.could_type_all`, `check.typing` (with `could_type`), warnings, `schema_check.warnings`, user_actions
+times), `check.elements_all`, `check.typing` (with `to_account`), warnings, `schema_check.warnings`, user_actions
 and review_id (`LargeResults.ACT_ON`, the same list an outline never cuts, but for notes, warnings, the check's
 typing and the schema check's warnings), and a `needs_descriptions` round's `fields`. A part given in full is left
 out of the outline below it, a part within a part too (`schema_check.problems` from the outline's `schema_check`). Where the tool outlines its large results (the six tools above), it also
@@ -5330,6 +5330,10 @@ them: strings cut at the JSONParser's `stringTruncateLength` (10,000 by default;
 `long_values=whole`, `LongValues.cutLength`), and read whole too, so a condition that depends on the cut is found. The reading, in order: the `reading` given; else a `reading` an earlier call gave (kept in the notes' confirming block, so confirm calls read the same records); else the build's latest mapping; else the draft's own (2026-11-20: an earlier draft reading whole batches no longer overrides a `for_each` given). draft_translation_mapping reads the records the same way. A source with no mapping yet is read as the draft reads it, or as `reading` says
 (`input`, `json_fields`, `xml_fields`, `extract`, `pairs`). Conditions are evaluated by the one evaluator the
 generated XSLT agrees with (`LocalCheck`; parity suites `TestConditionParity`, `TestE2eConditionParityProcessed`).
+What the translation writes is judged from the build's latest mapping where it writes fields (a common or rule entry
+reading one; 2026-12-02, root cause D: a fresh draft was judged, so fields the build's own rules wrote at their
+elements were counted as Data), else from the draft's: its common entries, and the rule taking most of an event
+type's records, whose entries reading fields at elements other than Data type them (`CatalogueCheck.Drafted.Rule.typed`).
 
 **Evidence** (called without proposals, `status: listed`): `fields` that would tell records apart (`KindFields`' value
 checks, with their exclusions: hosts, nodes, severities, shippers, times; never the build's source type field), each
@@ -5350,7 +5354,10 @@ below `event_detail`, or (2026-11-22) from `EventSource/`, e.g. `{path: "EventSo
 element the schema requires is often read by an xpath, e.g. a value out of an array of name/value pairs; `data_name`
 and `data_parent` stay refused), or (2026-11-23) a `pair` of a name/value list read by its name, `{path:
 "Configuration/Name", pair: {list: "event.Parameters", name: "Name"}}` (the list told by shape, `NameValueLists`;
-the tool fills the items' `name_key` and `value_key` from the sample, and refuses a list that isn't one, a key that
+the tool fills the items' `name_key` and `value_key` from the sample, reads the list where the generator reads it
+(2026-12-02, `ListItems`: the JSON input's, the XML input's, or JSON or XML a field holds, a held column's array of
+targets too, eval case 134; only a Data Splitter's is refused, and an XML list's shape isn't told here, its form
+alone checked), and refuses a list that isn't one, a key that
 isn't the items', or a name no pair has, naming the names it has; the pair's values are checked as a field's are;
 a sample too small to tell the list by shape reads it as the pair's name says, and an event type with no sampled
 record has only the pair's form checked; an old/new list's one side by `value_key` where the action element has no
@@ -5473,16 +5480,23 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   more, Banner, would suggest a banner for a folder). The schema's model gives the members (`EventSchema.Child.choice`), nothing is listed by hand. An example
   path into an element now goes through a child needing nothing more of its own first (not Association, the first
   of a multi-object choice, whose own `Objects` an example through it left empty again).
-* `typing` (2026-11-21): per event type in the sample, the fields typed and kept as Data (those every event shares
-  aside), each placed field's fill rate in its records (`fill`), and `worth_a_look` when at least 5 and 80% of its
-  fields are Data: said among the set's worth-a-look reasons, never refused (compact: only types with placements or
-  a note). With the note, `could_type` (2026-11-22) tells the agent, not the user, what it could type: `data`, the
-  fields kept as Data (the vendor's code aside), the event type's own first (filled in its records far more than in
-  the source's at large), those every record carries last, at most 12, each with its fill rate and a short
-  example value; `schema`, the elements below the action element, those under each object the type writes first
-  (e.g. `Email: Type, Id, Name, Subject, ...`), then the action element's other children (`Outcome: Success, ...`),
-  the objects of a collection by name, then (2026-11-22) EventSource's elements nothing writes yet for the event type
-  (the common entries, its placements there, the draft's rule): each object's open leaves, those partly written first
+* `typing` (2026-11-21): per event type in the sample, the fields typed (its placements, who acted, its outcome, and
+  what the rule its translation starts from writes at elements other than Data) and kept as Data (those every event
+  shares aside, and a text the reading's extractions read into parts: its parts are the fields, 2026-12-02, external
+  test note 6), each placed field's fill rate in its records (`fill`; a placement whose field none of the type's
+  records fill is refused, 2026-12-02), `kept_as_data` (how many it keeps as Data with why), and (decision 6,
+  2026-12-01, restated by the user: typing pressure put fields in elements meaning something else) `to_account`, its
+  Data fields not yet accounted for, whatever their share (the old note at 5 and 80% is gone: a false alarm over
+  fields the build's rules typed, and silent under it). The agent accounts for each before `confirm=true`: placed at
+  the element that means it, or kept as Data with why (the event type's `kept_as_data: {"<field>": "<why>"}`, every
+  reason given, a field no record has refused as a placement's is); either is an answer, nothing is refused or paused
+  for them, and the user's form isn't told of them. `to_account` is the agent's, not the user's: `data`, the fields
+  (the vendor's code aside, Data by design), the event type's own first (filled in its records far more than in the
+  source's at large), those every record carries last, at most 12, each with its fill rate and a short example value;
+  `schema`, the elements below the action element, those under each object the type writes first (e.g. `Email: Type,
+  Id, Name, Subject, ...`), then the action element's other children (`Outcome: Success, ...`), the objects of a
+  collection by name, then (2026-11-22) EventSource's elements nothing writes yet for the event type (the common
+  entries, its placements there, the draft's rule): each object's open leaves, those partly written first
   (`EventSource/Client: Id, Name, HostName, ...` beside a Client/IPAddress written), objects with the same open leaves
   together (`EventSource/{Device,Server}: ...`), at most 4, then EventSource's own leaves; not System (the draft's);
   `arrays` (2026-11-22, chat 184: TeamMemberAdded's members, each with UPN and DisplayName, stayed Data), the fields
@@ -5499,18 +5513,17 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   (4), … — written as Before and After snapshots, each property Data of the object; a property whose name means an
   element goes there in both by name, e.g. {path: 'User/Name', change: {...}}`, or a one-sided pair where the action
   element has no snapshots), and an array of objects whose items each hold one says so with the group writing each
-  item in both snapshots. A list field placed at a leaf is refused with the pair form suggested where it is a
-  name/value list, the change form where it is an old/new list (else a group or an xpath, as before). Where two or more event types have a
-  `could_type`, the `schema` entries every one of them has (e.g. EventSource's and the Outcome's) are said once, in
-  the compact check's `could_type_all` (`schema`, and `said`), and left out of each one's `schema` (dropped where
+  item in both snapshots. A json_fields column's text is read as the JSON it holds for these lists (2026-12-02). A
+  list field placed at a leaf is refused with the pair form suggested where it is a name/value list, the change form
+  where it is an old/new list (else a group or an xpath, as before). Where two or more event types have a
+  `to_account`, the `schema` entries every one of them has (e.g. EventSource's and the Outcome's) are said once, in
+  the compact check's `elements_all` (`schema`, and `said`), and left out of each one's `schema` (dropped where
   nothing else is left); the listing saved whole keeps each event type's as it is (2026-11-22, seen in chats 184 to
-  186: some 370 characters of the same homes in each of 7 event types, and the typing cut in the chat's stub 29
-  times). The hint says these fields should be typed (2026-11-23, one test everywhere: each one whose meaning an
-  element carries belongs in a placement at the element that means it, from what the agent knows of the source; the
-  rest stay as Data; never a value in an element that means something else, e.g. a setting's value in a
-  Description), with an example call for the first such event type (and the pair and change forms); the note itself says
-  "place each whose meaning an element carries at the element that means it"; nothing is refused or paused, and no
-  field is matched to an element by its name.
+  186: some 370 characters of the same elements in each of 7 event types, and the typing cut in the chat's stub 29
+  times). The hint names the event types with Data to account for and asks, neutrally, for each to be placed at the
+  element that means it or kept as Data saying why (never a value in an element that means something else, e.g. a
+  setting's value in a Description), with an example call doing both for the first such event type (and the pair and
+  change forms); no field is matched to an element by its name. Never "a home".
 * `order`: the catalogue's.
 
 **Storage.** The catalogue is the source notes' JSON block (`event_types`, `catch_all` with its `status` and
@@ -5539,7 +5552,13 @@ amendment landed; those removed are named, `Removed since shown:`), no record in
 element, an action of Other or Unknown, or an Unknown verb, the only one under its element in a set of 10 or more, no
 description of its own, dropped, a `doubt` given, or what the check lists in `worth_a_look` (a TypeId whose verb is
 itself an action element of the build's schema, other than the event_detail it is written as: `Move-MailToDeletedItems`
-as Update, chat 182; never a refusal, `CatalogueCheck.verbsOtherThanWritten`, 2026-11-22); in a medium or low set every one (each is doubtful by its
+as Update, chat 182; never a refusal, `CatalogueCheck.verbsOtherThanWritten`, 2026-11-22; a nested element's
+siblings count too, `Deny-Traffic` as `Network/Permit`; and (decision 5, 2026-12-02, `FieldNameNotes`, user note 5:
+`SearchString` on a View) a Data field to account for a word of whose own name is another action element's name, or
+whose words name a child of its own action element that at most two action elements have (`QueryText` on a Search:
+`Search/Query`; User, File and Outcome, which most have, say nothing), and a condition's value whose word is another
+action element's name (a `deny` written as Permit): the schema's names word for word, no synonyms, a field of numbers
+or true/false passed over, as `SendBytes`, `DeleteFlag`, `ProcessId` count or flag); in a medium or low set every one (each is doubtful by its
 confidence), with its `doubt` and `one_type_because` where given; listed changed first, then those a rule or a doubt
 picks out, then the rest. The summary links the source notes (its Event types part holds every row), says the user
 can ask about any of them in the chat, and the form links the notes too (`every row`).
