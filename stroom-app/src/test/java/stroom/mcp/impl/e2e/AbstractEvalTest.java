@@ -2662,8 +2662,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
 
     // The checks every build case is scored on that its build's run tells ([EvalScore#genericCheck]): its
     // documentation written after its translation XSLT was last saved, and the Events checked made by that XSLT
-    // (created after the call that last saved it); its documents (XSLTs and Documentation) named `<feed> - <What>`; and every
-    // Elasticsearch request a tool proposed in the build offered to the user as a user action the chat keeps.
+    // (created after the call that last saved it); its documents (XSLTs and Documentation) named `<feed> - <What>`
+    // (the runner names what it makes so too, so only the tools' names are judged); and every Elasticsearch request
+    // a tool proposed in the build offered to the user as a user action the chat keeps.
     private void scoreBuildChecks(final EvalScore score,
                                   final String build,
                                   final String feed,
@@ -2857,6 +2858,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         final Map<String, Object> plan = map(json("draft_index_mapping", args("backend", "lucene",
                 "index_name", indexName, "convention", "stroom-flat", "events_stream_ids", events)), "plan");
+        // What the runner makes is named '<feed> - <What>', as a build's documents are to be (the
+        // documents_named_feed_what check judges only what the tools name): the first indexing pipeline the feed's,
+        // a later one by its index too.
+        final String indexingName = before == null
+                ? feed + " - Indexing"
+                : feed + " - " + indexName + " Indexing";
         final String index;
         final String pipeline;
         if (joins) {
@@ -2864,7 +2871,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             // The group's indexing pipeline as its new version, under the names proposed, writing to the
             // group's index.
             final Map<String, Object> copied = agreed("copy_pipeline", args("build", build, "source_uuid",
-                    before.pipeline(), "new_name", indexName + " - Indexing"));
+                    before.pipeline(), "new_name", indexingName));
             pipeline = uuidOf(copied);
             final String xslt = list(copied, "copied_documents").stream()
                     .filter(doc -> "XSLT".equals(doc.get("type")))
@@ -2886,7 +2893,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     .orElseThrow(() -> new AssertionError("No Lucene indexing template"))
                     .get("uuid");
             pipeline = uuidOf(agreed("create_indexing_pipeline", args("build", build,
-                    "name", indexName + " - Indexing", "template_uuid", template, "xslt_uuid", xslt,
+                    "name", indexingName, "template_uuid", template, "xslt_uuid", xslt,
                     "index_uuid", index)));
         }
         final Map<String, Object> stepped = stepSample(pipeline, events);
