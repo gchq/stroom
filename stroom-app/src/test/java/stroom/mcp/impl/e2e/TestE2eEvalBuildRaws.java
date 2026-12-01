@@ -29,6 +29,7 @@ import stroom.query.api.ExpressionTerm.Condition;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -71,5 +72,38 @@ class TestE2eEvalBuildRaws extends AbstractEvalTest {
 
         assertThat(coveredByFilters(List.of(kept, again))).as("the build's filter on the first stream alone")
                 .containsExactly(kept);
+    }
+
+    @Test
+    void aFeedWideFiltersCreatedAfterBoundsWhatItCovers() {
+        final String build = "eval-raws-2";
+        final String feed = "EVAL-RAWS-WINDOW";
+        createFeed(build, feed);
+        final long now = System.currentTimeMillis();
+        final long older = storeParts(feed, List.of(Map.entry(Map.of(), SAMPLE)), now - Duration.ofHours(72)
+                .toMillis());
+        final long newer = storeParts(feed, List.of(Map.entry(Map.of(), SAMPLE)), now - Duration.ofHours(1)
+                .toMillis());
+
+        final Map<String, Object> pipeline = createPipeline(build, feed + "-Events",
+                templateUuid("translation", "Event Data (JSON)"));
+        // As create_processor_filter makes one with feed= and created_after=: the feed in its expression, the
+        // created_after its minimum create time.
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
+                .build();
+        asUser(admin, () -> processorFilterService.create(CreateProcessFilterRequest.builder()
+                .processorType(ProcessorType.PIPELINE)
+                .pipeline(new DocRef(PipelineDoc.TYPE, uuidOf(pipeline)))
+                .queryData(QueryData.builder().dataSource(MetaFields.STREAM_STORE_DOC_REF).expression(expression)
+                        .build())
+                .enabled(false)
+                .priority(10)
+                .minMetaCreateTimeMs(now - Duration.ofHours(48).toMillis())
+                .build()));
+
+        assertThat(coveredByFilters(List.of(older, newer))).as("the stream created before created_after is not "
+                                                                + "the build's")
+                .containsExactly(newer);
     }
 }
