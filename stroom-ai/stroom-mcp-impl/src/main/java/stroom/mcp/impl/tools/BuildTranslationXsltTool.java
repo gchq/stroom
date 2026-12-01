@@ -185,6 +185,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     // The build records: the user's choice for long JSON string values (where processing cuts them); none in tests
     // that make the tool themselves.
     private Provider<BuildRecords> buildRecords;
+    // Keeps the catalogue a saved translation follows; none in tests that make the tool themselves.
+    private Provider<InputDigests> inputDigests;
 
     @Inject
     BuildTranslationXsltTool(final TranslationDocs translationDocs,
@@ -243,6 +245,16 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     @Inject
     void setBuildRecords(final Provider<BuildRecords> buildRecords) {
         this.buildRecords = buildRecords;
+    }
+
+    /// Where the catalogue a saved translation follows is kept (set by injection; none in tests that make the tool
+    /// themselves), so the plan reopens the translation once the catalogue is confirmed again with other content
+    /// ([InputDigests]).
+    ///
+    /// @param inputDigests Keeps the inputs' digests.
+    @Inject
+    void setInputDigests(final Provider<InputDigests> inputDigests) {
+        this.inputDigests = inputDigests;
     }
 
     @Override
@@ -1589,6 +1601,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             summary.put(key, saved.get(key));
         }
         b.result.put("saved", summary);
+        if (inputDigests != null) {
+            // Saved over the catalogue as it is now: confirmed again with other content, the translation reopens.
+            inputDigests.get().record(buildOf(request), InputDigests.translation(uuid), null,
+                    List.of(InputDigests.CATALOGUE_CONTENT));
+        }
         SentMappings.remember(context, uuid, b.mapping.toJson(DumpMode.COMPACT));
         if (uuid.equals(request.target())) {
             // What was saved is what changes start from next, not what was sent before it.

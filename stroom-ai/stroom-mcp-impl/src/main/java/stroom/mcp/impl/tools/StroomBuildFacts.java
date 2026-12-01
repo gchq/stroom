@@ -207,6 +207,23 @@ class StroomBuildFacts implements BuildFacts {
     }
 
     @Override
+    public Optional<String> translationStale(final String build, final List<String> xsltUuids) {
+        if (inputsProvider == null) {
+            return Optional.empty();
+        }
+        for (final String uuid : xsltUuids) {
+            final Optional<InputDigests.Changed> changed = inputsProvider.get().changed(build,
+                    InputDigests.translation(uuid), null);
+            if (changed.isPresent()) {
+                return Optional.of("The translation XSLT " + uuid + " was saved before " + changed.get().said()
+                                   + ": draft_translation_mapping build=" + build + " follows the catalogue now; "
+                                   + "save its mapping with build_translation_xslt uuid=" + uuid);
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
     public Optional<Map<String, Object>> existingTranslation(final String build, final List<String> sources) {
         return existingProvider == null
                 ? Optional.empty()

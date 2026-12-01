@@ -144,6 +144,38 @@ class TestBuildPlanReopening {
     }
 
     @Test
+    void aTranslationSavedBeforeTheCatalogueChangedIsToDoAgainWithWhy() {
+        // Decided by the user (2026-12-02): the catalogue confirmed again with other content reopens the
+        // translation; the reprocess, check and documentation follow from its code once it is saved again.
+        indexedAndDocumentedBuild();
+        facts.translationStale = "The translation XSLT x was saved before the catalogue was confirmed again";
+
+        final Map<String, Object> status = plan.status("b", null);
+
+        assertThat(facts.translationsJudged).containsExactly("x");
+        assertThat(TestBuildPlan.states(status)).containsEntry("catalogue", "done")
+                .containsEntry("translation", "to do").containsEntry("stepped", "done");
+        final Map<?, ?> next = (Map<?, ?>) status.get("next");
+        assertThat(next.get("step")).isEqualTo("translation");
+        assertThat(next.get("why")).isEqualTo(facts.translationStale);
+        assertThat(String.valueOf(((Map<?, ?>) status.get(BuildPlan.REOPENED)).keySet())).isEqualTo("[translation]");
+    }
+
+    @Test
+    void aCatalogueToDoAgainComesBeforeTheTranslationItChanges() {
+        // The catalogue reopened (the survey found new kinds): its step first, the translation judged once the
+        // catalogue is confirmed again.
+        indexedAndDocumentedBuild();
+        facts.catalogueStale = "The catalogue was confirmed before the survey (it found new kinds of event since)";
+        facts.translationStale = "The translation XSLT x was saved before the catalogue was confirmed again";
+
+        final Map<String, Object> status = plan.status("b", null);
+
+        assertThat(((Map<?, ?>) status.get("next")).get("step")).isEqualTo("catalogue");
+        assertThat(String.valueOf(((Map<?, ?>) status.get(BuildPlan.REOPENED)).keySet())).isEqualTo("[catalogue]");
+    }
+
+    @Test
     void nothingIsReopenedWhileTheOutputsAreCurrent() {
         indexedAndDocumentedBuild();
 

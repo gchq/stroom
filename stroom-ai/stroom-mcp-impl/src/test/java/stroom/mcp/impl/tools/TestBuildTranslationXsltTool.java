@@ -696,6 +696,24 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
+    void aSavedTranslationKeepsTheCatalogueItFollowsSoAChangedOneReopensIt() {
+        final InputDigests inputs = new InputDigests(world.world::records, world.world::guard,
+                world.world.documentAccess, () -> Mockito.mock(EventsFreshness.class));
+        tool.setInputDigests(() -> inputs);
+        confirmedNotes(confirmedType("Logon", "new session", "A session began", "login", "Logon"));
+
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(), "build",
+                "acme-v1", "name", "N", "sample", LOGONS));
+        assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
+        final String uuid = String.valueOf(map(saved.get("saved")).get("uuid"));
+        assertThat(inputs.changed("acme-v1", InputDigests.translation(uuid), null)).isEmpty();
+
+        confirmedNotes(confirmedType("Logon", "new session", "A session began", "login", "Other"));
+        assertThat(inputs.changed("acme-v1", InputDigests.translation(uuid), null))
+                .map(InputDigests.Changed::input).contains(InputDigests.CATALOGUE_CONTENT);
+    }
+
+    @Test
     void aSaveByUuidAloneIsCheckedAgainstTheBuildsCatalogueAsASaveByBuildIs() {
         // Found profiling: a save naming only the XSLT's uuid read no catalogue (the notes were looked up by the
         // call's build, which it doesn't give), so a confirmed event type translated otherwise was saved unsaid.

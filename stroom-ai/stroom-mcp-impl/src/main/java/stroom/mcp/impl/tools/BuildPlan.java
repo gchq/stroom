@@ -1293,6 +1293,18 @@ public class BuildPlan {
         done.put("translation", hasMapping(xslts, "translation")
                                 || (readBackFailed == null && existing && !translation.isEmpty()
                                     && xslts.stream().anyMatch(x -> !"index".equals(x.get("mapping")))));
+        if (Boolean.TRUE.equals(done.get("translation")) && Boolean.TRUE.equals(done.get(CATALOGUE))) {
+            // Saved over a catalogue confirmed again since with other content: its rules follow the catalogue
+            // (decided by the user, 2026-12-02); the reprocess, check and documentation follow from its code.
+            facts.translationStale(build, xslts.stream()
+                            .filter(x -> KeptMapping.TRANSLATION.equals(x.get("mapping")))
+                            .map(x -> String.valueOf(x.get("uuid")))
+                            .toList())
+                    .ifPresent(why -> {
+                        done.put("translation", Boolean.FALSE);
+                        reopened.put("translation", why);
+                    });
+        }
         done.put("pipeline", !translation.isEmpty() && translation.stream().noneMatch(BuildPlan::hasMissing));
         done.put("stepped", translation.stream().anyMatch(p -> Boolean.TRUE.equals(p.get("stepped"))));
         // Not recorded (not needed) unless the build surveys an existing feed.

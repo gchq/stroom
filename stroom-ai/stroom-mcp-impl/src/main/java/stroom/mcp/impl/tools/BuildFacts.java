@@ -49,6 +49,14 @@ interface BuildFacts {
         return Optional.empty();
     }
 
+    /// @param build     A build's name.
+    /// @param xsltUuids Its translation XSLTs saved from a mapping.
+    /// @return Where one was saved over a catalogue confirmed again since with other content, what changed and
+    /// what to do, in words; empty when each is current, or not kept with what it was saved over ([InputDigests]).
+    default Optional<String> translationStale(final String build, final List<String> xsltUuids) {
+        return Optional.empty();
+    }
+
     /// @param docs A build's documents.
     /// @return Whether the source is catalogued: its source notes hold a catalogue of event types whose every event
     /// type and catch-all the user confirmed (catalogue_event_types).

@@ -647,6 +647,18 @@ class TranslationBuilds {
     /// @return `fields` and the catalogue ([SourceNotes#merged]); none when the build can't be listed (notes are
     /// optional).
     Map<String, Object> notesInBuild(final String build) {
+        return notesInBuild(guard, documentAccess, build);
+    }
+
+    /// As [#notesInBuild(String)], read with the guard and documents given.
+    ///
+    /// @param guard          Finds the build's documents.
+    /// @param documentAccess Reads them, as the user.
+    /// @param build          The build.
+    /// @return Its source notes merged; empty when it has none.
+    static Map<String, Object> notesInBuild(final WriteGuard guard,
+                                            final DocumentAccess documentAccess,
+                                            final String build) {
         final List<Map<String, Object>> found = new ArrayList<>();
         try {
             for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {

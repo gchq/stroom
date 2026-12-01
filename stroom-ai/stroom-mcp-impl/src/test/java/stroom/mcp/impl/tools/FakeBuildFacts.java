@@ -63,6 +63,9 @@ final class FakeBuildFacts implements BuildFacts {
     List<Long> staleRaw = List.of();
     // Why the catalogue is out of date (InputDigests), or null.
     String catalogueStale;
+    // Why a translation is out of date (InputDigests), or null; the XSLTs it was asked about.
+    String translationStale;
+    final List<String> translationsJudged = new ArrayList<>();
     Map<String, List<Long>> unmapped = new LinkedHashMap<>();
     // Whether the source is catalogued (catalogued unless a test says not).
     boolean catalogued = true;
@@ -134,6 +137,12 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public Optional<String> catalogueStale(final String build) {
         return Optional.ofNullable(catalogueStale);
+    }
+
+    @Override
+    public Optional<String> translationStale(final String build, final List<String> xsltUuids) {
+        translationsJudged.addAll(xsltUuids);
+        return Optional.ofNullable(translationStale);
     }
 
     @Override

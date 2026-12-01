@@ -18,7 +18,9 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
@@ -53,7 +55,9 @@ import java.util.TreeSet;
 ///   survey's examples, the survey too (its mapping and XSLT are judged by the Field mapping's own mark,
 ///   [BuildChecks]);
 /// * a pipeline's evaluation report: its code;
-/// * an index plan: the build's translation mappings, which make the Events it indexes.
+/// * an index plan: the build's translation mappings, which make the Events it indexes;
+/// * a translation saved from a mapping (build_translation_xslt): the catalogue's content, which its rules follow
+///   (decided by the user, 2026-12-02).
 ///
 /// The user's go-ahead with a survey as it is stands with the survey itself, until reading on finds a new kind of
 /// event (SurveyDoc). Outputs made before their inputs were kept are not judged.
@@ -67,6 +71,8 @@ class InputDigests {
     static final String MAPPING = "mapping";
     /// The catalogue, as an output.
     static final String CATALOGUE = "catalogue";
+    /// The catalogue's content, as an input: its event types, catch-all and scope, whatever their counts.
+    static final String CATALOGUE_CONTENT = "catalogue content";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(InputDigests.class);
 
@@ -100,6 +106,12 @@ class InputDigests {
     /// @return The output that is its evaluation report.
     static String evaluation(final String pipelineUuid) {
         return "evaluation " + pipelineUuid;
+    }
+
+    /// @param xsltUuid A translation XSLT.
+    /// @return The output that is the translation it holds.
+    static String translation(final String xsltUuid) {
+        return "translation " + xsltUuid;
     }
 
     /// @param indexName An index.
@@ -185,6 +197,7 @@ class InputDigests {
             case SURVEY -> "the survey (it found new kinds of event since)";
             case CODE -> "the pipeline's current code";
             case MAPPING -> "the translation's current mapping";
+            case CATALOGUE_CONTENT -> "the catalogue was confirmed again with other event types or ways";
             default -> input;
         };
     }
@@ -198,6 +211,22 @@ class InputDigests {
         return XsltCode.sha256(String.join("\n", signatures));
     }
 
+    /// @param catalogue A catalogue, or null.
+    /// @return The digest of what it says: its event types, catch-all and scope, leaving out the counts a check
+    /// keeps on it (the shapes its catch-all caught, the feeds it was checked against), which a survey read on
+    /// changes; null for none.
+    static String catalogueDigest(final Catalogue catalogue) {
+        if (catalogue == null) {
+            return null;
+        }
+        final Map<String, Object> json = new LinkedHashMap<>(catalogue.toJson());
+        json.remove(Catalogue.CHECKED_FEEDS);
+        final Map<String, Object> catchAll = new LinkedHashMap<>(JsonValues.mapOrEmpty(json.get("catch_all")));
+        catchAll.remove("caught");
+        json.put("catch_all", catchAll);
+        return XsltCode.sha256(ToolJson.dumpsSortedKeys(json));
+    }
+
     // Each input's digest now; an input that can't be read is left out.
     private Map<String, String> now(final String build, final String pipelineUuid, final List<String> inputs) {
         final Map<String, String> now = new LinkedHashMap<>();
@@ -205,6 +234,9 @@ class InputDigests {
             switch (input) {
                 case SURVEY -> now.put(SURVEY, surveyDigest(surveyStates(build)));
                 case MAPPING -> now.put(MAPPING, mappingDigest(build));
+                case CATALOGUE_CONTENT -> NullSafe.consume(catalogueDigest(SourceNotes.catalogue(
+                        TranslationBuilds.notesInBuild(guardProvider.get(), documentAccess, build))),
+                        digest -> now.put(CATALOGUE_CONTENT, digest));
                 case CODE -> {
                     if (pipelineUuid != null) {
                         freshnessProvider.get().codeDigest(pipelineUuid).ifPresent(digest -> now.put(CODE, digest));

@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.pipeline.shared.PipelineDoc;
@@ -121,6 +122,36 @@ class TestInputDigests {
     }
 
     @Test
+    void aTranslationIsStaleOnceTheCatalogueIsConfirmedAgainWithOtherContent() {
+        final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source notes", "notes").getUuid();
+        catalogueNotes(notes, eventType("login"), Map.of("status", "confirmed"), null);
+        inputs.record(BUILD, InputDigests.translation("x"), null, List.of(InputDigests.CATALOGUE_CONTENT));
+        assertThat(inputs.changed(BUILD, InputDigests.translation("x"), null)).isEmpty();
+
+        // Checked again over more streams: the shapes caught and the feeds checked are counts, not content.
+        catalogueNotes(notes, eventType("login"), Map.of("status", "confirmed", "caught", Map.of("kv:a", 3)),
+                List.of("ACME"));
+        assertThat(inputs.changed(BUILD, InputDigests.translation("x"), null)).isEmpty();
+
+        // Confirmed again with another way of recognising it.
+        catalogueNotes(notes, eventType("logon"), Map.of("status", "confirmed"), null);
+        assertThat(inputs.changed(BUILD, InputDigests.translation("x"), null))
+                .map(InputDigests.Changed::said).contains("the catalogue was confirmed again with other event types "
+                                                          + "or ways");
+        // Saved again: current.
+        inputs.record(BUILD, InputDigests.translation("x"), null, List.of(InputDigests.CATALOGUE_CONTENT));
+        assertThat(inputs.changed(BUILD, InputDigests.translation("x"), null)).isEmpty();
+    }
+
+    @Test
+    void aTranslationSavedWithNoCatalogueIsNotJudged() {
+        inputs.record(BUILD, InputDigests.translation("x"), null, List.of(InputDigests.CATALOGUE_CONTENT));
+
+        assertThat(world.records().inputDigests(BUILD, InputDigests.translation("x"))).isEmpty();
+        assertThat(InputDigests.catalogueDigest(null)).isNull();
+    }
+
+    @Test
     void anOutputWithNothingKeptOrNoBuildIsNotJudged() {
         surveyDoc(state("login"));
 
@@ -153,6 +184,28 @@ class TestInputDigests {
     private void writeSurvey(final String uuid, final Map<String, Object> state) {
         world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name(SurveyDoc.docName("ACME")).version("v0")
                 .data(SurveyDoc.render(state)).build());
+    }
+
+    // An event type recognised by action = the value given.
+    private static Map<String, Object> eventType(final String action) {
+        return mapOf("type_id", "Authenticate-Logon", "title", "Logon", "description", "A user logged on",
+                "event_detail", "Authenticate", "action", "Logon", "recognised_by", List.of(Map.of("when",
+                        List.of(Map.of("field", "action", "equals", action)))), "basis", "user_confirmed",
+                "confidence", "high", "status", "confirmed");
+    }
+
+    // The source notes doc, holding a catalogue of the one event type.
+    private void catalogueNotes(final String uuid,
+                                final Map<String, Object> type,
+                                final Map<String, Object> catchAll,
+                                final List<String> checkedFeeds) {
+        final Map<String, Object> block = mapOf("source", "ACME", "fields", List.of(), "event_types", List.of(type),
+                "catch_all", catchAll);
+        if (checkedFeeds != null) {
+            block.put("checked_feeds", checkedFeeds);
+        }
+        world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("ACME - Source notes").version("v0")
+                .data("# ACME source notes\n\n" + SourceNotes.block(block) + "\n").build());
     }
 
     // The XSLT, keeping this translation mapping.
