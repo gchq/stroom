@@ -112,6 +112,10 @@ public class BuildRecords {
     /// amended (draft_index_mapping) or saved with the indexing XSLT (save_xslt), so an amendment outlives the
     /// session and the node (decided by the user, 2026-12-01).
     public static final String INDEX_PLANS = "index_plans";
+    /// The record's key for the sources each index's latest draft proposed, by index name: what a plan drafted
+    /// again tells the fields the user left out from those the new mapping writes by (decided by the user,
+    /// 2026-12-02).
+    public static final String INDEX_PLAN_PROPOSALS = "index_plan_proposals";
     /// The record's key for the digests of the inputs each of the build's outputs and decisions was made from, by
     /// output (e.g. `catalogue`, `documentation <pipeline uuid>`), each a map of input (`survey`, `code`,
     /// `mapping`) to its digest then ([InputDigests]; decided by the user, 2026-12-01).
@@ -413,6 +417,37 @@ public class BuildRecords {
             final Map<String, Object> plans = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(INDEX_PLANS)));
             plans.put(indexName, plan);
             state.put(INDEX_PLANS, plans);
+        });
+    }
+
+    /// @param build     A build's name, or null.
+    /// @param indexName An index's name.
+    /// @return The sources the index's latest draft proposed ([#INDEX_PLAN_PROPOSALS]); empty when none are kept.
+    public Optional<Set<String>> indexPlanProposal(final String build, final String indexName) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(indexName)) {
+            return Optional.empty();
+        }
+        return JsonValues.mapOrEmpty(load(build).get(INDEX_PLAN_PROPOSALS)).get(indexName)
+                instanceof final List<?> sources
+                ? Optional.of(new LinkedHashSet<>(sources.stream().map(String::valueOf).toList()))
+                : Optional.empty();
+    }
+
+    /// Keeps the sources a draft of the index's plan proposed, in place of those kept before.
+    ///
+    /// @param build     A build's name.
+    /// @param indexName The plan's index.
+    /// @param sources   The sources of the fields the draft proposed.
+    /// @return The record as saved.
+    public Map<String, Object> rememberIndexPlanProposal(final String build,
+                                                         final String indexName,
+                                                         final List<String> sources) {
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> {
+            final Map<String, Object> proposals = new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                    state.get(INDEX_PLAN_PROPOSALS)));
+            proposals.put(indexName, new ArrayList<>(sources));
+            state.put(INDEX_PLAN_PROPOSALS, proposals);
         });
     }
 

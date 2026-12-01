@@ -712,6 +712,88 @@ class TestDraftIndexMappingTool {
 
     // --------------------------------------------------------------------------------
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void aPlanDraftedAgainOnceTheMappingChangedStartsFromTheBuildsLatestPlan() {
+        // Decided by the user (2026-12-02): the translation mapping changed reopens the index plan, and the plan
+        // drafted again keeps what the user chose in it.
+        final DraftIndexMappingTool tool = toolInBuild();
+        translationMapping(Map.of("events", List.of("logon")));
+        final Map<String, Integer> before = ordered("EventTime/TimeCreated", 100, "EventSource/Device/HostName",
+                100, "EventDetail/TypeId", 100, "EventDetail/Authenticate/User/Id", 100,
+                "EventDetail/Authenticate/Outcome/Reason", 50);
+        world.populated(before, Map.of());
+        final Map<String, Object> first = call(tool, Map.of("backend", "elasticsearch", "index_name", "acme-v1",
+                "events_stream_ids", List.of(1), "convention", "ecs", "without_example", true));
+        assertThat(first).doesNotContainKey("redrafted");
+        // The user renamed the user's field, dropped the host's, and added a namespace of their own.
+        final FieldPlan drafted = FieldPlan.fromJson((Map<String, Object>) first.get("plan"));
+        final String user = "acme.authenticate.user.id";
+        assertThat(field(first, user).get("source")).isEqualTo("EventDetail/Authenticate/User/Id");
+        final List<PlannedField> theirs = drafted.fields().stream()
+                .filter(f -> !"EventSource/Device/HostName".equals(f.source()))
+                .map(f -> f.name().equals(user)
+                        ? PlannedField.of("acme.login", "text", f.source())
+                        : f)
+                .toList();
+        world.plans.keepForBuild(IndexingWorld.BUILD, drafted.withFields(theirs)
+                .withConvention("ecs", List.of("acme")));
+        final int kept = theirs.size();
+
+        // Drafted again over the same mapping: afresh, as before.
+        assertThat(call(tool, Map.of("backend", "elasticsearch", "index_name", "acme-v1", "events_stream_ids",
+                List.of(1), "convention", "ecs", "without_example", true))).doesNotContainKey("redrafted");
+        world.plans.keepForBuild(IndexingWorld.BUILD, drafted.withFields(theirs)
+                .withConvention("ecs", List.of("acme")));
+
+        // The mapping changed: the session's id written, the outcome's reason no longer.
+        translationMapping(Map.of("events", List.of("logon", "session")));
+        final Map<String, Integer> after = ordered("EventTime/TimeCreated", 100, "EventSource/Device/HostName", 100,
+                "EventDetail/TypeId", 100, "EventDetail/Authenticate/User/Id", 100,
+                "EventDetail/Authenticate/Session/Id", 80);
+        world.populated(after, Map.of());
+        final Map<String, Object> again = call(tool, Map.of("backend", "elasticsearch", "index_name", "acme-v1",
+                "events_stream_ids", List.of(1), "convention", "ecs", "without_example", true));
+
+        final Map<String, Object> said = (Map<String, Object>) again.get("redrafted");
+        assertThat(said).as(String.valueOf(again)).isNotNull();
+        assertThat(JsonValues.strings(said.get("added"))).singleElement().asString()
+                .endsWith(" <- EventDetail/Authenticate/Session/Id");
+        assertThat(JsonValues.strings(said.get("removed"))).singleElement().asString()
+                .endsWith("/Outcome/Reason");
+        assertThat(JsonValues.strings(said.get("still_left_out"))).singleElement().asString()
+                .endsWith(" <- EventSource/Device/HostName");
+        assertThat(field(again, "acme.login").get("type")).isEqualTo("text");
+        // One added, one removed.
+        assertThat(fieldNames(again)).hasSize(kept).doesNotContain(user);
+        assertThat(JsonValues.strings(((Map<String, Object>) again.get("plan")).get("custom_namespaces")))
+                .contains("acme");
+    }
+
+    // draft_index_mapping in the build, its records and the translation mapping's digests read.
+    private DraftIndexMappingTool toolInBuild() {
+        final FeedIndexDecisions feeds = Mockito.mock(FeedIndexDecisions.class);
+        Mockito.when(feeds.currentBuild(any())).thenReturn(IndexingWorld.BUILD);
+        Mockito.when(feeds.forPlan(any(), any(), any(), any(), any(), any())).thenAnswer(inv ->
+                new FeedIndexDecisions.ForPlan(inv.getArgument(4), Map.of()));
+        world.plans.setBuilds(world.world::records, world.world::guard);
+        world.plans.setInputDigests(() -> new InputDigests(world.world::records, world.world::guard,
+                world.world.documentAccess, () -> Mockito.mock(EventsFreshness.class)));
+        final DraftIndexMappingTool tool = world.draftTool();
+        tool.setFeedIndexes(() -> feeds);
+        return tool;
+    }
+
+    // The build's translation XSLT, keeping this mapping.
+    private void translationMapping(final Map<String, Object> mapping) {
+        if (!world.world.docs.containsKey("tx")) {
+            world.world.inBuild(IndexingWorld.BUILD, XsltDoc.TYPE, "ACME-Translation", "tx");
+        }
+        world.world.docs.put("tx", XsltDoc.builder().uuid("tx").name("ACME-Translation").version("v0")
+                .description(KeptMapping.withMapping("", KeptMapping.TRANSLATION, Map.of("mapping", mapping)))
+                .build());
+    }
+
     private Map<String, Object> draft(final Map<String, Object> arguments, final ToolCallContext context) {
         return draft("firewall-edge-v1", arguments, context);
     }

@@ -76,6 +76,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
@@ -703,21 +704,33 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         } else {
             feedIndex = Map.of();
         }
+        final Map<String, Double> withNames = IndexingInputs.populationWithDataNames(events);
+        final Predicate<String> written = inputs.translationWrites(streamIds);
+        // The translation mapping changed under the build's plan: drafted again from it, the user's choices kept
+        // (decided by the user, 2026-12-02).
+        final FieldPlan fresh = plan;
+        final Optional<IndexPlanRedraft.Redrafted> redrafted = plans.latestBehindMapping(build, indexName)
+                .map(latest -> IndexPlanRedraft.redraft(latest, fresh, plans.proposedBefore(build, indexName),
+                        source -> written.test(source) || NullSafe.getOrElse(FieldPlans.populationOf(source,
+                                withNames), share -> share > 0, false)));
+        if (redrafted.isPresent()) {
+            plan = plans.withCardinality(redrafted.get().plan());
+        }
+        plans.keepProposal(build, fresh);
         final String replaces = stringArg(call, REPLACES_ARG);
         final Map<String, Object> replaced = replaces == null
                 ? null
                 : replaced(replaces, plan, populated);
-        final Map<String, Double> withNames = IndexingInputs.populationWithDataNames(events);
         memory.keepPlanPopulation(plan.indexName(), withNames);
         memory.keepPlanStreams(plan.indexName(), streamIds);
-        final Map<String, Object> reply = new LinkedHashMap<>(plans.reply(plan, withNames,
-                inputs.translationWrites(streamIds)));
+        final Map<String, Object> reply = new LinkedHashMap<>(plans.reply(plan, withNames, written));
         plans.keepForBuild(buildOf(context, streamIds), plan);
         // No XSLT here: save_xslt index_plan= generates it, and half the reply was code the agent never reads.
         final Map<String, Object> result = new LinkedHashMap<>();
         if (replaced != null) {
             result.put("replaced", replaced);
         }
+        redrafted.ifPresent(again -> result.put("redrafted", again.said()));
         for (final String key : List.of("plan", "problems", "rendered")) {
             result.put(key, reply.remove(key));
         }

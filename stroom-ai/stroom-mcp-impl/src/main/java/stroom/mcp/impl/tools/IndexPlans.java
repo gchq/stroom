@@ -46,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /// The index plans the indexing tools share: the plan a tool was given, else the build's latest for the index (kept
@@ -143,6 +144,62 @@ class IndexPlans {
         }
     }
 
+    /// The build's latest plan for the index, where it was made before the build's translation mapping last
+    /// changed: a draft starts from it ([IndexPlanRedraft]).
+    ///
+    /// @param build     The build, or null.
+    /// @param indexName The index.
+    /// @return The plan; empty when none is kept, or it is current (or isn't kept with what it was made over).
+    Optional<FieldPlan> latestBehindMapping(final String build, final String indexName) {
+        if (inputDigests == null) {
+            return Optional.empty();
+        }
+        try {
+            return inputDigests.get().changed(build, InputDigests.indexPlan(indexName), null)
+                    .filter(changed -> InputDigests.MAPPING.equals(changed.input()))
+                    .flatMap(changed -> latest(build, indexName));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Build {}'s plan for {} not judged: {}", build, indexName,
+                    e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    /// @param build     The build, or null.
+    /// @param indexName The index.
+    /// @return The sources the index's latest draft proposed; null when none are kept.
+    Set<String> proposedBefore(final String build, final String indexName) {
+        if (recordsProvider == null) {
+            return null;
+        }
+        try {
+            return recordsProvider.get().indexPlanProposal(build, indexName).orElse(null);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Build {}'s proposal for {} not read: {}", build, indexName,
+                    e.getMessage()), e);
+            return null;
+        }
+    }
+
+    /// Keeps the sources a draft proposed for the index, so a plan drafted again knows the fields the user left
+    /// out. A convenience: nothing kept is no failure.
+    ///
+    /// @param build The build, or null (nothing kept).
+    /// @param fresh The plan as the tool drafted it, before any earlier plan's choices.
+    void keepProposal(final String build, final FieldPlan fresh) {
+        if (recordsProvider == null || NullSafe.isBlankString(build) || fresh == null
+            || NullSafe.isBlankString(fresh.indexName())) {
+            return;
+        }
+        try {
+            recordsProvider.get().rememberIndexPlanProposal(build, fresh.indexName(),
+                    IndexPlanRedraft.sources(fresh));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Proposal for {} not kept in build {}: {}", fresh.indexName(), build,
+                    e.getMessage()), e);
+        }
+    }
+
     /// Where the pipeline's saved indexing XSLT was made from an earlier plan than the build's latest for its index
     /// (amended since by draft_index_mapping changes=, or drafted again).
     ///
@@ -197,7 +254,8 @@ class IndexPlans {
             return inputDigests.get().changed(build, InputDigests.indexPlan(indexName), null)
                     .map(changed -> "the index plan for '" + indexName + "' predates " + changed.said()
                                     + ", so the Events may hold fields it doesn't place: draft_index_mapping again "
-                                    + "over the current Events, then save_xslt uuid=" + kept.get().xslt().getUuid()
+                                    + "over the current Events (it starts from this plan, the user's choices kept), "
+                                    + "then save_xslt uuid=" + kept.get().xslt().getUuid()
                                     + " index_plan=<that plan>");
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("Plan inputs of pipeline {} not checked: {}", pipelineUuid,

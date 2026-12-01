@@ -82,6 +82,54 @@ class TestIndexPlans {
         assertThat(plans.behind("ix")).isEmpty();
     }
 
+    @Test
+    void theLatestPlanIsTakenToDraftAgainFromOnlyOnceTheMappingChangedUnderIt() {
+        final BuildWorld world = new BuildWorld();
+        world.inBuild("acme-v1", XsltDoc.TYPE, "ACME-Translation", "x");
+        translation(world, Map.of("events", List.of("login")));
+        final IndexPlans plans = new IndexPlans(new IndexingMemory(Mockito.mock(SecurityContext.class)),
+                new KeptMappings(world.pipelineShapes, world.documentAccess), null, null);
+        plans.setBuilds(world::records, world::guard);
+        // Without the inputs' digests, nothing is judged.
+        assertThat(plans.latestBehindMapping("acme-v1", "ecs-acme-v1")).isEmpty();
+        plans.setInputDigests(() -> new InputDigests(world::records, world::guard, world.documentAccess,
+                () -> Mockito.mock(EventsFreshness.class)));
+        final FieldPlan latest = plan("acme.door.id");
+        plans.keepForBuild("acme-v1", latest);
+        assertThat(plans.latestBehindMapping("acme-v1", "ecs-acme-v1")).isEmpty();
+
+        translation(world, Map.of("events", List.of("login", "logout")));
+
+        assertThat(plans.latestBehindMapping("acme-v1", "ecs-acme-v1")).map(FieldPlan::toJson)
+                .contains(latest.toJson());
+        assertThat(plans.latestBehindMapping("acme-v1", "another-index")).isEmpty();
+    }
+
+    @Test
+    void theSourcesADraftProposedAreKeptByIndexInTheBuildsRecord() {
+        final BuildWorld world = new BuildWorld();
+        world.inBuild("acme-v1", XsltDoc.TYPE, "ACME-Translation", "x");
+        final IndexPlans plans = new IndexPlans(new IndexingMemory(Mockito.mock(SecurityContext.class)),
+                new KeptMappings(world.pipelineShapes, world.documentAccess), null, null);
+        assertThat(plans.proposedBefore("acme-v1", "ecs-acme-v1")).isNull();
+        plans.setBuilds(world::records, world::guard);
+        assertThat(plans.proposedBefore("acme-v1", "ecs-acme-v1")).isNull();
+
+        plans.keepProposal("acme-v1", plan("acme.door.id"));
+        plans.keepProposal(null, plan("ignored"));
+
+        assertThat(plans.proposedBefore("acme-v1", "ecs-acme-v1"))
+                .containsExactly("EventTime/TimeCreated", "EventSource/Device/Id");
+        assertThat(plans.proposedBefore("acme-v1", "acme-v2")).isNull();
+    }
+
+    // The build's translation XSLT x, keeping this mapping.
+    private static void translation(final BuildWorld world, final Map<String, Object> mapping) {
+        world.docs.put("x", XsltDoc.builder().uuid("x").name("ACME-Translation").version("v0")
+                .description(KeptMapping.withMapping("", KeptMapping.TRANSLATION, Map.of("mapping", mapping)))
+                .build());
+    }
+
     private static FieldPlan plan(final String field) {
         return FieldPlan.of("elasticsearch", "ecs-acme-v1", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
