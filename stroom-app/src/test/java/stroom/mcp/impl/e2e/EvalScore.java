@@ -43,6 +43,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -135,6 +136,19 @@ final class EvalScore {
     // The catalogue's own: a verb and one or more parts of its object (seen in eval case 69: Raise-Malware-Alert,
     // which the catalogue takes, scored not Verb-Object).
     private static final Pattern VERB_OBJECT_ID = TypeIds.VERB_OBJECT;
+    // The document types whose names documents_named_feed_what judges, and the one whose name is the feed's own.
+    private static final Set<String> NAMED_DOCUMENTS = Set.of("XSLT", "Documentation");
+    private static final String FEED_DOCUMENT = "Feed";
+    // A feed's shared documents, by what their names say they are, in any case and however the name is joined
+    // (`ACME - Common V1.1`, `eval-133 source notes`, `ACME - Reference - Audit codes`): the kinds the user named
+    // (2026-12-01), each perhaps followed by a version.
+    private static final Pattern SHARED_DOCUMENT = Pattern.compile("(?i)(?:^|[\\s_-])(?:common|helpers|source[\\s_-]"
+                                                                   + "types|source[\\s_-]notes|example[\\s_-]index"
+                                                                   + "[\\s_-]template|survey)(?:[\\s_-]+v\\d+(?:\\."
+                                                                   + "\\d+)*)?$");
+    private static final Pattern REFERENCE_DOCUMENT = Pattern.compile("(?i)(?:^|[\\s_-])reference(?:[\\s_-]|$)");
+    // What a pipeline's evaluation report's name ends with.
+    private static final String EVALUATION = " - Evaluation";
     // What a build case is scored on when it doesn't say: TypeIds of this pattern, and whether every event (but
     // the catch-all's Unknown ones) must have a Description: not unless the case says so (a description is optional,
     // decided by the user 2026-11-20; a case whose records say what happened asks for one on every event).
@@ -1363,6 +1377,40 @@ final class EvalScore {
     /// @return Whether the filter's bounds take the stream.
     static boolean withinCreateTimes(final long createMs, final Long minMs, final Long maxMs) {
         return (minMs == null || createMs >= minMs) && (maxMs == null || createMs <= maxMs);
+    }
+
+    /// The build's shared documents not named `<feed> - <What>`: the names documents_named_feed_what judges are
+    /// those of a feed's shared documents only (scoped by the user, 2026-12-01), its Common and Helpers XSLTs, Source
+    /// types, Source notes, Reference - <title>, Example index template and Survey, each known by what its name says
+    /// it is. A pipeline's, an index's or a dashboard's own documents keep their own patterns: an XSLT or
+    /// Documentation named as one of the build's pipelines, indexes or dashboards (a group's `<feed> <group> V1.0`
+    /// XSLT and documentation), or as its evaluation report (`<pipeline> - Evaluation`), isn't judged.
+    ///
+    /// @param documents The build's documents, as build_status lists them in full (`type`, `name`).
+    /// @param feed      The build's feed.
+    /// @return Each shared document misnamed, `<type> '<name>'`, in the order listed.
+    static List<String> sharedDocumentsMisnamed(final List<Map<String, Object>> documents, final String feed) {
+        final Set<String> owned = new HashSet<>();
+        for (final Map<String, Object> doc : documents) {
+            final String type = String.valueOf(doc.get("type"));
+            if (!NAMED_DOCUMENTS.contains(type) && !FEED_DOCUMENT.equals(type)) {
+                final String name = String.valueOf(doc.get("name"));
+                owned.add(name);
+                owned.add(name + EVALUATION);
+            }
+        }
+        final List<String> misnamed = new ArrayList<>();
+        for (final Map<String, Object> doc : documents) {
+            final String name = String.valueOf(doc.get("name"));
+            final boolean shared = NAMED_DOCUMENTS.contains(String.valueOf(doc.get("type")))
+                                   && !owned.contains(name)
+                                   && (SHARED_DOCUMENT.matcher(name).find()
+                                       || REFERENCE_DOCUMENT.matcher(name).find());
+            if (shared && !name.startsWith(feed + " - ")) {
+                misnamed.add(doc.get("type") + " '" + name + "'");
+            }
+        }
+        return misnamed;
     }
 
     /// The raw streams a build's raw-stream checks are scored on (the records passed over, each raw stream's Events

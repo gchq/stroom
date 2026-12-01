@@ -274,6 +274,39 @@ class TestEvalScore {
     }
 
     @Test
+    void onlyTheFeedsSharedDocumentsAreJudgedForTheirNames() {
+        // Cases 58, 133, 135 and 143: a group's XSLT and documentation named as its pipeline, and the pipeline's
+        // evaluation report, keep their own patterns; so do an index's documentation and the runner's indexing XSLT.
+        final List<Map<String, Object>> documents = List.of(
+                doc("Feed", "ACME"),
+                doc("Pipeline", "ACME Windows security V1.0"),
+                doc("XSLT", "ACME Windows security V1.0"),
+                doc("Documentation", "ACME Windows security V1.0"),
+                doc("Documentation", "ACME Windows security V1.0 - Evaluation"),
+                doc("Index", "ACME Windows security Index V1.0"),
+                doc("Documentation", "ACME Windows security Index V1.0"),
+                doc("XSLT", "ACME - ACME-INDEX XSLT"),
+                doc("XSLT", "ACME - Common V1.1"),
+                doc("XSLT", "ACME - Helpers"),
+                doc("Documentation", "ACME - Source types"),
+                doc("Documentation", "ACME - Source notes"),
+                doc("Documentation", "ACME - Reference - Audit codes"),
+                doc("Documentation", "ACME - Example index template"),
+                doc("Documentation", "ACME - Survey"),
+                // Shared documents misnamed: by the build, without the separator, bare, and by another feed.
+                doc("Documentation", "eval-133 source notes"),
+                doc("XSLT", "ACME common"),
+                doc("Documentation", "Survey"),
+                doc("Documentation", "Reference - Audit codes"),
+                doc("XSLT", "OTHER - Helpers V1.0"));
+
+        assertThat(EvalScore.sharedDocumentsMisnamed(documents, "ACME")).containsExactly(
+                "Documentation 'eval-133 source notes'", "XSLT 'ACME common'", "Documentation 'Survey'",
+                "Documentation 'Reference - Audit codes'", "XSLT 'OTHER - Helpers V1.0'");
+        assertThat(EvalScore.sharedDocumentsMisnamed(List.of(), "ACME")).isEmpty();
+    }
+
+    @Test
     void eventsHoldingWhatTheCaseExpectsAreStage1() {
         final EvalScore score = new EvalScore("c");
 
@@ -3107,6 +3140,11 @@ class TestEvalScore {
             map.put(String.valueOf(pairs[i]), pairs[i + 1]);
         }
         return map;
+    }
+
+    // A document as build_status lists it in full.
+    private static Map<String, Object> doc(final String type, final String name) {
+        return Map.of("type", type, "name", name);
     }
 
     private static Map<String, Object> finding(final String kind,

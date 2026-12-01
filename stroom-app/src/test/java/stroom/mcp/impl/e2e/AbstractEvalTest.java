@@ -215,11 +215,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final Pattern SKILLS_PLACEHOLDER = Pattern.compile("<SKILLS (\\S+)>");
     private static final Pattern RESULT_PLACEHOLDER = Pattern.compile("<result:(.+)>");
 
-    // The calls that save a translation XSLT, and the document types named `<feed> - <What>`
-    // ([#scoreBuildChecks]).
+    // The calls that save a translation XSLT ([#scoreBuildChecks]).
     private static final Set<String> TRANSLATION_SAVES = Set.of("build_translation_xslt", "save_xslt",
             "rebuild_mapping");
-    private static final Set<String> NAMED_DOCUMENTS = Set.of("XSLT", "Documentation");
     // An Elasticsearch request in a tool's result, and where a result gives its user actions.
     private static final Pattern ELASTIC_REQUEST = Pattern.compile("(PUT|POST|DELETE) [_a-z]");
     private static final String USER_ACTIONS = "user_actions";
@@ -2667,9 +2665,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
 
     // The checks every build case is scored on that its build's run tells ([EvalScore#genericCheck]): its
     // documentation written after its translation XSLT was last saved, and the Events checked made by that XSLT
-    // (created after the call that last saved it); its documents (XSLTs and Documentation) named `<feed> - <What>`
-    // (the runner names what it makes so too, so only the tools' names are judged); and every Elasticsearch request
-    // a tool proposed in the build offered to the user as a user action the chat keeps.
+    // (created after the call that last saved it); its shared documents named `<feed> - <What>`
+    // ([EvalScore#sharedDocumentsMisnamed]; the runner names what it makes so too, so only the tools' names are
+    // judged); and every Elasticsearch request a tool proposed in the build offered to the user as a user action
+    // the chat keeps.
     private void scoreBuildChecks(final EvalScore score,
                                   final String build,
                                   final String feed,
@@ -2705,15 +2704,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 }
             }
             score.genericCheck("docs_and_events_current", stale.isEmpty(), String.join("; ", stale));
-            final List<String> misnamed = new ArrayList<>();
-            for (final Map<String, Object> doc : list(json("build_status", args("build", build, "full", true)),
-                    "documents")) {
-                final String name = String.valueOf(doc.get("name"));
-                if (NAMED_DOCUMENTS.contains(String.valueOf(doc.get("type")))
-                    && !name.startsWith(feed + " - ")) {
-                    misnamed.add(doc.get("type") + " '" + name + "'");
-                }
-            }
+            final List<String> misnamed = EvalScore.sharedDocumentsMisnamed(list(json("build_status",
+                    args("build", build, "full", true)), "documents"), feed);
             score.genericCheck("documents_named_feed_what", misnamed.isEmpty(), "not named '" + feed
                                                                                 + " - <What>': " + misnamed);
             final List<String> dropped = elasticRequestsNotShown(calls);
