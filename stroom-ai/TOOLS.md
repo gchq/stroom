@@ -6095,8 +6095,12 @@ promotion and returns the plan's `next`.
   (at least 1). With neither `max_records` nor `records_per_stream`, the first 50 records of each stream are stepped
   (`StepSampleTool.PER_STREAM`): sample files of 985 records each were stepped a record per request on a remote
   Stroom, and the head of each stream already says whether the translation is right; processing reads the rest.
-  With the build's event type catalogue, those defaults step on until every catalogued event type is stepped
-  (below).
+  A source type group's pipeline's head (and `records_per_stream`) counts its own records only: those it passes
+  over are stepped past, within an even share of the 500 a stream (or the head, if more), and counted (2026-12-01,
+  eval cases 134 to 136: an aggregated stream a table a part, the group's in the later parts, and the first 50
+  records of each stream, every one passed over, blocked "No record of the group's source types was stepped"
+  with no catalogue). With the build's event type catalogue, those defaults step on until every catalogued event
+  type is stepped (below).
 * **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `draft_code_used`, the triage (`verdict`,
   `groups_by_class`, `groups`, each group with up to 20 `records`, keys such as `7:3` or `7:1:3` past the first
   part), `first_record_output` (each default output element's output for the first record, up to 5,000
@@ -6216,6 +6220,10 @@ path, so reordering doesn't show as a change). It proves a change touches only t
 
 Records come from `stream_ids`, spread over the streams (`PipelineStepping.stepSpread`): an even share from each
 stream, then what a short stream left over taken from those with more, each stream's share stepped in one session.
+A source type group's pipeline's are its own records: those it passes over are stepped past and left out, at most
+500 (`MAX_PASSED_OVER`) in all, an even share a stream, and counted (`Outputs.passedOver`); `outputsAt` leaves them
+out too. Every reader of a pipeline's outputs over a sample (the documentation, `build_translation_xslt`'s
+`field_mapping`, `rebuild_mapping`'s proof, `compare_outputs`, the translation's input read) takes them so.
 On Stroom before stepping kept the capture, a step cost more the further into the stream its record was (0.15 s near
 the start, 1.1 s at the 151st record), and 200 records from one stream took 132 s; four streams of fifty are faster
 and a better sample. With `events`, exactly those indexed events' raw records are found (`EventLocations`, which
@@ -7998,7 +8006,8 @@ tool generates two sections in it and keeps the version control:
   (`FieldMappingSections.fieldMappingSection`) from the mapping (or index or CEF plan) kept with the pipeline's
   XSLT, stepped over the sample (at most 200 records, `RECORDS`), and put in place of whatever the markdown has
   there, so it always agrees with the XSLT. A translation's section is stepped over the build survey's examples
-  beyond those records too (`SteppedSamples`: at most 60, by their survey locations), so each kind the survey
+  beyond those records too (`SteppedSamples`: at most 60, by their survey locations; a group's pipeline's of its own
+  source types, by the shapes' source values or examples, before the 60 are taken), so each kind the survey
   found has values of its own (asked for by the user: a 10,000-record stream's rarer kinds documented "(not in the
   sample)" from its first 200). What is stepped is kept for the session (`SteppedSamples`, four hours, by the
   versions of the pipeline and every document it runs, the code stepped in an element's place, the streams and the
@@ -8015,7 +8024,10 @@ tool generates two sections in it and keeps the version control:
   N sample records (n of stream ...)" so a reader knows which records were counted (seen: counts from a different
   sample taken for a change in routing); a source type group's adds ", M of them translated by this group (the rest
   are of source types it passes over)" when some aren't (2026-11-22, chat 182: 206 records, 84 events and the agent's
-  1,207 in one doc). The documentation guide asks the agent not to count the sample in Purpose and data. An index XSLT written by hand is documented from the documents it writes
+  1,207 in one doc). A group's records are its own (above): "Counts are of N of the group's sample records (...); M
+  records of other source types, which it passes over, were stepped past and left out" (2026-12-01, eval case 134:
+  232 records counted, 4 of them the group's, its table the streams' third part, and "Update-User: none in the
+  sample"). The documentation guide asks the agent not to count the sample in Purpose and data. An index XSLT written by hand is documented from the documents it writes
   (`writtenFieldsSection`), a CEF one from the lines it writes (`cefWrittenSection`), to Kafka or as text to a file
   alike (`CefLines.linesIn` reads Kafka records' values, a text XSLT's lines, or the text of XML a TextWriter
   writes). A hand-written discovery
