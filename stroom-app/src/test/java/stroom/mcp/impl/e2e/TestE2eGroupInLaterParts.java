@@ -81,6 +81,7 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
                 "system_name", "Entra ID", "environment", "Prod", "reviewed", shown.get("review_id"), "group",
                 "Identity"));
         assertThat(scoped).as("scoped: %s", scoped).containsEntry("group", "Identity");
+        surveyAndCatalogue(BUILD);
         final Map<String, Object> built = agreed("build_translation_xslt", args("build", BUILD, "feeds",
                 List.of(FEED), "schema_version", VERSION, "stream_ids", streams, "mapping", mapping()));
         dump("build_translation_xslt", built);
