@@ -204,7 +204,7 @@ reference:
           - {path: EventDetail/Authenticate/Data, data_name: Vserver, field: vserver}
           - {path: EventDetail/Authenticate/Data, data_name: Browser_type, field: browser_type}
           - {path: EventDetail/Authenticate/Data, data_name: SSLVPN_client_type, field: sslvpn_client_type}
-          - {path: EventDetail/Authenticate/Data, data_name: 'Group(s)', field: groups}
+          - {path: EventDetail/Authenticate/Data, data_name: Group_s, field: groups}
       - name: logon_failed
         when: [{field: module, equals: AAA}, {field: event, equals: LOGIN_FAILED}]
         fields:

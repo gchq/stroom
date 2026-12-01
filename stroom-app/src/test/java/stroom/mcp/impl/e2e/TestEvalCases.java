@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.generation.DataNames;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -141,6 +143,17 @@ class TestEvalCases {
                 assertThat(EvalCases.laterStreams(evalCase)).as(id + " later streams").isNotEmpty();
                 assertThat(EvalCases.LATER_POINTS).as(id).contains(EvalCases.laterStreamsAfter(evalCase));
             }
+        }
+    }
+
+    @Test
+    void noReferenceNamesADataLikeASelector() {
+        // The tools refuse a data_name holding /, @, [, ( or * (decided 2026-12-01); cases 136, 140 and 142 named
+        // the NetScaler's Group(s) so.
+        for (final String id : EvalCases.IDS) {
+            final List<String> named = new ArrayList<>();
+            dataNamesWritten(EvalCases.load(id).get("reference"), named);
+            assertThat(named).as(id).noneMatch(DataNames::selectorLike);
         }
     }
 
@@ -939,6 +952,18 @@ class TestEvalCases {
             meta.put("ReceivedTime", receivedTime);
         }
         return new EvalCases.StreamPart(meta, "line\n");
+    }
+
+    // The Data Names a case's reference writes: every entry's data_name, anywhere in it.
+    private static void dataNamesWritten(final Object value, final List<String> into) {
+        if (value instanceof final Map<?, ?> map) {
+            if (map.get("data_name") != null) {
+                into.add(String.valueOf(map.get("data_name")));
+            }
+            map.values().forEach(item -> dataNamesWritten(item, into));
+        } else if (value instanceof final List<?> list) {
+            list.forEach(item -> dataNamesWritten(item, into));
+        }
     }
 
     // The TypeIds a case's reference writes: every value an entry gives EventDetail/TypeId, anywhere in it.

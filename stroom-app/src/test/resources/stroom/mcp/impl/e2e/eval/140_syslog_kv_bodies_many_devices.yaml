@@ -175,7 +175,7 @@ reference:
           - {path: EventDetail/Authenticate/Data, data_name: Vserver, field: ns_vserver}
           - {path: EventDetail/Authenticate/Data, data_name: Browser_type, field: ns_browser_type}
           - {path: EventDetail/Authenticate/Data, data_name: SSLVPN_client_type, field: ns_sslvpn_client_type}
-          - {path: EventDetail/Authenticate/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/Authenticate/Data, data_name: Group_s, field: ns_group_s}
       - name: sslvpn_logout
         when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: LOGOUT}]
         fields:
@@ -213,7 +213,7 @@ reference:
           - {path: EventDetail/Authenticate/Data, data_name: Compression_ratio_send, field: ns_compression_ratio_send}
           - {path: EventDetail/Authenticate/Data, data_name: Compression_ratio_recv, field: ns_compression_ratio_recv}
           - {path: EventDetail/Authenticate/Data, data_name: LogoutMethod, field: ns_logoutmethod}
-          - {path: EventDetail/Authenticate/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/Authenticate/Data, data_name: Group_s, field: ns_group_s}
       - name: tcp_connection_stats
         when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: TCPCONNSTAT}]
         fields:
@@ -248,7 +248,7 @@ reference:
           - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_send, field: ns_compression_ratio_send}
           - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_recv, field: ns_compression_ratio_recv}
           - {path: EventDetail/Network/Close/Data, data_name: Access, field: ns_access}
-          - {path: EventDetail/Network/Close/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/Network/Close/Data, data_name: Group_s, field: ns_group_s}
       - name: udp_flow_stats
         when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: UDPFLOWSTAT}]
         fields:
@@ -279,7 +279,7 @@ reference:
           - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_send, field: ns_total_bytes_send}
           - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_recv, field: ns_total_bytes_recv}
           - {path: EventDetail/Network/Close/Data, data_name: Access, field: ns_access}
-          - {path: EventDetail/Network/Close/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/Network/Close/Data, data_name: Group_s, field: ns_group_s}
       - name: http_request
         when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: HTTPREQUEST}]
         fields:
@@ -300,7 +300,7 @@ reference:
           - {path: EventDetail/View/Data, data_name: SessionId, field: ns_session_id}
           - {path: EventDetail/View/Data, data_name: Nat_ip, field: ns_nat_ip}
           - {path: EventDetail/View/Data, data_name: Vserver, field: ns_vserver}
-          - {path: EventDetail/View/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/View/Data, data_name: Group_s, field: ns_group_s}
       - name: ica_start
         when: [{field: ns_module, equals: SSLVPN}, {field: ns_event, equals: ICASTART}]
         fields:

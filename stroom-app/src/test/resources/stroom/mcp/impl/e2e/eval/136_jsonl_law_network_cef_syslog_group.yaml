@@ -46,7 +46,7 @@ expected:
   data:
     - {at: "EventDetail/Network/Permit|EventDetail/Network/Deny|EventDetail/Network/Close", name: PanOSSessionStartTime, every: false}
     - {at: "EventDetail/Network/Permit|EventDetail/Network/Deny|EventDetail/Network/Close", name: ad.policyname, value: Default Deny, every: false}
-    - {at: "EventDetail/Authenticate", name: Group(s), every: false}
+    - {at: "EventDetail/Authenticate", name: Group_s, every: false}
     - {at: "EventDetail/Authenticate|EventDetail/Process", name: ICAUUID, every: false}
   # Every pair's value in its record's event (selected by its _ItemId): one record of each kind of event.
   repeated_values:
@@ -343,7 +343,7 @@ reference:
           - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
           - {path: EventDetail/Authenticate/Data, data_name: Browser_type, field: ns_browser_type}
           - {path: EventDetail/Authenticate/Data, data_name: Context, field: ns_context}
-          - {path: EventDetail/Authenticate/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/Authenticate/Data, data_name: Group_s, field: ns_group_s}
           - {path: EventDetail/Authenticate/Data, data_name: Nat_ip, field: ns_nat_ip}
           - {path: EventDetail/Authenticate/Data, data_name: SSLVPN_client_type, field: ns_sslvpn_client_type}
           - {path: EventDetail/Authenticate/Data, data_name: SessionId, field: ns_sessionid}
@@ -372,7 +372,7 @@ reference:
           - {path: EventDetail/Authenticate/Data, data_name: Context, field: ns_context}
           - {path: EventDetail/Authenticate/Data, data_name: Duration, field: ns_duration}
           - {path: EventDetail/Authenticate/Data, data_name: End_time, field: ns_end_time}
-          - {path: EventDetail/Authenticate/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/Authenticate/Data, data_name: Group_s, field: ns_group_s}
           - {path: EventDetail/Authenticate/Data, data_name: Http_resources_accessed, field: ns_http_resources_accessed}
           - {path: EventDetail/Authenticate/Data, data_name: LogoutMethod, field: ns_logoutmethod}
           - {path: EventDetail/Authenticate/Data, data_name: Nat_ip, field: ns_nat_ip}
@@ -438,7 +438,7 @@ reference:
           - {path: EventDetail/Network/Close/Data, data_name: Context, field: ns_context}
           - {path: EventDetail/Network/Close/Data, data_name: Duration, field: ns_duration}
           - {path: EventDetail/Network/Close/Data, data_name: End_time, field: ns_end_time}
-          - {path: EventDetail/Network/Close/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/Network/Close/Data, data_name: Group_s, field: ns_group_s}
           - {path: EventDetail/Network/Close/Data, data_name: Nat_ip, field: ns_nat_ip}
           - {path: EventDetail/Network/Close/Data, data_name: SessionId, field: ns_sessionid}
           - {path: EventDetail/Network/Close/Data, data_name: Start_time, field: ns_start_time}
@@ -493,7 +493,7 @@ reference:
           - {path: EventDetail/View/Object/Type, value: Web resource}
           - {path: EventDetail/View/Object/Name, field: ns_http_resource_accessed}
           - {path: EventDetail/View/Data, data_name: Context, field: ns_context}
-          - {path: EventDetail/View/Data, data_name: Group(s), field: ns_group_s}
+          - {path: EventDetail/View/Data, data_name: Group_s, field: ns_group_s}
           - {path: EventDetail/View/Data, data_name: Nat_ip, field: ns_nat_ip}
           - {path: EventDetail/View/Data, data_name: SessionId, field: ns_sessionid}
           - {path: EventDetail/View/Data, data_name: Vserver, field: ns_vserver}
