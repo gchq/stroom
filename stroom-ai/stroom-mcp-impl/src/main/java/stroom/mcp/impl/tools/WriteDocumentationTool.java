@@ -46,6 +46,7 @@ import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -104,6 +105,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     private final Consent consent;
     private final BuildPlan plan;
     private final PendingDocumentation pendingDocs;
+    // Keeps the digests of what each documentation was made from; none in tests that make the tool themselves.
+    private Provider<InputDigests> inputDigests;
 
     @Inject
     WriteDocumentationTool(final BuildDocumentation docs,
@@ -132,6 +135,15 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         this.consent = consent;
         this.plan = plan;
         this.pendingDocs = pendingDocs;
+    }
+
+    /// Where the inputs each documentation and evaluation report is made from are kept (set by injection), so the
+    /// plan can tell when one is out of date ([InputDigests]).
+    ///
+    /// @param inputDigests Keeps the inputs' digests.
+    @Inject
+    void setInputDigests(final Provider<InputDigests> inputDigests) {
+        this.inputDigests = inputDigests;
     }
 
     @Override
@@ -616,6 +628,11 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                     pipelineShapes.role(pipelineUuid));
         }
         pendingDocs.written(context.session(), pipelineUuid);
+        // An events pipeline's Field mapping steps the survey's examples too: its documentation is out of date once
+        // the survey finds new kinds of event, as any pipeline's is once its code changes.
+        recordInputs(request.build(), InputDigests.documentation(pipelineUuid), pipelineUuid, translation
+                ? List.of(InputDigests.SURVEY, InputDigests.CODE)
+                : List.of(InputDigests.CODE));
         final DocRef docRef = new DocRef(DocumentationDoc.TYPE, doc.getUuid(), doc.getName());
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("type", DocumentationDoc.TYPE);
@@ -691,6 +708,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
             doc = guard.createFilled(DocumentationDoc.TYPE, name, build, made -> writer.writeReport(made, body),
                     false, role);
         }
+        recordInputs(build, InputDigests.evaluation(pipelineUuid), pipelineUuid, List.of(InputDigests.CODE));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("type", DocumentationDoc.TYPE);
         result.put("uuid", doc.getUuid());
@@ -702,6 +720,15 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                 ? " (over the earlier report, after a backup)"
                 : "") + ".");
         return result;
+    }
+
+    private void recordInputs(final String build,
+                              final String output,
+                              final String pipelineUuid,
+                              final List<String> inputs) {
+        if (inputDigests != null) {
+            inputDigests.get().record(build, output, pipelineUuid, inputs);
+        }
     }
 
     private PipelineDoc readPipeline(final String uuid) {

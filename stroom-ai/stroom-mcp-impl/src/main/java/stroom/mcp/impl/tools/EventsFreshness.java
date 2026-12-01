@@ -123,6 +123,23 @@ class EventsFreshness {
     /// @param pipelineUuid A pipeline.
     /// @return When, and which document; [CodeChange#NONE] when none of them can be read (then no Events are old).
     CodeChange codeChange(final String pipelineUuid) {
+        final Code code = code(pipelineUuid);
+        return code.digest() == null
+                ? code.latest()
+                : sinceCodeChanged(pipelineUuid, code.digest(), code.latest());
+    }
+
+    /// The digest of the code a pipeline runs, as [#codeChange] judges it (the code its build record entry keeps
+    /// in [#CODE_SINCE]): an input of the outputs made from it, such as its documentation ([InputDigests]).
+    ///
+    /// @param pipelineUuid A pipeline.
+    /// @return The digest; empty when its code can't be read.
+    Optional<String> codeDigest(final String pipelineUuid) {
+        return Optional.ofNullable(code(pipelineUuid).digest());
+    }
+
+    // The code the pipeline runs: its latest save, and the digest of it all (null when it can't be read).
+    private Code code(final String pipelineUuid) {
         CodeChange latest = CodeChange.NONE;
         final Map<String, String> code = new TreeMap<>();
         try {
@@ -145,7 +162,7 @@ class EventsFreshness {
                     continue;
                 }
                 latest = later(latest, CodeChange.of(read.get().getType(), read.get()));
-                code.put(read.get().getUuid(), codeDigest(read.get()));
+                code.put(read.get().getUuid(), documentDigest(read.get()));
                 if (read.get() instanceof final XsltDoc xslt) {
                     latest = later(latest, imported(xslt, seen, code));
                 }
@@ -155,9 +172,9 @@ class EventsFreshness {
             // aren't called old.
             LOGGER.debug(() -> LogUtil.message("Unable to read the code of pipeline {}: {}", pipelineUuid,
                     e.getMessage()), e);
-            return latest;
+            return new Code(latest, null);
         }
-        return sinceCodeChanged(pipelineUuid, XsltCode.sha256(code.toString()), latest);
+        return new Code(latest, XsltCode.sha256(code.toString()));
     }
 
     // When the code was first seen as it is now, as the pipeline's record entry keeps it, recording it where the code
@@ -191,7 +208,7 @@ class EventsFreshness {
     }
 
     // The digest of a document's code: an XSLT's or text converter's data, without the version history comment.
-    private static String codeDigest(final AbstractDoc doc) {
+    private static String documentDigest(final AbstractDoc doc) {
         final String data = doc instanceof final HasData hasData
                 ? NullSafe.string(hasData.getData())
                 : "";
@@ -306,7 +323,7 @@ class EventsFreshness {
                     XsltDoc.class);
             if (read.isPresent()) {
                 latest = later(latest, CodeChange.of("imported XSLT", read.get()));
-                code.put(document.uuid(), codeDigest(read.get()));
+                code.put(document.uuid(), documentDigest(read.get()));
             }
         }
         return latest;
@@ -359,6 +376,15 @@ class EventsFreshness {
     /// @param pipelineUuid The pipeline that made it.
     /// @param change       The pipeline's last code change.
     record Old(long stream, Long rawStream, String pipelineUuid, CodeChange change) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The code a pipeline runs: its latest save, and the digest of it all (null when it couldn't be read).
+    private record Code(CodeChange latest, String digest) {
 
     }
 }

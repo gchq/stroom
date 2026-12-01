@@ -41,6 +41,14 @@ interface BuildFacts {
     /// record keeps them ([BuildRecords#unreadableSurveys]); empty when none was.
     Map<String, String> unreadableSurveys(String build);
 
+    /// @param build A build's name.
+    /// @return Where the build's catalogue was confirmed over an earlier survey than the one it has now (the survey
+    /// found new kinds of event since), what changed in words; empty when it is current, or not kept with what it
+    /// was confirmed over ([InputDigests]).
+    default Optional<String> catalogueStale(final String build) {
+        return Optional.empty();
+    }
+
     /// @param docs A build's documents.
     /// @return Whether the source is catalogued: its source notes hold a catalogue of event types whose every event
     /// type and catch-all the user confirmed (catalogue_event_types).

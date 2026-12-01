@@ -67,6 +67,8 @@ class IndexPlans {
     // themselves (the session's plans only).
     private Provider<BuildRecords> recordsProvider;
     private Provider<WriteGuard> guardProvider;
+    // Keeps the translation mappings each plan was made over; none in tests that make this themselves.
+    private Provider<InputDigests> inputDigests;
 
     /// @param memory       Keeps the plans drafted in the session.
     /// @param keptMappings Reads the plan kept with a pipeline's indexing XSLT.
@@ -93,8 +95,18 @@ class IndexPlans {
         this.guardProvider = guard;
     }
 
-    /// Keeps the plan as the build's latest for its index, so an amendment outlives the session and the node. A
-    /// convenience: a plan that can't be kept is still in the reply.
+    /// Where the translation mappings each plan was made over are kept (set by injection), so a plan made before
+    /// the translation changed is said to be out of date ([InputDigests]).
+    ///
+    /// @param inputDigests Keeps the inputs' digests.
+    @Inject
+    void setInputDigests(final Provider<InputDigests> inputDigests) {
+        this.inputDigests = inputDigests;
+    }
+
+    /// Keeps the plan as the build's latest for its index, with the translation mappings it was made over, so an
+    /// amendment outlives the session and the node. A convenience: a plan that can't be kept is still in the
+    /// reply.
     ///
     /// @param build The build, or null (nothing kept).
     /// @param plan  The plan, as drafted, amended or saved.
@@ -105,6 +117,10 @@ class IndexPlans {
         }
         try {
             recordsProvider.get().rememberIndexPlan(build, plan.indexName(), plan.toJson());
+            if (inputDigests != null) {
+                inputDigests.get().record(build, InputDigests.indexPlan(plan.indexName()), null,
+                        List.of(InputDigests.MAPPING));
+            }
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("Plan for {} not kept in build {}: {}", plan.indexName(), build,
                     e.getMessage()), e);
@@ -155,6 +171,36 @@ class IndexPlans {
                                    + "build's plan");
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("Plan drift of pipeline {} not checked: {}", pipelineUuid,
+                    e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    /// Where the build's latest plan for the pipeline's index was made before the build's translation mapping last
+    /// changed: the Events it indexes may hold fields it doesn't place.
+    ///
+    /// @param pipelineUuid An indexing pipeline.
+    /// @return What to do: draft the plan again over the current Events, and save the XSLT from it; empty when the
+    /// plan is current (or isn't kept with what it was made over).
+    Optional<String> staleInputs(final String pipelineUuid) {
+        if (NullSafe.isBlankString(pipelineUuid) || inputDigests == null) {
+            return Optional.empty();
+        }
+        try {
+            final Optional<KeptMappings.KeptXslt> kept = keptMappings.keptXslt(pipelineUuid)
+                    .filter(found -> "index".equals(found.kept().kind()));
+            if (kept.isEmpty()) {
+                return Optional.empty();
+            }
+            final String indexName = FieldPlan.fromJson(kept.get().kept().payload()).indexName();
+            final String build = inputDigests.get().buildOf(pipelineUuid).orElse(null);
+            return inputDigests.get().changed(build, InputDigests.indexPlan(indexName), null)
+                    .map(changed -> "the index plan for '" + indexName + "' predates " + changed.said()
+                                    + ", so the Events may hold fields it doesn't place: draft_index_mapping again "
+                                    + "over the current Events, then save_xslt uuid=" + kept.get().xslt().getUuid()
+                                    + " index_plan=<that plan>");
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Plan inputs of pipeline {} not checked: {}", pipelineUuid,
                     e.getMessage()), e);
             return Optional.empty();
         }

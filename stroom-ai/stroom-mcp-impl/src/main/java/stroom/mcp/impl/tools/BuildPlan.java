@@ -105,6 +105,11 @@ public class BuildPlan {
     /// The reference data stage: a table to look values up in, loaded by a reference-data pipeline.
     public static final String STAGE_REFERENCE = "1 reference";
 
+    /// The status's key for the steps reopened because an output was made before an input of it changed, each with
+    /// why ([InputDigests]).
+    static final String REOPENED = "reopened";
+    // How a check says an index plan is older than the translation it indexes the Events of (IndexPlans).
+    private static final String INDEX_PLAN_PREDATES = "the index plan for '";
     // The step that writes the build's Events.
     private static final String PROCESSED = "processed";
     // The step an existing feed's survey is covered by.
@@ -231,6 +236,7 @@ public class BuildPlan {
     // The steps whose call depends on how processing stands, as step:processing.
     private static final Set<String> CALLS = Set.of("pipeline:version", "stepped:surveyed", "stepped:copied",
             "processed:disabled", "processed:running", "processed:stale", "validated:failed",
+            "indexing_pipeline:stale_plan",
             "index_template:unstepped", "indexed:disabled",
             "indexed:unstepped", "indexed:running", "indexed:no_index", "indexed:finished", "documented:edited",
             "feed:reference", "samples:reference", "reference_processed:disabled", "reference_processed:running",
@@ -896,6 +902,13 @@ public class BuildPlan {
                 return Optional.empty();
             }
             final Map<String, Object> next = JsonValues.mapOrEmpty(status.get("next"));
+            final Object reopenedFor = JsonValues.mapOrEmpty(status.get(REOPENED)).get(CATALOGUE);
+            if (reopenedFor != null) {
+                // Confirmed before the survey found new kinds of event: confirmed again first, as the plan orders.
+                return Optional.of("Nothing saved: build '" + build + "''s catalogue is to do again. " + reopenedFor
+                                   + ". The plan's next step: " + next.get("step") + " (" + next.get("call")
+                                   + ").");
+            }
             return Optional.of("Nothing saved: build '" + build + "' has no catalogue of event types the user has "
                                + "confirmed, and a translation is saved only from one: its records' event types "
                                + "are agreed with the user first (" + CatalogueEventTypesTool.NAME + " build="
@@ -1172,8 +1185,9 @@ public class BuildPlan {
                         ? Boolean.FALSE
                         : null;
         final List<String> checks = facts.buildChecks(docs);
-        final boolean stale = checks.stream().anyMatch(check -> check.contains("Field mapping")
-                                                                || check.contains("differs"));
+        // The steps reopened because an output was made before an input of it changed (InputDigests), each with the
+        // check that says which: only that step is reopened (decided by the user, 2026-12-01).
+        final Map<String, String> reopened = new LinkedHashMap<>();
 
         final Map<String, Boolean> done = new LinkedHashMap<>();
         done.put("feed", ownFeed);
@@ -1264,6 +1278,13 @@ public class BuildPlan {
                                 : !hasMapping(xslts, "translation") && !translation.isEmpty()
                                         ? null
                                         : Boolean.FALSE);
+        if (Boolean.TRUE.equals(done.get(CATALOGUE))) {
+            // Confirmed over an earlier survey than the build's now: the survey found new kinds of event since.
+            facts.catalogueStale(build).ifPresent(why -> {
+                done.put(CATALOGUE, Boolean.FALSE);
+                reopened.put(CATALOGUE, why);
+            });
+        }
         if (!inPlace && readBackFailed == null && !inducting && Boolean.FALSE.equals(done.get(CATALOGUE))
             && done.get(SURVEYED) == null) {
             // The catalogue reads the survey: to do with it, where a translation mapping is not catalogued yet.
@@ -1286,7 +1307,9 @@ public class BuildPlan {
         done.put("processed", !events.isEmpty() && staleRaw.isEmpty());
         done.put("unmapped", !events.isEmpty() && unmapped.isEmpty());
         done.put("validated", !translation.isEmpty() && translation.stream().allMatch(facts::validated));
-        done.put("documented", !translation.isEmpty() && allNamed(translation, documented) && !stale);
+        done.put("documented", !translation.isEmpty() && allNamed(translation, documented)
+                               && current("documented", translation, checks, BuildPlan::staleDocumentation,
+                reopened));
         // A discovery index's doc is made at verification, once documents are in it: its pipeline comes first. A new
         // version of an indexing pipeline has its plan from the one it copies; its index doc comes once indexed.
         done.put("index", hasIndexDoc || (discovery && !indexing.isEmpty())
@@ -1299,6 +1322,11 @@ public class BuildPlan {
         if (!perFeedIndexing.feeds().isEmpty()) {
             done.put("index", perFeedIndexing.withoutIndex().isEmpty());
             done.put("indexing_pipeline", perFeedIndexing.withoutPipeline().isEmpty());
+        }
+        if (Boolean.TRUE.equals(done.get("indexing_pipeline"))) {
+            // Its XSLT saved from a plan made before the translation last changed: the plan drafted again.
+            done.put("indexing_pipeline", current("indexing_pipeline", indexing, checks,
+                    check -> check.contains(INDEX_PLAN_PREDATES), reopened));
         }
         done.put("index_template", agreed);
         // A working copy of a production indexing pipeline is stepped clean in the build; indexing production Events
@@ -1313,13 +1341,17 @@ public class BuildPlan {
         };
         done.put("indexed", !indexing.isEmpty() && indexing.stream().allMatch(p ->
                 (p.get("working_copy_of") != null && Boolean.TRUE.equals(p.get("stepped"))) || indexedNow.test(p)));
-        done.put("index_documented", !indexing.isEmpty() && allNamed(indexing, documented));
+        done.put("index_documented", !indexing.isEmpty() && allNamed(indexing, documented)
+                                     && current("index_documented", indexing, checks,
+                BuildPlan::staleDocumentation, reopened));
         done.put("cef_mapping", hasMapping(xslts, "cef")
                                 || forwarding.stream().anyMatch(p -> p.get("working_copy_of") != null));
         done.put("cef_pipeline", !forwarding.isEmpty() && forwarding.stream().noneMatch(BuildPlan::hasMissing));
         done.put("cef_stepped", !forwarding.isEmpty()
                                 && forwarding.stream().allMatch(p -> Boolean.TRUE.equals(p.get("stepped"))));
-        done.put("cef_documented", !forwarding.isEmpty() && allNamed(forwarding, documented) && !stale);
+        done.put("cef_documented", !forwarding.isEmpty() && allNamed(forwarding, documented)
+                                   && current("cef_documented", forwarding, checks, BuildPlan::staleDocumentation,
+                reopened));
         done.put("reference_pipeline", !referencePipelines.isEmpty()
                                        && referencePipelines.stream().noneMatch(BuildPlan::hasMissing));
         done.put("reference_stepped", referencePipelines.stream().anyMatch(p -> Boolean.TRUE.equals(p.get("stepped"))));
@@ -1333,7 +1365,9 @@ public class BuildPlan {
         done.put("reference_processed", !referenceFeeds.isEmpty()
                                         && referenceFeeds.stream().allMatch(feed -> !facts.referenceStreams(feed)
                 .isEmpty()));
-        done.put("reference_documented", !referencePipelines.isEmpty() && allNamed(referencePipelines, documented));
+        done.put("reference_documented", !referencePipelines.isEmpty() && allNamed(referencePipelines, documented)
+                                         && current("reference_documented", referencePipelines, checks,
+                BuildPlan::staleDocumentation, reopened));
         done.put("promoted", false);
 
         final Set<String> declined = facts.skippedStages(build);
@@ -1440,6 +1474,11 @@ public class BuildPlan {
             // back.
             processing = "edited";
             edited = facts.keptXsltUuid(uuid(translation.getFirst())).orElse(null);
+        } else if ("indexing_pipeline".equals(nextStep) && reopened.containsKey("indexing_pipeline")
+                   && !indexing.isEmpty()) {
+            // Its plan made before the translation last changed: drafted again, its XSLT saved from it.
+            processing = "stale_plan";
+            edited = facts.keptXsltUuid(uuid(indexing.getFirst())).orElse(null);
         } else if ("pipeline".equals(nextStep) && existing && translation.isEmpty() && copies.isEmpty()) {
             // The feed's next version, its translation written anew (seen in testing: told to find the best
             // template, the agent offered copying V1.2 or a pipeline unlike it, and the user had to ask why).
@@ -1603,6 +1642,9 @@ public class BuildPlan {
         }
         result.put("before_promotion", checks);
         result.put("steps", steps);
+        if (!reopened.isEmpty()) {
+            result.put(REOPENED, reopened);
+        }
         if (existing) {
             result.put("works_from", sources);
         }
@@ -1619,6 +1661,9 @@ public class BuildPlan {
             shown.put("step", nextStep);
             shown.put("do", next.get("what"));
             shown.put("call", call.call());
+            if (reopened.containsKey(nextStep)) {
+                shown.put("why", reopened.get(nextStep));
+            }
             shown.put("then", call.then() + documentationAfterStep(nextStep, translation, documented)
                               + perFeedIndexing.after(nextStep));
             shown.put("progress", progress(steps, nextStep));
@@ -1969,6 +2014,12 @@ public class BuildPlan {
                     + (args.translation() != null || args.discovery()
                             ? ""
                             : ", and events_stream_ids=" + pythonText(events) + " (no events pipeline in this build)"));
+            case "indexing_pipeline:stale_plan" -> call("draft_index_mapping", args("index_name",
+                            "<the index's name>", "events_stream_ids", events),
+                    "over the current Events, as the plan was drafted before (its backend, convention and custom "
+                    + "namespaces): the translation changed since it was made, so the Events may hold fields it "
+                    + "doesn't place; then save_xslt uuid=" + NullSafe.nonBlankStringElse(args.editedXslt(),
+                    "<the indexing XSLT's uuid>") + " index_plan=<that plan>, which saves the indexing XSLT from it");
             case "index_template" -> call("propose_index_template", args("pipeline_uuid", ix, "plan",
                             "<the index plan saved with the indexing XSLT>", "events_stream_ids", events,
                             "example_template", "<the user's example index template, exactly as they pasted it>"),
@@ -2546,6 +2597,34 @@ public class BuildPlan {
 
     private static boolean hasMissing(final Map<String, Object> pipeline) {
         return JsonValues.truthy(pipeline.get("missing"));
+    }
+
+    // Whether none of the pipelines has a check saying the step's output is older than an input of it (its own,
+    // by its name: seen in a probe, 2026-12-01, a stale indexing documentation reopened the events pipeline's step,
+    // and its own stayed done); the first such check is kept as why the step is reopened.
+    private static boolean current(final String step,
+                                   final List<Map<String, Object>> pipelines,
+                                   final List<String> checks,
+                                   final Predicate<String> stale,
+                                   final Map<String, String> reopened) {
+        for (final Map<String, Object> pipeline : pipelines) {
+            final String said = "Pipeline '" + pipeline.get("name") + "': ";
+            final Optional<String> found = checks.stream()
+                    .filter(check -> check.startsWith(said) && stale.test(check.substring(said.length())))
+                    .findFirst();
+            if (found.isPresent()) {
+                reopened.putIfAbsent(step, found.get());
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // A check saying a pipeline's documentation no longer shows it: its Field mapping older than its mapping or
+    // XSLT, its XSLT not what its mapping generates, or the documentation older than an input it was made from.
+    private static boolean staleDocumentation(final String check) {
+        return check.contains("Field mapping") || check.contains("differs")
+               || check.startsWith(BuildChecks.DOCUMENTATION_PREDATES);
     }
 
     private static boolean allNamed(final List<Map<String, Object>> pipelines, final Set<String> documented) {

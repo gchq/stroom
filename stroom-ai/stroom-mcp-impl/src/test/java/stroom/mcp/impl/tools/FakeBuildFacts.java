@@ -61,6 +61,8 @@ final class FakeBuildFacts implements BuildFacts {
     List<Long> eventsLeftOut = List.of();
     // Raw streams whose Events the build's pipeline made before its code last changed.
     List<Long> staleRaw = List.of();
+    // Why the catalogue is out of date (InputDigests), or null.
+    String catalogueStale;
     Map<String, List<Long>> unmapped = new LinkedHashMap<>();
     // Whether the source is catalogued (catalogued unless a test says not).
     boolean catalogued = true;
@@ -127,6 +129,11 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public boolean catalogued(final List<Map<String, Object>> docs) {
         return catalogued;
+    }
+
+    @Override
+    public Optional<String> catalogueStale(final String build) {
+        return Optional.ofNullable(catalogueStale);
     }
 
     @Override

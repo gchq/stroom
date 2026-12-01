@@ -205,6 +205,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private Provider<CatalogueNotes> catalogueNotesProvider;
     private Provider<ExistingTranslations> existingProvider;
     private Provider<InPlaceInduction> inPlaceProvider;
+    // Keeps the survey the catalogue was confirmed over; none in tests that make the tool themselves.
+    private Provider<InputDigests> inputDigests;
 
     @Inject
     CatalogueEventTypesTool(final RecordSourceNotesTool notes,
@@ -269,6 +271,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     @Inject
     void setInPlaceInduction(final Provider<InPlaceInduction> inPlace) {
         this.inPlaceProvider = inPlace;
+    }
+
+    /// Where the survey a confirmed catalogue was made over is kept (set by injection), so the plan reopens the
+    /// catalogue once the survey finds new kinds of event ([InputDigests]).
+    ///
+    /// @param inputDigests Keeps the inputs' digests.
+    @Inject
+    void setInputDigests(final Provider<InputDigests> inputDigests) {
+        this.inputDigests = inputDigests;
     }
 
     /// Where a build's records are read at its translation's input (set by injection; none in tests that make the
@@ -1447,6 +1458,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : "Every event type and the catch-all are confirmed: the catalogue is in the build's source "
                   + "notes, which draft_translation_mapping (build=) follows, a rule a way of recognising "
                   + "each event type."));
+        if (inputDigests != null) {
+            // Confirmed over the survey as it is now: a survey that finds new kinds of event later reopens it.
+            inputDigests.get().record(calling.build(), InputDigests.CATALOGUE, null, List.of(InputDigests.SURVEY));
+        }
         // A pipeline described in place: the confirmed catalogue written back beside it (decided 2026-11-25).
         final Optional<Map<String, Object>> inPlace = inPlaceProvider == null
                 ? Optional.empty()

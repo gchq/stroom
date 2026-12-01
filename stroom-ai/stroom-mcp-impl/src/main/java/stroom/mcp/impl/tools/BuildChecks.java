@@ -49,6 +49,9 @@ class BuildChecks {
     /// own edits never hold a promotion up.
     static final String BLOCKS = " (promotion waits for this)";
 
+    /// How a check says a pipeline's documentation is older than an input it was made from: followed by the input.
+    static final String DOCUMENTATION_PREDATES = "the documentation predates ";
+
     private static final Pattern DOC_MARK = Pattern.compile("<!-- stroom-mcp field-mapping ([0-9a-f]{16}) -->");
 
     private final BuildRecords buildRecords;
@@ -59,6 +62,8 @@ class BuildChecks {
     private final GeneratedDrift mappingDrift;
     // Each build's latest index plan; none in tests that make the checks themselves.
     private Provider<IndexPlans> plansProvider;
+    // What each output was made from; none in tests that make the checks themselves.
+    private Provider<InputDigests> inputsProvider;
 
     @Inject
     BuildChecks(final BuildRecords buildRecords,
@@ -79,6 +84,13 @@ class BuildChecks {
     @Inject
     void setPlans(final Provider<IndexPlans> plans) {
         this.plansProvider = plans;
+    }
+
+    /// @param inputs Says which input of a pipeline's documentation or evaluation report changed since it was
+    ///               written (set by injection).
+    @Inject
+    void setInputs(final Provider<InputDigests> inputs) {
+        this.inputsProvider = inputs;
     }
 
     /// @param docs A build's documents, as the plan lists them (`type`, `uuid`, `name`, `working_copy_of`).
@@ -131,6 +143,7 @@ class BuildChecks {
             final Optional<KeptMappings.KeptXslt> kept = keptMappings.keptXslt(uuid);
             if (kept.isEmpty()) {
                 mappingDrift.lostMappings(uuid).forEach(lost -> problems.add(said + lost));
+                inputsChanged(name, uuid, documented, problems, false);
                 return;
             }
             final Optional<String> drift = "translation".equals(kept.get().kept().kind())
@@ -140,6 +153,8 @@ class BuildChecks {
             if (plansProvider != null && "index".equals(kept.get().kept().kind())) {
                 // Saved from an earlier plan than the build's latest for its index (an amendment since).
                 plansProvider.get().behind(uuid).ifPresent(behind -> problems.add(said + behind));
+                // Made before the translation last changed: the Events may hold fields it doesn't place.
+                plansProvider.get().staleInputs(uuid).ifPresent(stale -> problems.add(said + stale));
             }
             // The feed's modules its XSLT imports, edited by hand: each said once, a warning (decided by the user,
             // 2026-11-24: promotion checks include the imported modules' drift).
@@ -153,7 +168,9 @@ class BuildChecks {
                                 String.valueOf(documented.get(name).get("uuid"))), DocumentationDoc.class)
                         .map(BuildRecords::bodyText)
                         .orElse("");
-                if (!mappingDigest(kept.get()).equals(docDigest(body))) {
+                if (mappingDigest(kept.get()).equals(docDigest(body))) {
+                    inputsChanged(name, uuid, documented, problems, false);
+                } else {
                     // The build's own change (the XSLT is what its mapping generates) blocks; a hand edit only warns.
                     final boolean blocks = "translation".equals(kept.get().kept().kind()) && drift.isEmpty();
                     problems.add(said + "the documentation's Field mapping predates the current mapping or XSLT "
@@ -161,12 +178,48 @@ class BuildChecks {
                                  + "stream_ids=<its sample streams> change=<what changed>)" + (blocks
                             ? BLOCKS
                             : ""));
+                    inputsChanged(name, uuid, documented, problems, true);
                 }
+            } else {
+                inputsChanged(name, uuid, documented, problems, false);
             }
         } catch (final PipelineUnreadableException e) {
             // A pipeline Stroom can't load (a working copy of a production one with a property its element type
             // lost): one problem said, the build's other checks still made.
             problems.add(said + "Stroom can't load it: " + e.getMessage());
+        }
+    }
+
+    // Where the pipeline's documentation, or its evaluation report, was written before an input it was made from
+    // changed (InputDigests): the survey's kinds of event (an events pipeline's), or the pipeline's code. Said once
+    // the Field mapping's own mark matches, as that names the mapping or XSLT. The documentation left behind by a
+    // survey that read on is the build's own change, and holds promotion up; one by a change of code (by hand, say)
+    // only warns, as the Field mapping's mark does for a hand edit. markSaid: the mark said the documentation is out
+    // of date already.
+    private void inputsChanged(final String name,
+                               final String uuid,
+                               final Map<String, Map<String, Object>> documented,
+                               final List<String> problems,
+                               final boolean markSaid) {
+        if (inputsProvider == null) {
+            return;
+        }
+        final InputDigests inputs = inputsProvider.get();
+        final String build = inputs.buildOf(uuid).orElse(null);
+        final String said = "Pipeline '" + name + "': ";
+        if (documented.containsKey(name) && !markSaid) {
+            inputs.changed(build, InputDigests.documentation(uuid), uuid).ifPresent(changed -> problems.add(said
+                    + DOCUMENTATION_PREDATES + changed.said() + " (write_documentation build=<this build> "
+                    + "pipeline_uuid='" + uuid + "' stream_ids=<its sample streams> change=<what changed>)"
+                    + (InputDigests.SURVEY.equals(changed.input())
+                    ? BLOCKS
+                    : "")));
+        }
+        if (documented.containsKey(name + WriteDocumentationTool.EVALUATION)) {
+            inputs.changed(build, InputDigests.evaluation(uuid), uuid).ifPresent(changed -> problems.add(said
+                    + "the evaluation report predates " + changed.said() + " (evaluate_pipeline pipeline_uuid='"
+                    + uuid + "' again, then write_documentation evaluation=true with what it finds, if the user "
+                    + "wants it kept)"));
         }
     }
 

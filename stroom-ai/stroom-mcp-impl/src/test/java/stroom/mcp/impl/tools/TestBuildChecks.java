@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.documentation.shared.DocumentationDoc;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -180,8 +182,68 @@ class TestBuildChecks {
                 "Pipeline 'Other': Stroom can't load it: Unknown property 'foo'");
     }
 
+    @Test
+    void aDocumentationWrittenBeforeTheSurveyFoundNewKindsOfEventIsSaid() {
+        // External test note 7 (2026-12-01): the user had the survey expanded after the documentation was written,
+        // and nothing said the documentation was out of date.
+        world.records().recordPassed(new DocRef(PipelineDoc.TYPE, "p", "Acme"), BuildRecords.STEPPED, null, null);
+        final String survey = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Survey", "s").getUuid();
+        surveyFound(survey, "login");
+        final EventsFreshness freshness = Mockito.mock(EventsFreshness.class);
+        Mockito.when(freshness.codeDigest("p")).thenReturn(Optional.of("c1"));
+        final InputDigests inputs = new InputDigests(world::records, world::guard, world.documentAccess,
+                () -> freshness);
+        inputs.record(BUILD, InputDigests.documentation("p"), "p", List.of(InputDigests.SURVEY, InputDigests.CODE));
+        inputs.record(BUILD, InputDigests.evaluation("p"), "p", List.of(InputDigests.CODE));
+        final BuildChecks checks = checks(Mockito.mock(GeneratedDrift.class));
+        checks.setInputs(() -> inputs);
+        final List<Map<String, Object>> docs = List.of(
+                FakeBuildFacts.doc(PipelineDoc.TYPE, "p", "Acme"),
+                FakeBuildFacts.doc(DocumentationDoc.TYPE, "d", "Acme"),
+                FakeBuildFacts.doc(DocumentationDoc.TYPE, "e", "Acme" + WriteDocumentationTool.EVALUATION));
+        assertThat(checks.checks(docs)).isEmpty();
+
+        surveyFound(survey, "login", "logout");
+
+        assertThat(checks.checks(docs)).singleElement().asString()
+                .startsWith("Pipeline 'Acme': " + BuildChecks.DOCUMENTATION_PREDATES + "the survey (it found new "
+                            + "kinds of event since)")
+                .endsWith(BuildChecks.BLOCKS);
+
+        // The code changed too (by hand, say): the documentation's first changed input is said, and the evaluation
+        // report's; neither holds promotion up for the code.
+        Mockito.when(freshness.codeDigest("p")).thenReturn(Optional.of("c2"));
+        surveyFound(survey, "login");
+        assertThat(checks.checks(docs)).containsExactly(
+                "Pipeline 'Acme': " + BuildChecks.DOCUMENTATION_PREDATES + "the pipeline's current code "
+                + "(write_documentation build=<this build> pipeline_uuid='p' stream_ids=<its sample streams> "
+                + "change=<what changed>)",
+                "Pipeline 'Acme': the evaluation report predates the pipeline's current code (evaluate_pipeline "
+                + "pipeline_uuid='p' again, then write_documentation evaluation=true with what it finds, if the user "
+                + "wants it kept)");
+    }
+
+    // The survey doc, as having found these kinds of event.
+    private void surveyFound(final String uuid, final String... kinds) {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        for (final String kind : kinds) {
+            shapes.put("kv:action=" + kind, Map.of("count", 1L, "streams", List.of(1L), "examples", List.of()));
+        }
+        world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("ACME - Survey").version("v0")
+                .data(SurveyDoc.render(mapOf("feed", "ACME", "format", "key value", "streams_read",
+                        List.of(1L), "surveys", List.of(), "saturated", true, "shapes", shapes))).build());
+    }
+
     private BuildChecks checks(final GeneratedDrift drift) {
         return new BuildChecks(world.records(), world.pipelineShapes, agreements, keptMappings, world.documentAccess,
                 drift);
+    }
+
+    private static Map<String, Object> mapOf(final Object... keysAndValues) {
+        final Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i < keysAndValues.length; i += 2) {
+            map.put((String) keysAndValues[i], keysAndValues[i + 1]);
+        }
+        return map;
     }
 }

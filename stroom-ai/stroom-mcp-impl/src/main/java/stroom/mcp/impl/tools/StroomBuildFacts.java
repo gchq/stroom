@@ -108,6 +108,8 @@ class StroomBuildFacts implements BuildFacts {
 
     private Provider<SourceTypeRegistries> registriesProvider;
     private Provider<ExistingTranslations> existingProvider;
+    // What each of a build's outputs was made from; none in tests that make the facts themselves.
+    private Provider<InputDigests> inputsProvider;
     // Says which Lucene index a pipeline writes to; none in tests that make this themselves.
     private Provider<IndexingRuns> indexingRunsProvider;
     private final WriteGuard guard;
@@ -182,6 +184,26 @@ class StroomBuildFacts implements BuildFacts {
     @Inject
     void setExistingTranslations(final Provider<ExistingTranslations> existing) {
         this.existingProvider = existing;
+    }
+
+    /// What each of a build's outputs was made from (set by injection; none in tests that make the facts
+    /// themselves, where nothing is out of date).
+    ///
+    /// @param inputs The inputs' digests.
+    @Inject
+    void setInputDigests(final Provider<InputDigests> inputs) {
+        this.inputsProvider = inputs;
+    }
+
+    @Override
+    public Optional<String> catalogueStale(final String build) {
+        return inputsProvider == null
+                ? Optional.empty()
+                : inputsProvider.get().changed(build, InputDigests.CATALOGUE, null)
+                        .map(changed -> "The catalogue was confirmed before " + changed.said() + ": "
+                                        + CatalogueEventTypesTool.NAME + " build=" + build + " lists the evidence "
+                                        + "again; propose event types for the new kinds (or say which existing "
+                                        + "ones recognise them), then confirm=true");
     }
 
     @Override

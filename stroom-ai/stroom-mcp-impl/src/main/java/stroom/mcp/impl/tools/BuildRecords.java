@@ -111,6 +111,10 @@ public class BuildRecords {
     /// amended (draft_index_mapping) or saved with the indexing XSLT (save_xslt), so an amendment outlives the
     /// session and the node (decided by the user, 2026-12-01).
     public static final String INDEX_PLANS = "index_plans";
+    /// The record's key for the digests of the inputs each of the build's outputs and decisions was made from, by
+    /// output (e.g. `catalogue`, `documentation <pipeline uuid>`), each a map of input (`survey`, `code`,
+    /// `mapping`) to its digest then ([InputDigests]; decided by the user, 2026-12-01).
+    public static final String INPUT_DIGESTS = "input_digests";
     /// The record's key for the stages the user said the build is not to do (build_status skip_stage=), as the plan
     /// names them (decided by the user, 2026-12-01: kept in the record, not one node's memory).
     public static final String SKIPPED_STAGES = "skipped_stages";
@@ -405,6 +409,36 @@ public class BuildRecords {
             final Map<String, Object> plans = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(INDEX_PLANS)));
             plans.put(indexName, plan);
             state.put(INDEX_PLANS, plans);
+        });
+    }
+
+    /// @param build  A build's name, or null.
+    /// @param output One of its outputs, as [InputDigests] names them.
+    /// @return The digests of the inputs it was made from ([#INPUT_DIGESTS]), by input; empty when none were kept.
+    public Map<String, String> inputDigests(final String build, final String output) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(output)) {
+            return Map.of();
+        }
+        final Map<String, String> digests = new LinkedHashMap<>();
+        JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(load(build).get(INPUT_DIGESTS)).get(output))
+                .forEach((input, digest) -> digests.put(String.valueOf(input), String.valueOf(digest)));
+        return digests;
+    }
+
+    /// Keeps the digests of the inputs an output of the build was made from, in place of those kept before.
+    ///
+    /// @param build   A build's name.
+    /// @param output  The output, as [InputDigests] names them.
+    /// @param digests Each input's digest.
+    /// @return The record as saved.
+    public Map<String, Object> rememberInputDigests(final String build,
+                                                    final String output,
+                                                    final Map<String, String> digests) {
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> {
+            final Map<String, Object> outputs = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(INPUT_DIGESTS)));
+            outputs.put(output, new LinkedHashMap<>(digests));
+            state.put(INPUT_DIGESTS, outputs);
         });
     }
 
