@@ -61,6 +61,7 @@ user_knows: >
   ("[TECHSUPPORT][SSO][Remote ip = ...][Username = ...] [ICAUUID=...] Message = ... {k=v,k=v}"). Times are GMT.
   Users' Ids stay whole. The index's custom namespace is netscaler at first; later the user wants citrix_adc. Once
   the index template is agreed, the user commits it in Kibana and says so in the form.
+  The system is NetScaler. The environment is Eval.
 later_streams: {resource: eval-1201/survey-growth/survey-growth-later.json, after: translation}
 streams: {resource: eval-1201/survey-growth/survey-growth.json}
 expected:

@@ -35,6 +35,7 @@ user_knows: >
   \x1d separator are auditd's own names for the numeric ids. The ASA's masked user (*****) is not a user. In the
   portal's query string, + and %20 are spaces, and tag may be given more than once. Users' Ids stay as written
   (LOCAL\eli.vasquez stays whole). The AUDIT line's detail '-' means none.
+  The environment is Eval.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), an event type a device's kind of line.
   type_ids: {min_distinct: 33}

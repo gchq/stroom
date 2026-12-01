@@ -26,6 +26,7 @@ user_knows: >
   durationMs: the user is the same as the user property); AuditLogger lines are "AUDIT" then action=, result=,
   account= (the user again) and reason= (quoted when it has a space). The NDC is the thread again and locationInfo's
   class the logger again. The system is Ledger.
+  The environment is Eval.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.

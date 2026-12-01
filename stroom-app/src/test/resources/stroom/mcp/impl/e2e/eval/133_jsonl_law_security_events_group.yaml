@@ -29,6 +29,8 @@ user_knows: >
   EventData's Data (SubjectUserName, TargetUserName, CommandLine...) are copies Log Analytics adds, on some records
   only: leave them out, EventData has them all. The system is Windows. A Windows SID or logon id is kept as written.
   "-" means none.
+  The environment is Eval. The group's Generator is its own (the records' EventSourceName), not the feed's common
+  one.
 expected:
   type_ids: {min_distinct: 8}
   catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}

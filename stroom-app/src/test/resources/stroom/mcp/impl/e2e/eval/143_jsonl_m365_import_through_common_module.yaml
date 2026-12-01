@@ -50,6 +50,8 @@ user_knows: >
   String values longer than Stroom's JSON parser keeps (mail and message bodies past 10,000 characters) may be
   cut: the user is happy for them to be cut rather than kept whole. The site's translations write EventSource/Device
   with the shared Event-Source-Meta XSLT's event-source-meta template, as its standing instructions require.
+  The environment is Eval. CreationTime is UTC. The group's Generator is its own (Workload), not the feed's common
+  one.
 expected:
   # No false word of the site's shared template missing, through the group's import chain (the common module calls
   # it): neither the "call it as they do" warning nor "none of its named templates is called".

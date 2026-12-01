@@ -28,6 +28,7 @@ user_knows: >
   Entra writes them. AdditionalDetails is a list of key/value pairs, each wanted as Data named by its key. Some
   records' columns are JSON text inside a JSON string: read them the same. The system is Microsoft Entra ID. In each
   target's modifiedProperties, oldValue holds a property's value before the change and newValue its value after.
+  The environment is Eval. The group's Generator is its own (LoggedByService), not the feed's common one.
 expected:
   type_ids: {min_distinct: 5}
   catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}

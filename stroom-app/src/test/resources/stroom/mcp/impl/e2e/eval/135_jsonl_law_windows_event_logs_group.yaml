@@ -24,6 +24,7 @@ user_knows: >
   providers) unnamed, in their order; every one is wanted, an unnamed one named by its place (param1, param2...).
   ParameterXml holds the same values again: leave it out. UserName is the account the event ran as, DOMAIN\user, N/A
   for none. "(NULL)" means none. The system is Windows. RenderedDescription is the event's message.
+  The environment is Eval. The group's Generator is its own (the records' Source), not the feed's common one.
 expected:
   description_every_event: true
   type_ids: {min_distinct: 6}

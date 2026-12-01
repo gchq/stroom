@@ -25,6 +25,7 @@ user_knows: >
   Hashes Data holds four hashes (SHA1, MD5, SHA256, IMPHASH), each wanted on its own. 4719's AuditPolicyChanges lists
   the changes made, comma-separated. A Remote Desktop session's Address is the client's IP address, or LOCAL for one
   at the console. Users' Ids without the domain (EXAMPLE\ari.bloom is ari.bloom). The system is Windows.
+  The environment is Eval.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.

@@ -29,6 +29,8 @@ user_knows: >
   text" to the brace, and {k=v,k=v} braces; every pair wanted as Data named by its key unless it has an element of its
   own. For sshd, the user, the source address and port, the method and a public key's type and fingerprint. A
   source or destination "address:port" is both. The system is the network edge.
+  The environment is Eval. The group's Generator is its own (a CEF record's DeviceProduct, NetScaler for the
+  NetScaler's syslog, the ProcessName for sshd), not the feed's common one.
 expected:
   type_ids: {min_distinct: 12}
   catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}

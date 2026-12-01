@@ -31,6 +31,7 @@ user_knows: >
   MailAccessType, ConsumptionMethod and DistributionMethod are properties of the record, not what was done.
   Users' Ids stay whole, with their domain (eli.vasquez@example.org): don't split the domain off. The system is
   Microsoft 365.
+  The environment is Eval. CreationTime is UTC.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), one event type an operation.
   type_ids: {min_distinct: 14}

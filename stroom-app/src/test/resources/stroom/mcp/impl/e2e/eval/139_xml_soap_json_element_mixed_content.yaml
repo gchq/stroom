@@ -18,6 +18,7 @@ user_knows: >
   The caller is the WS-Security UsernameToken's Username. PreferencesJson is JSON: channel, optIn and topics, a list
   of topics each wanted on its own. The Note is rich text: its words are what matter, bold or not. The records have no
   time in them: the time Stroom received them will do. The system is Customer Service.
+  The environment is Eval.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.
