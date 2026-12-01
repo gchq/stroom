@@ -184,6 +184,20 @@ class TestDraftPairs extends DraftFixtures {
                 .noneMatch(warning -> warning.contains("leave text unread"));
     }
 
+    @Test
+    void recordsWithoutTheTextHaveNothingLeftUnread() {
+        // Seen in eval case 136: records of another source type lack the text a pairs entry reads, and the check
+        // failed on them.
+        final String text = lines(n -> "user=alice" + n + " msg=Launch requested now src=10.0.0." + n) + "\n"
+                            + "{\"time\": \"2026-11-20T10:09:00Z\", \"host\": \"gw9\"}";
+        final Map<String, Object> mapping = TestDraftMapping.decided(mappingOf(DraftMapping.draft(List.of(text),
+                "Gateway", "Gateway", "Test", null, null, null)));
+        final List<Object> records = new ArrayList<>(LocalCheck.sampleRecords(mapping(mapping), text, null)
+                .records());
+        assertThat(JsonValues.strings(LocalCheck.checkMapping(mapping(mapping), records).get("warnings")))
+                .anySatisfy(warning -> assertThat(warning).contains("leave text unread in 6 of 6 sample records"));
+    }
+
     // JSON lines, each with a message holding the text the function gives.
     private static String lines(final IntFunction<String> message) {
         return IntStream.range(0, 6).mapToObj(n -> {

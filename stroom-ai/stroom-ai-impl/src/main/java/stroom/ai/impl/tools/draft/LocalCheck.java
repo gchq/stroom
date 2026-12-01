@@ -2141,7 +2141,8 @@ public final class LocalCheck {
                     final String text = extracted != null
                             ? extracted
                             : valueOf(records.get(n), field);
-                    if (ToolText.isBlank(text)) {
+                    // A record without the text (another source type's) has nothing left unread.
+                    if (text == null || ToolText.isBlank(text)) {
                         continue;
                     }
                     held++;
