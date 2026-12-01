@@ -71,7 +71,7 @@ public final class SurveyDoc {
     /// chose to stop at: settled, as a part read deeper and stopped is.
     public static final String STOPPED_STREAMS = "stopped_streams";
     /// The state's key for the user's going ahead with the survey as it is (`at`, `streams_read`): covered as far
-    /// as they chose, until the survey reads on.
+    /// as they chose, until reading on finds a new kind of event.
     public static final String ACCEPTED = "accepted";
     /// The state's key for where its records were read, when not as the parser reads them:
     /// [#AT_TRANSLATION_INPUT] for a pipeline described in place (or copied) whose translation a pre-processor
@@ -318,7 +318,6 @@ public final class SurveyDoc {
                 : List.of();
         merged.put("streams_read", sortedUnion((Collection<Object>) merged.get("streams_read"), resultStreams));
         merged.put(STREAMS_IN_PART, inPart(merged, result, resultStreams));
-        merged.put("saturated", JsonValues.truthy(result.get("saturated")));
         // The fields that tell the feed's kinds of event apart, chosen once (KindFields): kept for later calls.
         if (result.get(KIND_FIELDS) != null) {
             merged.put(KIND_FIELDS, result.get(KIND_FIELDS));
@@ -347,10 +346,15 @@ public final class SurveyDoc {
         }
         if (result.get(ACCEPTED) != null) {
             merged.put(ACCEPTED, result.get(ACCEPTED));
-        } else if (!resultStreams.isEmpty()) {
-            // Read on since: covered or not by what it reads now.
+        } else if (!resultStreams.isEmpty() && result.get("new_shapes") instanceof final Number found
+                   && found.intValue() > 0) {
+            // Read on since, and new kinds of event found: covered or not by what it reads now. Reading on that
+            // finds nothing new leaves the go-ahead standing (decided by the user, 2026-12-01; seen in lane 5a's
+            // review: any read-on dropped it, and the plan sent the agent back to the survey at indexing time).
             merged.remove(ACCEPTED);
         }
+        // Covered while the user's go-ahead stands, whatever a later call read.
+        merged.put("saturated", JsonValues.truthy(result.get("saturated")) || merged.get(ACCEPTED) != null);
         // How far each part read only in part has been read, and what the user chose for it (survey_feed's
         // SurveyDepth), by stream:part: a later call reads on from there, or doesn't ask again.
         if (result.get("depth") instanceof final List<?> depth && !depth.isEmpty()) {

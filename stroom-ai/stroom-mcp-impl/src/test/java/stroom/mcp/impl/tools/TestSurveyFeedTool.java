@@ -1563,6 +1563,30 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void theUsersGoAheadStandsUntilReadingOnFindsANewKindOfEvent() {
+        // Decided by the user (2026-12-01): the go-ahead stands unless reading on finds new shapes.
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, logins(3), false);
+        json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\"}"));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", SurveyFeedTool.ACCEPT));
+        json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"accept_as_is\": \"true\"}",
+                user.context()));
+        stream(8, "ACME-VPN", 1, logins(2), false);
+
+        final Map<String, Object> same = json(call("{\"stream_ids\": [8], \"build\": \"acme-v1\"}"));
+
+        assertThat(same).containsEntry("new_shapes", 0).containsEntry("saturated", true);
+        assertThat((String) same.get("coverage")).startsWith("covered as far as the user chose");
+        assertThat(surveyState()).containsKey(SurveyDoc.ACCEPTED);
+        stream(9, "ACME-VPN", 2, "time=2026-10-01T11:00:00Z action=logout session=s1\n", false);
+
+        final Map<String, Object> found = json(call("{\"stream_ids\": [9], \"build\": \"acme-v1\"}"));
+
+        assertThat(found).containsEntry("new_shapes", 1).containsKey("go_ahead");
+        assertThat(surveyState()).doesNotContainKey(SurveyDoc.ACCEPTED);
+    }
+
+    @Test
     void theUsersYesInTheChatIsTakenAsAcceptAsIsTrue() {
         // Seen: told to ask the user in the chat and pass their answer, the agent passed 'true' for their yes, and
         // was told to ask them again, for ever.

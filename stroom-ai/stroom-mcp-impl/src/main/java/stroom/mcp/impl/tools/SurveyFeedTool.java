@@ -845,6 +845,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         noteScope(result, scopes, reading, depth, keptSources, profiles);
         settleInPart(call, context, request, result, reading, depth, state, !chosen.isEmpty() || exhausted);
         noteGone(result, gone, dropped);
+        noteGoAhead(result, state);
         if (atInput) {
             result.put(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);
         }
@@ -876,6 +877,29 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             buildRecords.get().forgetSourceTypeAnswer(build, feed);
         }
         return withSourcesSaid(keptResult, build, feed);
+    }
+
+    // The user's go-ahead with the survey as it is, where they gave one: it stands while reading on finds no new kind
+    // of event, and lapses once it finds one (decided by the user, 2026-12-01; SurveyDoc.merge keeps the state).
+    private static void noteGoAhead(final Map<String, Object> result, final Map<String, Object> state) {
+        if (state == null || state.get(SurveyDoc.ACCEPTED) == null
+            || JsonValues.listOrEmpty(result.get("streams_read")).isEmpty()) {
+            return;
+        }
+        final int found = result.get("new_shapes") instanceof final Number number
+                ? number.intValue()
+                : 0;
+        if (found == 0) {
+            result.put("saturated", true);
+            result.put("coverage", "covered as far as the user chose: they went ahead with the survey as it is, and "
+                                   + "reading on found no new kind of event");
+            result.put("hint", "The user's go-ahead with the survey as it is still stands: go on with the plan "
+                               + "(build_status).");
+        } else {
+            result.put("go_ahead", "The user's go-ahead with the survey as it is no longer stands: reading on found "
+                                   + found + " new kind(s) of event, so the survey is covered or not by what it "
+                                   + "reads now.");
+        }
     }
 
     // How much of each stream a call reads: a sample's streams, and a feed's last, read whole (up to the most

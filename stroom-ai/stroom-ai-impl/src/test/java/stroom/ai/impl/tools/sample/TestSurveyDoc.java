@@ -223,4 +223,43 @@ class TestSurveyDoc {
         assertThat(SurveyDoc.readFor(SurveyDoc.merge(merged, all, Map.of(), 2, "last"), 2L))
                 .containsExactly(SourceTypeScope.ALL);
     }
+
+    @Test
+    void theUsersGoAheadStandsWhenReadingOnFindsNothingNew() {
+        // Decided by the user (2026-12-01): the go-ahead stands unless reading on finds new shapes. Seen (lane 5a):
+        // any read-on dropped it, and the plan sent the agent back to the survey at indexing time.
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("fields:action | action=login", shape(5, 1, "{\"action\": \"login\"}", 0));
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 5, false), shapes, 2, "now");
+        final Map<String, Object> goAhead = result(List.of(), 0, true);
+        goAhead.put("new_shapes", 0);
+        goAhead.put(SurveyDoc.ACCEPTED, SampleProfiler.map("at", "now", "streams_read", List.of(1L)));
+        SurveyDoc.merge(state, goAhead, Map.of(), 2, "now");
+        final Map<String, Map<String, Object>> same = new LinkedHashMap<>();
+        same.put("fields:action | action=login", shape(2, 2, "{\"action\": \"login\"}", 0));
+        final Map<String, Object> readOn = result(List.of(2L), 2, false);
+        readOn.put("new_shapes", 0);
+
+        final Map<String, Object> merged = SurveyDoc.merge(state, readOn, same, 2, "later");
+
+        assertThat(merged).containsKey(SurveyDoc.ACCEPTED).containsEntry("saturated", true);
+    }
+
+    @Test
+    void theUsersGoAheadLapsesWhenReadingOnFindsANewShape() {
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("fields:action | action=login", shape(5, 1, "{\"action\": \"login\"}", 0));
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 5, false), shapes, 2, "now");
+        final Map<String, Object> goAhead = result(List.of(), 0, true);
+        goAhead.put("new_shapes", 0);
+        goAhead.put(SurveyDoc.ACCEPTED, SampleProfiler.map("at", "now", "streams_read", List.of(1L)));
+        SurveyDoc.merge(state, goAhead, Map.of(), 2, "now");
+        final Map<String, Map<String, Object>> more = new LinkedHashMap<>();
+        more.put("fields:action | action=logout", shape(1, 2, "{\"action\": \"logout\"}", 0));
+        final Map<String, Object> readOn = result(List.of(2L), 1, false);
+
+        final Map<String, Object> merged = SurveyDoc.merge(state, readOn, more, 2, "later");
+
+        assertThat(merged).doesNotContainKey(SurveyDoc.ACCEPTED).containsEntry("saturated", false);
+    }
 }
