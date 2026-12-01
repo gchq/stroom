@@ -174,14 +174,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // become Unknown, the user declined, and the agent was sent back to the same proposal).
     private static final String NOT_RECORDED = "proposals_not_recorded";
     private static final String WHY = "why";
-    // What the agent is told of fields kept as Data whose meaning an element carries (asked for by the user
-    // 2026-11-22: worded more strongly, with an example of the call; 2026-11-23, chat 187: one test, the element that
-    // means it, as a setting's value was put in a Description the schema "had a home for").
-    private static final String SHOULD_BE_TYPED = "These fields should be typed: each one whose meaning an element "
-                                                  + "carries belongs in a placement at the element that means it, "
-                                                  + "from what you know of the source; the rest stay as Data. Never "
-                                                  + "put a value in an element that means something else (e.g. a "
-                                                  + "setting's value in a Description). ";
+    // What the agent is asked of the Data fields it hasn't accounted for (decided by the user 2026-12-01, decision 6,
+    // restating 2026-11-23: typing pressure put fields in elements meaning something else, chat 187; so keeping a
+    // field as Data is as good an answer as placing it, worded neutrally, and nothing is refused for them).
+    private static final String ACCOUNT_FOR_DATA = "Before confirm=true, account for each: place it at the element "
+                                                   + "that means it, from what you know of the source, or keep it "
+                                                   + "as Data, saying why (op: change, kept_as_data: {\"<field>\": "
+                                                   + "\"<why>\"}); either is an answer, and nothing is refused for "
+                                                   + "them. Never put a value in an element that means something "
+                                                   + "else (e.g. a setting's value in a Description). ";
     static final String STREAMS = "streams";
     // What the proposals changed since the set was shown (the user's amendments, from the form or the chat), kept
     // until the set is confirmed: the amended event types are worth a look when it is shown again.
@@ -1138,21 +1139,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                      + "(check.unplaced), e.g. " + said(check.unplaced().getFirst()) + ": give those event types "
                      + "placements (op: change, placements) before their set is put to the user.");
         }
-        final List<String> couldType = check.typing().entrySet().stream()
-                .filter(entry -> entry.getValue().couldType() != null)
+        final List<String> toAccount = check.typing().entrySet().stream()
+                .filter(entry -> entry.getValue().toAccount() != null)
                 .map(Map.Entry::getKey)
                 .toList();
-        if (!couldType.isEmpty()) {
-            said.add("Most fields of " + String.join(", ", couldType.subList(0, Math.min(5, couldType.size())))
-                     + (couldType.size() > 5
-                    ? " (and " + (couldType.size() - 5) + " more)"
-                    : "") + " are kept as Data (check.typing.<TypeId>.could_type: the fields, the schema's "
-                     + "elements below the action element and in EventSource, the arrays of objects a for_each "
-                     + "group could type, the name/value lists with their pairs' names, and the old/new lists with "
-                     + "their properties' names; the schema's elements "
-                     + "every one of them has open said once, in "
-                     + "check." + CatalogueCheckResult.COULD_TYPE_ALL + "). " + SHOULD_BE_TYPED
-                     + typingExample(couldType.getFirst()));
+        if (!toAccount.isEmpty()) {
+            said.add("Data fields not yet accounted for in " + String.join(", ", toAccount.subList(0,
+                    Math.min(5, toAccount.size()))) + (toAccount.size() > 5
+                    ? " (and " + (toAccount.size() - 5) + " more)"
+                    : "") + " (check.typing.<TypeId>." + CatalogueCheckResult.TO_ACCOUNT + ": each field with its "
+                     + "fill rate and an example, the schema's elements below the action element and in "
+                     + "EventSource, the lists of things, the name/value lists with their pairs' names and the "
+                     + "old/new lists with their properties' names; the elements every one of them has open said "
+                     + "once, in check." + CatalogueCheckResult.ELEMENTS_ALL + "). " + ACCOUNT_FOR_DATA
+                     + typingExample(toAccount.getFirst()));
         }
         if (check.uncatalogued().records() > 0) {
             said.add(check.uncatalogued().records() + " record(s) no event type recognises (check.uncatalogued, by "
@@ -1923,13 +1923,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return new LinkedHashMap<>(NullSafe.map(JsonValues.map(notesNow.get(RecordSourceNotesTool.CONFIRMING))));
     }
 
-    // An example of the call placing fields, for the event type named (the element and field an illustration only:
-    // which field goes where is the agent's to say).
+    // An example of the call accounting for fields, placed and kept as Data, for the event type named (the element and
+    // field an illustration only: which field goes where is the agent's to say).
     private static String typingExample(final String typeId) {
         return "E.g. " + NAME + " proposals=[{\"op\": \"change\", \"type_id\": \"" + typeId + "\", "
                + "\"placements\": [{\"path\": \"Folder/Path\", \"field\": \"<the field holding the folder's "
-               + "path>\"}]}] (the path below the action element, or from EventSource/ as EventSource/Client/Name, one "
-               + "placement per field, at the element that means it; a name/value list's pair by its name, "
+               + "path>\"}], \"kept_as_data\": {\"<a field no element means>\": \"<why>\"}}] (the path below "
+               + "the action element, or from EventSource/ as EventSource/Client/Name, one placement per field, "
+               + "at the element that means it; a name/value list's pair by its name, "
                + "{\"path\": \"Configuration/Name\", \"pair\": {\"list\": \"<the list>\", \"name\": \"<the "
                + "pair's name>\"}}; an old/new list's property by its name for an Update's Before and After, "
                + "{\"path\": \"User/Name\", \"change\": {\"list\": \"<the list>\", \"name\": \"<the "

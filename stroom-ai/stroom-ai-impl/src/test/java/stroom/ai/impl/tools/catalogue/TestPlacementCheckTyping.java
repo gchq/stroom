@@ -113,7 +113,7 @@ class TestPlacementCheckTyping {
         final CatalogueCheckResult.Typing typing = check(sample(reading, lines), drafted, view).typing()
                 .get("View-Doc");
         assertThat(typing.typed()).isEqualTo(5);
-        assertThat(typing.note()).isNull();
+        assertThat(typing.toAccount()).isNull();
     }
 
     // The same fields in the draft's common entries: not counted either way (common to every event).
@@ -175,7 +175,33 @@ class TestPlacementCheckTyping {
         // fields are kept as Data (6 of 6; typed: 0)".
         assertThat(typing.typed()).isEqualTo(5);
         assertThat(typing.data()).isZero();
-        assertThat(typing.note()).isNull();
+        assertThat(typing.toAccount()).isNull();
+    }
+
+    @Test
+    void everyDataFieldIsListedToAccountForWhateverTheirShare() {
+        // External test note 4 (2026-12-01): four Data fields beside two typed said nothing, under the old note's 5
+        // and 80%. Each is listed with its fill rate and an example until placed or kept as Data with why.
+        final TranslationMapping reading = CatalogueSample.reading("json", null, null, null, null, null, null);
+        final List<String> lines = new ArrayList<>();
+        for (int n = 0; n < 4; n++) {
+            lines.add(ToolJson.dumps(Map.of("event", Map.of("Operation", "Launch", "User", "u" + n, "Resource",
+                    "Desktop" + n, "Remote_ip_address", "192.0.2." + n, "Vserver_ip", "198.51.100." + n, "Nat_ip",
+                    "203.0.113." + n, "Client_type", "Receiver"))));
+        }
+        final EventType launch = type("View-Resource", "View", "event.Operation", "Launch", "event.User",
+                List.of(placement("Resource/Name", "event.Resource")));
+
+        final CatalogueCheckResult check = check(sample(reading, lines), CatalogueCheck.Drafted.NONE, launch);
+        final CatalogueCheckResult.Typing typing = check.typing().get("View-Resource");
+
+        assertThat(typing.data()).as("the four and the vendor's code").isEqualTo(5);
+        assertThat(typing.toAccount().data()).containsExactlyInAnyOrder("event.Remote_ip_address (4/4, e.g. "
+                                                                        + "'192.0.2.0')",
+                "event.Vserver_ip (4/4, e.g. '198.51.100.0')", "event.Nat_ip (4/4, e.g. '203.0.113.0')",
+                "event.Client_type (4/4, e.g. 'Receiver')");
+        assertThat(check.refused()).isFalse();
+        assertThat(check.worthALookOf("View-Resource")).isEmpty();
     }
 
     private static CatalogueCheckResult bodyCheck(final EventType type, final CatalogueCheck.Drafted drafted) {

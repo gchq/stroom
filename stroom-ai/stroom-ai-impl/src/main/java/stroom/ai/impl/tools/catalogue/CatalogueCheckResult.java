@@ -75,9 +75,11 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     public static final int WHY_SHOWN = 5;
     /// The most values of a field the compact form lists for a type that may be several.
     public static final int VALUES_SHOWN = 10;
-    /// The compact form's key for the schema's elements every event type that could type more has open
-    /// (`schema`), said once in place of in each one's `could_type.schema`.
-    public static final String COULD_TYPE_ALL = "could_type_all";
+    /// The compact form's key for the schema's elements every event type with Data fields to account for has open
+    /// (`schema`), said once in place of in each one's `to_account.schema`.
+    public static final String ELEMENTS_ALL = "elements_all";
+    /// The key of an event type's Data fields to account for, in its typing.
+    public static final String TO_ACCOUNT = "to_account";
 
     /// Copies the parts.
     public CatalogueCheckResult {
@@ -168,8 +170,8 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     }
 
     /// @return The check as the tool's result gives it: counts and problems, the lists cut short, and the schema's
-    /// elements every event type that could type more has open said once ([#COULD_TYPE_ALL]), not in each one's
-    /// `could_type`.
+    /// elements every event type with Data fields to account for has open said once ([#ELEMENTS_ALL]), not in each
+    /// one's `to_account`.
     public Map<String, Object> toJson() {
         return json(false);
     }
@@ -209,7 +211,7 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         }
         final Map<String, Typing> shown = new LinkedHashMap<>();
         typing.forEach((typeId, one) -> {
-            if (full || one.note() != null || !one.fill().isEmpty()) {
+            if (full || one.toAccount() != null || !one.fill().isEmpty() || one.kept() > 0) {
                 shown.put(typeId, one);
             }
         });
@@ -219,9 +221,9 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         if (!shared.isEmpty()) {
             final Map<String, Object> all = new LinkedHashMap<>();
             all.put("schema", String.join("; ", shared));
-            all.put("said", "The schema's elements every event type in typing could still type, said once here in "
-                            + "place of in each one's could_type.schema: homes for each one's fields too.");
-            out.put(COULD_TYPE_ALL, all);
+            all.put("said", "The schema's elements every event type in typing has open, said once here in place of "
+                            + "in each one's " + TO_ACCOUNT + ".schema.");
+            out.put(ELEMENTS_ALL, all);
         }
         final Set<String> saidOnce = Set.copyOf(shared);
         final Map<String, Object> typed = new LinkedHashMap<>();
@@ -233,12 +235,12 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         return out;
     }
 
-    // The schema's homes every event type that could type more has open, in the first one's order, when two or
-    // more could (seen in chats 184 to 186: EventSource's elements and the Outcome, some 370 characters, repeated
-    // in each of 7 event types' could_type, and the typing cut after the first two in the chat's stub).
+    // The schema's elements every event type with Data fields to account for has open, in the first one's order,
+    // when two or more have (seen in chats 184 to 186: EventSource's elements and the Outcome, some 370 characters,
+    // repeated in each of 7 event types' list, and the typing cut after the first two in the chat's stub).
     private static List<String> sharedHomes(final Collection<Typing> shown) {
-        final List<CouldType> could = shown.stream()
-                .map(Typing::couldType)
+        final List<DataToAccount> could = shown.stream()
+                .map(Typing::toAccount)
                 .filter(Objects::nonNull)
                 .toList();
         if (could.size() < 2) {
@@ -628,32 +630,24 @@ public record CatalogueCheckResult(Map<String, Count> counts,
 
 
     /// How an event type's records are written: how many of their fields are typed (its placements, who acted, its
-    /// outcome) and how many kept as Data (the rest its records hold, but those common to every event).
+    /// outcome, and what the rule its translation starts from writes at elements of their own) and how many kept as
+    /// Data (the rest its records hold, but those common to every event and the vendor's code).
     ///
-    /// @param typed The fields typed.
-    /// @param data  The fields kept as Data.
-    /// @param fill  Each placed field's fill rate in the type's records, e.g. `7 of 9`.
-    /// @param note  Why it is worth a look (most of its fields kept as Data), or null: never a refusal.
-    /// @param couldType What the agent could type, given with the note (null without it): told to the agent in the
-    ///                  check's result, never to the user.
-    public record Typing(int typed, int data, Map<String, String> fill, String note, CouldType couldType) {
+    /// @param typed     The fields typed.
+    /// @param data      The fields kept as Data.
+    /// @param fill      Each placed field's fill rate in the type's records, e.g. `7 of 9`.
+    /// @param kept      How many of the Data fields the event type keeps as Data with why (`kept_as_data`).
+    /// @param toAccount The Data fields not yet accounted for (placed, or kept as Data with why: decision 6,
+    ///                  2026-12-01), with the schema's elements, or null when every one is: told to the agent in the
+    ///                  check's result, never to the user, and never refusing anything.
+    public record Typing(int typed, int data, Map<String, String> fill, int kept, DataToAccount toAccount) {
 
         /// Copies the fill rates, in order.
         public Typing {
             fill = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(fill, Map.of())));
         }
 
-        /// A typing with nothing said of what could be typed.
-        ///
-        /// @param typed The fields typed.
-        /// @param data  The fields kept as Data.
-        /// @param fill  Each placed field's fill rate.
-        /// @param note  Why it is worth a look, or null.
-        public Typing(final int typed, final int data, final Map<String, String> fill, final String note) {
-            this(typed, data, fill, note, null);
-        }
-
-        // As JSON, the schema's homes said once for every event type ([#COULD_TYPE_ALL]) left out.
+        // As JSON, the schema's elements said once for every event type ([#ELEMENTS_ALL]) left out.
         Map<String, Object> toJson(final Set<String> saidOnce) {
             final Map<String, Object> out = new LinkedHashMap<>();
             out.put("typed", typed);
@@ -661,11 +655,11 @@ public record CatalogueCheckResult(Map<String, Count> counts,
             if (!fill.isEmpty()) {
                 out.put("fill", fill);
             }
-            if (note != null) {
-                out.put("worth_a_look", note);
+            if (kept > 0) {
+                out.put("kept_as_data", kept);
             }
-            if (couldType != null) {
-                out.put("could_type", couldType.toJson(saidOnce));
+            if (toAccount != null) {
+                out.put(TO_ACCOUNT, toAccount.toJson(saidOnce));
             }
             return out;
         }
@@ -675,28 +669,29 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     // --------------------------------------------------------------------------------
 
 
-    /// What an event type that keeps most of its fields as Data could type (added 2026-11-22, eval case 56: the
-    /// agent placed only what the schema requires, and nothing told it what more it could type): the fields it
-    /// keeps as Data, and where the schema has homes below its action element. Generic: no field is matched to an
-    /// element by its name; the agent places what it knows of the source.
+    /// An event type's Data fields not yet accounted for (decided by the user 2026-12-01, decision 6: the agent
+    /// accounts for each, placed at the element that means it or kept as Data with why; keeping one as Data is as
+    /// good an answer, and nothing is refused for them): the fields, and the schema's elements below its action
+    /// element and in EventSource for the agent to judge by. Generic: no field is matched to an element by its name;
+    /// the agent says what it knows of the source.
     ///
-    /// @param data  The fields kept as Data, most filled first (capped), each with its fill rate and an example
-    ///              value, e.g. `event.Subject (3/3, e.g. 'Report 1')`.
+    /// @param data   The fields, the event type's own first (capped), each with its fill rate and an example value,
+    ///               e.g. `event.Subject (3/3, e.g. 'Report 1')`.
     /// @param homes  The schema's elements below the action element: those under the objects the event type writes,
     ///               then its action element's other children (capped), e.g. `Email: Id, Subject, From/EmailAddress`.
-    /// @param arrays The fields kept as Data whose values are arrays of objects, with their items' keys (capped;
-    ///               added 2026-11-22, chat 184: a team's members stayed Data), e.g. `event.Members: items with UPN,
-    ///               DisplayName — a for_each group on an element the schema repeats types each`.
-    public record CouldType(List<String> data, List<String> homes, List<String> arrays) {
+    /// @param arrays Those whose values are lists, with their items' keys (capped; chat 184: a team's members), the
+    ///               name/value lists with their pairs' names, and the old/new lists with their properties' names.
+    public record DataToAccount(List<String> data, List<String> homes, List<String> arrays) {
 
         /// Copies the lists.
-        public CouldType {
+        public DataToAccount {
             data = List.copyOf(Objects.requireNonNullElse(data, List.of()));
             homes = List.copyOf(Objects.requireNonNullElse(homes, List.of()));
             arrays = List.copyOf(Objects.requireNonNullElse(arrays, List.of()));
         }
 
-        // As JSON, the homes said once for every event type left out (and the schema with them, when that is all).
+        // As JSON, the elements said once for every event type left out (and the schema with them, when that is
+        // all).
         Map<String, Object> toJson(final Set<String> saidOnce) {
             final Map<String, Object> out = new LinkedHashMap<>();
             out.put("data", data);

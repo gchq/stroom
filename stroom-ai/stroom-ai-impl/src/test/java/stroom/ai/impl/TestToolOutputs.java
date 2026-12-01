@@ -301,7 +301,7 @@ class TestToolOutputs {
         check.put("problems", List.of(Map.of("type_id", "Authenticate-Logon", "problem", "its regex never matches")));
         check.put("unplaced", List.of(Map.of("field", "src_port", "problem", "not placed in any event type")));
         check.put("typing", Map.of("Process-Run", Map.of("typed", 2, "data", 9,
-                "could_type", Map.of("fields", List.of("pid -> Process/Id")))));
+                "to_account", Map.of("fields", List.of("pid -> Process/Id")))));
         result.put("check", check);
         result.put("notes", List.of("Ask the user for EventSource/System/Name.", "Decide the action element."));
         result.put("warnings", List.of("EventTime is left out when time is empty."));
@@ -318,7 +318,7 @@ class TestToolOutputs {
                 .containsPattern("check.problems:\n- \\{[^\n]*\"problem\":\"its regex never matches\"")
                 .containsPattern("check.unplaced:\n- \\{[^\n]*\"field\":\"src_port\"")
                 .contains("check.typing:\n- Process-Run: {")
-                .contains("\"could_type\":{\"fields\":[\"pid -> Process/Id\"]}")
+                .contains("\"to_account\":{\"fields\":[\"pid -> Process/Id\"]}")
                 .contains("notes:\n- Ask the user for EventSource/System/Name.\n- Decide the action element.")
                 .contains("warnings:\n- EventTime is left out when time is empty.")
                 // Empty or false parts aren't said.

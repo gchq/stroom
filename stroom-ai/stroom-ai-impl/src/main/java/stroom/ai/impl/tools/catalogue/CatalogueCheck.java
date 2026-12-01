@@ -51,6 +51,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -332,7 +333,8 @@ public final class CatalogueCheck {
     }
 
     /// The event types whose TypeId's verb (the part before its first `-`) is itself the name of an action element
-    /// of the schema (a child of EventDetail), but not the one its records are written as (seen in chat 182:
+    /// of the schema (a child of EventDetail, or a sibling of a nested one's), but not the one its records are written
+    /// as (seen in chat 182:
     /// `Move-MailToDeletedItems` written as Update). Worth a look only, never refused: a verb may be the source's
     /// word for what the element written means (an `Update-InboxRule` for a rule created).
     ///
@@ -340,7 +342,7 @@ public final class CatalogueCheck {
     /// @param schema The event-logging schema the action elements are read from.
     /// @return Each such event type, with why.
     static List<Problem> verbsOtherThanWritten(final List<EventType> types, final EventSchema schema) {
-        final List<String> elements = actionElements(schema);
+        final FieldNameNotes names = new FieldNameNotes(schema);
         final List<Problem> out = new ArrayList<>();
         for (final EventType type : types) {
             final String typeId = NullSafe.string(type.typeId()).strip();
@@ -349,9 +351,9 @@ public final class CatalogueCheck {
                 continue;
             }
             final String verb = typeId.substring(0, dash);
-            final String written = ToolText.split(ToolText.strip(type.eventDetail().strip(), "/"), "/").getFirst();
-            final Optional<String> element = elements.stream().filter(verb::equalsIgnoreCase).findFirst();
-            if (element.isPresent() && !element.get().equalsIgnoreCase(written)) {
+            final String written = ToolText.strip(type.eventDetail().strip(), "/");
+            // Another action element, a nested one's siblings among them (Deny for Network/Permit; decision 5).
+            if (names.otherActions(written).containsKey(verb.toLowerCase(Locale.ROOT))) {
                 out.add(new Problem(type.typeId(), -1, "its TypeId's verb " + verb + " is an action element of its "
                                                        + "own, but its records are written as " + written));
             }
@@ -359,9 +361,10 @@ public final class CatalogueCheck {
         return out;
     }
 
-    // The action elements: the children of EventDetail in its largest choice (Authenticate, View, ... Unknown),
-    // as the schema of the build's version has them; none when it has no EventDetail.
-    private static List<String> actionElements(final EventSchema schema) {
+    /// @param schema The event-logging schema.
+    /// @return The action elements: the children of EventDetail in its largest choice (Authenticate, View, ...
+    /// Unknown), as the schema of the build's version has them; none when it has no EventDetail.
+    static List<String> actionElements(final EventSchema schema) {
         final List<EventSchema.Child> chain;
         try {
             chain = schema.resolve("EventDetail");
@@ -462,7 +465,7 @@ public final class CatalogueCheck {
             final Map<String, CatalogueCheckResult.Typing> typing = new LinkedHashMap<>();
             final List<Problem> worthALook = new ArrayList<>();
             if (schema != null) {
-                placements(problems, unplaced, notChecked, typing);
+                placements(problems, unplaced, notChecked, typing, worthALook);
                 worthALook.addAll(verbsOtherThanWritten(types, schema));
             }
             final BitSet unparsedRecords = new BitSet(size);
@@ -558,7 +561,8 @@ public final class CatalogueCheck {
         private void placements(final List<Problem> problems,
                                 final List<Problem> unplaced,
                                 final List<Problem> notChecked,
-                                final Map<String, CatalogueCheckResult.Typing> typing) {
+                                final Map<String, CatalogueCheckResult.Typing> typing,
+                                final List<Problem> worthALook) {
             final PlacementCheck check = new PlacementCheck(schema, index, this::missing, catalogue, drafted,
                     when -> way(new Way(when, List.of())));
             for (int t = 0; t < types.size(); t++) {
@@ -567,6 +571,7 @@ public final class CatalogueCheck {
                 checked.problems().forEach(problem -> problems.add(new Problem(type.typeId(), -1, problem)));
                 checked.unplaced().forEach(problem -> unplaced.add(new Problem(type.typeId(), -1, problem)));
                 checked.notChecked().forEach(said -> notChecked.add(new Problem(type.typeId(), -1, said)));
+                checked.worthALook().forEach(said -> worthALook.add(new Problem(type.typeId(), -1, said)));
                 if (checked.typing() != null) {
                     typing.put(keys.get(t), checked.typing());
                 }

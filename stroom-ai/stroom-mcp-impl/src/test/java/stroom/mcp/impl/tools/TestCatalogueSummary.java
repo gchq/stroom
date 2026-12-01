@@ -152,22 +152,20 @@ class TestCatalogueSummary {
     }
 
     @Test
-    void mostFieldsKeptAsDataIsWorthALookNeverARefusal() {
-        // Decided by the user 2026-11-21: a high share of Data is a note, never a refusal.
+    void dataFieldsToAccountForAreTheAgentsNeverTheUsersNorARefusal() {
+        // Decision 6 (2026-12-01): the agent accounts for each Data field; the user's form isn't told of them, and
+        // nothing is refused (before: "most of its fields are kept as Data" was a note in the user's form).
         final List<EventType> set = List.of(type("View-MailItems", "View", null), type("Send-Mail", "Send", null));
         final CatalogueCheckResult plain = check(set, Map.of("View-MailItems", 3, "Send-Mail", 3));
-        final String note = "most of its fields are kept as Data (17 of 19; typed: 2): place each whose meaning an "
-                            + "element carries at the element that means it";
         final CatalogueCheckResult check = new CatalogueCheckResult(plain.counts(), List.of(), plain.uncatalogued(),
                 plain.unparsed(), List.of(), List.of(), List.of(), plain.order(), List.of(), Map.of(
-                "View-MailItems", new CatalogueCheckResult.Typing(2, 17, Map.of(), note),
-                "Send-Mail", new CatalogueCheckResult.Typing(6, 3, Map.of(), null)));
+                "View-MailItems", new CatalogueCheckResult.Typing(2, 17, Map.of(), 0,
+                        new CatalogueCheckResult.DataToAccount(List.of("event.ClientIP (3/3, e.g. '10.0.0.1')"),
+                                List.of(), List.of())),
+                "Send-Mail", new CatalogueCheckResult.Typing(6, 3, Map.of(), 3, null)));
 
         assertThat(check.refused()).isFalse();
-        assertThat(CatalogueSummary.unusual(set, check)).singleElement().satisfies(one -> {
-            assertThat(one.type().typeId()).isEqualTo("View-MailItems");
-            assertThat(one.why()).contains(note);
-        });
+        assertThat(CatalogueSummary.unusual(set, check)).isEmpty();
     }
 
     @Test

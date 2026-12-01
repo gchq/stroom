@@ -110,12 +110,12 @@ class TestPlacementCheck {
         // A search's advanced query holds And, Or and Not, which hold themselves and need nothing more: the example
         // of where a value goes below Query recursed without end (a StackOverflowError in the Pega e2e,
         // 2026-11-24).
-        // A search event type keeping most of its fields as Data is told where they could go, Query's children
-        // among them.
+        // A search event type with Data fields to account for is told the elements its action element has, Query's
+        // children among them.
         final EventType search = type("Search-Mail", "Search", "MailItemsAccessed", List.of(
                 placement("Query/Raw", "event.Subject")));
 
-        assertThat(String.valueOf(couldType(check(search), "Search-Mail").get("schema"))).contains("Query: ");
+        assertThat(String.valueOf(toAccount(check(search), "Search-Mail").get("schema"))).contains("Query: ");
     }
 
     @Test
@@ -361,7 +361,8 @@ class TestPlacementCheck {
     }
 
     @Test
-    void mostFieldsKeptAsDataIsOnlyWorthALook() {
+    void dataFieldsToAccountForRefuseNothing() {
+        // Decision 6 (2026-12-01): listed for the agent to account for, never refused, nothing said to the user.
         final EventType view = type("View-MailItems", "View", "MailItemsAccessed", List.of(
                 placement("Email/Subject", "event.Subject")));
 
@@ -371,36 +372,36 @@ class TestPlacementCheck {
         final CatalogueCheckResult.Typing typing = check.typing().get("View-MailItems");
         // Who acted and the subject.
         assertThat(typing.typed()).isEqualTo(2);
-        assertThat(typing.data()).isGreaterThanOrEqualTo(PlacementCheck.DATA_FIELDS_NOTED);
-        assertThat(typing.note()).startsWith("most of its fields are kept as Data")
-                .endsWith("place each whose meaning an element carries at the element that means it");
+        assertThat(typing.data()).isGreaterThanOrEqualTo(5);
+        assertThat(typing.toAccount()).isNotNull();
+        assertThat(check.worthALookOf("View-MailItems")).isEmpty();
     }
 
     @Test
-    void anEventTypeKeepingMostOfItsFieldsAsDataIsToldWhatCouldBeTyped() {
-        // Eval case 56: only what the schema requires placed, the rest kept as Data, and nothing told the agent what
-        // more it could type.
+    void anEventTypesDataFieldsAreListedWithTheSchemasElements() {
+        // Eval case 56: only what the schema requires placed, the rest kept as Data, and nothing told the agent which
+        // elements the schema has.
         final EventType view = type("View-MailItems", "View", "MailItemsAccessed", List.of(
                 placement("Email/Subject", "event.Subject")));
 
-        final Map<String, Object> couldType = couldType(check(view), "View-MailItems");
+        final Map<String, Object> toAccount = toAccount(check(view), "View-MailItems");
         // Small: it goes to the model with every check (EventSource's elements among them since 2026-11-22).
-        assertThat(ToolJson.dumps(couldType).length()).as(ToolJson.dumps(couldType)).isLessThan(1_200);
+        assertThat(ToolJson.dumps(toAccount).length()).as(ToolJson.dumps(toAccount)).isLessThan(1_200);
 
-        assertThat(strings(couldType.get("data")))
+        assertThat(strings(toAccount.get("data")))
                 .contains("event.MailboxOwnerUPN (1/1, e.g. 'al@acme.com')", "event.ClientIP (1/1, e.g. '10.0.0.9')")
                 // The vendor code recognising it, the field placed and who acted aren't listed.
                 .noneMatch(field -> field.startsWith("event.Operation ") || field.startsWith("event.Subject ")
                                     || field.startsWith("event.UserId "));
         // The event type's own fields first, those most records hold alike last (seen in eval case 56: the list began
         // with the fields every audit record carries, and the ones the schema has homes for were cut off).
-        final List<String> named = strings(couldType.get("data")).stream()
+        final List<String> named = strings(toAccount.get("data")).stream()
                 .map(field -> field.substring(0, field.indexOf(' ')))
                 .toList();
         assertThat(named.getFirst()).isEqualTo("event.MailboxOwnerUPN");
         assertThat(named.indexOf("event.LogonType")).isLessThan(named.indexOf("event.ClientIP"))
                 .isLessThan(named.indexOf("event.OrganizationId"));
-        assertThat(String.valueOf(couldType.get("schema")))
+        assertThat(String.valueOf(toAccount.get("schema")))
                 // The object it writes, then the action element's other children.
                 .startsWith("Email: ")
                 .contains("Subject", "Outcome: ", "Success", "other objects: ")
@@ -408,7 +409,7 @@ class TestPlacementCheck {
     }
 
     @Test
-    void whatCouldBeTypedIsCapped() {
+    void theDataFieldsToAccountForAreCapped() {
         final Map<String, Object> event = new LinkedHashMap<>();
         event.put("Operation", "FolderBind");
         event.put("UserId", "jo@acme.com");
@@ -419,27 +420,65 @@ class TestPlacementCheck {
         final CatalogueSample sample = CatalogueSample.read(READING, ToolJson.dumps(Map.of("event", event)), null,
                 LocalCheck.JSON_PARSER_CUT, null);
 
-        final Map<String, Object> couldType = couldType(CatalogueCheck.check(catalogue(view), sample, SCHEMA),
+        final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(view), sample, SCHEMA),
                 "View-Folder");
 
-        final List<String> data = strings(couldType.get("data"));
+        final List<String> data = strings(toAccount.get("data"));
         assertThat(data).hasSize(13);
         assertThat(data.getLast()).isEqualTo("… 18 more");
         assertThat(data.getFirst()).endsWith("…')");
-        assertThat(ToolJson.dumps(couldType).length()).isLessThan(1_500);
+        assertThat(ToolJson.dumps(toAccount).length()).isLessThan(1_500);
     }
 
     @Test
-    void anEventTypeMostlyTypedIsNotToldWhatCouldBeTyped() {
-        final EventType send = type("Send-Mail", "Send", "Send", List.of(
+    void dataFieldsKeptWithWhyAreAccountedForWhateverTheirShare() {
+        // External test note 6 (2026-12-01): a share-of-fields note was a false alarm, and one under the share said
+        // nothing. Every Data field is listed until accounted for: placed, or kept as Data with why (decision 6).
+        final List<Map<String, Object>> placements = List.of(
                 placement("Source/User/EmailAddress", "event.UserId"),
                 Map.of("path", "Destination/User", "for_each", Map.of("array", "event.Recipients"),
                         "fields", List.of(Map.of("path", "EmailAddress", "item", true))),
+                placement("Payload/Email/Subject", "event.Subject"));
+        final EventType send = type("Send-Mail", "Send", "Send", placements);
+        final Map<String, String> why = new LinkedHashMap<>();
+        for (final String field : List.of("event.Workload", "event.ResultStatus", "event.OrganizationId",
+                "event.RecordType", "event.Version")) {
+            why.put(field, "the audit log's own bookkeeping: no element means it");
+        }
+        final EventType mostKept = send.copy().keptAsData(why).build();
+        final Map<String, String> all = new LinkedHashMap<>(why);
+        all.put("event.ClientIP", "kept beside the common client address");
+        final EventType allKept = send.copy().keptAsData(all).build();
+
+        assertThat(strings(toAccount(check(send), "Send-Mail").get("data"))).hasSize(6);
+        final Map<String, Object> some = typingJson(check(mostKept), "Send-Mail");
+        assertThat(strings(JsonValues.mapOrEmpty(some.get(CatalogueCheckResult.TO_ACCOUNT)).get("data")))
+                .singleElement().asString().startsWith("event.ClientIP (3/3, e.g. '10.0.0.");
+        assertThat(some).containsEntry("kept_as_data", 5);
+        final Map<String, Object> none = typingJson(check(allKept), "Send-Mail");
+        assertThat(none).doesNotContainKey(CatalogueCheckResult.TO_ACCOUNT).containsEntry("kept_as_data", 6);
+        assertThat(check(allKept).refused()).isFalse();
+    }
+
+    @Test
+    void aFieldKeptAsDataThatNoRecordHasIsRefusedAndOneWithoutWhyDoesNotRead() {
+        final EventType send = type("Send-Mail", "Send", "Send", List.of(
+                placement("Source/User/EmailAddress", "event.UserId"),
                 placement("Payload/Email/Subject", "event.Subject")));
 
-        final Map<String, Object> typing = typingJson(check(send), "Send-Mail");
-
-        assertThat(typing).doesNotContainKeys("worth_a_look", "could_type");
+        assertThat(said(check(send.copy().keptAsData(Map.of("event.ClientIp", "kept")).build()).problems()))
+                .singleElement().asString().contains("kept_as_data 'event.ClientIp': no record has the field "
+                                                     + "event.ClientIp", "event.ClientIP");
+        final ModelReader reader = new ModelReader();
+        final Map<String, Object> json = new LinkedHashMap<>(send.toJson());
+        json.put(EventType.KEPT_AS_DATA, Map.of("event.ClientIP", " "));
+        assertThat(EventType.read(reader, json, List.of())).isNull();
+        assertThat(reader.errors().toString()).contains("kept_as_data 'event.ClientIP' needs why it is kept as Data");
+        json.put(EventType.KEPT_AS_DATA, List.of("event.ClientIP"));
+        assertThat(EventType.read(new ModelReader(), json, List.of())).isNull();
+        json.put(EventType.KEPT_AS_DATA, Map.of("event.ClientIP", "kept beside the common address"));
+        assertThat(EventType.read(new ModelReader(), json, List.of()).toJson().get(EventType.KEPT_AS_DATA))
+                .isEqualTo(Map.of("event.ClientIP", "kept beside the common address"));
     }
 
     @Test
@@ -631,16 +670,16 @@ class TestPlacementCheck {
                 Map.of("path", "EventSource/Client/IPAddress", "field", "event.ClientIP"),
                 Map.of("path", "EventSource/System/Name", "value", "M365"))));
 
-        final Map<String, Object> couldType = couldType(CatalogueCheck.check(catalogue(view), sample(), SCHEMA,
+        final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(view), sample(), SCHEMA,
                 inCommon), "View-MailItems");
 
-        final List<String> schema = List.of(String.valueOf(couldType.get("schema")).split("; "));
+        final List<String> schema = List.of(String.valueOf(toAccount.get("schema")).split("; "));
         assertThat(schema).anySatisfy(line -> assertThat(line).startsWith("EventSource/Client: ")
                 .contains("Name").doesNotContain("IPAddress"));
         assertThat(schema).anySatisfy(line -> assertThat(line).startsWith("EventSource/"));
-        assertThat(String.join("\n", schema)).as(String.valueOf(couldType.get("schema")))
+        assertThat(String.join("\n", schema)).as(String.valueOf(toAccount.get("schema")))
                 .doesNotContain("System: Name", "System: Environment, Name");
-        assertThat(ToolJson.dumps(couldType).length()).isLessThan(1_500);
+        assertThat(ToolJson.dumps(toAccount).length()).isLessThan(1_500);
     }
 
     @Test
@@ -698,11 +737,11 @@ class TestPlacementCheck {
         final CatalogueSample members = CatalogueSample.read(READING, String.join("\n", lines), null,
                 LocalCheck.JSON_PARSER_CUT, null);
 
-        final Map<String, Object> couldType = couldType(CatalogueCheck.check(catalogue(added), members, SCHEMA),
+        final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(added), members, SCHEMA),
                 "Update-TeamMember");
 
         // A list of plain values (event.Tags) isn't one.
-        assertThat(strings(couldType.get("arrays"))).as(ToolJson.dumps(couldType)).containsExactly(
+        assertThat(strings(toAccount.get("arrays"))).as(ToolJson.dumps(toAccount)).containsExactly(
                 "event.Members: items with UPN, DisplayName, Role — a for_each group on an element the schema "
                 + "repeats types each");
     }
@@ -724,10 +763,10 @@ class TestPlacementCheck {
         // the group suggestion said each item could be typed.
         final EventType rule = type("Create-InboxRule", "Create", "New-InboxRule", List.of());
 
-        final Map<String, Object> couldType = couldType(CatalogueCheck.check(catalogue(rule), ruleSample(), SCHEMA),
+        final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(rule), ruleSample(), SCHEMA),
                 "Create-InboxRule");
 
-        assertThat(strings(couldType.get("arrays"))).as(ToolJson.dumps(couldType)).containsExactly(
+        assertThat(strings(toAccount.get("arrays"))).as(ToolJson.dumps(toAccount)).containsExactly(
                 "event.Members: items with UPN, DisplayName, Role — a for_each group on an element the schema "
                 + "repeats types each",
                 "event.Parameters: a name/value list; names: Name (4), From (4), MoveToFolder (2) — its pairs are "
@@ -743,7 +782,7 @@ class TestPlacementCheck {
         final CatalogueCheckResult check = CatalogueCheck.check(catalogue(rule), ruleSample(), SCHEMA);
 
         assertThat(said(check.problems())).isEmpty();
-        assertThat(strings(couldType(check, "Create-InboxRule").get("arrays")))
+        assertThat(strings(toAccount(check, "Create-InboxRule").get("arrays")))
                 .anyMatch(line -> line.startsWith("event.Parameters: a name/value list; names: From (4), "
                                                   + "MoveToFolder (2) —"));
     }
@@ -824,10 +863,10 @@ class TestPlacementCheck {
         // property Data of the object, a property whose name means an element placed by name for both.
         final EventType update = type("Update-User", "Update", "Update user.", List.of());
 
-        final Map<String, Object> couldType = couldType(CatalogueCheck.check(catalogue(update), userSample(), SCHEMA),
+        final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(update), userSample(), SCHEMA),
                 "Update-User");
 
-        assertThat(strings(couldType.get("arrays"))).as(ToolJson.dumps(couldType)).contains(
+        assertThat(strings(toAccount.get("arrays"))).as(ToolJson.dumps(toAccount)).contains(
                 "event.ModifiedProperties: an old/new list (old values in OldValue, new in NewValue, by the keys' "
                 + "names, else the items' order: give old_key and new_key where the values say otherwise); "
                 + "properties: DisplayName (4), "
@@ -843,10 +882,10 @@ class TestPlacementCheck {
         final CatalogueCheck.Drafted answered = CatalogueCheck.Drafted.NONE.withChangeSides(Map.of(
                 "event.ModifiedProperties", "NewValue"));
 
-        final Map<String, Object> couldType = couldType(CatalogueCheck.check(catalogue(update), userSample(), SCHEMA,
+        final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(update), userSample(), SCHEMA,
                 answered), "Update-User");
 
-        assertThat(strings(couldType.get("arrays"))).anyMatch(line -> line.startsWith(
+        assertThat(strings(toAccount.get("arrays"))).anyMatch(line -> line.startsWith(
                 "event.ModifiedProperties: an old/new list (old values in NewValue, new in OldValue, as the user "
                 + "said); properties:"));
     }
@@ -859,7 +898,7 @@ class TestPlacementCheck {
         final CatalogueCheckResult check = CatalogueCheck.check(catalogue(update), userSample(), SCHEMA);
 
         assertThat(said(check.problems())).isEmpty();
-        assertThat(strings(couldType(check, "Update-User").get("arrays")))
+        assertThat(strings(toAccount(check, "Update-User").get("arrays")))
                 .anyMatch(line -> line.contains("properties: JobTitle (2), Department (2) —"));
         // The keys swapped where the order says otherwise: kept as given.
         final EventType swapped = type("Update-User", "Update", "Update user.", List.of(Map.of(
@@ -938,7 +977,7 @@ class TestPlacementCheck {
                         "fields", List.of(Map.of("path", "Name", "change", Map.of("list", "modifiedProperties",
                                 "name", "Title"))))));
 
-        assertThat(strings(couldType(CatalogueCheck.check(catalogue(none), targetSample(), SCHEMA), "Update-User")
+        assertThat(strings(toAccount(CatalogueCheck.check(catalogue(none), targetSample(), SCHEMA), "Update-User")
                 .get("arrays"))).anyMatch(line -> line.startsWith("event.Targets: items with id, type, "
                                                                   + "modifiedProperties")
                                                   && line.contains("each item's modifiedProperties is an old/new "
@@ -1132,10 +1171,11 @@ class TestPlacementCheck {
         return JsonValues.mapOrEmpty(typing.get(typeId));
     }
 
-    private static Map<String, Object> couldType(final CatalogueCheckResult check, final String typeId) {
-        final Map<String, Object> couldType = JsonValues.mapOrEmpty(typingJson(check, typeId).get("could_type"));
-        assertThat(couldType).as("could_type of " + typeId).isNotEmpty();
-        return couldType;
+    private static Map<String, Object> toAccount(final CatalogueCheckResult check, final String typeId) {
+        final Map<String, Object> toAccount = JsonValues.mapOrEmpty(typingJson(check, typeId).get(
+                CatalogueCheckResult.TO_ACCOUNT));
+        assertThat(toAccount).as(CatalogueCheckResult.TO_ACCOUNT + " of " + typeId).isNotEmpty();
+        return toAccount;
     }
 
     private static List<String> strings(final Object value) {

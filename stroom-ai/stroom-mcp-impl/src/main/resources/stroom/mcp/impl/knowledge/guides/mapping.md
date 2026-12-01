@@ -19,11 +19,12 @@ What a translation mapping (the input to `build_translation_xslt`) may hold, in 
   draft gets wrong, and give `build_translation_xslt` the edited mapping with the draft's `schema_version`, the sample
   (and the Data Splitter's spec as `splitter`), so fields no record has and times their format doesn't fit are caught
   before stepping.
-- Before building, place every field the draft carries as Data in the schema element that means it, in EventSource
-  (Device, Client, Server, User and their Location: city, country, latitude, longitude) as well as the action element
-  (a URL, an HTTP method, a response code, a rule): the draft's `data_placement` lists each rule's Data entries beside
-  the elements available, and `read_document type=XMLSchema element=` says what each takes. Don't wait for the user
-  to ask. Never put a value in an element that means something else (a setting's value in a Description).
+- Before building, account for every field the draft carries as Data: placed at the schema element that means it, in
+  EventSource (Device, Client, Server, User and their Location: city, country, latitude, longitude) as well as the
+  action element (a URL, an HTTP method, a response code, a rule), or kept as Data where no element means it. The
+  draft's `data_placement` lists each rule's Data entries beside the elements available, and `read_document
+  type=XMLSchema element=` says what each takes. Never put a value in an element that means something else (a
+  setting's value in a Description).
 - A field that no element of the schema means (a rule id, a byte count, a vendor code) is carried as Data of the action
   element (see Data below): never invent an element for it, and never leave the event Unknown because of it.
   `read_document type=XMLSchema element=` says what an element takes (`EventDetail` for the action elements,
@@ -84,7 +85,7 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
   true}]}`; a field whose items are things with fields of their own (members, each `{UPN, DisplayName}`) goes to a
   `for_each` group with `fields`, each reading a key of the item (`{path: "Name", field: "Name"}`; `item: true`
   writes it whole), never to a leaf. A **name/value list** (items each a setting's name and its value, `[{"Name":
-  "From", "Value": "..."}]`, told by shape and named in `could_type`) is not one thing: its pairs are Data, each named
+  "From", "Value": "..."}]`, told by shape and named in `to_account`) is not one thing: its pairs are Data, each named
   by its pair's name, and a pair whose name means an element is placed by name, `{path: "Configuration/Name", pair:
   {list: "event.Parameters", name: "Name"}}` (never a group). An **old/new list** (items each a property's name, its
   old value and its new value, `[{"Name": "DisplayName", "OldValue": "Sam T", "NewValue": "Sam Taylor"}]`, told by
@@ -112,10 +113,12 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
   A proposal bringing one of these is refused. An element the schema requires of the
   action element (Update's After, Send's Source and Destination, the object View, Create or Delete is of,
   Authenticate's Action and user) that nothing is placed at is `unplaced`: the set isn't put to the user until it is.
-  Most of a type's fields kept as Data is only worth a look (`typing`); its `could_type` lists those fields and the
-  schema's elements below the action element and in EventSource that nothing writes yet, the arrays of things, the
-  name/value lists with their pairs' names and the old/new lists with their properties' names: place each field at the element that means it, from what you know of the
-  source.
+  A type's Data fields not yet accounted for are listed in `typing.<TypeId>.to_account` (fill rate, an example, the
+  schema's elements below the action element and in EventSource that nothing writes yet, the lists with their names):
+  each is placed at the element that means it, from what you know of the source, or kept as Data with why
+  (`kept_as_data: {"<field>": "<why>"}` on the event type); either answers it, and nothing is refused for them. A
+  placement whose field none of the type's records fill is refused. A Data field, condition value or TypeId verb
+  whose word names another action element (or a child few action elements have) is `worth_a_look`, never refused.
 - **Recognised by**: `recognised_by: [{when: [conditions], names: []}]`, each way an AND of conditions; a second way
   when the type is written two ways (two line formats, two loggers): one event type, not two. A condition is
   `{field, <one test>}`, the test one of `equals`, `one_of`, `starts_with`, `contains`, `matches` (XPath's regex: no

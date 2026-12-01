@@ -18,7 +18,7 @@ package stroom.ai.impl.tools.catalogue;
 
 import stroom.ai.impl.ToolOutputs;
 import stroom.ai.impl.tools.JsonValues;
-import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.CouldType;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.DataToAccount;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.Typing;
 import stroom.ai.impl.tools.catalogue.CatalogueValidation.Problem;
 import stroom.util.json.JsonUtil;
@@ -52,23 +52,23 @@ class TestCatalogueCheckResult {
 
         final Map<String, Object> json = check.toJson();
 
-        final Map<String, Object> all = JsonValues.mapOrEmpty(json.get(CatalogueCheckResult.COULD_TYPE_ALL));
+        final Map<String, Object> all = JsonValues.mapOrEmpty(json.get(CatalogueCheckResult.ELEMENTS_ALL));
         assertThat(String.valueOf(all.get("schema"))).isEqualTo(String.join("; ", SHARED_HOMES));
         final Map<String, Object> typing = JsonValues.mapOrEmpty(json.get("typing"));
         assertThat(typing).hasSize(7);
         typing.values().forEach(one -> {
             final String schema = String.valueOf(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(one)
-                    .get("could_type")).get("schema"));
+                    .get(CatalogueCheckResult.TO_ACCOUNT)).get("schema"));
             assertThat(schema).isNotBlank().doesNotContain("EventSource", "Outcome: ");
         });
         // The listing saved whole keeps each event type's homes as they are.
         final Map<String, Object> full = check.toFullJson();
-        assertThat(full).doesNotContainKey(CatalogueCheckResult.COULD_TYPE_ALL);
+        assertThat(full).doesNotContainKey(CatalogueCheckResult.ELEMENTS_ALL);
         assertThat(String.valueOf(full.get("typing"))).contains("EventSource/Door: Name");
     }
 
     @Test
-    void oneEventTypeKeepsItsHomesInItsOwnCouldType() {
+    void oneEventTypeKeepsItsElementsInItsOwnDataToAccount() {
         final Map<String, Typing> typing = new LinkedHashMap<>();
         typing.put("View-MailItems", typing(0));
         final CatalogueCheckResult check = new CatalogueCheckResult(Map.of(), List.of(),
@@ -77,7 +77,7 @@ class TestCatalogueCheckResult {
 
         final Map<String, Object> json = check.toJson();
 
-        assertThat(json).doesNotContainKey(CatalogueCheckResult.COULD_TYPE_ALL);
+        assertThat(json).doesNotContainKey(CatalogueCheckResult.ELEMENTS_ALL);
         assertThat(String.valueOf(json.get("typing"))).contains("EventSource/Door: Name");
     }
 
@@ -98,7 +98,7 @@ class TestCatalogueCheckResult {
         assertThat(actOn)
                 .contains("check.problems:\n- {")
                 .contains("check.unplaced:\n- {")
-                .contains("check.could_type_all:\n- schema: Outcome: Success")
+                .contains("check.elements_all:\n- schema: Outcome: Success")
                 .doesNotContain("query `.check.typing")
                 .doesNotContain("not shown here for room");
         for (int i = 0; i < ACTIONS.size(); i++) {
@@ -108,7 +108,7 @@ class TestCatalogueCheckResult {
         assertThat(actOn.split("EventSource/Door: Name", -1)).hasSize(2);
     }
 
-    // A check of 7 event types, each keeping most of its fields as Data, with the problems and unplaced elements
+    // A check of 7 event types, each with Data fields to account for, with the problems and unplaced elements
     // the check of chat 185 found.
     private static CatalogueCheckResult sevenEventTypes() {
         final Map<String, Typing> typing = new LinkedHashMap<>();
@@ -161,8 +161,6 @@ class TestCatalogueCheckResult {
         final List<String> arrays = List.of("event.Item.AttachmentDetails: items with Name, ContentType, "
                                             + "SizeInBytes — a for_each group on an element the schema repeats "
                                             + "types each");
-        return new Typing(0, 26, Map.of(), "most of its fields are kept as Data (26 of 26; typed: 0): place each "
-                                           + "whose meaning an element carries at the element that means it",
-                new CouldType(data, homes, arrays));
+        return new Typing(0, 26, Map.of(), 0, new DataToAccount(data, homes, arrays));
     }
 }

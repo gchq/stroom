@@ -317,9 +317,9 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void anEventTypeKeepingMostOfItsFieldsAsDataTellsTheAgentWhatItCouldTypeAndRefusesNothing() {
-        // Haiku eval run 1, case 56: only what the schema requires placed, and nothing told the agent what more it
-        // could type (added 2026-11-22).
+    void theAgentIsAskedToAccountForEachDataFieldAndNothingIsRefused() {
+        // Decision 6 (2026-12-01, restated by the user): each Data field placed, or kept as Data with why, before the
+        // confirmation form; keeping one as Data a first-class answer, worded neutrally, never refused.
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", sample().replace("object=rec-99", "object=rec-99 table=orders reason=retention "
                                                                      + "rows=40 owner=al days=90")), List.of()));
@@ -327,24 +327,36 @@ class TestCatalogueEventTypesTool {
 
         assertThat(checked).containsEntry("recorded", true);
         final Map<String, Object> typing = map(map(map(checked.get("check")).get("typing")).get("Delete-Records"));
-        assertThat(typing).containsKeys("worth_a_look", "could_type");
-        final Map<String, Object> couldType = map(typing.get("could_type"));
-        assertThat(String.valueOf(couldType.get("data"))).contains("table (1/1, e.g. 'orders')");
-        assertThat(String.valueOf(couldType.get("schema"))).startsWith("Object: ").contains("Outcome: ");
-        // Worded strongly, with an example of the call for the event type named (asked for by the user 2026-11-22:
-        // Haiku went on past the softer wording in eval case 56).
-        assertThat(String.valueOf(checked.get("hint"))).contains("Most fields of Delete-Records are kept as Data",
-                "check.typing.<TypeId>.could_type", "These fields should be typed",
+        assertThat(typing).containsKey("to_account").doesNotContainKeys("worth_a_look", "could_type");
+        final Map<String, Object> toAccount = map(typing.get("to_account"));
+        assertThat(String.valueOf(toAccount.get("data"))).contains("table (1/1, e.g. 'orders')");
+        assertThat(String.valueOf(toAccount.get("schema"))).startsWith("Object: ").contains("Outcome: ");
+        assertThat(String.valueOf(checked.get("hint"))).contains("Data fields not yet accounted for in Delete-Records",
+                "check.typing.<TypeId>.to_account", "Before confirm=true, account for each",
                 // One test (decided by the user 2026-11-23, chat 187): the element that means it.
-                "belongs in a placement at the element that means it", "the rest stay as Data",
+                "place it at the element that means it", "or keep it as Data, saying why",
+                "kept_as_data: {\"<field>\": \"<why>\"}", "either is an answer, and nothing is refused for them",
                 "Never put a value in an element that means something else (e.g. a setting's value in a "
                 + "Description)", "a name/value list's pair by its name",
-                // Old/new lists (2026-11-23): a property by its name for both snapshots.
-                "and the old/new lists with their properties' names",
                 "an old/new list's property by its name for an Update's Before and After, {\"path\": \"User/Name\", "
                 + "\"change\": {",
                 "E.g. catalogue_event_types proposals=[{\"op\": \"change\", \"type_id\": \"Delete-Records\", "
-                + "\"placements\": [{\"path\": ");
+                + "\"placements\": [{\"path\": ").doesNotContain("should be typed", "home");
+
+        // Kept as Data with why: accounted for, said by count, and no longer asked.
+        final Map<String, Object> why = new LinkedHashMap<>();
+        for (final String field : List.of("table", "reason", "rows", "owner", "days", "host", "level", "src",
+                "time", "object")) {
+            why.put(field, "the purge job's own detail: no element of Delete means it");
+        }
+        final Map<String, Object> kept = propose(List.of(withKeys(type("Delete-Records", "Delete", "low", "purge"),
+                "op", "change", "kept_as_data", why)));
+        assertThat(kept).containsEntry("recorded", true);
+        final Map<String, Object> keptTyping = map(map(map(kept.get("check")).get("typing")).get("Delete-Records"));
+        assertThat(keptTyping).doesNotContainKey("to_account");
+        assertThat(String.valueOf(kept.get("hint"))).doesNotContain("not yet accounted for");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Delete-Records").keptAsData()).containsKeys("table",
+                "days");
         // No table in the check's result; confirm=true's shows the set without the check's typing.
         assertThat(checked).doesNotContainKey("table");
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true),

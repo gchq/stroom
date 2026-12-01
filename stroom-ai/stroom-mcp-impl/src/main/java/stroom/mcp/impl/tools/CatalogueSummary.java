@@ -364,12 +364,6 @@ final class CatalogueSummary {
             if (NullSafe.isBlankString(type.description())) {
                 why.add("no description of its own");
             }
-            final CatalogueCheckResult.Typing typing = check == null
-                    ? null
-                    : check.typing().get(type.typeId());
-            if (typing != null && typing.note() != null) {
-                why.add(typing.note());
-            }
             if (check != null) {
                 why.addAll(check.worthALookOf(type.typeId()));
             }

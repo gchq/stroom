@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.generation.ModelReader;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +58,9 @@ import java.util.Optional;
 /// @param timelinePeriod `timeline_period` and `timeline_period_key`: the kind of period a `period_start` or
 ///                       `period_end` role starts or ends, and the key its ends are paired by where not the kind's
 ///                       default ([TimelinePeriod]); null for any other role.
+/// @param keptAsData     `kept_as_data`: the fields its records keep as Data, each with why (decision 6, 2026-12-01:
+///                       the agent accounts for each Data field, placed or kept as Data with a reason, a first-class
+///                       answer); empty when none are given.
 public record EventType(String typeId,
                         String title,
                         String description,
@@ -76,7 +80,8 @@ public record EventType(String typeId,
                         List<Placement> placements,
                         String timelineRole,
                         String timelineRoleFrom,
-                        TimelinePeriod timelinePeriod) {
+                        TimelinePeriod timelinePeriod,
+                        Map<String, String> keptAsData) {
 
     /// The seed's, from the draft's rules: never the user's until the user confirms it.
     public static final String DRAFT = "draft";
@@ -102,6 +107,8 @@ public record EventType(String typeId,
     public static final List<String> STATUSES = List.of(PROPOSED, CONFIRMED);
     /// The key of its placements.
     public static final String PLACEMENTS = "placements";
+    /// The key of the fields it keeps as Data, each with why.
+    public static final String KEPT_AS_DATA = "kept_as_data";
 
     /// The key of its timeline role.
     public static final String TIMELINE_ROLE = "timeline_role";
@@ -119,6 +126,8 @@ public record EventType(String typeId,
     public EventType {
         recognisedBy = List.copyOf(Objects.requireNonNullElse(recognisedBy, List.of()));
         placements = List.copyOf(Objects.requireNonNullElse(placements, List.of()));
+        keptAsData = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(keptAsData,
+                Map.of())));
         doubt = doubt == null || doubt.isBlank()
                 ? null
                 : doubt.strip();
@@ -175,7 +184,8 @@ public record EventType(String typeId,
                 fields.optionalString(TIMELINE_ROLE) == null
                         ? null
                         : fields.literal(TIMELINE_ROLE_FROM, TimelineRoles.FROM_GIVEN, ROLE_FROMS),
-                period(fields));
+                period(fields),
+                keptAsData(fields));
         return fields.ok()
                 ? eventType
                 : null;
@@ -222,6 +232,31 @@ public record EventType(String typeId,
                 : NullSafe.get(fromText, TimelinePeriod::key));
     }
 
+    // The fields kept as Data, each with why: an object of field names to reasons, every reason given.
+    private static Map<String, String> keptAsData(final ModelReader.Fields fields) {
+        final Object given = fields.input().get(KEPT_AS_DATA);
+        if (given == null) {
+            return Map.of();
+        }
+        if (!(given instanceof final Map<?, ?> map)) {
+            fields.valueError(KEPT_AS_DATA + " is an object of each field kept as Data and why, e.g. {\"<field>\": "
+                              + "\"<why no element means it>\"}");
+            return Map.of();
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        map.forEach((field, why) -> {
+            final String reason = why == null
+                    ? ""
+                    : String.valueOf(why).strip();
+            if (reason.isEmpty()) {
+                fields.valueError(KEPT_AS_DATA + " '" + field + "' needs why it is kept as Data");
+            } else {
+                out.put(String.valueOf(field).strip(), reason);
+            }
+        });
+        return out;
+    }
+
     // An outcome may be given as a boolean (true, false) or a field's name: read as its text.
     private static String textOrNull(final ModelReader.Fields fields, final String key) {
         final Object given = fields.input().get(key);
@@ -230,8 +265,9 @@ public record EventType(String typeId,
                 : fields.optionalString(key);
     }
 
-    /// @return It as JSON, in the catalogue's key order: every key, null ones too, but `doubt`, `placements` and
-    /// `timeline_role` (with `timeline_role_from`), which are optional and given only when there are.
+    /// @return It as JSON, in the catalogue's key order: every key, null ones too, but `doubt`, `placements`,
+    /// `timeline_role` (with `timeline_role_from`) and `kept_as_data`, which are optional and given only when there
+    /// are.
     public Map<String, Object> toJson() {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put("type_id", typeId);
@@ -264,6 +300,9 @@ public record EventType(String typeId,
             if (timelinePeriod.key() != null) {
                 out.put(TIMELINE_PERIOD_KEY, timelinePeriod.key());
             }
+        }
+        if (!keptAsData.isEmpty()) {
+            out.put(KEPT_AS_DATA, new LinkedHashMap<>(keptAsData));
         }
         return out;
     }
@@ -385,6 +424,7 @@ public record EventType(String typeId,
         private String timelineRole;
         private String timelineRoleFrom;
         private TimelinePeriod timelinePeriod;
+        private Map<String, String> keptAsData = Map.of();
 
         private Builder() {
         }
@@ -410,6 +450,7 @@ public record EventType(String typeId,
             this.timelineRole = eventType.timelineRole;
             this.timelineRoleFrom = eventType.timelineRoleFrom;
             this.timelinePeriod = eventType.timelinePeriod;
+            this.keptAsData = eventType.keptAsData;
         }
 
         /// @param typeId Its TypeId, or null.
@@ -552,11 +593,18 @@ public record EventType(String typeId,
             return this;
         }
 
+        /// @param keptAsData The fields it keeps as Data, each with why.
+        /// @return This builder.
+        public Builder keptAsData(final Map<String, String> keptAsData) {
+            this.keptAsData = keptAsData;
+            return this;
+        }
+
         /// @return The event type built, normalised as the record's constructor normalises.
         public EventType build() {
             return new EventType(typeId, title, description, eventDetail, action, success, actor, affected, affectedAs,
                     recognisedBy, drop, basis, confidence, oneTypeBecause, status, doubt, placements, timelineRole,
-                    timelineRoleFrom, timelinePeriod);
+                    timelineRoleFrom, timelinePeriod, keptAsData);
         }
     }
 }

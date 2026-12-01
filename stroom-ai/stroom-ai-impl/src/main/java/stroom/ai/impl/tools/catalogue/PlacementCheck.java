@@ -18,7 +18,7 @@ package stroom.ai.impl.tools.catalogue;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
-import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.CouldType;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.DataToAccount;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.Typing;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.VendorCode;
@@ -82,17 +82,13 @@ import java.util.regex.Pattern;
 /// * **Unplaced** (refuses confirmation, never proposals): an element the schema requires of the action element (or
 ///   of an element placed below it) that nothing the catalogue gives writes, e.g. Update/After, Send/Destination,
 ///   the object View needs: derived from the schema, element by element.
-/// * **Typing**: how many fields its records' events type and keep as Data; a high share kept as Data is only worth
-///   a look, and the agent is told what it could type ([CatalogueCheckResult.CouldType], 2026-11-22).
+/// * **Typing**: how many fields its records' events type and keep as Data, and the Data fields the agent hasn't
+///   accounted for yet, placed or kept as Data with why ([CatalogueCheckResult.DataToAccount]; decision 6,
+///   2026-12-01): listed with the schema's elements, never refused.
 ///
 /// The values are converted here as [stroom.ai.impl.tools.generation.XPathText#transformExpression] writes each
 /// transform in the XSLT.
 final class PlacementCheck {
-
-    /// The fewest Data fields for a high share of them to be worth a look.
-    static final int DATA_FIELDS_NOTED = 5;
-    /// The share of an event type's fields kept as Data, at least, worth a look.
-    static final double DATA_SHARE_NOTED = 0.8;
 
     private static final String EVENT_DETAIL = "EventDetail/";
     private static final String DATA = "Data";
@@ -154,6 +150,7 @@ final class PlacementCheck {
     private final Map<List<String>, Optional<ChangeList>> changeLists = new HashMap<>();
     // The user's answers of which key of each old/new list holds the value before the change, by the list.
     private final Map<String, String> changeSides;
+    private final FieldNameNotes nameNotes;
 
     /// @param schema    The event-logging schema.
     /// @param index     The scope's records.
@@ -174,6 +171,7 @@ final class PlacementCheck {
         this.rules = drafted.rules();
         this.changeSides = drafted.changeSides();
         this.recognises = recognises;
+        this.nameNotes = new FieldNameNotes(schema);
         final TranslationMapping reading = index.sample().reading();
         this.common = new HashSet<>(drafted.commonFields());
         final List<String> paths = new ArrayList<>(drafted.commonPaths());
@@ -203,7 +201,7 @@ final class PlacementCheck {
         final List<String> notChecked = new ArrayList<>();
         final String detail = detail(type);
         if (detail == null || type.drop()) {
-            return new Checked(problems, unplaced, notChecked, null);
+            return new Checked(problems, unplaced, notChecked, null, List.of());
         }
         final String label = "event type " + type.typeId();
         final Map<String, String> fill = new LinkedHashMap<>();
@@ -242,6 +240,7 @@ final class PlacementCheck {
                                             + recognised.cardinality());
             }
         }
+        keptProblems(type).forEach(problem -> problems.add(label + ": " + problem));
         written.addAll(givenElsewhere(type, detail));
         written.addAll(drafted(detail, recognised));
         commonPaths.stream().filter(path -> path.startsWith(Placement.EVENT_SOURCE)).forEach(sourceWritten::add);
@@ -249,8 +248,9 @@ final class PlacementCheck {
                 .filter(path -> path.startsWith(Placement.EVENT_SOURCE))
                 .forEach(sourceWritten::add);
         unplaced.addAll(required(label, detail, written));
-        return new Checked(problems, unplaced, notChecked, typing(type, detail, recognised, fill, written,
-                sourceWritten));
+        final List<String> worthALook = new ArrayList<>();
+        final Typing typing = typing(type, detail, recognised, fill, written, sourceWritten, worthALook);
+        return new Checked(problems, unplaced, notChecked, typing, worthALook);
     }
 
     // The action element, as the translation writes it; null for none, Unknown, or one the schema hasn't.
@@ -652,7 +652,7 @@ final class PlacementCheck {
         return field + "'s items have fields of their own (" + cappedTo(found.keys(), ITEM_KEYS_SHOWN) + "): "
                + "{path: '" + leaf + "', item: true} writes each item whole at " + at + ", its fields' text run "
                + "together: read a key of the item instead, e.g. {path: '" + leaf + "', field: '" + key + "'}, a "
-               + "field of the group for each key the schema has a home for, or leave the rest as Data";
+               + "field of the group for each key an element of the schema means, or leave the rest as Data";
     }
 
     // A group's field writing its item's old/new list whole at a typed element (a key read with field, or a group
@@ -1271,7 +1271,8 @@ final class PlacementCheck {
                           final BitSet recognised,
                           final Map<String, String> fill,
                           final List<String> written,
-                          final Set<String> sourceWritten) {
+                          final Set<String> sourceWritten,
+                          final List<String> worthALook) {
         if (recognised.cardinality() == 0) {
             return null;
         }
@@ -1321,17 +1322,37 @@ final class PlacementCheck {
             }
         }
         final int typedCount = (int) typed.stream().filter(field -> !common.contains(field)).count();
-        final int total = typedCount + data.size();
-        final String note = data.size() >= DATA_FIELDS_NOTED && total > 0
-                            && (double) data.size() / total >= DATA_SHARE_NOTED
-                ? "most of its fields are kept as Data (" + data.size() + " of " + total + "; typed: "
-                  + typedCount + "): place each whose meaning an element carries at the element that means it"
-                : null;
-        final CouldType couldType = note == null
+        // The Data fields to account for (decision 6): the vendor's code is Data by design, and those kept with why
+        // are accounted for.
+        final Set<String> toAccount = new LinkedHashSet<>(data);
+        toAccount.removeAll(codes);
+        final int kept = (int) toAccount.stream().filter(type.keptAsData()::containsKey).count();
+        toAccount.removeAll(type.keptAsData().keySet());
+        worthALook.addAll(nameNotes.notes(type, detail, toAccount, field -> wordy(field, recognised)));
+        final DataToAccount account = toAccount.isEmpty()
                 ? null
-                : new CouldType(dataFields(data, codes, recognised), homes(detail, written, sourceWritten),
-                        arraysOfObjects(type, detail, data, codes, recognised));
-        return new Typing(typedCount, data.size(), fill, note, couldType);
+                : new DataToAccount(dataFields(toAccount, codes, recognised), homes(detail, written, sourceWritten),
+                        arraysOfObjects(type, detail, toAccount, codes, recognised));
+        return new Typing(typedCount, data.size(), fill, kept, account);
+    }
+
+    // Whether a field's values in the records hold words: not only numbers or true/false (a count or a flag).
+    private boolean wordy(final String field, final BitSet recognised) {
+        return values(field, recognised, true).stream()
+                .anyMatch(value -> !INTEGER.matcher(value.strip()).matches()
+                                   && !DECIMAL.matcher(value.strip()).matches()
+                                   && !"true".equalsIgnoreCase(value.strip())
+                                   && !"false".equalsIgnoreCase(value.strip()));
+    }
+
+    // The fields its kept_as_data names that no record has: each refused with the fields it may have meant, as a
+    // placement's field is.
+    private List<String> keptProblems(final EventType type) {
+        final List<String> out = new ArrayList<>();
+        type.keptAsData().keySet().stream()
+                .filter(field -> !index.untold(field) && !index.anyHas(field))
+                .forEach(field -> out.add(EventType.KEPT_AS_DATA + " '" + field + "': " + nearest(field)));
+        return out;
     }
 
     // The fields whose text the reading's extractions read into fields of their own: their parts (the text left
@@ -2014,7 +2035,13 @@ final class PlacementCheck {
     /// @param unplaced   The schema's required elements nothing writes: refuse confirmation.
     /// @param notChecked The placements whose values aren't checked here (an xpath's, a lookup's): said only.
     /// @param typing     How many fields are typed and kept as Data, or null when its records aren't in the sample.
-    record Checked(List<String> problems, List<String> unplaced, List<String> notChecked, Typing typing) {
+    /// @param worthALook What its Data fields' and conditions' words name of the schema's other elements
+    ///                   ([FieldNameNotes]): said only.
+    record Checked(List<String> problems,
+                   List<String> unplaced,
+                   List<String> notChecked,
+                   Typing typing,
+                   List<String> worthALook) {
 
     }
 
