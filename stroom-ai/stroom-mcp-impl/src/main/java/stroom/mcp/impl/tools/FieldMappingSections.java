@@ -537,7 +537,8 @@ class FieldMappingSections {
                 ? groupLine(module)
                 : "") + countsLine(outputs, group
                 ? mapping
-                : null, sampled.passedOver()) + feedsLine(build, outputs) + (drift.isPresent() && unmarked * 2 > events.size()
+                : null, sampled.passedOver()) + feedsLine(build, outputs)
+                         + (drift.isPresent() && unmarked * 2 > events.size()
                 ? WrittenEventDocs.writtenEventsMarkdown(schema, events, layout, described)
                 : EventFieldDocs.fieldMappingMarkdown(group
                         ? withCommonParts(mapping)
