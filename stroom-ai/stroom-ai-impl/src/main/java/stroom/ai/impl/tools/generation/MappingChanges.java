@@ -24,9 +24,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 
 /// Changes to a translation mapping (or an index field plan), merged into the whole one: a fix sends only what it
 /// changes.
@@ -47,6 +50,9 @@ public final class MappingChanges {
     private static final String ALREADY_GONE = " was already removed, by an earlier call (changes build on the "
                                                + "mapping last sent, a refused call's changes too): nothing removed";
 
+    // The keys of an extract entry that reads one key's value as a pairs entry would: nothing else set on it.
+    private static final Set<String> PAIR_EXTRACT_KEYS = Set.of("field", "regex", "names");
+
     private MappingChanges() {
         // Static only.
     }
@@ -58,7 +64,9 @@ public final class MappingChanges {
     ///                and its `fields` entries are each replaced, added or removed by path and Data name),
     ///                `common` (entries, each replacing the entry with its path and Data name, added, or removed),
     ///                `extract` (entries, each replacing the entry that extracts any of its names, added, or removed
-    ///                with `remove: true`), any other key replacing that key whole. A field a change writes as
+    ///                with `remove: true`), `pairs` (replacing the pairs whole, and the extract entries reading
+    ///                one of their keys from their text as a pairs entry would: the kept mapping's form of earlier
+    ///                pairs), any other key replacing that key whole. A field a change writes as
     ///                it is to an element takes its Data copies with it ([PlacedCopies]).
     /// @return The mapping with the changes merged in, and what each change did.
     /// @throws ToolRefusal if a change can't apply (no name, no path, removing what isn't there).
@@ -89,6 +97,11 @@ public final class MappingChanges {
                 case "events" -> changeRules(listIn(merged, "events"), change.getValue(), done, earlier);
                 case "common" -> changeCommon(listIn(merged, "common"), change.getValue(), done);
                 case "extract" -> changeExtracts(listIn(merged, "extract"), change.getValue(), done, earlier);
+                case "pairs" -> {
+                    merged.put(change.getKey(), change.getValue());
+                    done.add("'pairs' replaced");
+                    done.addAll(pairsReplaceTheirKeys(merged, change.getValue()));
+                }
                 default -> {
                     merged.put(change.getKey(), change.getValue());
                     done.add("'" + change.getKey() + "' replaced");
@@ -199,6 +212,45 @@ public final class MappingChanges {
                 done.add(said + " replaced");
             }
         }
+    }
+
+    // A kept mapping holds its pairs as extract entries, a key each (TranslationMapping writes them so), so pairs
+    // sent as changes would read each key a second time: seen in eval case 140, changes.pairs refused five calls
+    // running with "'devname' is the name of two extracted fields". A pairs entry replaces the extract entries that
+    // read one of its keys from its text as a pairs entry would (any style), the round trip of what the kept mapping
+    // made of the pairs. An entry of any other shape is the mapping's own, and a name it shares is still refused.
+    private static List<String> pairsReplaceTheirKeys(final Map<String, Object> merged, final Object pairs) {
+        if (!(merged.get("extract") instanceof final List<?> extracts)) {
+            return List.of();
+        }
+        final Map<String, Set<String>> keysByField = new LinkedHashMap<>();
+        for (final Object pair : each(pairs)) {
+            if (pair instanceof final Map<?, ?> entry && entry.get("field") instanceof final String field) {
+                keysByField.computeIfAbsent(field, ignored -> new LinkedHashSet<>())
+                        .addAll(JsonValues.strings(entry.get("keys")));
+            }
+        }
+        final Map<String, List<String>> replacedByField = new LinkedHashMap<>();
+        extracts.removeIf(extract -> {
+            if (!(extract instanceof final Map<?, ?> entry)
+                || !(entry.get("field") instanceof final String field)
+                || !(entry.get("regex") instanceof final String regex)
+                || !keysByField.containsKey(field)
+                || !PAIR_EXTRACT_KEYS.containsAll(entry.keySet())
+                || JsonValues.strings(entry.get("names")).size() != 1) {
+                return false;
+            }
+            final Optional<String> key = Pairs.pairOf(regex).map(Pairs.StyleAndKey::key);
+            if (key.isEmpty() || !keysByField.get(field).contains(key.get())) {
+                return false;
+            }
+            replacedByField.computeIfAbsent(field, ignored -> new ArrayList<>()).add(key.get());
+            return true;
+        });
+        final List<String> said = new ArrayList<>();
+        replacedByField.forEach((field, keys) -> said.add("pairs over '" + field + "' replace the extract entries "
+                                                          + "reading their keys " + ToolText.list(keys)));
+        return said;
     }
 
     private static String extractNames(final List<Object> extracts) {

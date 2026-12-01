@@ -155,6 +155,46 @@ class TestPairs extends GenerationFixtures {
     }
 
     @Test
+    void pairsSentAsChangesReplaceTheKeptMappingsEntriesForTheirKeys() {
+        // Seen in eval case 140: the kept mapping holds pairs as extract entries, a key each, so changes.pairs naming
+        // the same keys again (over a text another extraction gives) were refused: "'devname' is the name of two
+        // extracted fields", five calls running.
+        final Map<String, Object> kept = TranslationMapping.fromJson(mapping("extract", json("""
+                [{"field": "msg", "regex": "^(\\\\S+) (.*)$", "names": ["host", "rest"]}]"""), "pairs", json("""
+                [{"field": "rest", "style": "quoted", "keys": ["devname", "user"]},
+                 {"field": "body", "style": "equals", "keys": ["a"]}]"""))).toJson(DumpMode.COMPACT);
+        assertThat(kept).doesNotContainKey("pairs");
+
+        final MappingChanges.Applied applied = MappingChanges.applyChanges(kept, json("""
+                {"pairs": [{"field": "rest", "style": "equals", "keys": ["devname", "user"],
+                            "names": {"user": "account"}}]}"""));
+
+        final TranslationMapping merged = TranslationMapping.fromJson(applied.merged());
+        assertThat(merged.extract()).extracting(e -> List.of(e.field(), e.regex(), e.names())).containsExactly(
+                List.of("body", Pairs.pairRegex("equals", "a"), List.of("a")),
+                List.of("msg", "^(\\S+) (.*)$", List.of("host", "rest")),
+                List.of("rest", Pairs.pairRegex("equals", "devname"), List.of("devname")),
+                List.of("rest", Pairs.pairRegex("equals", "user"), List.of("account")));
+        assertThat(XsltGenerator.generate(merged, SCHEMA, "4.1.0").problems())
+                .noneMatch(problem -> problem.contains("is the name of two extracted fields"));
+        assertThat(applied.done()).anyMatch(done -> done.contains("'rest'") && done.contains("devname"));
+    }
+
+    @Test
+    void pairsSentAsChangesLeaveAnEntryOfAnotherShapeOfTheSameNameToBeRefused() {
+        // Only an entry reading the same key of the same text as a pairs entry is the pairs entry's own: one of
+        // another shape giving the same name is still two fields of one name.
+        final Map<String, Object> kept = mapping("extract", json("""
+                [{"field": "body", "regex": "^user (\\\\S+)", "names": ["user"]}]"""));
+
+        final MappingChanges.Applied applied = MappingChanges.applyChanges(kept, json("""
+                {"pairs": [{"field": "body", "style": "equals", "keys": ["user"]}]}"""));
+
+        assertThat(XsltGenerator.generate(TranslationMapping.fromJson(applied.merged()), SCHEMA, "4.1.0")
+                .problems()).contains("extract: 'user' is the name of two extracted fields");
+    }
+
+    @Test
     void dashedPairsAreReadByTheXsltAsTheDraftReadsThem() throws SaxonApiException {
         // A gateway's "Key value - Key value" bodies (seen in chat 163): the XSLT's analyze-string, which has no
         // lookahead, reads each key's value as the draft's Java regex does.
