@@ -597,7 +597,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 node.deleteIndexTemplate(indexTemplate);
             }
         }
-        scoreBuildChecks(score, build, feed, pipeline, finalEvents, firstCall);
+        scoreBuildChecks(score, build, feed, pipeline, finalEvents, client.called().subList(firstCall,
+                client.called().size()));
         score.scoreRuleNames(evalCase, ruleNames(xslt));
         score.scoreForms(evalCase, formsAnswered());
     }
@@ -2310,7 +2311,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 : group == null && generated.get("saved") != null
                         ? uuidOf(map(generated, "saved"))
                         : null;
-        scoreBuildChecks(score, build, feed, pipeline, events, firstCall);
+        scoreBuildChecks(score, build, feed, pipeline, events, client.called().subList(firstCall,
+                client.called().size()));
         if (promotes(evalCase)) {
             // A feed made in the build goes with it, beside a setup's.
             final Map<String, Object> destinations = new LinkedHashMap<>(DESTINATIONS);
@@ -2663,20 +2665,35 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return feed + " - Events";
     }
 
-    // The checks every build case is scored on that its build's run tells ([EvalScore#genericCheck]): its
-    // documentation written after its translation XSLT was last saved, and the Events checked made by that XSLT
-    // (created after the call that last saved it); its shared documents named `<feed> - <What>`
-    // ([EvalScore#sharedDocumentsMisnamed]; the runner names what it makes so too, so only the tools' names are
-    // judged); and every Elasticsearch request a tool proposed in the build offered to the user as a user action
-    // the chat keeps.
-    private void scoreBuildChecks(final EvalScore score,
-                                  final String build,
-                                  final String feed,
-                                  final String pipeline,
-                                  final List<Long> events,
-                                  final int firstCall) {
-        final List<McpTestClient.Called> calls = client.called().subList(firstCall, client.called().size());
+    /// Scores the checks every build case is scored on that its build's run tells ([EvalScore#genericCheck]),
+    /// whoever made the calls (a reference run or an agent's): its documentation written after its translation XSLT
+    /// was last saved, and the Events checked made by that XSLT (created after the call that last saved it); its
+    /// shared documents named `<feed> - <What>` ([EvalScore#sharedDocumentsMisnamed]; the runner names what it makes
+    /// so too, so only the tools' names are judged); and every Elasticsearch request a tool proposed in the build
+    /// offered to the user as a user action the chat keeps. With the generic checks of its Events
+    /// ([EvalScore#scoreEvents]), the eight every build case is scored on.
+    ///
+    /// @param score    The case's score.
+    /// @param build    The build.
+    /// @param feed     Its feed.
+    /// @param pipeline Its translation pipeline, or null for the one that made its Events (an agent's, which the
+    ///                 runner isn't told).
+    /// @param events   The Events streams scored.
+    /// @param calls    The build's own tool calls, in the order made.
+    void scoreBuildChecks(final EvalScore score,
+                          final String build,
+                          final String feed,
+                          final String pipeline,
+                          final List<Long> events,
+                          final List<McpTestClient.Called> calls) {
         try {
+            final String translation = pipeline != null
+                    ? pipeline
+                    : events.stream()
+                            .map(id -> meta(id).getPipelineUuid())
+                            .filter(Objects::nonNull)
+                            .findFirst()
+                            .orElse(null);
             final List<String> stale = new ArrayList<>();
             int lastSave = -1;
             int lastDocumented = -1;
@@ -2688,8 +2705,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 if (TRANSLATION_SAVES.contains(call.tool()) && call.arguments().get("index_plan") == null
                     && call.arguments().get("build") != null) {
                     lastSave = i;
-                } else if ("write_documentation".equals(call.tool()) && pipeline != null
-                           && pipeline.equals(call.arguments().get("pipeline_uuid"))) {
+                } else if ("write_documentation".equals(call.tool()) && translation != null
+                           && translation.equals(call.arguments().get("pipeline_uuid"))) {
                     lastDocumented = i;
                 }
             }
@@ -2704,14 +2721,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 }
             }
             score.genericCheck("docs_and_events_current", stale.isEmpty(), String.join("; ", stale));
-            final List<String> misnamed = EvalScore.sharedDocumentsMisnamed(list(json("build_status",
-                    args("build", build, "full", true)), "documents"), feed);
-            score.genericCheck("documents_named_feed_what", misnamed.isEmpty(), "not named '" + feed
-                                                                                + " - <What>': " + misnamed);
             final List<String> dropped = elasticRequestsNotShown(calls);
             score.genericCheck("elastic_requests_shown", dropped.isEmpty(), "Elasticsearch requests not offered "
                                                                             + "as user actions the chat keeps: "
                                                                             + dropped);
+            // Last, as it asks the build (an agent's may be promoted, its workspace gone): the others scored.
+            final List<String> misnamed = EvalScore.sharedDocumentsMisnamed(list(json("build_status",
+                    args("build", build, "full", true)), "documents"), feed);
+            score.genericCheck("documents_named_feed_what", misnamed.isEmpty(), "not named '" + feed
+                                                                                + " - <What>': " + misnamed);
         } catch (final AssertionError | RuntimeException e) {
             // Scored, not failed: the build's own checks go on.
             score.genericCheck("build_checks_ran", false, e.getClass().getSimpleName() + ": "
