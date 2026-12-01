@@ -820,6 +820,31 @@ class TestCreateProcessorFilterTool {
         w.stream(6, "ACME-EVENTS", "Events", "ev", 4L);
     }
 
+    @Test
+    void aSampleFilterIsRefusedForAStreamAnEnabledFeedFilterOfThePipelineSelects() {
+        // Found in a review (L-04, 2026-12-02): a feed-wide filter of the build's translation runs; a stream arrives
+        // and, before its task has written anything, is given as a sample. Only Id terms and outputs were read, so
+        // both filters processed it.
+        w.pipeline(P1, true, null);
+        w.translation("p1");
+        w.buildFeed("ACME");
+        w.steppedClean(P1);
+        w.filter("p1", 30, true, ExpressionOperator.builder().op(Op.AND)
+                .addTerm(ProcessorFilterWrites.term("Feed", "ACME"))
+                .addTerm(ProcessorFilterWrites.term("Type", "Raw Events"))
+                .build(), ProcessingWorld.FEED_MADE);
+        w.stream(6, "ACME", "Raw Events", null, null);
+
+        final ToolResult result = w.createTool().execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+                JsonUtil.writeValueAsString(Map.of("pipeline_uuid", "p1", "stream_ids", List.of(6)))),
+                BuildToolCalls.user(Map.of("value", true)).context());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("already selects stream(s) 6 (filter 30)", "process them twice",
+                "wait_for_processing");
+        assertThat(w.created).isEmpty();
+    }
+
     private static Presence dataStream(final long documents) {
         return new Presence(State.PRESENT, List.of("ecs-acme-v2"), List.of(), List.of(), documents, null);
     }

@@ -503,9 +503,20 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                 : Optional.empty();
     }
 
-    // Exactly the sample's streams, unless the pipeline already processed any.
+    // Exactly the sample's streams, unless the pipeline already processed any, or an enabled filter of it selects
+    // them (it processes them: a second filter would process them twice).
     private Scope sampleScope(final PipelineDoc pipeline, final List<Long> streamIds) {
-        final List<Long> done = filterWrites.alreadyProcessed(ProcessorFilterWrites.ref(pipeline), streamIds);
+        final DocRef ref = ProcessorFilterWrites.ref(pipeline);
+        final Map<Long, Integer> running = filterWrites.enabledSelecting(ref, streamIds);
+        if (!running.isEmpty()) {
+            final List<String> said = new ArrayList<>();
+            running.forEach((stream, filter) -> said.add(stream + " (filter " + filter + ")"));
+            throw new ToolRefusal("An enabled processor filter of pipeline '" + pipeline.getName() + "' already "
+                                  + "selects stream(s) " + String.join(", ", said) + ": it processes them, so a "
+                                  + "second filter would process them twice. wait_for_processing with that "
+                                  + "filter_id; to process them again once done, reprocess_streams.");
+        }
+        final List<Long> done = filterWrites.alreadyProcessed(ref, streamIds);
         if (!done.isEmpty()) {
             throw new ToolRefusal("Pipeline '" + pipeline.getName() + "' has already processed stream(s) "
                                   + ToolText.repr(done) + ": use reprocess_streams (at most "

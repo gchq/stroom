@@ -56,8 +56,10 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -223,18 +225,56 @@ class ProcessorFilterWrites {
         return created;
     }
 
+    /// The streams the pipeline has processed, or will: a second filter selecting them processes them twice. Besides
+    /// those it has output for and those a filter of it selects by id, those an enabled filter of it selects by what
+    /// they are (a feed's, a source pipeline's Events, from a time on) whether or not it has taken them yet (found
+    /// in a review, 2026-12-02: a stream arriving on a feed a build's feed filter runs on was processed again as a
+    /// sample; an indexing pipeline writes no output, so what its feed filter indexed was indexed twice).
+    ///
     /// @param pipeline  A pipeline.
     /// @param streamIds Streams.
     /// @return Those the pipeline has output for, or that one of its filters already selects, in the order given.
     List<Long> alreadyProcessed(final DocRef pipeline, final List<Long> streamIds) {
+        final List<ProcessorFilter> filters = filters(pipeline);
         final Set<Long> selected = new TreeSet<>();
-        for (final ProcessorFilter filter : filters(pipeline)) {
+        for (final ProcessorFilter filter : filters) {
             selected.addAll(selectedIds(expressionOf(filter)));
         }
+        final Set<Long> running = enabledSelecting(filters, streamIds).keySet();
         return streamIds.stream()
                 .filter(id -> selected.contains(id)
+                              || running.contains(id)
                               || !streamProcessing.outputs(id, pipeline.getUuid(), null).isEmpty())
                 .toList();
+    }
+
+    /// The streams an enabled filter of the pipeline selects by what they are rather than by id, with that filter:
+    /// it processes them (or has), whatever else is asked.
+    ///
+    /// @param pipeline  A pipeline.
+    /// @param streamIds Streams.
+    /// @return Each such stream's id, with the id of the first enabled filter selecting it, in the order given.
+    Map<Long, Integer> enabledSelecting(final DocRef pipeline, final List<Long> streamIds) {
+        return enabledSelecting(filters(pipeline), streamIds);
+    }
+
+    // As enabledSelecting(DocRef, List), for the pipeline's filters already listed.
+    private Map<Long, Integer> enabledSelecting(final List<ProcessorFilter> filters, final List<Long> streamIds) {
+        final List<ProcessorFilter> byWhat = filters.stream()
+                .filter(ProcessorFilter::isEnabled)
+                .filter(filter -> selectedIds(expressionOf(filter)).isEmpty())
+                .toList();
+        final Map<Long, Integer> out = new LinkedHashMap<>();
+        if (byWhat.isEmpty() || streamIds.isEmpty()) {
+            return out;
+        }
+        for (final Meta meta : streamProcessing.metas(streamIds)) {
+            byWhat.stream()
+                    .filter(filter -> StreamProcessing.willProcess(filter, meta))
+                    .findFirst()
+                    .ifPresent(filter -> out.put(meta.getId(), filter.getId()));
+        }
+        return out;
     }
 
     /// The filter's condition on its feed, by reference (Feed IS_DOC_REF), not by name: Stroom then keeps it as a

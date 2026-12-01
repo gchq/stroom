@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.docref.DocRef;
 import stroom.processor.shared.Processor;
 import stroom.processor.shared.ProcessorFilter;
+import stroom.processor.shared.QueryData;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -33,6 +34,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -128,5 +130,56 @@ class TestProcessorFilterWrites {
         assertThat(ProcessorFilterWrites.isoMs("2026-10-09T21:06:40")).isEqualTo(ProcessingWorld.FEED_MADE);
         assertThatThrownBy(() -> ProcessorFilterWrites.isoMs("yesterday"))
                 .hasMessage("created_after 'yesterday' is not an ISO time, e.g. 2026-10-09T21:30:00Z");
+    }
+
+    @Test
+    void eventsAnEnabledFeedWideIndexingFilterSelectsCountAsProcessed() {
+        // Found in a review (L-04, 2026-12-02): an indexing pipeline writes no output stream, so the Events its
+        // feed-wide filter selects were never seen as processed, and a sample filter indexed them a second time.
+        w.stream(6, "ACME-EVENTS", "Events", "ev", 4L);
+        w.stream(7, "ACME-EVENTS", "Events", "other", 4L);
+        w.filter("p1", 31, true, indexingFeedFilter(), ProcessingWorld.FEED_MADE);
+
+        assertThat(w.filterWrites.alreadyProcessed(ProcessingWorld.P1, List.of(6L, 7L))).containsExactly(6L);
+        assertThat(w.filterWrites.enabledSelecting(ProcessingWorld.P1, List.of(6L, 7L))).containsExactly(
+                Map.entry(6L, 31));
+    }
+
+    @Test
+    void aDisabledOrBoundedFeedFilterDoesNotCountAsProcessingAStream() {
+        // Disabled, it processes nothing; bounded before the stream was made, it never selects it.
+        w.stream(6, "ACME-EVENTS", "Events", "ev", 4L);
+        w.filter("p1", 31, false, indexingFeedFilter(), ProcessingWorld.FEED_MADE);
+        w.filters.get("p1").add(ProcessorFilter.builder().id(32)
+                .processor(Processor.builder().id(70).enabled(true).build())
+                .pipelineUuid("p1")
+                .enabled(true)
+                .queryData(QueryData.builder().expression(indexingFeedFilter()).build())
+                .minMetaCreateTimeMs(ProcessingWorld.FEED_MADE)
+                .maxMetaCreateTimeMs(ProcessingWorld.FEED_MADE + 1_000)
+                .build());
+
+        assertThat(w.filterWrites.alreadyProcessed(ProcessingWorld.P1, List.of(6L))).isEmpty();
+        assertThat(w.filterWrites.enabledSelecting(ProcessingWorld.P1, List.of(6L))).isEmpty();
+    }
+
+    @Test
+    void aStreamAnIdFilterSelectsIsNotSaidAsRunByIt() {
+        // A filter by stream id selects only its sample: already processed, as before, but not a filter running on.
+        w.stream(6, "ACME", "Raw Events", null, null);
+        w.idFilter("p1", 5, 6);
+
+        assertThat(w.filterWrites.alreadyProcessed(ProcessingWorld.P1, List.of(6L))).containsExactly(6L);
+        assertThat(w.filterWrites.enabledSelecting(ProcessingWorld.P1, List.of(6L))).isEmpty();
+        assertThat(w.filterWrites.enabledSelecting(ProcessingWorld.P1, List.of())).isEmpty();
+    }
+
+    // Events of pipeline ev, by what they are: the filter of an indexing pipeline reading them feed-wide.
+    private static ExpressionOperator indexingFeedFilter() {
+        return ProcessorFilterWrites.allOf(List.of(
+                ExpressionOperator.builder().op(Op.AND)
+                        .addTerm(ProcessorFilterWrites.term("Type", "Events"))
+                        .build(),
+                ProcessorFilterWrites.pipelineTerm(ProcessingWorld.EV)));
     }
 }
