@@ -83,6 +83,8 @@ class StepSampleTool extends AbstractBuiltInTool {
     private final int maxSampleRecords;
     // The build's catalogue of event types; none in tests that make the tool themselves.
     private Provider<CatalogueNotes> catalogueNotesProvider;
+    // The index plans kept with indexing XSLTs; none in tests that make the tool themselves.
+    private Provider<IndexPlans> indexPlansProvider;
 
     @Inject
     StepSampleTool(final PipelineStepping stepping) {
@@ -104,6 +106,15 @@ class StepSampleTool extends AbstractBuiltInTool {
     @Inject
     void setCatalogueNotes(final Provider<CatalogueNotes> catalogueNotes) {
         this.catalogueNotesProvider = catalogueNotes;
+    }
+
+    /// Where an indexing pipeline's plan is read (set by injection; none in tests that make the tool themselves):
+    /// with one, the planned fields no document stepped held a value for are said.
+    ///
+    /// @param indexPlans The index plans.
+    @Inject
+    void setIndexPlans(final Provider<IndexPlans> indexPlans) {
+        this.indexPlansProvider = indexPlans;
     }
 
     @Override
@@ -261,14 +272,31 @@ class StepSampleTool extends AbstractBuiltInTool {
         final boolean search = eventTypes != null && recordsPerStream == null && maxRecords == null;
         final Walked walked;
         try {
+            final EmptyFields emptyFields = emptyFields(pipelineUuid);
             walked = PipelineStepping.withinTimeLimit(context, () -> walk(context, pipeline, streamIds, draftCode,
-                    childType, cap, perStreamLimit, keepOutputs, eventTypes, search));
+                    childType, cap, perStreamLimit, keepOutputs, eventTypes, search, emptyFields));
         } finally {
             stepping.audit(context, streamIds, "Stepped stream(s) through " + pipeline.name() + " with the " + NAME
                                                + " tool");
         }
         return new Sampled(verdict(context, pipeline, streamIds, draftCode, maxRecords, perStreamLimit, cap, walked),
                 List.copyOf(walked.outputs));
+    }
+
+    // What counts the fields of an indexing pipeline's kept plan that its documents fill, or null for a pipeline with
+    // no plan (any other pipeline).
+    private EmptyFields emptyFields(final String pipelineUuid) {
+        if (indexPlansProvider == null) {
+            return null;
+        }
+        try {
+            return EmptyFields.of(indexPlansProvider.get().kept(pipelineUuid).orElse(null));
+        } catch (final RuntimeException e) {
+            // Only the empty fields go untold: never fail the step over it.
+            LOGGER.debug(() -> LogUtil.message("Couldn't read the index plan of pipeline {}: {}", pipelineUuid,
+                    e.getMessage()));
+            return null;
+        }
     }
 
     // The catalogue of event types of the build the pipeline is in, or null when it is in none or the build has none.
@@ -301,9 +329,10 @@ class StepSampleTool extends AbstractBuiltInTool {
                         final Integer perStreamLimit,
                         final boolean keepOutputs,
                         final SteppedEventTypes eventTypes,
-                        final boolean search) {
+                        final boolean search,
+                        final EmptyFields emptyFields) {
         final Walked walked = new Walked(keepOutputs, stepping.unvalidatedOutput(pipeline),
-                stepping.passedOver(pipeline), eventTypes, search);
+                stepping.passedOver(pipeline), eventTypes, search, emptyFields);
         final CallProgress progress = CallProgress.of(context);
         final int share = ceilDiv(cap, Math.max(1, streamIds.size()));
         int n = 0;
@@ -457,6 +486,9 @@ class StepSampleTool extends AbstractBuiltInTool {
         if (walked.keepOutputs) {
             walked.outputs.add(output);
         }
+        if (walked.emptyFields != null && !sifted.passedOver()) {
+            walked.emptyFields.add(output);
+        }
         // A record passed over writes an empty Events on purpose: no sign the group's templates select nothing.
         if (!sifted.passedOver() && SteppingVerdicts.writesEvents(output)) {
             walked.wroteEvents++;
@@ -536,6 +568,12 @@ class StepSampleTool extends AbstractBuiltInTool {
         result.put("draft_code_used", PipelineStepping.draftCodeUsed(draftCode));
         result.putAll(summary);
         walked.unvalidated.eventsSaid().ifPresent(said -> result.put("events_schema_check", said));
+        final List<String> alwaysEmpty = walked.emptyFields == null
+                ? List.of()
+                : walked.emptyFields.alwaysEmpty();
+        if (!alwaysEmpty.isEmpty()) {
+            result.put("fields_always_empty", alwaysEmpty);
+        }
         result.put("first_record_output", walked.firstOutput);
         if (keys.size() >= cap) {
             // Seen in production: max_records=1000 stepped 500 and said only that the sample had more; the agent
@@ -564,6 +602,12 @@ class StepSampleTool extends AbstractBuiltInTool {
         }
         if (toldEventTypes) {
             addToHint(result, walked.eventTypes.said());
+        }
+        if (!alwaysEmpty.isEmpty()) {
+            addToHint(result, "fields_always_empty: planned fields none of the " + walked.emptyFields.documents()
+                              + " documents written held a value for. Check each source against the paths the "
+                              + "Events hold (draft_index_mapping's data_sources, summarise_streams' "
+                              + "path_population): correct a wrong one, or tell the user why it stays empty.");
         }
         if (pipeline.jsonRootMap() && !keys.isEmpty() && walked.perStream.values().stream().allMatch(n -> n == 1)
             && stepping.streamIsArray(streamIds.getFirst())) {
@@ -718,6 +762,8 @@ class StepSampleTool extends AbstractBuiltInTool {
         private final SteppedEventTypes eventTypes;
         // Whether the streams are stepped until every catalogued event type has been.
         private final boolean search;
+        // Counts the planned fields an indexing pipeline's documents fill; null for any other pipeline.
+        private final EmptyFields emptyFields;
 
         // Stopped before the call's time ran out.
         private boolean cut;
@@ -730,12 +776,14 @@ class StepSampleTool extends AbstractBuiltInTool {
                        final UnvalidatedOutput unvalidated,
                        final PassedOverRecords passedOver,
                        final SteppedEventTypes eventTypes,
-                       final boolean search) {
+                       final boolean search,
+                       final EmptyFields emptyFields) {
             this.keepOutputs = keepOutputs;
             this.unvalidated = unvalidated;
             this.passedOver = passedOver;
             this.eventTypes = eventTypes;
             this.search = search;
+            this.emptyFields = emptyFields;
         }
     }
 

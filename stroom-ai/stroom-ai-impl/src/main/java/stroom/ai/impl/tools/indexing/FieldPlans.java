@@ -164,7 +164,7 @@ public final class FieldPlans {
 
     // A source with its absence tests ([not(...)], as orElse writes) left out: a test narrows which elements are
     // read, not the path they are at.
-    private static String withoutAbsenceTests(final String source) {
+    static String withoutAbsenceTests(final String source) {
         final StringBuilder out = new StringBuilder();
         int i = 0;
         while (i < source.length()) {

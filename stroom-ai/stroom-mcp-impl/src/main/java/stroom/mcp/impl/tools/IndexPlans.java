@@ -182,7 +182,8 @@ class IndexPlans {
     /// @param plan      The plan.
     /// @param populated How often the sample populates each event path (%), or null when no streams were read.
     /// @return `plan`, `problems`, `rendered`, with the sample `populated_paths_not_mapped`, `fields_not_in_sample`
-    /// (if any) and `field_mapping`, `ecs_check` when it departs from ECS, and `hint`.
+    /// (if any), `data_sources` (a source missing the Data the Events hold, if any) and `field_mapping`, `ecs_check`
+    /// when it departs from ECS, and `hint`.
     /// @throws ToolRefusal if a name is a value and also an object, which no template can map; the plan kept before
     /// stays.
     Map<String, Object> reply(final FieldPlan plan, final Map<String, Double> populated) {
@@ -237,6 +238,10 @@ class IndexPlans {
             }
             reply.put("field_mapping", IndexFieldDocs.indexFieldMappingMarkdown(plan, populated, null, null,
                     FieldDocs.BY_EVENT_TYPE, null));
+            final List<String> dataSources = IndexingHelpers.dataSourceProblems(plan, populated);
+            if (!dataSources.isEmpty()) {
+                reply.put("data_sources", dataSources);
+            }
             final List<String> sparse = mostlyEmptyCore(plan, populated, ecs);
             if (!sparse.isEmpty()) {
                 reply.put("core_fields_mostly_empty", sparse);
@@ -268,6 +273,10 @@ class IndexPlans {
                 ? " core_fields_mostly_empty: core fields of the convention (and the time field) that most events "
                   + "read leave empty (or all of them): tell the user, naming each one's Events path, and ask whether "
                   + "to read it from another path (one the events of that kind have) or keep it as it is."
+                : "") + (reply.containsKey("data_sources")
+                ? " data_sources: these fields' sources miss the Data the Events hold (a Data element read for "
+                  + "its value, or a Data entry the Events also hold elsewhere): correct each (changes=), or tell the "
+                  + "user why it stays."
                 : "") + (reply.containsKey("fields_not_in_schema")
                 ? " fields_not_in_schema: the Events schema has no element at their source, so no Event can "
                   + "hold it: correct the source to a path the Events have (summarise_streams' path_population), or "

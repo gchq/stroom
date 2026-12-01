@@ -271,4 +271,56 @@ class TestIndexingHelpers {
         return FieldPlan.of("elasticsearch", indexName, "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId")));
     }
+
+    // Seen in eval 142 (2026-12-01): Data read at EventDetail/*/Data, the Network events' a level deeper under
+    // Network/Permit; the plan raised nothing and every Network document left the fields empty.
+    @Test
+    void aDataEntryTheEventsAlsoHoldWhereTheSourceDoesNotReadIsSaid() {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("nat_ip", "ip", "EventDetail/*/Data[@Name='nat_ip']/@Value"),
+                PlannedField.of("vserver", "keyword", "EventDetail/*/Data[@Name='vserver']/@Value | "
+                                                      + "EventDetail/Network/*/Data[@Name='vserver']/@Value")));
+        final Map<String, Double> populated = new LinkedHashMap<>();
+        populated.put("EventDetail/Authenticate/Data", 40.0);
+        populated.put("EventDetail/Authenticate/Data[@Name='nat_ip']/@Value", 40.0);
+        populated.put("EventDetail/Network/Permit/Data[@Name='nat_ip']/@Value", 30.0);
+        populated.put("EventDetail/Network/Deny/Data[@Name='nat_ip']/@Value", 17.0);
+        populated.put("EventDetail/Authenticate/Data[@Name='vserver']/@Value", 40.0);
+        populated.put("EventDetail/Network/Permit/Data[@Name='vserver']/@Value", 30.0);
+
+        assertThat(IndexingHelpers.dataSourceProblems(plan, populated)).containsExactly(
+                "nat_ip <- EventDetail/*/Data[@Name='nat_ip']/@Value: the Events also hold that Data entry at "
+                + "EventDetail/Network/*/Data (47% of events), which the source doesn't read: add it (a | b) or "
+                + "correct the path");
+    }
+
+    @Test
+    void aSourceEndingAtADataElementIsSaidToReadNothing() {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                PlannedField.of("zone", "keyword", "EventDetail/Network/Permit/Data[@Name='zone']"),
+                PlannedField.of("data", "keyword", "EventDetail/Unknown/Data"),
+                PlannedField.of("name", "keyword", "EventDetail/Unknown/Data/@Name"),
+                PlannedField.of("user", "keyword", "EventSource/User/Id")));
+
+        assertThat(IndexingHelpers.dataSourceProblems(plan, Map.of())).containsExactly(
+                "zone <- EventDetail/Network/Permit/Data[@Name='zone']: reads a Data element, whose value is in its "
+                + "Value attribute, so it reads nothing: end the path with /@Value",
+                "data <- EventDetail/Unknown/Data: reads a Data element, whose value is in its Value attribute, so "
+                + "it reads nothing: end the path with /@Value");
+    }
+
+    @Test
+    void dataReadWhereverTheEventsHoldItOrNotInTheSampleIsNoDataSourceProblem() {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                PlannedField.of("port", "long", "EventDetail//Data[@Name='port']/@Value"),
+                PlannedField.of("rare", "keyword", "EventDetail/*/Data[@Name='rare']/@Value")));
+        final Map<String, Double> populated = new LinkedHashMap<>();
+        populated.put("EventDetail/Authenticate/Data[@Name='port']/@Value", 40.0);
+        populated.put("EventDetail/Network/Permit/Data[@Name='port']/@Value", 30.0);
+        // An entry no event holds, counted at 0, is no other place.
+        populated.put("EventDetail/Network/Permit/Data[@Name='rare']/@Value", 0.0);
+
+        assertThat(IndexingHelpers.dataSourceProblems(plan, populated)).isEmpty();
+    }
 }

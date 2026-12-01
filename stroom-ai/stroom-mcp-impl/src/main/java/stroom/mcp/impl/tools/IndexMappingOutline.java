@@ -59,7 +59,7 @@ final class IndexMappingOutline {
                                   final int limit) {
         return LargeResults.of(DraftIndexMappingTool.NAME, key)
                 .keep("status", "table", "drafted", "changed", "replaced", "populated_paths_not_mapped",
-                        "fields_not_in_sample", "fields_rare", "convention_paths_not_in_sample", "draft_notes",
+                        "fields_not_in_sample", "fields_rare", "data_sources", "convention_paths_not_in_sample", "draft_notes",
                         "feed_index", "timestamp_candidates")
                 .outline("plan", (value, room) -> plan(value))
                 .outline("rendered", (value, room) -> sized(value, "The index template (or index fields) "

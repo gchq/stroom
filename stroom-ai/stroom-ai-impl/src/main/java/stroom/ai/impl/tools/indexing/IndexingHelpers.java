@@ -39,7 +39,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The pure parts of the indexing tools that they share:
@@ -65,6 +67,8 @@ public final class IndexingHelpers {
                                                + "sample hold nothing to index from it.";
 
     private static final Pattern VALUE_PART = Pattern.compile("\\{[^}]*\\}");
+    // A path reading one named Data entry's value: its name.
+    private static final Pattern NAMED_DATA_VALUE = Pattern.compile(".*/Data\\[@Name='([^']*)']/@Value");
     private static final Pattern SEPARATORS = Pattern.compile("([-_.])[-_.]+");
     private static final Pattern DECLARATION = Pattern.compile("^\\s*<\\?xml[^>]*\\?>",
             Pattern.UNICODE_CHARACTER_CLASS);
@@ -194,6 +198,68 @@ public final class IndexingHelpers {
             }
         }
         return out;
+    }
+
+    /// The planned fields whose source doesn't read a Data entry as the Events hold it: a path ending at a Data
+    /// element (whose value is its `Value` attribute, so the path reads nothing), and a named Data entry read at some
+    /// of the places the Events hold it but not all (seen in an eval: `EventDetail/*/Data[@Name='nat_ip']/@Value`
+    /// read the Authenticate events' entries, not the Network ones' a level deeper, under `Network/Permit`, and
+    /// every document of a Network event left the field empty, though the plan raised nothing).
+    ///
+    /// @param plan      A plan.
+    /// @param populated The % of events each path, and each named Data entry (`<path>[@Name='<name>']/@Value`), is
+    ///                  populated in.
+    /// @return Each problem, as `name <- source: what is wrong`, in the plan's order.
+    public static List<String> dataSourceProblems(final FieldPlan plan,
+                                                  final Map<String, ? extends Number> populated) {
+        final List<String> out = new ArrayList<>();
+        for (final PlannedField field : plan.leafFields()) {
+            final String source = field.source();
+            if (source == null || source.isEmpty() || source.startsWith("@") || source.startsWith("shared:")
+                || plan.writtenBy(field.name()) != null) {
+                continue;
+            }
+            final List<String> branches = FieldPlans.branches(source).stream()
+                    .map(FieldPlans::withoutAbsenceTests)
+                    .toList();
+            final String said = field.name() + " <- " + source + ": ";
+            if (branches.stream().anyMatch(IndexingHelpers::endsAtData)) {
+                out.add(said + "reads a Data element, whose value is in its Value attribute, so it reads nothing: "
+                        + "end the path with /@Value");
+            }
+            final Map<String, Double> unread = new TreeMap<>();
+            for (final String branch : branches) {
+                final Matcher named = NAMED_DATA_VALUE.matcher(branch);
+                if (!named.matches()) {
+                    continue;
+                }
+                final String entry = "/Data[@Name='" + named.group(1) + "']/@Value";
+                populated.forEach((path, share) -> {
+                    if (share != null && share.doubleValue() > 0 && path.endsWith(entry)
+                        && branches.stream().noneMatch(b -> FieldPlans.sourceMatches(b, path))) {
+                        unread.merge(FieldPlans.anyAction(path.substring(0, path.length() - entry.length())
+                                                          + "/Data"), share.doubleValue(), Double::sum);
+                    }
+                });
+            }
+            if (!unread.isEmpty()) {
+                final List<String> where = new ArrayList<>();
+                unread.forEach((path, share) -> where.add(path + " (" + Math.round(Math.min(100.0, share))
+                                                          + "% of events)"));
+                out.add(said + "the Events also hold that Data entry at " + String.join(", ", where)
+                        + ", which the source doesn't read: add it (a | b) or correct the path");
+            }
+        }
+        return out;
+    }
+
+    // A path ending at a Data element, not at one of its attributes.
+    private static boolean endsAtData(final String path) {
+        final List<String> steps = FieldPlans.steps(path);
+        final String last = steps.isEmpty()
+                ? ""
+                : steps.getLast();
+        return "Data".equals(last) || last.startsWith("Data[");
     }
 
     /// @param plan   A plan.
