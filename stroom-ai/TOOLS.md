@@ -4578,7 +4578,9 @@ missing folders are created (one made since the review is used, never twinned; t
 other than a group's output feed of its own (`OutputFeeds.restoreOutputFeed`: in production its Events go into the
 input's feed); then write-backs, moves (untagged `mcp-managed`, so the agent may no longer change them directly),
 discards and keeps. The build's record entries go, the tidy-up is carried out (below), the build folder is removed
-if empty, and `PromotionProcessing.createPromotionFilters` makes a feed-wide filter per promoted pipeline,
+if empty (else, as its survey doc and record keep it, each role subfolder the moves left holding nothing is removed,
+`WriteGuard.removeEmptyRoleFolders`, said in `promoted`; a folder holding anything, a document the user can't view
+among it, is kept; 2026-12-02), and `PromotionProcessing.createPromotionFilters` makes a feed-wide filter per promoted pipeline,
 **disabled**, with no minimum creation time.
 
 **Tidy-up** (`PromotionTidyUp`; decided by the user 2026-11-17), on by default. What it will do is read on both calls,
@@ -4833,8 +4835,17 @@ from its create time, not from now: measured from now, the latest 48 hours left 
 replace the spread (`SurveyWindow`): every stream created in the window is read, oldest first, whole as a feed's last
 ones are, up to 100 a call; a window of more is confirmed by the user in a form first (asked once, before any of it
 is read; refused without forms), then read call by call, each call reading on from the streams read
-(`skip_stream_ids`, or the build's survey doc). `window` (`said`, `from`, `to`, `streams`, `read`, `left`) and
-`coverage` say how far: `NOT COVERED: 100 of the 289 streams created in ... read; 189 left` until every one is read.
+(`skip_stream_ids`, or the build's survey doc). With a build, the go-ahead is kept in the build record at once with
+the window it was given for (`survey_window_go_aheads`, by feed: `latest_hours=N`, or the `from`/`to` instants), so
+the window's later calls carry on without asking, even after a first call that kept nothing (stopped before it read
+a stream); another window of more than a call reads is asked about again (2026-12-02). A stream of the window Stroom
+can't read (every part tried failed) is tried once, kept in the survey doc's `unreadable`, and not read again; each
+call says them (`unreadable`, their ids; `per_stream` says why), apart from those read, and leaves them out of
+`stream_coverage`; a call none of whose streams can be read is said, not refused, while the window has more to read
+or the survey read others (2026-12-02; seen in lane 5b's review: left to read again, they ended the later calls in
+"Nothing readable"). `window` (`said`, `from`, `to`, `streams`, `read`, `unreadable` when any, `left`) and `coverage`
+say how far: `NOT COVERED: 99 of the 289 streams created in ... read, 1 unreadable; 189 left` until every one is read
+or tried.
 Refused: `latest_hours` with `from`/`to`; `from` not before `to` (an empty window, or one ending before it
 starts); a time that isn't ISO; a window with `stream_ids`, `find` or `max_streams`; no streams created in the
 window; more than 5,000 streams in it (a narrower window).
@@ -5816,8 +5827,8 @@ instead confirms in a form that their own is committed, and that is kept with th
 template on the cluster first, the index is made with dynamic mappings the template can't change later, so the call
 is refused while Stroom reads that no index template matching the index is on the cluster (decided by the user
 2026-12-01; `ClusterTemplates`, read through the Elastic Index docs naming the index on the pipeline's cluster),
-naming the template to commit; where the templates can't be read (no such doc, or the cluster refuses), the approval
-still asks the user. A sample into
+naming the template to commit (`ClusterTemplates.refuseWithoutTemplate`, which reprocess_streams shares); where the
+templates can't be read (no such doc, or the cluster refuses), the approval still asks the user. A sample into
 an index this pipeline already wrote to (`IndexingRuns.freshIndex`) needs it to start fresh: a `drop_first` reply
 comes before the approval, with the `DELETE _data_stream/<index>` or `DELETE <index>` request shown for the cluster
 admin to copy (both, each saying which it is for, when no agreed template's body says which the index is), and the
@@ -5903,8 +5914,9 @@ production Elasticsearch index is refused first, as in `create_processor_filter`
   production data is the user's); 0 or more than 10 streams (`Give 1 to 10 streams per call`); streams the pipeline
   hasn't processed (`use create_processor_filter`); no clean step of the current code (`... has no clean step of its
   current code recorded: step_sample (or step_records) over the streams until the verdict is clean, then
-  reprocess`); feeds outside the build; streams older than their feed; the source and template checks; the form
-  declined.
+  reprocess`); feeds outside the build; streams older than their feed; the source and template checks; an
+  Elasticsearch run while no index template matching the index is on the cluster, naming the template to commit, as
+  `create_processor_filter` (`ClusterTemplates.refuseWithoutTemplate`, decision 13; 2026-12-02); the form declined.
 
 ### `wait_for_processing`
 
@@ -9329,8 +9341,11 @@ the user is away from (nothing needing agreement is done unattended).
   the pipeline's own elements and properties, and every XSLT their imports and includes pull in, `ImportClosure`);
   only a build's pipelines are judged. A save that changes no code (a description, the version history comment, a
   source notes link) is no change: the code's digest is kept in the pipeline's record entry with the time it was
-  first seen (`code_since`), dated by the latest save when new or changed, and taken when the pipeline is processed
-  (create_processor_filter, reprocess_streams), so a later description-only write leaves its Events current. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
+  first seen (`code_since`), dated by the latest save when new or changed, and recorded only when the pipeline is
+  processed (create_processor_filter, reprocess_streams: `EventsFreshness.recordCodeChange`), so a later
+  description-only write leaves its Events current. Read paths (build_status, check_events, the indexing tools)
+  compute the date without writing the record (2026-12-02): code changed since it was processed is dated by its
+  latest save until it is processed again. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
   ones, with `staleRaw` (the raw streams whose Events are older and not made anew since); `processed` is to do while
   any are, its call `reprocess_streams` over them (`processed:stale`), then check_events, then the documentation. A
   documented translation stepped again is told to reprocess and check before updating its documentation
