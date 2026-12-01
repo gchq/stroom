@@ -19,6 +19,8 @@ package stroom.ai.impl.tools.sample;
 import stroom.ai.impl.tools.IpAddresses;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.PairScanner;
+import stroom.ai.impl.tools.generation.Pairs;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -92,12 +94,15 @@ public final class SampleProfiler {
     // from every position in it, its time growing with the square of its length (seen in testing: a 250,000-character
     // URL took about seven minutes to profile). The pairs found are the same: a key from inside a run would only
     // match where the one from its start does.
-    /// A key=value pair.
+    /// A key=value pair, as the Data Splitter's spec and dry run find them (a line's pairs: [#keyValues(String)]).
     public static final Pattern KEY_VALUE = ToolText.re("(?<!\\w)(\\w[\\w.-]*+)=(\"[^\"]*\"|\\S*)");
     /// A quoted key:"value" pair (Check Point's), its key read as [#KEY_VALUE]'s is.
     public static final Pattern COLON_PAIR = ToolText.re("(?<!\\w)\\w[\\w.-]*+:\"");
     /// The start of a CEF record.
     public static final Pattern CEF = ToolText.re("CEF:\\d+\\|");
+    // The styles of a pair a Data Splitter splits from a line of them: `key=value`, quoted or not.
+    private static final Set<String> SPLIT_STYLES = Set.of(Pairs.EQUALS, Pairs.QUOTED, Pairs.SINGLE_QUOTED,
+            Pairs.LISTED);
     /// Lines read when looking for those that aren't what the rest are (a JSON line cut short, a row short of a
     /// column).
     public static final int MALFORMED_SCAN = 5000;
@@ -1754,6 +1759,7 @@ public final class SampleProfiler {
             final List<Map<String, Object>> bad = new ArrayList<>();
             final List<String> scanned = firsts.subList(0, Math.min(MALFORMED_SCAN, firsts.size()));
             for (int n = 0; n < scanned.size(); n++) {
+                // A line with no key= at all (a quick search over many lines; keyValues reads the head's).
                 if (!ToolText.search(KEY_VALUE, scanned.get(n)) && !ToolText.search(COLON_PAIR, scanned.get(n))) {
                     bad.add(map("line", n + 1, "reason", "holds no key=value pairs", "text",
                             ToolText.head(scanned.get(n), 160)));
@@ -1824,14 +1830,45 @@ public final class SampleProfiler {
         return found;
     }
 
+    /// A line's pairs as the profile reads them (lane 2b, 2026-12-02: one pair reader): those [PairScanner] reads that
+    /// a Data Splitter splits, `key=value` quoted or not, a key's first value kept, a single-quoted value's pairs
+    /// (auditd's `msg='op=login res=success'`) in its place, a double-quoted one whole. `key = value`, `key: value`,
+    /// `[key = value]` and markup's attributes are no fields of the line's record (no Data Splitter splits them).
+    ///
     /// @param line A line.
-    /// @return Its key=value pairs (quotes taken off the values), as the profile reads them.
+    /// @return Its pairs, in order.
     public static Map<String, Object> keyValues(final String line) {
+        final List<PairScanner.Pair> read = new ArrayList<>(PairScanner.scan(line).pairs());
+        read.sort((a, b) -> Integer.compare(a.start(), b.start()));
         final Map<String, Object> pairs = new LinkedHashMap<>();
-        for (final String[] pair : ToolText.findallGroups(KEY_VALUE, line)) {
-            pairs.put(pair[0], ToolText.strip(pair[1], "\""));
+        for (final PairScanner.Pair pair : read) {
+            if (!SPLIT_STYLES.contains(pair.style())) {
+                continue;
+            }
+            final PairScanner.Pair holder = pair.nested() == null
+                    ? null
+                    : holderOf(pair, read);
+            final boolean splitInside = holder != null && Pairs.SINGLE_QUOTED.equals(holder.style());
+            final boolean splitHere = Pairs.SINGLE_QUOTED.equals(pair.style()) && holds(pair, read);
+            if ((pair.nested() == null && !splitHere) || splitInside) {
+                pairs.putIfAbsent(pair.key(), pair.value());
+            }
         }
         return pairs;
+    }
+
+    // The quoted pair whose value holds a nested pair.
+    private static PairScanner.Pair holderOf(final PairScanner.Pair nested, final List<PairScanner.Pair> pairs) {
+        return pairs.stream()
+                .filter(pair -> pair.nested() == null && pair.key().equals(nested.nested())
+                                && pair.start() < nested.start() && pair.end() >= nested.end())
+                .findFirst().orElse(null);
+    }
+
+    // Whether a quoted pair's value holds pairs read as nested in it.
+    private static boolean holds(final PairScanner.Pair holder, final List<PairScanner.Pair> pairs) {
+        return pairs.stream().anyMatch(pair -> pair.nested() != null && pair.nested().equals(holder.key())
+                                               && pair.start() > holder.start() && pair.end() <= holder.end());
     }
 
     // Lines four in five of which are the same number of a collector's words then a syslog header

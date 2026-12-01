@@ -46,6 +46,17 @@ class TestSampleProfiler {
                                                                              + "</tweet>")
                                               .collect(Collectors.joining())
                                       + "<tweet><data name=\"id\" value=\"30\" /><data na";
+    // Lines of the eval-1201 kv-bodies sample, their syslog headers taken off: auditd's, two msg keys, the second
+    // single-quoted pairs; FortiGate's, quoted values holding spaces.
+    private static final String AUDITD = "node=lnx02 type=USER_AUTH msg=audit(1795161611.755:32471): pid=56850 uid=0 "
+                                         + "auid=4294967295 ses=4294967295 subj=system_u:system_r:sshd_t:s0-s0:c0"
+                                         + ".c1023 msg='op=PAM:authentication grantors=pam_unix acct=\"hana.ito\" "
+                                         + "exe=\"/usr/sbin/sshd\" hostname=198.51.100.68 addr=198.51.100.68 "
+                                         + "terminal=ssh res=success'";
+    private static final String FORTIGATE = "date=2026-11-20 time=08:00:56 devname=\"FGT-EDGE01\" logid=\"0316013056\" "
+                                            + "type=\"utm\" url=\"https://files.example.net/get?name=notes.pdf\" "
+                                            + "catdesc=\"File Sharing and Storage\" msg=\"URL belongs to a denied "
+                                            + "category in policy\"";
     private static final String GOOD = "{\"time\":\"2026-10-11T08:00:0%dZ\",\"user\":\"u%d\",\"action\":\"login\"}\n";
 
     private static Map<String, Map<String, Object>> fields(final Map<String, Object> profile) {
@@ -67,10 +78,63 @@ class TestSampleProfiler {
         assertThat(SampleProfiler.profile("time,user,url\n2026-09-28T10:00:00,alice,/a\n2026-09-28T10:05:00,bob,"
                                           + run + "\n", SampleProfiler.MAX_RECORDS).get("format"))
                 .isEqualTo(SampleProfiler.DELIMITED);
-        // The pairs found are as before: a key starts at its run's start, after a dot or dash too.
+        // A key starts at its run's start, dotted or dashed. `--flag=on` is an option, no pair to the pair scanner
+        // (lane 2b, 2026-12-02: a key starts with a letter or _), as before to the profile's own regex.
         assertThat(SampleProfiler.keyValues("a.b-c=1 x=\"y z\" --flag=on url=" + run))
-                .containsEntry("a.b-c", "1").containsEntry("x", "y z").containsEntry("flag", "on")
+                .containsEntry("a.b-c", "1").containsEntry("x", "y z").doesNotContainKey("flag")
                 .containsEntry("url", run);
+    }
+
+    @Test
+    void aLinesPairsAreTheOnesThePairScannerReadsThatTheDataSplitterWrites() {
+        // Lane 2b (2026-12-02): the profile's own key=value regex read the second msg as "'op=PAM:authentication" and
+        // res as "success'", and kept a key's last value; the Data Splitter writes the first, and the single-quoted
+        // value's pairs in its place.
+        final Map<String, Object> pairs = SampleProfiler.keyValues(AUDITD);
+
+        assertThat(pairs).containsEntry("msg", "audit(1795161611.755:32471):")
+                .containsEntry("op", "PAM:authentication").containsEntry("acct", "hana.ito")
+                .containsEntry("res", "success");
+        assertThat(SampleProfiler.keyValues("a=1 b=2 a=3 c=4")).containsEntry("a", "1");
+        for (final String line : List.of(AUDITD, FORTIGATE, "a=1 b=2 a=3 c=4")) {
+            final String text = line + "\n" + line + "\n";
+            final SplitterSpec spec = SplitterDryRun.inferSpec(text).spec();
+            assertThat(SampleProfiler.keyValues(line)).as(line)
+                    .isEqualTo(new LinkedHashMap<>(SplitterDryRun.dryRun(spec, text).records().getFirst()));
+        }
+        assertThat(SampleFixtures.fieldsByName(SampleProfiler.profile(AUDITD + "\n" + AUDITD.replace("lnx02",
+                "lnx03") + "\n" + AUDITD.replace("56850", "56851") + "\n"))).containsKey("op")
+                .containsKey("grantors").containsKey("msg");
+    }
+
+    @Test
+    void aLinesSpacedColonAndBracketedPairsAreNoFieldsOfItsRecord() {
+        // A Data Splitter splits a line's key=value pairs; `key = value`, `key: value` and `[key = value]` it can't,
+        // so they aren't its record's fields (a body field holding them is read by the translation's pairs).
+        assertThat(SampleProfiler.keyValues("a=1 b=2 c=3 [Remote ip = 10.0.0.1][Username = bob] user: amy d=4"))
+                .containsOnlyKeys("a", "b", "c", "d");
+    }
+
+    @Test
+    void anEmptyLineALineWithoutPairsAndMarkupHoldNoPairs() {
+        assertThat(SampleProfiler.keyValues("")).isEmpty();
+        assertThat(SampleProfiler.keyValues("Session launched for the user")).isEmpty();
+        // Before: href read as a pair.
+        assertThat(SampleProfiler.keyValues("see <a href=\"https://x.example\">this</a> now")).isEmpty();
+    }
+
+    @Test
+    @Timeout(20)
+    void manyLinesOfLongValuesAreProfiledInLinearTime() {
+        // MALFORMED_SCAN lines, each with a long URL: the head's read for pairs by the pair scanner, the rest searched
+        // for a key= quickly.
+        final String url = "https://api.example.com/x" + "0123456789abcdef".repeat(500);
+        final String text = IntStream.range(0, SampleProfiler.MALFORMED_SCAN)
+                .mapToObj(i -> "time=" + i + " user=u" + i + " action=get url=" + url + "\n")
+                .collect(Collectors.joining());
+
+        assertThat(SampleProfiler.profile(text, SampleProfiler.MAX_RECORDS)).containsEntry("format",
+                SampleProfiler.KEY_VALUE_FORMAT).doesNotContainKey("malformed_lines");
     }
 
     @Test

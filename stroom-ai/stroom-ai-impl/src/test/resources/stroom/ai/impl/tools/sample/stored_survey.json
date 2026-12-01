@@ -2229,8 +2229,8 @@
   }
  },
  "eval:26_xml_fragments_windows_ns:0:head": {
-  "profile_format": "key=value",
-  "profile_records": 6,
+  "profile_format": "unknown text",
+  "profile_records": null,
   "split_format": "xml fragments",
   "split_records": 5,
   "shapes": {
@@ -2241,8 +2241,8 @@
   }
  },
  "eval:26_xml_fragments_windows_ns:0:third:head": {
-  "profile_format": "key=value",
-  "profile_records": 3,
+  "profile_format": "unknown text",
+  "profile_records": null,
   "split_format": "xml fragments",
   "split_records": 2,
   "shapes": {
@@ -2251,8 +2251,8 @@
   }
  },
  "eval:26_xml_fragments_windows_ns:0:most:head": {
-  "profile_format": "key=value",
-  "profile_records": 8,
+  "profile_format": "unknown text",
+  "profile_records": null,
   "split_format": "xml fragments",
   "split_records": 7,
   "shapes": {
@@ -2380,8 +2380,8 @@
   }
  },
  "eval:32_xml_fragments_windows_many:0:head": {
-  "profile_format": "key=value",
-  "profile_records": 15,
+  "profile_format": "unknown text",
+  "profile_records": null,
   "split_format": "xml fragments",
   "split_records": 14,
   "shapes": {
@@ -2402,8 +2402,8 @@
   }
  },
  "eval:32_xml_fragments_windows_many:0:third:head": {
-  "profile_format": "key=value",
-  "profile_records": 8,
+  "profile_format": "unknown text",
+  "profile_records": null,
   "split_format": "xml fragments",
   "split_records": 7,
   "shapes": {
@@ -2417,8 +2417,8 @@
   }
  },
  "eval:32_xml_fragments_windows_many:0:most:head": {
-  "profile_format": "key=value",
-  "profile_records": 20,
+  "profile_format": "unknown text",
+  "profile_records": null,
   "split_format": "xml fragments",
   "split_records": 19,
   "shapes": {
@@ -2471,7 +2471,7 @@
   }
  },
  "eval:35_xml_fragments_secretserver_messages:0:head": {
-  "profile_format": "key=value",
+  "profile_format": "delimited",
   "profile_records": 22,
   "split_format": "xml fragments",
   "split_records": 21,
@@ -2500,7 +2500,7 @@
   }
  },
  "eval:35_xml_fragments_secretserver_messages:0:third:head": {
-  "profile_format": "key=value",
+  "profile_format": "delimited",
   "profile_records": 11,
   "split_format": "xml fragments",
   "split_records": 10,
@@ -2518,7 +2518,7 @@
   }
  },
  "eval:35_xml_fragments_secretserver_messages:0:most:head": {
-  "profile_format": "key=value",
+  "profile_format": "delimited",
   "profile_records": 30,
   "split_format": "xml fragments",
   "split_records": 29,
