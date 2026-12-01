@@ -75,6 +75,19 @@ jobs:
               echo "STROOM_USER_DIR=${RUNNER_TEMP}/stroom-user-dir"
             fi
           } >> $GITHUB_ENV
+          
+
+      - name: Generate buildx cache key
+        id: generate_buildx_cache_key
+        run: |
+          echo "cache_key=$(./container_build/generate_buildx_cache_key.sh)" >> $GITHUB_OUTPUT
+        shell: bash
+
+      - name: Cache Hugo Docker layers
+        uses: actions/cache@v6
+        with:
+          path: /tmp/docker_java_buildx_caches
+          key: ${{ runner.os }}-hugo-buildx-${{ steps.generate_buildx_cache_key.outputs.cache_key }}
 
         # Saves the gradle build cache at the end of the job and restores the
         # most recent one (from this branch, else the default branch) at the

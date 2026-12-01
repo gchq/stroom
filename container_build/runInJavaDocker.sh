@@ -207,6 +207,43 @@ docker volume create builder-home-dir-vol
 # will pull images
 docker_login
 
+# Make a hash of these things and effectively use this as the cache key for
+# buildx so any change makes it ignore a previous cache.
+cache_key=
+cache_key="$( \
+  "${local_repo_root}/container_build/generate_buildx_cache_key.sh"
+)"
+cache_dir_base="/tmp/docker_java_buildx_caches"
+cache_dir_name="from_${cache_key}"
+cache_dir_from="${cache_dir_base}/${cache_dir_name}"
+
+echo -e "${GREEN}Using cache_key: ${YELLOW}${cache_key}${NC}"
+
+mkdir -p "${cache_dir_base}"
+echo -e "${GREEN}Current cache directories${NC}"
+find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
+  -maxdepth 1 \
+  -type d \
+  -name "from_*"
+
+# Delete old caches
+# shellcheck disable=SC2012
+if compgen -G  "${cache_dir_base}/from_*" > /dev/null; then
+  echo -e "${GREEN}Removing redundant cache directories${NC}"
+  # VERY bad if cache_dir_base is not set, i.e. rm -rf /
+  find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
+    -maxdepth 1 \
+    -type d \
+    -name "from_*" \
+    ! -name "${cache_dir_name}" \
+    -exec rm -rf {} \;
+  echo -e "${GREEN}Remaining cache directories${NC}"
+  find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
+    -maxdepth 1 \
+    -type d \
+    -name "from_*"
+fi
+
 # TODO consider pushing the built image to dockerhub so we can
 # reuse it for better performance.  See here
 # https://github.com/i3/i3/blob/42f5a6ce479968a8f95dd5a827524865094d6a5c/.travis.yml
@@ -216,13 +253,16 @@ docker_login
 
 echo "${GRP_START}Building docker image ${image_tag}"
 echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
-docker build \
+docker buildx build \
   --tag "${image_tag}" \
   --build-arg "USER_ID=${user_id}" \
   --build-arg "GROUP_ID=${group_id}" \
   --build-arg "HOST_REPO_DIR=${host_abs_repo_dir}" \
   --build-arg "DOCKER_HOST_IP=${host_ip}" \
   --build-arg "DOCKER_GROUP_ID=${docker_group_id}" \
+  "--cache-from=type=local,src=${cache_dir_from}" \
+  "--cache-to=type=local,dest=${cache_dir_from},mode=max" \
+  --load \
   "${local_repo_root}/container_build/docker_java"
 
 [[ -n "${GRP_END}" ]] && echo "::endgroup::"
