@@ -302,9 +302,10 @@ class TestBuildRecords {
 
     @Test
     void aWindowGoAheadIsKeptByFeedForAnyNodeAndAnotherWindowTakesItsPlace() {
-        records.rememberWindowGoAhead(BUILD, "ACME", "latest_hours=48", "the 48 hours to the newest stream");
-        records.rememberWindowGoAhead(BUILD, "OTHER", "from=2026-11-23T00:00:00.000Z;to=", "the streams from ...");
-        records.rememberWindowGoAhead(null, "ACME", "latest_hours=1", "no build: nothing kept");
+        records.rememberWindowGoAhead(BUILD, "ACME", "latest_hours=48", "the 48 hours to the newest stream", null);
+        records.rememberWindowGoAhead(BUILD, "OTHER", "from=2026-11-23T00:00:00.000Z;to=", "the streams from ...",
+                null);
+        records.rememberWindowGoAhead(null, "ACME", "latest_hours=1", "no build: nothing kept", null);
 
         final BuildRecords another = new BuildWorldReader(world).records();
         assertThat(another.windowGoAhead(BUILD, "ACME")).contains("latest_hours=48");
@@ -314,9 +315,32 @@ class TestBuildRecords {
         assertThat(another.windowGoAhead(null, "ACME")).isEmpty();
         assertThat(another.windowGoAhead(BUILD, null)).isEmpty();
 
-        another.rememberWindowGoAhead(BUILD, "ACME", "latest_hours=24", "the 24 hours to the newest stream");
+        another.rememberWindowGoAhead(BUILD, "ACME", "latest_hours=24", "the 24 hours to the newest stream",
+                Map.of("from", "2026-11-23T00:00:00.000Z", "to", "2026-11-24T00:00:00.000Z"));
         assertThat(records.windowGoAhead(BUILD, "ACME")).contains("latest_hours=24");
         assertThat(records.windowGoAhead(BUILD, "OTHER")).contains("from=2026-11-23T00:00:00.000Z;to=");
+        // Its ends kept with it, for its later calls; none where none were given.
+        assertThat(records.windowGoAheadEnds(BUILD, "ACME")).contains(Map.of("from", "2026-11-23T00:00:00.000Z",
+                "to", "2026-11-24T00:00:00.000Z"));
+        assertThat(records.windowGoAheadEnds(BUILD, "OTHER")).isEmpty();
+        assertThat(records.windowGoAheadEnds(null, "ACME")).isEmpty();
+    }
+
+    @Test
+    void aWindowGoAheadIsForgottenOnceItsWindowIsRead() {
+        records.rememberWindowGoAhead(BUILD, "ACME", "latest_hours=48", "the 48 hours to the newest stream",
+                Map.of("to", "2026-11-24T00:00:00.000Z"));
+        records.rememberWindowGoAhead(BUILD, "OTHER", "latest_hours=2", "the 2 hours to the newest stream", null);
+
+        records.forgetWindowGoAhead(BUILD, "ACME");
+        // Nothing to forget: nothing changes.
+        records.forgetWindowGoAhead(BUILD, "NONE");
+        records.forgetWindowGoAhead(null, "OTHER");
+
+        final BuildRecords another = new BuildWorldReader(world).records();
+        assertThat(another.windowGoAhead(BUILD, "ACME")).isEmpty();
+        assertThat(another.windowGoAheadEnds(BUILD, "ACME")).isEmpty();
+        assertThat(another.windowGoAhead(BUILD, "OTHER")).contains("latest_hours=2");
     }
 
     @Test

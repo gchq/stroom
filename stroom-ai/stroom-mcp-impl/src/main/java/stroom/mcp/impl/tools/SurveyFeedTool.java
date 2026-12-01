@@ -748,6 +748,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final Limits limits = limits(request, !chosen.isEmpty() || exhausted || windowRead != null);
         final SurveyRecords kept = new SurveyRecords(build, record, state, request.examples(), fewer);
         if (windowRead != null && streams.isEmpty()) {
+            buildRecords.get().forgetWindowGoAhead(build, feed);
             final Map<String, Object> result = windowAllRead(feed, windowRead);
             noteBeingWritten(result, beingWritten);
             return keep(context, kept, result, Map.of());
@@ -877,6 +878,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 final List<Long> unreadableNow = unreadable(reading.perStream);
                 noteWindow(result, windowRead, reading.streamsRead().size(), unreadableNow);
                 noteUnreadable(result, unreadableNow, streams);
+                forgetWindowOnceRead(build, feed, windowRead, reading);
                 return keep(context, kept, result, Map.of());
             }
             // Kept in the build's record (not this node's memory: a restart, or another node, still sees it), so
@@ -905,6 +907,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final List<Long> unreadableNow = unreadable(reading.perStream);
         if (windowRead != null) {
             noteWindow(result, windowRead, reading.streamsRead().size(), unreadableNow);
+            forgetWindowOnceRead(build, feed, windowRead, reading);
         }
         noteUnreadable(result, unreadableNow, streams);
         noteBeingWritten(result, beingWritten);
@@ -974,7 +977,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                 .addTextTerm(MetaFields.TYPE, Condition.EQUALS, request.streamType())
                 .build();
-        final SurveyWindow window = SurveyWindow.of(request.from(), request.to(), request.latestHours(), () -> {
+        final SurveyWindow measured = SurveyWindow.of(request.from(), request.to(), request.latestHours(), () -> {
             final List<Meta> newest = find(ExpressionOperator.builder().op(Op.AND)
                     .addOperator(feedTerms)
                     .addOperator(FeedSampling.notDeleted())
@@ -983,9 +986,18 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     ? null
                     : newest.getFirst().getCreateMs();
         });
-        if (window == null) {
+        if (measured == null) {
             return null;
         }
+        // The window the user agreed to read over several calls keeps the ends it had then: its later calls read
+        // the streams agreed to, not those arriving since. Without a build nothing is kept.
+        final String build = request.build();
+        final boolean goAhead = build != null && buildRecords.get().windowGoAhead(build, feed)
+                .filter(measured.key()::equals)
+                .isPresent();
+        SurveyWindow window = goAhead
+                ? buildRecords.get().windowGoAheadEnds(build, feed).map(measured::at).orElse(measured)
+                : measured;
         progress.say("Finding the streams of feed '" + feed + "' created in " + window.said());
         final List<Meta> found = find(window.terms(feedTerms), SurveyWindow.MOST_STREAMS + 1, false);
         if (found.size() > SurveyWindow.MOST_STREAMS) {
@@ -1015,13 +1027,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 .filter(unreadableBefore::contains)
                 .toList();
         // Asked once a window, before its first call: the go-ahead is kept in the build's record with the window it
-        // was given for, at once, so a call that keeps nothing (stopped before it read a stream) doesn't have the
-        // user asked again. Another window is asked about again. Without a build nothing is kept: asked while none
-        // of the window has been read.
-        final String build = request.build();
+        // was given for and its ends, at once, so a call that keeps nothing (stopped before it read a stream) doesn't
+        // have the user asked again. Another window is asked about again, as is this one once read (measured
+        // afresh). Without a build nothing is kept: asked while none of the window has been read.
         final boolean agreed = build == null
                 ? left.size() < in.size()
-                : buildRecords.get().windowGoAhead(build, feed).filter(window.key()::equals).isPresent();
+                : goAhead;
         if (left.size() > SurveyWindow.STREAMS_A_CALL && !agreed) {
             final int calls = (in.size() + SurveyWindow.STREAMS_A_CALL - 1) / SurveyWindow.STREAMS_A_CALL;
             final Map<String, Object> details = new LinkedHashMap<>();
@@ -1034,10 +1045,23 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                                                               + feed + "' created in "
                                                                               + window.said() + ", over " + calls
                                                                               + " calls", details));
-            buildRecords.get().rememberWindowGoAhead(build, feed, window.key(), window.said());
+            // Kept under the window as asked for (its key), at the ends it has now.
+            window = window.fixedTo(found.getLast().getCreateMs());
+            buildRecords.get().rememberWindowGoAhead(build, feed, measured.key(), window.said(), window.ends());
         }
         return new WindowRead(window, in.size(), left.size(), left.subList(0, Math.min(SurveyWindow.STREAMS_A_CALL,
                 left.size())), span(in), unreadable, beingWritten);
+    }
+
+    // Once a window's every stream is read (or tried), the user's go-ahead for it is done with: a later call of the
+    // window is measured afresh.
+    private void forgetWindowOnceRead(final String build,
+                                      final String feed,
+                                      final WindowRead windowRead,
+                                      final Reading reading) {
+        if (windowRead.left() <= reading.streamsRead().size() && !reading.stopped()) {
+            buildRecords.get().forgetWindowGoAhead(build, feed);
+        }
     }
 
     // The streams a survey's state says Stroom couldn't read, with the status each had then (null where none was

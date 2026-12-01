@@ -50,6 +50,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -286,6 +288,86 @@ class TestSurveyFeedToolWindow {
     }
 
     @Test
+    void aWindowOfSeveralCallsKeepsItsEndsThoughStreamsArriveBetweenCalls() {
+        // Seen in the live-data review (2026-12-02): measured from the newest stream at each call, the window slid
+        // on as streams arrived; the oldest it hadn't read fell out of it, and it was still said covered.
+        sampleFeedInABuild();
+        // 150 streams, one every 24 s: the feed's last hour.
+        final Set<Long> agreed = new TreeSet<>();
+        for (int i = 0; i < 150; i++) {
+            stream(1000 + i, NEWEST - Duration.ofSeconds(24L * (149 - i)).toMillis(), logins(1));
+            agreed.add(1000L + i);
+        }
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 1}";
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> first = json(call(args, user.context()));
+
+        assertThat(user.shown()).singleElement().asString().contains("150 streams");
+        final Set<Long> read = new TreeSet<>(ids(first.get("streams_read")));
+        assertThat(read).hasSize(SurveyWindow.STREAMS_A_CALL);
+
+        // 120 more streams arrive before the next call.
+        for (int j = 0; j < 120; j++) {
+            stream(2000 + j, NEWEST + Duration.ofSeconds(24L * (j + 1)).toMillis(), logins(1));
+        }
+        final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
+        read.addAll(ids(second.get("streams_read")));
+
+        // The rest of the 150 agreed to, none of those arriving since, and said over the window's own span.
+        assertThat(read).isEqualTo(agreed);
+        assertThat(map(second.get("window"))).containsEntry("streams", 150).containsEntry("left", 0)
+                .containsEntry(SurveyWindow.TO_ARG, "2020-03-04T12:00:00.000Z");
+        assertThat((String) second.get("coverage")).isEqualTo("covered: every one of the 150 stream(s) created in "
+                                                              + "the 1 hours to the newest stream "
+                                                              + "(2020-03-04T12:00:00.000Z) read");
+
+        // Read: the window is measured afresh, and its 120 new streams are more than a call reads, so asked again.
+        assertThat(call(args, BuildToolCalls.context()).text()).startsWith("Not done: Survey every one of the 150 "
+                                                                         + "streams of feed 'ACME-VPN' created in "
+                                                                         + "the 1 hours to the newest stream "
+                                                                         + "(2020-03-04T12:48:00.000Z)");
+    }
+
+    @Test
+    void aWindowOpenAtItsEndIsFixedToItsNewestStreamWhenTheUserAgrees() {
+        sampleFeedInABuild();
+        for (int i = 0; i < 150; i++) {
+            stream(1000 + i, NEWEST - Duration.ofSeconds(24L * (149 - i)).toMillis(), logins(1));
+        }
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
+                            + "\"from\": \"2020-03-04T10:00:00Z\"}";
+
+        json(call(args, BuildToolCalls.answering(Map.of("value", true))));
+        for (int j = 0; j < 30; j++) {
+            stream(2000 + j, NEWEST + Duration.ofMinutes(j + 1).toMillis(), logins(1));
+        }
+        final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
+
+        assertThat(ids(second.get("streams_read"))).hasSize(50).allMatch(id -> id < 2000);
+        assertThat(map(second.get("window"))).containsEntry("said", "2020-03-04T10:00:00.000Z to "
+                                                                    + "2020-03-04T12:00:00.000Z")
+                .containsEntry("streams", 150).containsEntry("left", 0);
+    }
+
+    @Test
+    void aWindowReadInOneCallIsMeasuredAfreshEachTime() {
+        // No go-ahead to keep: a window a call reads is measured from the newest stream at each call.
+        sampleFeedInABuild();
+        stream(10, NEWEST - Duration.ofHours(3).toMillis(), logins(1));
+        stream(11, NEWEST, logins(1));
+        final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 2}";
+
+        assertThat(json(call(args, BuildToolCalls.context())).get("streams_read")).isEqualTo(List.of(11));
+        stream(12, NEWEST + Duration.ofHours(1).toMillis(), logins(1));
+
+        final Map<String, Object> again = json(call(args, BuildToolCalls.context()));
+
+        assertThat(again.get("streams_read")).isEqualTo(List.of(12));
+        assertThat(map(again.get("window"))).containsEntry(SurveyWindow.TO_ARG, "2020-03-04T13:00:00.000Z");
+    }
+
+    @Test
     void aStreamStillBeingWrittenInAWindowIsLeftOutAndReadOnceWritten() {
         // Seen in the live-data review (2026-12-02): a stream still being written was found by the window's search,
         // failed to read, and was kept unreadable for good: once written it was never read.
@@ -496,6 +578,14 @@ class TestSurveyFeedToolWindow {
                 .createMs(before.getCreateMs()).build();
         metas.set(metas.indexOf(before), after);
         Mockito.when(streamReader.meta(id)).thenReturn(after);
+    }
+
+    private static List<Long> ids(final Object value) {
+        final List<Long> out = new ArrayList<>();
+        if (value instanceof final List<?> list) {
+            list.forEach(id -> out.add(((Number) id).longValue()));
+        }
+        return out;
     }
 
     private Map<String, Object> surveyState(final Map<String, Object> result) {

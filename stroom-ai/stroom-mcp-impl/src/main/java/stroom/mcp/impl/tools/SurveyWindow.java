@@ -25,6 +25,9 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.util.shared.NullSafe;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /// A survey_feed window of time (asked for by the user, 2026-12-01: "only the latest 48 hours", taken as a spread
@@ -53,6 +56,9 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
     static final int MOST_STREAMS = 5_000;
     /// The most hours `latest_hours` takes: ten years.
     static final int MOST_HOURS = 24 * 366 * 10;
+    // The keys of a window's kept ends besides from and to.
+    private static final String FROM_EXCLUSIVE = "from_exclusive";
+    private static final String SAID = "said";
 
     /// The window the arguments give, checked.
     ///
@@ -118,6 +124,57 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
                 : FeedSampling.iso(fromMs)) + ";" + TO_ARG + "=" + (toMs == null
                 ? ""
                 : FeedSampling.iso(toMs));
+    }
+
+    /// The window with its end fixed where it was open: a window `from` a time, to the newest stream created in it
+    /// now. A window the user agrees to survey over several calls is fixed so, and kept with their go-ahead
+    /// ([#ends()]): its later calls read the streams they agreed to, not those arriving since.
+    ///
+    /// @param newestMs The create time of the newest stream created in the window now.
+    /// @return The window, its end fixed; this window where its end is given (or measured, as `latest_hours`'s).
+    SurveyWindow fixedTo(final long newestMs) {
+        if (toMs != null) {
+            return this;
+        }
+        return new SurveyWindow(fromMs, fromExclusive, newestMs, fromMs == null
+                ? "the streams to " + FeedSampling.iso(newestMs)
+                : FeedSampling.iso(fromMs) + " to " + FeedSampling.iso(newestMs), latestHours);
+    }
+
+    /// @return The window's ends and words, as kept with the user's go-ahead ([BuildRecords#rememberWindowGoAhead]):
+    /// `from` and `to` (ISO times, or null for open), `from_exclusive` and `said`.
+    Map<String, Object> ends() {
+        final Map<String, Object> ends = new LinkedHashMap<>();
+        ends.put(FROM_ARG, fromMs == null
+                ? null
+                : FeedSampling.iso(fromMs));
+        ends.put(FROM_EXCLUSIVE, fromExclusive);
+        ends.put(TO_ARG, toMs == null
+                ? null
+                : FeedSampling.iso(toMs));
+        ends.put(SAID, said);
+        return ends;
+    }
+
+    /// The window at the ends kept with the user's go-ahead: a multi-call `latest_hours` window measured from the
+    /// newest stream when they agreed, not slid on to the newest now (seen in the live-data review, 2026-12-02:
+    /// re-measured at each call, the oldest streams not read yet fell out of it, and it was still said covered).
+    ///
+    /// @param ends The ends kept ([#ends()]).
+    /// @return This window at those ends; this window as it is where they don't parse.
+    SurveyWindow at(final Map<String, Object> ends) {
+        try {
+            final Long from = ends.get(FROM_ARG) == null
+                    ? null
+                    : Instant.parse(String.valueOf(ends.get(FROM_ARG))).toEpochMilli();
+            final Long to = ends.get(TO_ARG) == null
+                    ? null
+                    : Instant.parse(String.valueOf(ends.get(TO_ARG))).toEpochMilli();
+            return new SurveyWindow(from, Boolean.TRUE.equals(ends.get(FROM_EXCLUSIVE)), to,
+                    NullSafe.nonBlankStringElse(NullSafe.get(ends.get(SAID), String::valueOf), said), latestHours);
+        } catch (final RuntimeException e) {
+            return this;
+        }
     }
 
     /// @param terms The feed's streams of the type surveyed.

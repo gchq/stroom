@@ -145,6 +145,8 @@ public class BuildRecords {
     /// The record's key for the user's go-ahead to survey a window of time over several survey_feed calls, by feed:
     /// the window it was given for (`window`, [SurveyWindow#key()]), `said` and `at` ([#rememberWindowGoAhead]).
     public static final String SURVEY_WINDOW_GO_AHEADS = "survey_window_go_aheads";
+    // A window go-ahead's ends, as measured when the user agreed.
+    private static final String ENDS = "ends";
     /// The record's key of a copied translation XSLT rebuild_mapping couldn't read back ([#rememberReadBackFailed]).
     public static final String READ_BACK_FAILED = "read_back_failed";
     // The EventSource/System/Name and Environment the user gave for the build's translation.
@@ -908,16 +910,38 @@ public class BuildRecords {
         return Optional.empty();
     }
 
+    /// @param build A build's name, or null.
+    /// @param feed  A feed.
+    /// @return The ends the window the user last agreed to survey the feed over was measured to when they agreed
+    /// ([SurveyWindow#ends()]): its later calls keep to them, however many streams have arrived since; empty when
+    /// none were kept (or `build` is null).
+    public Optional<Map<String, Object>> windowGoAheadEnds(final String build, final String feed) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(feed)) {
+            return Optional.empty();
+        }
+        if (load(build).get(SURVEY_WINDOW_GO_AHEADS) instanceof final Map<?, ?> kept
+            && kept.get(feed) instanceof final Map<?, ?> goAhead
+            && goAhead.get(ENDS) instanceof final Map<?, ?> ends) {
+            return Optional.of(asMap(ends));
+        }
+        return Optional.empty();
+    }
+
     /// Keeps the user's go-ahead to survey a window of time over several survey_feed calls as soon as they give it,
-    /// with the window it was given for, so the window's later calls carry on without asking again, even when the
-    /// call it was given in kept nothing (stopped before it read a stream). One window a feed: a go-ahead for
-    /// another window takes its place.
+    /// with the window it was given for and the ends it was measured to, so the window's later calls carry on over
+    /// the same streams without asking again, even when the call it was given in kept nothing (stopped before it
+    /// read a stream). One window a feed: a go-ahead for another window takes its place.
     ///
     /// @param build  A build's name, or null (nothing is recorded).
     /// @param feed   The feed surveyed.
     /// @param window The window ([SurveyWindow#key()]).
     /// @param said   The window in words.
-    public void rememberWindowGoAhead(final String build, final String feed, final String window, final String said) {
+    /// @param ends   The window's ends as measured when the user agreed ([SurveyWindow#ends()]), or null.
+    public void rememberWindowGoAhead(final String build,
+                                      final String feed,
+                                      final String window,
+                                      final String said,
+                                      final Map<String, Object> ends) {
         if (NullSafe.isBlankString(build) || NullSafe.isBlankString(feed)) {
             return;
         }
@@ -929,9 +953,36 @@ public class BuildRecords {
             final Map<String, Object> goAhead = new LinkedHashMap<>();
             goAhead.put("window", window);
             goAhead.put("said", said);
+            if (ends != null) {
+                goAhead.put(ENDS, new LinkedHashMap<>(ends));
+            }
             goAhead.put("at", Instant.now().toString());
             kept.put(feed, goAhead);
             state.put(SURVEY_WINDOW_GO_AHEADS, kept);
+        });
+    }
+
+    /// Forgets the user's go-ahead to survey a window of time once every stream of it is read: a later call of the
+    /// same window is measured afresh, and asked about again if it holds more than a call reads. The record is
+    /// written only when it held one for the feed.
+    ///
+    /// @param build A build's name, or null (nothing is changed).
+    /// @param feed  The feed surveyed.
+    public void forgetWindowGoAhead(final String build, final String feed) {
+        if (windowGoAhead(build, feed).isEmpty()) {
+            return;
+        }
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        save(build, found.orElse(null), state -> {
+            final Map<String, Object> kept = state.get(SURVEY_WINDOW_GO_AHEADS) instanceof final Map<?, ?> earlier
+                    ? new LinkedHashMap<>(asMap(earlier))
+                    : new LinkedHashMap<>();
+            kept.remove(feed);
+            if (kept.isEmpty()) {
+                state.remove(SURVEY_WINDOW_GO_AHEADS);
+            } else {
+                state.put(SURVEY_WINDOW_GO_AHEADS, kept);
+            }
         });
     }
 
