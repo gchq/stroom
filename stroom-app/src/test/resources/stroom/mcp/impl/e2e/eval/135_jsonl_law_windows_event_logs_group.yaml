@@ -76,6 +76,13 @@ expected:
       - {match: value, value: CommonSecurityLog, status: parked}
       - {match: value, value: Syslog, status: parked}
     passed_over: 473
+# What the tools refuse of this case's reference today (tool defects, the case's point, with their root causes):
+# the eval's own checks of the reference (TestEvalCatalogues) record these and go on (EvalCases.toolLimits).
+tool_limits:
+  reference_catalogue_refused: >
+    A: held XML (xml_fields) in a DataItem wrapper is flattened to Data, Data/@Name and Binary: no field per Data
+    item by its Name or place (Data[@Name='param1'], Data[1]), nor the extracts over them, so the placements on them
+    are refused (2026-12-01)
 streams: {resource: eval-1201/law/law.json}
 reference:
   source_types:

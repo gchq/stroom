@@ -121,6 +121,14 @@ final class EvalCases {
     static final String DONE = "done";
     /// The points of a build after which a follow-up may be said ([#followUps]).
     static final List<String> FOLLOW_UP_POINTS = List.of("survey", "translation", "later_streams", "index", DONE);
+    /// A known tool limit ([#toolLimits]): the tools refuse the case's reference mapping
+    /// (`TranslationMapping` throws on it).
+    static final String MAPPING_REFUSED = "reference_mapping_refused";
+    /// A known tool limit ([#toolLimits]): the event type catalogue's check refuses the case's reference catalogue
+    /// over the case's own records.
+    static final String CATALOGUE_REFUSED = "reference_catalogue_refused";
+    /// The known tool limits a case may list.
+    static final List<String> TOOL_LIMITS = List.of(MAPPING_REFUSED, CATALOGUE_REFUSED);
     // The receipt header a stream's planned create time is in, and how long before now the newest stream falls.
     private static final String RECEIVED_TIME = "ReceivedTime";
     private static final long NEWEST_BEFORE_NOW_MS = 1_000L;
@@ -306,6 +314,29 @@ final class EvalCases {
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("No evaluation case " + number + " to start "
                                                              + evalCase.get("id") + " from")));
+    }
+
+    /// A case's known tool limits (`tool_limits: {<limit>: <why>}`, each of [#TOOL_LIMITS]): a tool defect the case
+    /// exposes that keeps the eval's own checks of its reference ([TestEvalCatalogues]) from running as they would,
+    /// each with its root cause. Those checks record the case's refusal as known and go on to the next case; a limit
+    /// listed that no longer shows fails, so the list is kept to what the tools still refuse.
+    ///
+    /// @param evalCase The case.
+    /// @return Its limits, each with why; none if it lists none.
+    /// @throws IllegalStateException For a limit not one of [#TOOL_LIMITS], or one with no reason.
+    static Map<String, String> toolLimits(final Map<String, Object> evalCase) {
+        final Map<String, String> limits = new LinkedHashMap<>();
+        map(evalCase.get("tool_limits")).forEach((limit, why) -> {
+            if (!TOOL_LIMITS.contains(limit)) {
+                throw new IllegalStateException(evalCase.get("id") + ": tool limit '" + limit + "' is not one of "
+                                                + TOOL_LIMITS);
+            }
+            if (!(why instanceof final String reason) || reason.isBlank()) {
+                throw new IllegalStateException(evalCase.get("id") + ": tool limit '" + limit + "' says no reason");
+            }
+            limits.put(limit, reason.strip());
+        });
+        return limits;
     }
 
     /// A case's later data (`later_sample`): records that reach the feed after the case it starts from was built

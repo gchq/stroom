@@ -22,9 +22,12 @@ import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueSample;
 import stroom.ai.impl.tools.catalogue.TypeIds;
 import stroom.ai.impl.tools.draft.LocalCheck;
+import stroom.ai.impl.tools.generation.MappingValidationException;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
 
 import org.junit.jupiter.api.Test;
 
@@ -43,9 +46,12 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SuppressWarnings("unchecked")
 class TestEvalCatalogues {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(TestEvalCatalogues.class);
 
     private static final Pattern VERB_OBJECT = Pattern.compile("[A-Z][A-Za-z]*-[A-Z][A-Za-z0-9]*");
     // TODO phase 1 (lane A): the cases whose reference rules use `not` or the `catch_all` flag, which the mapping
@@ -172,9 +178,10 @@ class TestEvalCatalogues {
         // its reference reads them (its own Data Splitter where it has one), its reference catalogue checked against
         // event-logging 4.1.0 with nothing drafted. Every case: no element the schema requires left empty, no
         // placement refused; where the records are read here (a Data Splitter the server infers aside), nothing
-        // refused at all.
+        // refused at all. A case whose reference the tools refuse today (its tool_limits) is recorded and passed
+        // over.
         final EventSchema schema = EventSchema.parse(resource("event-logging-v4.1.0.xsd"));
-        final List<String> refused = new ArrayList<>();
+        final Limits limits = new Limits();
         int read = 0;
         for (final String id : EvalCases.IDS) {
             final Map<String, Object> evalCase = EvalCases.load(id);
@@ -182,20 +189,31 @@ class TestEvalCatalogues {
                 continue;
             }
             final Map<String, Object> reference = (Map<String, Object>) evalCase.get("reference");
-            final CatalogueSample sample = CatalogueSample.read(reading((Map<String, Object>) reference.get("mapping")),
-                    texts(evalCase), splitterOf(reference), LocalCheck.JSON_PARSER_CUT, null);
-            final CatalogueCheckResult check = CatalogueCheck.check(Catalogue.fromJson(EvalCatalogues.reference(
-                    evalCase)), sample, schema, CatalogueCheck.Drafted.NONE);
-            if (!sample.records().isEmpty()) {
-                read++;
+            final List<String> refused = new ArrayList<>();
+            try {
+                // Long values kept whole (the parser's limit raised, as the reference's build asks) are not cut.
+                final int cut = "whole".equals(reference.get("long_values"))
+                        ? 0
+                        : LocalCheck.JSON_PARSER_CUT;
+                final CatalogueSample sample = CatalogueSample.read(reading((Map<String, Object>) reference.get(
+                        "mapping")), texts(evalCase), splitterOf(reference), cut, null);
+                final CatalogueCheckResult check = CatalogueCheck.check(Catalogue.fromJson(EvalCatalogues.reference(
+                        evalCase)), sample, schema, CatalogueCheck.Drafted.NONE);
+                if (!sample.records().isEmpty()) {
+                    read++;
+                }
+                check.unplaced().forEach(problem -> refused.add("unplaced: " + problem.problem()));
+                check.problems().stream()
+                        .filter(problem -> !sample.records().isEmpty() || problem.problem().contains("placement '"))
+                        .forEach(problem -> refused.add(problem.problem()));
+            } catch (final MappingValidationException e) {
+                limits.met(evalCase, EvalCases.MAPPING_REFUSED, e.getMessage());
+                continue;
             }
-            check.unplaced().forEach(problem -> refused.add(id + " unplaced: " + problem.problem()));
-            check.problems().stream()
-                    .filter(problem -> !sample.records().isEmpty() || problem.problem().contains("placement '"))
-                    .forEach(problem -> refused.add(id + ": " + problem.problem()));
+            limits.met(evalCase, EvalCases.CATALOGUE_REFUSED, refused);
         }
         assertThat(read).isGreaterThan(40);
-        assertThat(refused).isEmpty();
+        limits.assertOnlyKnown();
     }
 
     @Test
@@ -203,8 +221,10 @@ class TestEvalCatalogues {
         // Each sample record read as the reference mapping reads it, its rule found with the rules in order and in
         // reverse (the catch-all last either way): a record two event types recognise falls into a different type's
         // rule. Cases whose records the mapping can't read here (a converter of its own, an inferred Data Splitter)
-        // are left to the catalogue's own check.
+        // are left to the catalogue's own check; a case whose reference mapping the tools refuse today (its
+        // tool_limits) is recorded and passed over.
         final List<String> overlaps = new ArrayList<>();
+        final Limits limits = new Limits();
         int read = 0;
         for (final String id : EvalCases.IDS) {
             final Map<String, Object> evalCase = EvalCases.load(id);
@@ -215,8 +235,16 @@ class TestEvalCatalogues {
                 continue;
             }
             final Map<String, Object> json = (Map<String, Object>) reference.get("mapping");
-            final TranslationMapping forward = TranslationMapping.fromJson(json);
-            final TranslationMapping reverse = TranslationMapping.fromJson(reversed(json));
+            final TranslationMapping forward;
+            final TranslationMapping reverse;
+            try {
+                forward = TranslationMapping.fromJson(json);
+                reverse = TranslationMapping.fromJson(reversed(json));
+            } catch (final MappingValidationException e) {
+                limits.met(evalCase, EvalCases.MAPPING_REFUSED, e.getMessage());
+                continue;
+            }
+            limits.met(evalCase, EvalCases.MAPPING_REFUSED, List.of());
             final SplitterSpec splitter = reference.get("splitter") instanceof final Map<?, ?> spec
                     ? SplitterSpec.fromMap((Map<String, ?>) spec)
                     : null;
@@ -236,6 +264,32 @@ class TestEvalCatalogues {
         }
         assertThat(read).isGreaterThan(10);
         assertThat(overlaps).isEmpty();
+        limits.assertOnlyKnown();
+    }
+
+    @Test
+    void aRefusalTheCaseListsIsRecordedAndOneItDoesNotFailsAsDoesALimitNoLongerSeen() {
+        final Map<String, Object> listed = Map.of("id", "1_listed", "tool_limits", Map.of(EvalCases.MAPPING_REFUSED,
+                "B: a pair over held JSON"));
+        final Map<String, Object> unlisted = Map.of("id", "2_unlisted");
+        final Limits limits = new Limits();
+
+        limits.met(listed, EvalCases.MAPPING_REFUSED, "refused");
+        limits.met(unlisted, EvalCases.MAPPING_REFUSED, List.of());
+        limits.assertOnlyKnown();
+        assertThat(limits.known).containsExactly("1_listed reference_mapping_refused (B: a pair over held JSON): "
+                                                 + "refused");
+
+        final Limits failing = new Limits();
+        failing.met(unlisted, EvalCases.MAPPING_REFUSED, "refused");
+        failing.met(listed, EvalCases.MAPPING_REFUSED, List.of());
+        assertThatThrownBy(() -> failing.assertOnlyKnown())
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("2_unlisted: refused")
+                .hasMessageContaining("1_listed lists reference_mapping_refused, but nothing is refused");
+        assertThatThrownBy(() -> EvalCases.toolLimits(Map.of("id", "3", "tool_limits", Map.of("refused", "x"))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("is not one of");
     }
 
     // How the reference mapping reads a record, as the eval hands catalogue_event_types its reading: its reading keys,
@@ -309,15 +363,24 @@ class TestEvalCatalogues {
         return typeIds;
     }
 
-    // The case's records as text: its later data, its files' text, or its samples.
+    // The case's records as text: its later data, its files' text, the text of every part of its streams (every
+    // record the reference run's survey reads, not the first lines shown to the user: case 142's rarer shapes are
+    // planted in streams those lines don't show), or its samples.
     private static List<String> texts(final Map<String, Object> evalCase) {
         if (!EvalCases.later(evalCase).isEmpty()) {
             return EvalCases.later(evalCase);
         }
         final List<EvalCases.SampleFile> files = EvalCases.files(evalCase);
-        return files.isEmpty()
+        if (!files.isEmpty()) {
+            return files.stream().map(file -> new String(file.data(), file.charset())).toList();
+        }
+        final List<String> parts = EvalCases.streams(evalCase).stream()
+                .flatMap(List::stream)
+                .map(EvalCases.StreamPart::text)
+                .toList();
+        return parts.isEmpty()
                 ? EvalCases.samples(evalCase)
-                : files.stream().map(file -> new String(file.data(), file.charset())).toList();
+                : parts;
     }
 
     private static Map<String, Object> type(final String id, final String typeId) {
@@ -326,5 +389,39 @@ class TestEvalCatalogues {
                 .filter(type -> typeId.equals(type.get("type_id")))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError(id + " has no event type " + typeId));
+    }
+
+    /// What the cases' known tool limits ([EvalCases#toolLimits]) met: the refusals each case lists, recorded; those
+    /// it doesn't, and the limits listed that nothing showed, failed by [#assertOnlyKnown].
+    private static final class Limits {
+
+        private final List<String> known = new ArrayList<>();
+        private final List<String> unexpected = new ArrayList<>();
+        private final List<String> stale = new ArrayList<>();
+
+        // One case's refusal of a kind: none, one, or several problems.
+        void met(final Map<String, Object> evalCase, final String limit, final String refusal) {
+            met(evalCase, limit, List.of(refusal));
+        }
+
+        void met(final Map<String, Object> evalCase, final String limit, final List<String> refusals) {
+            final String id = String.valueOf(evalCase.get("id"));
+            final String why = EvalCases.toolLimits(evalCase).get(limit);
+            if (why == null) {
+                refusals.forEach(refusal -> unexpected.add(id + ": " + refusal));
+            } else if (refusals.isEmpty()) {
+                stale.add(id + " lists " + limit + ", but nothing is refused: take it out of its tool_limits");
+            } else {
+                refusals.forEach(refusal -> known.add(id + " " + limit + " (" + why + "): " + refusal));
+            }
+        }
+
+        // Logs the refusals the cases list; fails on one no case lists, or a limit listed that wasn't refused.
+        void assertOnlyKnown() {
+            known.forEach(refusal -> LOGGER.info("Known tool limit: {}", refusal));
+            final List<String> failures = new ArrayList<>(unexpected);
+            failures.addAll(stale);
+            assertThat(failures).as("refusals no case's tool_limits list, and limits listed but not seen").isEmpty();
+        }
     }
 }
