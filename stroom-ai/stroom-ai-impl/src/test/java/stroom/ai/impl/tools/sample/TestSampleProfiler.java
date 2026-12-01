@@ -503,6 +503,24 @@ class TestSampleProfiler {
     }
 
     @Test
+    void jsonLinesWhoseRecordsHoldAnArrayOfObjectsAreReadAsLines() {
+        // Seen (2026-12-01 probe J6): each line's record held its targets as an array of objects, and the lines were
+        // read as one object wrapping its records, the first line's array items the records: their time, id and
+        // action lost.
+        final String lines = IntStream.range(0, 3)
+                .mapToObj(n -> "{\"id\": \"" + n + "\", \"time\": \"2026-10-01T10:00:0" + n + "Z\", \"action\": "
+                               + "\"login\", \"targets\": [{\"user\": \"a" + n + "\", \"ip\": \"10.1.0." + n + "\"}, "
+                               + "{\"user\": \"b" + n + "\", \"ip\": \"10.2.0." + n + "\"}]}\n")
+                .collect(Collectors.joining());
+
+        final Map<String, Object> info = SampleProfiler.profile(lines);
+
+        assertThat(SampleProfiler.wrappedRecords(lines)).isNull();
+        assertThat(info).containsEntry("format", "json lines").containsEntry("records", 3);
+        assertThat(fields(info)).containsKeys("id", "time", "action");
+    }
+
+    @Test
     void recordsOfSeveralLinesStartAtTheirTime() {
         final String log = "2026-10-01 10:00:00 ERROR Failed\njava.lang.IllegalStateException: x\n\tat a.b(C.java:1)\n"
                            + "2026-10-01 10:00:01 INFO Fine\n2026-10-01 10:00:02 WARN Odd\n\tat d.e(F.java:2)\n";

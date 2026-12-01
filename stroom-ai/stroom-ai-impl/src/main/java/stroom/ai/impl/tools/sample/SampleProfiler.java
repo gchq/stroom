@@ -996,7 +996,12 @@ public final class SampleProfiler {
         try {
             value = ToolJson.loads(text);
         } catch (final ToolJson.JsonDecodeException e) {
-            return wrappedHead(text);
+            // JSON lines (a whole object, then more text on the next line) are records of their own, even where each
+            // holds an array of objects: not one object cut off (seen in the probe of 2026-12-01: the first line's
+            // array items read as the records, the lines' time, id and action lost).
+            return wholeFirstLine(text)
+                    ? null
+                    : wrappedHead(text);
         }
         if (!(value instanceof final Map<?, ?> object)) {
             return null;
@@ -1011,6 +1016,19 @@ public final class SampleProfiler {
             }
         }
         return best;
+    }
+
+    // Whether a text's first line is one whole JSON object, more text following it.
+    private static boolean wholeFirstLine(final String text) {
+        final int newLine = text.indexOf('\n');
+        if (newLine < 0 || ToolText.isBlank(text.substring(newLine + 1))) {
+            return false;
+        }
+        try {
+            return ToolJson.loads(text.substring(0, newLine)) instanceof Map;
+        } catch (final ToolJson.JsonDecodeException e) {
+            return false;
+        }
     }
 
     // Cut off (a stream's head): the array key among the object's first keys, and the items whole before the cut.
