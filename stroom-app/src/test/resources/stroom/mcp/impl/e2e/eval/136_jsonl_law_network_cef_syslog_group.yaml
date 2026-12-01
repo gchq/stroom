@@ -51,14 +51,15 @@ expected:
     - {at: "EventDetail/Authenticate", name: Group_s, every: false}
     - {at: "EventDetail/Authenticate|EventDetail/Process", name: ICAUUID, every: false}
   # Every pair's value in its record's event (selected by its _ItemId): one record of each kind of event. Group(s)
-  # "N/A" is a nil (nil_values), so no Data is written for it.
+  # "N/A" is a nil (nil_values), so no Data is written for it. A source's or destination's "address:port"
+  # (an ICA "user:domain") is held as its typed parts, an address and a port (a user and a domain), not whole.
   repeated_values:
     - select: {text: d74ba271-61d8-43d2-a2c6-27ceab039eb8}
       values: ["0123456789012", "192.0.2.0-203.0.113.255", "10.0.0.0-10.255.255.255", b69c8329-e762-4c8b-8727-94b2319dafcf, "21", "886", "Nov 20 2026 07:55:11 GMT", "true", vsys1]
     - select: {text: bf8c9e93-39ea-4b68-9f34-ad6f7ee53bae}
       values: [root, wan, lan, "310363", "18", policy, a740dacb-ff82-4dd7-9d87-73f35b3e022c, Default Deny, Reserved, noop, "805", "425", "836", unscanned]
     - select: {text: b09afe61-106b-4fed-8635-2b738b05ecd7}
-      values: ["192.0.2.71:35470", "10.1.7.155:2598", "cal.mendes:EXAMPLE", Ledger Client, "11/20/2026:07:02:59 GMT", "141ade1e70e3"]
+      values: ["192.0.2.71", "35470", "10.1.7.155", "2598", cal.mendes, EXAMPLE, Ledger Client, "11/20/2026:07:02:59 GMT", "141ade1e70e3"]
     - select: {text: 89ad07f1-49db-48fd-99db-f1b9a688eda0}
       values: [ari.bloom, "203.0.113.216", User does not exist, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"]
     - select: {text: 17511612-c604-47f8-a8b3-c44b874e5aeb}
@@ -66,21 +67,21 @@ expected:
     - select: {text: daa77e33-49dc-4d0c-a019-92b3e9ea0103}
       values: ["jun.sato@203.0.113.83", "8", jun.sato, "203.0.113.83", "10.2.8.202", "203.0.113.10:443", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0", ICA]
     - select: {text: 4c712f1e-23a3-4052-9bb9-73712edba694}
-      values: ["dee.ronan@198.51.100.224", "11", dee.ronan, "198.51.100.224", Mapped Ip, "203.0.113.10:443", "10.2.17.23:21632", "10.3.13.164:2598", "11/20/2026:06:19:53 GMT", "11/20/2026:08:07:24 GMT", "01:47:31", "555628", "1584200", "0", "0.00%", Allowed]
+      values: ["dee.ronan@198.51.100.224", "11", dee.ronan, "198.51.100.224", Mapped Ip, "203.0.113.10:443", "10.2.17.23", "21632", "10.3.13.164", "2598", "11/20/2026:06:19:53 GMT", "11/20/2026:08:07:24 GMT", "01:47:31", "555628", "1584200", "0", "0.00%", Allowed]
     - select: {text: f508fd26-5503-4add-a911-293b6a58fccd}
       values: ["bea.okafor@192.0.2.230", "18", bea.okafor, "192.0.2.230", Mapped Ip, "203.0.113.10:443", "/Citrix/StoreWeb/Resources/LaunchIca/RGVzayBQcm8gNw--.ica?CsrfToken=07eabb2a", VPN-Users]
     - select: {text: 8dcd155e-0884-4dc5-994a-75fb299b7646}
-      values: ["192.0.2.172:14369", fay.lindqvist, "65cddec0-0966-4cba-81a2-43419a185fbf", SSO credentials sent to backend, "https://storefront1.corp.example.org/Citrix/StoreWeb", form]
+      values: ["192.0.2.172", "14369", fay.lindqvist, "65cddec0-0966-4cba-81a2-43419a185fbf", SSO credentials sent to backend, "https://storefront1.corp.example.org/Citrix/StoreWeb", form]
     - select: {text: da6c774b-6822-4ad3-a38b-495abc61e2e6}
       values: [gus.pereira, "1106", "0"]
     - select: {text: 94d13983-6dca-4580-90b4-ed47c0d2079e}
-      values: ["198.51.100.242:58841", hana.ito, "3796c3fe-2ed9-4e44-b4d7-3260adc2b2f7", Session created, "9803", "203.0.113.10"]
+      values: ["198.51.100.242", "58841", hana.ito, "3796c3fe-2ed9-4e44-b4d7-3260adc2b2f7", Session created, "9803", "203.0.113.10"]
     - select: {text: c5485d34-8e4b-4696-bcbd-e3000d3f8db4}
       values: [hana.ito, "203.0.113.112", "23383"]
     - select: {text: 6e7a294b-9c4f-46a0-aca5-138a32331c8a}
       values: ["bea.okafor@192.0.2.85", "116", bea.okafor, "192.0.2.85", "10.2.11.82", "203.0.113.10:443", "11/20/2026:08:45:36 GMT", "11/20/2026:09:41:55 GMT", "00:56:19", "8", "0", "2", "53", "1", "556779", "7885835", "0.00%", Explicit]
     - select: {text: 1373e05d-3d96-4f71-8325-41f255e5576b}
-      values: ["192.0.2.156:24098", gus.pereira, "3e575f72-bb98-49b9-a6f8-544b8c59abd6", Launch requested, sta2.corp.example.org, ica]
+      values: ["192.0.2.156", "24098", gus.pereira, "3e575f72-bb98-49b9-a6f8-544b8c59abd6", Launch requested, sta2.corp.example.org, ica]
   source_types:
     field: Type
     group:
