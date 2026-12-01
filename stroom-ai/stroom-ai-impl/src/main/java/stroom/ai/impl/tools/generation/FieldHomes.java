@@ -61,6 +61,10 @@ public final class FieldHomes {
     /// named isn't said to have a home either.
     public static final Pattern USER_BY_VALUE = Pattern.compile("^subject$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /// The fewest lines of a long rendering ([#longRenderings]).
+    public static final int LONG_RENDERING_LINES = 3;
+    /// The fewest characters of a long rendering.
+    public static final int LONG_RENDERING_CHARACTERS = 200;
     /// The home [#USER_BY_VALUE] names are tried for.
     public static final String USER_ID = "EventSource/User/Id";
     // The share of a field's values that must be one token each for them to read as identifiers.
@@ -117,6 +121,24 @@ public final class FieldHomes {
     /// @return True if one of the names the field may be known by matches it (at its start).
     public static boolean matches(final Pattern regex, final String name) {
         return keys(name).stream().anyMatch(key -> regex.matcher(key).lookingAt());
+    }
+
+    /// Whether a field's values are long renderings of many lines (decided by the user 2026-12-01: Windows'
+    /// rendered Message, which restates the event's fields, is no Description; a short one-line rendering such as Log
+    /// Analytics' Activity is): most of them [#LONG_RENDERING_LINES] lines or more (blank ones aside) and
+    /// [#LONG_RENDERING_CHARACTERS] characters or more.
+    ///
+    /// @param values The field's sample values, or null.
+    /// @return True if most of them are.
+    public static boolean longRenderings(final List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return false;
+        }
+        final long longOnes = values.stream()
+                .filter(value -> value != null && value.length() >= LONG_RENDERING_CHARACTERS
+                                 && value.lines().filter(line -> !line.isBlank()).count() >= LONG_RENDERING_LINES)
+                .count();
+        return longOnes * 2 > values.size();
     }
 
     /// Whether a field's values read as identifiers (a user name, an account, a SID): at least four in five of

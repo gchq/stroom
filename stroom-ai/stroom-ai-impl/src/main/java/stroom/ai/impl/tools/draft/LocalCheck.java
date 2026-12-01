@@ -26,6 +26,8 @@ import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.ItemSource;
 import stroom.ai.impl.tools.generation.MappingFacts;
+import stroom.ai.impl.tools.generation.PairScanner;
+import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.WrittenTwice;
 import stroom.ai.impl.tools.generation.ZoneSource;
@@ -45,6 +47,7 @@ import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.workspace.SafePattern;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -103,6 +106,8 @@ public final class LocalCheck {
     private static final int MAX_VALUES_SHOWN = 8;
     // The most records two fields are compared over, to tell whether they read the same node.
     private static final int SAME_NODE_RECORDS = 200;
+    // The most examples of the text a field's pairs leave unread said.
+    private static final int LEFT_OVER_SHOWN = 3;
     private static final Map<String, Optional<Pattern>> PATTERNS = new ConcurrentHashMap<>();
 
     private LocalCheck() {
@@ -1902,6 +1907,7 @@ public final class LocalCheck {
             checkZoneSources();
             checkItemFields();
             checkSameNodes();
+            checkLeftOver();
             unread(wanted, seen, suggested);
             // Once a record, not once a check: seen, 60 extract entries over 8,600 records took 9 s, three times
             // over. Worked out here, within the check's time limit for regexes.
@@ -2106,6 +2112,77 @@ public final class LocalCheck {
                 warnings.addAll(WrittenTwice.sameNodeWarnings(mapping.common(), rule,
                         field -> node.getOrDefault(field, field)));
             }
+        }
+
+        // The text a field's pairs leave unread (decided 2026-12-01, root cause B: no check said what they left, so
+        // a run-on value cut at its first space, or a trace's prose, was in no event): for each text read by a pairs
+        // regex and not written whole (the generator warns of that), what none of its extractions' matches cover,
+        // the separators and brackets between pairs aside.
+        private void checkLeftOver() {
+            final Set<String> written = new HashSet<>();
+            mapping.allEntries().stream().map(FieldMapping::field).filter(LocalCheck::hasText).forEach(written::add);
+            final Map<String, List<Extraction>> byText = new LinkedHashMap<>();
+            for (final Extraction ex : mapping.extract()) {
+                if (hasText(ex.field()) && ex.xpath() == null && hasText(ex.regex())) {
+                    byText.computeIfAbsent(ex.field(), k -> new ArrayList<>()).add(ex);
+                }
+            }
+            final int sampled = Math.min(records.size(), SAME_NODE_RECORDS);
+            byText.forEach((field, extractions) -> {
+                if (written.contains(field) || extractions.stream().noneMatch(ex -> Pairs.pairOf(ex.regex())
+                        .isPresent())) {
+                    return;
+                }
+                final List<String> examples = new ArrayList<>();
+                int held = 0;
+                int left = 0;
+                for (int n = 0; n < sampled; n++) {
+                    final String extracted = extractedText(n, field);
+                    final String text = extracted != null
+                            ? extracted
+                            : valueOf(records.get(n), field);
+                    if (ToolText.isBlank(text)) {
+                        continue;
+                    }
+                    held++;
+                    final List<String> parts = unreadParts(text, extractions);
+                    if (!parts.isEmpty()) {
+                        left++;
+                        parts.stream().filter(part -> !examples.contains(part) && examples.size() < LEFT_OVER_SHOWN)
+                                .forEach(examples::add);
+                    }
+                }
+                if (left > 0) {
+                    warnings.add("'" + field + "': its extractions leave text unread in " + left + " of " + held
+                                 + " sample records, e.g. " + ToolText.repr(examples) + ": nothing reads it, so it "
+                                 + "is in no event; read what it says through extract if it's wanted");
+                }
+            });
+        }
+
+        // The parts of a text none of its extractions' matches cover (a pairs regex's match to the end of its value).
+        private static List<String> unreadParts(final String text, final List<Extraction> extractions) {
+            final BitSet covered = new BitSet();
+            for (final Extraction ex : extractions) {
+                final Pattern pattern = compiled(ex.regex(), regexFlags(ex.flags()));
+                if (pattern == null) {
+                    continue;
+                }
+                final Matcher matcher = pattern.matcher(text);
+                if (!matcher.find()) {
+                    continue;
+                }
+                if (Pairs.pairOf(ex.regex()).isPresent() && matcher.groupCount() >= 1 && matcher.start(1) >= 0) {
+                    int end = matcher.end(1);
+                    if (end < text.length() && "\"']".indexOf(text.charAt(end)) >= 0) {
+                        end++;
+                    }
+                    covered.set(matcher.start(), end);
+                } else {
+                    covered.set(matcher.start(), matcher.end());
+                }
+            }
+            return PairScanner.scan(text).leftover(covered);
         }
 
         // A text an extraction gives a record (the XML a field holds may be one), or null.

@@ -87,7 +87,7 @@ class TestPairs extends GenerationFixtures {
                 List.of("body", Pairs.pairRegex("quoted", "type"), List.of("type")),
                 List.of("body", Pairs.pairRegex("quoted", "user"), List.of("user")),
                 List.of("body", Pairs.pairRegex("equals", "srcip"), List.of("source")),
-                List.of("body", Pairs.pairRegex("equals", "Source IP"), List.of("source_ip")));
+                List.of("body", Pairs.pairRegex("equals", "Source IP"), List.of("Source_IP")));
     }
 
     @Test
@@ -221,6 +221,48 @@ class TestPairs extends GenerationFixtures {
             selector.setVariable(new QName("regex"), new XdmAtomicValue(regex));
             assertThat(selector.evaluateSingle().getStringValue()).as(key.getKey()).isEqualTo(key.getValue());
         }
+    }
+
+    @Test
+    void aTracesBracketedAndBracedPairsAreReadByTheirStylesInJavaAndTheXslt() throws SaxonApiException {
+        // Eval case 136 (2026-12-01): its reference's spaced_equals pairs over a NetScaler trace's brackets read
+        // nothing (the key after a '[' wasn't read), so the catalogue gate refused "no record has the field
+        // ts_username"; and equals ran a value on into its closing brace or bracket.
+        final String text = "[Remote ip = 192.0.2.172:14369][Username = fay.lindqvist] [ICAUUID=65cddec0-0966] Message"
+                            + " = SSO credentials sent to backend {backend=https://storefront1.corp.example.org/"
+                            + "Citrix/StoreWeb,method=form}";
+        final Map<List<String>, String> expected = new LinkedHashMap<>();
+        expected.put(List.of(Pairs.SPACED_EQUALS, "Remote ip"), "192.0.2.172:14369");
+        expected.put(List.of(Pairs.SPACED_EQUALS, "Username"), "fay.lindqvist");
+        expected.put(List.of(Pairs.SPACED_EQUALS, "Message"), "SSO credentials sent to backend");
+        expected.put(List.of(Pairs.EQUALS, "ICAUUID"), "65cddec0-0966");
+        expected.put(List.of(Pairs.EQUALS, "backend"), "https://storefront1.corp.example.org/Citrix/StoreWeb");
+        expected.put(List.of(Pairs.EQUALS, "method"), "form");
+        final XPathCompiler xpath = new Processor(false).newXPathCompiler();
+        xpath.declareVariable(new QName("text"));
+        xpath.declareVariable(new QName("regex"));
+        final XPathSelector selector = xpath.compile(
+                "string((analyze-string($text, $regex)//*:group[@nr = 1])[1])").load();
+        for (final Map.Entry<List<String>, String> pair : expected.entrySet()) {
+            final String regex = Pairs.pairRegex(pair.getKey().getFirst(), pair.getKey().getLast());
+            final Matcher java = Pattern.compile(regex).matcher(text);
+            assertThat(java.find()).as(pair.getKey().toString()).isTrue();
+            assertThat(java.group(1)).as(pair.getKey().toString()).isEqualTo(pair.getValue());
+            selector.setVariable(new QName("text"), new XdmAtomicValue(text));
+            selector.setVariable(new QName("regex"), new XdmAtomicValue(regex));
+            assertThat(selector.evaluateSingle().getStringValue()).as(pair.getKey() + " in XPath")
+                    .isEqualTo(pair.getValue());
+        }
+    }
+
+    @Test
+    void keysAreNamedAsTheTextSpellsThem() {
+        // Decided by the user 2026-12-01 (decision 11): never lower-cased.
+        assertThat(Pairs.keyName("SHA256")).isEqualTo("SHA256");
+        assertThat(Pairs.keyName("Browser_type")).isEqualTo("Browser_type");
+        assertThat(Pairs.keyName("Source IP")).isEqualTo("Source_IP");
+        assertThat(Pairs.keyName("Group(s)")).isEqualTo("Group_s");
+        assertThat(Pairs.keyName("sta-server")).isEqualTo("sta_server");
     }
 
     @Test

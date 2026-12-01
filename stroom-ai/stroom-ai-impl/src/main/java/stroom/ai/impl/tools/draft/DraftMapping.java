@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueOrder;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.FieldHomes;
+import stroom.ai.impl.tools.generation.PairScanner;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.ZoneSource;
 import stroom.ai.impl.tools.sample.HeldMarkup;
@@ -42,6 +43,7 @@ import stroom.ai.impl.tools.sample.XmlFields;
 import stroom.ai.impl.tools.sample.XmlTree;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -57,6 +59,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// A starting translation mapping, drafted from the sample.
 ///
@@ -180,26 +183,9 @@ public final class DraftMapping {
     private static final Pattern EXCEPTION = Pattern.compile(EXCEPTION_REGEX);
     // Values that say a field has nothing (syslog's NILVALUE).
     private static final Set<String> NIL = Set.of("-", "", "null", "none", "n/a");
-    // Key/value pairs in a text field, as survey_feed signs them (kv:): the ways a text writes them are Pairs'.
-    // Seen in production: the agent writing 33 extractions by hand after the draft carried such a text whole.
-    private static final Pattern COLON_KEY = ToolText.re(Pairs.BOUND + "(" + Pairs.WORDS + "): (\\[)?");
-    private static final Pattern EQ_KEY = ToolText.re("(?:^|[\\s,;])([A-Za-z_][A-Za-z0-9_.-]*)=(\")?");
-    // A key = value with spaces round the '=' (Pairs, spaced_equals), after a space, a comma, a semicolon or an
-    // opening bracket: "(cpu = 99, threshold = 90)" (seen in chat 171: NetScaler's SNMP traps).
-    private static final Pattern SPACED_EQ_KEY = ToolText.re("(?:^|[\\s,;(])([A-Za-z_][A-Za-z0-9_.-]*) = (?=[^\\s=])");
-    // A key a spaced dash parts from the pair before it, one word then a space and its value (Pairs, dashed).
-    // Not a colon key's first word ("Source IP: ..."): those are the colon style's.
-    private static final Pattern DASH_KEY = ToolText.re("(?:^|\\s-\\s+)(?!" + Pairs.WORDS
-                                                        + ": )([A-Za-z][A-Za-z0-9_()]*)\\s+(\")?(?=\\S)");
-    private static final String SPACED_DASH = " - ";
     // A key=, and a quoted value (its escaped quotes in it): for the keys a line gives more than once.
     private static final Pattern REPEATABLE_KEY = ToolText.re("(?:^|[\\s,;])([A-Za-z_][A-Za-z0-9_.-]*)=");
     private static final Pattern QUOTED_VALUE = ToolText.re("\"(?:\\\\.|[^\"\\\\])*+\"");
-    // A key= and its quoted value, in double or single quotes (escaped quotes in it): group 1 the key, group 2 or 3
-    // the value's text inside its double or single quotes.
-    private static final Pattern QUOTED_PAIR = ToolText.re("(?:^|[\\s,;])([A-Za-z_][A-Za-z0-9_.-]*)="
-                                                           + "(?:\"((?:\\\\.|[^\"\\\\])*+)\""
-                                                           + "|'((?:\\\\.|[^'\\\\])*+)')");
     // The info key the keys given more than once in a line are kept under.
     private static final String REPEATED_KEYS = "repeated_keys";
     // The info key the fields whose text is a JSON array are kept under.
@@ -208,15 +194,23 @@ public final class DraftMapping {
     private static final String FOR_EACH = "for_each";
     // The profile's key for the enclosing records' own fields, beside an item's: read with `scope: record`.
     private static final String RECORD_FIELDS = "record_fields";
-    // An unquoted value with two items or more (group 1 the second's separator), to white space or the end.
-    private static final Pattern LIST_VALUE = ToolText.re("[^\\s,;\"=]+([,;][^\\s,;\"=]+)+(?:\\s|$)");
+    // The type of a value ending in a JSON object after words of its own.
+    private static final String JSON_AFTER_WORDS = "embedded json after prefix";
+    // The words and the JSON object a text ends with. No lookahead: the XSLT's regexes have none.
+    private static final String JSON_TAIL = "^(.*?)\\s*(\\{.*\\})\\s*$";
+    // What the JSON after a text's words is read out as: <field>.json.
+    private static final String JSON_SUFFIX = ".json";
+    // What the words before a text's structure (its pairs, its JSON) are read out as: <field>.text.
+    private static final String TEXT_SUFFIX = ".text";
+    // The most keys a text's pairs are drafted for.
+    private static final int MAX_PAIR_KEYS = 60;
+    // The most examples of a text's unread part given.
+    private static final int LEFTOVER_SHOWN = 5;
     // The type of a value ending in XML after words of its own.
     private static final String XML_AFTER_WORDS = SampleProfiler.EMBEDDED_XML + " after prefix";
     // The XML a text ends with, after words of its own: from the first < opening an element (as
     // SampleProfiler.xmlStart finds it). No lookahead: the XSLT's regexes have none.
     private static final String XML_TAIL = "^.*?(<[A-Za-z_?].*>)\\s*$";
-    // What follows a quoted value's closing quote when the quote closes its own pair: a spaced dash or the end.
-    private static final Pattern QUOTE_ENDS_PAIR = ToolText.re("\\s+-\\s|\\s*$");
     private static final Pattern SOURCE_SIDE = ignoringCase("^(src|source|client|orig|origin)(_|$)");
     private static final Pattern DESTINATION_SIDE = ignoringCase(
             "^(dst|dest|destination|server|target|resp|responder)(_|$)");
@@ -654,136 +648,115 @@ public final class DraftMapping {
         }
     }
 
-    /// Fields whose values hold key/value pairs (two or more in at least half of them), each with an extract entry
-    /// a key, in order of first appearance. Keys seen once in five values or more are left out: in free text they
-    /// are words before a colon, not keys. Each name is the key in snake case, unique among the fields.
+    /// Fields whose values hold key/value pairs, read by the one pair reader ([PairScanner]): two or more pairs whose
+    /// shape says they are pairs ([PairScanner.Pair#strong]) in at least half of them, each key with an extract
+    /// entry, in order of first appearance. Keys seen once in five values or more are left out: in free text they
+    /// are words before a colon, not keys. Each name is the key as the text spells it (decided by the user
+    /// 2026-12-01: `SHA256`, not `sha256`; [Pairs#keyName]), unique among the fields. A key is read by the style
+    /// whose regex reads its values as the reader does in the most of them; a key none reads is said, not drafted. A
+    /// quoted value's own pairs are read where most values giving its key hold them (the format's nesting: auditd's
+    /// `msg='op=login acct=alice res=success'`), not where a value's text happens to look like pairs (a mail's
+    /// subject `ref=123 status=paid`).
     ///
     /// @param values Each field's values.
     /// @param skip   Fields not to read (JSON or XML held in text).
-    /// @return For each such field, its extract entries and whether every value had pairs.
+    /// @return For each such field, its extract entries and what they leave unread.
     public static Map<String, PairExtracts> pairExtracts(final Map<String, List<String>> values,
                                                          final Set<String> skip) {
         final Map<String, PairExtracts> out = new LinkedHashMap<>();
-        final Set<String> used = new HashSet<>(values.keySet());
+        final Set<String> used = new HashSet<>();
+        values.keySet().forEach(name -> used.add(name.toLowerCase(Locale.ROOT)));
         for (final Map.Entry<String, List<String>> entry : values.entrySet()) {
             final String field = entry.getKey();
             final List<String> vals = entry.getValue();
             if (skip.contains(field) || vals.isEmpty()) {
                 continue;
             }
-            final Set<String> nested = nestedPairKeys(vals);
-            final List<Map<String, String>> found = new ArrayList<>();
-            vals.forEach(v -> found.add(pairsIn(v, nested)));
-            // A text of pairs by its other styles: key = value with spaces is read only in such a text (seen in
-            // testing: SQL's "SET credit_limit = 5000 WHERE id = 42" taken for pairs, and a log's message lost).
-            if (found.stream().filter(f -> f.values().stream().filter(style -> !Pairs.SPACED_EQUALS.equals(style))
-                    .count() >= 2).count() * 2 < vals.size()) {
+            final List<PairScanner.Scan> scans = vals.stream().map(PairScanner::scan).toList();
+            // Weak pairs alone (key = value between words) aren't read for pairs: seen in testing, SQL's "SET
+            // credit_limit = 5000 WHERE id = 42" taken for pairs, and a log's message lost.
+            if (scans.stream().filter(scan -> scan.strongPairs() >= 2).count() * 2 < vals.size()) {
                 continue;
             }
-            final Map<String, Map<String, Integer>> styles = new LinkedHashMap<>();
-            // Each key counted once a value.
-            found.forEach(pairs -> pairs.forEach((key, style) ->
-                    styles.computeIfAbsent(key, k -> new LinkedHashMap<>()).merge(style, 1, Integer::sum)));
-            final List<Map<String, Object>> extracts = new ArrayList<>();
-            styles.entrySet().stream().limit(60).forEach(style -> {
-                final int counted = style.getValue().values().stream().mapToInt(Integer::intValue).sum();
-                if (counted < 2 && vals.size() >= 5) {
-                    return;
-                }
-                final String base = Pairs.keyName(style.getKey());
-                String name = base;
-                int n = 2;
-                while (used.contains(name)) {
-                    name = base + "_" + n;
-                    n++;
-                }
-                used.add(name);
-                final String mostCommon = readsEachValue(style.getKey(), style.getValue(), vals, found,
-                        styles.keySet());
-                extracts.add(dict(FIELD, field, "regex", Pairs.pairRegex(mostCommon, style.getKey()), NAMES,
-                        new ArrayList<>(List.of(name))));
-            });
-            if (!extracts.isEmpty()) {
-                out.put(field, new PairExtracts(extracts, found.stream().noneMatch(Map::isEmpty)));
+            final PairExtracts found = pairExtracts(field, vals, scans, used);
+            if (found != null) {
+                out.put(field, found);
             }
         }
         return out;
     }
 
-    // Whether the unquoted value starting at the index is a list: items parted by , or ; to the next white space,
-    // none of them a pair (seen in testing: a mail log's recipients=a@example.com,b@example.com read as its first).
-    private static boolean listed(final String text, final int start) {
-        final Matcher value = LIST_VALUE.matcher(text).region(start, text.length());
-        return value.lookingAt() && value.group(1) != null;
-    }
-
-    // The style a key is read in, the one most of its values are written in: listed in place of equals where some
-    // values are lists, and dashed in place of dashed_quoted where the quoted regex reads a value holding the
-    // key wrongly, nothing (its quote unclosed) or past another of the text's keys (to the next quote anywhere). Seen
-    // in testing: an unclosed quote in a browser's name, `Browser_type "Mozilla/5.0 (...) - Next_key value`.
-    private static String readsEachValue(final String key,
-                                         final Map<String, Integer> counts,
-                                         final List<String> vals,
-                                         final List<Map<String, String>> found,
-                                         final Set<String> keys) {
-        final String style = JsonValues.mostCommon(counts).getFirst();
-        if ("equals".equals(style) && counts.containsKey("listed")) {
-            // A list in some values: the list's regex reads a single value too.
-            return "listed";
+    // A field's extract entries, a key each, and what they leave unread; null where no key is read.
+    private static PairExtracts pairExtracts(final String field,
+                                             final List<String> vals,
+                                             final List<PairScanner.Scan> scans,
+                                             final Set<String> used) {
+        final Set<String> nested = nestedHolders(scans);
+        // Each key's styles, counted once a value, and its value in each value giving it.
+        final Map<String, Map<String, Integer>> styles = new LinkedHashMap<>();
+        final Map<String, Map<Integer, String>> given = new LinkedHashMap<>();
+        for (int i = 0; i < scans.size(); i++) {
+            final Set<String> seen = new HashSet<>();
+            for (final PairScanner.Pair pair : scans.get(i).pairs()) {
+                if ((pair.nested() != null && !nested.contains(pair.nested())) || !seen.add(pair.key())) {
+                    continue;
+                }
+                styles.computeIfAbsent(pair.key(), k -> new LinkedHashMap<>()).merge(pair.style(), 1, Integer::sum);
+                given.computeIfAbsent(pair.key(), k -> new LinkedHashMap<>()).put(i, pair.value());
+            }
         }
-        if (!"dashed_quoted".equals(style)) {
-            return style;
-        }
-        final Pattern regex = ToolText.re(Pairs.pairRegex(style, key));
-        for (int i = 0; i < vals.size(); i++) {
-            if (!found.get(i).containsKey(key)) {
+        final List<Map<String, Object>> extracts = new ArrayList<>();
+        final Map<String, String> keys = new LinkedHashMap<>();
+        final List<String> unread = new ArrayList<>();
+        for (final Map.Entry<String, Map<String, Integer>> style : styles.entrySet()) {
+            if (extracts.size() >= MAX_PAIR_KEYS) {
+                break;
+            }
+            final String key = style.getKey();
+            final int counted = style.getValue().values().stream().mapToInt(Integer::intValue).sum();
+            if (counted < 2 && vals.size() >= 5) {
                 continue;
             }
-            final Matcher matched = regex.matcher(vals.get(i));
-            if (!matched.find() || ToolText.isBlank(matched.group(1))
-                || spansKey(matched.group(1), key, keys)) {
-                return "dashed";
+            final String chosen = readingStyle(key, style.getValue(), vals, given.get(key));
+            if (chosen == null) {
+                unread.add(key);
+                continue;
             }
-        }
-        return style;
-    }
-
-    // Whether a value holds another key after a spaced dash: the next pair, read into this one.
-    private static boolean spansKey(final String value, final String key, final Set<String> keys) {
-        for (final String other : keys) {
-            if (!other.equals(key) && value.contains(SPACED_DASH + other + " ")) {
-                return true;
+            final String base = Pairs.keyName(key);
+            String name = base;
+            int n = 2;
+            while (used.contains(name.toLowerCase(Locale.ROOT))) {
+                name = base + "_" + n;
+                n++;
             }
+            used.add(name.toLowerCase(Locale.ROOT));
+            keys.put(name, key);
+            extracts.add(dict(FIELD, field, "regex", Pairs.pairRegex(chosen, key), NAMES,
+                    new ArrayList<>(List.of(name))));
         }
-        return false;
+        if (extracts.isEmpty()) {
+            return null;
+        }
+        return unreadText(extracts, keys, unread, scans);
     }
 
-    // Whether the quote opening at the index closes inside its own pair: its closing quote is followed by a spaced
-    // dash or the text's end. A spaced dash inside the quotes is the value's (`Group(s) "Staff - North"`).
-    private static boolean quoteClosesInPair(final String text, final int opening) {
-        final int closing = text.indexOf('"', opening + 1);
-        return closing >= 0 && QUOTE_ENDS_PAIR.matcher(text).region(closing + 1, text.length()).lookingAt();
-    }
-
-    // The keys of a text's quoted values that hold pairs of their own (two or more key=value) in most of the values
-    // giving the key: the format's nesting (auditd's msg='op=login acct=alice res=success'), not a value's text that
-    // happens to look like pairs.
-    private static Set<String> nestedPairKeys(final List<String> texts) {
+    // The keys of quoted values whose own pairs most values giving the key hold.
+    private static Set<String> nestedHolders(final List<PairScanner.Scan> scans) {
         final Map<String, Integer> giving = new HashMap<>();
         final Map<String, Integer> holding = new HashMap<>();
-        for (final String text : texts) {
-            final Matcher pair = QUOTED_PAIR.matcher(text);
-            while (pair.find()) {
-                final String key = pair.group(1);
-                final String inside = pair.group(2) != null
-                        ? pair.group(2)
-                        : pair.group(3);
-                giving.merge(key, 1, Integer::sum);
-                // Its first key just after the quote counted too.
-                if (ToolText.findallGroups(EQ_KEY, " " + inside).size() >= 2) {
-                    holding.merge(key, 1, Integer::sum);
-                }
-            }
+        for (final PairScanner.Scan scan : scans) {
+            final Set<String> held = new HashSet<>();
+            scan.pairs().stream().filter(pair -> pair.nested() != null).forEach(pair -> held.add(pair.nested()));
+            scan.pairs().stream()
+                    .filter(pair -> Pairs.QUOTED.equals(pair.style()) || Pairs.SINGLE_QUOTED.equals(pair.style()))
+                    .map(PairScanner.Pair::key)
+                    .distinct()
+                    .forEach(key -> {
+                        giving.merge(key, 1, Integer::sum);
+                        if (held.contains(key)) {
+                            holding.merge(key, 1, Integer::sum);
+                        }
+                    });
         }
         final Set<String> nested = new HashSet<>();
         holding.forEach((key, count) -> {
@@ -794,77 +767,112 @@ public final class DraftMapping {
         return nested;
     }
 
-    // The text with each quoted value of a key emptied, its quotes kept, but for the keys whose values nest pairs:
-    // what a value says is that value, not keys of the text. Seen in testing: a mail gateway's subject lines
-    // ("[EXT] Invoice: due", "ref=123 status=paid") read as keys, and listed by classify_kinds as fields its send
-    // events read.
-    private static String outsideQuotedValues(final String text, final Set<String> nested) {
-        if (text.indexOf('"') < 0 && text.indexOf('\'') < 0) {
-            return text;
+    // The style whose regex reads the key's value as the reader read it in the most values giving it (in the order
+    // the reader read them, then their kin: listed beside equals, a list's separator style, dashed beside
+    // dashed_quoted); null where none reads one.
+    private static String readingStyle(final String key,
+                                       final Map<String, Integer> counts,
+                                       final List<String> vals,
+                                       final Map<Integer, String> given) {
+        final List<String> candidates = new ArrayList<>(JsonValues.mostCommon(counts));
+        for (final String style : List.copyOf(candidates)) {
+            final List<String> kin = switch (style) {
+                case Pairs.EQUALS -> List.of(Pairs.LISTED);
+                case Pairs.LISTED -> List.of(Pairs.EQUALS);
+                case Pairs.DASHED_QUOTED -> List.of(Pairs.DASHED);
+                case Pairs.DASHED -> List.of(Pairs.DASHED_QUOTED);
+                default -> List.of();
+            };
+            kin.stream().filter(other -> !candidates.contains(other)).forEach(candidates::add);
         }
-        final Matcher pair = QUOTED_PAIR.matcher(text);
-        final StringBuilder out = new StringBuilder();
-        int from = 0;
-        while (pair.find()) {
-            if (nested.contains(pair.group(1))) {
-                continue;
-            }
-            final int inside = pair.group(2) != null
-                    ? 2
-                    : 3;
-            out.append(text, from, pair.start(inside));
-            from = pair.end(inside);
-        }
-        return out.append(text, from, text.length()).toString();
-    }
-
-    // The keys in a text, each with its style (Pairs.PAIR_REGEX); a key written in two styles has the last. Keys
-    // inside a quoted value are its text, unless the value's key nests pairs (nested).
-    private static Map<String, String> pairsIn(final String given, final Set<String> nested) {
-        final String text = outsideQuotedValues(given, nested);
-        final Map<String, String> found = new LinkedHashMap<>();
-        final Matcher colon = COLON_KEY.matcher(text);
-        while (colon.find()) {
-            found.put(colon.group(1), colon.group(2) != null
-                    ? "bracketed"
-                    : "colon");
-        }
-        final Matcher equals = EQ_KEY.matcher(text);
-        while (equals.find()) {
-            found.put(equals.group(1), equals.group(2) != null
-                    ? "quoted"
-                    : listed(text, equals.end())
-                            ? "listed"
-                            : "equals");
-        }
-        final Matcher spaced = SPACED_EQ_KEY.matcher(text);
-        while (spaced.find()) {
-            found.putIfAbsent(spaced.group(1), Pairs.SPACED_EQUALS);
-        }
-        // Pairs a spaced dash parts, where the text has at least two such dashes (one is as likely prose) and more keys
-        // written so than colon keys (a colon-pairs text may hold a dash in a value: Secret Server's "Secret: Firewall
-        // - Edge Admin"); its colon keys then read to the next spaced dash too (seen in chat 163: "SessionId: 2639 -
-        // User grace - ..." read to the text's end).
-        if (text.indexOf(SPACED_DASH) != text.lastIndexOf(SPACED_DASH)) {
-            final Map<String, String> dashedKeys = new LinkedHashMap<>();
-            final Matcher dashed = DASH_KEY.matcher(text);
-            while (dashed.find()) {
-                if (!found.containsKey(dashed.group(1))) {
-                    dashedKeys.put(dashed.group(1), dashed.group(2) != null && quoteClosesInPair(text,
-                            dashed.start(2))
-                            ? "dashed_quoted"
-                            : "dashed");
+        String best = null;
+        int bestRead = 0;
+        for (final String style : candidates) {
+            int read = 0;
+            for (final Map.Entry<Integer, String> value : given.entrySet()) {
+                if (value.getValue().equals(PairScanner.regexValue(vals.get(value.getKey()), style, key))) {
+                    read++;
                 }
             }
-            final long colonKeys = found.values().stream().filter("colon"::equals).count();
-            if (dashedKeys.size() >= 2 && dashedKeys.size() > colonKeys) {
-                found.replaceAll((key, style) -> "colon".equals(style)
-                        ? "dashed"
-                        : style);
-                dashedKeys.forEach(found::putIfAbsent);
+            if (read > bestRead) {
+                best = style;
+                bestRead = read;
+            }
+            if (read == given.size()) {
+                break;
             }
         }
-        return found;
+        return best;
+    }
+
+    // What the extracts leave unread in each value: the characters of the pairs whose key is read, as the regexes
+    // read them.
+    private static PairExtracts unreadText(final List<Map<String, Object>> extracts,
+                                           final Map<String, String> keys,
+                                           final List<String> unread,
+                                           final List<PairScanner.Scan> scans) {
+        final Set<String> read = new HashSet<>(keys.values());
+        final List<String> leftover = new ArrayList<>();
+        final Set<String> firstKeys = new LinkedHashSet<>();
+        double coverage = 0;
+        int leftIn = 0;
+        boolean prose = false;
+        boolean proseFirst = false;
+        for (final PairScanner.Scan scan : scans) {
+            final BitSet covered = new BitSet();
+            int first = -1;
+            for (final PairScanner.Pair pair : scan.pairs()) {
+                if (read.contains(pair.key())) {
+                    covered.set(pair.start(), pair.end());
+                    if (first < 0 && pair.nested() == null) {
+                        first = pair.start();
+                        firstKeys.add(pair.key());
+                    }
+                }
+            }
+            coverage += scan.coverage(covered);
+            final List<String> parts = scan.leftover(covered);
+            if (!parts.isEmpty()) {
+                leftIn++;
+            }
+            for (final String part : parts) {
+                if (leftover.size() < LEFTOVER_SHOWN && !leftover.contains(part)) {
+                    leftover.add(part);
+                }
+                if (PairScanner.Scan.isProse(part)) {
+                    prose = true;
+                    final int at = scan.text().indexOf(part);
+                    proseFirst |= first < 0 || (at >= 0 && at < first);
+                }
+            }
+        }
+        return new PairExtracts(extracts, coverage / scans.size(), leftover, leftIn, prose, proseFirst,
+                List.copyOf(firstKeys), keys, unread);
+    }
+
+    // What a text's pairs leave unread, said for the model to read if it's wanted: nothing reads it otherwise.
+    private static String leftoverNote(final PairExtracts pairs) {
+        final StringBuilder said = new StringBuilder();
+        if (pairs.leftIn() > 0) {
+            said.append("Its pairs leave text unread in ").append(pairs.leftIn()).append(pairs.leftIn() == 1
+                    ? " value"
+                    : " values").append(" (").append(Math.round(pairs.coverage() * 100)).append("% read), e.g. ")
+                    .append(reprs(pairs.leftover())).append(": read what it says through extract if it's wanted. ");
+        }
+        if (!pairs.unread().isEmpty()) {
+            said.append("No pairs style reads ").append(reprs(pairs.unread())).append(" as written: read ")
+                    .append(pairs.unread().size() == 1
+                            ? "it"
+                            : "them").append(" through extract if wanted. ");
+        }
+        return said.toString();
+    }
+
+    // The regex reading the words before a text's first pair (all of a text with none), by the keys its values'
+    // pairs start with. No lookahead: the XSLT's regexes have none.
+    private static String proseRegex(final List<String> firstKeys) {
+        final String keys = firstKeys.stream().map(Pairs::literal).collect(Collectors.joining("|"));
+        return "^(.*?)\\s*(?:(?:^|[\\s\\[({<,;|&])\\s*(?:" + keys + ")(?: = |=|: ).*)?$";
     }
 
     /// Each record given the values the extracts find in it, as the XSLT's analyze-string does (the first match).
@@ -1060,11 +1068,27 @@ public final class DraftMapping {
 
     }
 
-    /// A text field's key/value pairs, as extract entries.
+    /// A text field's key/value pairs, as extract entries, and what they leave unread.
     ///
-    /// @param extracts The extract entries, one a key (`field`, `regex`, `names`).
-    /// @param whole    True if every value of the field had pairs (the text itself needn't be mapped).
-    public record PairExtracts(List<Map<String, Object>> extracts, boolean whole) {
+    /// @param extracts   The extract entries, one a key (`field`, `regex`, `names`).
+    /// @param coverage   The share of the values' text the pairs read (separators and brackets aside), on average:
+    ///                   1 when they read it all.
+    /// @param leftover   Examples of the text they leave unread, each once.
+    /// @param leftIn     How many values have text left unread.
+    /// @param prose      Whether some of the text left is prose ([PairScanner.Scan#isProse]).
+    /// @param proseFirst Whether prose comes before a value's first pair (or is all of a value).
+    /// @param firstKeys  The keys of the values' first pairs.
+    /// @param keys       Each extracted name's key, as the text writes it.
+    /// @param unread     Keys the reader found that no style's regex reads as it does: the model's to read.
+    public record PairExtracts(List<Map<String, Object>> extracts,
+                               double coverage,
+                               List<String> leftover,
+                               int leftIn,
+                               boolean prose,
+                               boolean proseFirst,
+                               List<String> firstKeys,
+                               Map<String, String> keys,
+                               List<String> unread) {
 
     }
 
@@ -1113,6 +1137,8 @@ public final class DraftMapping {
         // Each field's Data Name, and the field names they were worked out for.
         private Map<String, String> dataNames;
         private List<String> dataNamesOf;
+        // Each field a text's pairs give, with its key as the text writes it: its Data's Name.
+        private final Map<String, String> pairKeys = new HashMap<>();
         // The source notes' catalogue of event types, or null: a held field's structure is measured within each.
         private Catalogue catalogue;
 
@@ -1167,6 +1193,7 @@ public final class DraftMapping {
             // A syslog line's message, read from the line, may hold XML too: read before its pairs (an element's
             // attributes aren't the text's pairs), and once more after them (a pair's value holding XML).
             heldFields = heldXml(heldFields, true);
+            heldFields = heldJsonAfterWords(heldFields);
             heldFields = heldPairs(heldFields);
             heldFields = heldXml(heldFields, true);
             taken.addAll(heldFields);
@@ -1481,6 +1508,64 @@ public final class DraftMapping {
             return out;
         }
 
+        // Fields of words then JSON ("Session launched {...}"; user note 3, 2026-12-01, and eval case 140's
+        // application lines): the JSON is a field of its own through extract (<field>.json), its keys fields of their
+        // own through json_fields, and the words before it, where they are prose, <field>.text; the text itself
+        // isn't mapped. JSON in the middle of words is left to the model.
+        @SuppressWarnings("unchecked")
+        private List<String> heldJsonAfterWords(final List<String> heldFields) {
+            final Set<String> skipped = new HashSet<>(heldFields);
+            skipped.addAll(JsonValues.strings(mapping.get("json_fields")));
+            skipped.addAll(JsonValues.strings(mapping.get("xml_fields")));
+            skipped.addAll(documents);
+            skipped.addAll(EventTimes.wrappedTexts(spec));
+            final List<String> found = names.stream()
+                    .filter(n -> !skipped.contains(n) && !values.get(n).isEmpty()
+                                 && mostly(values.get(n), v -> JSON_AFTER_WORDS.equals(SampleProfiler.valueType(v))))
+                    .toList();
+            if (found.isEmpty()) {
+                return heldFields;
+            }
+            final Pattern tail = ToolText.re(JSON_TAIL, Pattern.DOTALL);
+            final List<String> jsonFields = new ArrayList<>();
+            for (final String name : found) {
+                final String json = name + JSON_SUFFIX;
+                final boolean prose = values.get(name).stream().anyMatch(v -> {
+                    final Matcher m = tail.matcher(v);
+                    return m.find() && PairScanner.Scan.isProse(m.group(1));
+                });
+                final String words = prose
+                        ? name + TEXT_SUFFIX
+                        : "";
+                for (final Map<String, Object> record : records) {
+                    final Matcher m = tail.matcher(JsonValues.text(record.get(name)));
+                    if (m.find()) {
+                        record.put(json, m.group(2));
+                        if (prose && !ToolText.isBlank(m.group(1))) {
+                            record.put(words, m.group(1));
+                        }
+                    }
+                }
+                ((List<Map<String, Object>>) mapping.computeIfAbsent(EXTRACT, k -> new ArrayList<>())).add(dict(
+                        FIELD, name, "regex", JSON_TAIL, "flags", "s", NAMES, new ArrayList<>(List.of(words, json))));
+                jsonFields.add(json);
+            }
+            readHeld(jsonFields, List.of());
+            survey();
+            final List<String> allJson = new ArrayList<>(JsonValues.strings(mapping.get("json_fields")));
+            allJson.addAll(jsonFields);
+            mapping.put("json_fields", allJson);
+            notes.add(reprs(found) + " " + (found.size() == 1
+                    ? "holds"
+                    : "hold") + " words then JSON: the JSON is read out through extract as " + reprs(jsonFields)
+                      + ", its keys fields of their own (json_fields), and the words before it, where they say "
+                      + "something, as '<field>" + TEXT_SUFFIX + "'. The text itself isn't mapped.");
+            final List<String> out = new ArrayList<>(heldFields);
+            out.addAll(found);
+            out.addAll(jsonFields);
+            return out;
+        }
+
         // Fields holding XML text (a SOAP payload, a syslog message): their elements are fields of their own
         // (<field>/<path>, read through xml_fields), and the text itself is never mapped. With prefixed, XML after
         // words of the source's own ("EventLog: <Event>...") too: the XML is a field of its own through extract
@@ -1635,11 +1720,6 @@ public final class DraftMapping {
         // Whether the field's text holds pairs (two or more) that are each already a field of its record, in at
         // least four in five of the records holding it.
         private boolean pairsAlreadyRead(final String name) {
-            final Set<String> nested = nestedPairKeys(records.stream()
-                    .map(record -> record.get(name))
-                    .filter(String.class::isInstance)
-                    .map(String.class::cast)
-                    .toList());
             int holding = 0;
             int read = 0;
             for (final Map<String, Object> record : records) {
@@ -1649,7 +1729,9 @@ public final class DraftMapping {
                 holding++;
                 // A key inside a quoted value (a mail's subject, "ref=123 status=paid") is the value's text, not
                 // a pair the splitter left unread.
-                final Set<String> keys = pairsIn(text, nested).keySet();
+                final Set<String> keys = new LinkedHashSet<>();
+                PairScanner.scan(text).pairs().stream().filter(pair -> pair.nested() == null)
+                        .forEach(pair -> keys.add(pair.key()));
                 // The same values too: not a record's own fields that a text happens to name.
                 if (keys.size() >= 2 && keys.stream().allMatch(key -> !key.equals(name)
                         && record.get(key) instanceof final String value && text.contains(key + "=")
@@ -1798,23 +1880,37 @@ public final class DraftMapping {
             }
             final Map<String, PairExtracts> paired = pairExtracts(values, skipped);
             paired.forEach((field, pairs) -> {
-                final List<Map<String, Object>> extracts = pairs.extracts();
+                final List<Map<String, Object>> extracts = new ArrayList<>(pairs.extracts());
                 withPairs(records, extracts, matches);
+                pairKeys.putAll(pairs.keys());
+                // The text itself is never written whole beside its parts (decided by the user 2026-12-01): only the
+                // prose before its pairs, a field of its own.
+                out.add(field);
+                final String prose = pairs.proseFirst() && extracts.stream().noneMatch(e -> Pairs.pairOf(
+                        (String) e.get("regex")).map(k -> k.style().startsWith(Pairs.DASHED)).orElse(false))
+                        ? field + TEXT_SUFFIX
+                        : null;
+                if (prose != null) {
+                    final String regex = proseRegex(pairs.firstKeys());
+                    final Map<String, Object> words = dict(FIELD, field, "regex", regex, "flags", "s", NAMES,
+                            new ArrayList<>(List.of(prose)));
+                    withPairs(records, List.of(words), matches);
+                    extracts.add(words);
+                }
                 ((List<Map<String, Object>>) mapping.computeIfAbsent(EXTRACT, k -> new ArrayList<>()))
                         .addAll(extracts);
-                if (pairs.whole()) {
-                    out.add(field);
-                }
-                final String shown = String.join(", ", extracts.stream().limit(6)
+                final List<Map<String, Object>> keyed = pairs.extracts();
+                final String shown = String.join(", ", keyed.stream().limit(6)
                         .map(e -> "'" + ((List<String>) e.get(NAMES)).getFirst() + "'")
-                        .toList()) + (extracts.size() > 6
+                        .toList()) + (keyed.size() > 6
                         ? " ..."
                         : "");
-                notes.add("'" + field + "' holds key/value pairs: " + extracts.size() + " keys are fields of their "
-                          + "own through pairs (" + shown + "), each read as an extract entry would. "
-                          + (pairs.whole()
-                        ? "The text itself isn't mapped (map it too, to Description say, if it's wanted whole). "
-                        : "")
+                notes.add("'" + field + "' holds key/value pairs: " + keyed.size() + " keys are fields of their "
+                          + "own through pairs (" + shown + "), each read as an extract entry would, named as the "
+                          + "text spells them. The text itself isn't mapped" + (prose == null
+                        ? ""
+                        : "; the words before its pairs are '" + prose + "'") + ". "
+                          + leftoverNote(pairs)
                           + "A key only one record shows is left out: add it the same way if it's wanted.");
             });
             if (!paired.isEmpty()) {
@@ -2369,7 +2465,21 @@ public final class DraftMapping {
                 final Predicate<String> named = n -> !"empty".equals(type(n)) && (FieldHomes.matches(home.regex(), n)
                         || byValue && FieldHomes.matches(FieldHomes.USER_BY_VALUE, n)
                            && FieldHomes.readsAsIdentifiers(values.get(n)));
-                final Predicate<String> fits = n -> named.test(n) && (!address || addresses(values.get(n)));
+                // A long rendering of many lines restating the fields (Windows' rendered Message) is no Description;
+                // a short one-line one (Log Analytics' Activity) is (decided by the user 2026-12-01).
+                final boolean described = DESCRIPTION.equals(home.path());
+                final Predicate<String> fits = n -> named.test(n) && (!address || addresses(values.get(n)))
+                                                    && !(described && FieldHomes.longRenderings(values.get(n)));
+                if (described) {
+                    names.stream().filter(n -> !taken.contains(n) && named.test(n)
+                                               && FieldHomes.longRenderings(values.get(n))).findFirst()
+                            .ifPresent(n -> notes.add(ToolText.repr(n) + " is a long rendering of many lines (its "
+                                                      + "values " + FieldHomes.LONG_RENDERING_LINES + " lines or "
+                                                      + "more and " + FieldHomes.LONG_RENDERING_CHARACTERS
+                                                      + " characters or more): not the event's Description, which "
+                                                      + "the fields it restates and the event type's description "
+                                                      + "say."));
+                }
                 if (address) {
                     names.stream().filter(n -> !taken.contains(n) && named.test(n) && !fits.test(n)).findFirst()
                             .ifPresent(n -> notes.add("Worth a look: " + ToolText.repr(n) + " is named as "
@@ -2844,6 +2954,10 @@ public final class DraftMapping {
         // The Name of a field's Data: the item it holds (decided by the user 2026-12-01: `TargetUserName`, never a
         // path), told apart from another field's of the same item name over all the records' fields.
         private String dataName(final String field) {
+            final String key = pairKeys.get(field);
+            if (key != null && !DataNames.selectorLike(key)) {
+                return key;
+            }
             if (dataNames == null || dataNamesOf != names) {
                 dataNames = DataNames.itemNames(names);
                 dataNamesOf = names;

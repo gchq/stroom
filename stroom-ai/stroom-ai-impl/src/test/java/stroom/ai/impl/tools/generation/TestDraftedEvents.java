@@ -106,9 +106,10 @@ class TestDraftedEvents extends XsltRuns {
         // Id: ...).
         // By User acted: the event's user; the user named (acted on) is Data.
         assertThat(text(all.get(3), "EventSource/User/Id")).isEqualTo("domain.com\\riley.chen");
-        assertThat(values).containsEntry("secret", "Firewall - Edge Admin")
-                .containsEntry("user", "domain.com\\Chen, Riley")
-                .containsEntry("item_id", "224")
-                .containsEntry("action", "View");
+        // Each Data named by its key as the text spells it (decision 11, 2026-12-01).
+        assertThat(values).containsEntry("Secret", "Firewall - Edge Admin")
+                .containsEntry("User", "domain.com\\Chen, Riley")
+                .containsEntry("Item Id", "224")
+                .containsEntry("Action", "View");
     }
 }

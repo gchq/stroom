@@ -19,7 +19,6 @@ package stroom.ai.impl.tools.generation;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -32,58 +31,136 @@ import java.util.regex.Pattern;
 /// the agent had to send whole.
 public final class Pairs {
 
-    // A key follows the text's start or a separator (; | ( ) ] or a spaced dash) and is one to four words before
-    // ': ' (then its value, or [value]); or one word before '=' (value, or "value"). Seen in production: Secret
-    // Server's audit text in a Windows event's Data, "... Event: [User] Action: [Login] By User:
-    // domain.com\priya.patel (Item Id: 219); Source IP: 192.0.2.45", its pairs parted by ;, | or ' - ' from record
-    // to record.
-    /// Where a colon or bracketed key starts: the text's start or a separator, then spaces.
-    public static final String BOUND = "(?:^|[;|()\\]]|\\s-)\\s*";
+    // One reader of pairs (PairScanner, decided 2026-12-01: root cause B) and these regexes, which read what it reads.
+    // A key follows the text's start, white space, an item separator (, ; | &), a quote or a bracket, opening or
+    // closing (`][Username = user0]`); a colon key of one to four words follows the text's start or a separator. A
+    // value runs to its style's separator; a closing bracket ends an unquoted value where white space, a separator,
+    // another closing bracket or the text's end follows it (`{type=ica}`, `[ICAUUID=abc]`), so `audit(1:2):` and
+    // `/a[1]/b` stay whole. No lookahead: the XSLT's regexes have none. Seen in production: Secret Server's audit
+    // text in a Windows event's Data, "... Event: [User] Action: [Login] By User: domain.com\priya.patel (Item Id:
+    // 219); Source IP: 192.0.2.45", its pairs parted by ;, | or ' - ' from record to record.
+    /// Where a key starts: the text's start, white space, an item separator, a quote or a bracket.
+    public static final String KEY_START = "(?:^|[\\s,;|&'\"\\[\\](){}<>])";
     /// A key of one to four words.
     public static final String WORDS = "[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}";
+    /// The next pair's key and separator, where a value written with spaces stops before it.
+    public static final String NEXT_KEY = "[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )";
 
-    /// The style of a key = value with spaces round the '=': `(cpu = 99, threshold = 90)`.
+    /// The style of a key = value with spaces round the '=': `(cpu = 99, threshold = 90)`, `[Remote ip = ..]`.
     public static final String SPACED_EQUALS = "spaced_equals";
-    /// Each style's regex, with `{key}` where the key goes. The value runs to the next separator: a dash only where
-    /// a key or a `[` follows it ("Secret: Firewall - Edge Admin;").
-    public static final Map<String, String> PAIR_REGEX = pairRegexes();
-    /// The styles, in order: `colon`, `bracketed`, `equals`, `quoted`, `dashed`, `dashed_quoted`, `listed`,
-    /// `spaced_equals`.
-    public static final List<String> STYLES = List.copyOf(PAIR_REGEX.keySet());
+    /// The style of a key: value.
+    public static final String COLON = "colon";
+    /// The style of a key: [value].
+    public static final String BRACKETED = "bracketed";
+    /// The style of a key=value, the value to white space or a separator.
+    public static final String EQUALS = "equals";
+    /// The style of a key="value", escaped quotes kept in it.
+    public static final String QUOTED = "quoted";
+    /// The style of a key='value'.
+    public static final String SINGLE_QUOTED = "single_quoted";
+    /// The style of a `Key value` part between spaced dashes.
+    public static final String DASHED = "dashed";
+    /// The style of a `Key "value"` part between spaced dashes, read to its closing quote.
+    public static final String DASHED_QUOTED = "dashed_quoted";
+    /// The style of a key=value whose value is a list (`a@x,b@x`).
+    public static final String LISTED = "listed";
+    /// The styles of a list of key=value pairs parted by one separator, each value read to it, spaces and all
+    /// (`a=Nov 20 2026 07:55:11 GMT;b=x`), by the separator.
+    public static final Map<Character, String> SEPARATED = Map.of(';', "semicolons", ',', "commas", '\t', "tabs");
+    /// The styles of key=value pairs joined by `&` or `|` with no white space (a query string, `q=a+b&page=2`),
+    /// each value read to the next of them or white space, by the separator.
+    public static final Map<Character, String> JOINED = Map.of('&', "ampersands", '|', "pipes");
+    /// Each style's regex, with `{key}` where the key goes: [#KEY_START] or the style's own start, then the body
+    /// ([#BODIES]).
+    public static final Map<String, String> PAIR_REGEX;
+    /// Each style's regex from the key on, as [PairScanner] reads a pair where it found its key.
+    public static final Map<String, String> BODIES;
+    /// The styles, in order: `colon`, `bracketed`, `equals`, `quoted`, `single_quoted`, `dashed`, `dashed_quoted`,
+    /// `listed`, `spaced_equals`, `semicolons`, `commas`, `tabs`, `ampersands`, `pipes`.
+    public static final List<String> STYLES;
 
-    private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^A-Za-z0-9]+");
-    private static final Pattern KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_. ()-]*");
+    // A value's end where it is written with spaces: a separator, a bracket, a quote, a spaced dash or colon before
+    // a key, a comma before a key, or the next key.
+    private static final String SPACED_END = "(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*" + WORDS + "(?: = |=|: )|\\s+-\\s+"
+                                             + "(?:\\[|" + WORDS + "(?: = |: ))|\\s+:\\s|\\s+" + NEXT_KEY + "|\\s*$)";
+    // An unquoted value's characters and its end: white space, a separator, a quote, or a closing bracket followed
+    // by one of those, another closing bracket or the end.
+    private static final String UNQUOTED = "([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)";
+    // The start of a dashed part: the text's start, a dash and spaces, or a spaced colon (after a header).
+    private static final String DASH_START = "(?:^|-\\s+|\\s:\\s+)";
+    private static final Pattern NOT_NAME = Pattern.compile("[^A-Za-z0-9_]+");
+    private static final Pattern KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_. ():-]*");
     // A regex's special characters, escaped in a key (Group(s)) so it is read as written.
     private static final Pattern SPECIAL = Pattern.compile("([\\\\^$.|?*+()\\[\\]{}])");
     private static final Pattern ESCAPED = Pattern.compile("\\\\([\\\\^$.|?*+()\\[\\]{}])");
+
+    static {
+        final Map<String, String> starts = new LinkedHashMap<>();
+        final Map<String, String> bodies = new LinkedHashMap<>();
+        starts.put(COLON, KEY_START);
+        bodies.put(COLON, "{key}: \\s*\"?([^;|\\[\\](){}<>\"]*?)" + SPACED_END);
+        starts.put(BRACKETED, KEY_START);
+        bodies.put(BRACKETED, "{key}: \\[([^\\]]*)\\]");
+        starts.put(EQUALS, KEY_START);
+        bodies.put(EQUALS, "{key}=" + UNQUOTED);
+        starts.put(QUOTED, KEY_START);
+        bodies.put(QUOTED, "{key}=\"((?:[^\"\\\\]|\\\\.)*)\"");
+        starts.put(SINGLE_QUOTED, KEY_START);
+        bodies.put(SINGLE_QUOTED, "{key}='((?:[^'\\\\]|\\\\.)*)'");
+        // A key (a colon after it or not) and its value after the text's start or a dash, the value (its quotes off)
+        // to the next dash before a part: "Context grace@203.0.113.9 - User grace - Nat_ip \"Mapped Ip\"" (seen in
+        // chat 163: a gateway's bodies so written, read by some 25 extract entries the agent wrote by hand), and
+        // "SessionId: 8- User x", no space before its dash (eval case 140).
+        starts.put(DASHED, DASH_START);
+        bodies.put(DASHED, "{key}:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)");
+        // The same, a key whose value is quoted: to its closing quote, so a spaced dash inside it is kept
+        // (`Group(s) "Staff - North"`).
+        starts.put(DASHED_QUOTED, DASH_START);
+        bodies.put(DASHED_QUOTED, "{key}:?\\s+\"([^\"]*)\"");
+        // As equals, a value that is a list (`rcpt=a@example.com,b@example.com;c@example.com`): its items to the next
+        // white space, an item holding no = (`a=1,b=2` is two pairs). An item followed by = is given back by the end
+        // the match needs.
+        starts.put(LISTED, KEY_START);
+        bodies.put(LISTED, "{key}=([^\\s,;\"\\])}>]*(?:[,;][^\\s,;\"=\\])}>]+)*)(?:[\\s,;\\])}>]|$)");
+        // A key = value with spaces round the '=', its value to a separator, a bracket or the next key (asked for by
+        // the user: seen in chat 171, NetScaler's SNMP traps' "(cpu = 99, threshold = 90)" read into no field; a
+        // trace's "[Remote ip = ..][Username = ..] Message = Launch requested {..}", eval case 136).
+        starts.put(SPACED_EQUALS, KEY_START);
+        bodies.put(SPACED_EQUALS, "{key} = \\s*\"?([^;|\\[\\](){}<>\"]*?)" + SPACED_END);
+        for (final char separator : List.of(';', ',', '\t')) {
+            final String escaped = escaped(separator);
+            starts.put(SEPARATED.get(separator), "(?:^|[" + escaped + "\\[({<])\\s*");
+            bodies.put(SEPARATED.get(separator), "{key}=\\s*([^" + escaped + "]*?)\\s*(?:" + escaped + "|$)");
+        }
+        for (final char separator : List.of('&', '|')) {
+            final String escaped = escaped(separator);
+            starts.put(JOINED.get(separator), "(?:^|[" + escaped + "?\\s])");
+            bodies.put(JOINED.get(separator), "{key}=([^" + escaped + "\\s]*)");
+        }
+        final Map<String, String> regexes = new LinkedHashMap<>();
+        bodies.forEach((style, body) -> regexes.put(style, starts.get(style) + body));
+        PAIR_REGEX = Collections.unmodifiableMap(regexes);
+        BODIES = Collections.unmodifiableMap(bodies);
+        STYLES = List.copyOf(PAIR_REGEX.keySet());
+    }
 
     private Pairs() {
         // Static only.
     }
 
-    private static Map<String, String> pairRegexes() {
-        final Map<String, String> regexes = new LinkedHashMap<>();
-        regexes.put("colon", BOUND + "{key}: (.*?)(?:\\s*[;|()]|\\s+-\\s+(?:\\[|" + WORDS + ": )|\\s*$)");
-        regexes.put("bracketed", BOUND + "{key}: \\[([^\\]]*)\\]");
-        regexes.put("equals", "(?:^|[\\s,;]){key}=([^\\s,;\"]*)");
-        regexes.put("quoted", "(?:^|[\\s,;]){key}=\"([^\"]*)\"");
-        // A key (a colon after it or not) and its value after the text's start or a spaced dash, the value (its quotes
-        // off) to the next spaced dash: "Context grace@203.0.113.9 - User grace - Nat_ip \"Mapped Ip\"" (seen in
-        // chat 163: a gateway's bodies so written, read by some 25 extract entries the agent wrote by hand). No
-        // lookahead: the XSLT's regexes have none.
-        regexes.put("dashed", "(?:^|\\s-\\s+){key}:?\\s+\"?(.*?)\"?(?:\\s+-\\s|\\s*$)");
-        // The same, a key whose value is quoted: to its closing quote, so a spaced dash inside it is kept
-        // (`Group(s) "Staff - North"`).
-        regexes.put("dashed_quoted", "(?:^|\\s-\\s+){key}:?\\s+\"([^\"]*)\"");
-        // As equals, a value that is a list (`rcpt=a@example.com,b@example.com;c@example.com`): its items to the next
-        // white space, an item holding no = (`a=1,b=2` is two pairs). No lookahead: an item followed by = is given
-        // back by the end the match needs.
-        regexes.put("listed", "(?:^|[\\s,;]){key}=([^\\s,;\"]*(?:[,;][^\\s,;\"=]+)*)(?:[\\s,;]|$)");
-        // A key = value with spaces round the '=', after a space, a comma, a semicolon or an opening bracket, its
-        // value to the next space, comma, semicolon, quote or closing bracket (asked for by the user: seen in chat 171,
-        // NetScaler's SNMP traps' "(cpu = 99, threshold = 90)" read into no field).
-        regexes.put(SPACED_EQUALS, "(?:^|[\\s,;(]){key} = \"?([^\\s,;\")]*)");
-        return Collections.unmodifiableMap(regexes);
+    // A separator as XPath's regexes write it: they escape only their own special characters (not ; , or &).
+    private static String escaped(final char separator) {
+        return separator == '\t'
+                ? "\\t"
+                : separator == '|'
+                        ? "\\|"
+                        : String.valueOf(separator);
+    }
+
+    /// @param key A key, as the text writes it.
+    /// @return It as a regex reads it as written, in Java's dialect and XPath's: its special characters escaped.
+    public static String literal(final String key) {
+        return SPECIAL.matcher(key).replaceAll("\\\\$1");
     }
 
     /// @param style One of [#STYLES].
@@ -94,10 +171,19 @@ public final class Pairs {
     }
 
     /// @param key A key, as the text writes it.
-    /// @return The field its value is, by default: the key in snake case (`Source IP` -> `source_ip`).
+    /// @return The field its value is, by default: the key as the text spells it (decided by the user 2026-12-01:
+    /// `SHA256`, `Browser_type`, never lower-cased), each run of characters a name can't hold one `_` (`Source IP`
+    /// -> `Source_IP`, `Group(s)` -> `Group_s`).
     public static String keyName(final String key) {
-        final String joined = NOT_ALPHANUMERIC.matcher(key).replaceAll("_");
-        return strip(joined, '_').toLowerCase(Locale.ROOT);
+        final String joined = NOT_NAME.matcher(key).replaceAll("_");
+        return strip(joined, '_');
+    }
+
+    /// @param style One of [#STYLES].
+    /// @param key   A key, as the text writes it.
+    /// @return The regex reading the key's value from where the key starts, its first group the value.
+    public static String bodyRegex(final String style, final String key) {
+        return BODIES.get(style).replace("{key}", SPECIAL.matcher(key).replaceAll("\\\\$1"));
     }
 
     /// @param regex An extract entry's regex.

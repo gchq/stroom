@@ -571,6 +571,7 @@ final class EventTrees {
         conditionalByRule.put(rule.name(), List.copyOf(conditional));
         writtenTwice(rule);
         WrittenTwice.warnings(m.common(), rule).forEach(warning -> note(warnings, warning));
+        WrittenWhole.warnings(m, rule).forEach(warning -> note(warnings, warning));
         if (!conditional.isEmpty()) {
             note(warnings, "[" + rule.name() + "] required " + ToolText.list(conditional)
                            + XsltGenerator.REQUIRED_LEFT_OUT + " Fine if those fields are always filled; otherwise "

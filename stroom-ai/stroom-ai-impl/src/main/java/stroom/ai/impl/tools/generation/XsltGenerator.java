@@ -184,7 +184,8 @@ public final class XsltGenerator {
     private static final Set<String> NO_VARIABLES = Set.of("choose", "apply-templates", "call-template",
             "analyze-string");
     private static final Pattern VARIABLE_ONLY = Pattern.compile("\\$[\\w.-]+", Pattern.UNICODE_CHARACTER_CLASS);
-    private static final Pattern SNAKE_KEY = Pattern.compile("[a-z0-9]+(_[a-z0-9]+)*");
+    // A name its key's words joined by _ (Source_IP from 'Source IP: (...)'), in the key's own case or not.
+    private static final Pattern SNAKE_KEY = Pattern.compile("[A-Za-z0-9]+(_[A-Za-z0-9]+)*");
     private static final Pattern WORD_KEY = Pattern.compile("[A-Za-z0-9_]+");
     private static final Pattern NOT_ALPHANUMERIC = Pattern.compile("[^A-Za-z0-9]+");
     private static final Pattern FOR_EACH_XPATH = Pattern.compile("[/\\[(*@$]");
@@ -531,8 +532,8 @@ public final class XsltGenerator {
             List<int[]> found = finds(Pattern.compile("(?<![\\w\\\\])" + Pattern.quote(key) + "(?!\\w)",
                     Pattern.UNICODE_CHARACTER_CLASS), ex.regex());
             if (found.isEmpty() && SNAKE_KEY.matcher(key).matches()) {
-                // Or the key as the text writes it, the name its snake case: source_ip from 'Source IP: (...)', as
-                // draft_translation_mapping names a text's keys.
+                // Or the key as the text writes it, the name its words joined by _: Source_IP from 'Source IP:
+                // (...)', as draft_translation_mapping names a text's keys.
                 final String words = String.join("[ _-]", ToolText.split(key, "_"));
                 final int flags = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS;
                 found = finds(Pattern.compile("(?<![\\w\\\\])" + words + "(?![\\w])", flags), ex.regex());

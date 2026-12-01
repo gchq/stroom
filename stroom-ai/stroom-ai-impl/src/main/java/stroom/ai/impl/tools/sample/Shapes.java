@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.sample;
 
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.PairScanner;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -75,10 +76,6 @@ public final class Shapes {
 
     // A bracketed label: a short word of letters (`[SEGTrap]`, `[required]`), no digits (a pid, a time).
     private static final Pattern LABEL = Pattern.compile("\\[[A-Za-z][A-Za-z_.-]{0,31}\\]");
-    private static final Pattern KV = ToolText.re("(?<![\\w.])([A-Za-z_][\\w.]*)=\\\\?\"?([\\w.:-]+)");
-    // Key: [Value], as audit messages name the event (Secret Server: "Event: [User] Action: [Login Failed]").
-    private static final Pattern BRACKETED = ToolText.re(
-            "(?<![\\w.])([A-Za-z_][\\w.]*)\\s*[:=]\\s*\\[([^\\[\\]]{1,60})\\]");
     private static final int DEPTH = 3;
     private static final List<Map.Entry<Pattern, String>> MASKS = List.of(
             Map.entry(ToolText.re("\"[^\"]*\""), "<s>"),
@@ -358,12 +355,12 @@ public final class Shapes {
                 return "json:" + fields(SampleProfiler.flatten(json), depth);
             }
         }
+        // Read by the one pair reader the draft and the checks read pairs by (2026-12-01).
         final Set<String> pairs = new TreeSet<>(ToolText::compare);
-        final List<String[]> found = new ArrayList<>(ToolText.findallGroups(KV, text));
-        found.addAll(ToolText.findallGroups(BRACKETED, text));
-        for (final String[] pair : found) {
-            if (ToolText.search(NAMING, pair[0]) && ToolText.len(pair[1]) <= 60) {
-                pairs.add(pair[0] + "=" + ToolText.strip(pair[1]));
+        for (final PairScanner.Pair pair : PairScanner.scan(text).pairs()) {
+            if (ToolText.search(NAMING, pair.key()) && !ToolText.isBlank(pair.value())
+                && ToolText.len(pair.value()) <= 60) {
+                pairs.add(pair.key() + "=" + ToolText.strip(pair.value()));
             }
         }
         if (!pairs.isEmpty()) {

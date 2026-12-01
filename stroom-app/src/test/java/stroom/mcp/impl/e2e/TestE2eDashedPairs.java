@@ -91,20 +91,20 @@ class TestE2eDashedPairs extends AbstractE2eTest {
         return HEADER.formatted(minute, minute, kind, session);
     }
 
-    // The drafted mapping, its pairs as drafted, with one rule for every record: the session's user, group,
-    // logout method and duration (the draft has only its catch-all rule for them).
+    // The drafted mapping, its pairs as drafted (named as the text spells their keys), with one rule for every record:
+    // the session's user, group, logout method and duration (the draft has only its catch-all rule for them).
     private static Map<String, Object> sessions(final Map<String, Object> drafted) {
         final Map<String, Object> mapping = new LinkedHashMap<>(drafted);
         mapping.put("events", List.of(Map.of("name", "session",
                 "fields", List.of(
                         Map.of("path", "EventDetail/TypeId", "value", "SSLVPN"),
                         Map.of("path", "EventDetail/Authenticate/Action", "value", "Logon"),
-                        Map.of("path", "EventDetail/Authenticate/User/Id", "field", "user"),
-                        Map.of("path", "EventDetail/Authenticate/Data", "data_name", "group", "field", "group_s"),
+                        Map.of("path", "EventDetail/Authenticate/User/Id", "field", "User"),
+                        Map.of("path", "EventDetail/Authenticate/Data", "data_name", "group", "field", "Group_s"),
                         Map.of("path", "EventDetail/Authenticate/Data", "data_name", "logout_method", "field",
-                                "logoutmethod"),
+                                "LogoutMethod"),
                         Map.of("path", "EventDetail/Authenticate/Data", "data_name", "duration", "field",
-                                "duration")))));
+                                "Duration")))));
         return mapping;
     }
 }

@@ -1,0 +1,262 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.impl.tools.draft;
+
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.generation.XsltGenerator;
+import stroom.ai.impl.tools.sample.SampleProfiler;
+import stroom.ai.impl.tools.sample.ToolJson;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.IntFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/// The draft's reading of the key/value pairs and structure a text field holds, through the one pair reader
+/// (2026-12-01, root cause B; the 1201E probe of each reader's disagreements, eval cases 136 and 140): brackets and
+/// braces enclose pairs, keys keep their spelling (decision 11), JSON after words is read, and the text itself is
+/// never written whole beside its parts, only the prose left over (decision 15).
+class TestDraftPairs extends DraftFixtures {
+
+    private static final String BODY = "body";
+    private static final String MESSAGE = "message";
+    private static final String DESCRIPTION = "EventDetail/Description";
+
+    // A NetScaler trace's body: bracketed [key = value] and [KEY=value] tags, "Message = text" to a brace, and
+    // {k=v,k=v} braces (eval case 136).
+    private static List<String> traces() {
+        return IntStream.range(0, 6).mapToObj(n -> "ns_vpn_csg.c:88" + n + " [TECHSUPPORT][LAUNCH][Remote ip = 192.0.2."
+                                                   + n + ":5678" + "][Username = user" + n + "] [ICAUUID=abc-" + n
+                                                   + "] Message = Launch requested {sta-server=sta" + n
+                                                   + ".example.com,type=ica}").toList();
+    }
+
+    // What the draft's extracts read from each value of a field, by name.
+    private static Map<String, Object> read(final List<String> values, final String first) {
+        final Map<String, List<String>> byField = new LinkedHashMap<>();
+        byField.put(BODY, values);
+        final Map<String, DraftMapping.PairExtracts> found = DraftMapping.pairExtracts(byField, Set.of());
+        assertThat(found).as("pairs found in " + values.getFirst()).containsKey(BODY);
+        final List<Map<String, Object>> records = new ArrayList<>();
+        records.add(new LinkedHashMap<>(Map.of(BODY, first)));
+        DraftMapping.withPairs(records, found.get(BODY).extracts());
+        final Map<String, Object> out = new LinkedHashMap<>(records.getFirst());
+        out.remove(BODY);
+        return out;
+    }
+
+    private static List<String> values(final IntFunction<String> value) {
+        return IntStream.range(0, 6).mapToObj(value).toList();
+    }
+
+    @Test
+    void bracketedAndBracedPairsAreReadAsPairs() {
+        // Note 9 (2026-12-01): none of a trace's pairs were read, the whole body kept as one text.
+        assertThat(read(traces(), traces().getFirst())).isEqualTo(Map.of("Remote_ip", "192.0.2.0:5678", "Username",
+                "user0", "ICAUUID", "abc-0", "Message", "Launch requested", "sta_server", "sta0.example.com", "type",
+                "ica"));
+    }
+
+    @Test
+    void pairsPartedByEachSeparatorAreRead() {
+        final Map<String, Object> expected = Map.of("user", "alice0", "src", "10.0.0.0", "action", "login");
+        for (final String separator : List.of(" ", ", ", ";", "|", "&", "\t")) {
+            final List<String> values = values(n -> "user=alice" + n + separator + "src=10.0.0." + n + separator
+                                                    + "action=login");
+            assertThat(read(values, values.getFirst())).as("parted by '" + separator + "'").isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void enclosedPairsOfEveryBracketAreRead() {
+        final Map<String, Object> expected = Map.of("user", "alice0", "src", "10.0.0.0", "action", "login");
+        for (final String shape : List.of("[%s = %s]", "[%s: %s] ", "[%s=%s] ", "(%s=%s) ", "<%s=%s> ")) {
+            final List<String> values = values(n -> String.format(shape, "user", "alice" + n)
+                                                    + String.format(shape, "src", "10.0.0." + n)
+                                                    + String.format(shape, "action", "login"));
+            assertThat(read(values, values.getFirst())).as(shape).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    void aValueRunsToItsSeparatorSpacesAndAll() {
+        // Eval case 136: CEF extensions as k=v;k=v, a value holding spaces read to its semicolon, not its first space.
+        final List<String> values = values(n -> "PanOSSessionStartTime=Nov 20 2026 07:55:1" + n
+                                                + " GMT;ad.policyname=Default Deny;ad.vd=root");
+        assertThat(read(values, values.getFirst())).isEqualTo(Map.of("PanOSSessionStartTime",
+                "Nov 20 2026 07:55:10 GMT", "ad_policyname", "Default Deny", "ad_vd", "root"));
+    }
+
+    @Test
+    void quotedValuesAreReadToTheirClosingQuote() {
+        final List<String> values = values(n -> "user='Alice Smith" + n + "' msg=\"say \\\"hi\\\" " + n
+                                                + "\" src=10.0.0." + n);
+        assertThat(read(values, values.getFirst())).isEqualTo(Map.of("user", "Alice Smith0", "msg",
+                "say \\\"hi\\\" 0", "src", "10.0.0.0"));
+    }
+
+    @Test
+    void keysKeepTheirSourceSpellingAsFieldAndDataNames() {
+        // Decided by the user 2026-12-01 (decision 11): SHA256 and Browser_type, never sha256 or browser_type.
+        final String text = IntStream.range(0, 6).mapToObj(n -> {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("time", "2026-11-20T10:0" + n + ":00Z");
+            record.put("host", "gw01");
+            record.put(BODY, "SHA256=AB" + n + "CD Browser_type=Firefox SourceIP=10.0.0." + n + " Remote.Port=44" + n);
+            return ToolJson.dumps(record);
+        }).collect(Collectors.joining("\n"));
+        final Map<String, Object> draft = DraftMapping.draft(List.of(text), "Gateway", "Gateway", "Test", null, null,
+                null);
+        final List<String> extracted = new ArrayList<>();
+        JsonValues.maps(mappingOf(draft).get("extract")).forEach(ex -> extracted.addAll(JsonValues.strings(
+                ex.get("names"))));
+        assertThat(extracted).contains("SHA256", "Browser_type", "SourceIP", "Remote_Port");
+        final List<String> dataNames = new ArrayList<>();
+        rules(draft).values().forEach(rule -> dataNames.addAll(dataNames(rule)));
+        assertThat(dataNames).contains("SHA256", "Browser_type", "Remote.Port").doesNotContain("sha256",
+                "browser_type");
+    }
+
+    @Test
+    void htmlAttributesAndXmlMarkupInTextAreNoPairs() {
+        final Map<String, List<String>> byField = new LinkedHashMap<>();
+        byField.put(BODY, values(n -> "<a href=\"https://x/" + n + "\" class=\"link\">open</a> clicked <img "
+                                      + "src=\"a.png\" alt=\"x\"/>"));
+        assertThat(DraftMapping.pairExtracts(byField, Set.of())).isEmpty();
+    }
+
+    @Test
+    void theTextLeftOverIsSaidAndAFullyReadBodyIsNotMapped() {
+        final List<String> values = values(n -> "user=alice" + n + " msg=Launch requested now src=10.0.0." + n);
+        final Map<String, List<String>> byField = new LinkedHashMap<>();
+        byField.put(BODY, values);
+        final DraftMapping.PairExtracts pairs = DraftMapping.pairExtracts(byField, Set.of()).get(BODY);
+        // A run-on value is the model's to read: what's left is said.
+        assertThat(pairs.leftover()).contains("requested now");
+        assertThat(pairs.coverage()).isLessThan(1.0);
+        final Map<String, List<String>> whole = new LinkedHashMap<>();
+        whole.put(BODY, values(n -> "user=alice" + n + " src=10.0.0." + n));
+        assertThat(DraftMapping.pairExtracts(whole, Set.of()).get(BODY).coverage()).isEqualTo(1.0);
+    }
+
+    @Test
+    void theSampleCheckSaysWhatAFieldsPairsLeaveUnread() {
+        // Root cause B (2026-12-01): no check said what a text's pairs left, so a run-on value cut at its first
+        // space was in no event.
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "user=alice" + n + " msg=Launch "
+                                                                                 + "requested now src=10.0.0." + n)),
+                "Gateway", "Gateway", "Test", null, null, null);
+        final Map<String, Object> mapping = TestDraftMapping.decided(mappingOf(draft));
+        final List<Object> records = new ArrayList<>(LocalCheck.sampleRecords(mapping(mapping),
+                lines(n -> "user=alice" + n + " msg=Launch requested now src=10.0.0." + n), null).records());
+        final Map<String, Object> checked = LocalCheck.checkMapping(mapping(mapping), records);
+        assertThat(JsonValues.strings(checked.get("warnings"))).anySatisfy(warning -> assertThat(warning)
+                .startsWith("'" + MESSAGE + "': its extractions leave text unread in 6 of 6 sample records")
+                .contains("requested now"));
+        // A body its pairs read whole has nothing said.
+        final Map<String, Object> whole = TestDraftMapping.decided(mappingOf(DraftMapping.draft(List.of(lines(n ->
+                "user=alice" + n + " src=10.0.0." + n)), "Gateway", "Gateway", "Test", null, null, null)));
+        final List<Object> wholeRecords = new ArrayList<>(LocalCheck.sampleRecords(mapping(whole),
+                lines(n -> "user=alice" + n + " src=10.0.0." + n), null).records());
+        assertThat(JsonValues.strings(LocalCheck.checkMapping(mapping(whole), wholeRecords).get("warnings")))
+                .noneMatch(warning -> warning.contains("leave text unread"));
+    }
+
+    // JSON lines, each with a message holding the text the function gives.
+    private static String lines(final IntFunction<String> message) {
+        return IntStream.range(0, 6).mapToObj(n -> {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("time", "2026-11-20T10:0" + n + ":00Z");
+            record.put("host", "gw" + n);
+            record.put(MESSAGE, message.apply(n));
+            return ToolJson.dumps(record);
+        }).collect(Collectors.joining("\n"));
+    }
+
+    // The fields the draft writes to Description, in common and the rules.
+    private static List<Object> described(final Map<String, Object> draft) {
+        final List<Object> out = new ArrayList<>();
+        final Map<String, Object> mapping = mappingOf(draft);
+        JsonValues.maps(mapping.get("common")).stream().filter(c -> DESCRIPTION.equals(c.get("path")))
+                .forEach(c -> out.add(c.get("field")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> JsonValues.maps(rule.get("fields")).stream()
+                .filter(c -> DESCRIPTION.equals(c.get("path"))).forEach(c -> out.add(c.get("field"))));
+        return out;
+    }
+
+    @Test
+    void jsonAfterWordsIsReadOutAndItsWordsAreTheDescription() {
+        // Note 3 (2026-12-01, NetScaler): a message of words then JSON was written whole to Description, its JSON
+        // never read.
+        final String text = lines(n -> "Session launched {\"user\":\"u" + n + "\",\"src\":\"10.0.0." + n
+                                       + "\",\"app\":\"Desktop " + n + "\"}");
+        assertThat(SampleProfiler.valueType("Session launched {\"user\":\"u1\"}"))
+                .isEqualTo("embedded json after prefix");
+        final Map<String, Object> draft = DraftMapping.draft(List.of(text), "Gateway", "Gateway", "Test", null, null,
+                null);
+        final Map<String, Object> mapping = mappingOf(draft);
+        assertThat(JsonValues.strings(mapping.get("json_fields"))).as("notes: " + notes(draft))
+                .contains(MESSAGE + ".json");
+        assertThat(described(draft)).containsExactly(MESSAGE + ".text").doesNotContain(MESSAGE);
+    }
+
+    @Test
+    void aBodyWhosePairsReadItAllHasNoRawTextDescription() {
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "user=alice" + n + " src=10.0.0." + n
+                                                                                 + " action=login")), "Gateway",
+                "Gateway", "Test", null, null, null);
+        assertThat(described(draft)).doesNotContain(MESSAGE);
+    }
+
+    @Test
+    void theProseBeforeABodysPairsIsTheDescriptionNotTheWholeBody() {
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines(n -> "User alice" + n + " logged in from "
+                                                                                 + "the north gate src=10.0.0." + n
+                                                                                 + " action=login")), "Gateway",
+                "Gateway", "Test", null, null, null);
+        assertThat(described(draft)).containsExactly(MESSAGE + ".text");
+        final XsltGenerator.Generated generated = TestDraftMapping.generate(mappingOf(draft), SCHEMA, "4.1.0");
+        assertThat(generated.problems()).noneMatch(problem -> problem.contains(MESSAGE));
+        assertThat(generated.warnings()).noneMatch(warning -> warning.contains("'" + MESSAGE + "'"));
+    }
+
+    @Test
+    void aLongMultiLineRenderingIsNoDescriptionAndAShortOneLineOneIs() {
+        // Decision 15: a short one-line rendering (Log Analytics' Activity) kept as Description, a long multi-line
+        // one (Windows' rendered Message) left out.
+        final Map<String, Object> shortOne = DraftMapping.draft(List.of(lines(n -> "4624 - An account was "
+                                                                                    + "successfully logged on " + n)),
+                "Gateway", "Gateway", "Test", null, null, null);
+        assertThat(described(shortOne)).containsExactly(MESSAGE);
+        final String rendering = "An account was successfully logged on.\n\nSubject:\n\tSecurity ID:\t\tS-1-5-18\n"
+                                 + "\tAccount Name:\t\tDC01$\n\tAccount Domain:\t\tCORP\n\tLogon ID:\t\t0x3E7";
+        final Map<String, Object> longOne = DraftMapping.draft(List.of(lines(n -> rendering + n + "\n\nLogon "
+                                                                                   + "Information:\n\tLogon Type:\t\t"
+                                                                                   + "3\n\tRestricted Admin Mode:\t-"
+                                                                                   + "\n\tVirtual Account:\t\tNo\n")),
+                "Gateway", "Gateway", "Test", null, null, null);
+        assertThat(described(longOne)).doesNotContain(MESSAGE);
+    }
+}

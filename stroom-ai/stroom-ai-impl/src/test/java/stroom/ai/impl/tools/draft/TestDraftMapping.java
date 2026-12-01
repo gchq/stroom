@@ -560,24 +560,25 @@ class TestDraftMapping extends DraftFixtures {
         final Map<String, Object> m = mappingOf(draft);
         final Map<String, Map<String, Object>> extracted = new LinkedHashMap<>();
         JsonValues.maps(m.get("extract")).forEach(e -> extracted.put(((List<String>) e.get("names")).getFirst(), e));
-        assertThat(extracted.keySet()).containsExactly("user", "event", "action", "by_user", "item_id",
-                "source_ip", "session_id", "client", "secret", "secret_id");
+        // Named as the text spells each key (decision 11, 2026-12-01).
+        assertThat(extracted.keySet()).containsExactly("User", "Event", "Action", "By_User", "Item_Id",
+                "Source_IP", "Session_Id", "Client", "Secret", "Secret_Id");
         assertThat(extracted.values()).allMatch(e -> "EventData/Data".equals(e.get("field")));
         assertThat(notes(draft)).anyMatch(n -> n.startsWith("'EventData/Data' holds key/value pairs: 10 keys"));
         // The kinds come from the text's pairs, not from an EventID that is 1000 in every record.
-        assertThat(common(draft).get("EventDetail/TypeId").get("field")).isEqualTo("event");
+        assertThat(common(draft).get("EventDetail/TypeId").get("field")).isEqualTo("Event");
         assertThat(draft.get("kinds")).isEqualTo(List.of("User", "Secret"));
-        assertThat(common(draft).get("EventSource/Client/IPAddress").get("field")).isEqualTo("source_ip");
+        assertThat(common(draft).get("EventSource/Client/IPAddress").get("field")).isEqualTo("Source_IP");
         final Map<String, Object> logon = rules(draft).get("user_logon");
         assertThat(logon.get("when")).isEqualTo(json("""
-                [{"field": "event", "equals": "User"}, {"field": "action", "one_of": ["Login", "Login Failed"]}]"""));
+                [{"field": "Event", "equals": "User"}, {"field": "Action", "one_of": ["Login", "Login Failed"]}]"""));
         final List<Object> data = JsonValues.maps(logon.get("fields")).stream()
                 .filter(f -> ((String) f.get("path")).endsWith("/Data"))
                 .map(f -> f.get("field"))
                 .toList();
         // By User acted (EventSource/User); the user acted on is left as Data for the agent to place.
-        assertThat(common(draft).get("EventSource/User/Id").get("field")).isEqualTo("by_user");
-        assertThat(data).contains("user", "client").doesNotContain("EventData/Data");
+        assertThat(common(draft).get("EventSource/User/Id").get("field")).isEqualTo("By_User");
+        assertThat(data).contains("User", "Client").doesNotContain("EventData/Data");
         final XsltGenerator.Generated result = generate(decided(m), SCHEMA, "4.1.0");
         assertThat(result.ok()).as("%s", result.problems()).isTrue();
         // The keys alike are one function, called with the key as the text writes it.
@@ -1390,7 +1391,7 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(extracts.stream().map(e -> e.get("names")).toList()).containsExactly(List.of("user_2"),
                 List.of("action"), List.of("src"));
         assertThat(extracts.get(1).get("regex")).isEqualTo(Pairs.pairRegex("quoted", "action"));
-        assertThat(found.get("msg").whole()).isTrue();
+        assertThat(found.get("msg").coverage()).isEqualTo(1.0);
         final List<Map<String, Object>> records = new ArrayList<>(List.of(
                 new LinkedHashMap<>(map("msg", values.get("msg").getFirst()))));
         DraftMapping.withPairs(records, extracts);
@@ -1486,16 +1487,16 @@ class TestDraftMapping extends DraftFixtures {
                 new LinkedHashMap<>(map("body", values.get("body").get(2))),
                 new LinkedHashMap<>(map("body", values.get("body").getLast()))));
         DraftMapping.withPairs(records, extracts);
-        assertThat(records.getFirst()).containsEntry("user", "grace").containsEntry("client_ip", "203.0.113.33")
-                .containsEntry("nat_ip", "Mapped Ip").containsEntry("vserver", "192.0.2.10:443")
-                .containsEntry("browser_type", "Citrix Workspace App 2409").containsEntry("sessionid", "2639");
+        assertThat(records.getFirst()).containsEntry("User", "grace").containsEntry("Client_ip", "203.0.113.33")
+                .containsEntry("Nat_ip", "Mapped Ip").containsEntry("Vserver", "192.0.2.10:443")
+                .containsEntry("Browser_type", "Citrix Workspace App 2409").containsEntry("SessionId", "2639");
         // Each value to its own dash: not the rest of the text (seen: a logout's method read as
         // '"IdleTimeout" - Group(s) "Staff"').
-        assertThat(records.get(1)).containsEntry("logoutmethod", "IdleTimeout")
-                .containsEntry("group_s", "Staff");
+        assertThat(records.get(1)).containsEntry("LogoutMethod", "IdleTimeout")
+                .containsEntry("Group_s", "Staff");
         // A quoted value to its closing quote: a spaced dash inside it is the value's, not the next pair's.
-        assertThat(records.getLast()).containsEntry("group_s", "Staff - North").containsEntry("duration", "00:10:02")
-                .containsEntry("user", "frank");
+        assertThat(records.getLast()).containsEntry("Group_s", "Staff - North").containsEntry("Duration", "00:10:02")
+                .containsEntry("User", "frank");
         // One spaced dash is as likely prose: not read for pairs.
         assertThat(DraftMapping.pairExtracts(Map.of("msg", List.of("Backup done - all good", "Restore done - "
                                                                                              + "partly", "x")),
@@ -1647,15 +1648,15 @@ class TestDraftMapping extends DraftFixtures {
             DraftMapping.withPairs(records, found.get("body").extracts());
 
             assertThat(records.getFirst())
-                    .containsEntry("browser_type", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                    .containsEntry("sslvpn_client_type", "Clientless")
-                    .containsEntry("client_ip", "123.0.0.123");
+                    .containsEntry("Browser_type", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                    .containsEntry("SSLVPN_client_type", "Clientless")
+                    .containsEntry("Client_ip", "123.0.0.123");
             if (body.size() == 3) {
                 // A balanced quote is still read to its closing quote, a spaced dash inside it kept.
-                assertThat(records.get(1)).containsEntry("browser_type", "Edge 120")
-                        .containsEntry("group_s", "Staff - North");
-                assertThat(records.getLast()).containsEntry("group_s", "N/A")
-                        .containsEntry("sslvpn_client_type", "Clientless");
+                assertThat(records.get(1)).containsEntry("Browser_type", "Edge 120")
+                        .containsEntry("Group_s", "Staff - North");
+                assertThat(records.getLast()).containsEntry("Group_s", "N/A")
+                        .containsEntry("SSLVPN_client_type", "Clientless");
             }
         }
     }
