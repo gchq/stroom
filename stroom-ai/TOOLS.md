@@ -4337,7 +4337,9 @@ it asks whether to keep the edit). A check ending `(promotion waits for this)` b
   doesn't go on with fields silently unmapped), `works_from`. With `full: true`, each step's description and tools and each document's path.
   `skip_stage` is kept in the build's record (`BuildRecords.SKIPPED_STAGES`), not one node's memory (decided by the
   user, 2026-12-01). `before_promotion` names an indexing XSLT saved from an earlier plan than the build's latest for
-  its index (`IndexPlans.behind`, through `BuildChecks`).
+  its index (`IndexPlans.behind`, through `BuildChecks`). `reopened` (2026-12-02): each step reopened because the
+  output it made was made before an input of it changed, with why (`InputDigests`, below); `next.why` says it for
+  the next step.
 * **Refuses**: no `build`.
 * **Notes**: compact is the default because the full result (about 10 KB) was saved to the workspace and fetched again
   and again, as the agent couldn't keep it in view. For an aggregated feed whose groups import different versions of
@@ -4356,6 +4358,22 @@ saved again" (`BuildPlan.documentationAfterStep`); `documented` reopens as befor
 `before_promotion` names a production pipeline a new version replaces whose own XSLTs import a module that no longer
 exists (`BuildChecks.brokenPredecessor`, `PipelineShapes.brokenImports`: hrefs by `ModuleChecks.hrefs`, resolved as
 Stroom's URI resolver does by `XsltImports.resolve`): "it fails until it is restored"; informational, never blocking.
+
+**Input digests (2026-12-02, decision 9).** Each output records the digests of its inputs in the build record
+(`BuildRecords.INPUT_DIGESTS`, by output: `catalogue`, `documentation <pipeline>`, `evaluation <pipeline>`,
+`index plan <index>`), and one check (`InputDigests.changed`) names the first input that changed since, so the plan
+reopens only that step: the catalogue (confirmed over the survey: reopened once the survey's kinds of event, its
+shape signatures, change: `BuildFacts.catalogueStale`; build_translation_xslt's catalogue gate says the catalogue is
+to do again), a pipeline's documentation (the survey for an events pipeline, whose Field mapping steps the survey's
+examples, and the pipeline's code, `EventsFreshness.codeDigest`: `before_promotion` says `the documentation
+predates the survey (it found new kinds of event since)`, which holds promotion up, or `... the pipeline's current
+code`, a warning; the Field mapping's own mark is judged first), the evaluation report (its code: a warning; no plan
+step), and the index plan (the build's translation mappings: `the index plan for '<index>' predates the
+translation's current mapping`, reopening `indexing_pipeline`, whose call is then draft_index_mapping over the
+current Events and save_xslt uuid=<the indexing XSLT> index_plan=). Each documentation step reopens for its own
+pipeline's check only (seen in a probe, 2026-12-01: a stale indexing pipeline's documentation left its own step done
+and reopened the events pipeline's). Outputs made before their inputs were kept are not judged. Seen: external test
+note 7 (2026-12-01), the survey expanded after the documentation and nothing said it was out of date; eval case 142.
 
 **Many feeds (2026-11-25).** `feed_surveys` (`surveyed`, `to_survey`, `not_covered`): a build of several feeds
 needs a survey of each (`buildSourceFeeds`), and `next` names the next unsurveyed one; `source_feeds` (each feed's
@@ -4780,7 +4798,9 @@ the feed's last), is put to the user: "Stop and accept them as read" or "Step re
 who wanted to go ahead with a limited sample) reads nothing: the user confirms going ahead with the survey as it is
 (in a form, or as they said in the chat: where no form can be shown, or its form couldn't be, `accept_as_is` is
 their answer, and `true` their yes once the agent was told to ask them; seen: `true` sent back for the user's yes
-asked for it again, for ever), and the state is covered as far as they chose (`accepted`) until the survey reads on. The gate on create_processor_filter (`BuildPlan.uncovered(build, streamIds)`) lets a filter over
+asked for it again, for ever), and the state is covered as far as they chose (`accepted`) until reading on finds a
+new kind of event (decided by the user, 2026-12-01: reading on that finds nothing new leaves the go-ahead standing,
+`coverage` says so; one that finds a new kind drops it and says `go_ahead`). The gate on create_processor_filter (`BuildPlan.uncovered(build, streamIds)`) lets a filter over
 stream_ids the survey read whole (or stopped at) go ahead uncovered, and a build on an existing feed with no survey
 record has its `covered` step still to do (seen: the agent deleted the record to get past the gate). Streams are picked in bisection order (newest, oldest, middle,
 quarters ...) by `FeedSampling.pickSpread`, skipping those already read; with `stream_ids` exactly those streams are
@@ -4805,6 +4825,28 @@ the result `NOT COVERED`, never "covered" (seen in Ask Stroom AI: 334 of a strea
 covered; in production a 750 KB sample read to its 108th record hid most of its kinds of event). When the cap was
 already the maximum (5,000,000), the advice is to step records further in and rely on `review_coverage` once
 processed, rather than survey again at the same size (seen: the advice looped).
+
+**A window of time** (2026-12-02, asked for by the user: "the latest 48 hours" was taken as a spread over the feed's
+whole life, and the rare kinds those hours held were missed; eval case 142). `from`/`to` (ISO times; a date is its
+start in UTC; either end may be left open) or `latest_hours` (the N hours up to the feed's newest stream, measured
+from its create time, not from now: measured from now, the latest 48 hours left out the streams at their start)
+replace the spread (`SurveyWindow`): every stream created in the window is read, oldest first, whole as a feed's last
+ones are, up to 100 a call; a window of more is confirmed by the user in a form first (asked once, before any of it
+is read; refused without forms), then read call by call, each call reading on from the streams read
+(`skip_stream_ids`, or the build's survey doc). `window` (`said`, `from`, `to`, `streams`, `read`, `left`) and
+`coverage` say how far: `NOT COVERED: 100 of the 289 streams created in ... read; 189 left` until every one is read.
+Refused: `latest_hours` with `from`/`to`; `from` not before `to` (an empty window, or one ending before it
+starts); a time that isn't ISO; a window with `stream_ids`, `find` or `max_streams`; no streams created in the
+window; more than 5,000 streams in it (a narrower window).
+
+**What the streams read cover** (2026-12-02, asked for by the user: a spread over a feed's life can land mostly on
+off-peak streams with little user activity, and nothing said so). Every call reading a feed's streams (not a build's
+own uploaded samples, made when uploaded) gives `stream_coverage` (`StreamCoverage`): `first` and `last` (when the
+streams read were made), `days`, `hours_of_day_utc`, `records_per_stream` (`fewest`, `median`, `most`),
+`quiet_streams` (no records, or at most half as many as the busiest: the 90th percentile), `said`, and, when most of
+them are quiet, `busier_window` (`from`, `to`: the day with the most busy streams read, from the hour of its first to
+the end of the hour of its last), to survey as the user agrees. A size-weighted spread is not made (decided by the
+user, 2026-12-01).
 
 **Reading deeper.** The record budget is each part's own, not shared by a stream's parts (asked for by the user: a
 source can write different data to different parts). A part of a stream to be read whole (a given stream, or a
@@ -4853,7 +4895,7 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   default 2), `build`; as the user said: `kind_field`, `read_deeper` (no forms), `accept_as_is`,
   `source_type_field` (`none` for one source; `meta:<Attribute>` for a stream meta attribute, below; a reading into
   held values, below), `aggregated`
-  (below); `find` (a registry row's name, below).
+  (below); `find` (a registry row's name, below); `from`, `to` or `latest_hours` (a window of time, above).
 * **Returns**: `feed`, `format`, `time_range`, `streams_read`, `records_read`, `records_in` (an XML document's root
   with its namespace, which the examples inherit), `saturated`, `coverage`, `per_stream` (each stream's records,
   parts, `parts_read` (a stream of several), `head_only`, `new_shapes`, `windows`, and any undecodable bytes), `quoted_newlines`, `kinds` (each field
@@ -4861,7 +4903,8 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   seen: a 790 KB survey regrouped by x-type and x-action with jq), `shapes` (up to 60:
   `signature`, `new`, `count`, `share_percent`, `streams`, `example` up to 500 characters, `more_examples` (up to
   two more records whose text differs, 300 characters each, for the first 20 shapes), `locations`), `new_shapes`,
-  `locations` (stream, part, record, shape, for `step_records`; only new shapes once some are known), `hint`. On an
+  `locations` (stream, part, record, shape, for `step_records`; only new shapes once some are known), `hint`,
+  `stream_coverage` and `window` (above), `go_ahead` (the user's go-ahead lapsed). On an
   aggregated feed each shape and location also gives `source_types`: the source types its records are of (their
   source type field's values named by the scope's or registry's rows, the values themselves before there are any;
   seen in chat 177, a SharePoint record's address used to check a messaging group's translation). With a
@@ -5268,6 +5311,10 @@ proposal mechanically against every sampled record of the build's scope; the use
 product knowledge: what a product writes is the agent's, kept as data in the source notes. A sample of which no
 record could be read says why in place of "no record has the field" (`CatalogueSample.unread`, e.g. "the sample is
 not XML a parser could read").
+
+**Over the survey as it is** (2026-12-02, `InputDigests`): a catalogue confirmed (`status: confirmed`) records the
+survey's kinds of event it was confirmed over; once the survey finds new ones, the plan's `catalogue` step is to do
+again (`next.why`), and build_translation_xslt waits for it, until it is confirmed again.
 
 **Survey first.** A build catalogues only once `survey_feed` has run for it (the survey alone finds an aggregated
 feed's source type field): refused until then, naming the `survey_feed` call (its feed, or the build's own sample
@@ -8155,6 +8202,9 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
   (`FieldMappingSections.noEvents` says why, per stream: missing, of another type, or stopped by an error); no
   Stepping permission; an existing doc in the build that isn't the tools' own (`WriteGuard.checkInBuild`).
 * **Notes**:
+  * **Its inputs are kept** (2026-12-02, `InputDigests`): a pipeline's documentation records the digest of its code,
+    and an events pipeline's the survey's kinds of event too; an evaluation report its code. build_status reopens the
+    pipeline's own documentation step once one changes (see build_status).
   * **An XSLT edited by hand is documented as it runs** (`GeneratedDrift.editDrift`): the XSLT as saved is stepped
     too, and its own events are documented, each given the rule the marked XSLT gave the same record's event in the
     same place (`EventFieldDocs.runningEvents`; a record where the two give different numbers of events is left
@@ -9138,7 +9188,9 @@ names a build's other pipelines that passed a verification, for `reprocess_strea
 Since 2026-12-01 (decided by the user) an events pipeline's entry may hold `check_failed` (`code`, the fingerprint
 digest, and `streams`: the last check_events that reported `ok: false`, cleared by one that passes; `checkFailed`
 holds only for the code saved now), and the record holds the build-level `index_plans` (the build's latest plan for
-each index, by index name) and `skipped_stages` (build_status skip_stage=), each read by any node.
+each index, by index name) and `skipped_stages` (build_status skip_stage=), each read by any node. Since 2026-12-02
+the build-level `input_digests` holds, by output, the digest of each input it was made from (`InputDigests`; see
+build_status).
 `recordPassed(pipeline, kind, draftCode, extra)` records a clean step (`STEPPED`), a passed verification (`VERIFIED`) or
 Events that passed `check_events` (`VALIDATED`), only for pipelines in a build. The digest is per element the pipeline
 sets its own code for: the draft stepped, else the saved XSLT or converter, never the version history, so a draft
