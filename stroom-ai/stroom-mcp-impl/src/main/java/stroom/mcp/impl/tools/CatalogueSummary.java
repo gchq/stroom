@@ -51,8 +51,8 @@ import java.util.Set;
 ///   in a small set every element is lone and the summary names each type already;
 /// * it has no description of its own: its records' Description then comes only from a message they hold, and
 ///   records without one have none;
-/// * most of its fields are kept as Data, few typed by its placements (never a refusal: the schema may have no home
-///   for them);
+/// * a word of one of its Data fields' names, or of a condition's value, names an element of the schema other than
+///   the one it is written as (the check's field-name notes; never a refusal);
 /// * its TypeId's verb is itself an action element of the schema, other than the one it is written as
 ///   (`Move-MailToDeletedItems` as Update; never a refusal: the verb may be the source's word);
 /// * the agent said why it doubts it (`doubt`);
