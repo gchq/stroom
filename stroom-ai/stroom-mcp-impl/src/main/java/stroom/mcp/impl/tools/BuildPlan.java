@@ -1180,9 +1180,15 @@ public class BuildPlan {
         done.put("samples", !raw.isEmpty() || (referenceOnly && !rawReference.isEmpty()));
         // Not needed either once the events pipeline reads the raw data with a JSON or XML parser: its clean step is
         // what proves the format (seen in testing: a JSON-lines feed's working pipeline, and step 1 still to do).
+        // Nor for the next version of a feed's translation, which runs its predecessor's converter where it is
+        // (create_pipeline version_of), unless the build makes its own (seen in an e2e run: surveyed first, as the
+        // catalogue needs, the next version's plan asked for a Data Splitter).
+        final boolean predecessorsConverter = existing && of(byType, TextConverterDoc.TYPE).isEmpty()
+                                              && !facts.translating(sources).isEmpty();
         done.put("converter", fmt != null && JsonValues.truthy(fmt.get("needs_text_converter"))
                               && translation.stream().noneMatch(p -> p.get("parser") != null
                                                                     && NO_CONVERTER.contains(p.get("parser")))
+                              && !predecessorsConverter
                 ? (Boolean) !of(byType, TextConverterDoc.TYPE).isEmpty()
                 : null);
         // A copied pipeline's XSLT is there already, with its mapping or written by hand.

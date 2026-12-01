@@ -400,6 +400,24 @@ class TestBuildPlanOnExistingData {
     }
 
     @Test
+    void theNextVersionOfAFeedsTranslationNeedsNoConverterOfItsOwn() {
+        // Seen in an e2e run (2026-12-02): surveyed first, as the catalogue needs, a next version's plan asked for a
+        // Data Splitter, though the new version runs its predecessor's converter where it is (create_pipeline
+        // version_of leaves it in production).
+        facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"));
+        facts.sources = List.of("ACME");
+        facts.survey = survey(false, null, List.of(5L), "time,user,action\n10:00,alice,login\n", null);
+        facts.profiler = text -> FakeBuildFacts.profileOf("delimited");
+        facts.translating = List.of(Map.of("name", "ACME-V1.0-Events", "uuid", "prod-ev"));
+
+        assertThat(state(status(), "converter")).isEqualTo("not needed");
+        // Its own converter, made in the build, counts as ever.
+        facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
+                FakeBuildFacts.doc("TextConverter", "tc", "ACME-CSV"));
+        assertThat(state(status(), "converter")).isEqualTo("done");
+    }
+
+    @Test
     void anExistingFeedsSampleFormatIsTheOneItsSurveyFound() {
         // Seen in testing: survey_feed found XML fragments, but with no raw stream of its own the build had no
         // sample format, so create_pipeline let an XMLParser template through.
