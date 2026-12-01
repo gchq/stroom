@@ -318,15 +318,12 @@ class TestBuildTranslationXsltTool {
     }
 
     @Test
-    void aSaveGivenNoSampleIsCheckedAgainstTheStreamsTheBuildsSurveyRead() {
-        // A build on an existing feed has no sample stream of its own: its survey read the feed's streams.
+    void aSaveGivenNoSampleIsCheckedAgainstTheSurveysExampleStreams() {
+        // A build on an existing feed has no sample stream of its own: the streams its survey's examples are from,
+        // which the plan names for the catalogue, not the newest it read.
         world.facts.ownRaw = List.of();
-        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, SurveyDoc.docName("ACME")).getUuid();
-        final Map<String, Object> state = Map.of("feed", "ACME", "format", "csv", "streams_read", List.of(3, 4),
-                "surveys", List.of(), "shapes", Map.of());
-        world.world.docs.put(uuid, ((DocumentationDoc) world.world.docs.get(uuid)).copy()
-                .data(SurveyDoc.render(state)).build());
-        Mockito.when(world.sampleStreamTexts.read(List.of(4L, 3L))).thenReturn(new SampleStreamTexts.Texts(
+        surveyed(List.of(3, 4, 5));
+        Mockito.when(world.sampleStreamTexts.read(List.of(3L, 4L, 5L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 4", LOGONS), List.of()));
 
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
@@ -335,7 +332,83 @@ class TestBuildTranslationXsltTool {
 
         assertThat(saved).containsKey("saved");
         assertThat(map(saved.get("sample_check")).get("records")).isEqualTo(2);
-        Mockito.verify(world.sampleStreamTexts).read(List.of(4L, 3L));
+        Mockito.verify(world.sampleStreamTexts).read(List.of(3L, 4L, 5L));
+    }
+
+    @Test
+    void aSaveGivenNoSampleIsCheckedOnTheStreamsTheCatalogueWasCheckedAgainst() {
+        // Seen in the live-data review (2026-12-02): once the survey read on over new streams, a save given no
+        // sample was checked on the newest streams it named, which the catalogue never judged.
+        world.facts.ownRaw = List.of(8L, 9L);
+        surveyed(List.of(3, 4, 5));
+        catalogueCheckedOn(List.of(6, 7));
+        Mockito.when(world.sampleStreamTexts.read(List.of(6L, 7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 6", LOGONS), List.of()));
+
+        final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
+                "splitter", Map.of("kind", "delimited", "header", true), "build", "acme-v1", "name",
+                "ACME-Events"));
+
+        assertThat(list(saved.get("warnings"))).as("%s", saved).contains("sample: checked against the build's "
+                                                                         + "sample streams [6, 7] (neither sample nor stream_ids was given)");
+        Mockito.verify(world.sampleStreamTexts).read(List.of(6L, 7L));
+    }
+
+    @Test
+    void aSaveCheckedOnOtherRecordsThanTheCataloguesSaysSo() {
+        catalogueCheckedOn(List.of(6, 7));
+        Mockito.when(world.sampleStreamTexts.read(Mockito.anyList())).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 9", LOGONS), List.of()));
+        final Map<String, Object> arguments = new LinkedHashMap<>(Map.of("mapping", TranslationWorld.mapping(),
+                "splitter", Map.of("kind", "delimited", "header", true), "build", "acme-v1", "name",
+                "ACME-Events", "stream_ids", List.of(9)));
+
+        final Map<String, Object> other = world.call(tool, arguments);
+
+        assertThat(list(other.get("warnings"))).as("%s", other).contains("sample: checked against streams [9], not the streams the "
+                                                         + "catalogue was checked against [6, 7]: its event types "
+                                                         + "were judged on those (leave out stream_ids and sample "
+                                                         + "to check against them)");
+
+        // The catalogue's own streams, in any order: nothing said.
+        arguments.put("stream_ids", List.of(7, 6));
+        arguments.put("name", "ACME-Events-2");
+        final Map<String, Object> same = world.call(tool, arguments);
+        assertThat(same).containsKey("saved");
+        assertThat(String.valueOf(same.get("warnings"))).doesNotContain("not the streams");
+
+        // A draft (not saved) is checked on what it is given, without a word.
+        final Map<String, Object> draft = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
+                "splitter", Map.of("kind", "delimited", "header", true), "stream_ids", List.of(9)));
+        assertThat(draft).doesNotContainKey("saved");
+        assertThat(String.valueOf(draft.get("warnings"))).doesNotContain("not the streams");
+    }
+
+    // The build's survey, its examples from the streams given.
+    private void surveyed(final List<Integer> streams) {
+        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, SurveyDoc.docName("ACME")).getUuid();
+        final List<Object> examples = new ArrayList<>();
+        streams.forEach(stream -> examples.add(Map.of("text", "2026-09-28T10:00:00.000Z,login,alice,ok,s1,ws01",
+                "location", Map.of("stream", stream, "part", 0, "record", 0))));
+        final Map<String, Object> state = Map.of("feed", "ACME", "format", "csv", "streams_read", List.of(1, 2, 3, 4,
+                5, 10, 11), "surveys", List.of(), "shapes", Map.of("row:action=login", Map.of("count", 3,
+                "examples", examples, "streams", streams)));
+        world.world.docs.put(uuid, ((DocumentationDoc) world.world.docs.get(uuid)).copy()
+                .data(SurveyDoc.render(state)).build());
+    }
+
+    // The build's catalogue, checked against the streams given.
+    private void catalogueCheckedOn(final List<Integer> streams) {
+        final Map<String, Object> block = new LinkedHashMap<>();
+        block.put("source", "Acme");
+        block.put("fields", List.of());
+        block.put("event_types", List.of(confirmedType("Logon", "Logon", "A user logged on", "login", "Logon")));
+        block.put("catch_all", Map.of("status", "confirmed", "allow_unknown", "other lines carry no activity"));
+        block.put("confirming", Map.of("streams", streams));
+        final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
+                .data("# Acme source notes\n\n" + SourceNotes.block(block) + "\n")
+                .build());
     }
 
     @Test

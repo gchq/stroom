@@ -109,6 +109,26 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void withNoStreamsNamedTheRecordsAreTheSurveysExampleStreamsAsTheTranslationsAre() {
+        // Seen in the live-data review (2026-12-02): on an existing feed the catalogue read the survey's oldest 5
+        // streams and the translation its newest 5; both read the one recorded sample (RecordedSample).
+        final List<Object> examples = new ArrayList<>();
+        for (final int stream : List.of(3, 9)) {
+            examples.add(Map.of("text", "x", "location", Map.of("stream", stream, "part", 0, "record", 0)));
+        }
+        Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("streams_read",
+                List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "shapes", Map.of("kv:action=login", Map.of("count", 2,
+                        "examples", examples)))));
+        Mockito.when(sampleStreamTexts.read(List.of(3L, 9L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 3", sample()), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD), plain());
+
+        assertThat(listed).containsEntry("status", "listed");
+        Mockito.verify(sampleStreamTexts).read(List.of(3L, 9L));
+    }
+
+    @Test
     void aStreamsJsonLineHoldingAnEscapedStackTraceIsReadAsItIs() {
         // Seen in user testing (2026-11-30): every call refused "This starts as JSON but isn't valid JSON" over a
         // JSON-lines feed whose part held one record, its JSON text holding an escaped stack trace, which survey_feed

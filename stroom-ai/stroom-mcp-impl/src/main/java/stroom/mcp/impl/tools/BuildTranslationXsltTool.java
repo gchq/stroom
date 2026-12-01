@@ -69,7 +69,6 @@ import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SplitterDryRun;
 import stroom.ai.impl.tools.sample.SplitterSpec;
-import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.tools.validation.EventSchema;
@@ -89,7 +88,7 @@ import jakarta.inject.Provider;
 
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1115,6 +1114,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (request.streamIds().isEmpty() && !streamIds.isEmpty()) {
             warnings.add("sample: checked against the build's sample streams " + streamIds + " (neither sample "
                          + "nor stream_ids was given)");
+        } else {
+            noteOtherSample(request, streamIds, warnings);
         }
         // An aggregated feed's build with a scope: the mapping is checked against the scope's records alone, those of
         // other source types left out as they are read, and only the scope's records are compared with the confirmed
@@ -1271,30 +1272,41 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return request.build() != null || request.uuid() != null;
     }
 
-    // The build's own sample streams (the newest), else the newest its survey read: what a save given neither sample
-    // nor stream_ids is checked against. None for an XSLT in no build, which is never saved (WriteGuard refuses it,
-    // saying why). Refused for a build with neither.
+    // The build's recorded sample (RecordedSample: the catalogue's streams, else its own sample streams, else the
+    // survey's example streams): what a save given neither sample nor stream_ids is checked against, the records the
+    // catalogue judged. None for an XSLT in no build, which is never saved (WriteGuard refuses it, saying why).
+    // Refused for a build with none.
     private List<Long> buildSampleStreams(final Request request) {
         final String build = buildOf(request);
         if (build == null) {
             return List.of();
         }
-        final List<Long> own = plan.rawSampleStreams(build, MOST_BUILD_SAMPLE_STREAMS);
-        if (!own.isEmpty()) {
-            return own;
-        }
-        final List<Long> surveyed = builds.surveyStatesInBuild(build).stream()
-                .flatMap(state -> SurveyDoc.streams(state).stream())
-                .distinct()
-                .sorted(Comparator.reverseOrder())
-                .limit(MOST_BUILD_SAMPLE_STREAMS)
-                .toList();
-        if (surveyed.isEmpty()) {
+        final List<Long> streams = RecordedSample.streams(builds.catalogueNotes(build), plan, builds, build,
+                MOST_BUILD_SAMPLE_STREAMS);
+        if (streams.isEmpty()) {
             throw new ToolRefusal("A saved XSLT is checked against the sample first, and none was given: build '"
                                   + build + "' has no sample streams of its own and no survey naming any. Give "
                                   + "stream_ids (the sample streams) or sample (their text)");
         }
-        return surveyed;
+        return streams;
+    }
+
+    // A save checked on other records than the catalogue's (stream_ids or sample text given): said, as the event
+    // types were judged on the catalogue's.
+    private void noteOtherSample(final Request request, final List<Long> streamIds, final List<String> warnings) {
+        final String build = buildOf(request);
+        if (build == null || !saves(request)) {
+            return;
+        }
+        final List<Long> catalogued = RecordedSample.catalogueStreams(builds.catalogueNotes(build));
+        if (catalogued.isEmpty() || new HashSet<>(catalogued).equals(new HashSet<>(streamIds))) {
+            return;
+        }
+        warnings.add("sample: checked against " + (streamIds.isEmpty()
+                ? "the sample text given"
+                : "streams " + streamIds) + ", not the streams the catalogue was checked against " + catalogued
+                     + ": its event types were judged on those (leave out stream_ids and sample to check against "
+                     + "them)");
     }
 
     // EventSource/System/Name and Environment are the user's to give (or a standing instruction's): a draft's

@@ -676,6 +676,33 @@ class TranslationBuilds {
         return SourceNotes.merged(found);
     }
 
+    /// @param build A build, or null.
+    /// @return The whole notes the build's catalogue is read from (the first of its source notes docs holding one,
+    /// as [#notesInBuild] picks it), with what its confirmation keeps (the streams it was checked against); empty
+    /// when it has none.
+    Map<String, Object> catalogueNotes(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        try {
+            for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
+                if (DocumentationDoc.TYPE.equals(doc.type())
+                    && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES)) {
+                    final Optional<Map<String, Object>> notes = documentAccess.read(doc.docRef(),
+                                    DocumentationDoc.class)
+                            .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)))
+                            .filter(read -> read.get(SourceNotes.EVENT_TYPES) instanceof List);
+                    if (notes.isPresent()) {
+                        return notes.get();
+                    }
+                }
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No source notes read from build {}: {}", build, e.getMessage()));
+        }
+        return Map.of();
+    }
+
     /// Whether a build's catalogue of event types is one catalogue_event_types takes the user through: the notes
     /// it is read from ([#notesInBuild]: the first of the build's source notes docs holding one) say it was made by
     /// that tool ([RecordSourceNotesTool#madeByTheTool]), which a hand edit read back into it keeps; a catalogue read

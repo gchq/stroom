@@ -29,7 +29,6 @@ import stroom.ai.impl.tools.processing.TranslationInputText;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SplitterSpec;
-import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -39,11 +38,9 @@ import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 
 /// How [CatalogueEventTypesTool] reads the scope's records, as processing will: the sample streams, the Data
@@ -104,18 +101,8 @@ class CatalogueReading {
     Records read(final CatalogueEventTypesTool.Calling calling, final String splitterArg) {
         List<Long> streams = StartOnboardingTool.streamIds(calling.call(), CatalogueEventTypesTool.STREAM_IDS_ARG);
         if (streams.isEmpty()) {
-            final List<Object> kept = JsonValues.listOrEmpty(CatalogueEventTypesTool.confirming(calling.notesNow())
-                    .get(CatalogueEventTypesTool.STREAMS));
-            streams = kept.stream().map(id -> (long) Double.parseDouble(String.valueOf(id))).toList();
-        }
-        if (streams.isEmpty()) {
-            streams = plan.rawSampleStreams(calling.build(), MAX_SAMPLE_STREAMS);
-        }
-        if (streams.isEmpty()) {
-            // A build on an existing feed, with no samples of its own: the streams its survey read.
-            final Set<Long> surveyed = new LinkedHashSet<>();
-            builds.surveyStatesInBuild(calling.build()).forEach(state -> surveyed.addAll(SurveyDoc.streams(state)));
-            streams = surveyed.stream().limit(MAX_SAMPLE_STREAMS).toList();
+            // The build's recorded sample, which the translation is checked on too.
+            streams = RecordedSample.streams(calling.notesNow(), plan, builds, calling.build(), MAX_SAMPLE_STREAMS);
         }
         if (streams.isEmpty()) {
             throw new ToolRefusal("No sample streams: upload the samples first, or give stream_ids");
