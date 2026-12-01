@@ -25,5 +25,11 @@
  "58_jsonl_pega_wrapper/pega.json": "a376c0e59924cdc38ef23d5f0bebf6ea02e04af7ad7bf2d6b38db6330c23b1ef",
  "66_jsonl_pega_loggers_event_types/pega-loggers.log": "b35a4e6dd0e7ab2aa14588f51951725ddd5e3f4717fdf1c2cfa5b0292fe15d85",
  "68_csv_documented_codes_many/erp-audit-2026-10-11.csv": "e8ef0e5f309f1c552cbf52ba850387d03610b3d76c8f9dcd4755dd34899d44a8",
- "76_jsonl_entra_audit_changes/entra-audit.json": "621ec4574f3f709690a37206d5f6f9dc42d8b7dc1914724529c53d3bc577f71c"
+ "76_jsonl_entra_audit_changes/entra-audit.json": "621ec4574f3f709690a37206d5f6f9dc42d8b7dc1914724529c53d3bc577f71c",
+ "137_xml_wef_security_and_sysmon/windows-forwarded.xml": "e5f032d50e89893f89bd36539d9394c54e9ff8a4eb4545ada5cefa55329e597d",
+ "138_xml_fragments_log4j_xmllayout/ledger-app.log.xml": "97db6d1db030244ffb5fc1ddc5cc5395449b7a2d6c26c1c00025082195cf687e",
+ "139_xml_soap_json_element_mixed_content/customer-service-soap.xml": "d759d8b91512efd2619ea7cea210b064ea092fc3c27904eb9c7818be3220f8f3",
+ "140_syslog_kv_bodies_many_devices/syslog-central.log": "11fb649f8bd3a57c7e20f532502026d42833e202e5388aafb9a29879076663b0",
+ "141_jsonl_m365_action_words/m365-audit-actions.json": "ba79fd6ac7af8e4b4b8bb68a84710e3236eec9fb6972b14114ee758faf9b59e6",
+ "143_jsonl_m365_import_through_common_module/m365-audit.json": "d8455400756c0eb69ee117410fa20440229f385ac53a70686114b3487b6aa013"
 }
