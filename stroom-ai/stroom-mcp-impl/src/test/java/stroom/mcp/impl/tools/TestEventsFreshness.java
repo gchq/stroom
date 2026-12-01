@@ -43,7 +43,7 @@ class TestEventsFreshness {
     private final StreamReader streamReader = Mockito.mock(StreamReader.class);
     private final DocFinder docFinder = Mockito.mock(DocFinder.class);
     private final EventsFreshness freshness = new EventsFreshness(world.pipelineShapes, world.documentAccess,
-            () -> docFinder, world::guard, () -> streamReader);
+            () -> docFinder, world::guard, () -> streamReader, world::records);
 
     @Test
     void theLastCodeChangeIsTheLatestSaveOfAnyDocumentThePipelineRuns() {
@@ -82,6 +82,32 @@ class TestEventsFreshness {
                         .contains("reprocess_streams pipeline_uuid=ev stream_ids=[7]")
                         .endsWith("then check_events over the new Events streams."));
         assertThat(freshness.oldSaid(List.of(42L), "x")).isEmpty();
+    }
+
+    @Test
+    void aSaveThatChangesNoCodeLeavesTheEventsCurrent() {
+        // Asked for by the coordinator (2026-12-01): an XSLT's description (its version history, a source notes
+        // link) or its version history comment written after processing is no change of the code it runs.
+        eventsPipeline(1_000L, 2_000L, 1_500L, 0L);
+        // Dated when processed (create_processor_filter, reprocess_streams): the code as it is, first seen now.
+        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(2_000L);
+        events(41L, 7L, "ev", 2_500L);
+
+        world.docs.put("x", ((XsltDoc) world.docs.get("x")).copy().description("Linked to the source notes")
+                .updateTimeMs(9_000L).build());
+        world.docs.put("x", ((XsltDoc) world.docs.get("x")).copy().data("<!-- stroom-mcp version history\n| v2 |\n"
+                                                                         + "end of version history -->\n"
+                                                                         + ((XsltDoc) world.docs.get("x")).getData())
+                .updateTimeMs(9_500L).build());
+
+        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(2_000L);
+        assertThat(freshness.old(List.of(41L))).isEmpty();
+
+        // A change of its code: the Events are old.
+        world.docs.put("tc", ((TextConverterDoc) world.docs.get("tc")).copy().data("<dataSplitter/>")
+                .updateTimeMs(10_000L).build());
+        assertThat(freshness.codeChange("ev").atMs()).isEqualTo(10_000L);
+        assertThat(freshness.old(List.of(41L))).extracting(EventsFreshness.Old::stream).containsExactly(41L);
     }
 
     @Test
@@ -124,7 +150,7 @@ class TestEventsFreshness {
                 .chain("dsParser", "DSParser", "translationFilter", "XSLTFilter")
                 .property("dsParser", "textConverter", CONVERTER)
                 .property("translationFilter", "xslt", XSLT)));
-        world.inBuild("b", PipelineDoc.TYPE, "ACME-Events", "ev");
+        world.inBuild("acme-v1", PipelineDoc.TYPE, "ACME-Events", "ev");
         world.docs.put("ev", PipelineDoc.builder().uuid("ev").name("ACME-Events").updateTimeMs(pipelineMs).build());
         final String code = commonMs == 0L
                 ? "<xsl:stylesheet/>"

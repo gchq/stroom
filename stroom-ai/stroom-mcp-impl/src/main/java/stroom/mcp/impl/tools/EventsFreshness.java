@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.generation.ImportClosure;
@@ -28,9 +29,11 @@ import stroom.meta.shared.Meta;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
 import stroom.pipeline.shared.XsltDoc;
+import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
+import stroom.util.shared.HasData;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
@@ -47,17 +50,22 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /// Whether Events streams show what their pipeline's code writes now. An Events stream is current when it was made
-/// after the pipeline's last code change: the latest save of any document whose code the pipeline runs (its own
-/// XSLTs and text converters, those its code fingerprint covers, [BuildRecords#codeFingerprint]), of the pipeline
-/// itself, and of every XSLT its XSLTs pull in through their imports and includes ([ImportClosure]). Only
+/// after the pipeline's code last changed: the code of its own XSLTs and text converters (those its code fingerprint
+/// covers, [BuildRecords#codeFingerprint]), of the pipeline itself, and of every XSLT its XSLTs pull in through their
+/// imports and includes ([ImportClosure]); a save that changes no code is no change ([#codeChange]). Only
 /// pipelines in a build are judged: a production pipeline's Events are not the build's to make again.
 ///
 /// The one place the build's tools tell old Events from current ones: the plan's `processed` step, check_events
 /// (which refuses old Events, decided by the user 2026-12-01) and the tools that read Events for an index.
 class EventsFreshness {
+
+    /// The key, in a pipeline's build record entry, of its code's digest (`digest`) and when that code was first
+    /// seen (`at`, milliseconds, and `what`, the document saved then).
+    static final String CODE_SINCE = "code_since";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(EventsFreshness.class);
     // The most stream ids named in what is said.
@@ -71,23 +79,28 @@ class EventsFreshness {
     private final Provider<WriteGuard> guardProvider;
     // Reads each stream's meta; none where only [#codeChange] is used.
     private final Provider<StreamReader> streamsProvider;
+    // Keeps when each pipeline's code was first seen as it is now; none where the latest save is taken instead.
+    private final Provider<BuildRecords> recordsProvider;
 
     /// @param pipelineShapes    Reads the documents a pipeline runs.
     /// @param documentAccess    Reads each document, as the user.
     /// @param docFinderProvider Finds the XSLTs an import names.
     /// @param guardProvider     Says which build a pipeline is in.
     /// @param streamsProvider   Reads each stream's meta.
+    /// @param recordsProvider   Keeps when each pipeline's code was first seen as it is now.
     @Inject
     EventsFreshness(final PipelineShapes pipelineShapes,
                     final DocumentAccess documentAccess,
                     final Provider<DocFinder> docFinderProvider,
                     final Provider<WriteGuard> guardProvider,
-                    final Provider<StreamReader> streamsProvider) {
+                    final Provider<StreamReader> streamsProvider,
+                    final Provider<BuildRecords> recordsProvider) {
         this.pipelineShapes = pipelineShapes;
         this.documentAccess = documentAccess;
         this.docFinderProvider = docFinderProvider;
         this.guardProvider = guardProvider;
         this.streamsProvider = streamsProvider;
+        this.recordsProvider = recordsProvider;
     }
 
     /// A freshness check that reads only the pipeline's own documents and the pipeline (no imports followed), and
@@ -97,20 +110,29 @@ class EventsFreshness {
     /// @param documentAccess Reads each document, as the user.
     /// @return The check.
     static EventsFreshness ofOwnDocuments(final PipelineShapes pipelineShapes, final DocumentAccess documentAccess) {
-        return new EventsFreshness(pipelineShapes, documentAccess, null, null, null);
+        return new EventsFreshness(pipelineShapes, documentAccess, null, null, null, null);
     }
 
-    /// The pipeline's last code change: the latest save of the documents whose code it runs (as its fingerprint
-    /// covers them), of the pipeline itself, and of every XSLT those XSLTs import or include, directly or not.
+    /// The pipeline's last code change: when the code it runs last changed (the documents its fingerprint covers,
+    /// the pipeline's own elements and properties, and every XSLT those XSLTs import or include, directly or not).
+    /// A save that changes no code (an XSLT's description, its version history comment, a source notes link) is no
+    /// change: for a pipeline in a build, the digest of that code is kept in its record entry with the time it was
+    /// first seen ([#CODE_SINCE]), and that time is used while the code stays the same. Code first seen, or changed
+    /// since, is dated by the latest save of those documents. Without the build's record, the latest save is used.
     ///
     /// @param pipelineUuid A pipeline.
     /// @return When, and which document; [CodeChange#NONE] when none of them can be read (then no Events are old).
     CodeChange codeChange(final String pipelineUuid) {
         CodeChange latest = CodeChange.NONE;
+        final Map<String, String> code = new TreeMap<>();
         try {
-            latest = later(latest, documentAccess.read(new DocRef(PipelineDoc.TYPE, pipelineUuid), PipelineDoc.class)
-                    .map(doc -> CodeChange.of("pipeline", doc))
-                    .orElse(CodeChange.NONE));
+            final Optional<PipelineDoc> pipeline = documentAccess.read(new DocRef(PipelineDoc.TYPE, pipelineUuid),
+                    PipelineDoc.class);
+            if (pipeline.isPresent()) {
+                latest = later(latest, CodeChange.of("pipeline", pipeline.get()));
+                code.put("pipeline", XsltCode.sha256(NullSafe.string(JsonUtil.writeValueAsString(
+                        pipeline.get().getPipelineData(), false))));
+            }
             final Set<String> seen = new LinkedHashSet<>();
             for (final TranslationDoc doc : pipelineShapes.merged(pipelineUuid).translationDocs(pipelineUuid)) {
                 if (doc.inheritedFromTemplate() || !seen.add(doc.doc().getUuid())) {
@@ -123,8 +145,9 @@ class EventsFreshness {
                     continue;
                 }
                 latest = later(latest, CodeChange.of(read.get().getType(), read.get()));
+                code.put(read.get().getUuid(), codeDigest(read.get()));
                 if (read.get() instanceof final XsltDoc xslt) {
-                    latest = later(latest, imported(xslt, seen));
+                    latest = later(latest, imported(xslt, seen, code));
                 }
             }
         } catch (final RuntimeException e) {
@@ -132,8 +155,47 @@ class EventsFreshness {
             // aren't called old.
             LOGGER.debug(() -> LogUtil.message("Unable to read the code of pipeline {}: {}", pipelineUuid,
                     e.getMessage()), e);
+            return latest;
+        }
+        return sinceCodeChanged(pipelineUuid, XsltCode.sha256(code.toString()), latest);
+    }
+
+    // When the code was first seen as it is now, as the pipeline's record entry keeps it, recording it where the code
+    // is new or changed (dated by the latest save); the latest save for a pipeline outside a build or without its
+    // record.
+    private CodeChange sinceCodeChanged(final String pipelineUuid, final String digest, final CodeChange latest) {
+        if (recordsProvider == null || guardProvider == null || latest.atMs() == 0) {
+            return latest;
+        }
+        try {
+            final DocRef ref = new DocRef(PipelineDoc.TYPE, pipelineUuid);
+            final String build = guardProvider.get().buildOf(ref).orElse(null);
+            if (NullSafe.isBlankString(build)) {
+                return latest;
+            }
+            final Map<String, Object> since = JsonValues.mapOrEmpty(recordsProvider.get().entry(build, pipelineUuid)
+                    .get(CODE_SINCE));
+            if (digest.equals(since.get("digest")) && since.get("at") instanceof final Number at) {
+                return new CodeChange(at.longValue(), JsonValues.text(since.get("what")));
+            }
+            final Map<String, Object> now = new LinkedHashMap<>();
+            now.put("digest", digest);
+            now.put("at", latest.atMs());
+            now.put("what", latest.what());
+            recordsProvider.get().update(build, ref, entry -> entry.put(CODE_SINCE, now));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Unable to keep when pipeline {}'s code changed: {}", pipelineUuid,
+                    e.getMessage()), e);
         }
         return latest;
+    }
+
+    // The digest of a document's code: an XSLT's or text converter's data, without the version history comment.
+    private static String codeDigest(final AbstractDoc doc) {
+        final String data = doc instanceof final HasData hasData
+                ? NullSafe.string(hasData.getData())
+                : "";
+        return XsltCode.sha256(XsltCode.strip(data));
     }
 
     /// @param createMs      When an Events stream was made.
@@ -229,7 +291,7 @@ class EventsFreshness {
     }
 
     // The latest save among the XSLTs an XSLT pulls in, each once.
-    private CodeChange imported(final XsltDoc xslt, final Set<String> seen) {
+    private CodeChange imported(final XsltDoc xslt, final Set<String> seen, final Map<String, String> code) {
         if (docFinderProvider == null) {
             return CodeChange.NONE;
         }
@@ -240,9 +302,12 @@ class EventsFreshness {
             if (!seen.add(document.uuid())) {
                 continue;
             }
-            latest = later(latest, documentAccess.read(new DocRef(XsltDoc.TYPE, document.uuid()), XsltDoc.class)
-                    .map(doc -> CodeChange.of("imported XSLT", doc))
-                    .orElse(CodeChange.NONE));
+            final Optional<XsltDoc> read = documentAccess.read(new DocRef(XsltDoc.TYPE, document.uuid()),
+                    XsltDoc.class);
+            if (read.isPresent()) {
+                latest = later(latest, CodeChange.of("imported XSLT", read.get()));
+                code.put(document.uuid(), codeDigest(read.get()));
+            }
         }
         return latest;
     }

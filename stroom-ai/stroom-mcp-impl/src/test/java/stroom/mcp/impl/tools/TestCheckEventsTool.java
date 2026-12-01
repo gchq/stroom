@@ -171,7 +171,7 @@ class TestCheckEventsTool {
                 .pipelineUuid(P.getUuid()).createMs(4_000L).build());
         valid(true, SYSTEM_ID);
         tool.setFreshness(() -> new EventsFreshness(world.pipelineShapes, world.documentAccess, null, world::guard,
-                () -> streamReader));
+                () -> streamReader, world::records));
 
         final ToolResult result = tool.execute(BuildToolCalls.call(CheckEventsTool.NAME,
                 JsonUtil.writeValueAsString(Map.of("stream_ids", List.of(42)), false)), BuildToolCalls.context());

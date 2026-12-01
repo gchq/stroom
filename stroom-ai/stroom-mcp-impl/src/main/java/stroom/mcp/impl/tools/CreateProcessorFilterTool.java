@@ -114,6 +114,8 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     private Provider<ClusterTemplates> clusterTemplatesProvider;
     // Indexing held while check_events fails its Events; none in tests that make the tool themselves.
     private Provider<IndexingHolds> holdsProvider;
+    // Dates the code processed; none in tests that make the tool themselves.
+    private Provider<EventsFreshness> freshnessProvider;
 
     @Inject
     CreateProcessorFilterTool(final ProcessorFilterWrites filterWrites,
@@ -162,6 +164,12 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     @Inject
     void setHolds(final Provider<IndexingHolds> holds) {
         this.holdsProvider = holds;
+    }
+
+    /// @param freshness Dates the code processed, for telling old Events from current ones.
+    @Inject
+    void setFreshness(final Provider<EventsFreshness> freshness) {
+        this.freshnessProvider = freshness;
     }
 
     @Override
@@ -286,6 +294,11 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                   + "recorded: step_sample (or step_records) over the sample streams until the "
                                   + "verdict is clean, then process. A change to its XSLT or converter since the "
                                   + "last clean step needs stepping again." + clean.said());
+        }
+        // The code processed is dated now, before processing writes Events, so a later save that changes no code
+        // leaves them current (EventsFreshness keeps when the code was first seen as it is).
+        if (freshnessProvider != null) {
+            freshnessProvider.get().codeChange(pipelineUuid);
         }
         // Not while check_events reports ok: false for the Events it would index (decided by the user, 2026-12-01).
         if (holdsProvider != null) {
