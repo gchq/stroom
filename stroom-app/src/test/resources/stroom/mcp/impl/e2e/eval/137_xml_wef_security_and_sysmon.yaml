@@ -77,7 +77,7 @@ reference:
     xml_namespace: http://schemas.microsoft.com/win/2004/08/events/event
     record: Event
     nil_values: ['-']
-    # Sysmon's Hashes, a k=v list in one Data: each hash a field (sha1, md5, sha256, imphash).
+    # Sysmon's Hashes, a k=v list in one Data: each hash a field named by its key (SHA1, MD5, SHA256, IMPHASH).
     pairs:
       - {field: "EventData/Data[@Name='Hashes']", style: equals, keys: [SHA1, MD5, SHA256, IMPHASH]}
     common:
@@ -240,10 +240,10 @@ reference:
           - {path: EventDetail/Process/Arguments, field: "EventData/Data[@Name='CommandLine']"}
           - {path: EventDetail/Process/ProcessId, field: "EventData/Data[@Name='ProcessId']"}
           # Hashes, a k=v list in one Data: each hash a Data named by its key, never the list whole.
-          - {path: EventDetail/Process/Data, data_name: "SHA1", field: "sha1"}
-          - {path: EventDetail/Process/Data, data_name: "MD5", field: "md5"}
-          - {path: EventDetail/Process/Data, data_name: "SHA256", field: "sha256"}
-          - {path: EventDetail/Process/Data, data_name: "IMPHASH", field: "imphash"}
+          - {path: EventDetail/Process/Data, data_name: "SHA1", field: "SHA1"}
+          - {path: EventDetail/Process/Data, data_name: "MD5", field: "MD5"}
+          - {path: EventDetail/Process/Data, data_name: "SHA256", field: "SHA256"}
+          - {path: EventDetail/Process/Data, data_name: "IMPHASH", field: "IMPHASH"}
           # Every other name/value, a Data named by its item's name.
           - {path: EventDetail/Process/Data, data_name: "Company", field: "EventData/Data[@Name='Company']"}
           - {path: EventDetail/Process/Data, data_name: "CurrentDirectory", field: "EventData/Data[@Name='CurrentDirectory']"}
