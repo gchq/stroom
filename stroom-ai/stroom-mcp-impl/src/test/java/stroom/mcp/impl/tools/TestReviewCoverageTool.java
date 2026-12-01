@@ -269,6 +269,56 @@ class TestReviewCoverageTool {
     }
 
     @Test
+    void errorStreamsWrittenBeforeThePipelinesCodeLastChangedAreLeftOutAndSaid() {
+        // Item 8 of a review (2026-12-02): Error streams the older code wrote (their raw streams not processed again
+        // since) were read as current misses: a kind the new code translates was still reported missed.
+        Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
+                List.of(new CoverageReads.ErrorStream(10, 3L, 1_000L, Map.of()),
+                        new CoverageReads.ErrorStream(11, 4L, 3_000L, Map.of())), null));
+        final Map<Long, CoverageReads.Logged> loggedIn = Map.of(
+                10L, new CoverageReads.Logged(3, 900L, 1, null, Map.of("action", "export")),
+                11L, new CoverageReads.Logged(4, 2_900L, 1, null, Map.of("action", "view")));
+        Mockito.doAnswer(inv -> {
+            final List<CoverageReads.ErrorStream> read = inv.getArgument(1);
+            return new CoverageReads.LoggedRecords(read.stream().map(error -> loggedIn.get(error.id())).toList(),
+                    read.size());
+        }).when(reads).logged(any(), any());
+        final EventsFreshness freshness = Mockito.mock(EventsFreshness.class);
+        Mockito.when(freshness.codeChange("ev")).thenReturn(new EventsFreshness.CodeChange(2_000L, "XSLT saved"));
+        tool.setFreshness(() -> freshness);
+
+        final Map<String, Object> result = tool.review(new SteppingWorld().context(), new ReviewCoverageTool.Request(
+                "ev", null, 500, List.of(), false, null, List.of()));
+
+        assertThat((List<?>) result.get("missed")).as("%s", result).singleElement()
+                .satisfies(group -> assertThat(String.valueOf(((Map<?, ?>) group).get("kind"))).contains("view"));
+        assertThat(result.get("affected_raw_stream_ids")).isEqualTo(List.of(4L));
+        assertThat(String.valueOf(result.get("old_error_streams"))).contains("1 Error stream(s)",
+                "written before the pipeline's code last changed", "raw stream(s) [3]");
+    }
+
+    @Test
+    void whenEveryErrorStreamIsOfTheOlderCodeNothingIsMissedAndTheyAreSaid() {
+        Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
+                List.of(new CoverageReads.ErrorStream(10, 3L, 1_000L, Map.of())), null));
+        Mockito.doAnswer(inv -> new CoverageReads.LoggedRecords(((List<?>) inv.getArgument(1)).isEmpty()
+                ? List.of()
+                : List.of(new CoverageReads.Logged(3, 900L, 1, null, Map.of("action", "export"))),
+                ((List<?>) inv.getArgument(1)).size())).when(reads).logged(any(), any());
+        final EventsFreshness freshness = Mockito.mock(EventsFreshness.class);
+        Mockito.when(freshness.codeChange("ev")).thenReturn(new EventsFreshness.CodeChange(2_000L, null));
+        tool.setFreshness(() -> freshness);
+
+        final Map<String, Object> result = tool.review(new SteppingWorld().context(), new ReviewCoverageTool.Request(
+                "ev", null, 500, List.of(), false, null, List.of()));
+
+        assertThat((List<?>) result.get("missed")).isEmpty();
+        assertThat(String.valueOf(result.get("old_error_streams"))).startsWith("1 Error stream(s) written before "
+                                                                               + "the pipeline's code last changed "
+                                                                               + "(1970-01-01T00:00:02Z) left out");
+    }
+
+    @Test
     void anAggregatedFeedsKindsOutsideTheBuildsScopeArePassedOverNotMissed() {
         Mockito.when(reads.errorBatch(any(), anyLong(), anyInt())).thenReturn(new CoverageReads.ErrorBatch(
                 List.of(new CoverageReads.ErrorStream(10, 3L, 1_790_000_000_000L, Map.of()),

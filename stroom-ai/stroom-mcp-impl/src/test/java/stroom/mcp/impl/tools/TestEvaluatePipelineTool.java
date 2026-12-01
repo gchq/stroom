@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,6 +80,31 @@ class TestEvaluatePipelineTool {
         Mockito.when(pipelineShapes.shape(any())).thenReturn(shape("translation", null));
         Mockito.when(checkEvents.checkRead(anyList(), any(), anyInt(), anyMap())).thenReturn(checked());
         Mockito.when(summaries.summariseEvents(anyList(), anyInt())).thenReturn(profile());
+    }
+
+    @Test
+    void errorStreamsTheOlderCodeWroteAreLeftOutOfTheSummaryAndSaid() {
+        // Item 8 of a review (2026-12-02): the newest Error streams were summarised whatever code wrote them; one the
+        // older code wrote (its raw stream not processed again since) was read as what the current code misses.
+        Mockito.when(coverageReads.newest(any(), Mockito.eq(StreamTypeNames.ERROR), anyInt()))
+                .thenReturn(List.of(row(21, 7, 3_000L), row(20, 6, 1_000L)));
+        final EventsFreshness freshness = Mockito.mock(EventsFreshness.class);
+        Mockito.when(freshness.codeChange("p-1")).thenReturn(new EventsFreshness.CodeChange(2_000L, "XSLT saved"));
+        Mockito.when(freshness.oldSaid(anyList(), any())).thenReturn(Optional.empty());
+        final EvaluatePipelineTool tool = tool();
+        tool.setFreshness(() -> freshness);
+
+        final ToolResult called = tool.execute(BuildToolCalls.call(EvaluatePipelineTool.NAME,
+                "{\"pipeline_uuid\": \"p-1\"}"), world.context());
+        final Map<String, Object> result = BuildToolCalls.json(called.text());
+
+        Mockito.verify(summaries).summariseErrorStreams(Mockito.argThat(metas -> metas.size() == 1
+                                                                                  && metas.getFirst().getId() == 21));
+        final Map<String, Object> processing = map(result, "processing");
+        assertThat(processing.get("error_streams_read")).isEqualTo(List.of(21));
+        assertThat(String.valueOf(processing.get("old_error_streams"))).contains("1 Error stream(s)",
+                "written before the pipeline's code last changed", "raw stream(s) [6]");
+        assertThat(map(result, "coverage").get("error_streams_read")).isEqualTo(1);
     }
 
     @Test
@@ -476,6 +502,11 @@ class TestEvaluatePipelineTool {
     private static MetaRow row(final long id, final long parent) {
         return new MetaRow(Meta.builder().id(id).parentDataId(parent).status(Status.UNLOCKED).build(), null,
                 Map.of());
+    }
+
+    private static MetaRow row(final long id, final long parent, final long createMs) {
+        return new MetaRow(Meta.builder().id(id).parentDataId(parent).status(Status.UNLOCKED).createMs(createMs)
+                .build(), null, Map.of());
     }
 
     private Map<String, Object> evaluate(final String arguments) {

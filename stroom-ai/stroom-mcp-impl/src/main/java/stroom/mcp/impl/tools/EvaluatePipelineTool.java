@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -51,6 +52,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -401,6 +403,21 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
                 .map(MetaRow::getMeta)
                 .toList();
         processing.put("error_streams_read", newest.stream().map(Meta::getId).toList());
+        if (!written.older().isEmpty()) {
+            final List<Long> raws = written.older().stream()
+                    .map(row -> row.getMeta().getParentMetaId())
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            processing.put("old_error_streams", written.older().size() + " Error stream(s) written before the "
+                                                + "pipeline's code last changed (" + StreamProcessing.iso(
+                    written.changed().atMs()) + (written.changed().what() == null
+                    ? ""
+                    : ", " + written.changed().what()) + ") left out: they show what the older code met, not "
+                                                + "this code. Their raw stream(s) " + ToolText.repr(raws.subList(0,
+                    Math.min(ReviewCoverageTool.OLDER_RAWS_SAID, raws.size()))) + " are read once processed again "
+                                                + "with the current code (reprocess_streams in a build).");
+        }
         processing.putAll(written.errorSummary());
         auditLog.streamsViewed(context.session(), newest.stream().map(Meta::getId).toList(),
                 "Summarised the errors of " + newest.size() + " stream(s) with the " + NAME + " tool");
@@ -409,7 +426,20 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
 
     // The streams the pipeline wrote, newest first, its newest Error streams summarised, and its input streams.
     private Written written(final DocRef ref, final String pipelineUuid, final String stage) {
-        final List<MetaRow> errors = coverageReads.newest(ref, StreamTypeNames.ERROR, COUNTED);
+        final List<MetaRow> written = coverageReads.newest(ref, StreamTypeNames.ERROR, COUNTED);
+        // Error streams the pipeline's older code wrote (their raw streams not processed again since) show what that
+        // code met, not this one: left out of the summary, and said (a review, 2026-12-02).
+        final EventsFreshness.CodeChange changed = codeChange(pipelineUuid);
+        final List<MetaRow> errors = new ArrayList<>();
+        final List<MetaRow> older = new ArrayList<>();
+        for (final MetaRow row : written) {
+            final long created = row.getMeta().getCreateMs();
+            if (changed.atMs() != 0 && created != 0 && !EventsFreshness.current(created, changed.atMs())) {
+                older.add(row);
+            } else {
+                errors.add(row);
+            }
+        }
         final List<MetaRow> events = coverageReads.newest(ref, StreamTypeNames.EVENTS, COUNTED);
         final Map<String, Object> summary = new LinkedHashMap<>();
         final List<Map<String, Object>> allGroups = new ArrayList<>();
@@ -437,7 +467,7 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
         }
         final Set<Long> inputs = new LinkedHashSet<>();
         for (final MetaRow row : events.isEmpty()
-                ? errors
+                ? written
                 : events) {
             final Long parent = row.getMeta().getParentMetaId();
             if (parent != null && inputs.size() < STEP_STREAMS) {
@@ -447,7 +477,19 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
         if (inputs.isEmpty() && INPUT_TYPES.containsKey(stage)) {
             inputs.addAll(feedInputs(pipelineUuid, INPUT_TYPES.get(stage)));
         }
-        return new Written(errors, events, summary, allGroups, List.copyOf(inputs));
+        return new Written(errors, events, summary, allGroups, List.copyOf(inputs), older, changed);
+    }
+
+    // When the pipeline's code last changed; none known without freshness, or when it can't be read.
+    private EventsFreshness.CodeChange codeChange(final String pipelineUuid) {
+        if (freshnessProvider == null) {
+            return EventsFreshness.CodeChange.NONE;
+        }
+        try {
+            return freshnessProvider.get().codeChange(pipelineUuid);
+        } catch (final RuntimeException e) {
+            return EventsFreshness.CodeChange.NONE;
+        }
     }
 
     // The newest streams of the type it reads on the feeds its processor filters read, up to STEP_STREAMS.
@@ -922,10 +964,12 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
                            List<MetaRow> events,
                            Map<String, Object> errorSummary,
                            List<Map<String, Object>> groups,
-                           List<Long> inputStreams) {
+                           List<Long> inputStreams,
+                           List<MetaRow> older,
+                           EventsFreshness.CodeChange changed) {
 
         private boolean neverProcessed() {
-            return errors.isEmpty() && events.isEmpty();
+            return errors.isEmpty() && events.isEmpty() && older.isEmpty();
         }
     }
 }

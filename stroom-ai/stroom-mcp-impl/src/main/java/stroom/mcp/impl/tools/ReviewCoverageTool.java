@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.CaughtShapes;
 import stroom.ai.impl.tools.cef.CefDraft;
 import stroom.ai.impl.tools.cef.CefEvents;
@@ -118,6 +119,8 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
     static final int MAX_STREAMS = 5_000;
     /// Affected streams named one by one; more are reprocessed by criteria on the feed.
     static final int EXACT_LIMIT = 200;
+    /// The most raw streams named of the Error streams older code wrote.
+    static final int OLDER_RAWS_SAID = 20;
     /// The most records stepped for the Events a follow-on pipeline is checked against.
     static final int FOLLOW_ON_RECORDS = 200;
     static final String CANCELLED = "Reading was stopped: the call was cancelled.";
@@ -330,6 +333,18 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         }
     }
 
+    // When the pipeline's code last changed; none known without freshness, or when it can't be read.
+    private EventsFreshness.CodeChange codeChange(final String pipelineUuid) {
+        if (freshnessProvider == null) {
+            return EventsFreshness.CodeChange.NONE;
+        }
+        try {
+            return freshnessProvider.get().codeChange(pipelineUuid);
+        } catch (final RuntimeException e) {
+            return EventsFreshness.CodeChange.NONE;
+        }
+    }
+
     /// The review: `pipeline`, `progress`, `missed` (the kinds found, most records first, with examples),
     /// `affected_raw_streams` (and `affected_raw_stream_ids`), `tell_user`, `next`, and with `follow_on`, `follow_on`
     /// (each pipeline reviewed) and `follow_on_events`. On an aggregated feed, `source_types`
@@ -363,10 +378,23 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                                   + "and Events streams are what this reads. create_processor_filter on its feed "
                                   + "first.");
         }
-        final CoverageReads.LoggedRecords logged = reads.logged(progress, batch.errors());
+        // Error streams the pipeline's older code wrote (their raw streams not processed again since) show what that
+        // code missed, not this one: left out, and said (a review, 2026-12-02).
+        final EventsFreshness.CodeChange changed = codeChange(request.pipelineUuid());
+        final List<CoverageReads.ErrorStream> current = new ArrayList<>();
+        final List<CoverageReads.ErrorStream> older = new ArrayList<>();
+        for (final CoverageReads.ErrorStream error : batch.errors()) {
+            if (changed.atMs() != 0 && error.createMs() != null && error.createMs() != 0
+                && !EventsFreshness.current(error.createMs(), changed.atMs())) {
+                older.add(error);
+            } else {
+                current.add(error);
+            }
+        }
+        final CoverageReads.LoggedRecords logged = reads.logged(progress, current);
         // Stopped before the call's time ran out: the next call carries on after the last Error stream read.
-        final boolean stopped = logged.read() < batch.errors().size();
-        final List<CoverageReads.ErrorStream> errors = batch.errors().subList(0, logged.read());
+        final boolean stopped = logged.read() < current.size();
+        final List<CoverageReads.ErrorStream> errors = current.subList(0, logged.read());
         final Long more = stopped
                 ? Long.valueOf(errors.isEmpty()
                 ? after
@@ -499,6 +527,22 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
         if (!affectedList.isEmpty()) {
             result.put("affected_raw_stream_ids", affectedList.subList(0, Math.min(EXACT_LIMIT,
                     affectedList.size())));
+        }
+        if (!older.isEmpty()) {
+            final List<Long> olderRaws = older.stream()
+                    .map(CoverageReads.ErrorStream::parentId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            result.put("old_error_streams", older.size() + " Error stream(s) written before the pipeline's code "
+                                            + "last changed (" + iso(changed.atMs(), zone) + (changed.what() == null
+                    ? ""
+                    : ", " + changed.what()) + ") left out: they show what the older code missed, not this "
+                                            + "code. Their raw stream(s) " + ToolText.repr(olderRaws.subList(0,
+                    Math.min(OLDER_RAWS_SAID, olderRaws.size()))) + (olderRaws.size() > OLDER_RAWS_SAID
+                    ? " (and " + (olderRaws.size() - OLDER_RAWS_SAID) + " more)"
+                    : "") + " are reviewed once processed again with the current code (reprocess_streams in a "
+                                            + "build).");
         }
         tellUser(result, groups, affected, affectedList, keptUnknown, more, continued,
                 errors.size(), pipeline);
