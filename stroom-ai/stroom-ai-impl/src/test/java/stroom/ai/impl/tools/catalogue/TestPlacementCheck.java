@@ -65,6 +65,25 @@ class TestPlacementCheck {
     }
 
     @Test
+    void aPlacementWhoseFieldNoneOfItsRecordsFillIsRefused() {
+        // Lane 4 (2026-12-02): a field other event types' records hold, empty in all of this one's, writes nothing.
+        final EventType send = type("Send-Mail", "Send", "Send", List.of(
+                placement("Source/User/EmailAddress", "event.UserId"),
+                placement("Payload/Email/Subject", "event.Subject")));
+        final EventType withDefault = type("Send-Mail", "Send", "Send", List.of(
+                placement("Source/User/EmailAddress", "event.UserId"),
+                withKeys(placementMap("Payload/Email/Subject", "event.Size"), "default", "(none)")));
+
+        assertThat(said(check(send).problems())).isEmpty();
+        final EventType empty = type("Send-Mail", "Send", "Send", List.of(
+                placement("Source/User/EmailAddress", "event.UserId"),
+                placement("Payload/Email/Subject", "event.Size")));
+        assertThat(said(check(empty).problems())).singleElement().asString()
+                .contains("placement 'Payload/Email/Subject'", "event.Size", "0 of its 3 records");
+        assertThat(said(check(withDefault).problems())).as("its default written instead").isEmpty();
+    }
+
+    @Test
     void aSearchsQueryWhoseAdvancedTermsHoldThemselvesIsCheckedWithoutEndlessExamples() {
         // A search's advanced query holds And, Or and Not, which hold themselves and need nothing more: the example
         // of where a value goes below Query recursed without end (a StackOverflowError in the Pega e2e,

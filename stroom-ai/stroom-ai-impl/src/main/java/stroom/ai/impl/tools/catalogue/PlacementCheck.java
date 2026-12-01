@@ -223,6 +223,9 @@ final class PlacementCheck {
                     : "placement '" + placement.path() + "'");
             final int before = problems.size();
             placementProblems(said, detail, placement, recognised, problems);
+            if (problems.size() == before) {
+                emptyProblem(placement, recognised).ifPresent(problem -> problems.add(said + ": " + problem));
+            }
             if (problems.size() == before && placement.readElsewhere()) {
                 notChecked.add(said + ": its values aren't checked here (read by an xpath or a lookup, which only "
                                + "the translation reads); its path is checked");
@@ -463,6 +466,19 @@ final class PlacementCheck {
             }
         }
         valueProblems(said, base, below, completed(placement), recognised, leaves).ifPresent(problems::add);
+    }
+
+    // A placement whose field none of the event type's records fill (other event types' records may): it writes
+    // nothing for any of them, so it is refused. Its default written instead, or a field whose values can't be told
+    // here, aside.
+    private Optional<String> emptyProblem(final Placement placement, final BitSet recognised) {
+        final String field = placement.field();
+        if (field == null || recognised.isEmpty() || placement.entry().get("default") != null || index.untold(field)
+            || !index.anyHas(field) || filled(field, recognised) > 0) {
+            return Optional.empty();
+        }
+        return Optional.of(field + " fills 0 of its " + recognised.cardinality() + " records in the sample, so it "
+                           + "writes nothing for any of them: place a field its records fill, or leave it out");
     }
 
     // The mapping's own reading of the entry (its for_each form, its conversions); null when it reads.
