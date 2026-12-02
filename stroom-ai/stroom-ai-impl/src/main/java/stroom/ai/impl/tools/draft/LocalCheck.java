@@ -584,14 +584,16 @@ public final class LocalCheck {
     }
 
     // A field's value in a record of a pool (the records, or for_each items): the record's own; else, for a path into
-    // XML a field holds (`soap//CorrelationId`, the XML an extraction gives, a predicate quoted the other way), as the
-    // conditions read it, the record's extracted values given: one reader for values and conditions (2026-12-01).
+    // XML a field holds (`soap//CorrelationId`, the XML an extraction gives, a predicate quoted the other way) or a
+    // key of JSON one holds (an XML record's element holding JSON, `Body/Prefs.channel`), as the conditions read it,
+    // the record's extracted values given: one reader for values and conditions (2026-12-01).
     private static String heldValueOf(final CheckedRecords checked, final List<Object> pool, final int n,
                                       final String field) {
         final Object record = pool.get(n);
         final String own = valueOf(record, field);
         final TranslationMapping mapping = checked.mapping();
-        if (own != null || field == null || MappingFacts.heldXmlField(mapping.xmlFields(), field) == null) {
+        if (own != null || field == null
+            || MappingFacts.heldField(mapping.jsonFields(), mapping.xmlFields(), field) == null) {
             return own;
         }
         final List<String> values = conditionValues(mapping, field, record, pool == checked.records()

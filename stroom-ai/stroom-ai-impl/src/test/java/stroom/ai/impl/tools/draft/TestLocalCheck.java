@@ -1050,6 +1050,35 @@ class TestLocalCheck extends DraftFixtures {
     }
 
     @Test
+    void jsonAnXmlRecordsElementHoldsIsReadByItsKeys() {
+        // Eval 139 (Haiku, 2026-12-01): json_fields named an element of XML records, as the draft gives it, and the
+        // sample check refused its keys as "in none of the sample records", though the XSLT writes them; the agent
+        // then kept the JSON as one text, its values lost.
+        final TranslationMapping mapping = TranslationMapping.fromJson(JsonValues.map(ToolJson.loads("""
+                {"input": "xml_fragments", "record": "Envelope", "xml_namespace": "urn:s",
+                 "json_fields": ["Body/*:Prefs/*:Json"],
+                 "common": [{"path": "EventSource/User/Id", "field": "Body/*:Prefs/*:User"}],
+                 "events": [{"name": "prefs", "fields": [
+                   {"path": "EventDetail/Send/Data", "data_name": "channel", "field": "Body/*:Prefs/*:Json.channel"},
+                   {"path": "EventDetail/Send/Data", "data_name": "topics", "field": "Body/*:Prefs/*:Json.topics"},
+                   {"path": "EventDetail/Send/Data", "data_name": "absent", "field": "Body/*:Prefs/*:Json.absent"}
+                 ]}]}""")));
+        final String record = "<Envelope xmlns=\"urn:s\"><Body><c:Prefs xmlns:c=\"urn:c\"><c:User>u%d</c:User>"
+                              + "<c:Json>{\"channel\":\"email\",\"topics\":[\"security\",\"billing\"]}"
+                              + "</c:Json></c:Prefs></Body></Envelope>";
+        final LocalCheck.SampleRecords read = LocalCheck.sampleRecords(mapping, "<?xml version=\"1.1\"?>"
+                + record.formatted(1) + record.formatted(2), null);
+
+        final List<String> problems = problems(LocalCheck.checkMapping(mapping, new ArrayList<>(read.records())));
+
+        assertThat(problems).noneMatch(problem -> problem.contains("'Body/*:Prefs/*:Json.channel'")
+                                                  || problem.contains("'Body/*:Prefs/*:Json.topics'"));
+        // A key the JSON doesn't have is still said.
+        assertThat(problems).anyMatch(problem -> problem.startsWith("field 'Body/*:Prefs/*:Json.absent'")
+                                                 && problem.contains(" is in none of the 2 sample records"));
+    }
+
+    @Test
     void jsonLinesWhoseLinesHoldArraysOfObjectsAreReadAsLines() {
         // Seen in the catalogue's lanes (2026-11-19): JSON lines whose first line holds an array of objects were read
         // as one object wrapping the records, and the second line then failed to parse ("Extra data").
