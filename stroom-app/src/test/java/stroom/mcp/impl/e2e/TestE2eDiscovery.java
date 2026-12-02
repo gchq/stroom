@@ -399,19 +399,20 @@ class TestE2eDiscovery extends AbstractE2eTest {
                         "@timestamp", obj("type", "date")));
         apply((String) agreedTemplate.get("dev_tools"));
 
-        // Decided by the user (2026-12-02): a build's feed filter is a window of what the feed holds, ending when it
-        // is made, and only promotion makes a filter that goes on; a feed filter for what is sent from now on selects
-        // nothing and is refused. So a stream sent later is indexed by its id with the others (a second sample run
-        // would start the index afresh).
+        // The existing streams by id. Decided by the user (2026-12-02): a build's feed filter is a window of what
+        // the feed holds, ending when it is made, and only promotion makes a filter that goes on; a feed filter for
+        // what is sent from now on selects nothing and is refused. So a stream sent later is indexed by a further
+        // run of its id, which adds it to the index: the indexing code is as it was.
+        indexStreams(pipeline, ids);
         final String since = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.SECONDS).toString();
         assertThat(refusal("create_processor_filter", args("pipeline_uuid", pipeline, "feed", source,
                 "stream_type", "Raw Events", "created_after", since)))
                 .contains("selects none of the feed's streams: none was created then",
                         "streams arriving later are processed once the build is promoted");
         final long later = upload(source, compact(LATER));
-        final List<Long> indexed = new ArrayList<>(ids);
-        indexed.add(later);
-        indexStreams(pipeline, indexed);
+        final Map<String, Object> added = indexStreams(pipeline, List.of(later));
+        assertThat((String) added.get("index_run")).as("the later stream added, nothing dropped")
+                .startsWith("added: ");
 
         // Every record, the drift absorbed.
         node.refresh(index);
@@ -860,8 +861,9 @@ class TestE2eDiscovery extends AbstractE2eTest {
                 cluster.getUuid())));
     }
 
-    // The streams indexed by id, as the user approves it, processed, and passed with no Error stream.
-    private void indexStreams(final String pipeline, final List<Long> streams) {
+    // The streams indexed by id, as the user approves it, processed, and passed with no Error stream: the reply that
+    // started it.
+    private Map<String, Object> indexStreams(final String pipeline, final List<Long> streams) {
         final Map<String, Object> started = agreed("create_processor_filter", args("pipeline_uuid", pipeline,
                 "stream_ids", streams));
         processAll();
@@ -869,6 +871,7 @@ class TestE2eDiscovery extends AbstractE2eTest {
                 "stream_ids", streams, "expect_events", false, "filter_id", started.get("filter_id"),
                 "timeout_seconds", 10));
         assertThat(done).as("indexed with no Error stream: %s", done.get("streams")).containsEntry("gate", "pass");
+        return started;
     }
 
     // The index doc a discovery build makes once documents are in its index.
