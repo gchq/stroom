@@ -77,7 +77,6 @@ main() {
   # container_build/docker_java img
   files=(
     "${local_repo_root}/container_build/runInJavaDocker.sh" \
-    "${local_repo_root}/container_build/runPlantErd.sh" \
     "${local_repo_root}/container_build/docker_java/Dockerfile" \
     "${local_repo_root}/container_build/docker_java/docker-entrypoint.sh" \
     "${local_repo_root}/container_build/docker_java/convert_puml_files.sh" \
