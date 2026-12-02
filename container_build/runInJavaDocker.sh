@@ -47,7 +47,7 @@ export GRP_START
 export GRP_ERD
 
 end_log_group() {
-  [[ -n "${CI}" ]] && echo "::endgroup::"
+  [[ -z "${CI}" ]] || echo "::endgroup::"
 }
 
 determine_host_address() {
@@ -364,6 +364,7 @@ docker run \
   --volume /var/run/docker.sock:/var/run/docker.sock \
   --read-only \
   --name "java-build-env" \
+  --env "CI=${CI:-}" \
   --env "BUILD_VERSION=${BUILD_VERSION:-SNAPSHOT}" \
   --env "DOCKER_USERNAME=${DOCKER_USERNAME}" \
   --env "DOCKER_PASSWORD=${DOCKER_PASSWORD}" \

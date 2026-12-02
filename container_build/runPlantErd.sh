@@ -39,7 +39,7 @@ export GRP_START
 export GRP_ERD
 
 end_log_group() {
-  [[ -n "${CI}" ]] && echo "::endgroup::"
+  [[ -z "${CI}" ]] || echo "::endgroup::"
 }
 
 run_java_build() {

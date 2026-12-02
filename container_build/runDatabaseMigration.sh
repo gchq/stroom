@@ -39,7 +39,7 @@ export GRP_START
 export GRP_ERD
 
 end_log_group() {
-  [[ -n "${CI}" ]] && echo "::endgroup::"
+  [[ -z "${CI}" ]] || echo "::endgroup::"
 }
 
 run_db_migration() {
@@ -62,12 +62,7 @@ main() {
 
   local host_ip
   #host_ip="${DOCKER_HOST_IP:-$(determine_host_address)}"
-  host_ip="${DOCKER_HOST_IP:-NOT_SET}"
-
-  if [[ "${host_ip}" = "NOT_SET" ]]; then
-    echo "ERROR DOCKER_HOST_IP is not set. Set it with IP of the host"
-    exit 1
-  fi
+  host_ip="${DOCKER_HOST_IP:?"DOCKER_HOST_IP is not set"}"
 
   run_db_migration
 
