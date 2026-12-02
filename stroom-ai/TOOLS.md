@@ -4779,6 +4779,13 @@ a build with a saved XML_FRAGMENT wrapper reads the fragments in the namespaces 
   (seen: a FortiOS file retyped by the agent with `\+`, profiled as key=value).
 * **Notes**: onboarding a source, `start_onboarding` profiles itself; each `profile_sample` call sends the text again,
   so the description says not to call it first.
+* **Separator sentinels** (2026-12-02): within the session's build, a field separator is read as the sentinel the
+  build recorded (`BuildRecords.SEPARATOR_SENTINELS`); one not yet recorded is chosen across all the samples given and
+  recorded (`SeparatorSentinels.recording`). A sample whose values hold the recorded sentinel is read with it all the
+  same and named in `sentinel_warnings` (ask the user: a new sentinel needs the reader and the Data Splitter changed
+  together). survey_feed (with `build`, per stream read) and build_data_splitter (with `build` or the session's) do
+  the same; draft_translation_mapping, build_translation_xslt and `BuildPlan.sampleFormat` (the `readers` advice
+  create_pipeline and update_pipeline check) read with the recorded ones without recording.
 
 ### `survey_feed`
 
