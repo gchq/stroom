@@ -5482,7 +5482,8 @@ saved to the workspace as `/outputs/catalogue/<build>.json`, `listing`):
   `survey_feed source_type_field=` to change it); capture `names` not unique in the build or not as many
   as the regex's groups; a regex not in XPath's dialect (`XPathRegex.problem`: no lookaround) or over 500 characters;
   what the type means against the event-logging schema (an action element taking Data, its Action enumeration naming
-  the values allowed, its outcome); a drop not the user's; and what the records show: a field no record has (with the
+  the values allowed, and where the refused value is itself another action element's name, `Create is an action
+  element of its own (EventDetail/Create): worth a look`, 2026-12-02, eval cases 133 and 135; its outcome); a drop not the user's; and what the records show: a field no record has (with the
   nearest names); the **regex guard**, a regex over its time budget (timed in Saxon's engine, as processing runs it),
   and a regex or `contains` over values past 10,000 characters where `starts_with` or `contains` recognises the same
   records (refused with that suggestion); a condition that depends on processing's **string cut**, naming the setting
@@ -5500,7 +5501,11 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   field no record has (the record fields it may have meant, by last name then by spelling); several values in a
   record where the element takes one, without `repeat` or `for_each`, or a `for_each` on an element the schema has
   once; values that, converted as the XSLT converts them (transform, map, default, time_format), the element's
-  enumeration, pattern or XSD type refuses, naming up to three and the fix. An `xpath`'s or a `lookup`'s values
+  enumeration, pattern or XSD type refuses, naming up to three and the fix (at an `.../IPAddress`, values every one
+  an address with a port, IPv4, `[IPv6]` or a host name then `:` and a number, are given the extract that splits
+  them, `{field: 'f', regex: '^(.+):(\d+)$', names: ['f.address', 'f.port']}` in the reading, and the two
+  placements, the port at the sibling `Port` where the schema has one; 2026-12-02, eval case 136). An `xpath`'s or a
+  `lookup`'s values
   aren't read here (said in `not_checked`, 2026-11-22); its path, repetition and a lookup's key field are checked.
   A path from `EventSource/` (2026-11-22, chat 183: `event.ClientInfoString`, "Client=OWA", kept as Data while the
   user expected EventSource/Client) is checked the same way from the event's root, and refused where the draft's
@@ -5526,7 +5531,12 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   members, at the shallowest such choice below the action element and once a check, at most 20 (`… and N more`):
   `Source takes one of: Association, Banner, ...; a placement there may go straight to the one the value is (e.g.
   Source/<that element>/Id), not through Association` (no member is given as the example: the first needing nothing
-  more, Banner, would suggest a banner for a folder). The schema's model gives the members (`EventSchema.Child.choice`), nothing is listed by hand. An example
+  more, Banner, would suggest a banner for a folder). The schema's model gives the members (`EventSchema.Child.choice`), nothing is listed by hand.
+  A required element holding others is said by what it takes, every leaf of it and of an element nested in it, with
+  no leaf as the example (2026-12-02, eval cases 133 and 136 on Haiku copied `{path: 'Source/Device/Id'}` and put
+  the addresses there): `give a placement at the element below it that means the value (Source: Application, ...,
+  Port; Source/Device: Id, Name, HostName, IPAddress, ...; e.g. {path: 'Source/<that element>', ...})`; a required
+  choice's example is `<that element>/<its element>`; a required leaf keeps its own path as the example. An example
   path into an element now goes through a child needing nothing more of its own first (not Association, the first
   of a multi-object choice, whose own `Objects` an example through it left empty again).
 * `typing` (2026-11-21): per event type in the sample, the fields typed (its placements, who acted, its outcome, and
@@ -5548,7 +5558,13 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   collection by name, then (2026-11-22) EventSource's elements nothing writes yet for the event type (the common
   entries, its placements there, the draft's rule): each object's open leaves, those partly written first
   (`EventSource/Client: Id, Name, HostName, ...` beside a Client/IPAddress written), objects with the same open leaves
-  together (`EventSource/{Device,Server}: ...`), at most 4, then EventSource's own leaves; not System (the draft's);
+  together (`EventSource/{Device,Server}: ...`), at most 4, then EventSource's own leaves; not System (the draft's).
+  An element nested in one of those groups that names something of its own (a leaf an example goes to: Id, Name,
+  HostName, IPAddress...), outside a choice, is a group of its own with every leaf, at most 8 and 4 such groups
+  (`Source/Device: Id, Name, HostName, IPAddress, MACAddress, Port, ...`; siblings alike together,
+  `Email/{From,To,Cc,Bcc}: ...`), no longer its first leaf in its parent's list (2026-12-02, eval case 133 on Haiku:
+  `Source/Device/Id` alone hid IPAddress, and the addresses were placed in Device/Id); a classification or a list of
+  tags stays its example;
   `arrays` (2026-11-22, chat 184: TeamMemberAdded's members, each with UPN and DisplayName, stayed Data), the fields
   of `data` whose values are arrays of objects, each with its items' keys (at most 4, 6 keys each), the first saying a
   `for_each` group on an element the schema repeats types each (`event.Members: items with UPN, DisplayName, Role —
@@ -5603,7 +5619,9 @@ element, an action of Other or Unknown, or an Unknown verb, the only one under i
 description of its own, dropped, a `doubt` given, or what the check lists in `worth_a_look` (a TypeId whose verb is
 itself an action element of the build's schema, other than the event_detail it is written as: `Move-MailToDeletedItems`
 as Update, chat 182; never a refusal, `CatalogueCheck.verbsOtherThanWritten`, 2026-11-22; a nested element's
-siblings count too, `Deny-Traffic` as `Network/Permit`; and (decision 5, 2026-12-02, `FieldNameNotes`, user note 5:
+siblings count too, `Deny-Traffic` as `Network/Permit`; every word of the TypeId, not only the first, so object-first
+TypeIds are read too (`Account-Create` as Authorise, eval cases 133 and 135, 2026-12-02), and none where a word
+names the element it is written as (`Process-Create` as Process); and (decision 5, 2026-12-02, `FieldNameNotes`, user note 5:
 `SearchString` on a View) a Data field to account for a word of whose own name is another action element's name, or
 whose words name a child of its own action element that at most two action elements have (`QueryText` on a Search:
 `Search/Query`; User, File and Outcome, which most have, say nothing), and a condition's value whose word is another
@@ -7382,7 +7400,10 @@ shallowest path the schema has for it outside EventDetail where no other is as s
     `EventSource/EventId` when one field alone is the record's own id by shape (a name ending in id, a value in nine
     records in ten, every value different, at least 8 characters with a digit); several are named in a note for the
     agent. An address home (`.../IPAddress`) is proposed by name only where most values (placeholders aside) are IP
-    addresses; otherwise a "Worth a look" note says so and the field is left for the agent.
+    addresses; otherwise a "Worth a look" note says so and the field is left for the agent. Where every value is an
+    address with a port and no other field fits the home (2026-12-02, eval case 136), the draft splits it as it
+    reads pairs: an extract `<field>.address` and `<field>.port` (`IpAddresses.splitRegex`), the address placed at
+    the home and the port at its sibling `Port`, the field itself not mapped, and a note says so.
   * **Data names** (`DataNames`, 2026-12-01): a draft names each Data by the item its field holds
     (`TargetUserName`, `Name` for `System/Provider/@Name`), told apart by the steps before them where two would be
     alike (`actor.name`, `target.name`); a `data_name` holding `/`, `@`, `[`, `(` or `*` is refused by the mapping's
@@ -7436,7 +7457,12 @@ shallowest path the schema has for it outside EventDetail where no other is as s
     dashed, or bounded by separators: `SET a = 1 WHERE b = 2` isn't); each key gets the style whose regex reads its
     values as the reader did in most of them; a quoted value's own pairs are read where most values giving its key
     hold them (auditd's `msg='op=.. res=..'`, not a subject's `ref=1 status=paid`). Keys keep their spelling as field
-    names (`SHA256`, `Source_IP`; decision 11) and as Data Names (`Remote.Port`, `Remote ip`). `pairExtracts` gives
+    names (`SHA256`, `Source_IP`; decision 11) and as Data Names (`Remote.Port`, `Remote ip`). A key given more than
+    once in one value (decided by the user 2026-12-02, eval case 136: `user u(uid=1106) by (uid=0)`) is read each
+    time, numbered: `uid`, then `uid_2`, `uid_3` (Data Names the key's spelling and the number), each later time an
+    extract whose regex is the key where it starts a pair that many times before, any text after each, then the
+    style's own regex (`Pairs.occurrenceRegex`, checked in Java and XPath); the sample check's unread text counts
+    only that time's pair. A key given once in each value is not numbered. `pairExtracts` gives
     the coverage (the share of the text read) and examples of what is left; the note says them, and keys no style
     reads as written. Left to the model, said as left over: a run-on unquoted value (`msg=a b c`), `=>`/`->`, `k:v`
     with no space, JSON in the middle of words, deeper nesting. A text whose pairs are all its record's fields
@@ -10042,7 +10068,11 @@ Each event kind is its own template (by default a template rule with its own mod
 element above them allowed to differ), as is a run of Data entries (`style.data_run_min`); a conversion several
 elements use is the XSLT's own `xsl:function` (`style.function_min_uses`, 2); a field read several times is a
 variable of its non-blank values declared just before its first use (`style.variables`); value maps shared or long
-are `xsl:map` variables read with `?`. Shared XSLTs are imported for their named templates (`shared`: called in the
+are `xsl:map` variables read with `?`. An entry reading one field through a `map` with a `default` has the field's
+raw value written beside it as Data of its rule's action element, named after the field (`LogonType`), in every
+event of the rule, unless the rule already writes the field or a Data of that name (`MappedCodes`, decided by the
+user 2026-12-02, eval case 137: LogonType 5 written as Other, the 5 lost); `build_translation_xslt`'s sample check
+reads the mapping the same way, so it agrees. Shared XSLTs are imported for their named templates (`shared`: called in the
 element's place, with the parameters siblings pass; anything also mapped below that element is a problem, as it
 would be written twice) and functions (`functions`: the prefix bound). It is built in a small XML tree (`XmlElement`,
 `XmlComment`, `XmlInstruction`, `XmlNamespace`) and written by `XmlSerialiser`; `XmlParser` reads XML back.
@@ -10340,7 +10370,9 @@ Small classes every tool uses, so behaviour is the same everywhere. Most are in 
 * **`CloseMatches`**: similarity ratio and close matches for "did you mean" suggestions; a second string of 200 or
   more characters has its most common characters ignored when scoring, so long texts don't match on filler.
 * **`IpAddresses`**: whether a value is an IPv4 address (four decimal octets, no leading zeros) or IPv6 (at most one
-  `::`, an optional IPv4 tail, an optional `%scope`), used by the sample profiler and the index template check.
+  `::`, an optional IPv4 tail, an optional `%scope`), used by the sample profiler and the index template check; and
+  an address with a port (`addressPort`: IPv4, `[IPv6]` or a host name, then `:` and 0 to 65535), with the extract
+  that splits a field of them (2026-12-02).
 
 ## Bundled knowledge: guides, conventions and the build instructions
 
