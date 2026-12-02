@@ -61,7 +61,7 @@
      {
       "path": "EventDetail/Authenticate/Data",
       "field": "_action",
-      "data_name": "_action"
+      "data_name": "action"
      },
      {
       "path": "EventDetail/Authenticate/Action",
@@ -89,7 +89,7 @@
      {
       "path": "EventDetail/Authenticate/Data",
       "field": "_action",
-      "data_name": "_action"
+      "data_name": "action"
      },
      {
       "path": "EventDetail/Authenticate/Action",
@@ -117,7 +117,7 @@
      {
       "path": "EventDetail/Alert/Data",
       "field": "_action",
-      "data_name": "_action"
+      "data_name": "action"
      },
      {
       "path": "EventDetail/Alert/Type",
@@ -157,7 +157,7 @@
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
-     "EventDetail/Authenticate/Data[_action]",
+     "EventDetail/Authenticate/Data[action]",
      "EventDetail/Authenticate/User/Id",
      "EventDetail/Description",
      "EventDetail/TypeId",
@@ -177,7 +177,7 @@
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
-     "EventDetail/Authenticate/Data[_action]",
+     "EventDetail/Authenticate/Data[action]",
      "EventDetail/Authenticate/User/Id",
      "EventDetail/Description",
      "EventDetail/TypeId",
@@ -196,7 +196,7 @@
      "*[@key='_action'] = 'disk_alert'"
     ],
     "fields": [
-     "EventDetail/Alert/Data[_action]",
+     "EventDetail/Alert/Data[action]",
      "EventDetail/Alert/Data[disk]",
      "EventDetail/Alert/Data[percent_used]",
      "EventDetail/Alert/Description",

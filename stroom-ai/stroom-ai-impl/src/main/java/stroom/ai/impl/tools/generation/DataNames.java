@@ -26,6 +26,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,7 +35,19 @@ import java.util.regex.Pattern;
 /// (`TargetUserName`), never by the path or selector its value is read by (`EventData/Data[@Name='TargetUserName']`,
 /// `EventData/Data/@Name`). A data_name that reads like one (holding `/`, `@`, `[`, `(` or `*`) is refused, with the
 /// item's name offered.
+///
+/// A Name has no leading underscore (decided by the user 2026-12-02): Stroom's Elasticsearch indexing drops any key
+/// starting with `_` (`ElasticIndexingFilter`), so a Data named so would never reach an index. Its leading underscores
+/// are dropped (`_type` is `type`), a name of underscores only is [#UNNAMED], and one that dropping makes another
+/// name of the same element is numbered (`_2`, `_3`, ...) after the name already so named ([#inElement(List, int)]),
+/// the same in the generated XSLT and in the tools' own view.
 public final class DataNames {
+
+    /// The Name of a Data whose source's name is underscores only.
+    public static final String UNNAMED = "unnamed";
+    /// The XPath expression dropping a name's leading underscores (`$name` the name), [#UNNAMED] for underscores
+    /// only, as [#dataName(String)].
+    public static final String DROPPED_XPATH = "(replace($name, '^_+', '')[.], '" + UNNAMED + "')[1]";
 
     // The characters of a selector, never of a Data's Name.
     private static final Pattern SELECTOR = Pattern.compile("[/@\\[(*]");
@@ -41,11 +55,127 @@ public final class DataNames {
     private static final Pattern KEYED = Pattern.compile("\\[\\s*@(?:(?:[\\w.-]+|\\*):)?[\\w.-]+\\s*=\\s*"
                                                          + "(['\"])(.*?)\\1\\s*]");
     private static final Pattern NOT_NAME = Pattern.compile("[/@\\[\\]()*]+");
+    private static final Pattern LEADING_UNDERSCORES = Pattern.compile("^_+");
+    // The most renamed Data Names a note shows, and how deep a mapping's JSON is searched for them.
+    private static final int MAX_RENAMED_SHOWN = 10;
+    private static final int MAX_NOTE_DEPTH = 32;
     // The most rounds of telling names apart.
     private static final int MAX_ROUNDS = 8;
 
     private DataNames() {
         // Static only.
+    }
+
+    /// @param name A Data's Name as its source spells it, or null.
+    /// @return It without its leading underscores; [#UNNAMED] for underscores only; null for null.
+    public static String dataName(final String name) {
+        if (name == null || !name.startsWith("_")) {
+            return name;
+        }
+        final String dropped = LEADING_UNDERSCORES.matcher(name).replaceFirst("");
+        return dropped.isEmpty()
+                ? UNNAMED
+                : dropped;
+    }
+
+    /// The Name of one of the Data of an element, its leading underscores dropped ([#dataName(String)]): a name
+    /// without one kept as it is; a name dropping makes one the element already has (`_id` beside `id`), or one an
+    /// earlier name dropped to, numbered from 2 (`id_2`), the same source name always the same.
+    ///
+    /// @param names The Data's names in the element as their sources spell them, in order.
+    /// @param at    The position of the one named.
+    /// @return Its Name.
+    public static String inElement(final List<String> names, final int at) {
+        return numbered(names, names.stream().map(DataNames::dataName).toList(), at);
+    }
+
+    // The Name at a position: the dropped name, numbered after the names already so (an unchanged one, then the
+    // earlier changed ones in order, each distinct source name counted once).
+    private static String numbered(final List<String> given, final List<String> dropped, final int at) {
+        final String name = given.get(at);
+        final String own = dropped.get(at);
+        if (Objects.equals(own, name)) {
+            return name;
+        }
+        int clashes = given.contains(own)
+                ? 1
+                : 0;
+        final Set<String> earlier = new LinkedHashSet<>();
+        for (int i = 0; i < at; i++) {
+            if (!Objects.equals(given.get(i), dropped.get(i)) && !Objects.equals(given.get(i), name)
+                && Objects.equals(dropped.get(i), own)) {
+                earlier.add(given.get(i));
+            }
+        }
+        clashes += earlier.size();
+        return clashes == 0
+                ? own
+                : own + "_" + (clashes + 1);
+    }
+
+    /// The note saying which Data Names a mapping (as JSON: a draft's, or one sent to be built) writes without the
+    /// leading underscores its sources spell them with ([#dataName(String)]): a `data_name` or `data_parent` given
+    /// so, a Data named by a field whose item is so spelt, and a pairs key so spelt. Names a loop writes from the
+    /// records (a Data per pair or per property, an old/new list's nested Data) drop theirs as they are written.
+    ///
+    /// @param mapping A mapping, as JSON.
+    /// @return The note, or null where no name is changed.
+    public static String renamedNote(final Object mapping) {
+        final Map<String, String> renamed = new LinkedHashMap<>();
+        renamed(mapping, renamed, 0);
+        if (renamed.isEmpty()) {
+            return null;
+        }
+        final List<String> shown = renamed.entrySet().stream()
+                .limit(MAX_RENAMED_SHOWN)
+                .map(entry -> ToolText.repr(entry.getKey()) + " -> " + ToolText.repr(entry.getValue()))
+                .toList();
+        return "Data Names are written without leading underscores, as Stroom's Elasticsearch indexing drops any key "
+               + "starting with _: " + String.join(", ", shown) + (renamed.size() > shown.size()
+                ? " and " + (renamed.size() - shown.size()) + " more"
+                : "") + " (a name of underscores only is '" + UNNAMED + "'; one made the same as another Data's of "
+               + "its element is numbered _2, _3). Search and map them by the new names.";
+    }
+
+    private static void renamed(final Object json, final Map<String, String> out, final int depth) {
+        if (depth > MAX_NOTE_DEPTH) {
+            return;
+        }
+        if (json instanceof final Map<?, ?> map) {
+            if (map.get("data_name") instanceof final String name && !name.isEmpty()) {
+                if (name.startsWith("_")) {
+                    out.putIfAbsent(name, dataName(name));
+                } else if (map.get("field") instanceof final String field) {
+                    final String raw = rawItemName(field);
+                    if (raw != null && raw.startsWith("_") && name.equals(dataName(raw))) {
+                        out.putIfAbsent(raw, name);
+                    }
+                }
+            }
+            if (map.get("data_parent") instanceof final String parent) {
+                for (final String name : parent.split("/", -1)) {
+                    if (name.startsWith("_")) {
+                        out.putIfAbsent(name, dataName(name));
+                    }
+                }
+            }
+            if (map.get("regex") instanceof final String regex) {
+                Pairs.pairOf(regex)
+                        .map(Pairs.StyleAndKey::key)
+                        .filter(key -> key.startsWith("_"))
+                        .ifPresent(key -> out.putIfAbsent(key, Pairs.keyName(key)));
+            }
+            if (map.get("keys") instanceof final List<?> keys) {
+                keys.stream()
+                        .filter(String.class::isInstance)
+                        .map(String.class::cast)
+                        .filter(key -> key.startsWith("_"))
+                        .forEach(key -> out.putIfAbsent(key, Pairs.keyName(key)));
+            }
+            map.values().forEach(value -> renamed(value, out, depth + 1));
+        } else if (json instanceof final List<?> list) {
+            list.forEach(value -> renamed(value, out, depth + 1));
+        }
     }
 
     /// @param dataName A data_name.
@@ -74,6 +204,15 @@ public final class DataNames {
     /// sibling keyed by an attribute that value: `EventData/Data[@Name='TargetUserName']` is `TargetUserName`), a
     /// field with no path itself; what no name holds left out.
     public static String itemName(final String field) {
+        final String name = dataName(rawItemName(field));
+        // A name of no letters or digits at all (`Data[@Name='_']`) keeps a safe one.
+        return name != null && name.isEmpty() && !field.isEmpty()
+                ? UNNAMED
+                : name;
+    }
+
+    // The item's name as its source spells it, leading underscores and all.
+    private static String rawItemName(final String field) {
         if (field == null || !selectorLike(field)) {
             return field;
         }
@@ -93,12 +232,14 @@ public final class DataNames {
 
     /// @param fields Fields, as the mapping reads them.
     /// @return Each one's item name ([#itemName(String)]), told apart where two would be named alike by the steps
-    /// before them (`Root/User` and `Root/Target/User`: `Root.User` and `Target.User`).
+    /// before them (`Root/User` and `Root/Target/User`: `Root.User` and `Target.User`); where those don't, because
+    /// dropping leading underscores named them alike (`_id` and `id`), numbered as [#inElement(List, int)] numbers
+    /// them (`id_2`).
     public static Map<String, String> itemNames(final Collection<String> fields) {
         final List<String> distinct = new ArrayList<>(new LinkedHashSet<>(fields));
         final Map<String, Integer> depth = new HashMap<>();
         distinct.forEach(field -> depth.put(field, 1));
-        Map<String, String> named = named(distinct, depth);
+        Map<String, String> named = named(distinct, depth, true);
         for (int round = 0; round < MAX_ROUNDS; round++) {
             final Map<String, List<String>> byName = new LinkedHashMap<>();
             named.forEach((field, name) -> byName.computeIfAbsent(name, ignored -> new ArrayList<>()).add(field));
@@ -116,23 +257,51 @@ public final class DataNames {
             if (!clash) {
                 break;
             }
-            named = named(distinct, depth);
+            named = named(distinct, depth, true);
         }
-        return named;
+        return apartByNumber(distinct, named, named(distinct, depth, false));
     }
 
-    private static Map<String, String> named(final List<String> fields, final Map<String, Integer> depth) {
+    // Names still alike, made so by dropping leading underscores, numbered: those whose source names them so keep
+    // the name, the others numbered in order.
+    private static Map<String, String> apartByNumber(final List<String> fields,
+                                                     final Map<String, String> named,
+                                                     final Map<String, String> raw) {
+        final Map<String, List<String>> byName = new LinkedHashMap<>();
+        named.forEach((field, name) -> byName.computeIfAbsent(name, ignored -> new ArrayList<>()).add(field));
+        final Map<String, String> out = new LinkedHashMap<>();
+        for (final String field : fields) {
+            final List<String> same = byName.get(named.get(field));
+            if (same.size() < 2) {
+                out.put(field, named.get(field));
+                continue;
+            }
+            out.put(field, numbered(same.stream().map(raw::get).toList(), same.stream().map(named::get).toList(),
+                    same.indexOf(field)));
+        }
+        return out;
+    }
+
+    // Each field's name, of as many steps as its depth; its leading underscores dropped, or as spelt.
+    private static Map<String, String> named(final List<String> fields,
+                                             final Map<String, Integer> depth,
+                                             final boolean dropped) {
         final Map<String, String> out = new LinkedHashMap<>();
         for (final String field : fields) {
             final List<String> steps = steps(field);
             final int take = depth.get(field);
             if (!selectorLike(field) || bracketedJson(field) || steps.size() <= 1 || take <= 1) {
-                out.put(field, itemName(field));
+                out.put(field, dropped
+                        ? itemName(field)
+                        : rawItemName(field));
                 continue;
             }
             final List<String> names = new ArrayList<>();
             for (final String step : steps.subList(steps.size() - Math.min(take, steps.size()), steps.size())) {
-                names.add(stepName(step, field));
+                final String name = stepName(step, field);
+                names.add(dropped
+                        ? dataName(name)
+                        : name);
             }
             out.put(field, String.join(".", names));
         }

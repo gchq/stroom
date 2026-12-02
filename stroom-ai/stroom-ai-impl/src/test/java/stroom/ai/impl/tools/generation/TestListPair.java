@@ -75,6 +75,30 @@ class TestListPair extends XsltRuns {
     }
 
     @Test
+    void aPairsNameDropsItsLeadingUnderscores() {
+        final TranslationMapping mapping = ruleMapping(entry("""
+                {"path": "EventDetail/Create/Configuration/Name", "value": "rule"}"""), entry("""
+                {"path": "EventDetail/Create/Data", "pair": {"list": "Parameters", "name_key": "Name",
+                 "value_key": "Value"}}"""));
+        final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final XmlElement create = find(children(transform(result.xslt(), """
+                <array xmlns="http://www.w3.org/2013/XSL/json"><map>
+                <string key="time">2026-09-28T10:00:00.000Z</string><string key="host">h</string>
+                <array key="Parameters">\
+                <map><string key="Name">_From</string><string key="Value">a</string></map>\
+                <map><string key="Name">From</string><string key="Value">b</string></map>\
+                <map><string key="Name">__Folder</string><string key="Value">c</string></map>\
+                <map><string key="Name">_</string><string key="Value">d</string></map>\
+                </array>
+                </map></array>"""), "Event").getFirst(), "EventDetail/Create");
+
+        assertThat(TestListChange.dataTrees(create)).containsExactly("From_2=a", "From=b", "Folder=c",
+                "unnamed=d");
+    }
+
+    @Test
     void aPairKeptAsNamedDataIsWrittenThereOnly() {
         final TranslationMapping mapping = ruleMapping(entry("""
                 {"path": "EventDetail/Create/Configuration/Name", "value": "rule"}"""), entry("""

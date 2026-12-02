@@ -53,7 +53,8 @@ import java.util.regex.Pattern;
 /// JSON string read again, to the fixed point, as the XSLT's `mcp:json-to-xml` reads it). Then:
 ///
 /// * a single value, or a list of one single value, is `<Data Name="<property>" Value="<value>"/>`, as before;
-/// * an object is a Data holding a Data per key, named by the key as spelt;
+/// * an object is a Data holding a Data per key, named by the key as spelt (its leading underscores dropped, as
+///   every Data Name: [DataNames#inElement(List, int)], 2026-12-02);
 /// * a list of objects of one name/value shape (two or more items, each of the same two text keys, one of them a
 ///   name: its values unique in the list, each holding a letter and at least two characters long; the first such
 ///   key in the items' order) is a Data holding a Data per item, named by its name and holding its value;
@@ -103,9 +104,13 @@ public final class ChangeData {
     /// @param ns    The namespace the Data are written in.
     /// @param entry The name of the function called (without `mcp:`).
     /// @param node  The name of the function writing one JSON node (without `mcp:`).
+    /// @param name  The name of the function naming a Data among those of its element (without `mcp:`):
+    ///              [#nameFunction(String)].
     /// @return The two functions.
-    public static List<XmlElement> functions(final String ns, final String entry, final String node) {
+    public static List<XmlElement> functions(final String ns, final String entry, final String node,
+                                             final String name) {
         final String nodeCall = "mcp:" + node;
+        final String nameCall = "mcp:" + name;
         final XmlElement first = XmlElement.create(XSL, "function", "name", "mcp:" + entry, "as", "element()?");
         first.append(new XmlComment(XsltComments.comment("An old/new list's property's value as Data: a single "
                                                          + "value its Value; JSON (as parsed, or as text) by its "
@@ -151,7 +156,7 @@ public final class ChangeData {
         final XmlElement object = which.addElement(XSL, "when", "test", "local-name($node) = 'map'")
                 .addElement(ns, "Data", "Name", "{$name}");
         object.addElement(XSL, "for-each", "select", "$items").addElement(XSL, "sequence", "select",
-                nodeCall + "(string(@key), ., $depth + 1)");
+                nodeCall + "(" + nameCall + "(string(@key), $items/string(@key), position()), ., $depth + 1)");
         which.addElement(XSL, "when", "test", "local-name($node) = 'array' and count($items) = 1 and not("
                                               + "local-name($items) = ('map', 'array'))")
                 .addElement(XSL, "sequence", "select", nodeCall + "($name, $items, $depth)");
@@ -177,14 +182,45 @@ public final class ChangeData {
                 .addElement(XSL, "for-each", "select", "$items");
         eachPair.addElement(XSL, "variable", "name", "pair", "select", "string(*[@key ne $named])");
         eachPair.addElement(XSL, "if", "test", "normalize-space($pair)").addElement(ns, "Data", "Name",
-                "{*[@key = $named]}", "Value", "{$pair}");
+                "{" + nameCall + "(string(*[@key = $named]), $items/string(*[@key = $named]), position())}", "Value",
+                "{$pair}");
         byShape.addElement(XSL, "otherwise").addElement(XSL, "for-each", "select", "$items")
                 .addElement(XSL, "sequence", "select", nodeCall + "(string(position()), ., $depth + 1)");
         which.addElement(XSL, "otherwise").addElement(ns, "Data", "Name", "{$name}", "Value", "{$node}");
         return List.of(first, second);
     }
 
-    /// @param entry     The name of the function written by [#functions(String, String, String)] (without `mcp:`).
+    /// The XSLT function naming a Data among the Data of its element, as [DataNames#inElement(List, int)] names it:
+    /// `mcp:<name>($name, $names, $at)`, the name as its source spells it, the element's names so spelt in order, and
+    /// its position among them.
+    ///
+    /// @param name The function's name (without `mcp:`).
+    /// @return The function.
+    public static XmlElement nameFunction(final String name) {
+        final XmlElement function = XmlElement.create(XSL, "function", "name", "mcp:" + name, "as", "xs:string");
+        function.append(new XmlComment(XsltComments.comment("A Data's Name without its leading underscores (Stroom's "
+                                                            + "Elasticsearch indexing drops a key starting with _), '"
+                                                            + DataNames.UNNAMED + "' for underscores only, numbered "
+                                                            + "(_2, _3) where that makes another Name of its "
+                                                            + "element")));
+        function.addElement(XSL, "param", "name", "name", "as", "xs:string");
+        function.addElement(XSL, "param", "name", "names", "as", "xs:string*");
+        function.addElement(XSL, "param", "name", "at", "as", "xs:integer");
+        function.addElement(XSL, "variable", "name", "dropped", "select", DataNames.DROPPED_XPATH);
+        function.addElement(XSL, "variable", "name", "clashes", "select", "(if ($dropped = $names) then 1 else 0) "
+                                                                          + "+ count(distinct-values(subsequence("
+                                                                          + "$names, 1, $at - 1)[starts-with(., '_')"
+                                                                          + " and . ne $name and "
+                                                                          + DataNames.DROPPED_XPATH.replace("$name",
+                ".") + " eq $dropped]))");
+        function.addElement(XSL, "sequence", "select", "if (not(starts-with($name, '_'))) then $name else if "
+                                                       + "($clashes eq 0) then $dropped else concat($dropped, '_', "
+                                                       + "$clashes + 1)");
+        return function;
+    }
+
+    /// @param entry     The name of the function written by [#functions(String, String, String, String)] (without
+    ///                  `mcp:`).
     /// @param nameXpath The xpath of the property's name, relative to the item.
     /// @param sideXpath The xpath of the item's key on its side, relative to the item.
     /// @return The call writing the item's Data.
@@ -210,6 +246,10 @@ public final class ChangeData {
     /// @param held  True where its list is in JSON a field holds as text.
     /// @return Its Data, or empty where nothing is written.
     public static Optional<Node> written(final String name, final Object value, final boolean held) {
+        return writtenAs(DataNames.dataName(name), value, held);
+    }
+
+    private static Optional<Node> writtenAs(final String name, final Object value, final boolean held) {
         if (value instanceof List || value instanceof Map) {
             return Optional.ofNullable(tree(ToolJson.dumps(value))).flatMap(tree -> node(name, tree, 0, held));
         }
@@ -366,15 +406,27 @@ public final class ChangeData {
                     : joined(node), List.of(), true));
         }
         if (MAP.equals(kind)) {
-            return Optional.of(new Node(name, null, items.stream()
-                    .flatMap(item -> node(item.getAttributeValue(KEY), item, depth + 1, fn).stream())
-                    .toList(), false));
+            final List<String> keys = items.stream().map(item -> item.getAttributeValue(KEY)).toList();
+            final List<Node> children = new ArrayList<>();
+            for (int i = 0; i < items.size(); i++) {
+                node(DataNames.inElement(keys, i), items.get(i), depth + 1, fn).ifPresent(children::add);
+            }
+            return Optional.of(new Node(name, null, children, false));
         }
         if (ARRAY.equals(kind)) {
             if (items.size() == 1 && !isStructure(items.getFirst())) {
                 return node(name, items.getFirst(), depth, fn);
             }
             final String named = nameKey(items);
+            final List<String> names = named == null
+                    ? List.of()
+                    : items.stream()
+                            .map(item -> elements(item).stream()
+                                    .filter(key -> named.equals(key.getAttributeValue(KEY)))
+                                    .findFirst()
+                                    .map(XdmNode::getStringValue)
+                                    .orElse(""))
+                            .toList();
             final List<Node> children = new ArrayList<>();
             for (int i = 0; i < items.size(); i++) {
                 final XdmNode item = items.get(i);
@@ -389,7 +441,7 @@ public final class ChangeData {
                             ? keys.get(1)
                             : keys.get(0);
                     if (NOT_SPACE.matcher(valueNode.getStringValue()).find()) {
-                        children.add(new Node(nameNode.getStringValue(), valueNode.getStringValue(), List.of(),
+                        children.add(new Node(DataNames.inElement(names, i), valueNode.getStringValue(), List.of(),
                                 false));
                     }
                 }

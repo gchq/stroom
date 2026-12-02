@@ -81,7 +81,14 @@ class TestChangeData extends XsltRuns {
             // Encoded three times: a JSON string holding a JSON string is read once, as mcp:json-to-xml reads it.
             List.of("\"\\\"[\\\\\\\"a\\\\\\\",\\\\\\\"b\\\\\\\"]\\\"\"", "P=\"[\\\"a\\\",\\\"b\\\"]\""),
             // A JSON string holding JSON that doesn't parse: no value on its side, as before.
-            List.of("\"[broken\"", ""));
+            List.of("\"[broken\"", ""),
+            // Keys starting with _ (dropped by Stroom's Elasticsearch indexing): their leading underscores dropped,
+            // numbered where that makes another key's name, underscores only "unnamed" (decided 2026-12-02).
+            List.of("{\"_type\": \"a\", \"type\": \"b\", \"__\": \"c\", \"_\": \"d\"}",
+                    "P{type_2=a, type=b, unnamed=c, unnamed_2=d}"),
+            List.of("{\"_a\": {\"_b\": \"x\"}}", "P{a{b=x}}"),
+            List.of("[{\"key\":\"_Mode\",\"value\":\"on\"},{\"key\":\"Mode\",\"value\":\"off\"}]",
+                    "P{Mode_2=on, Mode=off}"));
 
     @Test
     void eachShapeIsWrittenAsDecidedAndAsTheToolsSeeIt() {

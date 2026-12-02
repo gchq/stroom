@@ -14870,27 +14870,27 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_user",
+        "data_name": "user",
         "field": "_user"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_action",
+        "data_name": "action",
         "field": "_action"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_disk",
+        "data_name": "disk",
         "field": "_disk"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_pct",
+        "data_name": "pct",
         "field": "_pct"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_src_ip",
+        "data_name": "src_ip",
         "field": "_src_ip"
        }
       ],
@@ -14906,7 +14906,8 @@
    "notes": [
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
-    "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
+    "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue.",
+    "Data Names are written without leading underscores, as Stroom's Elasticsearch indexing drops any key starting with _: '_user' -> 'user', '_action' -> 'action', '_disk' -> 'disk', '_pct' -> 'pct', '_src_ip' -> 'src_ip' (a name of underscores only is 'unnamed'; one made the same as another Data's of its element is numbered _2, _3). Search and map them by the new names."
    ],
    "unmapped_fields": [
     "version",
@@ -14998,27 +14999,27 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_user",
+        "data_name": "user",
         "field": "_user"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_action",
+        "data_name": "action",
         "field": "_action"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_disk",
+        "data_name": "disk",
         "field": "_disk"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_pct",
+        "data_name": "pct",
         "field": "_pct"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "_src_ip",
+        "data_name": "src_ip",
         "field": "_src_ip"
        }
       ],
@@ -15034,7 +15035,8 @@
    "notes": [
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
-    "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
+    "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue.",
+    "Data Names are written without leading underscores, as Stroom's Elasticsearch indexing drops any key starting with _: '_user' -> 'user', '_action' -> 'action', '_disk' -> 'disk', '_pct' -> 'pct', '_src_ip' -> 'src_ip' (a name of underscores only is 'unnamed'; one made the same as another Data's of its element is numbered _2, _3). Search and map them by the new names."
    ],
    "unmapped_fields": [
     "version",

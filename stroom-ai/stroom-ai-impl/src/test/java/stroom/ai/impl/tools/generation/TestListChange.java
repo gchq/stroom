@@ -195,6 +195,28 @@ class TestListChange extends XsltRuns {
     }
 
     @Test
+    void aPropertysNameDropsItsLeadingUnderscores() {
+        // Stroom's Elasticsearch indexing drops any key starting with _ (decided by the user 2026-12-02).
+        final TranslationMapping mapping = ruleMapping(snapshots("After"));
+        final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final XmlElement events = transform(result.xslt(), """
+                <array xmlns="http://www.w3.org/2013/XSL/json"><map>
+                <string key="time">2026-09-28T10:00:00.000Z</string><string key="host">h</string>
+                <array key="ModifiedProperties">\
+                <map><string key="Name">_Role</string><string key="NewValue">a</string></map>\
+                <map><string key="Name">Role</string><string key="NewValue">b</string></map>\
+                <map><string key="Name">__</string><string key="NewValue">c</string></map>\
+                </array>
+                </map></array>""");
+
+        assertThat(invalid(events, XSD)).isEmpty();
+        assertThat(dataTrees(find(children(events, "Event").getFirst(), "EventDetail/Update/After/User")))
+                .containsExactly("Role_2=a", "Role=b", "unnamed=c");
+    }
+
+    @Test
     void theMappingKeepsTheChangeFormItsSideThePaths() {
         final FieldMapping read = FieldMapping.fromJson(named("Before"));
 

@@ -258,7 +258,10 @@ class TestListFields extends DraftFixtures {
                 .contains("Never put a value in an element that means something else"));
         final XsltGenerator.Generated result = generated(draft);
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
-        assertThat(result.xslt()).contains("<xsl:attribute name=\"Name\" select=\"string(*[@key='Name'])\"/>");
+        // Named by its pair's name, its leading underscores dropped (2026-12-02).
+        assertThat(result.xslt()).contains("<xsl:attribute name=\"Name\" select=\"mcp:data_name("
+                                           + "string(*[@key='Name']), (for $item in $data_pairs return "
+                                           + "$item/string(*[@key='Name'])), position())\"/>");
     }
 
     @Test

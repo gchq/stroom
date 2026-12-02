@@ -143,6 +143,27 @@ class TestDraftPairs extends DraftFixtures {
     }
 
     @Test
+    void keysAndFieldsStartingWithAnUnderscoreAreDataNamedWithoutIt() {
+        // Decided by the user 2026-12-02: Stroom's Elasticsearch indexing drops any key starting with _.
+        final String text = IntStream.range(0, 6).mapToObj(n -> {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("time", "2026-11-20T10:0" + n + ":00Z");
+            record.put("host", "gw01");
+            record.put("_index", "logs-" + n);
+            record.put(BODY, "Browser_type=Firefox Rule=r" + n);
+            return ToolJson.dumps(record);
+        }).collect(Collectors.joining("\n"));
+        final Map<String, Object> draft = DraftMapping.draft(List.of(text), "Gateway", "Gateway", "Test", null, null,
+                null);
+        final List<String> dataNames = new ArrayList<>();
+        rules(draft).values().forEach(rule -> dataNames.addAll(dataNames(rule)));
+        assertThat(dataNames).contains("index", "Browser_type").noneMatch(name -> name.startsWith("_"));
+        assertThat(JsonValues.strings(draft.get("notes"))).anyMatch(note -> note.contains("without leading "
+                                                                                          + "underscores")
+                                                                             && note.contains("'_index' -> 'index'"));
+    }
+
+    @Test
     void htmlAttributesAndXmlMarkupInTextAreNoPairs() {
         final Map<String, List<String>> byField = new LinkedHashMap<>();
         byField.put(BODY, values(n -> "<a href=\"https://x/" + n + "\" class=\"link\">open</a> clicked <img "

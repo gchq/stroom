@@ -45,6 +45,7 @@ import stroom.ai.impl.tools.draft.SnapshotChanges;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.fielddoc.EventFieldDocs;
 import stroom.ai.impl.tools.fielddoc.FieldDocs;
+import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.FieldMapping;
@@ -1160,6 +1161,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             warnings.addAll(builds.metaNotSent(mapping, streamIds));
         }
         warnings.addAll(lookupKeyCounts.mismatches(mapping));
+        // Data Names the mapping sent spells with leading underscores, written without them (2026-12-02).
+        NullSafe.consume(DataNames.renamedNote(b.sent), warnings::add);
         warnings.addAll(TranslationBuilds.zoneNotKept(mapping));
         warnings.addAll(TranslationBuilds.zoneUnknown(mapping));
         SplitterSpec splitter = request.splitter();

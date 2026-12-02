@@ -240,10 +240,13 @@ public final class Pairs {
     /// @param key A key, as the text writes it.
     /// @return The field its value is, by default: the key as the text spells it (decided by the user 2026-12-01:
     /// `SHA256`, `Browser_type`, never lower-cased), each run of characters a name can't hold one `_` (`Source IP`
-    /// -> `Source_IP`, `Group(s)` -> `Group_s`).
+    /// -> `Source_IP`, `Group(s)` -> `Group_s`), with no `_` at either end (`_type` -> `type`: Stroom's Elasticsearch
+    /// indexing drops a key starting with `_`, 2026-12-02); [DataNames#UNNAMED] for a key of underscores only.
     public static String keyName(final String key) {
-        final String joined = NOT_NAME.matcher(key).replaceAll("_");
-        return strip(joined, '_');
+        final String joined = strip(NOT_NAME.matcher(key).replaceAll("_"), '_');
+        return joined.isEmpty()
+                ? DataNames.UNNAMED
+                : joined;
     }
 
     /// @param style One of [#STYLES].

@@ -1350,6 +1350,11 @@ public final class DraftMapping {
             // The records hold a JSON array as its text: a condition on one is written over its items.
             ArrayConditions.overItems(mapping);
             enclosingRecordScoped();
+            // Data Names without the leading underscores their sources spell them with (2026-12-02).
+            final String renamed = DataNames.renamedNote(mapping);
+            if (renamed != null) {
+                notes.add(renamed);
+            }
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put("mapping", mapping);
             result.put("source_notes", applied);

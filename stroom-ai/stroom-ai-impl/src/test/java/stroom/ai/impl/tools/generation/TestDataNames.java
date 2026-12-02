@@ -53,6 +53,89 @@ class TestDataNames {
     }
 
     @Test
+    void anItemsNameDropsItsLeadingUnderscores() {
+        // Stroom's Elasticsearch indexing drops any key starting with _ (decided by the user 2026-12-02).
+        assertThat(DataNames.itemName("_type")).isEqualTo("type");
+        assertThat(DataNames.itemName("__meta_")).isEqualTo("meta_");
+        assertThat(DataNames.itemName("payload/_source/@_id")).isEqualTo("id");
+        assertThat(DataNames.itemName("labels['_hidden']")).isEqualTo("hidden");
+        assertThat(DataNames.itemName("EventData/Data[@Name='_Level']")).isEqualTo("Level");
+        // A name of underscores only keeps a safe one.
+        assertThat(DataNames.itemName("_")).isEqualTo("unnamed");
+        assertThat(DataNames.itemName("___")).isEqualTo("unnamed");
+    }
+
+    @Test
+    void itemsNamedAlikeOnceTheirUnderscoresAreDroppedAreToldApart() {
+        final Map<String, String> names = DataNames.itemNames(List.of("_id", "id", "Root/_x", "Other/x", "_",
+                "__"));
+
+        // By the steps before them where they differ; else the one named so already keeps it and the others are
+        // numbered in order.
+        assertThat(names).containsEntry("id", "id").containsEntry("_id", "id_2")
+                .containsEntry("Root/_x", "Root.x").containsEntry("Other/x", "Other.x")
+                .containsEntry("_", "unnamed").containsEntry("__", "unnamed_2");
+    }
+
+    @Test
+    void aDataNameDropsItsLeadingUnderscoresOnly() {
+        assertThat(DataNames.dataName("_type")).isEqualTo("type");
+        assertThat(DataNames.dataName("__type_")).isEqualTo("type_");
+        assertThat(DataNames.dataName("a_b")).isEqualTo("a_b");
+        assertThat(DataNames.dataName("_")).isEqualTo(DataNames.UNNAMED);
+        assertThat(DataNames.dataName("")).isEmpty();
+        assertThat(DataNames.dataName(null)).isNull();
+    }
+
+    @Test
+    void aNameDroppingMakesLikeAnotherOfItsElementIsNumbered() {
+        final List<String> names = List.of("_type", "type", "__", "_", "_type", "__type", "unnamed_x");
+
+        assertThat(List.of(0, 1, 2, 3, 4, 5, 6).stream().map(at -> DataNames.inElement(names, at)).toList())
+                // The name already so keeps it; each other source name numbered in order, the same one alike.
+                .containsExactly("type_2", "type", "unnamed", "unnamed_2", "type_2", "type_3", "unnamed_x");
+        assertThat(DataNames.inElement(List.of("_a"), 0)).isEqualTo("a");
+    }
+
+    @Test
+    void theNoteSaysWhichNamesWereChanged() {
+        final Map<String, Object> mapping = Map.of("events", List.of(Map.of("fields", List.of(
+                Map.of("path", "EventDetail/Data", "data_name", "_type", "field", "x"),
+                Map.of("path", "EventDetail/Data", "data_name", "index", "field", "_index"),
+                Map.of("path", "EventDetail/Data", "data_name", "kept", "field", "kept"),
+                Map.of("path", "EventDetail/Data", "data_name", "a", "data_parent", "_meta", "field", "a")))),
+                "pairs", List.of(Map.of("field", "body", "style", "equals", "keys", List.of("_rule", "user"))));
+
+        final String note = DataNames.renamedNote(mapping);
+
+        assertThat(note).contains("without leading underscores").contains("'_type' -> 'type'")
+                .contains("'_index' -> 'index'").contains("'_meta' -> 'meta'").contains("'_rule' -> 'rule'")
+                .doesNotContain("kept").doesNotContain("user");
+        assertThat(DataNames.renamedNote(Map.of("events", List.of()))).isNull();
+        assertThat(DataNames.renamedNote(null)).isNull();
+    }
+
+    @Test
+    void theMappingDropsADataNamesLeadingUnderscores() {
+        final Map<String, Object> mapping = Map.of("input", "json", "events", List.of(Map.of(
+                "name", "logon", "fields", List.of(
+                        Map.of("path", "EventTime/TimeCreated", "field", "time"),
+                        Map.of("path", "EventDetail/TypeId", "value", "Logon"),
+                        Map.of("path", "EventDetail/Authenticate/Action", "value", "Logon"),
+                        Map.of("path", "EventDetail/Authenticate/Data", "data_name", "_type", "field", "_type"),
+                        Map.of("path", "EventDetail/Authenticate/Data", "data_name", "type", "field", "type"),
+                        Map.of("path", "EventDetail/Authenticate/Data", "data_name", "_level", "field", "_level"),
+                        Map.of("path", "EventDetail/Authenticate/Data", "data_name", "__", "field", "x")))));
+
+        final TranslationMapping parsed = TranslationMapping.fromJson(mapping);
+
+        assertThat(parsed.events().getFirst().fields().stream()
+                .filter(entry -> entry.dataName() != null)
+                .map(FieldMapping::dataName)
+                .toList()).containsExactly("type_2", "type", "level", "unnamed");
+    }
+
+    @Test
     void aSelectorLikeDataNameIsRefusedWithTheItemsName() {
         for (final String selector : List.of("EventData/Data/@Name", "@Name", "Data[@Name='X']", "count(x)", "a*",
                 "payload//User")) {

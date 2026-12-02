@@ -62,6 +62,13 @@ class TestPairs extends GenerationFixtures {
     }
 
     @Test
+    void aKeysNameHasNoUnderscoreAtEitherEnd() {
+        assertThat(Pairs.keyName("_type")).isEqualTo("type");
+        assertThat(Pairs.keyName("__src ip_")).isEqualTo("src_ip");
+        assertThat(Pairs.keyName("_")).isEqualTo(DataNames.UNNAMED);
+    }
+
+    @Test
     void aRegexOfAnotherShapeIsNoPair() {
         assertThat(Pairs.pairOf("^(\\S+) (\\S+)$")).isEmpty();
         assertThat(Pairs.pairOf(Pairs.pairRegex("equals", "srcip") + "x")).isEmpty();

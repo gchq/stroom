@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.sample.PositionalColumns;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -191,8 +192,8 @@ public record TranslationMapping(String input,
             fields.valueError(pairProblem);
             return null;
         }
-        return mapping.withPairsAsExtract().withDataNamesInStyle().withListsRead().withListPairsExcepted()
-                .withListChangesExcepted();
+        return mapping.withPairsAsExtract().withoutLeadingUnderscores().withDataNamesInStyle().withListsRead()
+                .withListPairsExcepted().withListChangesExcepted();
     }
 
     // columns name a Data Splitter's unnamed data by position: each a name a field can have, once; "" for a position
@@ -446,6 +447,70 @@ public record TranslationMapping(String input,
                 entries, forEach, nilValues, dropWhen, common, events, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared,
                 functions, module, seenSourceTypes);
+    }
+
+    // Data Names without leading underscores (decided by the user 2026-12-02: Stroom's Elasticsearch indexing drops
+    // any key starting with _), applied to the mapping itself as the style is: each name dropped to its DataNames
+    // name, numbered where that makes another Data's name at the same path (DataNames.inElement), each data_parent's
+    // Data too.
+    private TranslationMapping withoutLeadingUnderscores() {
+        if (everyEntry().stream().noneMatch(TranslationMapping::underscored)) {
+            return this;
+        }
+        final List<EventRule> rules = events.stream()
+                .map(rule -> rule.withFields(underscoresDropped(rule.fields())))
+                .toList();
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
+                extract, forEach, nilValues, dropWhen, underscoresDropped(common), rules, unmatched,
+                ignoredFields, logUnmappedFields, style, imports,
+                shared, functions, module, seenSourceTypes);
+    }
+
+    private static boolean underscored(final FieldMapping entry) {
+        return entry.dataName() != null && entry.dataName().startsWith("_")
+               || entry.dataParent() != null && Arrays.stream(entry.dataParent().split("/", -1))
+                       .anyMatch(name -> name.startsWith("_"));
+    }
+
+    // The entries' Data Names dropped, told apart among the Data of one element: those at the same path below the
+    // same data_parent.
+    private static List<FieldMapping> underscoresDropped(final List<FieldMapping> entries) {
+        final Map<String, List<String>> byElement = new LinkedHashMap<>();
+        for (final FieldMapping entry : entries) {
+            if (entry.dataName() != null && !entry.dataName().isEmpty()) {
+                byElement.computeIfAbsent(element(entry), ignored -> new ArrayList<>()).add(entry.dataName());
+            }
+        }
+        final Map<String, Integer> seen = new HashMap<>();
+        final List<FieldMapping> out = new ArrayList<>();
+        for (final FieldMapping entry : entries) {
+            FieldMapping dropped = entry;
+            if (entry.dataName() != null && !entry.dataName().isEmpty()) {
+                final String element = element(entry);
+                final int at = seen.merge(element, 1, Integer::sum) - 1;
+                dropped = dropped.withDataName(DataNames.inElement(byElement.get(element), at));
+            }
+            if (entry.dataParent() != null) {
+                dropped = dropped.withDataParent(Arrays.stream(entry.dataParent().split("/", -1))
+                        .map(DataNames::dataName)
+                        .collect(Collectors.joining("/")));
+            }
+            if (dropped.isGroup()) {
+                dropped = dropped.withGroupFields(underscoresDropped(dropped.group().fields()));
+            }
+            out.add(dropped);
+        }
+        return out;
+    }
+
+    // The element an entry's Data is written in: its path, below its data_parent's Data.
+    private static String element(final FieldMapping entry) {
+        return entry.strippedPath() + "|" + (entry.dataParent() == null
+                ? ""
+                : Arrays.stream(entry.dataParent().split("/", -1))
+                        .map(DataNames::dataName)
+                        .collect(Collectors.joining("/")));
     }
 
     // Applied to the mapping itself, so the XSLT, the documentation's tables and the sample checks all use the names

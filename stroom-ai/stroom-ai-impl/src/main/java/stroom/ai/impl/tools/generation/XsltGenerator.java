@@ -251,6 +251,12 @@ public final class XsltGenerator {
     private final boolean changeFunctionWanted;
     private final String changeFunction;
     private final String changeNodeFunction;
+    // The function naming a Data among those of its element (leading underscores dropped, 2026-12-02), where a Data
+    // per pair or per property is, and the variables holding the items those Data are written from.
+    private final boolean dataNameFunctionWanted;
+    private final String dataNameFunction;
+    private final String pairItems;
+    private final String changeItems;
     private final Map<List<String>, List<Run>> dataPlans = new HashMap<>();
     private final Map<List<String>, String> dataTemplates = new HashMap<>();
     private final Map<FieldMapping, String> tokenCache = new IdentityHashMap<>();
@@ -352,6 +358,12 @@ public final class XsltGenerator {
         taken.add(changeFunction);
         this.changeNodeFunction = XsltNames.uniqueName(own(XsltNames.styleName("change-data-node", naming)), taken,
                 naming);
+        taken.add(changeNodeFunction);
+        this.dataNameFunctionWanted = mapping.everyEntry().stream()
+                .anyMatch(entry -> entry.dataPerPair() || entry.dataPerChange());
+        this.dataNameFunction = XsltNames.uniqueName(own(XsltNames.styleName("data-name", naming)), taken, naming);
+        this.pairItems = own(XsltNames.styleName("data-pairs", naming));
+        this.changeItems = own(XsltNames.styleName("data-changes", naming));
         this.render = new RenderXslt(base -> own(XsltNames.styleName(base, naming)));
         this.fillsTemplates = mapping.allEntries().stream().anyMatch(entry -> entry.fillTemplate() != null);
         this.namesMasks = mapping.allEntries().stream().anyMatch(entry -> entry.maskNames() != null);
@@ -1526,10 +1538,18 @@ public final class XsltGenerator {
     // its pair's name, holding its value.
     private void emitDataPerPair(final XmlElement parent, final FieldMapping entry) {
         final ListPair pair = entry.pair();
-        final XmlElement loop = parent.addElement(XSL, "for-each", "select", source(null, entry.xpath(), null));
+        parent.addElement(XSL, "variable", "name", pairItems, "select", source(null, entry.xpath(), null));
+        final XmlElement loop = parent.addElement(XSL, "for-each", "select", "$" + pairItems);
         final XmlElement element = loop.addElement(ns, "Data");
-        element.addElement(XSL, "attribute", "name", "Name", "select", pair.nameOfItem());
+        element.addElement(XSL, "attribute", "name", "Name", "select", dataNameCall(pair.nameOfItem(), pairItems));
         element.addElement(XSL, "attribute", "name", "Value", "select", pair.valueOfItem());
+    }
+
+    // The Name of a Data written in a loop over the items a variable holds: the item's name, as the element's Data
+    // are named (leading underscores dropped, ChangeData.nameFunction).
+    private String dataNameCall(final String nameOfItem, final String items) {
+        return "mcp:" + dataNameFunction + "(" + nameOfItem + ", (for $item in $" + items + " return $item/"
+               + nameOfItem + "), position())";
     }
 
     // An old/new list's Data per property on its side (ListChange, 2026-11-23): a loop over the properties it writes,
@@ -1541,9 +1561,10 @@ public final class XsltGenerator {
         final String items = frames.isEmpty()
                 ? source(null, entry.xpath(), null)
                 : itemXpath(entry.item(), entry.xpath());
-        final XmlElement loop = parent.addElement(XSL, "for-each", "select", items);
-        loop.addElement(XSL, "sequence", "select", ChangeData.call(changeFunction, change.nameOfItem(),
-                change.sideOfItem()));
+        parent.addElement(XSL, "variable", "name", changeItems, "select", items);
+        final XmlElement loop = parent.addElement(XSL, "for-each", "select", "$" + changeItems);
+        loop.addElement(XSL, "sequence", "select", ChangeData.call(changeFunction, dataNameCall(change.nameOfItem(),
+                changeItems), change.sideOfItem()));
     }
 
     // A Data entry written out in full, as a template would hold it: equal tokens write the same Data.
@@ -3421,7 +3442,10 @@ public final class XsltGenerator {
             out.add(zoneFunction());
         }
         if (changeFunctionWanted) {
-            out.addAll(ChangeData.functions(ns, changeFunction, changeNodeFunction));
+            out.addAll(ChangeData.functions(ns, changeFunction, changeNodeFunction, dataNameFunction));
+        }
+        if (dataNameFunctionWanted) {
+            out.add(ChangeData.nameFunction(dataNameFunction));
         }
         if (dataFunctionUsed) {
             final XmlElement function = XmlElement.create(XSL, "function", "name", "mcp:" + dataFunction, "as",

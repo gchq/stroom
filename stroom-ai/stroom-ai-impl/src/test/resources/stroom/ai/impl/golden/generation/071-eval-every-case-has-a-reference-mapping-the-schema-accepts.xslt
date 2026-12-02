@@ -54,7 +54,7 @@
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('_action', *[@key='_action'])"/>
+          <xsl:sequence select="mcp:data('action', *[@key='_action'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -71,7 +71,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:sequence select="mcp:data('_action', *[@key='_action'])"/>
+          <xsl:sequence select="mcp:data('action', *[@key='_action'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -92,7 +92,7 @@
               <xsl:value-of select="(*[@key='short_message'])[1]"/>
             </Description>
           </xsl:if>
-          <xsl:sequence select="mcp:data('_action', *[@key='_action'])"/>
+          <xsl:sequence select="mcp:data('action', *[@key='_action'])"/>
           <xsl:sequence select="mcp:data('disk', *[@key='_disk'])"/>
           <xsl:sequence select="mcp:data('percent_used', *[@key='_pct'])"/>
         </Alert>
