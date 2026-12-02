@@ -74,7 +74,7 @@ public final class XPathChecks {
     public static final int MAX_SOURCE_DOCUMENTS = 200;
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(XPathChecks.class);
-    private static final Pattern CONTROL = Pattern.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]");
+    private static final Pattern CONTROL = Pattern.compile("[\\x01-\\x08\\x0b\\x0c\\x0e-\\x1f]");
     private static final Pattern LITERAL = Pattern.compile("'[^']*'|\"[^\"]*\"");
     private static final Pattern VARIABLE = Pattern.compile("\\$[A-Za-z_]");
     private static final Pattern VARIABLE_NAME = Pattern.compile("\\$([A-Za-z_][\\w.-]*)");
@@ -151,14 +151,17 @@ public final class XPathChecks {
     }
 
     /// A record document as Stroom writes records, XML 1.1: control characters (an ANSI colour code's ESC, seen in
-    /// eval case 51) as character references, which XML 1.0 can't hold at all and the check's parser refused.
+    /// eval case 51) as character references, which XML 1.0 can't hold at all and the check's parser refused. A NUL
+    /// is dropped, as Stroom drops it from the records it writes: no XML version can hold one, even as a reference
+    /// (seen in chat 208, where `&#x0;` left the record out of the mapping's checks).
     ///
     /// @param document A record document.
-    /// @return It, as XML 1.1 if it holds control characters.
+    /// @return It without NULs, as XML 1.1 if it holds other control characters.
     public static String xml11(final String document) {
-        final Matcher matcher = CONTROL.matcher(document);
+        final String withoutNul = document.replace("\u0000", "");
+        final Matcher matcher = CONTROL.matcher(withoutNul);
         if (!matcher.find()) {
-            return document;
+            return withoutNul;
         }
         matcher.reset();
         final StringBuilder sb = new StringBuilder("<?xml version=\"1.1\"?>");

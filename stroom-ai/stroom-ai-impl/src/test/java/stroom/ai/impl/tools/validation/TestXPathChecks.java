@@ -20,6 +20,8 @@ import stroom.ai.impl.tools.validation.XPathChecks.Extraction;
 import stroom.ai.impl.tools.validation.XPathChecks.Findings;
 import stroom.ai.impl.workspace.SafePattern;
 
+import net.sf.saxon.s9api.SaxonApiException;
+import net.sf.saxon.s9api.XdmNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -321,6 +323,23 @@ class TestXPathChecks {
     void testControlCharactersMakeARecordXml11() {
         assertThat(XPathChecks.xml11("<a>\u001b[31m</a>")).isEqualTo("<?xml version=\"1.1\"?><a>&#x1B;[31m</a>");
         assertThat(XPathChecks.xml11("<a/>")).isEqualTo("<a/>");
+    }
+
+    @Test
+    void testANulInARecordIsDroppedAsStroomDropsIt() throws SaxonApiException {
+        // Seen in chat 208: a JSON body holding \u0000 became &#x0;, which no XML version allows, so the record
+        // was left out of the mapping's checks (Saxon SXXP0003). Stroom's own Events hold the text without it.
+        final List<String> documents = XPathChecks.jsonRecordDocuments(
+                "{\"body\": \"before\\u0000after\"}", JSON_NS);
+
+        assertThat(documents).singleElement().asString().doesNotContain("&#x0;");
+        final XdmNode parsed = LockedSaxon.parse(documents.getFirst());
+        assertThat(parsed.getStringValue()).isEqualTo("beforeafter");
+        assertThat(XPathChecks.xml11("<a>x\u0000y\u001b</a>")).isEqualTo("<?xml version=\"1.1\"?><a>xy&#x1B;</a>");
+        assertThat(XPathChecks.xml11("<a>x\u0000y</a>")).isEqualTo("<a>xy</a>");
+        // A NUL field separator is read as the build's sentinel before any record is made (StroomInput, decided
+        // 2026-12-02): that sentinel is left as it is.
+        assertThat(XPathChecks.xml11("<a>x\u2400y</a>")).isEqualTo("<a>x\u2400y</a>");
     }
 
     private static Extraction kv(final String key) {
