@@ -5881,8 +5881,12 @@ template on the cluster first, the index is made with dynamic mappings the templ
 is refused while Stroom reads that no index template matching the index is on the cluster (decided by the user
 2026-12-01; `ClusterTemplates`, read through the Elastic Index docs naming the index on the pipeline's cluster),
 naming the template to commit (`ClusterTemplates.refuseWithoutTemplate`, which reprocess_streams shares); where the
-templates can't be read (no such doc, or the cluster refuses), the approval still asks the user. A sample into
-an index this pipeline already wrote to (`IndexingRuns.freshIndex`) needs it to start fresh: a `drop_first` reply
+templates can't be read (no such doc, or the cluster refuses), the approval still asks the user. A further run of
+Events streams new to an index this pipeline already wrote to (`IndexingRuns.furtherRun`) adds them, nothing dropped
+(`adds to the index` in the approval, `index_run` in the reply), while its indexing code is the code it last indexed
+with (`IndexingCode`, recorded as `indexed_with` in its build record entry: the pipeline, its XSLTs and their imports,
+the index plan kept with the XSLT, the agreed template) and none of the Events it indexed was superseded since or
+shares a raw stream with the new ones. Otherwise the index needs to start fresh, saying why (`why_not_added`): a `drop_first` reply
 comes before the approval, with the `DELETE _data_stream/<index>` or `DELETE <index>` request shown for the cluster
 admin to copy (both, each saying which it is for, when no agreed template's body says which the index is), and the
 agent calls again with `index_dropped=true` once the user says it is done. A build's own Lucene
@@ -5900,8 +5904,9 @@ an existing empty index, or one that can't be looked up, is indexed into with a 
 * **Returns**: `filter_id`, `pipeline`, `scope` (a feed's `streams created from <start> to <end>`), `window` (a feed
   scope's), `events_from_pipeline`, `output_feed` with `output_note`, `enabled`, a hint (`wait_for_processing with
   filter_id=`), and `next`; a disabled filter adds
-  `pipeline_link`, what enabling does, `before_enabling` and `user_actions`; a `drop_first` reply in place of the
-  approval when the index must start fresh; an `index_exists` reply (`problem`, `exists_as`, `names`, `documents`,
+  `pipeline_link`, what enabling does, `before_enabling` and `user_actions`; `index_run` for a further indexing run
+  (`added: ...` or `started fresh: <why>`); a `drop_first` reply (with `why_not_added` for a further run) in place of
+  the approval when the index must start fresh; an `index_exists` reply (`problem`, `exists_as`, `names`, `documents`,
   `user_actions`, hint) when an Elasticsearch index already holds documents.
 * **Refuses**: no `pipeline_uuid`; a pipeline not the tools' own in a build; both or neither scope; `priority` out of
   range; no clean step (`step_sample (or step_records) ... until the verdict is clean`); a feed outside the build
@@ -5959,6 +5964,8 @@ streams nor remove a Lucene index's documents (seen: an index held each event tw
 stream reprocessed): a `drop_first` reply comes before the approval, then `index_dropped=true` (an Elasticsearch
 index still holding documents then gets `index_exists`); a build's own Lucene index is emptied once approved. A
 production Elasticsearch index is refused first, as in `create_processor_filter`, so `drop_first` never names one.
+Once approved, it records the pipeline's indexing code (`IndexingCode`, `indexed_with`) as what the index was written
+with, so `create_processor_filter`'s further runs of new Events add to it while that code is unchanged.
 
 * **Arguments**: `pipeline_uuid`, `stream_ids` (required; 1 to 10), `source_pipeline_uuid`, `index_dropped`,
   `template_committed_by_user`.
