@@ -240,6 +240,8 @@ public final class DraftMapping {
     private static final String EXTRACT = "extract";
     private static final String DATA_NAME = "data_name";
     private static final String GENERATOR = "EventSource/Generator";
+    // Values naming what emitted the events: Generator's.
+    private static final GeneratorValues.Verdict GENERATOR_NAMES = GeneratorValues.Verdict.NAMES;
     private static final String EVENTS = "events";
     // Said when the draft has no catalogue of event types to follow.
     private static final String UNCATALOGUED_NOTE = "No catalogue of event types yet: these rules are the draft's own "
@@ -2473,14 +2475,24 @@ public final class DraftMapping {
                 // An address home by name only where the values are addresses too (2026-12-01: a field named for
                 // an address holding a host name, or a service's name, failed the schema's IP pattern).
                 final boolean address = home.path().endsWith("/IPAddress");
-                final Predicate<String> named = n -> !"empty".equals(type(n)) && (FieldHomes.matches(home.regex(), n)
+                // Generator by its name and its values' shape (decided by the user 2026-12-02): the names of what
+                // emitted the events, which may differ per record.
+                final boolean generator = GENERATOR.equals(home.path());
+                final Pattern regex = generator
+                        ? FieldHomes.GENERATOR_NAMES
+                        : home.regex();
+                final Predicate<String> named = n -> !"empty".equals(type(n)) && (FieldHomes.matches(regex, n)
                         || byValue && FieldHomes.matches(FieldHomes.USER_BY_VALUE, n)
                            && FieldHomes.readsAsIdentifiers(values.get(n)));
                 // A long rendering of many lines restating the fields (Windows' rendered Message) is no Description;
                 // a short one-line one (Log Analytics' Activity) is (decided by the user 2026-12-01).
                 final boolean described = DESCRIPTION.equals(home.path());
                 final Predicate<String> fits = n -> named.test(n) && (!address || addresses(values.get(n)))
-                                                    && !(described && FieldHomes.longRenderings(values.get(n)));
+                                                    && !(described && FieldHomes.longRenderings(values.get(n)))
+                                                    && (!generator || generatorVerdict(n) == GENERATOR_NAMES);
+                if (generator) {
+                    generatorNotes(named, fits);
+                }
                 if (described) {
                     names.stream().filter(n -> !taken.contains(n) && named.test(n)
                                                && FieldHomes.longRenderings(values.get(n))).findFirst()
@@ -2492,7 +2504,9 @@ public final class DraftMapping {
                                                       + "say."));
                 }
                 if (address) {
-                    names.stream().filter(n -> !taken.contains(n) && named.test(n) && !fits.test(n)).findFirst()
+                    // Not a name the Generator takes (a Windows event's Source).
+                    names.stream().filter(n -> !taken.contains(n) && named.test(n) && !fits.test(n)
+                                               && !generatorCandidate(n)).findFirst()
                             .ifPresent(n -> notes.add("Worth a look: " + ToolText.repr(n) + " is named as "
                                                       + home.path() + " would be, but its values aren't IP "
                                                       + "addresses (e.g. "
@@ -2526,6 +2540,52 @@ public final class DraftMapping {
                           + "leave it out). Map the field that names it (a door, a reader, a switch, a host) to "
                           + "Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the "
                           + "sender's address, only when the record names none.");
+            }
+        }
+
+        // A field named as Generator might be ([FieldHomes#GENERATOR_NAMES]) whose values read as the names of
+        // what emitted the events.
+        private boolean generatorCandidate(final String name) {
+            return !"empty".equals(type(name)) && FieldHomes.matches(FieldHomes.GENERATOR_NAMES, name)
+                   && generatorVerdict(name) == GENERATOR_NAMES;
+        }
+
+        // What a field's values read as, for Generator: the build's source type field never is one (it says which
+        // source type a record is, not what emitted it).
+        private GeneratorValues.Verdict generatorVerdict(final String name) {
+            final String sourceTypeField = catalogue == null || catalogue.scope() == null
+                    ? null
+                    : catalogue.scope().sourceTypeField();
+            if (sourceTypeField != null && (name.equals(sourceTypeField)
+                                            || name.equals(sourceTypeField.replace('>', '.'))
+                                            || name.equals(sourceTypeField.replace('>', '/')))) {
+                return GeneratorValues.Verdict.NOT_NAMES;
+            }
+            return GeneratorValues.of(values.get(name));
+        }
+
+        // Where Generator is unclear, the draft says so and leaves it to the agent and the user: a field named as it
+        // whose values don't read as what emitted the events (a logger's class, a process's path), or more than one
+        // field that might be it.
+        private void generatorNotes(final Predicate<String> named, final Predicate<String> fits) {
+            final List<String> candidates = names.stream().filter(n -> !taken.contains(n) && named.test(n)).toList();
+            for (final String name : candidates) {
+                final List<String> held = values.get(name);
+                // A field of addresses (a firewall's source) is plainly no Generator: nothing to say.
+                if (!fits.test(name) && !(!held.isEmpty() && addresses(held))) {
+                    notes.add(ToolText.repr(name) + " would be " + GENERATOR + " by its name, but "
+                              + generatorVerdict(name).why() + (held.isEmpty()
+                            ? ""
+                            : " (e.g. " + ToolText.repr(held.getFirst()) + ")")
+                              + ": not drafted there. Generator is what emitted the event (an application, a "
+                              + "service, an OS component), and may differ per record; if no field names it, it "
+                              + "is a constant, so ask the user what writes these events.");
+                }
+            }
+            final List<String> fitting = candidates.stream().filter(fits).toList();
+            if (fitting.size() > 1) {
+                notes.add("More than one field may be " + GENERATOR + ": " + reprs(fitting) + "; the draft reads "
+                          + ToolText.repr(fitting.getFirst()) + ". Map the one naming what emitted each event.");
             }
         }
 

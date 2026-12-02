@@ -61,6 +61,16 @@ public final class FieldHomes {
     /// named isn't said to have a home either.
     public static final Pattern USER_BY_VALUE = Pattern.compile("^subject$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /// The names of the fields the draft tries as EventSource/Generator: the Generator home's, and the words a
+    /// record's source or provider goes by (a Windows event's Source, its System/Provider/@Name, an
+    /// EventSourceName). Candidates only: their values decide (decided by the user 2026-12-02). Kept apart from the
+    /// home's own pattern, which the kind-field and source-type checks read, so a provider's name stays a field
+    /// that may tell kinds apart.
+    public static final Pattern GENERATOR_NAMES = Pattern.compile("^(generator|app|app_?name|application|program"
+                                                                  + "|process_?name|logger|service|cef_?product"
+                                                                  + "|(event_?)?source(_?name)?"
+                                                                  + "|provider(_?name)?)$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     /// The fewest lines of a long rendering ([#longRenderings]).
     public static final int LONG_RENDERING_LINES = 3;
     /// The fewest characters of a long rendering.

@@ -4996,7 +4996,7 @@
      },
      {
       "path": "EventSource/Generator",
-      "value": "26_xml_fragments_windows_ns"
+      "field": "System/Provider/@Name"
      },
      {
       "path": "EventDetail/TypeId",
@@ -5013,11 +5013,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -5039,11 +5034,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "pair": {
          "list": "EventData/Data",
          "name_key": "@Name",
@@ -5061,11 +5051,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -5087,11 +5072,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "pair": {
          "list": "EventData/Data",
          "name_key": "@Name",
@@ -5109,11 +5089,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -5135,11 +5110,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "pair": {
          "list": "EventData/Data",
          "name_key": "@Name",
@@ -5151,11 +5121,6 @@
      {
       "name": "other",
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -5189,7 +5154,6 @@
     "'EventData/Data' is a name/value list of XML elements (each named by an attribute, holding one value): drafted as a Data per pair, each named by its pair's name, those the sample didn't show too. A pair whose name means an element is placed there by its field (`<list>[@Name='...']`), and written there only."
    ],
    "unmapped_fields": [
-    "System/Provider/@Name",
     "EventData/Data[@Name='TargetUserName']",
     "EventData/Data[@Name='TargetDomainName']",
     "EventData/Data[@Name='LogonType']",
@@ -6896,7 +6860,7 @@
      },
      {
       "path": "EventSource/Generator",
-      "field": "EventData/Data[@Name='ProcessName']"
+      "field": "System/Provider/@Name"
      },
      {
       "path": "EventDetail/TypeId",
@@ -6913,11 +6877,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -6939,11 +6898,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "pair": {
          "list": "EventData/Data",
          "name_key": "@Name",
@@ -6961,11 +6915,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -6987,11 +6936,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
@@ -7006,11 +6950,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -7032,11 +6971,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "PrivilegeList",
         "field": "EventData/Data[@Name='PrivilegeList']"
        }
@@ -7051,11 +6985,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -7077,8 +7006,8 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
+        "data_name": "ProcessName",
+        "field": "EventData/Data[@Name='ProcessName']"
        }
       ]
      },
@@ -7091,11 +7020,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -7117,11 +7041,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "pair": {
          "list": "EventData/Data",
          "name_key": "@Name",
@@ -7141,11 +7060,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
@@ -7160,11 +7074,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
@@ -7183,11 +7092,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
@@ -7202,11 +7106,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
@@ -7225,11 +7124,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
@@ -7246,11 +7140,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
@@ -7265,11 +7154,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
@@ -7303,11 +7187,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        },
@@ -7339,11 +7218,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
         "field": "EventData/Data[@Name='TargetUserName']"
        }
@@ -7358,11 +7232,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "TargetUserName",
@@ -7381,8 +7250,8 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
+        "data_name": "EventID",
+        "field": "System/EventID"
        }
       ]
      },
@@ -7397,11 +7266,6 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "ShareName",
         "field": "EventData/Data[@Name='ShareName']"
        }
@@ -7410,11 +7274,6 @@
      {
       "name": "other",
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "pair": {
@@ -7474,19 +7333,20 @@
    "notes": [
     "'EventData/Data[@Name='MemberName']' holds key/value pairs: 3 keys are fields of their own through pairs ('CN', 'OU', 'DC'), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
+    "\"EventData/Data[@Name='ProcessName']\" would be EventSource/Generator by its name, but its values don't read as names (numbers, ids, addresses, times, paths or sentences) (e.g. 'C:\\\\Windows\\\\System32\\\\cmd.exe'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events.",
     "Records hold several user fields: 'EventData/Data[@Name='TargetUserName']' (affected), 'EventData/Data[@Name='SubjectUserName']' (actor). EventSource/User is who acted (drafted as 'EventData/Data[@Name='SubjectUserName']'); for each kind, decide which field is the actor and which the user or account acted on, and map that one in the action element (e.g. Authenticate/User, or the object a Create, Update or Delete names), not as Data.",
     "One rule per value of 'System/EventID' (4624, 4625, 4634, 4647, 4648, 4672, 4688, 4689, 4697, 4719, 4720, 4722, 4723, 4724, 4725, 4726, 4728, 4729, 4740, 4767, 1102, 5140): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue.",
     "'EventData/Data' is a name/value list of XML elements (each named by an attribute, holding one value): drafted as a Data per pair, each named by its pair's name, those the sample didn't show too. A pair whose name means an element is placed there by its field (`<list>[@Name='...']`), and written there only."
    ],
    "unmapped_fields": [
-    "System/Provider/@Name",
     "EventData/Data[@Name='TargetUserName']",
     "EventData/Data[@Name='LogonType']",
     "EventData/Data[@Name='TargetServerName']",
     "EventData/Data[@Name='PrivilegeList']",
     "EventData/Data[@Name='NewProcessName']",
     "EventData/Data[@Name='CommandLine']",
+    "EventData/Data[@Name='ProcessName']",
     "EventData/Data[@Name='ServiceName']",
     "EventData/Data[@Name='ServiceFileName']",
     "EventData/Data[@Name='CategoryId']",
@@ -7761,7 +7621,7 @@
      },
      {
       "path": "EventSource/Generator",
-      "field": "service"
+      "value": "34_jsonl_schema_traps_nac"
      }
     ],
     "events": [
@@ -7781,6 +7641,11 @@
         "path": "EventDetail/Unknown/Data",
         "data_name": "result",
         "field": "result"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "service",
+        "field": "service"
        }
       ],
       "catch_all": true
@@ -7794,12 +7659,14 @@
    "kinds": [],
    "notes": [
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
+    "'service' would be EventSource/Generator by its name, but its values don't read as names (numbers, ids, addresses, times, paths or sentences) (e.g. '443/tcp'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
     "port",
-    "result"
+    "result",
+    "service"
    ],
    "fields_seen": [
     "time",
@@ -8124,12 +7991,12 @@
       "field": "Session_Id"
      },
      {
-      "path": "EventDetail/Description",
-      "field": "Details"
+      "path": "EventSource/Generator",
+      "field": "System/Provider/@Name"
      },
      {
-      "path": "EventSource/Generator",
-      "value": "35_xml_fragments_secretserver_messages"
+      "path": "EventDetail/Description",
+      "field": "Details"
      },
      {
       "path": "EventDetail/TypeId",
@@ -8146,11 +8013,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -8319,11 +8181,6 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
         "data_name": "EventID",
         "field": "System/EventID"
        },
@@ -8422,11 +8279,6 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
         "data_name": "EventID",
         "field": "System/EventID"
        },
@@ -8486,11 +8338,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -8592,11 +8439,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -8719,11 +8561,6 @@
        },
        {
         "path": "EventDetail/Process/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Process/Data",
         "data_name": "EventID",
         "field": "System/EventID"
        },
@@ -8793,11 +8630,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -8893,11 +8725,6 @@
        },
        {
         "path": "EventDetail/Update/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Update/Data",
         "data_name": "EventID",
         "field": "System/EventID"
        },
@@ -8967,11 +8794,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -9053,11 +8875,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -9143,11 +8960,6 @@
      {
       "name": "other",
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -9375,7 +9187,6 @@
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
-    "System/Provider/@Name",
     "System/EventID",
     "System/Level",
     "System/Task",
@@ -9614,7 +9425,7 @@
      },
      {
       "path": "EventSource/Generator",
-      "value": "36_xml_fragments_secretserver_whole_export"
+      "field": "System/Provider/@Name"
      },
      {
       "path": "EventDetail/TypeId",
@@ -9645,11 +9456,6 @@
        {
         "path": "EventDetail/Authenticate/User/Id",
         "field": "By_User"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
@@ -9736,11 +9542,6 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
         "data_name": "EventID",
         "field": "System/EventID"
        },
@@ -9800,11 +9601,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -9880,11 +9676,6 @@
      {
       "name": "other",
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -9992,7 +9783,6 @@
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
-    "System/Provider/@Name",
     "System/EventID",
     "System/Level",
     "System/Task",
@@ -10225,12 +10015,12 @@
       "field": "Session_Id"
      },
      {
-      "path": "EventDetail/Description",
-      "field": "Details"
+      "path": "EventSource/Generator",
+      "field": "System/Provider/@Name"
      },
      {
-      "path": "EventSource/Generator",
-      "value": "36_xml_fragments_secretserver_whole_export"
+      "path": "EventDetail/Description",
+      "field": "Details"
      },
      {
       "path": "EventDetail/TypeId",
@@ -10261,11 +10051,6 @@
        {
         "path": "EventDetail/Authenticate/User/Id",
         "field": "By_User"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
@@ -10372,11 +10157,6 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
         "data_name": "EventID",
         "field": "System/EventID"
        },
@@ -10441,11 +10221,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -10521,11 +10296,6 @@
      {
       "name": "other",
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -10660,7 +10430,6 @@
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
-    "System/Provider/@Name",
     "System/EventID",
     "System/Level",
     "System/Task",
@@ -11987,6 +11756,7 @@
    ],
    "notes": [
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
+    "'eventSource' would be EventSource/Generator by its name, but its values are dotted names (a service's address, a package): unclear whether they name what emitted the event (e.g. 'signin.amazonaws.com'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events.",
     "Fields that may each be the record's own id (EventSource/EventId): 'userIdentity.principalId', 'eventID', every value different: map the one that identifies the record, if any.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map the field that names it (a door, a reader, a switch, a host) to Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none.",
     "One rule per value of 'userIdentity.type' (IAMUser): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
@@ -12154,12 +11924,12 @@
       "value": "TODO e.g. Prod"
      },
      {
-      "path": "EventSource/Generator",
-      "field": "logger"
-     },
-     {
       "path": "EventDetail/Description",
       "field": "message"
+     },
+     {
+      "path": "EventSource/Generator",
+      "value": "41_java_multiline_app"
      }
     ],
     "events": [
@@ -12179,6 +11949,11 @@
         "path": "EventDetail/Unknown/Data",
         "data_name": "thread",
         "field": "thread"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "logger",
+        "field": "logger"
        }
       ],
       "catch_all": true
@@ -12204,6 +11979,7 @@
    "notes": [
     "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
+    "'logger' would be EventSource/Generator by its name, but its values are classes' paths, components inside the application (such as a logger's class), not what emitted the event (e.g. 'com.acme.billing.InvoiceService'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map the field that names it (a door, a reader, a switch, a host) to Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
@@ -12211,7 +11987,8 @@
    ],
    "unmapped_fields": [
     "level",
-    "thread"
+    "thread",
+    "logger"
    ],
    "time_zones": {
     "examples": {
@@ -12270,12 +12047,12 @@
       "value": "TODO e.g. Prod"
      },
      {
-      "path": "EventSource/Generator",
-      "field": "logger"
-     },
-     {
       "path": "EventDetail/Description",
       "field": "message"
+     },
+     {
+      "path": "EventSource/Generator",
+      "value": "41_java_multiline_app"
      }
     ],
     "events": [
@@ -12295,6 +12072,11 @@
         "path": "EventDetail/Unknown/Data",
         "data_name": "thread",
         "field": "thread"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "logger",
+        "field": "logger"
        }
       ],
       "catch_all": true
@@ -12320,6 +12102,7 @@
    "notes": [
     "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
+    "'logger' would be EventSource/Generator by its name, but its values are classes' paths, components inside the application (such as a logger's class), not what emitted the event (e.g. 'com.acme.billing.InvoiceService'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events.",
     "'message' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map the field that names it (a door, a reader, a switch, a host) to Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
@@ -12327,7 +12110,8 @@
    ],
    "unmapped_fields": [
     "level",
-    "thread"
+    "thread",
+    "logger"
    ],
    "time_zones": {
     "examples": {
@@ -21295,7 +21079,7 @@
      },
      {
       "path": "EventSource/Generator",
-      "value": "Secret Server"
+      "field": "System/Provider/@Name"
      },
      {
       "path": "EventDetail/TypeId",
@@ -21326,11 +21110,6 @@
        {
         "path": "EventDetail/Authenticate/User/Id",
         "field": "By_User"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
        },
        {
         "path": "EventDetail/Authenticate/Data",
@@ -21377,11 +21156,6 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
         "data_name": "EventID",
         "field": "System/EventID"
        },
@@ -21406,11 +21180,6 @@
        }
       ],
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -21451,11 +21220,6 @@
      {
       "name": "other",
       "fields": [
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Name",
-        "field": "System/Provider/@Name"
-       },
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "EventID",
@@ -21512,7 +21276,6 @@
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
-    "System/Provider/@Name",
     "System/EventID",
     "User",
     "Action",
@@ -27981,7 +27744,7 @@
      },
      {
       "path": "EventSource/Generator",
-      "field": "app"
+      "value": "NetScaler"
      }
     ],
     "events": [
@@ -27991,6 +27754,11 @@
        {
         "path": "EventDetail/TypeId",
         "value": "Other"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "app",
+        "field": "app"
        },
        {
         "path": "EventDetail/Unknown/Data",
@@ -28069,10 +27837,12 @@
     "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'time' (event time, in 100% of records, MMM dd HH:mm:ss); 'app' (a time its name says nothing of, in 100% of records, MM/dd/yyyy); 'Start_time' (may be the event's time or something else's (a creation, a period's start or end): check, in 50% of records, MM/dd/yyyy:HH:mm:ss z); 'End_time' (may be the event's time or something else's (a creation, a period's start or end): check, in 50% of records, MM/dd/yyyy:HH:mm:ss z). EventTime/TimeCreated reads 'time'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
+    "'app' would be EventSource/Generator by its name, but its values don't read as names (numbers, ids, addresses, times, paths or sentences) (e.g. '10/13/2026'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
+    "app",
     "Context",
     "Nat_ip",
     "Vserver",

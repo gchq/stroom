@@ -631,6 +631,12 @@ final class CatalogueTranslation {
                 // Placed (written to an element, not also_data): the element holds it, searched there.
                 continue;
             }
+            if (atGenerator(code, common) || atGenerator(code, fields)) {
+                // What emitted the event, its Generator (decided by the user 2026-12-02): searched there, so the
+                // code is kept without a Data copy.
+                read.add(code);
+                continue;
+            }
             final String dataName = vendorCodeName(code, "json".equals(mapping.get("input"))
                                                           || MappingFacts.heldJsonField(
                     JsonValues.strings(mapping.get("json_fields")), code) != null);
@@ -1039,6 +1045,12 @@ final class CatalogueTranslation {
                 .filter(name -> !taken.contains(name) && !notMapped.contains(name)
                                 && !NullSafe.isEmptyCollection(values.get(name)))
                 .toList();
+    }
+
+    // Whether entries read the field, whole, as EventSource/Generator.
+    private static boolean atGenerator(final String field, final List<Map<String, Object>> entries) {
+        return entries.stream().anyMatch(entry -> "EventSource/Generator".equals(entry.get(PATH))
+                                                  && field.equals(entry.get(FIELD)));
     }
 
     // The fields a way tests for a code (equals, one_of; not a not), but the source type field.
