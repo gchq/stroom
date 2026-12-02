@@ -252,12 +252,14 @@ if compgen -G  "${cache_dir_base}/from_*" > /dev/null; then
 fi
 
 # This stops warnings if the cache is not there
-cache_from_args=()
+cache_args=()
 if [[ -f "$cache_dir_from/index.json" ]]; then
   echo -e "${GREEN}Using buildx cache ${BLUE}${cache_dir_from}${NC}"
-  cache_from_args=( "--cache-from=type=local,src=${cache_dir_from}" )
+  cache_args=( "--cache-from=type=local,src=${cache_dir_from}" )
 else
   echo -e "${GREEN}No buildx cache found at ${BLUE}${cache_dir_from}${NC}"
+  # No existing cache so write out to the cache dir at the end of the build
+  cache_args=( "--cache-to=type=local,dest=${cache_dir_from},mode=max" )
 fi
 
 [[ -n "${GRP_END}" ]] && echo "::endgroup::"
@@ -276,8 +278,7 @@ echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
 time docker buildx build \
   --tag "${image_tag}" \
   "${build_args[@]}" \
-  "${cache_from_args[@]}" \
-  "--cache-to=type=local,dest=${cache_dir_from},mode=max" \
+  "${cache_args[@]}" \
   --load \
   "${local_repo_root}/container_build/docker_java"
 
