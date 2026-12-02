@@ -58,7 +58,7 @@ RUN set -eu; \
       https://download.docker.com/linux/centos/docker-ce.repo \
       -o /etc/yum.repos.d/docker-ce.repo; \
     microdnf install -y --nodocs \
-      docker-ce-cli\
+      docker-ce-cli
 
 # Pass in the uid/gid of the running user so we can use the same user id
 # in the container so that any files created can be read outside the
