@@ -79,6 +79,20 @@ class TestErrorTriage {
     }
 
     @Test
+    void anXsltStepPastItsElementLimitSaysToSplitWhereTheRecordsSit() {
+        // Stroom's XsltFilter message, past stroom.pipeline.xslt.maxElements: it had been "Fatal error stops
+        // processing", saying nothing of the SplitFilter.
+        final ErrorTriage.Classified limit = RULES.classify("FATAL", "translationFilter", false,
+                "Max element count of 1000000 has been exceeded. Please ensure a split filter is present and is "
+                + "configured correctly for this pipeline.");
+
+        assertThat(limit.classification()).isEqualTo(ErrorTriage.BLOCKING);
+        assertThat(limit.cause()).isTrue();
+        assertThat(limit.reason()).contains("stroom.pipeline.xslt.maxElements", "splitDepth",
+                "update_pipeline split={depth:", "adds one after the parser");
+    }
+
+    @Test
     void aJsonStringCutByTheParserIsForReviewWithTheProperty() {
         // Found testing awkward values (2026-11-18; seen as a warning in chat 181): the JSON parser cut a value past
         // its 10,000 characters, and the inherited element's warning was benign, so step_sample said "clean" and the

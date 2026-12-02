@@ -32,6 +32,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -1459,15 +1460,21 @@ public final class SampleProfiler {
         final List<String> lines = ToolText.nonBlankLines(text);
         final Map<String, Object> result = map("characters", ToolText.len(sample), "lines", lines.size());
         StroomInput.removedNote(List.of(sample)).ifPresent(note -> result.put("removed_characters", note));
+        // Field separators Stroom's parser would take out: read as their sentinels (above), with the readers that
+        // write them for create_pipeline.
+        final List<Map<String, Object>> readers = StroomInput.readers(List.of(sample));
+        if (!readers.isEmpty()) {
+            result.put("readers", readers);
+        }
         if (text.startsWith("<") && !ToolText.match(SYSLOG_5424, text) && !ToolText.match(SYSLOG_3164, text)) {
             final Map<String, Object> xml = profileXml(text, result, maxRecords);
             if (xml != null) {
-                return xml;
+                return withSplit(xml, text);
             }
         }
         final Map<String, Object> json = profileJson(text, lines, result, maxRecords);
         if (json != null) {
-            return json;
+            return withSplit(json, text);
         }
         final Map<String, Object> directed = directiveLog(lines);
         if (directed != null) {
@@ -1487,6 +1494,42 @@ public final class SampleProfiler {
             return line;
         }
         return profileDelimited(text, lines, result, maxRecords);
+    }
+
+    /// Where an XML or JSON document's records sit as its parser writes it (`split_depth`, a SplitFilter's
+    /// splitDepth), and a warning when the one document holds more elements than the XSLT step takes
+    /// (`stroom.pipeline.xslt.maxElements`, 1,000,000 by default), which stops it with a fatal error unless a
+    /// SplitFilter at that depth cuts it into chunks.
+    ///
+    /// @param found The profile.
+    /// @param text  The text profiled.
+    /// @return The profile, with them where they are known.
+    static Map<String, Object> withSplit(final Map<String, Object> found, final String text) {
+        final Object format = found.get("format");
+        final Optional<RecordDepth.Found> read;
+        if (XML.equals(format)) {
+            read = RecordDepth.ofXml(text);
+        } else if (JSON_ARRAY.equals(format) || JSON_OBJECT.equals(format) || JSON_LINES.equals(format)) {
+            // As create_pipeline sets the JSON parser: a JSON array's items each a record, with no root map.
+            read = RecordDepth.ofJson(text, !JSON_ARRAY.equals(format));
+        } else {
+            read = Optional.empty();
+        }
+        if (read.isEmpty() || read.get().depth() == 0) {
+            return found;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(found);
+        out.put("split_depth", read.get().depth());
+        if (read.get().overLimit()) {
+            out.put("split_warning", "This one document holds " + read.get().elements() + " elements as its "
+                                     + "parser writes it, more than the XSLT step takes (stroom.pipeline.xslt."
+                                     + "maxElements, " + RecordDepth.MAX_ELEMENTS + " by default): it would stop "
+                                     + "with a fatal error. The pipeline needs a SplitFilter after the parser at "
+                                     + "splitDepth " + read.get().depth() + " (where the records sit): "
+                                     + "create_pipeline or update_pipeline split={depth: " + read.get().depth()
+                                     + "} sets the template's, or adds one where it has none.");
+        }
+        return out;
     }
 
     private static Map<String, Object> with(final Map<String, Object> result, final Object... keysAndValues) {
