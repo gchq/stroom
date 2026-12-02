@@ -108,6 +108,8 @@ public final class SampleProfiler {
     /// Lines read when looking for those that aren't what the rest are (a JSON line cut short, a row short of a
     /// column).
     public static final int MALFORMED_SCAN = 5000;
+    // The most characters of key=value lines the inferred split is run over to find those it wouldn't parse.
+    private static final int UNPARSED_SCAN_CHARS = 500_000;
     /// The most records profiled.
     public static final int MAX_RECORDS = 200;
     /// The deepest an object is flattened into fields ([#flatten(Object)]): past it, a guard only.
@@ -1291,9 +1293,17 @@ public final class SampleProfiler {
     // The key=value lines the inferred split (build_data_splitter's) wouldn't parse, though they hold a pair: text
     // around the pairs it doesn't read (seen in lane 2b, 2026-12-02: a line holding `[Remote ip = 10.1.2.3]` matched
     // nothing, and only build_data_splitter's dry run said so). Said early, with the lines; none where the split
-    // can't be run.
-    private static List<Map<String, Object>> unparsed(final List<String> scanned,
+    // can't be run. Run over the lines up to UNPARSED_SCAN_CHARS (seen: 5,000 lines of 8,000 characters each took
+    // longer than the whole profile may), so a long sample's later lines are left to build_data_splitter.
+    private static List<Map<String, Object>> unparsed(final List<String> lines,
                                                       final List<Map<String, Object>> already) {
+        int chars = 0;
+        int end = 0;
+        while (end < lines.size() && chars + lines.get(end).length() <= UNPARSED_SCAN_CHARS) {
+            chars += lines.get(end).length();
+            end++;
+        }
+        final List<String> scanned = lines.subList(0, end);
         final Set<Object> flagged = new HashSet<>();
         already.forEach(entry -> flagged.add(entry.get("line")));
         final Set<String> unmatched;
