@@ -103,6 +103,7 @@ docker_login() {
             --password-stdin \
             >/dev/null 2>&1
         echo -e "Successfully logged in to docker"
+        export IS_DOCKER_LOGGED_IN=true
       #fi
     else
       echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
@@ -351,7 +352,7 @@ end_log_group
 
 # Each 'function' is responsible for log grouping so the function
 # can use more than one log group if it wants
-echo -e "${GREEN}Running image ${BLUE}${image_tag}${NC} with command${BLUE}" \
+echo -e "${GREEN}Running image ${BLUE}${image_tag}${GREEN} with command${BLUE}" \
   "${run_cmd[@]}" "${NC}"
 
 docker run \
@@ -375,5 +376,4 @@ docker run \
   "${image_tag}" \
   "${run_cmd[@]}"
 
-echo -e "${GREEN}Finished running image ${BLUE}${image_tag}${NC} with command${BLUE}" \
-  "${run_cmd[@]}" "${NC}"
+echo -e "${GREEN}Finished running image ${BLUE}${image_tag}${NC}"
