@@ -70,7 +70,10 @@ final class EmptyFields {
         }
         final List<String> out = new ArrayList<>();
         for (final PlannedField field : fields) {
-            if (!filled.contains(field.name())) {
+            // A flattened field holds an object: filled when any key below it is.
+            final boolean keyFilled = field.isFlattened()
+                                      && filled.stream().anyMatch(f -> f.startsWith(field.name() + "."));
+            if (!filled.contains(field.name()) && !keyFilled) {
                 out.add(field.name() + (NullSafe.isBlankString(field.source())
                         ? ""
                         : " <- " + field.source()));

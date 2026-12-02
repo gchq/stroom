@@ -30,6 +30,7 @@ import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader.RawHead;
+import stroom.ai.impl.tools.streams.StreamSummaries;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
@@ -125,6 +126,42 @@ class TestDraftIndexMappingTool {
                 .containsEntry("EventDetail/Authenticate/User/Id", "User.Id");
         assertThat(names.keySet()).noneMatch(source -> source.contains("/Data"));
         assertThat(field(result, "Authenticate.Outcome.Success").get("type")).isEqualTo("boolean");
+    }
+
+    // Lane 11 (2026-12-02), eval case 134: a structured old/new value written as nested Data, planned by its shape
+    // (decided by the user, 2026-12-02): StrongAuthenticationMethod's names are the same in each event, a field
+    // each; AdditionalDetails' vary, one flattened field for Elasticsearch, left out of a Lucene index and said.
+    @Test
+    @SuppressWarnings("unchecked")
+    void nestedDataIsPlannedByItsShapeAndNamedAsThePlansFieldsAre() {
+        world.summarised(StreamSummaries.summariseEventRecords(List.of(nestedEvents("6", "A1"),
+                nestedEvents("7", "B1"), nestedEvents("6", "C1")), 200));
+        final String sam = "EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']";
+        final String details = "EventDetail/Update/After/User/Data[@Name='AdditionalDetails']";
+
+        final Map<String, Object> ecs = draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        final Map<String, Object> flat = draft(Map.of("backend", "lucene", "convention", "stroom-flat"), agreeing());
+
+        assertThat(field(ecs, "firewall_edge.after.strong_authentication_method.method_type").get("source"))
+                .isEqualTo(sam + "/Data/Data[@Name='MethodType']/@Value");
+        assertThat(field(ecs, "firewall_edge.after.additional_details"))
+                .containsEntry("type", "flattened")
+                .containsEntry("source", details);
+        assertThat((List<String>) ecs.get("nested_data")).hasSize(2);
+        // Nothing of either is said to be unread or unmapped.
+        assertThat((List<String>) ecs.get("populated_paths_not_mapped")).noneMatch(path -> path.contains("/Data"));
+        assertThat(ecs).doesNotContainKeys("data_sources", "fields_not_in_sample");
+        assertThat(ecs.get("problems")).isEqualTo(List.of());
+        assertThat(ToolJson.dumps(ecs.get("rendered"))).contains("\"additional_details\": {\"type\": \"flattened\"");
+
+        assertThat(field(flat, "AfterStrongAuthenticationMethodMethodType").get("source"))
+                .isEqualTo(sam + "/Data/Data[@Name='MethodType']/@Value");
+        assertThat(fieldNames(flat)).noneMatch(name -> name.contains("AdditionalDetails"));
+        assertThat((List<String>) flat.get("nested_data")).anyMatch(note -> note.startsWith("left out: " + details)
+                                                                            && note.contains("no dynamic mapping"));
+        // Left out, so listed as not mapped: the user is to be asked.
+        assertThat((List<String>) flat.get("populated_paths_not_mapped")).contains(details);
+        assertThat(flat.get("problems")).isEqualTo(List.of());
     }
 
     @Test
@@ -935,6 +972,19 @@ class TestDraftIndexMappingTool {
                 ToolJson.dumps(arguments)), IndexingWorld.noForms());
         assertThat(result.isError()).as(result.text()).isTrue();
         return result.text();
+    }
+
+    // An Update event with a structured new value as nested Data (Lane 11): StrongAuthenticationMethod's items, and
+    // AdditionalDetails' name/value items, one of whose names differs in each event.
+    private static String nestedEvents(final String methodType, final String detail) {
+        return "<Events xmlns=\"event-logging:3\"><Event><EventTime><TimeCreated>2026-11-20T08:16:49.863Z"
+               + "</TimeCreated></EventTime><EventSource><System><Name>Directory</Name></System></EventSource>"
+               + "<EventDetail><TypeId>Update user</TypeId><Update><After><User><Id>ari</Id>"
+               + "<Data Name=\"StrongAuthenticationMethod\"><Data Name=\"1\"><Data Name=\"MethodType\" Value=\""
+               + methodType + "\"/><Data Name=\"Default\" Value=\"true\"/></Data></Data>"
+               + "<Data Name=\"AdditionalDetails\"><Data Name=\"UserType\" Value=\"Member\"/><Data Name=\""
+               + detail + "\" Value=\"x\"/><Data Name=\"" + detail + "b\" Value=\"y\"/></Data>"
+               + "</User></After></Update></EventDetail></Event></Events>";
     }
 
     private ToolCallContext agreeing() {

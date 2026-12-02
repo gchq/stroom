@@ -109,11 +109,14 @@ public final class FieldPlans {
         return out;
     }
 
-    /// Whether a plan source names this event path: `*` stands for one element, as in the XPath it is
+    /// Whether a plan source names this event path, step by step as the XPath it is: `*` stands for one element
     /// (EventDetail/Network/*/Source/Device/IPAddress names the source address of a Permit, a Deny, a Connect...),
     /// and `//` for any elements between (EventDetail//Object/Name names View/Object/Name and
     /// Export/Source/Object/Name). Seen: an agent's EventDetail//Object/Name taken as matching nothing, its paths
     /// reported as not mapped. An absence test (`TypeId[not(...)]`, as [#orElse] writes) names the path it tests.
+    /// A step's predicate is matched as it is; a step without one names the element whatever the path's predicate
+    /// (`Data/Data` reads `Data[@Name='a']/Data`), and one naming a position of nested Data (`Data[@Name='2']`)
+    /// names the path's pooled step (`Data`, [NestedData]).
     ///
     /// @param source A plan field's source.
     /// @param path   An event path, e.g. `EventDetail/View/Object/Name`.
@@ -127,26 +130,71 @@ public final class FieldPlans {
         if (!plain.equals(source)) {
             return sourceMatches(plain, path);
         }
-        if (!wild(source)) {
-            return source.equals(path);
-        }
-        if (!source.contains("//")) {
-            final String[] want = ToolText.strip(source, "/").split("/", -1);
-            final String[] have = ToolText.strip(path, "/").split("/", -1);
-            if (want.length != have.length) {
-                return false;
-            }
-            for (int i = 0; i < want.length; i++) {
-                if (!"*".equals(want[i]) && !want[i].equals(have[i])) {
-                    return false;
-                }
-            }
+        if (source.equals(path)) {
             return true;
         }
-        final String regex = (source.startsWith("//")
-                ? "(?:[^/]+/)*"
-                : "") + descendants(ToolText.strip(source, "/"));
-        return Pattern.compile(regex, Pattern.DOTALL).matcher(ToolText.strip(path, "/")).matches();
+        final List<String> want = new ArrayList<>(steps(ToolText.strip(source, "/")));
+        if (source.startsWith("//")) {
+            want.addFirst("");
+        }
+        return stepsMatch(want, 0, steps(ToolText.strip(path, "/")), 0);
+    }
+
+    /// Whether a plan source reads a nested Data or anything below it: a branch, or the start of one, names its
+    /// path.
+    ///
+    /// @param source A plan field's source.
+    /// @param path   A nested Data's path, e.g. `EventDetail/Update/After/User/Data[@Name='Roles']`.
+    /// @return True if it does.
+    public static boolean readsWithin(final String source, final String path) {
+        if (source == null || source.isEmpty() || source.startsWith("@")) {
+            return false;
+        }
+        for (final String branch : branches(withoutAbsenceTests(source))) {
+            final List<String> steps = steps(branch);
+            for (int n = steps.size(); n > 0; n--) {
+                final String start = String.join("/", steps.subList(0, n));
+                if (!start.isEmpty() && !start.endsWith("/") && sourceMatches(start, path)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // The source's steps from i match the path's from j: an empty step (from //) any steps between.
+    private static boolean stepsMatch(final List<String> want, final int i, final List<String> have, final int j) {
+        if (i == want.size()) {
+            return j == have.size();
+        }
+        if (want.get(i).isEmpty()) {
+            for (int k = j; k <= have.size(); k++) {
+                if (stepsMatch(want, i + 1, have, k)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return j < have.size() && stepMatches(want.get(i), have.get(j)) && stepsMatch(want, i + 1, have, j + 1);
+    }
+
+    // One step: the element's name (or *), then the predicate if the source has one.
+    private static boolean stepMatches(final String want, final String have) {
+        final int wantAt = want.indexOf('[');
+        final int haveAt = have.indexOf('[');
+        final String wantName = wantAt < 0
+                ? want
+                : want.substring(0, wantAt);
+        final String haveName = haveAt < 0
+                ? have
+                : have.substring(0, haveAt);
+        if (!"*".equals(wantName) && !wantName.equals(haveName)) {
+            return false;
+        }
+        if (wantAt < 0) {
+            return true;
+        }
+        return want.equals(have) || NestedData.pooled(want).equals(have);
     }
 
     /// A source reading one path, else (for an event without it) another: a union of the first and the second
@@ -191,44 +239,14 @@ public final class FieldPlans {
         return out.toString();
     }
 
-    // The source as a regex: '*' one element, '//' any elements between, the rest as it is.
-    private static String descendants(final String source) {
-        final StringBuilder sb = new StringBuilder();
-        final StringBuilder literal = new StringBuilder();
-        int i = 0;
-        while (i < source.length()) {
-            if (source.charAt(i) == '*') {
-                sb.append(quote(literal)).append("[^/]+");
-                i++;
-            } else if (source.startsWith("//", i)) {
-                sb.append(quote(literal)).append("/(?:[^/]+/)*");
-                i += 2;
-            } else {
-                literal.append(source.charAt(i));
-                i++;
-            }
-        }
-        return sb.append(quote(literal)).toString();
-    }
-
-    private static String quote(final StringBuilder literal) {
-        final String text = literal.toString();
-        literal.setLength(0);
-        return text.isEmpty()
-                ? ""
-                : Pattern.quote(text);
-    }
-
     /// @param source     A plan field's source.
     /// @param population The % of events each path is populated in.
-    /// @return How often the source is populated: a wildcard's paths summed (an event has one Network action), at
-    /// most 100; null if none of its paths is.
+    /// @return How often the source is populated: its path's share, else the shares of the paths it names summed
+    /// (a wildcard's: an event has one Network action), at most 100; null if none of its paths is.
     public static Double populationOf(final String source, final Map<String, ? extends Number> population) {
-        if (!wild(source)) {
-            final Number share = population.get(source);
-            return share == null
-                    ? null
-                    : share.doubleValue();
+        final Number exact = population.get(source);
+        if (exact != null && !wild(source)) {
+            return exact.doubleValue();
         }
         double sum = 0;
         boolean hit = false;
@@ -305,6 +323,7 @@ public final class FieldPlans {
         types.put("boolean", "boolean");
         types.put("ip", "ip");
         types.put(PlannedField.CONSTANT, "constant_keyword");
+        types.put(PlannedField.FLATTENED, "flattened");
         return Collections.unmodifiableMap(types);
     }
 }

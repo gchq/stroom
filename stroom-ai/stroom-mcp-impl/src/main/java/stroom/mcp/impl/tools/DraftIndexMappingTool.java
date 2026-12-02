@@ -41,6 +41,7 @@ import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.GroupedFields;
 import stroom.ai.impl.tools.indexing.IndexTemplates;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
+import stroom.ai.impl.tools.indexing.NestedData;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.instructions.AgentKnowledge;
@@ -72,6 +73,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -649,6 +651,11 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             withExtras(fields, extras, draftNotes);
             tools.removeAll(extras.stream().map(PlannedField::name).toList());
         }
+        // Nested Data (a structured old/new value), named as the plan names its fields: after the example, so its
+        // names are the example's style (decided by the user, 2026-12-02).
+        final NestedData.Planned nested = nestedData(events, backend, fields, profile, own);
+        fields.addAll(nested.fields());
+        nested.fields().forEach(field -> tools.add(field.name()));
         String timeField = fields.stream()
                 .filter(f -> "EventTime/TimeCreated".equals(f.source()))
                 .map(PlannedField::name)
@@ -745,6 +752,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         if (!ecsData.isEmpty()) {
             result.put("ecs_data_elements", ecsData);
+        }
+        if (!nested.notes().isEmpty()) {
+            result.put("nested_data", nested.notes());
         }
         if (!draftNotes.isEmpty()) {
             result.put("draft_notes", draftNotes);
@@ -910,6 +920,26 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             fields.add(PlannedField.of(name, type, path));
             added++;
         }
+    }
+
+    // The sample's nested Data planned by its shape (NestedData): named as the plan's fields are (their style, else the
+    // convention's structure), under the source's own namespace for ECS; one a field reads already is left to it.
+    private static NestedData.Planned nestedData(final Map<String, Object> events,
+                                                 final String backend,
+                                                 final List<PlannedField> fields,
+                                                 final Map<String, Object> profile,
+                                                 final String own) {
+        final List<String> names = fields.stream().map(PlannedField::name).toList();
+        final boolean nested = "nested".equals(profile.get("structure"));
+        final String style = Objects.requireNonNullElse(ExampleNames.exampleNaming(names), nested
+                ? "ecs"
+                : "pascal");
+        final boolean dotted = ExampleNames.exampleNaming(names) == null
+                ? nested
+                : ExampleNames.exampleDotted(names);
+        return NestedData.plan(NestedData.held(events), backend, new NestedData.Naming(style, dotted, own),
+                new LinkedHashSet<>(names),
+                path -> fields.stream().anyMatch(field -> FieldPlans.readsWithin(field.source(), path)));
     }
 
     // The agent's extra fields in the plan: one named as a field already planned replaces it, said in the notes.

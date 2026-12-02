@@ -69,6 +69,10 @@ public record PlannedField(String name,
     public static final String OBJECT = "object";
     /// The type of a field holding one value in every document ([#constant()]), only on the user's request.
     public static final String CONSTANT = "constant";
+    /// The type of an Elasticsearch field holding a nested Data's names and values as one object, whatever its names
+    /// ([NestedData]): its source is the nested Data, each name below it a key (`<field>.<name>`), mapped
+    /// `flattened`. Lucene has no such field.
+    public static final String FLATTENED = "flattened";
 
     /// Fills in the defaults for nulls; a constant field has no source.
     public PlannedField {
@@ -138,11 +142,11 @@ public record PlannedField(String name,
         if (fields == null) {
             return null;
         }
-        // object and constant only as given: any other type is one of the logical types, refused in the
+        // object, constant and flattened only as given: any other type is one of the logical types, refused in the
         // established words, which list the logical types alone.
         final Object given = fields.input().get("type");
         final boolean constant = CONSTANT.equals(given);
-        final List<String> types = OBJECT.equals(given) || constant
+        final List<String> types = OBJECT.equals(given) || constant || FLATTENED.equals(given)
                 ? List.of(String.valueOf(given))
                 : FieldPlans.LOGICAL_TYPES;
         final PlannedField field = new PlannedField(
@@ -167,6 +171,10 @@ public record PlannedField(String name,
         } else if (fields.ok() && fields.has("value")) {
             fields.valueError("value is for a field of type constant (one value in every document), not "
                               + field.type());
+        }
+        if (fields.ok() && field.isFlattened() && (field.transform() != null || !field.items().isEmpty())) {
+            fields.valueError("a field of type flattened holds a nested Data's names and values as they are: no "
+                              + "transform or items");
         }
         if (fields.ok()) {
             final String wrong = objectProblem(field);
@@ -246,6 +254,11 @@ public record PlannedField(String name,
     /// @return True for a field holding one value in every document ([#constant()]).
     public boolean isConstant() {
         return CONSTANT.equals(type);
+    }
+
+    /// @return True for a field holding a nested Data's names and values as one object ([#FLATTENED]).
+    public boolean isFlattened() {
+        return FLATTENED.equals(type);
     }
 
     /// Each item as a field of the index on its own, as an index template maps it and a search reads it: its name

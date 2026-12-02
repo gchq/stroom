@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.generation.XmlInstruction;
 import stroom.ai.impl.tools.generation.XmlNode;
 import stroom.ai.impl.tools.generation.XmlParser;
 import stroom.ai.impl.tools.generation.XsltGenerator;
+import stroom.ai.impl.tools.indexing.NestedData;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.util.shared.NullSafe;
 
@@ -1127,6 +1128,14 @@ public final class EventFieldDocs {
         return Integer.compare(a.size(), b.size());
     }
 
+    // The predicate a Data holding Data adds to the path of what it holds: its Name, none for a position in a list
+    // (its items pool).
+    private static String inParent(final String name) {
+        return NestedData.positional(name)
+                ? ""
+                : "[@Name='" + name + "']";
+    }
+
     private static void walk(final XmlElement node, final String path, final Map<FieldKey, List<String>> found) {
         final String name = node.localName();
         final String here = path + "/" + name;
@@ -1134,9 +1143,10 @@ public final class EventFieldDocs {
         if ("Data".equals(name) && node.get("Name") != null && node.get("Value") == null
             && children.stream().anyMatch(child -> "Data".equals(child.localName()))) {
             // A Data holding Data (data_parent): its own are keyed
-            // under it, e.g. Data[@Name='mentions']/Data and mention, as the mapping keys them.
+            // under it, e.g. Data[@Name='mentions']/Data and mention, as the mapping keys them. A position in a
+            // list (nested Data, 2026-12-02) is no key of its own: the items pool, one field for all.
             for (final XmlElement child : children) {
-                walk(child, here + "[@Name='" + node.get("Name") + "']", found);
+                walk(child, here + inParent(node.get("Name")), found);
             }
             return;
         }
@@ -1176,7 +1186,7 @@ public final class EventFieldDocs {
             }
             final StringBuilder steps = new StringBuilder();
             for (final String parent : dataParent.split("/", -1)) {
-                steps.append("[@Name='").append(parent).append("']/Data");
+                steps.append(inParent(parent)).append("/Data");
             }
             return steps.toString();
         }

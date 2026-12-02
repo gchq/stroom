@@ -193,6 +193,19 @@ class TestPlannedField {
         assertThat(built.notes()).anyMatch(note -> note.contains("the plan's value over the example's mapping"));
     }
 
+    // Nested Data with varying names (2026-12-02): a flattened field reads the nested Data itself.
+    @Test
+    void aFlattenedFieldIsReadAsGivenAndTakesNoTransformOrItems() {
+        final PlannedField field = PlannedField.fromJson(IndexingFixtures.json(
+                "{\"name\": \"after.details\", \"type\": \"flattened\", "
+                + "\"source\": \"EventDetail/Update/After/Data[@Name='d']\"}"));
+        assertThat(field.isFlattened()).isTrue();
+        assertThat(PlannedField.fromJson(field.toJson())).isEqualTo(field);
+        assertThatThrownBy(() -> PlannedField.fromJson(IndexingFixtures.json(
+                "{\"name\": \"d\", \"type\": \"flattened\", \"source\": \"EventDetail/Data[@Name='d']\", "
+                + "\"transform\": \"outcome\"}"))).hasMessageContaining("no transform or items");
+    }
+
     private static FieldPlan plan(final String backend) {
         return FieldPlan.of(backend, "acme", "@timestamp", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),

@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.fielddoc.IndexFieldDocs;
 import stroom.ai.impl.tools.generation.FieldGroup;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.NestedData;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -322,6 +323,9 @@ class IndexingInputs {
     /// "not in the sample" for every such field (SecretServer's, read from `EventDetail//Data[@Name='...']/@Value`,
     /// though the documents written from the sample held their values).
     ///
+    /// Nested Data ([NestedData]) is counted by its own path (`.../Data[@Name='<name>']`), and each value below it by
+    /// its path from it, positions pooled.
+    ///
     /// @param summary A profile from [#summariseEvents].
     /// @return How often each event path, and each named Data entry, is populated (%).
     static Map<String, Double> populationWithDataNames(final Map<String, Object> summary) {
@@ -335,6 +339,10 @@ class IndexingInputs {
                                     : 0.0));
                 }
             });
+        }
+        for (final NestedData.Held held : NestedData.held(summary)) {
+            out.put(held.path(), held.share());
+            held.keys().forEach((key, share) -> out.putIfAbsent(held.path() + "/" + key + "/@Value", share));
         }
         return out;
     }

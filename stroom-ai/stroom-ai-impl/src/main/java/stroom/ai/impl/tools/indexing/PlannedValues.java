@@ -220,6 +220,10 @@ public final class PlannedValues {
         if (field.source().startsWith("@")) {
             return field.name() + " is written by Stroom (" + field.source() + "), not read from the Events";
         }
+        if (field.isFlattened()) {
+            return field.name() + " is flattened: one object of a nested Data's names and values, searched by key ("
+                   + field.name() + ".<name>), not a value of its own";
+        }
         if (!asSearched) {
             return null;
         }

@@ -171,7 +171,10 @@ class IndexDocumentation {
                         .add(String.valueOf(fed.get("name")));
             });
             if (plan.discovery() == null) {
-                expected.put(String.valueOf(fed.get("name")), plan.leafFields().stream().map(PlannedField::name)
+                // Not a flattened field: Stroom lists none (2026-12-02), so it is never in the index's fields.
+                expected.put(String.valueOf(fed.get("name")), plan.leafFields().stream()
+                        .filter(field -> !field.isFlattened())
+                        .map(PlannedField::name)
                         .toList());
             }
         }

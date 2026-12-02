@@ -70,6 +70,22 @@ class TestEmptyFields {
         assertThat(empty.alwaysEmpty()).isEmpty();
     }
 
+    // Nested Data with varying names (2026-12-02): a flattened field holds an object of its keys.
+    @Test
+    void aFlattenedFieldIsFilledByAnyKeyBelowIt() {
+        final EmptyFields empty = EmptyFields.of(FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                PlannedField.of("after.details", PlannedField.FLATTENED, "EventDetail/Update/After/User/"
+                                                                         + "Data[@Name='Details']"),
+                PlannedField.of("after.other", PlannedField.FLATTENED, "EventDetail/Update/After/User/"
+                                                                       + "Data[@Name='Other']"))));
+
+        empty.add(documents("<map><map key=\"after\"><map key=\"details\"><string key=\"UserType\">Member</string>"
+                            + "</map></map></map>"));
+
+        assertThat(empty.alwaysEmpty()).containsExactly(
+                "after.other <- EventDetail/Update/After/User/Data[@Name='Other']");
+    }
+
     private static String documents(final String maps) {
         return "<?xml version=\"1.1\" encoding=\"UTF-8\"?><array xmlns=\"http://www.w3.org/2005/xpath-functions\">"
                + maps + "</array>";

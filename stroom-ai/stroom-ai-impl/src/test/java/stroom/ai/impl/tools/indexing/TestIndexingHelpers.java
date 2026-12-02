@@ -310,6 +310,59 @@ class TestIndexingHelpers {
                 + "it reads nothing: end the path with /@Value");
     }
 
+    // Lane 11 (2026-12-02): nested Data (a structured old/new value) is one entry by its whole chain of Data: the
+    // same key in another property's Data is not the same entry, and a source naming a position reads the pooled
+    // one.
+    @Test
+    void aNestedDataEntryIsTheWholeChainOfItsData() {
+        final String sam = "EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']";
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                PlannedField.of("after.sam.method_type", "keyword", sam + "/Data/Data[@Name='MethodType']/@Value"),
+                PlannedField.of("after.sam.default", "keyword",
+                        sam + "/Data[@Name='1']/Data[@Name='Default']/@Value")));
+        final Map<String, Double> populated = new LinkedHashMap<>();
+        populated.put(sam + "/Data/Data[@Name='MethodType']/@Value", 50.0);
+        populated.put(sam + "/Data/Data[@Name='Default']/@Value", 50.0);
+        populated.put("EventDetail/Update/After/User/Data[@Name='Other']/Data/Data[@Name='MethodType']/@Value", 20.0);
+
+        assertThat(IndexingHelpers.dataSourceProblems(plan, populated)).isEmpty();
+    }
+
+    @Test
+    void aNestedDataEntryTheSourceMissesIsSaidAtItsOuterData() {
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                PlannedField.of("after.sam.method_type", "keyword", "EventDetail/Update/After/User/"
+                                                                    + "Data[@Name='SAM']/Data/Data[@Name='MethodType']"
+                                                                    + "/@Value")));
+        final Map<String, Double> populated = new LinkedHashMap<>();
+        populated.put("EventDetail/Update/After/User/Data[@Name='SAM']/Data/Data[@Name='MethodType']/@Value", 50.0);
+        populated.put("EventDetail/Update/After/Group/Data[@Name='SAM']/Data/Data[@Name='MethodType']/@Value", 10.0);
+
+        assertThat(IndexingHelpers.dataSourceProblems(plan, populated)).containsExactly(
+                "after.sam.method_type <- EventDetail/Update/After/User/Data[@Name='SAM']/Data/"
+                + "Data[@Name='MethodType']/@Value: the Events also hold that Data entry at "
+                + "EventDetail/Update/After/Group/Data[@Name='SAM'] (10% of events), which the source doesn't read: "
+                + "add it (a | b) or correct the path");
+    }
+
+    @Test
+    void nestedDataNoFieldReadsIsListedOnceByItsOuterData() {
+        final String sam = "EventDetail/Update/After/User/Data[@Name='SAM']";
+        final String other = "EventDetail/Update/After/User/Data[@Name='Other']";
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                PlannedField.of("after.sam.method_type", "keyword", sam + "/Data/Data[@Name='MethodType']/@Value")));
+        final Map<String, Double> populated = new LinkedHashMap<>();
+        populated.put(sam, 50.0);
+        populated.put(sam + "/Data/Data", 50.0);
+        populated.put(sam + "/Data/Data[@Name='MethodType']/@Value", 50.0);
+        populated.put(sam + "/Data/Data[@Name='Default']/@Value", 50.0);
+        populated.put(other, 20.0);
+        populated.put(other + "/Data", 20.0);
+        populated.put(other + "/Data[@Name='a']/@Value", 20.0);
+
+        assertThat(IndexingHelpers.populatedNotMapped(plan, populated)).containsExactly(other);
+    }
+
     @Test
     void dataReadWhereverTheEventsHoldItOrNotInTheSampleIsNoDataSourceProblem() {
         final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(

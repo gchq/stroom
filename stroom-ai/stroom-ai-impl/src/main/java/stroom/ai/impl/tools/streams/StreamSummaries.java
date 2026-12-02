@@ -20,6 +20,7 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.ErrorTriageConfig;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.indexing.NestedData;
 import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.processing.ErrorStreamMarkers;
 import stroom.ai.impl.tools.processing.ErrorTriage;
@@ -325,7 +326,7 @@ public class StreamSummaries {
     /// @param streamIds The Events streams.
     /// @param maxEvents The most events to read.
     /// @return `events`, `event_types`, `type_ids`, `actions`, `path_population`, `data_names` and `hint`, and
-    /// [#POPULATION_BY_ACTION] and [#TYPE_IDS_BY_ACTION].
+    /// [#POPULATION_BY_ACTION], [#TYPE_IDS_BY_ACTION] and [NestedData#SUMMARY_KEY].
     /// @throws StreamReadException if a stream can't be read.
     public Map<String, Object> summariseEvents(final List<Long> streamIds, final int maxEvents) {
         final List<IntFunction<List<String>>> sources = streamIds.stream()
@@ -358,6 +359,9 @@ public class StreamSummaries {
         final Map<String, Map<String, Integer>> byAction = new TreeMap<>();
         final Map<String, Map<String, Integer>> typeIdsByAction = new TreeMap<>();
         final Map<String, List<String>> valuesByPath = new TreeMap<>();
+        // Nested Data (a Data holding Data): the events holding each, and each of its keys.
+        final Map<String, Integer> nested = new TreeMap<>();
+        final Map<String, Map<String, Integer>> nestedKeys = new TreeMap<>();
         // Namespaces other than event-logging:3 the Events are written in (an environment's fork of the schema).
         final Set<String> namespaces = new LinkedHashSet<>();
         int count = 0;
@@ -419,6 +423,15 @@ public class StreamSummaries {
                             ofAction.merge(name.get(0) + "[@Name='" + name.get(1) + "']/@Value", 1, Integer::sum);
                         }
                     });
+                    nestedData(event).forEach((path, keys) -> {
+                        nested.merge(path, 1, Integer::sum);
+                        final Map<String, Integer> counted = nestedKeys.computeIfAbsent(path, k -> new TreeMap<>());
+                        keys.forEach(key -> counted.merge(key, 1, Integer::sum));
+                        if (ofAction != null) {
+                            ofAction.merge(path, 1, Integer::sum);
+                            keys.forEach(key -> ofAction.merge(path + "/" + key + "/@Value", 1, Integer::sum));
+                        }
+                    });
                 }
             }
             if (count >= maxEvents) {
@@ -448,6 +461,27 @@ public class StreamSummaries {
         }
         result.put("path_population", population);
         result.put("data_names", names);
+        // Nested Data (a structured value: a Data holding Data), the outermost of each, with the share of events
+        // holding each Data with a value below it (by its path from it, positions pooled): an index plans it by
+        // whether its names are the same in each event (NestedData).
+        final Map<String, Object> nestedShares = new LinkedHashMap<>();
+        if (count > 0) {
+            final int events = count;
+            nested.forEach((path, n) -> {
+                final Map<String, Integer> keys = nestedKeys.get(path);
+                final Map<String, Double> shares = new LinkedHashMap<>();
+                mostCommon(keys, NestedData.MAX_KEYS_KEPT).forEach((key, k) -> shares.put(key, percent(k, events)));
+                final Map<String, Object> one = new LinkedHashMap<>();
+                one.put("share", percent(n, events));
+                one.put("names", keys.size());
+                one.put("keys", shares);
+                nestedShares.put(path, one);
+            });
+        }
+        if (!nestedShares.isEmpty()) {
+            // Only where there is any: the profile of Events without nested Data is as it was.
+            result.put(NestedData.SUMMARY_KEY, nestedShares);
+        }
         // For documenting a field only some kinds of event have under each of them (seen in testing: source.ip,
         // from EventSource, in 40% of the events, which could be put under no event type).
         final Map<String, Map<String, Double>> actionShares = new LinkedHashMap<>();
@@ -533,17 +567,66 @@ public class StreamSummaries {
                 : text.strip();
     }
 
-    // Paths (from Event) of elements that carry a value or attributes, ignoring repeats.
+    // Paths (from Event) of elements that carry a value or attributes, ignoring repeats. A Data holding Data, with
+    // no value of its own, is not one: what it holds is (nested_data counts it).
     private static Set<String> leafPaths(final Element event) {
         final Set<String> paths = new LinkedHashSet<>();
         final NodeList all = event.getElementsByTagName("*");
         for (int i = 0; i < all.getLength(); i++) {
             final Element node = (Element) all.item(i);
-            if (!leadingText(node).isBlank() || node.getAttributes().getLength() > 0) {
+            if ((!leadingText(node).isBlank() || node.getAttributes().getLength() > 0)
+                && !(holdsData(node, event) && !node.hasAttribute("Value"))) {
                 paths.add(path(node, event));
             }
         }
         return paths;
+    }
+
+    // The outermost nested Data of the event (a Data holding Data, in no Data itself), each by its path (ending at
+    // its own Data step) with the paths from it of the Data holding a value below it, positions pooled.
+    private static Map<String, Set<String>> nestedData(final Element event) {
+        final Map<String, Set<String>> out = new LinkedHashMap<>();
+        final NodeList data = event.getElementsByTagNameNS("*", "Data");
+        for (int i = 0; i < data.getLength(); i++) {
+            final Element element = (Element) data.item(i);
+            if (!holdsData(element, event) || isData(element.getParentNode(), event)) {
+                continue;
+            }
+            final String path = path(element, event);
+            final String own = path.substring(0, path.length() - "Data".length())
+                               + NestedData.step(element.getAttribute("Name"));
+            final Set<String> keys = out.computeIfAbsent(own, k -> new LinkedHashSet<>());
+            final NodeList below = element.getElementsByTagNameNS("*", "Data");
+            for (int j = 0; j < below.getLength(); j++) {
+                final Element inner = (Element) below.item(j);
+                if (EventsNamespaces.sameNamespace(inner, event) && !holdsData(inner, event)
+                    && !inner.getAttribute("Value").isBlank()) {
+                    final String innerPath = path(inner, event);
+                    keys.add(innerPath.substring(own.length() + 1, innerPath.length() - "Data".length())
+                             + NestedData.step(inner.getAttribute("Name")));
+                }
+            }
+        }
+        return out;
+    }
+
+    // A Data element of the event's namespace.
+    private static boolean isData(final Node node, final Element event) {
+        return node instanceof final Element element && "Data".equals(element.getLocalName())
+               && EventsNamespaces.sameNamespace(element, event);
+    }
+
+    // A Data element holding Data.
+    private static boolean holdsData(final Element element, final Element event) {
+        if (!isData(element, event)) {
+            return false;
+        }
+        for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (isData(child, event)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Each element's text and each Data entry's Value in the event, added to its path's values (up to
@@ -558,8 +641,7 @@ public class StreamSummaries {
             }
             if (EventsNamespaces.sameNamespace(node, event) && "Data".equals(node.getLocalName())
                 && NullSafe.isNonEmptyString(node.getAttribute("Name")) && node.hasAttribute("Value")) {
-                addValue(valuesByPath, path(node, event) + "[@Name='" + node.getAttribute("Name") + "']/@Value",
-                        node.getAttribute("Value").strip());
+                addValue(valuesByPath, valuePath(node, event), node.getAttribute("Value").strip());
             }
         }
     }
@@ -571,7 +653,8 @@ public class StreamSummaries {
         }
     }
 
-    // (path of the Data element, its Name) for each Data element with a value, ignoring repeats.
+    // (path of the Data element, its Name) for each Data element with a value, ignoring repeats. A position in
+    // nested Data names no entry: its value is counted at its pooled path (nested_data).
     private static Set<List<String>> dataNames(final Element event) {
         final Set<List<String>> names = new LinkedHashSet<>();
         final NodeList data = event.getElementsByTagNameNS("*", "Data");
@@ -579,18 +662,35 @@ public class StreamSummaries {
             final Element element = (Element) data.item(i);
             if (EventsNamespaces.sameNamespace(element, event)
                 && NullSafe.isNonEmptyString(element.getAttribute("Name"))
-                && !element.getAttribute("Value").isBlank()) {
+                && !element.getAttribute("Value").isBlank()
+                && !pooled(element, event)) {
                 names.add(List.of(path(element, event), element.getAttribute("Name")));
             }
         }
         return names;
     }
 
+    // A Data at a position in nested Data, whose value is read at its pooled path (no predicate).
+    private static boolean pooled(final Element data, final Element event) {
+        return NestedData.positional(data.getAttribute("Name")) && isData(data.getParentNode(), event);
+    }
+
+    // The path of a Data element's value: by its Name, or pooled for a position in nested Data.
+    private static String valuePath(final Element data, final Element event) {
+        return path(data, event) + (pooled(data, event)
+                ? ""
+                : "[@Name='" + data.getAttribute("Name") + "']") + "/@Value";
+    }
+
+    // The element's path from the Event. A Data it passes through (nested Data) is named by its Name (its
+    // predicate), a position's step pooled with no predicate, so a list's items share their paths.
     private static String path(final Element node, final Element event) {
         final List<String> parts = new ArrayList<>();
         Node current = node;
         while (current != null && current != event) {
-            parts.addFirst(localName(current));
+            parts.addFirst(current != node && isData(current, event)
+                    ? NestedData.step(((Element) current).getAttribute("Name"))
+                    : localName(current));
             current = current.getParentNode();
         }
         return String.join("/", parts);

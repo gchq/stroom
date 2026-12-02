@@ -795,6 +795,27 @@ class TestEventFieldDocs {
         assertThat(EventFieldDocs.ruleOf(XmlParser.parse("<Event/>"))).isNull();
     }
 
+    // Lane 11 (2026-12-02): a list in a structured old/new value is a Data per position; its items pool under one
+    // key, not a key per position.
+    @Test
+    void theItemsOfANestedListPoolUnderOneKey() {
+        final XmlElement event = XmlParser.parse("""
+                <Event xmlns="event-logging:3"><EventDetail><Update><After><User>\
+                <Data Name="Methods"><Data Name="1"><Data Name="Type" Value="6"/></Data>\
+                <Data Name="2"><Data Name="Type" Value="7"/></Data></Data>\
+                <Data Name="Tags"><Data Name="1" Value="a"/></Data>\
+                </User></After></Update></EventDetail></Event>""");
+
+        final Map<EventFieldDocs.FieldKey, List<String>> values = EventFieldDocs.eventValues(event,
+                List.of("EventDetail"));
+
+        assertThat(values).containsOnlyKeys(
+                new EventFieldDocs.FieldKey("EventDetail/Update/After/User/Data[@Name='Methods']/Data/Data", "Type"),
+                new EventFieldDocs.FieldKey("EventDetail/Update/After/User/Data[@Name='Tags']/Data", "1"));
+        assertThat(values.get(new EventFieldDocs.FieldKey("EventDetail/Update/After/User/Data[@Name='Methods']/Data"
+                                                          + "/Data", "Type"))).containsExactly("6", "7");
+    }
+
     private static TranslationMapping golden(final String name) {
         return TranslationMapping.fromJson(FieldDocFixtures.goldenJson("fielddoc/" + name));
     }

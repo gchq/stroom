@@ -20,6 +20,9 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.generation.FieldGroup;
 import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.IndexingHelpers;
+import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamSummaries;
@@ -37,6 +40,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestIndexingInputs {
 
+    // Eval case 134's StrongAuthenticationMethod, as Lane 11 writes it: a list of objects, a Data per position.
+    private static final String NESTED = """
+            <Events xmlns="event-logging:3"><Event><EventTime><TimeCreated>2026-11-20T08:16:49.863Z</TimeCreated>\
+            </EventTime><EventDetail><TypeId>Update user</TypeId><Update><After><User>\
+            <Id>ari</Id><Data Name="StrongAuthenticationMethod">\
+            <Data Name="1"><Data Name="MethodType" Value="6"/><Data Name="Default" Value="true"/></Data>\
+            <Data Name="2"><Data Name="MethodType" Value="7"/><Data Name="Default" Value="false"/></Data></Data>\
+            <Data Name="AccountEnabled" Value="false"/></User></After></Update></EventDetail></Event></Events>""";
+
     @Test
     void eachNamedDataEntryIsCountedAsWellAsItsPath() {
         // Seen: every field read from EventDetail//Data[@Name='...']/@Value documented as "not in the sample", as
@@ -52,6 +64,33 @@ class TestIndexingInputs {
         // The drafting's population is left as it was.
         assertThat(IndexingInputs.population(summary)).containsOnlyKeys("EventDetail/View/Data/@Value");
         assertThat(IndexingInputs.populationWithDataNames(Map.of())).isEmpty();
+    }
+
+    // Lane 11 (2026-12-02), eval case 134: StrongAuthenticationMethod's new value written as nested Data. Profiled
+    // without its names, a plan reading it as it is held was said to be not populated and to miss the Data, and
+    // each Data level was a populated path not mapped.
+    @Test
+    void aPlanReadingNestedDataAsTheEventsHoldItIsPopulatedReadAndMapped() {
+        final String sam = "EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']";
+        final Map<String, Object> summary = StreamSummaries.summariseEventRecords(List.of(NESTED), 200);
+        final Map<String, Double> populated = IndexingInputs.populationWithDataNames(summary);
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("type_id", "keyword", "EventDetail/TypeId"),
+                PlannedField.of("after.user.id", "keyword", "EventDetail/Update/After/User/Id"),
+                PlannedField.of("after.account_enabled", "keyword",
+                        "EventDetail/Update/After/User/Data[@Name='AccountEnabled']/@Value"),
+                PlannedField.of("after.sam.method_type", "keyword", sam + "/Data/Data[@Name='MethodType']/@Value"),
+                PlannedField.of("after.sam.default", "keyword",
+                        sam + "/Data[@Name='2']/Data[@Name='Default']/@Value")));
+
+        assertThat(IndexingHelpers.plannedNotPopulated(plan, populated)).isEmpty();
+        assertThat(IndexingHelpers.dataSourceProblems(plan, populated)).isEmpty();
+        // The flat Data's path is listed as ever; no level of the nested Data is.
+        assertThat(IndexingHelpers.populatedNotMapped(plan, populated))
+                .containsExactly("EventDetail/Update/After/User/Data");
     }
 
     @Test

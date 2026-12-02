@@ -335,6 +335,9 @@ final class ElasticDocument {
         if (field.isObjects()) {
             return objects(field, key, indent, source, asNull);
         }
+        if (field.isFlattened()) {
+            return flattened(field, key, indent, source);
+        }
         final String element = JSON_ELEMENT.getOrDefault(field.type(), "string");
         final String at = JsonValues.truthy(source)
                 ? source
@@ -399,6 +402,33 @@ final class ElasticDocument {
         lines.add(indent + "  </array>");
         lines.add(indent + "</xsl:if>");
         return String.join("\n", lines);
+    }
+
+    // A flattened field: one object of every Data holding a value below the nested Data the source selects, keyed
+    // by the Names from it down (dotted, as a flattened field's keys are paths), positions left out so a list's
+    // items pool; a name held more than once is an array of its values, a list's single values are under 'value'.
+    // Always an object: Elasticsearch refuses a single value in a flattened field (and the whole document with
+    // it).
+    private static String flattened(final PlannedField field,
+                                    final String key,
+                                    final String indent,
+                                    final String source) {
+        final String at = JsonValues.truthy(source)
+                ? source
+                : field.source();
+        // The nested Data's own depth of Data: the Names below it are those of Data at least as deep.
+        final int depth = NestedData.dataDepth(FieldPlans.branches(field.source()).getFirst());
+        final String leaves = "(" + at + ")/descendant::Data[not(Data)][normalize-space(@Value)]";
+        final String name = "(string-join(ancestor-or-self::Data[count(ancestor::Data) ge " + depth
+                            + "][not(matches(@Name, '^[0-9]+$'))]/@Name, '.')[. != ''], '" + NestedData.VALUE_KEY
+                            + "')[1]";
+        return indent + "<xsl:if test=\"" + FieldPlans.quoted(leaves) + "\"><map key=\"" + key + "\">"
+               + "<xsl:for-each-group select=\"" + FieldPlans.quoted(leaves) + "\" group-by=\""
+               + FieldPlans.quoted(name) + "\"><xsl:choose><xsl:when test=\"count(current-group()) gt 1\">"
+               + "<array key=\"{current-grouping-key()}\"><xsl:for-each select=\"current-group()\"><string>"
+               + "<xsl:value-of select=\"@Value\" /></string></xsl:for-each></array></xsl:when><xsl:otherwise>"
+               + "<string key=\"{current-grouping-key()}\"><xsl:value-of select=\"@Value\" /></string>"
+               + "</xsl:otherwise></xsl:choose></xsl:for-each-group></map></xsl:if>";
     }
 
     // An object of one field: the field's own test is the object's, so it is not tested twice.

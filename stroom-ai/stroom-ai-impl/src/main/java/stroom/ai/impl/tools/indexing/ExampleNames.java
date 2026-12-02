@@ -255,6 +255,34 @@ public final class ExampleNames {
         return null;
     }
 
+    /// A name in a style from parts that may hold any characters (a Data element's Name, `User-Agent`), each part
+    /// taken word by word: [After, StrongAuthenticationMethod, MethodType] as
+    /// `after.strong_authentication_method.method_type` (ECS-style, dotted),
+    /// `AfterStrongAuthenticationMethodMethodType` (PascalCase, not dotted).
+    ///
+    /// @param parts  The parts.
+    /// @param style  The naming style, one of [#STYLE_NAMES].
+    /// @param dotted True to join the parts with dots.
+    /// @return The name, or null if a part has no word in it (or the style is none of [#STYLE_NAMES]).
+    public static String styled(final List<String> parts, final String style, final boolean dotted) {
+        if (parts.isEmpty() || !STYLE_NAMES.containsKey(style)) {
+            return null;
+        }
+        final List<String> run = new ArrayList<>();
+        for (final String part : parts) {
+            final List<String> words = new ArrayList<>();
+            final Matcher matcher = WORDS.matcher(part);
+            while (matcher.find()) {
+                words.add(matcher.group());
+            }
+            if (words.isEmpty()) {
+                return null;
+            }
+            run.add(String.join("", words.stream().map(ExampleNames::upperFirst).toList()));
+        }
+        return build(run, style, dotted);
+    }
+
     private static String build(final List<String> run, final String style, final boolean dotted) {
         if ("pascal".equals(style)) {
             final List<String> names = run.stream().map(ExampleNames::upperFirst).toList();

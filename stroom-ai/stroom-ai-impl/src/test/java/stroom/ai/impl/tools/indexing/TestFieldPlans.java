@@ -120,6 +120,36 @@ class TestFieldPlans {
                 "EventDetail/X/Data[@Name='aXb']/@Value")).isFalse();
     }
 
+    // Lane 11 (2026-12-02): a structured old/new value is nested Data, its items a Data per position. The Events'
+    // paths pool the positions (no predicate on a position's step), and a source is matched step by step as the
+    // XPath it is: one naming a position reads part of the pooled path, one without predicates reads all of them.
+    @Test
+    void aNestedDataSourceMatchesItsPathStepByStep() {
+        final String path = "EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']/Data/"
+                            + "Data[@Name='MethodType']/@Value";
+        assertThat(FieldPlans.sourceMatches(path, path)).isTrue();
+        assertThat(FieldPlans.sourceMatches("EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']/"
+                                            + "Data[@Name='2']/Data[@Name='MethodType']/@Value", path)).isTrue();
+        assertThat(FieldPlans.sourceMatches("EventDetail/Update/After/User/Data/Data/Data[@Name='MethodType']/@Value",
+                path)).isTrue();
+        assertThat(FieldPlans.sourceMatches("EventDetail/Update/*/User/Data[@Name='StrongAuthenticationMethod']/Data/"
+                                            + "Data[@Name='MethodType']/@Value", path)).isTrue();
+        assertThat(FieldPlans.sourceMatches("EventDetail//Data[@Name='StrongAuthenticationMethod']//"
+                                            + "Data[@Name='MethodType']/@Value", path)).isTrue();
+        // Another property's, or another key's, is not this one.
+        assertThat(FieldPlans.sourceMatches("EventDetail/Update/After/User/Data[@Name='Other']/Data/"
+                                            + "Data[@Name='MethodType']/@Value", path)).isFalse();
+        assertThat(FieldPlans.sourceMatches("EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']/"
+                                            + "Data/Data[@Name='Default']/@Value", path)).isFalse();
+        // A predicate the path doesn't pool is matched as it is.
+        assertThat(FieldPlans.sourceMatches("EventDetail/Update/After/User[1]/Id", "EventDetail/Update/After/User/Id"))
+                .isFalse();
+        // Populated: a source naming one position is counted at the pooled path's share.
+        assertThat(FieldPlans.populationOf("EventDetail/Update/After/User/Data[@Name='StrongAuthenticationMethod']/"
+                                           + "Data[@Name='1']/Data[@Name='MethodType']/@Value", Map.of(path, 25.0)))
+                .isEqualTo(25.0);
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void thePlanTakesNetworkFieldsOnceNestedAsTheExampleNests() {

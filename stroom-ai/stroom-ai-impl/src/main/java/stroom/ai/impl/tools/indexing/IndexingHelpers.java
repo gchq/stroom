@@ -41,7 +41,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The pure parts of the indexing tools that they share:
@@ -185,12 +184,23 @@ public final class IndexingHelpers {
     /// @param plan      A plan.
     /// @param populated The % of events each path is populated in.
     /// @return The populated paths no planned field names, each Network path once whichever action (one field for
-    /// a source address, not one per Permit and Deny), sorted, at most 40.
+    /// a source address, not one per Permit and Deny), sorted, at most 40. A nested Data ([NestedData]) is listed
+    /// once, by its own path, when no field reads it or anything below it.
     public static List<String> populatedNotMapped(final FieldPlan plan, final Map<String, ? extends Number> populated) {
         final Set<String> unmapped = new TreeSet<>();
         populated.forEach((path, share) -> {
-            // A named Data entry's share is counted on its Data path too: that path is the one listed.
-            if (share != null && share.doubleValue() != 0 && !path.contains("[@Name=")
+            if (share == null || share.doubleValue() == 0) {
+                return;
+            }
+            if (NestedData.isNestedDataPath(path)) {
+                if (plan.fields().stream().noneMatch(field -> FieldPlans.readsWithin(field.source(), path))) {
+                    unmapped.add(FieldPlans.anyAction(path));
+                }
+                return;
+            }
+            // A named Data entry's share is counted on its Data path too: that path is the one listed. The levels
+            // of nested Data are its own path's.
+            if (!path.contains("[@Name=")
                 && plan.leafFields().stream().noneMatch(field -> FieldPlans.sourceMatches(field.source(), path))) {
                 unmapped.add(FieldPlans.anyAction(path));
             }
@@ -227,6 +237,9 @@ public final class IndexingHelpers {
     /// read the Authenticate events' entries, not the Network ones' a level deeper, under `Network/Permit`, and
     /// every document of a Network event left the field empty, though the plan raised nothing).
     ///
+    /// A nested Data entry (one in a Data holding Data, [NestedData]) is told apart by its whole chain of Data: the
+    /// same name in another nested Data is another entry, and a source naming one position reads the pooled entry.
+    ///
     /// @param plan      A plan.
     /// @param populated The % of events each path, and each named Data entry (`<path>[@Name='<name>']/@Value`), is
     ///                  populated in.
@@ -237,7 +250,8 @@ public final class IndexingHelpers {
         for (final PlannedField field : plan.leafFields()) {
             final String source = field.source();
             if (source == null || source.isEmpty() || source.startsWith("@") || source.startsWith("shared:")
-                || plan.writtenBy(field.name()) != null) {
+                || plan.writtenBy(field.name()) != null || field.isFlattened()) {
+                // A flattened field reads a nested Data itself, not a value.
                 continue;
             }
             final List<String> branches = FieldPlans.branches(source).stream()
@@ -250,16 +264,19 @@ public final class IndexingHelpers {
             }
             final Map<String, Double> unread = new TreeMap<>();
             for (final String branch : branches) {
-                final Matcher named = NAMED_DATA_VALUE.matcher(branch);
-                if (!named.matches()) {
+                if (!NAMED_DATA_VALUE.matcher(branch).matches()) {
                     continue;
                 }
-                final String entry = "/Data[@Name='" + named.group(1) + "']/@Value";
+                final List<String> chain = dataChain(branch);
+                final String entry = "/" + String.join("/", chain) + "/@Value";
                 populated.forEach((path, share) -> {
                     if (share != null && share.doubleValue() > 0 && path.endsWith(entry)
+                        && !inData(path.substring(0, path.length() - entry.length()))
                         && branches.stream().noneMatch(b -> FieldPlans.sourceMatches(b, path))) {
-                        unread.merge(FieldPlans.anyAction(path.substring(0, path.length() - entry.length())
-                                                          + "/Data"), share.doubleValue(), Double::sum);
+                        unread.merge(FieldPlans.anyAction(path.substring(0, path.length() - entry.length()) + "/"
+                                                          + (chain.size() == 1
+                                ? "Data"
+                                : chain.getFirst())), share.doubleValue(), Double::sum);
                     }
                 });
             }
@@ -272,6 +289,23 @@ public final class IndexingHelpers {
             }
         }
         return out;
+    }
+
+    // The Data steps a Data entry's source ends with before /@Value, positions pooled: one for a Data entry, the
+    // whole chain for one in nested Data.
+    private static List<String> dataChain(final String source) {
+        final List<String> steps = FieldPlans.steps(source);
+        final List<String> chain = new ArrayList<>();
+        for (int i = steps.size() - 2; i >= 0 && NestedData.isData(steps.get(i)); i--) {
+            chain.addFirst(NestedData.pooled(steps.get(i)));
+        }
+        return chain;
+    }
+
+    // A path whose last step is a Data element: what follows it is inside that Data.
+    private static boolean inData(final String path) {
+        final List<String> steps = FieldPlans.steps(path);
+        return !steps.isEmpty() && NestedData.isData(steps.getLast());
     }
 
     // A path ending at a Data element, not at one of its attributes.

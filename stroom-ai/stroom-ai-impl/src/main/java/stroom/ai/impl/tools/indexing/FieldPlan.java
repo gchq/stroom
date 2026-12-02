@@ -396,6 +396,15 @@ public record FieldPlan(String backend,
                          + "item instead (e.g. user_login from EventSource/User/Id | EventDetail//User/Id), which "
                          + "is several values in one event");
         }
+        final List<String> flattened = fields.stream()
+                .filter(PlannedField::isFlattened)
+                .map(PlannedField::name)
+                .toList();
+        if (!isElasticsearch() && !flattened.isEmpty()) {
+            problems.add(ToolText.list(flattened) + ": flattened fields are Elasticsearch's; a Lucene index has no "
+                         + "dynamic mapping: plan a named field for each name wanted instead (e.g. from "
+                         + "<nested Data>/Data[@Name='<name>']/@Value)");
+        }
         if (isElasticsearch()) {
             final List<String> hidden = new TreeSet<>(names).stream()
                     .filter(n -> List.of(n.split("\\.", -1)).stream().anyMatch(part -> part.startsWith("_")))
@@ -456,6 +465,10 @@ public record FieldPlan(String backend,
     public List<Map<String, Object>> luceneFields() {
         final List<Map<String, Object>> out = new ArrayList<>();
         for (final PlannedField field : fields) {
+            if (field.isFlattened()) {
+                // Elasticsearch's only ([#required()] says so for Lucene).
+                continue;
+            }
             final Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("fldName", field.name());
             entry.put("fldType", FieldPlans.LUCENE.get(field.type()).get(0));

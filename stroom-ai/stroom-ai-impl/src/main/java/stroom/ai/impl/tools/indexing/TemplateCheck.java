@@ -50,6 +50,8 @@ public final class TemplateCheck {
             "unsigned_long");
     private static final Set<String> DECIMAL = JsonValues.nullSafeSet("double", "float", "half_float", "scaled_float");
     private static final Set<String> OBJECT = JsonValues.nullSafeSet("object", "nested", "flattened");
+    // An object whose names are keys of one field, not fields of their own.
+    private static final String FLATTENED = "flattened";
     private static final List<String> CHECKED_FORMATS = List.of("strict_date_optional_time", "date_optional_time",
             "strict_date_time", "date_time", "strict_date_optional_time_nanos", "epoch_millis", "epoch_second");
     private static final int FLAGS = Pattern.UNICODE_CHARACTER_CLASS | Pattern.UNIX_LINES;
@@ -183,11 +185,26 @@ public final class TemplateCheck {
         }
         final List<String> unmapped = new ArrayList<>();
         final Set<String> disabled = TemplateMappings.notIndexed(mappings).objects();
+        final Set<String> flattened = new TreeSet<>();
+        mapping.fields().forEach((path, spec) -> {
+            if (FLATTENED.equals(spec.get("type"))) {
+                flattened.add(path);
+            }
+        });
         for (final String path : new TreeSet<>(emitted.keySet())) {
             final List<DocValue> values = emitted.get(path);
             if (disabled.stream().anyMatch(o -> path.startsWith(o + "."))) {
                 // Under an object the template doesn't parse: kept in _source as it is, nothing to map.
                 continue;
+            }
+            if (flattened.stream().anyMatch(o -> path.startsWith(o + "."))) {
+                // A key of a flattened field: mapped by it, whatever its name.
+                continue;
+            }
+            if (flattened.contains(path) && values.stream().allMatch(value -> "object".equals(value.kind()))) {
+                notes.add(path + ": mapped as flattened, every name below it a keyword searched as " + path
+                          + ".<name> in Elasticsearch itself (Kibana); Stroom leaves a flattened field out of the "
+                          + "Elastic Index doc's fields, so Stroom's own search can't search or show it");
             }
             Map<String, Object> spec = mapping.fields().get(path);
             if (spec != null && "alias".equals(spec.get("type"))) {

@@ -163,6 +163,11 @@ final class IndexingWorld {
         Mockito.when(summaries.summariseEvents(anyList(), anyInt())).thenReturn(summary);
     }
 
+    /// @param summary The Events streams' summary, as summarise_events gives it.
+    void summarised(final Map<String, Object> summary) {
+        Mockito.when(summaries.summariseEvents(anyList(), anyInt())).thenReturn(summary);
+    }
+
     /// @return A call's context from a client that shows no forms.
     static ToolCallContext noForms() {
         return BuildToolCalls.context();

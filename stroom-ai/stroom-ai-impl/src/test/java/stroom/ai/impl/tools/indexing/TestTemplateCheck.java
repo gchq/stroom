@@ -874,6 +874,26 @@ class TestTemplateCheck {
         assertThat(taken.notes()).anyMatch(n -> n.contains("though the plan has fields of these names: ['message']"));
     }
 
+    // Nested Data with varying names (2026-12-02): one flattened field, each name below it a key of it, not a field
+    // the template lacks.
+    @Test
+    void theKeysOfAFlattenedFieldAreItsOwnAndItIsSaidStroomDoesNotListIt() {
+        final List<Map<String, Object>> docs = TemplateCheck.jsonXmlDocuments(
+                "<array xmlns=\"http://www.w3.org/2005/xpath-functions\"><map><map key=\"after\">"
+                + "<map key=\"details\"><string key=\"UserType\">Member</string>"
+                + "<array key=\"k\"><string>b</string><string>c</string></array></map></map></map></array>");
+
+        final Map<String, Object> result = compare(template("{\"after\": {\"properties\": {\"details\": "
+                                                            + "{\"type\": \"flattened\", \"ignore_above\": 1024}}}}",
+                "true", "ecs-acme-v2*"), docs);
+
+        assertThat(result.get("blocking")).isEqualTo(List.of());
+        assertThat(strings(result, "notes")).noneMatch(note -> note.contains("after.details.")
+                                                               && note.contains("not mapped"))
+                .anyMatch(note -> note.startsWith("after.details: mapped as flattened")
+                                  && note.contains("Stroom's own search can't search or show it"));
+    }
+
     private static Map<String, Object> compare(final Map<String, Object> body, final List<Map<String, Object>> docs) {
         return TemplateCheck.compare(body, docs, "ecs-acme-v2", ECS);
     }

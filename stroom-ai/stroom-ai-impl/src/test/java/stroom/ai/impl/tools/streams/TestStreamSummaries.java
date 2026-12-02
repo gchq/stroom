@@ -53,6 +53,13 @@ class TestStreamSummaries {
                                           + "<Event><EventDetail><TypeId>logon</TypeId><Authenticate>"
                                           + "<Action>Logoff</Action></Authenticate></EventDetail></Event>"
                                           + "</Events>";
+    // Eval case 134's StrongAuthenticationMethod, as Lane 11 writes it: a list of objects, a Data per position.
+    private static final String NESTED = """
+            <Events xmlns="event-logging:3"><Event><EventDetail><TypeId>Update user</TypeId><Update><After><User>\
+            <Id>ari</Id><Data Name="StrongAuthenticationMethod">\
+            <Data Name="1"><Data Name="MethodType" Value="6"/><Data Name="Default" Value="true"/></Data>\
+            <Data Name="2"><Data Name="MethodType" Value="7"/><Data Name="Default" Value="false"/></Data></Data>\
+            <Data Name="AccountEnabled" Value="false"/></User></After></Update></EventDetail></Event></Events>""";
 
     @TempDir
     Path tempDir;
@@ -268,6 +275,28 @@ class TestStreamSummaries {
         assertThat(profile.get("data_names")).isEqualTo(Map.of());
     }
 
+    // Lane 11 (2026-12-02): a structured old/new value is nested Data, a list's items a Data per position. Seen in
+    // eval case 134: profiled as .../User/Data/Data/Data holding MethodType and Default, the property's name and
+    // the positions lost, and every Data level a populated path of its own.
+    @Test
+    void nestedDataIsProfiledByItsNamesThePositionsPooled() {
+        final Map<String, Object> profile = StreamSummaries.summariseEventRecords(List.of(NESTED), 200);
+
+        final String after = "EventDetail/Update/After/User/";
+        assertThat(profile.get("data_names")).isEqualTo(Map.of(
+                after + "Data", Map.of("AccountEnabled", 100.0),
+                after + "Data[@Name='StrongAuthenticationMethod']/Data/Data", Map.of("MethodType", 100.0,
+                        "Default", 100.0)));
+        assertThat(population(profile))
+                .containsEntry(after + "Data", 100.0)
+                .containsEntry(after + "Data[@Name='StrongAuthenticationMethod']/Data/Data", 100.0)
+                .doesNotContainKeys(after + "Data/Data", after + "Data/Data/Data",
+                        after + "Data[@Name='StrongAuthenticationMethod']/Data");
+        assertThat(valuesByPath(profile).get(after + "Data[@Name='StrongAuthenticationMethod']/Data/"
+                                             + "Data[@Name='MethodType']/@Value"))
+                .containsExactly("6", "7");
+    }
+
     @Test
     void aSampledProfileSaysSo() {
         world.addSegmented(8, StreamTypeNames.EVENTS, null, null, List.of(EVENTS, EVENTS));
@@ -313,6 +342,11 @@ class TestStreamSummaries {
     @SuppressWarnings("unchecked")
     private static Map<String, Double> population(final Map<String, Object> profile) {
         return (Map<String, Double>) profile.get("path_population");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, List<String>> valuesByPath(final Map<String, Object> profile) {
+        return (Map<String, List<String>>) profile.get(StreamSummaries.VALUES_BY_PATH);
     }
 
     @SuppressWarnings("unchecked")

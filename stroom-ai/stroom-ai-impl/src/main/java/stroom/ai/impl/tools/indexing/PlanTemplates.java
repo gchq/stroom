@@ -23,6 +23,9 @@ import java.util.Map;
 /// A field plan's Elasticsearch index template ([FieldPlan#elasticTemplate]).
 final class PlanTemplates {
 
+    // A flattened field's ignore_above: as ecs@mappings' keywords.
+    private static final int FLATTENED_IGNORE_ABOVE = 1024;
+
     private PlanTemplates() {
         // Static only.
     }
@@ -113,6 +116,11 @@ final class PlanTemplates {
         if (field.isConstant()) {
             // Elasticsearch gives every document the value: the indexing XSLT doesn't write it.
             spec.put("value", field.constant());
+        }
+        if (field.isFlattened()) {
+            // Every value below it is a keyword: a longer one is kept in _source, not indexed, rather than the
+            // document refused (a value over Lucene's term limit is).
+            spec.put("ignore_above", FLATTENED_IGNORE_ABOVE);
         }
         return spec;
     }

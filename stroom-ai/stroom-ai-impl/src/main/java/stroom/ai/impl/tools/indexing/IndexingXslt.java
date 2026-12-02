@@ -177,6 +177,10 @@ final class IndexingXslt {
                     .items(field.items().stream().map(IndexingXslt::leavingOut).toList())
                     .build();
         }
+        if (field.isFlattened()) {
+            // Its source is the nested Data, not a value: its values are written as they are.
+            return field;
+        }
         return JsonValues.truthy(field.source())
                 ? field.copy()
                         .source(field.source() + "[not(normalize-space(.) = $" + LEFT_OUT + ")]")
