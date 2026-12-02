@@ -4703,14 +4703,31 @@ Since 2026-11-24 (chat 192):
   (`PromoteBuildTool.backfill`, `PromotionProcessing.createPromotionFilters(..., since)`).
 
 **Many feeds and shared versions (2026-11-25).** One filter per pipeline (and stream type) whose feeds are
-`Feed is <feed>` terms under an OR, covering the build's source feeds (`buildSourceFeeds`) and those sampled; feeds
-an enabled filter of the same pipeline already selects are left out (`already_selected`); a source feed with no
-feed doc is warned about (`leftOut`). Filters are created disabled, as always. Where old filters already select any
-of the build's feeds (`PromotionSwitchOver`, read live through `PipelineFeeds`), each new filter gets ordered
-`switch_over` steps with links: change the old selection (`switch-<id>` / `switch-dict-<uuid8>` open_document
-buttons; a dictionary's other users named), let the old filter's tasks finish (`StreamProcessing.openTasks`), then
-enable the new filter. The tools edit no old filter or dictionary. `next_steps` never advises disabling a filter,
-pipeline or XSLT that still serves feeds outside the build ("stays for the feeds this build doesn't move"); old
+`Feed is <feed>` terms under an OR, covering the build's source feeds (`buildSourceFeeds`) and those sampled; a
+source feed with no feed doc is warned about (`leftOut`). Filters are created disabled, as always. Every promoted
+pipeline gets its filter: a filter the build made never counts as already selecting what arrives (decided by the
+user, 2026-12-02; L-01 in a review: an enabled feed filter of the build's was taken as covering the feed, marked
+`existing`, so no switch-over was given and both versions processed what arrived; `already_selected` and `existing`
+are gone). The build's own filters on the pipeline are left as they are and named (`build_filters`,
+`PromotionProcessing.buildFilters`): by stream id (only their streams), ended (`streams created up to <time>`), or
+still enabled with no end time (made before a build's feed filters were bounded, or by hand), which `disable_first`
+says to disable before enabling the new filter, as the switch-over's first step or a step of `next_steps` of its
+own. Where old filters already select any of the build's feeds (`PromotionSwitchOver`, read live through
+`PipelineFeeds`), each new filter gets ordered `switch_over` steps with links: change the old selection
+(`switch-<id>` / `switch-dict-<uuid8>` open_document buttons; a dictionary's other users named), let the old
+filter's tasks finish (`StreamProcessing.openTasks`), then enable the new filter. The switch-over stays the user's
+(decided by the user, 2026-12-02; L-02 in a review), and its steps say what changing the old filter costs: streams
+arriving between the new filter's start T and the change are processed by both versions, and those the old filter
+had not taken when changed by neither. Where the new filter reads from T (a new version from now on, or from a
+date) and the old filter selects only the feeds that move, the step instead sets the old filter's max create time
+to one millisecond before T (Stroom includes both ends of a filter's window), shown with the time, rather than
+disabling it: it finishes everything created before T and takes nothing from T on, and nothing waits on its tasks
+(`OldSelection.end`, its button `set filter <id>'s max create time to <time>`). Where the new filter reads every
+stream, the step says it processes again what the old filter processed. `next` says what each filter reads once
+enabled, as it was made (`PromoteBuildTool.readsSaid`: a filter with `reads_from` only the streams from then on, the
+others everything on the feed; before, it said every filter processed everything, while `new_version_reads` said
+"streams arriving from promotion on"). The tools edit no old filter or dictionary. `next_steps` never advises
+disabling a filter, pipeline or XSLT that still serves feeds outside the build ("stays for the feeds this build doesn't move"); old
 follow-on indexing filters likewise. The review states each feed's streams, size and first and last dates
 (`feed_streams`, from `FeedVolumes`; not part of the review digest). Feeds whose folders differ: a `folder` form
 (the first feed's or another; the `Feed` destination answers it); one folder: used as for one feed. With one index
@@ -5799,13 +5816,25 @@ saying to survey on, the user asked whether to read deeper or choosing to stop (
 
 * **Sample** (`stream_ids`): exactly those streams, up to `stroom.ai.builds.maxProcessingTasks` tasks at once (4 by
   default, `ProcessorFilterWrites.buildMaxTasks`). Streams the pipeline already processed (it
-  has output for them, or a filter already selects them) are refused: use `reprocess_streams`.
-* **Feed** (`feed`, `stream_type`, `created_after`): the feed's streams of the type created after the bound, at most
-  2 tasks at a time (`ProcessorFilterWrites.MAX_FEED_FILTER_TASKS`, which the description states). `stream_type`
-  defaults to Events for an indexing pipeline, else the feed's own type. A translation pipeline's feed
-  filter that selects none of the feed's streams still to process is refused (seen: an agent guessed midnight after
-  its sample arrived and the filter selected nothing), as is the same
-  feed-wide filter twice (seen: made twice, neither selecting anything).
+  has output for them, or a filter already selects them) are refused: use `reprocess_streams`. So are streams an
+  enabled filter of the pipeline selects by what they are (a feed's, a source pipeline's Events, in its window),
+  whether or not it has taken them yet (`ProcessorFilterWrites.enabledSelecting`, 2026-12-02, L-04 in a review):
+  the refusal names the filter, which processes them (an indexing pipeline writes no output, so its feed filter's
+  Events were indexed twice).
+* **Feed** (`feed`, `stream_type`, `created_after`, `created_before`): a bounded window of the feed's history only
+  (decided by the user, 2026-12-02): the streams of the type created from `created_after` to `created_before`
+  (both included, as Stroom applies a filter's min and max create times), `created_before` defaulting to the time
+  the filter is made and never later, so the filter processes a fixed set and stops; streams arriving later are
+  processed once promoted, by the filters promotion makes (the only open-ended ones). The form's `window` detail,
+  the reply's `window` and its hint say so ("Only the streams created in this window are processed; streams
+  arriving later are not processed until the build is promoted"). At most 2 tasks at a time
+  (`ProcessorFilterWrites.MAX_FEED_FILTER_TASKS`). `stream_type` defaults to the feed's own type. An indexing
+  pipeline takes `stream_ids` only: a feed scope is refused before any form, with a hint to give the Events streams.
+  A window holding none of the feed's streams is refused (`ProcessorFilterWrites.feedBounds`), naming a translation's
+  streams still to process created before it (seen: an agent guessed midnight after its sample arrived and the filter
+  selected nothing), as is a window overlapping another filter's of the same selection (`refuseDuplicate`: both
+  would process the overlap; seen: the same filter made twice, neither selecting anything), saying where a later
+  window starts.
 
 Gates, in order: the pipeline's current code has a recorded clean step (`BuildRecords.steppedClean`); a translation
 pipeline processes only the build's own feeds or the existing feeds it works from (`ProcessingSources.buildFeedsOnly`),
@@ -5846,17 +5875,21 @@ an existing empty index, or one that can't be looked up, is indexed into with a 
 `index_dropped=true` is checked again: an index still holding documents gets `index_exists`.
 
 * **Arguments**: `pipeline_uuid` (required), `stream_ids` or `feed` (exactly one), `stream_type`, `created_after`
-  (ISO; without an offset taken as UTC), `priority` (1 to 100, default 10), `source_pipeline_uuid`, `index_dropped`,
-  `template_committed_by_user`.
-* **Returns**: `filter_id`, `pipeline`, `scope`, `events_from_pipeline`, `output_feed` with `output_note`,
-  `enabled`, a hint (`wait_for_processing with filter_id=`), and `next`; a disabled filter adds
+  and `created_before` (ISO; without an offset taken as UTC; a feed scope's only), `priority` (1 to 100, default
+  10), `source_pipeline_uuid`, `index_dropped`, `template_committed_by_user`.
+* **Returns**: `filter_id`, `pipeline`, `scope` (a feed's `streams created from <start> to <end>`), `window` (a feed
+  scope's), `events_from_pipeline`, `output_feed` with `output_note`, `enabled`, a hint (`wait_for_processing with
+  filter_id=`), and `next`; a disabled filter adds
   `pipeline_link`, what enabling does, `before_enabling` and `user_actions`; a `drop_first` reply in place of the
   approval when the index must start fresh; an `index_exists` reply (`problem`, `exists_as`, `names`, `documents`,
   `user_actions`, hint) when an Elasticsearch index already holds documents.
 * **Refuses**: no `pipeline_uuid`; a pipeline not the tools' own in a build; both or neither scope; `priority` out of
   range; no clean step (`step_sample (or step_records) ... until the verdict is clean`); a feed outside the build
-  (`start_build feeds=`); streams older than their feed; a feed scope without `created_after`; streams already
-  processed; the source checks; no agreed template; a duplicate or empty feed filter; the form declined; Stroom
+  (`start_build feeds=`); streams older than their feed; a feed scope without `created_after`; `created_before`
+  later than now, before `created_after`, or with `stream_ids`; a feed scope for an indexing pipeline; streams
+  already processed, or selected by an enabled filter of the pipeline; the source checks; no agreed template; a
+  feed window overlapping another filter's of the same selection, or holding none of the feed's streams; the form
+  declined; Stroom
   refusing to list or create the filter; an indexing run over Events check_events last reported `ok: false` for, their
   code unchanged since (`IndexingHolds`, decided by the user 2026-12-01; reprocess_streams refuses the same).
 
@@ -5913,7 +5946,11 @@ production Elasticsearch index is refused first, as in `create_processor_filter`
   filter what the user does first, as user actions (a filter's button, Elasticsearch requests shown for the
   cluster admin to copy); or a `drop_first` or `index_exists` reply. When the build has
   another pipeline whose index was verified, the hint says that index holds the Events this replaces, and to offer
-  the user, once processing finishes, to index the new Events (the plan's next step).
+  the user, once processing finishes, to index the new Events by stream id (the plan's next step). Where an enabled
+  indexing filter of the build reads this pipeline's Events by their pipeline rather than by stream id (made before
+  a build's indexing took stream ids only, 2026-12-02), the hint names it instead: it indexes the new Events as they
+  are written, with no create_processor_filter for them, and the index keeps the replaced Events' documents, which
+  searches don't show (`IndexingHolds.runningIndexing`; L-06 in a review).
 * **Refuses**: no `pipeline_uuid`; a pipeline not the tools' own in a build (promoted pipelines too: reprocessing
   production data is the user's); 0 or more than 10 streams (`Give 1 to 10 streams per call`); streams the pipeline
   hasn't processed (`use create_processor_filter`); no clean step of the current code (`... has no clean step of its
@@ -6368,7 +6405,11 @@ review), and `ReferenceData` (find_reference_data's maps and pipeline references
   event-logging version, as check_events).
 * **Returns**: the sections for its stage, always all of them and in order; a section that can't be given has
   `status` and `reason`. The events section says `old_events` when the newest Events stream was made before the
-  pipeline's code last changed (`EventsFreshness`), naming the reprocess: read only, so said, not refused.
+  pipeline's code last changed (`EventsFreshness`), naming the reprocess: read only, so said, not refused. Error
+  streams written before the pipeline's code last changed (their raw streams not processed again since) are left
+  out of the processing summary and the coverage counts, and `processing.old_error_streams` says how many, when the
+  code changed, and up to 20 of their raw streams (2026-12-02, item 8 of a review: they were read as what the
+  current code meets).
   * `pipeline`: `name`, `uuid`, `stage`, `backend` (indexing: lucene or elasticsearch; forwarding: kafka, or file
     for CEF lines written as text),
     `description`, `templates` (its template chain, root first), `parser`, `translation_docs` (each XSLT and text
@@ -6595,7 +6636,11 @@ the JSON, and refused: "Stroom has no XML schema").
     recorded against each pipeline that wrote them (`BuildRecords.CHECK_FAILED`: the code's fingerprint and the
     streams) and the result says `indexing_held`; `create_processor_filter` and `reprocess_streams` on an indexing
     pipeline refuse those Events while the record holds for the code saved now (`IndexingHolds`), and a check that
-    passes clears it. Seen in eval 140: the agent indexed after two failed checks.
+    passes clears it. Seen in eval 140: the agent indexed after two failed checks. The hold stops new filters and
+    reprocessing only (`indexing_held` says "New indexing of the Events of ..."): an enabled indexing filter of the
+    build reading the pipeline's Events by their pipeline, not stream ids, keeps indexing them as they are written,
+    and `indexing_running` names it and says so; it is never disabled (decided by the user, 2026-12-02; L-03 in a
+    review; `IndexingHolds.runningIndexing`).
 
 **Many feeds (2026-11-25).** `feeds_checked`: streams and records per source feed (read from the Events'
 raw parents), `missing` for feeds with none.
@@ -8546,6 +8591,10 @@ is reported with its error, not allowed to hide the others.
 * **Notes**:
   * `events_stream_ids` a build's pipeline made before its code last changed are said (`old_events`, naming the
     reprocess; `EventsFreshness`), not refused: review_coverage only reads them (decided by the user, 2026-12-01).
+  * Error streams written before the pipeline's code last changed (`EventsFreshness.codeChange`; their raw streams
+    not processed again since) are left out, never read as misses of the current code, and `old_error_streams`
+    says how many, when the code changed and up to 20 of their raw streams, reviewed once processed again
+    (2026-12-02, item 8 of a review: a kind the new code translates was still reported missed).
   * **Record numbers**: the translation reads `stroom:record-no()` once for every record
     (`XsltGenerator.READ_RECORD_NO`), so every unmatched record is logged with its number. Stroom's split filter
     queues a location per record and only moves on when a location function is called, so reading it only for
@@ -9375,7 +9424,10 @@ the user is away from (nothing needing agreement is done unattended).
   description-only write leaves its Events current. Read paths (build_status, check_events, the indexing tools)
   compute the date without writing the record (2026-12-02): code changed since it was processed is dated by its
   latest save until it is processed again. `StroomBuildFacts.eventsStreams` gives only those as current, never falling back to older
-  ones, with `staleRaw` (the raw streams whose Events are older and not made anew since); `processed` is to do while
+  ones, with `staleRaw` (the raw streams whose Events are older and not made anew since): from the feed's newest 50
+  Events streams, and from a query of their own for the Events each build pipeline made before its code last
+  changed (up to `OLD_EVENTS`, 1,000; found in a review, 2026-12-02, L-05: a feed filter's newer Events pushed the
+  old ones out of the newest 50, and `processed` was done while they were still there); `processed` is to do while
   any are, its call `reprocess_streams` over them (`processed:stale`), then check_events, then the documentation. A
   documented translation stepped again is told to reprocess and check before updating its documentation
   (`documentationAfterStep`). check_events refuses old Events; verify_index, propose_index_template and
