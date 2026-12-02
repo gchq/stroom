@@ -262,8 +262,14 @@ class TestE2eRestyle extends AbstractE2eTest {
         dump("rebuild_mapping", redone);
         final Map<String, Object> summary = map(redone, "rebuilt");
         assertThat(redone.get("saved")).as("rebuild_mapping saved it").isNotNull();
+        // Besides the collector: proto is read through a map with a default (MappedCodes), so the XSLT also keeps
+        // its raw code as Data of each traffic rule's action element, and the rebuilt mapping reads those back as
+        // entries of its own.
         assertThat(strings(summary, "entries_new")).as("the edit carried in")
-                .containsExactly("rule traffic-deny: EventDetail/Network/Deny/Data Data collector");
+                .containsExactly("rule traffic-deny: EventDetail/Network/Deny/Data Data proto",
+                        "rule traffic-deny: EventDetail/Network/Deny/Data Data collector",
+                        "rule traffic-permit: EventDetail/Network/Permit/Data Data proto",
+                        "rule traffic-close: EventDetail/Network/Close/Data Data proto");
         assertThat(strings(summary, "entries_removed")).as("and the Rule removed")
                 .containsExactly("rule traffic-deny: EventDetail/Network/Deny/Rule");
         assertThat(((Number) summary.get("entries_kept")).intValue()).as("entries kept as they were")
