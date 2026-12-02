@@ -18,6 +18,7 @@ package stroom.mcp.impl.e2e;
 
 import stroom.ai.impl.EvalChat;
 import stroom.ai.impl.FakeModelServer;
+import stroom.ai.impl.UserActionLookup;
 import stroom.ai.impl.UserActionRecord;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -119,7 +120,6 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -219,8 +219,6 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final Set<String> TRANSLATION_SAVES = Set.of("build_translation_xslt", "save_xslt",
             "rebuild_mapping");
     // An Elasticsearch request in a tool's result, and where a result gives its user actions.
-    private static final Pattern ELASTIC_REQUEST = Pattern.compile("(PUT|POST|DELETE) [_a-z]");
-    private static final String USER_ACTIONS = "user_actions";
     // A folder's standing instructions doc's name.
     private static final String AGENTS = "AGENTS";
     // The most streams a reprocess_streams call (or a wait_for_processing call here) takes.
@@ -269,7 +267,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     @Inject
     private AnnotationService annotationService;
     @Inject
-    private UserActions userActions;
+    private UserActionLookup userActionLookup;
 
     // A filter made disabled (a reference pipeline's) is enabled, as the user would in Stroom.
     @Override
@@ -2780,42 +2778,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 : null;
     }
 
-    // The Elasticsearch requests the calls' results gave (a text starting PUT, POST or DELETE, anywhere in a result)
-    // that aren't among the result's user actions the chat keeps ([UserActions#check]): each `<tool>: <request's
-    // first line>`. A review round's aren't judged ([EvalScore#reviewRound]): shown for review before anything is
-    // done, their user actions come with the call after the user agrees.
+    // The Elasticsearch requests the calls' results gave that aren't among the result's user actions the chat keeps
+    // ([EvalElasticRequests#notShown]), as the administrator sees Stroom.
     private List<String> elasticRequestsNotShown(final List<McpTestClient.Called> calls) {
-        final List<String> dropped = new ArrayList<>();
-        for (final McpTestClient.Called call : calls) {
-            if (!(call.result().structuredContent() instanceof final Map<?, ?> result)
-                || EvalScore.reviewRound(result)) {
-                continue;
-            }
-            final Set<String> requests = new LinkedHashSet<>();
-            elasticRequests(result, requests);
-            if (requests.isEmpty()) {
-                continue;
-            }
-            final Set<String> shown = new HashSet<>();
-            asUser(admin, () -> userActions.check(result.get(USER_ACTIONS), System.currentTimeMillis())).stream()
-                    .filter(record -> record.request() != null)
-                    .forEach(record -> shown.add(record.request().lines().findFirst().orElse("").strip()));
-            requests.stream()
-                    .filter(request -> !shown.contains(request))
-                    .forEach(request -> dropped.add(call.tool() + ": " + request));
-        }
-        return dropped;
-    }
-
-    // The first lines of the Elasticsearch requests anywhere in a value.
-    private static void elasticRequests(final Object value, final Set<String> into) {
-        if (value instanceof final Map<?, ?> map) {
-            map.values().forEach(item -> elasticRequests(item, into));
-        } else if (value instanceof final List<?> list) {
-            list.forEach(item -> elasticRequests(item, into));
-        } else if (value instanceof final String text && ELASTIC_REQUEST.matcher(text).lookingAt()) {
-            into.add(text.lines().findFirst().orElse("").strip());
-        }
+        return asUser(admin, () -> EvalElasticRequests.notShown(calls, userActionLookup, System.currentTimeMillis()));
     }
 
     // A case's later streams stored once its reference build reaches the point they arrive after, noted: a build
