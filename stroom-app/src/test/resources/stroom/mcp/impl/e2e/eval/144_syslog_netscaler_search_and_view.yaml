@@ -30,7 +30,9 @@ user_knows: >
   and we want those findable as searches. The SearchString is what the person typed into the site search (the URL
   holds it too, encoded); on any other request it is empty or not there. Every other request is someone viewing a
   page, whatever its query string. Users' Ids stay whole.
-  The system is NetScaler. The environment is Eval.
+  The system is NetScaler. The environment is Eval. The Generator is one fixed value for every event, NetScaler
+  (the appliance that generated them), never a record's module (a part of the NetScaler); the module is kept as Data,
+  so the events can be searched by it.
 streams: {resource: eval-1201/search-view/search-view.json}
 expected:
   type_ids: {min_distinct: 2}
@@ -43,6 +45,8 @@ expected:
     EventSource/User/Id: [ari.bloom, bea.okafor, cal.mendes, dee.ronan, eli.vasquez, fay.lindqvist, gus.pereira,
                           hana.ito, ivo.marsh, jun.sato]
     EventSource/Device/HostName: [ns01, ns02]
+    # One fixed Generator, the appliance, never a record's module.
+    EventSource/Generator: [NetScaler]
   # What was typed, decoded (as the SearchString holds it), and a page's URL with its own query string, kept.
   texts: [R&D budget, café menu, 50% discount, kestrel design, "https://docs.example.org/portal/browse?page=2&sort=title",
           "https://intranet.example.org/policies/leave?lang=en"]
@@ -93,7 +97,7 @@ reference:
       - {path: EventTime/TimeCreated, field: time, time_format: "MM/dd/yyyy:HH:mm:ss 'GMT'", timezone: UTC}
       - {path: EventSource/System/Name, value: NetScaler}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: module}
+      - {path: EventSource/Generator, value: NetScaler}
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventSource/User/Id, field: user}
       - {path: EventSource/Client/IPAddress, field: client_ip}
