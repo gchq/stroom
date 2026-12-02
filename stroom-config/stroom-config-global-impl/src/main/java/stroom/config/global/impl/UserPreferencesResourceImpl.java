@@ -50,6 +50,11 @@ public class UserPreferencesResourceImpl implements UserPreferencesResource {
         return preferencesServiceProvider.get().fetch();
     }
 
+    @Override
+    public UserPreferences fetchDefault() {
+        return preferencesServiceProvider.get().fetchDefault();
+    }
+
     @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public boolean update(final UserPreferences userPreferences) {

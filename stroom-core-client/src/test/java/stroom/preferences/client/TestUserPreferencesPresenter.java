@@ -37,6 +37,7 @@ import com.gwtplatform.mvp.client.LayerContainer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 
 import java.io.IOException;
@@ -50,12 +51,17 @@ import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The User Preferences dialog's buttons act on the tab shown, i.e. one section of the preferences, leaving the
-/// other tabs as they are. Revert To Default is for everyone; Set As Default and Apply To All Users, on every tab,
-/// are for those who may set the defaults, and ask first.
+/// other tabs as they are. Revert To Default is for everyone, shows the defaults and clears the user's own values of
+/// the section only on OK; Set As Default and Apply To All Users, on every tab, are for those who may set the
+/// defaults, and ask first.
 class TestUserPreferencesPresenter {
 
     private static final String EXTRA_TAB_NAME = "Stroom AI";
     private static final AskStroomAiConfig OWN_AI = AskStroomAiConfig.builder().chatSystemPrompt("Own").build();
+    private static final UserPreferences OPENED = UserPreferences.builder()
+            .dateTimePattern("MM")
+            .askStroomAiConfig(OWN_AI)
+            .build();
 
     private final List<GwtEvent<?>> fired = new ArrayList<>();
     private final AtomicReference<UserPreferences> current = new AtomicReference<>();
@@ -136,63 +142,115 @@ class TestUserPreferencesPresenter {
     }
 
     @Test
-    void revertToDefaultResetsOnlyTheSectionShown() {
-        final UserPreferences result = UserPreferences.builder().dateTimePattern("yyyy").build();
-        answerResetSection(result);
+    void revertToDefaultShowsTheDefaultsOfTheSectionShownAndSavesNothingYet() {
+        final UserPreferences defaults = UserPreferences.builder().dateTimePattern("yyyy").build();
+        answerFetchDefault(defaults);
         final UserPreferencesPresenter presenter = presenter(false);
         presenter.show("Date and Time");
+        presenter.onFetched(OPENED);
+        Mockito.clearInvocations(themePresenter, editorPresenter, timePresenter);
 
         presenter.onRevertToDefault();
 
-        Mockito.verify(userPreferencesManager).resetSectionToDefault(
-                Mockito.eq(UserPreferencesSection.DATE_AND_TIME), Mockito.any(), Mockito.any());
-        Mockito.verify(timePresenter).read(result);
+        Mockito.verify(timePresenter).read(defaults);
         Mockito.verify(themePresenter, Mockito.never()).read(Mockito.any());
         Mockito.verify(editorPresenter, Mockito.never()).read(Mockito.any());
-        Mockito.verify(extraTab, Mockito.never()).onReset(Mockito.any());
+        Mockito.verify(extraTab, Mockito.never()).showDefaults(Mockito.any());
         assertThat(fired).as("no confirmation").noneMatch(ConfirmEvent.class::isInstance);
-        Mockito.verify(userPreferencesManager, Mockito.never()).update(Mockito.any(), Mockito.any(), Mockito.any());
+        verifyNothingSaved();
     }
 
     @Test
-    void revertToDefaultOnTheThemeTabReadsTheThemeOnly() {
-        final UserPreferences result = UserPreferences.builder().theme("Light").build();
-        answerResetSection(result);
+    void revertToDefaultThenCancelSavesNothing() {
+        answerFetchDefault(UserPreferences.builder().dateTimePattern("yyyy").build());
         final UserPreferencesPresenter presenter = presenter(false);
-
+        presenter.show("Date and Time");
+        presenter.onFetched(OPENED);
         presenter.onRevertToDefault();
+        final AtomicReference<Boolean> hidden = new AtomicReference<>(false);
 
-        Mockito.verify(userPreferencesManager).resetSectionToDefault(
-                Mockito.eq(UserPreferencesSection.THEME), Mockito.any(), Mockito.any());
-        Mockito.verify(themePresenter).read(result);
-        Mockito.verify(timePresenter, Mockito.never()).read(Mockito.any());
+        presenter.cancel(() -> hidden.set(true));
+
+        assertThat(hidden.get()).isTrue();
+        verifyNothingSaved();
+        assertThat(current.get()).as("the preferences held are put back").isSameAs(OPENED);
+        Mockito.verify(extraTab).onHide(false);
     }
 
     @Test
-    void revertToDefaultOnAnExtraTabResetsItsSectionAndTellsTheTab() {
-        final UserPreferences result = UserPreferences.builder().build();
-        answerResetSection(result);
+    void revertToDefaultThenOkClearsOnlyThatSectionThenSavesTheRest() {
+        answerFetchDefault(UserPreferences.builder().dateTimePattern("yyyy").build());
+        final UserPreferences cleared = UserPreferences.builder().dateTimePattern("yyyy").build();
+        answerResetSection(cleared);
+        final UserPreferencesPresenter presenter = presenter(false);
+        presenter.show("Date and Time");
+        presenter.onFetched(OPENED);
+        presenter.onRevertToDefault();
+        final AtomicReference<Boolean> hidden = new AtomicReference<>(false);
+
+        presenter.ok(() -> hidden.set(true));
+
+        final InOrder inOrder = Mockito.inOrder(userPreferencesManager);
+        inOrder.verify(userPreferencesManager).resetSectionToDefault(
+                Mockito.eq(UserPreferencesSection.DATE_AND_TIME), Mockito.any(), Mockito.any());
+        inOrder.verify(userPreferencesManager).update(Mockito.any(), Mockito.any(), Mockito.any());
+        Mockito.verify(userPreferencesManager, Mockito.times(1)).resetSectionToDefault(
+                Mockito.any(), Mockito.any(), Mockito.any());
+        Mockito.verify(userPreferencesManager, Mockito.never()).resetSectionForAllUsers(
+                Mockito.any(), Mockito.any(), Mockito.any());
+        Mockito.verify(userPreferencesManager, Mockito.never()).setSectionAsDefault(
+                Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void okWithNothingRevertedClearsNoSection() {
+        final UserPreferencesPresenter presenter = presenter(false);
+        presenter.onFetched(OPENED);
+
+        presenter.ok(() -> {
+        });
+
+        Mockito.verify(userPreferencesManager, Mockito.never()).resetSectionToDefault(
+                Mockito.any(), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void aRevertCancelledIsNotClearedOnTheNextOk() {
+        answerFetchDefault(UserPreferences.builder().build());
+        final UserPreferencesPresenter presenter = presenter(false);
+        presenter.onFetched(OPENED);
+        presenter.onRevertToDefault();
+        presenter.cancel(() -> {
+        });
+
+        presenter.onFetched(OPENED);
+        presenter.ok(() -> {
+        });
+
+        Mockito.verify(userPreferencesManager, Mockito.never()).resetSectionToDefault(
+                Mockito.any(), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void revertToDefaultOnAnExtraTabShowsItsDefaultsAndClearsItsSectionOnOk() {
+        answerResetSection(UserPreferences.builder().build());
         final UserPreferencesPresenter presenter = presenter(false);
         presenter.show(EXTRA_TAB_NAME);
+        presenter.onFetched(OPENED);
 
         presenter.onRevertToDefault();
+
+        Mockito.verify(extraTab).showDefaults(Mockito.any(TaskMonitorFactory.class));
+        Mockito.verify(userPreferencesManager, Mockito.never()).fetchDefault(Mockito.any(), Mockito.any());
+        verifyNothingSaved();
+        assertThat(current.get().getAskStroomAiConfig()).as("the AI settings in use are kept until OK")
+                .isSameAs(OWN_AI);
+
+        presenter.ok(() -> {
+        });
 
         Mockito.verify(userPreferencesManager).resetSectionToDefault(
                 Mockito.eq(UserPreferencesSection.STROOM_AI), Mockito.any(), Mockito.any());
-        Mockito.verify(extraTab).onReset(result);
-        Mockito.verify(themePresenter, Mockito.never()).read(Mockito.any());
-        assertThat(current.get().getAskStroomAiConfig()).as("the AI settings in use are those now held").isNull();
-    }
-
-    @Test
-    void revertToDefaultOnAnAppTabKeepsTheUsersOwnAiSettingsInUse() {
-        answerResetSection(UserPreferences.builder().askStroomAiConfig(OWN_AI).build());
-        final UserPreferencesPresenter presenter = presenter(false);
-
-        presenter.onRevertToDefault();
-
-        assertThat(current.get().getAskStroomAiConfig()).isSameAs(OWN_AI);
-        Mockito.verify(extraTab, Mockito.never()).onReset(Mockito.any());
     }
 
     @Test
@@ -337,6 +395,19 @@ class TestUserPreferencesPresenter {
                 timePresenter,
                 securityContext,
                 tabs);
+    }
+
+    private void answerFetchDefault(final UserPreferences defaults) {
+        Mockito.doAnswer(invocation -> {
+            invocation.<Consumer<UserPreferences>>getArgument(0).accept(defaults);
+            return null;
+        }).when(userPreferencesManager).fetchDefault(Mockito.any(), Mockito.any());
+    }
+
+    private void verifyNothingSaved() {
+        Mockito.verify(userPreferencesManager, Mockito.never()).resetSectionToDefault(
+                Mockito.any(), Mockito.any(), Mockito.any());
+        Mockito.verify(userPreferencesManager, Mockito.never()).update(Mockito.any(), Mockito.any(), Mockito.any());
     }
 
     private void answerResetSection(final UserPreferences result) {

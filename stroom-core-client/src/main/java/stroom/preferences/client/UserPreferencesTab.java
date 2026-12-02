@@ -25,9 +25,10 @@ import com.gwtplatform.mvp.client.Layer;
 
 /// A tab that another part of Stroom adds to the User Preferences dialog, for settings of its own that are kept in
 /// the user's preferences (e.g. the Stroom AI settings), as one section of them. The dialog's buttons act on the
-/// tab's section only: Revert To Default and Apply To All Users clear the user's own values of it (or everyone's) on
-/// the server, then the tab is given the preferences as now held; Set As Default asks the tab to make its settings
-/// the default, where it keeps its defaults. A new tab is made each time the dialog is opened (see
+/// tab's section only: Revert To Default asks the tab to show the defaults, and on OK the dialog clears the user's
+/// own values of the section; Apply To All Users clears everyone's own values of it on the server, then the tab is
+/// given the preferences as now held; Set As Default asks the tab to make its settings the default, where it keeps
+/// its defaults. A new tab is made each time the dialog is opened (see
 /// [UserPreferencesTabs]).
 public interface UserPreferencesTab {
 
@@ -65,6 +66,12 @@ public interface UserPreferencesTab {
     /// @param taskMonitorFactory Shows the change in progress.
     /// @param onDone             Called once the defaults are set; not called if they were not.
     void setAsDefault(TaskMonitorFactory taskMonitorFactory, Runnable onDone);
+
+    /// Shows the defaults in place of the user's own settings, for Revert To Default. Nothing is saved until OK,
+    /// when the dialog clears the user's own values of the section; Cancel puts back what was shown before.
+    ///
+    /// @param taskMonitorFactory Shows the defaults being read.
+    void showDefaults(TaskMonitorFactory taskMonitorFactory);
 
     /// Called once the user's own values of the tab's section were cleared on the server, so that they follow the
     /// defaults: shows the settings as now held, and keeps them if the dialog is cancelled.

@@ -46,6 +46,15 @@ public interface UserPreferencesResource
             operationId = "fetchUserPreferences")
     UserPreferences fetch();
 
+    /// @return The default preferences: for each one, the default set by an administrator, else the built-in one.
+    ///         The Stroom AI settings are not among them, as their defaults are kept in the Stroom AI configuration.
+    @GET
+    @Path("default")
+    @Operation(
+            summary = "Fetch the default user preferences.",
+            operationId = "fetchDefaultUserPreferences")
+    UserPreferences fetchDefault();
+
     @POST
     @Operation(
             summary = "Update user preferences",

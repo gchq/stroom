@@ -68,6 +68,19 @@ public class UserPreferencesManager {
                 .exec();
     }
 
+    /// Reads the default preferences, to show them in place of the user's own.
+    ///
+    /// @param consumer           Given the default preferences.
+    /// @param taskMonitorFactory Shows them being read.
+    public void fetchDefault(final Consumer<UserPreferences> consumer, final TaskMonitorFactory taskMonitorFactory) {
+        restFactory
+                .create(PREFERENCES_RESOURCE)
+                .method(UserPreferencesResource::fetchDefault)
+                .onSuccess(consumer)
+                .taskMonitorFactory(taskMonitorFactory)
+                .exec();
+    }
+
     public void update(final UserPreferences userPreferences,
                        final Consumer<Boolean> consumer,
                        final TaskMonitorFactory taskMonitorFactory) {

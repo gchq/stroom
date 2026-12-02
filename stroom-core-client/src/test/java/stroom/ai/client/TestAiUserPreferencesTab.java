@@ -170,6 +170,31 @@ class TestAiUserPreferencesTab {
     }
 
     @Test
+    void showDefaultsShowsTheDefaultsSoOkSavesNoneOfTheUsersOwnAndCancelPutsBackTheDock() {
+        AiSettingsChangeEvent.getType();
+        stored.set(stored.get().copy().askStroomAiConfig(AskStroomAiConfig.builder()
+                .modelRef(OWN_MODEL)
+                .chatSystemPrompt("Own prompt")
+                .dockType(DockType.TAB)
+                .dockLocation(DockLocation.LEFT)
+                .build()).build());
+        final AiUserPreferencesTab tab = openedTab();
+        final DockBehaviour openedDock = shownDock.get();
+
+        tab.showDefaults(null);
+
+        assertThat(shown.get().getChatSystemPrompt()).isEqualTo(AskStroomAiConfig.DEFAULT_CHAT_SYSTEM_PROMPT);
+        assertThat(shown.get().getModelRef()).isEqualTo(MODEL_A);
+        assertThat(saved(tab)).as("OK saves no settings of the user's own").isNull();
+        Mockito.verify(resource, Mockito.never()).setDefaultAskStroomAIConfig(Mockito.any());
+
+        fired.clear();
+        tab.onHide(false);
+        final AiSettingsChangeEvent event = (AiSettingsChangeEvent) fired.get(0);
+        assertThat(event.getDockBehaviour()).as("Cancel puts back the dock held").isEqualTo(openedDock);
+    }
+
+    @Test
     void onceTheUsersOwnSettingsAreClearedTheDefaultsAreShownAndKept() {
         stored.set(stored.get().copy().askStroomAiConfig(AskStroomAiConfig.builder()
                 .modelRef(OWN_MODEL)

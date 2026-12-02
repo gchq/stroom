@@ -43,13 +43,16 @@ import com.gwtplatform.mvp.client.LayerContainer;
 import com.gwtplatform.mvp.client.MyPresenterWidget;
 import com.gwtplatform.mvp.client.View;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /// The User Preferences dialog. Its buttons act on the tab shown, i.e. one section of the preferences
-/// ([UserPreferencesSection]), leaving the other tabs as they are: Revert To Default (everyone) clears the user's
-/// own values of it, Set As Default (administrators) makes the values shown the default for everyone who has not
-/// chosen their own, and Apply To All Users (administrators) clears everyone's own values of it, once confirmed.
+/// ([UserPreferencesSection]), leaving the other tabs as they are: Revert To Default (everyone) shows the defaults,
+/// and on OK the user's own values of it are cleared (Cancel undoes it, as any other change); Set As Default
+/// (administrators) makes the values shown the default for everyone who has not chosen their own; and Apply To All
+/// Users (administrators) clears everyone's own values of it, once confirmed.
 public final class UserPreferencesPresenter
         extends MyPresenterWidget<UserPreferencesView>
         implements UserPreferencesUiHandlers {
@@ -64,6 +67,8 @@ public final class UserPreferencesPresenter
     private final TimePreferencesPresenter timePreferencesPresenter;
     // Tabs added by other parts of Stroom, for settings of their own (e.g. Stroom AI).
     private final List<UserPreferencesTab> extraTabs;
+    // The sections reverted to the default since the dialog opened, whose own values are cleared on OK.
+    private final Set<UserPreferencesSection> revertedSections = new LinkedHashSet<>();
     // The user's preferences as the server holds them, put back on Cancel.
     private UserPreferences fetchedUserPreferences;
     private TabData selectedTab;
@@ -200,7 +205,17 @@ public final class UserPreferencesPresenter
     @Override
     public void onRevertToDefault() {
         final UserPreferencesSection section = getSection(selectedTab);
-        userPreferencesManager.resetSectionToDefault(section, result -> onReset(section, result), this);
+        final UserPreferencesTab extraTab = getExtraTab(section);
+        if (extraTab != null) {
+            extraTab.showDefaults(this);
+            revertedSections.add(section);
+        } else {
+            userPreferencesManager.fetchDefault(defaults -> {
+                readAppSection(section, defaults);
+                revertedSections.add(section);
+                onChange();
+            }, this);
+        }
     }
 
     @Override
@@ -268,16 +283,23 @@ public final class UserPreferencesPresenter
         final UserPreferencesTab extraTab = getExtraTab(section);
         if (extraTab != null) {
             extraTab.onReset(result);
-        } else if (section == UserPreferencesSection.THEME) {
-            themePreferencesPresenter.read(result);
+        } else {
+            readAppSection(section, result);
+        }
+        onChange();
+    }
+
+    // Shows one of the dialog's own sections as in the preferences given, leaving the other tabs as they are.
+    private void readAppSection(final UserPreferencesSection section, final UserPreferences userPreferences) {
+        if (section == UserPreferencesSection.THEME) {
+            themePreferencesPresenter.read(userPreferences);
         } else if (section == UserPreferencesSection.EDITOR) {
             // The editor themes offered are those of the theme shown, which may not be saved yet.
             final UserPreferences shown = write(userPreferencesManager.getCurrentUserPreferences());
-            editorPreferencesPresenter.read(result.copy().theme(shown.getTheme()).build());
+            editorPreferencesPresenter.read(userPreferences.copy().theme(shown.getTheme()).build());
         } else if (section == UserPreferencesSection.DATE_AND_TIME) {
-            timePreferencesPresenter.read(result);
+            timePreferencesPresenter.read(userPreferences);
         }
-        onChange();
     }
 
     /// Opens the dialog on its first tab.
@@ -294,9 +316,9 @@ public final class UserPreferencesPresenter
         final TabData firstTab = findTab(tabLabel);
         switchTab(firstTab);
 
+        revertedSections.clear();
         userPreferencesManager.fetch(userPreferences -> {
-            fetchedUserPreferences = userPreferences;
-            read(userPreferences);
+            onFetched(userPreferences);
             ShowPopupEvent.builder(this)
                     .popupType(PopupType.OK_CANCEL_DIALOG)
                     .popupSize(PopupSize.resizable(533, 588, 533, 588))
@@ -304,28 +326,64 @@ public final class UserPreferencesPresenter
                     .onShow(e -> focus(firstTab))
                     .onHideRequest(e -> {
                         if (e.isOk()) {
-                            final UserPreferences before = userPreferencesManager.getCurrentUserPreferences();
-                            final UserPreferences newUserPreferences = writeAll(before);
-                            userPreferencesManager.setCurrentPreferences(newUserPreferences);
-                            if (!Objects.equals(newUserPreferences, fetchedUserPreferences)) {
-                                userPreferencesManager.update(newUserPreferences, (result) -> {
-                                    e.hide();
-                                    onHide(true);
-                                }, this);
-                            } else {
-                                e.hide();
-                                onHide(true);
-                            }
+                            ok(e::hide);
                         } else {
-                            userPreferencesManager.setCurrentPreferences(fetchedUserPreferences);
-                            // Ensure screens revert to the old prefs
-                            triggerThemeChange(userPreferencesManager.getCurrentPreferences());
-                            e.hide();
-                            onHide(false);
+                            cancel(e::hide);
                         }
                     })
                     .fire();
         }, this);
+    }
+
+    /// Shows the user's preferences as read from the server when the dialog opens.
+    ///
+    /// @param userPreferences The user's preferences.
+    void onFetched(final UserPreferences userPreferences) {
+        fetchedUserPreferences = userPreferences;
+        read(userPreferences);
+    }
+
+    /// Saves the preferences shown, as when the user presses OK.
+    ///
+    /// @param hide Closes the dialog, once they are saved.
+    void ok(final Runnable hide) {
+        final UserPreferences before = userPreferencesManager.getCurrentUserPreferences();
+        final UserPreferences newUserPreferences = writeAll(before);
+        userPreferencesManager.setCurrentPreferences(newUserPreferences);
+        save(newUserPreferences, () -> {
+            hide.run();
+            onHide(true);
+        });
+    }
+
+    /// Puts back the preferences the server holds, saving nothing, as when the user presses Cancel.
+    ///
+    /// @param hide Closes the dialog.
+    void cancel(final Runnable hide) {
+        revertedSections.clear();
+        userPreferencesManager.setCurrentPreferences(fetchedUserPreferences);
+        // Ensure screens revert to the old prefs
+        triggerThemeChange(userPreferencesManager.getCurrentPreferences());
+        hide.run();
+        onHide(false);
+    }
+
+    // Saves the preferences shown on OK: first clearing the user's own values of the sections reverted to the
+    // default, so they follow it rather than keep the defaults of the time as their own, then the rest, of which
+    // only what differs from what the server then holds is kept as the user's own.
+    private void save(final UserPreferences newUserPreferences, final Runnable onSaved) {
+        if (!revertedSections.isEmpty()) {
+            final UserPreferencesSection section = revertedSections.iterator().next();
+            userPreferencesManager.resetSectionToDefault(section, result -> {
+                revertedSections.remove(section);
+                fetchedUserPreferences = result;
+                save(newUserPreferences, onSaved);
+            }, this);
+        } else if (!Objects.equals(newUserPreferences, fetchedUserPreferences)) {
+            userPreferencesManager.update(newUserPreferences, result -> onSaved.run(), this);
+        } else {
+            onSaved.run();
+        }
     }
 
     private TabData findTab(final String tabLabel) {

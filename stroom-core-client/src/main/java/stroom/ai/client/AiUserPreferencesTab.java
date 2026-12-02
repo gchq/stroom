@@ -132,6 +132,15 @@ public class AiUserPreferencesTab implements UserPreferencesTab {
     }
 
     @Override
+    public void showDefaults(final TaskMonitorFactory taskMonitorFactory) {
+        askStroomAiClient.getDefaultConfig(defaultConfig -> {
+            // Shown as following the defaults, so that OK saves no settings of the user's own.
+            show(null, defaultConfig);
+            AiSettingsChangeEvent.fire(generalPresenter, generalPresenter.getDockBehaviour(), false);
+        }, taskMonitorFactory);
+    }
+
+    @Override
     public void onReset(final UserPreferences userPreferences) {
         final AskStroomAiConfig held = NullSafe.get(userPreferences, UserPreferences::getAskStroomAiConfig);
         askStroomAiClient.getDefaultConfig(defaultConfig -> {
