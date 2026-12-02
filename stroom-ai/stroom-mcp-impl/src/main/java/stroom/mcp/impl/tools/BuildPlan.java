@@ -410,7 +410,7 @@ public class BuildPlan {
         try {
             final List<Map<String, Object>> surveys = facts.buildDocs(build).stream()
                     .filter(doc -> DocumentationDoc.TYPE.equals(doc.get("type")))
-                    .filter(doc -> String.valueOf(doc.get("name")).endsWith(StroomBuildFacts.SURVEY))
+                    .filter(doc -> StroomBuildFacts.isSurvey(doc.get("name")))
                     .toList();
             final Set<Long> out = new HashSet<>();
             facts.surveyState(surveys).ifPresent(survey -> JsonValues.listOrEmpty(
@@ -513,7 +513,7 @@ public class BuildPlan {
             final List<Map<String, Object>> docs = facts.buildDocs(build);
             final List<Map<String, Object>> surveys = docs.stream()
                     .filter(doc -> DocumentationDoc.TYPE.equals(doc.get("type")))
-                    .filter(doc -> String.valueOf(doc.get("name")).endsWith(StroomBuildFacts.SURVEY))
+                    .filter(doc -> StroomBuildFacts.isSurvey(doc.get("name")))
                     .toList();
             return feedSurveys(build, docs, facts.sourceFeeds(build, docs), surveys).unsurveyed();
         } catch (final RuntimeException e) {
@@ -592,7 +592,7 @@ public class BuildPlan {
         final List<String> sources = facts.sourceFeeds(build, docs);
         final List<Map<String, Object>> surveys = docs.stream()
                 .filter(doc -> DocumentationDoc.TYPE.equals(doc.get("type")))
-                .filter(doc -> String.valueOf(doc.get("name")).endsWith(StroomBuildFacts.SURVEY))
+                .filter(doc -> StroomBuildFacts.isSurvey(doc.get("name")))
                 .toList();
         if (sources.isEmpty() || surveys.isEmpty()) {
             return Optional.empty();
@@ -631,7 +631,7 @@ public class BuildPlan {
             facts.surveyState(List.of(doc))
                     .map(state -> JsonValues.text(state.get("format")))
                     .filter(found -> !found.isEmpty())
-                    .ifPresent(found -> out.put(name.substring(0, name.length() - StroomBuildFacts.SURVEY.length()),
+                    .ifPresent(found -> out.put(StroomBuildFacts.surveyFeed(name),
                             found));
         }
         return out;
@@ -1094,7 +1094,7 @@ public class BuildPlan {
                 .filter(p -> p.get("working_copy_of") != null || p.get("version_of") != null)
                 .toList();
         final List<Map<String, Object>> surveys = of(byType, DocumentationDoc.TYPE).stream()
-                .filter(doc -> String.valueOf(doc.get("name")).endsWith(StroomBuildFacts.SURVEY))
+                .filter(doc -> StroomBuildFacts.isSurvey(doc.get("name")))
                 .toList();
         final boolean surveyed = !surveys.isEmpty();
         // Each feed the build is for surveyed, not any one (the many-feeds audit, 2026-11-25: a build of three
@@ -1218,7 +1218,7 @@ public class BuildPlan {
         final List<String> staleSurveys = surveys.stream()
                 .filter(doc -> TranslationInputs.staleSurvey(started, facts.surveyState(List.of(doc)).orElse(null)))
                 .map(doc -> String.valueOf(doc.get("name")))
-                .map(name -> name.substring(0, name.length() - StroomBuildFacts.SURVEY.length()))
+                .map(StroomBuildFacts::surveyFeed)
                 .toList();
         done.put(SURVEYED, (surveyed || !facts.unreadableSurveys(build).isEmpty()) && perFeed.unsurveyed().isEmpty()
                            && staleSurveys.isEmpty()
@@ -1745,7 +1745,7 @@ public class BuildPlan {
         final Map<String, Map<String, Object>> byFeed = new LinkedHashMap<>();
         for (final Map<String, Object> doc : surveys) {
             final String name = String.valueOf(doc.get("name"));
-            byFeed.put(name.substring(0, name.length() - StroomBuildFacts.SURVEY.length()).toLowerCase(Locale.ROOT),
+            byFeed.put(StroomBuildFacts.surveyFeed(name).toLowerCase(Locale.ROOT),
                     doc);
         }
         final Set<String> unreadable = new HashSet<>();

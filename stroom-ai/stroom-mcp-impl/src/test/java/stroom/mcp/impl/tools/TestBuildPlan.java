@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -468,6 +469,17 @@ class TestBuildPlan {
         assertThat(states(plan.status("b", null)).get("surveyed")).isEqualTo("to do");
         facts.catalogued = true;
         assertThat(states(plan.status("b", null)).get("surveyed")).isEqualTo("not needed");
+    }
+
+    @Test
+    void aReferenceDocTitledAsASurveyIsNoSurvey() {
+        // A reference doc's title is free text: one ending " - Survey" is never the feed's survey doc.
+        facts.catalogued = false;
+        facts.ownRaw = List.of(7L);
+        facts.docs = new ArrayList<>(List.of(FakeBuildFacts.doc("Feed", "f", "ACME"),
+                FakeBuildFacts.doc("Documentation", "r", FeedDocNames.reference("ACME", "Vendor - Survey"))));
+
+        assertThat(states(plan.status("b", null)).get("surveyed")).isEqualTo("to do");
     }
 
     @Test

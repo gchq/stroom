@@ -165,7 +165,7 @@ class SteppedSamples {
         final Set<List<Long>> found = new LinkedHashSet<>();
         try {
             for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
-                if (DocumentationDoc.TYPE.equals(doc.type()) && doc.name().endsWith(StroomBuildFacts.SURVEY)) {
+                if (DocumentationDoc.TYPE.equals(doc.type()) && StroomBuildFacts.isSurvey(doc.name())) {
                     documentAccessProvider.get().read(doc.docRef(), DocumentationDoc.class)
                             .map(read -> SurveyDoc.readState(BuildRecords.bodyText(read)))
                             .ifPresent(state -> JsonValues.mapOrEmpty(state.get("shapes")).values()

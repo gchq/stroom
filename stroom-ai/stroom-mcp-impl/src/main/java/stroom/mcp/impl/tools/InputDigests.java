@@ -254,7 +254,7 @@ class InputDigests {
     private List<Map<String, Object>> surveyStates(final String build) {
         return guardProvider.get().folderContents(build).stream()
                 .filter(doc -> DocumentationDoc.TYPE.equals(doc.type())
-                               && doc.name().endsWith(StroomBuildFacts.SURVEY))
+                               && StroomBuildFacts.isSurvey(doc.name()))
                 .map(doc -> documentAccess.read(doc.docRef(), DocumentationDoc.class)
                         .map(read -> SurveyDoc.readState(BuildRecords.bodyText(read)))
                         .orElse(null))

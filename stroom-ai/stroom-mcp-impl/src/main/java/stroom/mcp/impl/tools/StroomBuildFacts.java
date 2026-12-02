@@ -84,7 +84,8 @@ class StroomBuildFacts implements BuildFacts {
     static final int OLD_EVENTS = 1_000;
     private static final int ERROR_TEXT = 4 * 1024 * 1024;
 
-    /// What a survey doc's name ends with: `<feed> - Survey`.
+    /// What a survey doc's name ends with: `<feed> - Survey`. Match names with [#isSurvey], never by this suffix
+    /// alone: a reference document's free-text title may end so.
     static final String SURVEY = " - Survey";
     /// A translating pipeline's key ([#translating]) for every feed its processor filters read, beyond those asked
     /// about.
@@ -642,8 +643,8 @@ class StroomBuildFacts implements BuildFacts {
         }
         for (final Map<String, Object> doc : docs) {
             final String name = String.valueOf(doc.get("name"));
-            if (DocumentationDoc.TYPE.equals(doc.get("type")) && name.endsWith(SURVEY)) {
-                found.add(name.substring(0, name.length() - SURVEY.length()));
+            if (DocumentationDoc.TYPE.equals(doc.get("type")) && isSurvey(name)) {
+                found.add(surveyFeed(name));
             }
         }
         for (final Map<String, Object> doc : docs) {
@@ -682,8 +683,8 @@ class StroomBuildFacts implements BuildFacts {
         }
         for (final Map<String, Object> doc : docs) {
             final String name = String.valueOf(doc.get("name"));
-            if (DocumentationDoc.TYPE.equals(doc.get("type")) && name.endsWith(SURVEY)) {
-                named.add(name.substring(0, name.length() - SURVEY.length()).toLowerCase(Locale.ROOT));
+            if (DocumentationDoc.TYPE.equals(doc.get("type")) && isSurvey(name)) {
+                named.add(surveyFeed(name).toLowerCase(Locale.ROOT));
             }
         }
         final Map<String, String> own = new LinkedHashMap<>();
@@ -752,11 +753,11 @@ class StroomBuildFacts implements BuildFacts {
             final Map<String, Map<String, Object>> states = new LinkedHashMap<>();
             for (final Map<String, Object> doc : docs) {
                 final String name = String.valueOf(doc.get("name"));
-                if (DocumentationDoc.TYPE.equals(doc.get("type")) && name.endsWith(SURVEY)) {
+                if (DocumentationDoc.TYPE.equals(doc.get("type")) && isSurvey(name)) {
                     documentAccess.read(new DocRef(DocumentationDoc.TYPE, String.valueOf(doc.get("uuid"))),
                                     DocumentationDoc.class)
                             .flatMap(read -> readState(BuildRecords.bodyText(read)))
-                            .ifPresent(state -> states.put(name.substring(0, name.length() - SURVEY.length()),
+                            .ifPresent(state -> states.put(surveyFeed(name),
                                     state));
                 }
             }
@@ -791,6 +792,19 @@ class StroomBuildFacts implements BuildFacts {
             }
         }
         return false;
+    }
+
+    /// @param name A document's name (any value; null is no name).
+    /// @return True if it is a survey doc's, `<feed> - Survey` ([FeedDocNames#isNamed]): a reference document
+    /// titled "... - Survey" never is.
+    static boolean isSurvey(final Object name) {
+        return name != null && FeedDocNames.isNamed(String.valueOf(name), FeedDocNames.SURVEY);
+    }
+
+    /// @param name A survey doc's name.
+    /// @return The feed it is named for ([FeedDocNames#feedOf]), or the name whole when it isn't a survey doc's.
+    static String surveyFeed(final String name) {
+        return FeedDocNames.feedOf(name, FeedDocNames.SURVEY).orElse(name);
     }
 
     @Override
