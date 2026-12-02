@@ -458,29 +458,34 @@ releaseToDockerHub() {
 docker_login() {
   echo "::group::Docker login"
   # The username and password are configured in the travis gui
-  if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
-    # Docker login stores the creds in a file so check it to
-    # see if we are already logged in
-    #local dockerConfigFile="${HOME}/.docker/config.json"
-    #if [[ -f "${dockerConfigFile}" ]] \
-      #&& grep -q "index.docker.io" "${dockerConfigFile}"; then
-
-      #echo -e "Already logged into docker"
-    #else
-      echo -e "Logging in to Docker (if this fails, have you provided the" \
-        "correct docker creds)"
-      # Login is idempotent
-      echo "${DOCKER_PAT}" \
-        | docker login \
-          -u "${DOCKER_USERNAME}" \
-          --password-stdin \
-          >/dev/null 2>&1
-      echo -e "Successfully logged in to docker"
-    #fi
+  if [[ "${IS_DOCKER_LOGGED_IN}" = true ]]; then
+    echo "Docker already logged in"
   else
-    echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
-      "skipping docker login. Pulls/builds will be un-authenticated and rate" \
-      "limited, pushes will fail.${NC}"
+    if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
+      # Docker login stores the creds in a file so check it to
+      # see if we are already logged in
+      #local dockerConfigFile="${HOME}/.docker/config.json"
+      #if [[ -f "${dockerConfigFile}" ]] \
+        #&& grep -q "index.docker.io" "${dockerConfigFile}"; then
+
+        #echo -e "Already logged into docker"
+      #else
+        echo -e "Logging in to Docker (if this fails, have you provided the" \
+          "correct docker creds)"
+        # Login is idempotent
+        echo "${DOCKER_PAT}" \
+          | docker login \
+            -u "${DOCKER_USERNAME}" \
+            --password-stdin \
+            >/dev/null 2>&1
+        echo -e "Successfully logged in to docker"
+        export IS_DOCKER_LOGGED_IN=true
+      #fi
+    else
+      echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
+        "skipping docker login. Pulls/builds will be un-authenticated and rate" \
+        "limited, pushes will fail.${NC}"
+    fi
   fi
   echo "::endgroup::"
 }

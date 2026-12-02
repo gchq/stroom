@@ -83,29 +83,33 @@ determine_host_address() {
 docker_login() {
   echo "${GRP_START}Docker login"
   # The username and password are configured in the travis gui
-  if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PASSWORD}" ]]; then
-    # Docker login stores the creds in a file so check it to
-    # see if we are already logged in
-    #local dockerConfigFile="${HOME}/.docker/config.json"
-    #if [[ -f "${dockerConfigFile}" ]] \
-      #&& grep -q "index.docker.io" "${dockerConfigFile}"; then
-
-      #echo -e "Already logged into docker"
-    #else
-      echo -e "Logging in to Docker (if this fails, have you provided the" \
-        "correct docker creds)"
-      # Login is idempotent
-      echo "${DOCKER_PASSWORD}" \
-        | docker login \
-          -u "${DOCKER_USERNAME}" \
-          --password-stdin \
-          >/dev/null 2>&1
-      echo -e "Successfully logged in to docker"
-    #fi
+  if [[ "${IS_DOCKER_LOGGED_IN}" = true ]]; then
+    echo "Docker already logged in"
   else
-    echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PASSWORD not set so" \
-      "skipping docker login. Pulls/builds will be un-authenticated and rate" \
-      "limited, pushes will fail.${NC}"
+    if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
+      # Docker login stores the creds in a file so check it to
+      # see if we are already logged in
+      #local dockerConfigFile="${HOME}/.docker/config.json"
+      #if [[ -f "${dockerConfigFile}" ]] \
+        #&& grep -q "index.docker.io" "${dockerConfigFile}"; then
+
+        #echo -e "Already logged into docker"
+      #else
+        echo -e "Logging in to Docker (if this fails, have you provided the" \
+          "correct docker creds)"
+        # Login is idempotent
+        echo "${DOCKER_PAT}" \
+          | docker login \
+            -u "${DOCKER_USERNAME}" \
+            --password-stdin \
+            >/dev/null 2>&1
+        echo -e "Successfully logged in to docker"
+      #fi
+    else
+      echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
+        "skipping docker login. Pulls/builds will be un-authenticated and rate" \
+        "limited, pushes will fail.${NC}"
+    fi
   fi
   [[ -n "${GRP_END}" ]] && echo "::endgroup::"
 }
@@ -250,6 +254,7 @@ fi
 # This stops warnings if the cache is not there
 CACHE_FROM_ARGS=()
 if [[ -f "$cache_dir_from/index.json" ]]; then
+  echo -e "${GREEN}Using buildx cache ${BLUE}${cache_dir_from}${NC}"
   CACHE_FROM_ARGS=( "--cache-from=type=local,src=${cache_dir_from}" )
 else
   echo -e "${GREEN}No buildx cache found at ${BLUE}${cache_dir_from}${NC}"
