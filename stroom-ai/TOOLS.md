@@ -5769,7 +5769,9 @@ A field's `event_logging_path` the build's schema doesn't have is left out of it
 allowed where each stops).
 
 * **Arguments**: `build`, `source`, `summary` (required); `fields` (each `field` and `meaning` required, then `type`,
-  `example`, `event_logging_path`, `values`, `basis`, `confidence`); `references`; `documents` (each `title` and its
+  `example`, `event_logging_path`, `values`, `column` (the field's column from 1, where a positional Data Splitter
+  writes the cells unnamed: the draft names that column by the field; a whole number, else refused), `basis`,
+  `confidence`); `references`; `documents` (each `title` and its
   `text`, or a `uuid`; `source` optional). Lists may be one object, or JSON text.
 * **Returns**: `type`, `uuid`, `name` of the notes doc, `fields` count, `documents_kept`, `to_review`,
   `path_problems`, a `hint` (event types go through `catalogue_event_types`), and `next`.
@@ -7061,7 +7063,12 @@ was read from. `ActionRules` reads each rule's own records for its action: conne
 Network/Permit or Deny, logons and logoffs Authenticate, configuration changes Update, a service started or
 stopped Process, health and state records Alert. With `build`, the build's source notes are followed: the field
 dictionary's fields go where it puts them (record_source_notes), and the catalogue of event types
-(catalogue_event_types) gives the rules (below). Records read by an
+(catalogue_event_types) gives the rules (below). Records whose cells a positional Data Splitter writes unnamed
+(2026-12-02, over 100 columns) are drafted with the mapping's `columns`, a name a position: the field dictionary's
+`column` names where it gives them, else `col1`, `col2`... for the model or the user to rename, never a name guessed
+(`SourceNotes.columnNames`); a note says so. The draft, the sample check and the catalogue (its own reading drafted
+with the notes' column names, or the build's mapping's `columns`) read the records by those names, a position left
+unnamed (`""`) unread; the XSLT reads each at `data[n]`. Records read by an
 `alternatives` splitter (`VariantDrafts`): each variant's records are drafted on their own, as a stream of that one
 format would be (its own time field and format, homes and rules), then put together: what every variant writes alike
 is common, the rest of a variant's common entries go into its rules, and each rule is `when` its variant equals it
@@ -8039,7 +8046,8 @@ is created in the build folder as the user (Create) · changes only its build ·
 Writes a Data Splitter from the sample: the format is profiled and a spec inferred (`SplitterDryRun.inferSpec`)
 unless one is given; the spec is run on the sample locally (a dry run, up to 2,000 records spread over a long
 sample) and the records, the lines that match nothing and the field names come back. With several sample streams
-the spec comes from the first and is run on each. Supported specs: delimited (with or without a header, `escape`),
+the spec comes from the first and is run on each. Supported specs: delimited (with or without a header, `escape`,
+`positional`),
 key_value (with `spaced_values`: pairs read from the end, for unquoted values holding spaces), regex with named
 groups, syslog (RFC 5424 or 3164) with a parsed body, and `fields` (each field by its own regex, any order); options
 `record_start`, `record_end`, `quoted_newlines`, `comment_prefix`, `header_directive`, `directives`,
@@ -8058,19 +8066,30 @@ The converter is also run by Stroom's own Data Splitter parser on each sample te
 `stroom_check`, because the dry run once parsed lines Stroom lost (over its read buffer, a key=value value holding
 a space) and kept white space Stroom trims.
 
+**Wide records** (2026-12-02, an ERP feed of about 150 headerless columns): the Data Splitter schema allows at most
+100 child elements in one element (`DataSplitterSchema.MAX_CHILDREN`), so a converter writing a named data element
+per column is invalid past 100. A header line's names (`$heading$1`) are one data element however many columns.
+Headerless delimited text is inferred with named columns (`col1`...) up to 100 and `positional: true` past it: each
+cell written unnamed by one data element in the split, kept by its place as `#1`, `#2`... in the dry run and in
+Stroom's parser's records alike (`PositionalColumns`; a cell past a header's names is kept so too), and named by the
+translation mapping's `columns`.
+
 * **Arguments**: `sample` (text) or `stream_ids`; `spec` (object); `save_as` and `build` (defaults to the session's
   build); `buffer_size`.
 * **Returns**: `spec`, `inferred`, `converter`, `converter_type` (`DATA_SPLITTER`), `format`, `records`, `fields`
   (inventory), `first_records` (5), `unmatched_lines` (10), `unmatched_count`, `wider_than_header` (records with
-  more cells than the header names, kept as `(no name)` as Stroom writes them), `spans_lines` (records of the
+  more cells than the header names, written unnamed by Stroom and kept by place, `#3`), `spans_lines` (records of the
   sample streams whose quoted value holds a line break, with a quote but not `quoted_newlines`), `buffer_size` when
   set,
   `stroom_check` (`matches`, `records`, `errors` with `error_hints`, `record_counts`, up to 5 `differences` of
   `dry_run` against `stroom` values, `loses_records`, `summary`), `line_endings`, `hint`, and `saved` or
   `not_saved`. For XML fragments: the wrapper converter (`XML_FRAGMENT`, the environment's own where it has one),
   `xslt_input`, and the namespace the mapping reads the fragments in.
-* **Refuses**: JSON or single-document XML ("needs no Data Splitter", naming the parser and build_translation_xslt's
-  input); a format it can't infer (asks for a regex spec, with an example written for the sample's lines); a `spec`
+* **Refuses**: a spec whose converter would put more than 100 elements in one element (counted in the converter's
+  XML, `DataSplitterSchema.crowded`), before anything is run or saved: for named headerless columns it points to
+  `header: true` when the sample's first line names them, else to `positional: true`; JSON or single-document XML
+  ("needs no Data Splitter", naming the parser and build_translation_xslt's input); a format it can't infer (asks
+  for a regex spec, with an example written for the sample's lines); a `spec`
   that isn't one (with an example for the format); `buffer_size` outside 20,000 to 1,000,000,000; no sample and no
   spec.
 * **Notes**:
