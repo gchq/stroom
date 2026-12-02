@@ -74,7 +74,7 @@ What Stroom does that is easy to miss (each seen in Stroom):
   fields, with no error).
 * Lines ended by a carriage return alone: Stroom takes carriage returns out, so the stream is one line and gives no
   records, with no error. `build_data_splitter` refuses to save it: the source ends its lines with a new line, or a
-  `FindReplaceFilter` before the parser turns them into new lines.
+  `FindReplaceFilter` before the parser turns them into new lines (create_pipeline `readers`).
 * A key=value value holding the delimiter unquoted (`zones=Zone 1`) is cut at it and the rest reported:
   `spaced_values` reads the pairs from the end (Data Splitter's `reverse`), as a key never holds the delimiter.
 * `ignoreErrors` is never added (save_text_converter refuses it): it hides the errors for text no expression
@@ -233,10 +233,13 @@ under its name (`B/text`, kept whole; the draft reads `Key: value` lines in it a
 a section: map it with an extract on that section's text.
 
 Characters XML doesn't allow (control characters other than tab and line ends) are taken out of the text by Stroom's
-parser before the Data Splitter reads it, and by the dry run: `profile_sample` and `build_data_splitter` name them
-(`removed_characters`). Where one separates fields (auditd's ENRICHED format puts `\x1d` before its translated
-fields), a value runs into the next key: put a FindReplaceFilter before the parser that makes them spaces, and build
-the splitter from the sample as it then reads.
+parser before the Data Splitter reads it (a CombinedParser's `fixInvalidChars` takes them out too). Where one separates
+the fields (in most lines, a steady count, fields either side), `profile_sample` and `build_data_splitter` read it as a
+sentinel no value holds (a Control Picture: ␀ for NUL, ␟ for US) and give the `readers` that write it, for
+create_pipeline; never a space, as values hold spaces. Elsewhere they name them (`removed_characters`); where one stands
+between fields (auditd ENRICHED's `\x1d`), a reader writing a space. A FindReplaceFilter unescapes `find` and
+`replacement` (Java escapes) while `escapeFind`/`escapeReplacement` are true: `\u0000` works, but a regex's `\x00` or
+`\d` does not, so `readers` writes a regex with `escapeFind` false.
 
 ## Lines that are not records
 

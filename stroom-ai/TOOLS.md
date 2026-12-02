@@ -6840,8 +6840,12 @@ version's catalogue of event types starts from the promoted one (`source_notes` 
 * **Arguments**: `name` (required, but for a group's pipeline: the group's pipeline name, proposed whatever is given); `group` (an aggregated
   feed's source type group whose pipeline it is); `template_uuid` or `template` (UUID or exact name); `build`
   (default the session's current build); `set_properties`; `description` (kept on the pipeline doc); `replace_parser`;
+  `readers` and `split` (`PipelineStructure`, see update_pipeline; shown in the form as `readers before the parser`
+  and `split`; a new version carries the readers and SplitFilter its previous version added, unless given);
   `references`; `reuse_existing_docs`; `accept_parser_mismatch`; `standalone` (`kafka` | `events`); `version_of`;
-  `keep_references` (only with `version_of`).
+  `keep_references` (only with `version_of`). A build sample whose fields a control character separates (its
+  profile's `readers`, through `BuildPlan.sampleFormat`) is refused without a FindReplaceFilter before the parser,
+  naming the readers to pass, unless the pipeline reads Events; the separator warnings above are given too.
 * **Returns**: `type`, `uuid`, `name`, `template`, `group` and `source_types` (a source type group's pipeline: the
   group, and the registry rows now naming it; `name_note` where it was named for the group, not as passed),
   `version_of`, `set_in_<previous>_not_here`, `sets`,
@@ -6958,12 +6962,36 @@ dense vector field's embedding model, kNN count and rerank settings) and its doc
 Content · write · checks View and Edit on the pipeline · changes only its build · Classes: `UpdatePipelineTool`,
 `PipelineWrites`, `WriteGuard`, `BuildIndexes`
 
-Changes a pipeline the tools created, in its build folder: sets element properties and attaches reference data so
-its XSLT's `stroom:lookup()` calls find the maps. It asks nothing itself; as it changes only what is in the build
-(`WriteGuard.checkInBuild`), it isn't approved as a whole either, over `/mcp` or on the chat's approval card.
+Changes a pipeline the tools created, in its build folder: sets element properties, attaches reference data so
+its XSLT's `stroom:lookup()` calls find the maps, and makes the named structural changes of `PipelineStructure`
+(readers before the parser, a reader the build added removed, the SplitFilter set or added; 2026-12-02). Only a
+structural change is confirmed, in a form showing each reader and why (`PipelineWrites.changeStructure`); the rest
+asks nothing, and as it changes only what is in the build (`WriteGuard.checkInBuild`), it isn't approved as a whole
+either, over `/mcp` or on the chat's approval card.
 
-* **Arguments**: `pipeline_uuid` (required); `set_properties` and/or `references` (at least one). References are
-  added to any the pipeline already has; an identical one isn't added twice.
+* **Arguments**: `pipeline_uuid` (required); `set_properties`, `references`, `readers`, `remove_readers`, `split`
+  (at least one). `set_properties` also takes an element's properties together (`{element, properties: {...}}` or
+  `{"<element>": {...}}`, `PropertyValue.perElement`). References are added to any the pipeline already has; an
+  identical one isn't added twice. `readers` and `split` are create_pipeline's (below); `remove_readers` takes the
+  element ids of readers the build added, what fed each then feeding what it fed.
+* **Structure** (`PipelineStructure`, shared with create_pipeline): changes are made in the child's own layer only,
+  relinked as `replace_parser` relinks (`Delta`: a link removed that the child added is dropped from its added links,
+  and back), so the template stays as it is. `readers` takes FindReplaceFilter, InvalidXMLCharFilterReader,
+  BOMRemovalFilterInput, BadTextXMLFilterReader (their `*Element` properties only), inserted in order between what
+  feeds the parser (Source, or a template's reader) and the parser; BOMRemovalFilterInput (bytes) goes first. A
+  FindReplaceFilter needs `find` and a non-empty `replacement` (an empty one silently deletes a separator); its
+  characters outside printable ASCII are written as `\uXXXX` (Stroom unescapes `find`/`replacement` with
+  unescapeJava while `escapeFind`/`escapeReplacement` are true), and a regex is written with `escapeFind` false
+  (unescapeJava turns `\x00` into `x00` and `\d` into `d`; `escapeFind` true given with such a regex is refused).
+  `split` (`{depth, count}`) sets splitDepth/splitCount on the pipeline's SplitFilter after the parser, or inserts
+  one right after the parser where it has none. Anything else is refused up front, naming what is missing, the
+  canvas step for the user and that the build resumes with step_sample (`PipelineStructure.notBuildable`): a parser
+  fed by several elements, removing an element the build didn't add, and `set_properties` naming an element type
+  the pipeline lacks (a reader: use `readers`; a SplitFilter: `split`).
+* **Warnings** (`warnings`, and in the form): for a build sample whose fields a control character separates, a
+  CombinedParser's `fixInvalidChars` true (it takes the separator out), a FindReplaceFilter replacement of white
+  space, or an InvalidXMLCharFilterReader (`PipelineStructure.separatorWarnings`). Removing the separator's reader
+  is refused (`refuseMissingReaders`).
 * **Returns**: `uuid`, `name`, `type`, `set` (each `element.name` set), `reference_data` (all the pipeline's
   references now, when references were given), and `note` when `addRootObject` was also set for a JSON array.
 * **Refuses**: no `pipeline_uuid`; neither argument; a pipeline that isn't the tools' own, or not in a build folder
