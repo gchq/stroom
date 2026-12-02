@@ -398,7 +398,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// 2. the user's "the latest N hours" (`flow.window_hours`): every stream created in the N hours before the
     ///    newest read by id (survey_feed has no window of time), the catalogue confirmed and the translation built
     ///    over them, its pipeline stepped, their streams processed (a filter on the feed's window, from its start to
-    ///    now: a build's feed filter never takes streams arriving later, decided by the user, 2026-12-02), and
+    ///    its newest stream: a build's feed filter never takes streams arriving later, decided by the user,
+    ///    2026-12-02, and the later streams are stored with their planned create times, before now), and
     ///    documented;
     /// 3. the Events indexed into Elasticsearch: an ECS plan with `flow.index.custom_namespaces`, its XSLT and
     ///    indexing pipeline, stepped;
@@ -470,8 +471,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 List.of(docProperty("translationFilter", "xslt", xslt, "XSLT")))));
         final List<Long> stepped = flowSteppedStreams(evalCase, stored);
         flowStepped(score, "translation", stepSample(pipeline, stepped));
+        // The window the user asked for, ending at its newest stream: a window ending now would take the later
+        // streams too, stored here with their planned (earlier) create times, and the filter by id for them made
+        // below would process them a second time (refused, L-04).
         agreed("create_processor_filter", args("pipeline_uuid", pipeline, "feed", feed, "created_after",
-                Instant.ofEpochMilli(windowStart).toString()));
+                Instant.ofEpochMilli(windowStart).toString(), "created_before",
+                Instant.ofEpochMilli(newest + 1_000L).toString()));
         processAll();
         json("wait_for_processing", args("pipeline_uuid", pipeline, "stream_ids", window.subList(0, Math.min(10,
                 window.size())), "timeout_seconds", 10));
