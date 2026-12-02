@@ -17,11 +17,14 @@
 package stroom.mcp.impl.e2e;
 
 import stroom.docref.DocRef;
+import stroom.mcp.impl.McpTestClient;
 import stroom.search.elastic.ElasticTestNode;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,8 +35,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// Nested Data indexed into Elasticsearch (decided by the user, 2026-12-02): eval case 134's
 /// StrongAuthenticationMethod, a structured old/new value written as a Data per item (Lane 11), whose names are the
 /// same in each event, drafted as a field per name, its items pooled; and name/value items whose names vary between
-/// events, drafted as one flattened field. The real tools on a real Stroom and Elasticsearch: drafted, the indexing
-/// XSLT generated, the template proposed and applied, the events indexed, and a nested value searched.
+/// events, drafted as one object Elasticsearch maps dynamically (decided by the user, 2026-12-02, replacing a
+/// flattened field): each name a field of its own as it first arrives, a number typed long, a value a later event
+/// gives a name of another type dropped (listed in that document's `_ignored`) rather than the document refused. The
+/// real tools on a real Stroom and Elasticsearch: drafted, the indexing XSLT generated, the template proposed and
+/// applied, the events indexed, the nested values searched in Elasticsearch and through Stroom (search_events and
+/// esql_query on the Elastic Index doc, which lists the names mapped dynamically).
 ///
 /// The node is [ElasticTestNode]'s (`STROOM_TEST_ELASTIC_URL`): skipped without one unless
 /// `STROOM_TEST_ELASTIC_REQUIRED=true`. What the test made there is removed after it.
@@ -43,13 +50,16 @@ class TestE2eNestedDataIndexing extends AbstractE2eTest {
     private static final String FIXTURE_TEMPLATE = "E2E Events to Elasticsearch (nested Data)";
     private static final String FIXTURE_CLUSTER = "E2E Live Elasticsearch (nested Data)";
     private static final String STAMP = Long.toString(System.currentTimeMillis(), 36);
-    // Each user's methods (MethodType, the first the default), and one detail whose name differs in each.
+    // Each user's methods (MethodType, the first the default), and one detail whose name differs from user to user,
+    // with its version: kim's Browser version is text where ari's, first, was a number.
     private static final String SAMPLE = """
-            time,user,methods,detail,value
-            2026-11-20T08:16:49,ari,6;7,Browser,Firefox
-            2026-11-20T08:17:27,eli,6,Device,Laptop
-            2026-11-20T08:18:02,sam,3;7;6,Os,Windows
+            time,user,methods,detail,value,version
+            2026-11-20T08:16:49,ari,6;7,Browser,Firefox,128
+            2026-11-20T08:17:27,eli,6,Device,Laptop,2
+            2026-11-20T08:18:02,sam,3;7;6,Os,Windows,11
+            2026-11-20T08:19:40,kim,6,Browser,Chrome,beta
             """;
+    private static final ObjectMapper MAPPER = new ObjectMapper();
     // Written by hand as Lane 11 writes a structured new value: a list of objects a Data per position (1-based),
     // name/value items a Data per name.
     private static final String XSLT = """
@@ -90,8 +100,9 @@ class TestE2eNestedDataIndexing extends AbstractE2eTest {
                           </Data>
                           <Data Name="AdditionalDetails">
                             <Data Name="UserType" Value="Member" />
+                            <Data Name="MethodType" Value="{tokenize(data[@name='methods']/@value, ';')[1]}" />
                             <Data Name="{data[@name='detail']/@value}" Value="{data[@name='value']/@value}" />
-                            <Data Name="{data[@name='detail']/@value}Version" Value="1" />
+                            <Data Name="{data[@name='detail']/@value}Version" Value="{data[@name='version']/@value}" />
                           </Data>
                         </User>
                       </After>
@@ -131,7 +142,7 @@ class TestE2eNestedDataIndexing extends AbstractE2eTest {
         final DocRef cluster = liveElasticCluster(node, FIXTURE_CLUSTER);
         final String template = elasticEventsTemplate(FIXTURE_TEMPLATE, "Fixture for TestE2eNestedDataIndexing");
 
-        // Drafted from the Events: the fixed names a field each, the varying ones one flattened field.
+        // Drafted from the Events: the fixed names a field each, the varying ones one object mapped dynamically.
         final Map<String, Object> drafted = agreed("draft_index_mapping", args("backend", "elasticsearch",
                 "index_name", index, "events_stream_ids", List.of(users.events()), "convention", "ecs",
                 "without_example", true));
@@ -146,7 +157,7 @@ class TestE2eNestedDataIndexing extends AbstractE2eTest {
                         .equals(field.get("source")))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("no field of AdditionalDetails in " + fields));
-        assertThat(details).containsEntry("type", "flattened");
+        assertThat(details).containsEntry("type", "dynamic");
         assertThat((List<Object>) drafted.get("nested_data")).hasSize(2);
         assertThat(drafted).doesNotContainKeys("data_sources", "fields_not_in_sample");
         assertThat((List<Object>) drafted.get("populated_paths_not_mapped")).noneMatch(path -> String.valueOf(path)
@@ -160,12 +171,18 @@ class TestE2eNestedDataIndexing extends AbstractE2eTest {
         final Map<String, Object> stepped = stepSample(pipeline, List.of(users.events()));
         assertThat(stepped).as("stepped clean: %s", stepped.get("groups")).containsEntry("verdict", "clean");
 
-        // The template maps the varying names as one flattened field.
+        // The template maps the varying names' object dynamically, with the two guards, and the check says so.
         final Map<String, Object> agreedTemplate = agreed("propose_index_template", args("pipeline_uuid", pipeline,
                 "plan", plan, "events_stream_ids", List.of(users.events()), "without_example", true));
         assertThat(agreedTemplate).containsEntry("agreed", true);
-        assertThat(String.valueOf(agreedTemplate.get("template"))).contains("flattened");
+        assertThat(String.valueOf(agreedTemplate.get("template"))).contains("dynamic=true", "subobjects=false",
+                "ignore_malformed=true", "ignore_dynamic_beyond_limit=true").doesNotContain("flattened");
+        assertThat(String.valueOf(agreedTemplate)).contains("mapped dynamically")
+                .contains("ignore_dynamic_beyond_limit are set");
         apply((String) agreedTemplate.get("dev_tools"));
+        final String indexDoc = uuidOf(agreed("create_index_doc", args("build", users.build(), "backend",
+                "elasticsearch", "name", index, "time_field", "@timestamp", "index_name", index, "cluster_uuid",
+                cluster.getUuid())));
 
         final Map<String, Object> started = agreed("create_processor_filter", args("pipeline_uuid", pipeline,
                 "stream_ids", List.of(users.events()), "source_pipeline_uuid", users.pipelineUuid()));
@@ -175,16 +192,74 @@ class TestE2eNestedDataIndexing extends AbstractE2eTest {
                 started.get("filter_id"), "timeout_seconds", 10));
         assertThat(done).as("indexed with no Error stream: %s", done.get("streams")).containsEntry("gate", "pass");
         node.refresh(index);
-        assertThat(node.count(index, null)).as("the index holds the 3 events").isEqualTo(3);
+        assertThat(node.count(index, null)).as("the index holds the 4 events, kim's too").isEqualTo(4);
 
-        // A nested value searched: MethodType 7 is in two users' lists, at whichever position.
+        // A fixed name's nested value searched: MethodType 7 is in two users' lists, at whichever position.
         assertThat(node.count(index, "{\"term\": {\"" + methodType + "\": \"7\"}}")).isEqualTo(2);
         assertThat(node.count(index, "{\"term\": {\"" + methodType + "\": \"3\"}}")).isEqualTo(1);
-        // A varying name searched as a key of the flattened field.
-        final String flattened = String.valueOf(details.get("name"));
-        assertThat(node.count(index, "{\"term\": {\"" + flattened + ".Device\": \"Laptop\"}}")).isEqualTo(1);
-        assertThat(node.count(index, "{\"term\": {\"" + flattened + ".UserType\": \"Member\"}}")).isEqualTo(3);
-        assertThat(node.count(index, "{\"exists\": {\"field\": \"" + flattened + ".Browser\"}}")).isEqualTo(1);
+        // The varying names, each a field of its own, typed as it first arrived: numbers long.
+        final String dynamic = String.valueOf(details.get("name"));
+        assertThat(mappedType(index, dynamic + ".MethodType")).isEqualTo("long");
+        assertThat(mappedType(index, dynamic + ".BrowserVersion")).isEqualTo("long");
+        assertThat(mappedType(index, dynamic + ".Browser")).isEqualTo("keyword");
+        assertThat(node.count(index, "{\"term\": {\"" + dynamic + ".Device\": \"Laptop\"}}")).isEqualTo(1);
+        assertThat(node.count(index, "{\"term\": {\"" + dynamic + ".UserType\": \"Member\"}}")).isEqualTo(4);
+        assertThat(node.count(index, "{\"range\": {\"" + dynamic + ".MethodType\": {\"gte\": 6}}}")).isEqualTo(3);
+        // kim's Browser version, text where the name is long, is dropped and listed in _ignored; the document and
+        // its other names are kept.
+        assertThat(ignored(index)).containsExactly(List.of(dynamic + ".BrowserVersion"));
+        assertThat(node.count(index, "{\"term\": {\"" + dynamic + ".Browser\": \"Chrome\"}}")).isEqualTo(1);
+        assertThat(node.count(index, "{\"range\": {\"" + dynamic + ".BrowserVersion\": {\"gte\": 100}}}"))
+                .isEqualTo(1);
+
+        // Through Stroom: the Elastic Index doc lists the names mapped dynamically (read from the index's mapping
+        // as it is now), and search_events and esql_query read them.
+        final String described = McpTestClient.text(client.call("describe_data_source", args("data_source",
+                indexDoc)));
+        dump("describe_data_source", Map.of("text", described));
+        assertThat(described).contains(dynamic + ".MethodType", dynamic + ".BrowserVersion", dynamic + ".Device");
+        final Map<String, Object> found = json("search_events", args("index", indexDoc, "where",
+                List.of(Map.of("field", dynamic + ".Device", "value", "Laptop"))));
+        dump("search_events", found);
+        assertThat(((Number) found.get("total")).longValue()).isEqualTo(1L);
+        final Map<String, Object> esql = json("esql_query", args("index", indexDoc, "pipeline",
+                "| WHERE `" + dynamic + ".MethodType` >= 6 | STATS n = COUNT(*), versions = COUNT(`" + dynamic
+                + ".BrowserVersion`)"));
+        dump("esql_query", esql);
+        assertThat(String.valueOf(esql.get("rows"))).isEqualTo("[[3, 1]]");
+    }
+
+    // The type Elasticsearch mapped a field as.
+    private String mappedType(final String index, final String field) {
+        final ElasticTestNode.Response response = node.request("GET", "/" + index + "/_mapping/field/" + field, null);
+        assertThat(response.isSuccess()).as("mapping of %s: %s", field, response.body()).isTrue();
+        final List<String> types = new ArrayList<>();
+        read(response.body()).forEach(backing -> backing.path("mappings").forEach(mapping -> mapping.path("mapping")
+                .forEach(spec -> types.add(spec.path("type").asString()))));
+        assertThat(types).as("%s mapped in %s", field, response.body()).hasSize(1);
+        return types.getFirst();
+    }
+
+    // The fields Elasticsearch left unindexed in each document that has any (_ignored).
+    private List<List<String>> ignored(final String index) {
+        final ElasticTestNode.Response response = node.request("POST", "/" + index + "/_search",
+                "{\"query\": {\"exists\": {\"field\": \"_ignored\"}}, \"fields\": [\"_ignored\"], \"_source\": false}");
+        assertThat(response.isSuccess()).as("_ignored of %s: %s", index, response.body()).isTrue();
+        final List<List<String>> out = new ArrayList<>();
+        read(response.body()).path("hits").path("hits").forEach(hit -> {
+            final List<String> fields = new ArrayList<>();
+            hit.path("_ignored").forEach(field -> fields.add(field.asString()));
+            out.add(fields);
+        });
+        return out;
+    }
+
+    private static JsonNode read(final String json) {
+        try {
+            return MAPPER.readTree(json);
+        } catch (final RuntimeException e) {
+            throw new AssertionError("not JSON: " + json, e);
+        }
     }
 
     private static String nameReading(final List<Map<String, Object>> fields, final String source) {
