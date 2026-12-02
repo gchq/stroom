@@ -127,7 +127,7 @@ final class UserActionEntries {
         return entry;
     }
 
-    /// An Elasticsearch request for the cluster admin to run, shown for copying: only of the shapes offered (a
+    /// An Elasticsearch request shown for the cluster admin to copy: only of the shapes offered (a
     /// template committed or removed, one index or data stream dropped), so a malformed one is never shown as a step.
     ///
     /// @param actionId The action's id, e.g. `drop-ecs-acme-v2`.

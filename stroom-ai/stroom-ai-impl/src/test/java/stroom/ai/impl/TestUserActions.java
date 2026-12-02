@@ -941,7 +941,7 @@ class TestUserActions {
 
         assertThat(userActions.check(null, List.of(entry), NOW)).singleElement().satisfies(action -> {
             assertThat(action.request()).isEqualTo(request);
-            assertThat(action.label()).isEqualTo("Elasticsearch request, for the cluster admin to run");
+            assertThat(action.label()).isEqualTo("Elasticsearch request, for the cluster admin to copy");
             // Stroom's own text, so it is shown.
             assertThat(action.details()).isEqualTo("Commit the agreed index template 'acme-v1' to cluster ES");
         });

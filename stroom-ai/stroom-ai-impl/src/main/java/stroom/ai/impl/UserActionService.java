@@ -201,7 +201,7 @@ public class UserActionService {
                  UserActions.APPLY_DOCUMENTATION_CHANGE -> applyCodeChange(chatId, message, result, action, rejected);
             case UserActions.APPLY_DASHBOARD_CHANGE -> applyDashboardChange(chatId, message, result, action);
             case UserActions.CREATE_INSTRUCTIONS -> createInstructions(chatId, message, result, action, rejected);
-            // Only shown, for the cluster admin to run. Stroom never runs these.
+            // Only shown, for the cluster admin to copy. Stroom never runs these.
             default -> new AiUserActionResult(false, "Stroom does not run this action.", null);
         };
     }

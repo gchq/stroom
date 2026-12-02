@@ -108,7 +108,7 @@ class TestUserActionEntries {
 
         assertThat(shown(result)).singleElement().satisfies(action -> {
             assertThat(action.request()).startsWith("PUT _index_template/acme-v1");
-            assertThat(action.label()).isEqualTo("Elasticsearch request, for the cluster admin to run");
+            assertThat(action.label()).isEqualTo("Elasticsearch request, for the cluster admin to copy");
             assertThat(action.details()).isEqualTo("Commit the agreed index template 'acme-v1' to cluster ES");
         });
     }

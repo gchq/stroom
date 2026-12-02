@@ -1056,7 +1056,7 @@ public class UserActions {
         return Optional.of(UserActionRecord.builder()
                 .id(id)
                 .action(ELASTICSEARCH_REQUEST)
-                .label("Elasticsearch request, for the cluster admin to run")
+                .label("Elasticsearch request, for the cluster admin to copy")
                 .details(NullSafe.isBlankString(summary)
                         ? null
                         : truncate(summary, MAX_DETAILS_CHARS))
