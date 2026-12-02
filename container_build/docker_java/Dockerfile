@@ -57,6 +57,26 @@ CMD [ "id" ]
 
 # graphviz and DejaVu fonts for PlantUML
 # rsync for gradle task :stroom-app:gwt:jakarta
+# Split into two RUN commands to avoid cache invalidation
+RUN set -eu; \
+    mkdir -p /etc/yum.repos.d; \
+    curl \
+      -fsSL \
+      https://download.docker.com/linux/centos/docker-ce.repo \
+      -o /etc/yum.repos.d/docker-ce.repo; \
+    microdnf install -y --nodocs \
+      bash \
+      ca-certificates \
+      curl \
+      dejavu-sans-fonts \
+      docker-ce-cli \
+      fontconfig \
+      git \
+      graphviz \
+      procps-ng \
+      rsync \
+      shadow-utils;
+
 # As this container will be trying to use the docker cli to run/interact with other
 # containers we need to add our non-root user to the docker group i.e. the same gid as
 # on the host, but may have a different name or that gid in the container or none at all.
@@ -64,23 +84,6 @@ CMD [ "id" ]
 # with that gid then add the user.
 # We need this membership to have access to docker.sock.
 RUN set -eu; \
-    microdnf install -y \
-      bash \
-      ca-certificates \
-      curl \
-      git \
-      graphviz \
-      procps-ng \
-      rsync \
-      shadow-utils \
-      fontconfig \
-      dejavu-sans-fonts; \
-    mkdir -p /etc/yum.repos.d; \
-    curl \
-      -fsSL \
-      https://download.docker.com/linux/centos/docker-ce.repo \
-      -o /etc/yum.repos.d/docker-ce.repo; \
-    microdnf install -y docker-ce-cli; \
     curl -Ls "${PLANTUML_URL}" -o "/builder/plantuml.jar"; \
     curl -Ls "${PLANT_ERD_URL}" -o "${PLANT_ERD_BINARY}"; \
     chmod u+x "${PLANT_ERD_BINARY}"; \

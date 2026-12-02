@@ -252,41 +252,37 @@ if compgen -G  "${cache_dir_base}/from_*" > /dev/null; then
 fi
 
 # This stops warnings if the cache is not there
-CACHE_FROM_ARGS=()
+cache_from_args=()
 if [[ -f "$cache_dir_from/index.json" ]]; then
   echo -e "${GREEN}Using buildx cache ${BLUE}${cache_dir_from}${NC}"
-  CACHE_FROM_ARGS=( "--cache-from=type=local,src=${cache_dir_from}" )
+  cache_from_args=( "--cache-from=type=local,src=${cache_dir_from}" )
 else
   echo -e "${GREEN}No buildx cache found at ${BLUE}${cache_dir_from}${NC}"
 fi
 
 [[ -n "${GRP_END}" ]] && echo "::endgroup::"
 
-# TODO consider pushing the built image to dockerhub so we can
-# reuse it for better performance.  See here
-# https://github.com/i3/i3/blob/42f5a6ce479968a8f95dd5a827524865094d6a5c/.travis.yml
-# https://github.com/i3/i3/blob/42f5a6ce479968a8f95dd5a827524865094d6a5c/travis/ha.sh
-# for an example of how to hash the build context so we can pull or push
-# depending on whether there is already an image for the hash.
+build_args=(
+  "--build-arg" "USER_ID=${user_id}" \
+  "--build-arg" "GROUP_ID=${group_id}" \
+  "--build-arg" "HOST_REPO_DIR=${host_abs_repo_dir}" \
+  "--build-arg" "DOCKER_HOST_IP=${host_ip}" \
+  "--build-arg" "DOCKER_GROUP_ID=${docker_group_id}" \
+)
+echo "Using docker build_args: ${build_args[*]}"
 
 echo "${GRP_START}Building docker image ${image_tag}"
 echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
 time docker buildx build \
   --tag "${image_tag}" \
-  --build-arg "USER_ID=${user_id}" \
-  --build-arg "GROUP_ID=${group_id}" \
-  --build-arg "HOST_REPO_DIR=${host_abs_repo_dir}" \
-  --build-arg "DOCKER_HOST_IP=${host_ip}" \
-  --build-arg "DOCKER_GROUP_ID=${docker_group_id}" \
-  "${CACHE_FROM_ARGS[@]}" \
+  "${build_args[@]}" \
+  "${cache_from_args[@]}" \
   "--cache-to=type=local,dest=${cache_dir_from},mode=max" \
   --load \
   "${local_repo_root}/container_build/docker_java"
 
 [[ -n "${GRP_END}" ]] && echo "::endgroup::"
 
-
-  #--workdir "${dest_dir}" \
 
 # Mount the whole repo into the container so we can run the build
 # The mount src is on the host file system
