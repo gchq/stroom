@@ -318,7 +318,7 @@ class TestEvaluatePipelineTool {
         Mockito.when(pipelineShapes.shape(any())).thenReturn(shape("indexing", "lucene"));
         Mockito.when(stepSample.sampled(any(), any(), any(), anyList(), isNull(), any(), isNull(), anyBoolean()))
                 .thenReturn(new StepSampleTool.Sampled(stepped("clean", List.of()), List.of("<records/>")));
-        Mockito.when(indexEvaluation.index(any(), any(), any(), any())).thenReturn(Map.of("status", "checked"));
+        Mockito.when(indexEvaluation.index(any(), any(), any(), any(), any())).thenReturn(Map.of("status", "checked"));
 
         final Map<String, Object> result = evaluate("{\"pipeline_uuid\": \"p-1\"}");
 
@@ -331,7 +331,8 @@ class TestEvaluatePipelineTool {
         // Each record's output is kept, for the documents it writes.
         Mockito.verify(stepSample).sampled(any(), any(), Mockito.eq("p-1"), Mockito.eq(List.of(7L, 6L)), isNull(),
                 isNull(), isNull(), Mockito.eq(true));
-        Mockito.verify(indexEvaluation).index(any(), any(), Mockito.eq(List.of("<records/>")), any());
+        Mockito.verify(indexEvaluation).index(any(), any(), Mockito.eq(List.of("<records/>")), any(),
+                Mockito.eq(List.of(7L, 6L)));
         Mockito.verifyNoInteractions(checkEvents);
     }
 

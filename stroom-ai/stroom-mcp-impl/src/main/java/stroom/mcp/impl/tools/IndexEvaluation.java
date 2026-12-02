@@ -16,8 +16,10 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticIgnoredFields;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.fielddoc.IndexFieldDocs;
+import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.TemplateCheck;
 import stroom.ai.impl.tools.processing.MergedPipeline;
@@ -61,6 +63,10 @@ class IndexEvaluation {
 
     private final IndexDocs indexDocs;
     private final IndexTemplateAgreements templateAgreements;
+    // Reads the fields Elasticsearch dropped from an index's documents, and the plan kept with the pipeline's XSLT;
+    // none where Stroom has no Elasticsearch module, or in tests that make the evaluation themselves.
+    private ElasticIgnoredFields ignoredFields;
+    private IndexPlans plans;
 
     /// @param indexDocs          Finds the index docs a pipeline writes to, and their fields.
     /// @param templateAgreements Reads the index template agreed with an Elasticsearch indexing pipeline.
@@ -70,19 +76,31 @@ class IndexEvaluation {
         this.templateAgreements = templateAgreements;
     }
 
+    /// @param ignoredFields Reads the fields Elasticsearch dropped from an index's documents.
+    /// @param plans         Reads the plan kept with an indexing pipeline's XSLT.
+    @com.google.inject.Inject(optional = true)
+    void setDroppedFields(final ElasticIgnoredFields ignoredFields, final IndexPlans plans) {
+        this.ignoredFields = ignoredFields;
+        this.plans = plans;
+    }
+
     /// The `index` section.
     ///
     /// @param merged     The indexing pipeline, as Stroom runs it.
     /// @param pipeline   Its document.
     /// @param outputs    What each record stepped wrote at its indexing XSLT, or null if nothing was stepped.
     /// @param notStepped Why nothing was stepped, when nothing was.
+    /// @param streamIds  The input streams evaluated, whose documents in an Elasticsearch index are read for the
+    ///                   fields Elasticsearch dropped; empty for every document of the index.
     /// @return `status`, `index`, `backend`, the Elasticsearch `cluster` and `index_name`, `index_fields`,
     /// `documents_stepped`, `fields_written`, `written_not_in_index`, `index_fields_not_written`,
-    /// `type_mismatches`, any `index_template`, and `notes` for what couldn't be compared.
+    /// `type_mismatches`, any `index_template`, any `dropped_fields` ([DroppedFields]), and `notes` for what
+    /// couldn't be compared.
     Map<String, Object> index(final MergedPipeline merged,
                               final PipelineDoc pipeline,
                               final List<String> outputs,
-                              final String notStepped) {
+                              final String notStepped,
+                              final List<Long> streamIds) {
         final Map<String, Object> section = new LinkedHashMap<>();
         final List<IndexDocs.Index> written;
         try {
@@ -128,6 +146,15 @@ class IndexEvaluation {
             compare(fields, values, section);
         } else {
             section.put("status", "partial");
+        }
+        if (index.elastic() != null) {
+            // What the index's documents of these streams dropped, as indexed (stepping indexes nothing): a finding
+            // for the report, never a failure here (decided by the user, 2026-12-02).
+            final FieldPlan plan = plans == null || pipeline == null
+                    ? null
+                    : plans.kept(pipeline.getUuid()).orElse(null);
+            DroppedFields.read(ignoredFields, index.docRef(), NullSafe.list(streamIds), plan)
+                    .ifPresent(dropped -> section.put(DroppedFields.KEY, dropped));
         }
         if (!notes.isEmpty()) {
             section.put("notes", notes);

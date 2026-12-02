@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticIgnoredFields;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolArgs;
@@ -116,6 +117,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     private Provider<FeedCoverage> coverageProvider;
     // Tells Events made before their pipeline's code last changed; none in tests that make the tool themselves.
     private Provider<EventsFreshness> freshnessProvider;
+    // Reads the fields Elasticsearch dropped from an index's documents; none in tests that make the tool themselves.
+    private ElasticIgnoredFields ignoredFields;
 
     @Inject
     VerifyIndexTool(final IndexChecks checks,
@@ -152,6 +155,13 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     @Inject
     void setFreshness(final Provider<EventsFreshness> freshness) {
         this.freshnessProvider = freshness;
+    }
+
+    /// @param ignoredFields Reads the fields Elasticsearch dropped from an index's documents; none where Stroom has
+    ///                      no Elasticsearch module.
+    @com.google.inject.Inject(optional = true)
+    void setIgnoredFields(final ElasticIgnoredFields ignoredFields) {
+        this.ignoredFields = ignoredFields;
     }
 
     /// @param coverage Counts the streams verified of each feed of a build of several.
@@ -461,6 +471,9 @@ class VerifyIndexTool extends AbstractBuiltInTool {
             if (NullSafe.isNonBlankString(pipelineUuid)) {
                 lacking(found, pipelineUuid, source, streamIds, index);
             }
+            if (index.elastic() != null) {
+                dropped(found, source, streamIds, keptPlan.orElse(null));
+            }
             return found;
         });
         // The link to give the user (seen in VS Code: the user had to ask for it); an unsaved dashboard has none.
@@ -725,6 +738,22 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                 index.name())));
         ((List<Map<String, Object>>) found.get("checks")).add(check);
         found.put("passed", false);
+    }
+
+    // The fields Elasticsearch dropped from the streams' documents (their _ignored): a finding, failing only for a
+    // field the plan names dropped in every document (decided by the user, 2026-12-02).
+    @SuppressWarnings("unchecked")
+    private void dropped(final Map<String, Object> found,
+                         final DocRef source,
+                         final List<Long> streamIds,
+                         final FieldPlan keptPlan) {
+        DroppedFields.read(ignoredFields, source, streamIds, keptPlan).ifPresent(dropped -> {
+            found.put(DroppedFields.KEY, dropped);
+            DroppedFields.failedCheck(dropped).ifPresent(check -> {
+                ((List<Map<String, Object>>) found.get("checks")).add(check);
+                found.put("passed", false);
+            });
+        });
     }
 
     // The plan's 'indexed' step is done for the build's pipelines that write to this index, while the streams

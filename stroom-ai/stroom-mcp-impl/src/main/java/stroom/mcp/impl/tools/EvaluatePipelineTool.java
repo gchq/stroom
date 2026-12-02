@@ -327,7 +327,7 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
                 result.put("coverage", coverage(written, unreadable, pipelineUuid));
             }
             case INDEX_CHECKS -> result.put("index", indexEvaluation.index(merged, merged.doc(), outputs,
-                    String.valueOf(stepping.get("reason"))));
+                    String.valueOf(stepping.get("reason")), toStep));
             case CEF_CHECKS -> result.put("cef", cefEvaluation.cef(context, pipelineUuid, toStep, shape.backend()));
             case REFERENCE_CHECKS -> result.put("reference", referenceEvaluation.reference(merged, pipelineUuid,
                     outputs));

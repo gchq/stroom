@@ -227,6 +227,26 @@ class TestE2eNestedDataIndexing extends AbstractE2eTest {
                 + ".BrowserVersion`)"));
         dump("esql_query", esql);
         assertThat(String.valueOf(esql.get("rows"))).isEqualTo("[[3, 1]]");
+
+        // verify_index reads _ignored through Stroom (Elastic Index doc's reader): kim's Browser version dropped in
+        // one of the 4 documents, a type clash below the dynamic object, said with its fix; not a failure, as the
+        // plan doesn't name the field and the other documents hold it.
+        final Map<String, Object> verified = agreed("verify_index", args("build", users.build(), "index_uuid",
+                indexDoc, "backend", "elasticsearch", "stream_ids", List.of(users.events()), "expected_documents", 4,
+                "fields", List.of("@timestamp", methodType), "pipeline_uuid", pipeline));
+        dump("verify_index", verified);
+        final Map<String, Object> dropped = map(verified, "dropped_fields");
+        assertThat(List.of(((Number) dropped.get("documents")).longValue(),
+                ((Number) dropped.get("documents_dropping")).longValue())).containsExactly(4L, 1L);
+        assertThat(dropped).doesNotContainKey("blocking");
+        final List<Map<String, Object>> droppedFields = list(dropped, "fields");
+        assertThat(droppedFields).hasSize(1);
+        assertThat(droppedFields.getFirst()).containsEntry("field", dynamic + ".BrowserVersion");
+        assertThat(((Number) droppedFields.getFirst().get("documents")).longValue()).isEqualTo(1L);
+        assertThat(String.valueOf(droppedFields.getFirst().get("why"))).contains("A type clash", "as long",
+                "a name below " + dynamic);
+        assertThat(list(verified, "checks")).noneMatch(check -> String.valueOf(check.get("check"))
+                .contains("dropped by Elasticsearch"));
     }
 
     // The type Elasticsearch mapped a field as.

@@ -16,12 +16,14 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticIgnoredFields;
 import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.util.LinkedHashMap;
@@ -61,7 +63,7 @@ class TestIndexEvaluation {
 
     @Test
     void fieldsWrittenAreComparedWithTheIndexsMissingUnusedAndMismatched() {
-        final Map<String, Object> index = evaluation.index(null, PIPELINE, List.of(DOCUMENT), null);
+        final Map<String, Object> index = evaluation.index(null, PIPELINE, List.of(DOCUMENT), null, List.of());
 
         assertThat(index).containsEntry("status", "checked")
                 .containsEntry("backend", "lucene")
@@ -89,22 +91,24 @@ class TestIndexEvaluation {
     void whatCantBeReadIsSaidAndTheRestGiven() {
         // Not stepped (no Stepping permission): the index and its fields, but nothing to compare them with.
         final Map<String, Object> notStepped = evaluation.index(null, PIPELINE, null, "You don't have permission "
-                                                                                    + "to step pipelines");
+                                                                                    + "to step pipelines", List.of());
         assertThat(notStepped).containsEntry("status", "partial").containsEntry("index_fields", 5)
                 .doesNotContainKey("written_not_in_index");
         assertThat(notStepped.get("notes").toString()).contains("You don't have permission to step pipelines");
 
         // The index's fields not readable.
         Mockito.when(indexDocs.fields(any())).thenThrow(new IllegalStateException("No permission to read index"));
-        final Map<String, Object> noFields = evaluation.index(null, PIPELINE, List.of(DOCUMENT), null);
+        final Map<String, Object> noFields = evaluation.index(null, PIPELINE, List.of(DOCUMENT), null, List.of());
         assertThat(noFields).containsEntry("status", "partial").containsEntry("fields_written", 5);
         assertThat(noFields.get("notes").toString()).contains("No permission to read index");
 
         // No index doc the user may view.
         Mockito.when(indexDocs.written(any())).thenReturn(List.of());
-        assertThat(evaluation.index(null, PIPELINE, List.of(DOCUMENT), null)).containsEntry("status", "no_index");
+        assertThat(evaluation.index(null, PIPELINE, List.of(DOCUMENT), null, List.of()))
+                .containsEntry("status", "no_index");
         Mockito.when(indexDocs.written(any())).thenThrow(new IllegalStateException("denied"));
-        assertThat(evaluation.index(null, PIPELINE, List.of(DOCUMENT), null)).containsEntry("status", "unavailable")
+        assertThat(evaluation.index(null, PIPELINE, List.of(DOCUMENT), null, List.of()))
+                .containsEntry("status", "unavailable")
                 .containsEntry("reason", "The index docs it writes to can't be read: denied");
     }
 
@@ -120,7 +124,7 @@ class TestIndexEvaluation {
         Mockito.when(agreements.elasticDestination("p")).thenReturn(Optional.of(destination));
         Mockito.when(agreements.agreementProblem(PIPELINE, destination)).thenReturn(Optional.empty());
 
-        final Map<String, Object> index = evaluation.index(null, PIPELINE, List.of(DOCUMENT), null);
+        final Map<String, Object> index = evaluation.index(null, PIPELINE, List.of(DOCUMENT), null, List.of());
 
         assertThat(index).containsEntry("backend", "elasticsearch").containsEntry("cluster", "Main")
                 .containsEntry("index_name", "acme-v1");
@@ -130,6 +134,42 @@ class TestIndexEvaluation {
         assertThat((String) template.get("next")).contains("check_index_template pipeline_uuid=p")
                 .contains("don't run it");
         assertThat((String) index.get("hint")).contains("Elasticsearch adds a field");
+    }
+
+    @Test
+    void anElasticsearchIndexSaysTheFieldsItsDocumentsOfTheStreamsDropped() {
+        final DocRef elastic = new DocRef(ElasticIndexDoc.TYPE, "e", "ACME ES");
+        Mockito.when(indexDocs.written(any())).thenReturn(List.of(new IndexDocs.Index(elastic, "acme-v1",
+                ElasticIndexDoc.builder().uuid("e").name("ACME ES").build())));
+        final ElasticIgnoredFields reader = Mockito.mock(ElasticIgnoredFields.class);
+        Mockito.when(reader.read(any())).thenReturn(new ElasticIgnoredFields.Result(10, 2, List.of(
+                new ElasticIgnoredFields.Field("Port", 2, ElasticIgnoredFields.Cause.MALFORMED, "long")), false,
+                "{}"));
+        evaluation.setDroppedFields(reader, null);
+
+        final Map<String, Object> index = evaluation.index(null, PIPELINE, List.of(DOCUMENT), null, List.of(7L));
+
+        final ArgumentCaptor<ElasticIgnoredFields.Request> asked = ArgumentCaptor.forClass(
+                ElasticIgnoredFields.Request.class);
+        Mockito.verify(reader).read(asked.capture());
+        assertThat(asked.getValue().index()).isEqualTo(elastic);
+        assertThat(asked.getValue().streamIds()).containsExactly(7L);
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> dropped = (Map<String, Object>) index.get(DroppedFields.KEY);
+        assertThat(dropped).containsEntry("documents", 10L).containsEntry("documents_dropping", 2L)
+                .doesNotContainKey("blocking");
+        assertThat(dropped.get("fields").toString()).contains("Port").contains("A type clash");
+    }
+
+    @Test
+    void aLuceneIndexReadsNoDroppedFields() {
+        final ElasticIgnoredFields reader = Mockito.mock(ElasticIgnoredFields.class);
+        evaluation.setDroppedFields(reader, null);
+
+        final Map<String, Object> index = evaluation.index(null, PIPELINE, List.of(DOCUMENT), null, List.of(7L));
+
+        assertThat(index).doesNotContainKey(DroppedFields.KEY);
+        Mockito.verifyNoInteractions(reader);
     }
 
     private static Map<String, Object> field(final String name, final String type, final String analyzer) {
