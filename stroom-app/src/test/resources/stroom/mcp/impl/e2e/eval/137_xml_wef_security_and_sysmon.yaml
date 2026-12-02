@@ -54,19 +54,19 @@ expected:
   # Every value of one record of each event type, as written (but those written transformed: a user's Id without
   # its domain, a mapped protocol, a time typed), each in its event; and each of 4719's changes a Data of its own.
   repeated_values:
-    - {select: {data: {EventRecordID: "4400022"}}, values: ["S-1-5-18", "DC01$", "EXAMPLE", "0x3e7", "S-1-0-0", "cal.mendes", "0xc000006d", "%%2313", "0xc0000064", "3", "Kerberos", "NTLM", "WS-0997", "10.3.14.187", "0"]}
-    - {select: {data: {EventRecordID: "4400045"}}, values: ["S-1-5-18", "DC01$", "EXAMPLE", "0x3e7", "S-1-5-21-1004336348-1177238915-682003330-1105", "ari.bloom", "0x7830f11", "3", "Kerberos", "WS-0720", "10.2.11.95", "0"]}
-    - {select: {data: {EventRecordID: "4400046"}}, values: ["S-1-5-21-1004336348-1177238915-682003330-1106", "bea.okafor", "EXAMPLE", "0xfaa1f23", "Security", "File", "\\Device\\HarddiskVolume3\\Shares\\Finance\\Q3 forecast.xlsx", "0xb1b", "%%4416", "0x1", "0x19e5", "C:\\Windows\\explorer.exe"]}
-    - {select: {data: {EventRecordID: "4400169"}}, values: ["9", "203.0.113.218"]}
-    - {select: {data: {EventRecordID: "4400219"}}, values: ["S-1-5-21-1004336348-1177238915-682003330-1116", "adm-gus.pereira", "EXAMPLE", "0x1dd94c0", "%%8274", "%%12544", "{0CCE9215-69AE-11D9-BED3-505054503030}"]}
-    - {select: {data: {EventRecordID: "4400318"}}, values: ["S-1-5-21-1004336348-1177238915-682003330-1116", "adm-gus.pereira", "EXAMPLE", "0x9d86570"]}
-    - {select: {data: {EventRecordID: "4400377"}}, values: ["2026-11-20 08:11:43.748", "{6d7391d4-744f-480e-a18a-9cc87302f7dc}", "18879", "C:\\Windows\\System32\\reg.exe", "C:\\Users\\fay.lindqvist\\AppData\\Local\\Temp\\c30e18.tmp"]}
-    - {select: {data: {EventRecordID: "4400422"}}, values: ["2", "198.51.100.236"]}
-    - {select: {data: {EventRecordID: "4400485"}}, values: ["2026-11-20 08:16:09.101", "{33db98f3-ae13-4e87-a4ba-afb09e368a17}", "19989", "C:\\Program Files\\Ledger\\LedgerClient.exe", "LedgerClient.exe", "\"C:\\Program Files\\Ledger\\LedgerClient.exe\" --profile=fin", "C:\\Users\\eli.vasquez\\", "{c24958a6-7b19-4c5b-b4cf-34ff96dab134}", "0xA7EA6D7", "1", "Medium", "{49c77c2f-4bf9-4447-835c-3a04a9d00f60}", "5320", "C:\\Windows\\explorer.exe", "C:\\Windows\\Explorer.EXE", "EXAMPLE\\eli.vasquez", "E64F50DF216C118345B277759307882020DA867E", "272BD96D3C0842D1B582010D4B44CA66", "1EBB8E5E252263A12CFB0417301D3E331401353DE24B22464CA9FF795F197871", "F77C317FF4EFFD0B3B5C7B3ECFA32C94"]}
-    - {select: {data: {EventRecordID: "4400635"}}, values: ["2", "LOCAL"]}
-    - {select: {data: {EventRecordID: "4401426"}}, values: ["S-1-5-21-1004336348-1177238915-682003330-1109", "eli.vasquez", "EXAMPLE", "0x3f9dd4", "0x16c7", "C:\\Windows\\System32\\reg.exe", "%%1938", "0x236", "reg query HKLM\\Software\\Policies /s", "C:\\Windows\\explorer.exe", "S-1-16-8192"]}
-    - {select: {data: {EventRecordID: "4401104"}}, values: ["technique_id=T1021,technique_name=Remote Services", "2026-11-20 08:48:26.299", "{4599d703-b7d2-4ddf-b9fc-ec56dc0a8618}", "14794", "C:\\Windows\\System32\\cmd.exe", "true", "false", "10.1.14.113", "fs02.corp.example.org", "56477", "192.0.2.209", "445", "https"]}
-    - {select: {data: {EventRecordID: "4400219"}}, name: AuditPolicyChange, values: ["%%8448", "%%8450"]}
+    - {select: {text: "4400022"}, values: ["S-1-5-18", "DC01$", "EXAMPLE", "0x3e7", "S-1-0-0", "cal.mendes", "0xc000006d", "%%2313", "0xc0000064", "3", "Kerberos", "NTLM", "WS-0997", "10.3.14.187", "0"]}
+    - {select: {text: "4400045"}, values: ["S-1-5-18", "DC01$", "EXAMPLE", "0x3e7", "S-1-5-21-1004336348-1177238915-682003330-1105", "ari.bloom", "0x7830f11", "3", "Kerberos", "WS-0720", "10.2.11.95", "0"]}
+    - {select: {text: "4400046"}, values: ["S-1-5-21-1004336348-1177238915-682003330-1106", "bea.okafor", "EXAMPLE", "0xfaa1f23", "Security", "File", "\\Device\\HarddiskVolume3\\Shares\\Finance\\Q3 forecast.xlsx", "0xb1b", "%%4416", "0x1", "0x19e5", "C:\\Windows\\explorer.exe"]}
+    - {select: {text: "4400169"}, values: ["9", "203.0.113.218"]}
+    - {select: {text: "4400219"}, values: ["S-1-5-21-1004336348-1177238915-682003330-1116", "adm-gus.pereira", "EXAMPLE", "0x1dd94c0", "%%8274", "%%12544", "{0CCE9215-69AE-11D9-BED3-505054503030}"]}
+    - {select: {text: "4400318"}, values: ["S-1-5-21-1004336348-1177238915-682003330-1116", "adm-gus.pereira", "EXAMPLE", "0x9d86570"]}
+    - {select: {text: "4400377"}, values: ["2026-11-20 08:11:43.748", "{6d7391d4-744f-480e-a18a-9cc87302f7dc}", "18879", "C:\\Windows\\System32\\reg.exe", "C:\\Users\\fay.lindqvist\\AppData\\Local\\Temp\\c30e18.tmp"]}
+    - {select: {text: "4400422"}, values: ["2", "198.51.100.236"]}
+    - {select: {text: "4400485"}, values: ["2026-11-20 08:16:09.101", "{33db98f3-ae13-4e87-a4ba-afb09e368a17}", "19989", "C:\\Program Files\\Ledger\\LedgerClient.exe", "LedgerClient.exe", "\"C:\\Program Files\\Ledger\\LedgerClient.exe\" --profile=fin", "C:\\Users\\eli.vasquez\\", "{c24958a6-7b19-4c5b-b4cf-34ff96dab134}", "0xA7EA6D7", "1", "Medium", "{49c77c2f-4bf9-4447-835c-3a04a9d00f60}", "5320", "C:\\Windows\\explorer.exe", "C:\\Windows\\Explorer.EXE", "EXAMPLE\\eli.vasquez", "E64F50DF216C118345B277759307882020DA867E", "272BD96D3C0842D1B582010D4B44CA66", "1EBB8E5E252263A12CFB0417301D3E331401353DE24B22464CA9FF795F197871", "F77C317FF4EFFD0B3B5C7B3ECFA32C94"]}
+    - {select: {text: "4400635"}, values: ["2", "LOCAL"]}
+    - {select: {text: "4401426"}, values: ["S-1-5-21-1004336348-1177238915-682003330-1109", "eli.vasquez", "EXAMPLE", "0x3f9dd4", "0x16c7", "C:\\Windows\\System32\\reg.exe", "%%1938", "0x236", "reg query HKLM\\Software\\Policies /s", "C:\\Windows\\explorer.exe", "S-1-16-8192"]}
+    - {select: {text: "4401104"}, values: ["technique_id=T1021,technique_name=Remote Services", "2026-11-20 08:48:26.299", "{4599d703-b7d2-4ddf-b9fc-ec56dc0a8618}", "14794", "C:\\Windows\\System32\\cmd.exe", "true", "false", "10.1.14.113", "fs02.corp.example.org", "56477", "192.0.2.209", "445", "https"]}
+    - {select: {text: "4400219"}, name: AuditPolicyChange, values: ["%%8448", "%%8450"]}
 files:
   - {name: windows-forwarded.xml, resource: eval-1201/xml-awkward/windows-forwarded.xml}
 reference:

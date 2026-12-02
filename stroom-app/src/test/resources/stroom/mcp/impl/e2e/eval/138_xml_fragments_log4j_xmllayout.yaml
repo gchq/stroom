@@ -54,13 +54,13 @@ expected:
   # Every value of one record of each kind (but its time, typed), each in its event: the log4j:data pairs, the
   # thread and level, and the parts of its message.
   repeated_values:
-    - {select: {data: {requestId: "0d3449da"}}, values: ["com.example.ledger.pay.GatewayClient", "ERROR", "http-nio-8443-exec-31", "jun.sato", "192.0.2.171", "0d3449da", "java.net.SocketTimeoutException: Read timed out\n\tat java.base/sun.nio.ch.NioSocketImpl.timedRead(NioSocketImpl.java:288)\n\tat com.example.ledger.pay.GatewayClient.post(GatewayClient.java:118)", "Payment gateway call failed for jun.sato"]}
-    - {select: {data: {requestId: "5df62ce0"}}, values: ["com.example.ledger.sync.SyncJob", "INFO", "http-nio-8443-exec-11", "5df62ce0", "497", "78"]}
-    - {select: {data: {requestId: "7f0dcc96"}}, values: ["com.example.ledger.web.RequestHandler", "INFO", "http-nio-8443-exec-34", "jun.sato", "192.0.2.202", "7f0dcc96", "403", "GET", "/api/accounts/1931", "475"]}
-    - {select: {data: {requestId: "c0bdb5f3"}}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-31", "hana.ito", "198.51.100.133", "c0bdb5f3", "export", "bad password"]}
-    - {select: {data: {requestId: "58c4e114"}}, values: ["com.example.ledger.web.RequestHandler", "INFO", "http-nio-8443-exec-29", "gus.pereira", "203.0.113.205", "58c4e114", "201", "POST", "/api/accounts/4714", "125"]}
-    - {select: {data: {requestId: "684448aa"}}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-20", "hana.ito", "203.0.113.184", "684448aa", "logout", "bad password"]}
-    - {select: {data: {requestId: "686d0496"}}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-9", "fay.lindqvist", "198.51.100.82", "686d0496", "login", "bad password"]}
+    - {select: {text: "0d3449da"}, values: ["com.example.ledger.pay.GatewayClient", "ERROR", "http-nio-8443-exec-31", "jun.sato", "192.0.2.171", "0d3449da", "java.net.SocketTimeoutException: Read timed out\n\tat java.base/sun.nio.ch.NioSocketImpl.timedRead(NioSocketImpl.java:288)\n\tat com.example.ledger.pay.GatewayClient.post(GatewayClient.java:118)", "Payment gateway call failed for jun.sato"]}
+    - {select: {text: "5df62ce0"}, values: ["com.example.ledger.sync.SyncJob", "INFO", "http-nio-8443-exec-11", "5df62ce0", "497", "78"]}
+    - {select: {text: "7f0dcc96"}, values: ["com.example.ledger.web.RequestHandler", "INFO", "http-nio-8443-exec-34", "jun.sato", "192.0.2.202", "7f0dcc96", "403", "GET", "/api/accounts/1931", "475"]}
+    - {select: {text: "c0bdb5f3"}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-31", "hana.ito", "198.51.100.133", "c0bdb5f3", "export", "bad password"]}
+    - {select: {text: "58c4e114"}, values: ["com.example.ledger.web.RequestHandler", "INFO", "http-nio-8443-exec-29", "gus.pereira", "203.0.113.205", "58c4e114", "201", "POST", "/api/accounts/4714", "125"]}
+    - {select: {text: "684448aa"}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-20", "hana.ito", "203.0.113.184", "684448aa", "logout", "bad password"]}
+    - {select: {text: "686d0496"}, values: ["com.example.ledger.audit.AuditLogger", "INFO", "http-nio-8443-exec-9", "fay.lindqvist", "198.51.100.82", "686d0496", "login", "bad password"]}
 files:
   - {name: ledger-app.log.xml, resource: eval-1201/xml-awkward/log4j-fragments.xml}
 reference:

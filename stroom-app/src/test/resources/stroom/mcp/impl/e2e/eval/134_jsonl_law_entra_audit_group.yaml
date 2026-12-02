@@ -46,7 +46,7 @@ expected:
   forbidden_texts: ["\"SharePoint Admins\"", "[\"Bea Okafor\"]", "[true]", "[false]", "[{\"MethodType\":6,\"Default\":true},{\"MethodType\":7,\"Default\":false}]", "[{\"key\":\"UserType\",\"value\":\"Member\"}]", Microsoft-Windows-Security-Auditing, Palo Alto Networks, syslog-collector01]
   data:
     # AdditionalDetails: a Data per pair, named by its key, on every event.
-    - {at: "EventDetail/Update|EventDetail/Create|EventDetail/Delete|EventDetail/Authenticate", name: UserType, value: Member}
+    - {at: "EventDetail/Update|EventDetail/Create|EventDetail/Delete|EventDetail/Authenticate|EventDetail/Authorise", name: UserType, value: Member}
     - {at: "EventDetail/Authenticate", name: PasswordResetMethod, every: false}
     # A property changed: a Data of the object named by the property, each side's value, unwrapped.
     - {at: "EventDetail/Update/Before/User", name: AccountEnabled, value: "true", every: false}
@@ -59,8 +59,9 @@ expected:
     - select: {text: Update user}
       paths: ["Update/Before/User/Id", "Update/After/User/Id", "Update/After/User/Name"]
       not_typed: [DisplayName, AccountEnabled, JobTitle, Department, Included Updated Properties]
+    # Or an Authorise adding the user to the group (AddGroups/Group): the schema's element for a membership given.
     - select: {text: Add member to group}
-      paths: ["Update/After/Object/Id|Update/After/User/Id", "Update/After/Object/Name|Update/After/Group/Name|Update/After/Group/Id|Update/After/Object/Id"]
+      paths: ["Update/After/Object/Id|Update/After/User/Id|Authorise/User/Id", "Update/After/Object/Name|Update/After/Group/Name|Update/After/Group/Id|Update/After/Object/Id|Authorise/AddGroups/Group/Id|Authorise/AddGroups/Group/Name"]
       not_typed: [Group.ObjectID, Group.DisplayName]
     - select: {text: Delete user}
       paths: ["Delete/User/Id"]
