@@ -55,9 +55,10 @@ import java.util.stream.Collectors;
 
 /// Whether Events streams show what their pipeline's code writes now. An Events stream is current when it was made
 /// after the pipeline's code last changed: the code of its own XSLTs and text converters (those its code fingerprint
-/// covers, [BuildRecords#codeFingerprint]), of the pipeline itself, and of every XSLT its XSLTs pull in through their
-/// imports and includes ([ImportClosure]); a save that changes no code is no change ([#codeChange]). Only
-/// pipelines in a build are judged: a production pipeline's Events are not the build's to make again.
+/// covers, [BuildRecords#codeFingerprint]), of the XSLTs it inherits from its templates and runs (a template's
+/// decoration step), of the pipeline itself, and of every XSLT those XSLTs pull in through their imports and includes
+/// ([ImportClosure]); a save that changes no code is no change ([#codeChange]). Only pipelines in a build are
+/// judged: a production pipeline's Events are not the build's to make again.
 ///
 /// The one place the build's tools tell old Events from current ones: the plan's `processed` step, check_events
 /// (which refuses old Events, decided by the user 2026-12-01) and the tools that read Events for an index.
@@ -103,7 +104,7 @@ class EventsFreshness {
         this.recordsProvider = recordsProvider;
     }
 
-    /// A freshness check that reads only the pipeline's own documents and the pipeline (no imports followed), and
+    /// A freshness check that reads only the documents the pipeline runs and the pipeline (no imports followed), and
     /// takes every pipeline as a build's: for the plan's facts, whose pipelines are the build's.
     ///
     /// @param pipelineShapes Reads the documents a pipeline runs.
@@ -114,7 +115,8 @@ class EventsFreshness {
     }
 
     /// The pipeline's last code change: when the code it runs last changed (the documents its fingerprint covers,
-    /// the pipeline's own elements and properties, and every XSLT those XSLTs import or include, directly or not).
+    /// the XSLTs it inherits from its templates, the pipeline's own elements and properties, and every XSLT those
+    /// XSLTs import or include, directly or not).
     /// A save that changes no code (an XSLT's description, its version history comment, a source notes link) is no
     /// change: for a pipeline in a build, the digest of the code it was last processed with is kept in its record
     /// entry with the time that code was first seen ([#CODE_SINCE], recorded by [#recordCodeChange]), and that time
@@ -168,7 +170,12 @@ class EventsFreshness {
             }
             final Set<String> seen = new LinkedHashSet<>();
             for (final TranslationDoc doc : pipelineShapes.merged(pipelineUuid).translationDocs(pipelineUuid)) {
-                if (doc.inheritedFromTemplate() || !seen.add(doc.doc().getUuid())) {
+                // A template's XSLT (a decoration step after the translation, say) runs as the pipeline's own do, so
+                // a change of it changes what the pipeline writes; a template's text converter is left to the
+                // pipeline, which sets its own.
+                final boolean inheritedCode = doc.inheritedFromTemplate()
+                                              && !XsltDoc.TYPE.equals(doc.doc().getType());
+                if (inheritedCode || !seen.add(doc.doc().getUuid())) {
                     continue;
                 }
                 final Optional<? extends AbstractDoc> read = XsltDoc.TYPE.equals(doc.doc().getType())

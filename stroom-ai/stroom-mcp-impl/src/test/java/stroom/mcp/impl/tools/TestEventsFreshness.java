@@ -190,6 +190,53 @@ class TestEventsFreshness {
     }
 
     @Test
+    void aChangeOfTheTemplatesDecoratorMakesTheBuildsEventsOld() {
+        // The template's decoration XSLT runs after the translation, so a change of it (or of what it imports) changes
+        // what the build's pipeline writes, though the pipeline's own documents are as they were.
+        final DocRef decorator = new DocRef(XsltDoc.TYPE, "dec", "Site Decoration");
+        PipelineLayers.given(world.pipelineService, "ev", PipelineLayers.of(PipelineLayers.layer("tpl")
+                        .chain("dsParser", "DSParser", "translationFilter", "XSLTFilter", "decorationFilter",
+                                "XSLTFilter")
+                        .property("decorationFilter", "xslt", decorator),
+                PipelineLayers.layer("ev")
+                        .property("dsParser", "textConverter", CONVERTER)
+                        .property("translationFilter", "xslt", XSLT)));
+        world.inBuild("acme-v1", PipelineDoc.TYPE, "ACME-Events", "ev");
+        world.docs.put("ev", PipelineDoc.builder().uuid("ev").name("ACME-Events").updateTimeMs(1_000L).build());
+        world.docs.put("x", XsltDoc.builder().uuid("x").name(XSLT.getName()).data("<xsl:stylesheet/>")
+                .updateTimeMs(2_000L).build());
+        world.docs.put("tc", TextConverterDoc.builder().uuid("tc").name(CONVERTER.getName()).updateTimeMs(1_500L)
+                .build());
+        final DocRef helpers = new DocRef(XsltDoc.TYPE, "helpers", "Site Helpers");
+        Mockito.when(docFinder.findByName(XsltDoc.TYPE, helpers.getName(), false)).thenReturn(List.of(helpers));
+        world.docs.put("dec", XsltDoc.builder().uuid("dec").name(decorator.getName())
+                .data("<xsl:stylesheet><xsl:import href=\"" + helpers.getName() + "\"/></xsl:stylesheet>")
+                .updateTimeMs(500L).build());
+        world.docs.put("helpers", XsltDoc.builder().uuid("helpers").name(helpers.getName())
+                .data("<xsl:stylesheet/>").updateTimeMs(400L).build());
+        assertThat(freshness.recordCodeChange("ev").atMs()).isEqualTo(2_000L);
+        events(41L, 7L, "ev", 2_500L);
+        assertThat(freshness.old(List.of(41L))).isEmpty();
+
+        // The template's decorator changes: the build's Events are old, named by it.
+        world.docs.put("dec", ((XsltDoc) world.docs.get("dec")).copy()
+                .data("<xsl:stylesheet><xsl:import href=\"" + helpers.getName() + "\"/><!-- v2 --></xsl:stylesheet>")
+                .updateTimeMs(9_000L).build());
+        assertThat(freshness.codeChange("ev").what()).isEqualTo("XSLT 'Site Decoration'");
+        assertThat(freshness.old(List.of(41L))).extracting(EventsFreshness.Old::stream).containsExactly(41L);
+
+        // Processed again, then what the decorator imports changes: old again.
+        assertThat(freshness.recordCodeChange("ev").atMs()).isEqualTo(9_000L);
+        events(42L, 7L, "ev", 9_500L);
+        assertThat(freshness.old(List.of(42L))).isEmpty();
+        world.docs.put("helpers", ((XsltDoc) world.docs.get("helpers")).copy().data("<xsl:stylesheet><!-- v2 -->"
+                                                                                     + "</xsl:stylesheet>")
+                .updateTimeMs(10_000L).build());
+        assertThat(freshness.codeChange("ev").what()).isEqualTo("imported XSLT 'Site Helpers'");
+        assertThat(freshness.old(List.of(42L))).extracting(EventsFreshness.Old::stream).containsExactly(42L);
+    }
+
+    @Test
     void eventsOfAPipelineOutsideABuildAreNeverOld() {
         // A production pipeline's Events are not the build's to make again.
         PipelineLayers.given(world.pipelineService, "prod", PipelineLayers.of(PipelineLayers.layer("prod")
