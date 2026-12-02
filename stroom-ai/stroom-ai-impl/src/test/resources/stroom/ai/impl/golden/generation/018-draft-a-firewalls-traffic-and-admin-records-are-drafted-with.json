@@ -494,6 +494,7 @@
     ],
     "fields": [
      "EventDetail/Description",
+     "EventDetail/Network/Permit/Data[protocol]",
      "EventDetail/Network/Permit/Data[rule_id]",
      "EventDetail/Network/Permit/Data[severity]",
      "EventDetail/Network/Permit/Destination/Device/IPAddress",
@@ -522,6 +523,7 @@
     ],
     "fields": [
      "EventDetail/Description",
+     "EventDetail/Network/Deny/Data[protocol]",
      "EventDetail/Network/Deny/Data[rule_id]",
      "EventDetail/Network/Deny/Data[severity]",
      "EventDetail/Network/Deny/Destination/Device/IPAddress",

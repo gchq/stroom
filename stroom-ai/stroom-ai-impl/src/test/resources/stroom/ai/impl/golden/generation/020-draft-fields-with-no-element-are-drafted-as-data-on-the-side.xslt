@@ -64,10 +64,11 @@
         <xsl:apply-templates select="." mode="type_id"/>
         <Network>
           <Connect>
+            <xsl:variable name="proto" select="data[@name='proto']/@value[normalize-space(.)]"/>
             <Source>
               <xsl:apply-templates select="." mode="device"/>
               <TransportProtocol>
-                <xsl:value-of select="if ((data[@name='proto']/@value)[1] = 'TCP') then 'TCP' else if ((data[@name='proto']/@value)[1] = 'UDP') then 'UDP' else 'Other'"/>
+                <xsl:value-of select="if ($proto[1] = 'TCP') then 'TCP' else if ($proto[1] = 'UDP') then 'UDP' else 'Other'"/>
               </TransportProtocol>
               <xsl:apply-templates select="." mode="port"/>
               <xsl:sequence select="mcp:data('source_zone', data[@name='source_zone']/@value)"/>
@@ -75,6 +76,7 @@
             <xsl:apply-templates select="." mode="destination"/>
             <xsl:sequence select="mcp:data('conn_id', data[@name='conn_id']/@value)"/>
             <xsl:apply-templates select="." mode="data_tls_ja_3_to_bytes_out"/>
+            <xsl:sequence select="mcp:data('proto', $proto)"/>
           </Connect>
         </Network>
       </EventDetail>
@@ -102,6 +104,7 @@
             <xsl:apply-templates select="." mode="destination"/>
             <xsl:sequence select="mcp:data('conn_id', data[@name='conn_id']/@value)"/>
             <xsl:apply-templates select="." mode="data_tls_ja_3_to_bytes_out"/>
+            <xsl:sequence select="mcp:data('proto', data[@name='proto']/@value)"/>
           </Close>
         </Network>
       </EventDetail>

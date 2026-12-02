@@ -144,6 +144,7 @@
             <xsl:apply-templates select="." mode="destination"/>
             <xsl:sequence select="mcp:data('severity', data[@name='severity']/@value)"/>
             <xsl:sequence select="mcp:data('rule_id', data[@name='rule_id']/@value)"/>
+            <xsl:sequence select="mcp:data('protocol', data[@name='protocol']/@value)"/>
           </Permit>
         </Network>
       </EventDetail>
@@ -164,6 +165,7 @@
             <xsl:apply-templates select="." mode="destination"/>
             <xsl:sequence select="mcp:data('severity', data[@name='severity']/@value)"/>
             <xsl:sequence select="mcp:data('rule_id', data[@name='rule_id']/@value)"/>
+            <xsl:sequence select="mcp:data('protocol', data[@name='protocol']/@value)"/>
           </Deny>
         </Network>
       </EventDetail>

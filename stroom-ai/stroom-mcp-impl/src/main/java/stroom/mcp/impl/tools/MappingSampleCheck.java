@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.generation.DropRule;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.generation.MappedCodes;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.SharedFunctions;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -147,7 +148,7 @@ final class MappingSampleCheck {
     ///
     /// Everything else is checked again, as it reads what the answers change (transforms, nil values, entries).
     ///
-    /// @param mapping   The mapping.
+    /// @param given     The mapping (checked as the XSLT writes it: [MappedCodes]).
     /// @param samples   The sample's texts.
     /// @param splitter  The Data Splitter spec that reads text, or null.
     /// @param schema    The event-logging schema.
@@ -159,7 +160,7 @@ final class MappingSampleCheck {
     ///                  sample texts read with the same splitter.
     /// @return As the other, with [#EARLIER].
     @SuppressWarnings("checkstyle:ParameterNumber")
-    static Map<String, Object> check(final TranslationMapping mapping,
+    static Map<String, Object> check(final TranslationMapping given,
                                      final List<String> samples,
                                      final SplitterSpec splitter,
                                      final EventSchema schema,
@@ -168,6 +169,8 @@ final class MappingSampleCheck {
                                      final Catalogue catalogue,
                                      final SourceTypeScope scope,
                                      final Earlier earlier) {
+        // As the XSLT writes it: a code a map sends to its default kept as Data too ([MappedCodes]).
+        final TranslationMapping mapping = MappedCodes.kept(given, schema);
         final Instant deadline = clock.instant().plus(CHECK_TIME);
         final Earlier same = earlier != null && earlier.samples().equals(samples)
                              && Objects.equals(earlier.splitter(), splitter)

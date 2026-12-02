@@ -93,6 +93,7 @@
     "fields": [
      "EventDetail/Alert/Data[destination_ip]",
      "EventDetail/Alert/Data[destination_port]",
+     "EventDetail/Alert/Data[sev]",
      "EventDetail/Alert/Data[source_ip]",
      "EventDetail/Alert/Description",
      "EventDetail/Alert/Severity",

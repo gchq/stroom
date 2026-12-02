@@ -73,7 +73,7 @@
               <xsl:sequence select="mcp:data('src_2', $src_2_parts/fn:match//fn:group[@nr=1])"/>
             </Source>
             <xsl:apply-templates select="." mode="destination"/>
-            <xsl:apply-templates select="." mode="data_pri_to_user_2"/>
+            <xsl:apply-templates select="." mode="data_pri_to_proto"/>
           </Permit>
         </Network>
       </EventDetail>
@@ -99,7 +99,7 @@
               <xsl:sequence select="mcp:data('src_2', $src_2_parts/fn:match//fn:group[@nr=1])"/>
             </Source>
             <xsl:apply-templates select="." mode="destination"/>
-            <xsl:apply-templates select="." mode="data_pri_to_user_2"/>
+            <xsl:apply-templates select="." mode="data_pri_to_proto"/>
           </Deny>
         </Network>
       </EventDetail>
@@ -241,8 +241,8 @@
       </Destination>
     </xsl:if>
   </xsl:template>
-  <!-- data_pri_to_user_2: shared by the rules 'permitted', 'denied' -->
-  <xsl:template match="node()" mode="data_pri_to_user_2">
+  <!-- data_pri_to_proto: shared by the rules 'permitted', 'denied' -->
+  <xsl:template match="node()" mode="data_pri_to_proto">
     <xsl:sequence select="mcp:data('pri', data[@name='pri']/@value)"/>
     <xsl:sequence select="mcp:data('pid', data[@name='pid']/@value)"/>
     <xsl:sequence select="mcp:data('msgid', data[@name='msgid']/@value)"/>
@@ -256,6 +256,7 @@
     <xsl:sequence select="mcp:data('proto_2', $proto_2_parts/fn:match//fn:group[@nr=1])"/>
     <xsl:variable name="user_2_parts" select="analyze-string(string($message[1]), '(?:^|[\s,;])user=([^\s,;&quot;]*)')"/>
     <xsl:sequence select="mcp:data('user_2', $user_2_parts/fn:match//fn:group[@nr=1])"/>
+    <xsl:sequence select="mcp:data('proto', data[@name='proto']/@value)"/>
   </xsl:template>
   <xsl:function name="mcp:data" as="element()?">
     <!-- A Data entry, Name and Value, when the value is present (not blank, nor -) -->

@@ -59,8 +59,8 @@
         </xsl:if>
         <Alert>
           <Type>IDS</Type>
+          <xsl:variable name="sev" select="*[@key='sev'][normalize-space(.)]"/>
           <Severity>
-            <xsl:variable name="sev" select="*[@key='sev'][normalize-space(.)]"/>
             <xsl:value-of select="if ($sev[1] = '1') then 'Critical' else if ($sev[1] = '2') then 'Major' else if ($sev[1] = '3') then 'Minor' else 'Info'"/>
           </Severity>
           <xsl:if test="$sig">
@@ -71,6 +71,7 @@
           <xsl:sequence select="mcp:data('source_ip', *[@key='src'])"/>
           <xsl:sequence select="mcp:data('destination_ip', *[@key='dst'])"/>
           <xsl:sequence select="mcp:data('destination_port', *[@key='dport'])"/>
+          <xsl:sequence select="mcp:data('sev', $sev)"/>
         </Alert>
       </EventDetail>
     </Event>

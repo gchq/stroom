@@ -68,6 +68,7 @@
             <xsl:sequence select="mcp:data('event', data[@name='event']/@value)"/>
             <xsl:sequence select="mcp:data('conn_id', data[@name='conn_id']/@value)"/>
             <xsl:sequence select="mcp:data('policy', data[@name='policy']/@value)"/>
+            <xsl:sequence select="mcp:data('proto', data[@name='proto']/@value)"/>
           </Connect>
         </Network>
       </EventDetail>
@@ -96,6 +97,7 @@
             <xsl:sequence select="mcp:data('conn_id', data[@name='conn_id']/@value)"/>
             <xsl:sequence select="mcp:data('bytes_in', data[@name='bytes_in']/@value)"/>
             <xsl:sequence select="mcp:data('bytes_out', data[@name='bytes_out']/@value)"/>
+            <xsl:sequence select="mcp:data('proto', data[@name='proto']/@value)"/>
           </Close>
         </Network>
       </EventDetail>

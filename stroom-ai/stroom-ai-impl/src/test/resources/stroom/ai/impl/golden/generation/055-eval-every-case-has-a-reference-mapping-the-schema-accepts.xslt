@@ -58,6 +58,7 @@
           <xsl:apply-templates select="." mode="logon_type"/>
           <xsl:apply-templates select="." mode="authenticate_user"/>
           <xsl:sequence select="mcp:data('EventID', System/EventID)"/>
+          <xsl:sequence select="mcp:data('LogonType', EventData/Data[@Name='LogonType'])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -86,6 +87,7 @@
             </xsl:if>
           </Outcome>
           <xsl:sequence select="mcp:data('EventID', System/EventID)"/>
+          <xsl:sequence select="mcp:data('LogonType', EventData/Data[@Name='LogonType'])"/>
         </Authenticate>
       </EventDetail>
     </Event>

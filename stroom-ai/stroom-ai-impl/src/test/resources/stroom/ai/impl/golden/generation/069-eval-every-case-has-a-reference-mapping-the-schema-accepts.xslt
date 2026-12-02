@@ -125,6 +125,7 @@
             <xsl:sequence select="mcp:data('rule', data[@name='rule']/@value)"/>
             <xsl:sequence select="mcp:data('app', data[@name='app']/@value)"/>
             <xsl:sequence select="mcp:data('end_reason', data[@name='session_end_reason']/@value)"/>
+            <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
           </Open>
         </Network>
       </EventDetail>

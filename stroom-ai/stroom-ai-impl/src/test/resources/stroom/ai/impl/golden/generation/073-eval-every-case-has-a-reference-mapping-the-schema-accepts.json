@@ -269,6 +269,7 @@
     "fields": [
      "EventDetail/Alert/Data[action]",
      "EventDetail/Alert/Data[logid]",
+     "EventDetail/Alert/Data[severity]",
      "EventDetail/Alert/Data[type]",
      "EventDetail/Alert/Description",
      "EventDetail/Alert/Severity",

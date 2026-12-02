@@ -225,6 +225,7 @@
      "EventDetail/Description",
      "EventDetail/Network/Permit/Data[bytes_received]",
      "EventDetail/Network/Permit/Data[bytes_sent]",
+     "EventDetail/Network/Permit/Data[protocol]",
      "EventDetail/Network/Permit/Data[rule_id]",
      "EventDetail/Network/Permit/Data[severity]",
      "EventDetail/Network/Permit/Destination/Device/IPAddress",

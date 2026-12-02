@@ -327,6 +327,7 @@
     "fields": [
      "EventDetail/Authenticate/Action",
      "EventDetail/Authenticate/Data[EventID]",
+     "EventDetail/Authenticate/Data[LogonType]",
      "EventDetail/Authenticate/LogonType",
      "EventDetail/Authenticate/User/Domain",
      "EventDetail/Authenticate/User/Id",
@@ -349,6 +350,7 @@
     "fields": [
      "EventDetail/Authenticate/Action",
      "EventDetail/Authenticate/Data[EventID]",
+     "EventDetail/Authenticate/Data[LogonType]",
      "EventDetail/Authenticate/LogonType",
      "EventDetail/Authenticate/Outcome/Description",
      "EventDetail/Authenticate/Outcome/Success",

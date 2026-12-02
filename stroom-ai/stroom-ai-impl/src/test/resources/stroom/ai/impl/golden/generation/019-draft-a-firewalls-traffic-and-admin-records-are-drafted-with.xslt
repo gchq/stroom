@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<xsl:stylesheet xmlns="event-logging:3" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:stroom="stroom" xmlns:xs="http://www.w3.org/2001/XMLSchema" version="3.0" xpath-default-namespace="records:2" exclude-result-prefixes="stroom xs">
+<xsl:stylesheet xmlns="event-logging:3" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:stroom="stroom" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:mcp="stroom-mcp:functions" version="3.0" xpath-default-namespace="records:2" exclude-result-prefixes="stroom xs mcp">
   <xsl:variable name="protocol_to_transport_protocol" as="map(xs:string, xs:string)">
     <xsl:map>
       <xsl:map-entry key="'TCP'" select="'TCP'"/>
@@ -59,6 +59,7 @@
           <Permit>
             <xsl:apply-templates select="." mode="source"/>
             <xsl:apply-templates select="." mode="destination"/>
+            <xsl:sequence select="mcp:data('protocol', data[@name='protocol']/@value)"/>
           </Permit>
         </Network>
       </EventDetail>
@@ -77,6 +78,7 @@
           <Deny>
             <xsl:apply-templates select="." mode="source"/>
             <xsl:apply-templates select="." mode="destination"/>
+            <xsl:sequence select="mcp:data('protocol', data[@name='protocol']/@value)"/>
           </Deny>
         </Network>
       </EventDetail>
@@ -205,4 +207,12 @@
       </Destination>
     </xsl:if>
   </xsl:template>
+  <xsl:function name="mcp:data" as="element()?">
+    <!-- A Data entry, Name and Value, when the value is present (not blank) -->
+    <xsl:param name="name" as="xs:string"/>
+    <xsl:param name="value" as="item()*"/>
+    <xsl:if test="exists($value[normalize-space(.)])">
+      <Data Name="{$name}" Value="{$value[1]}"/>
+    </xsl:if>
+  </xsl:function>
 </xsl:stylesheet>

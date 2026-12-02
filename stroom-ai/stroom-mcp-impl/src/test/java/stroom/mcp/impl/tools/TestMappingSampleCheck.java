@@ -120,6 +120,43 @@ class TestMappingSampleCheck {
     }
 
     @Test
+    void aCodeAMapSendsToItsDefaultIsCheckedAsTheXsltKeepsIt() {
+        // Decided by the user 2026-12-02 (eval case 137: LogonType 5 written as Other, the 5 lost): the XSLT keeps
+        // the code as Data too, and the check agrees, so the vendor's code isn't said to be lost.
+        final String sample = "{\"time\": \"2026-10-01T00:00:00.000Z\", \"code\": \"2\"}\n"
+                              + "{\"time\": \"2026-10-01T00:00:01.000Z\", \"code\": \"5\"}\n";
+        final Map<String, Object> json = JsonUtil.readValue("""
+                {"input": "json", "json_layout": "lines",
+                 "common": [{"path": "EventTime/TimeCreated", "field": "time"}],
+                 "events": [{"name": "logon",
+                             "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
+                                        {"path": "EventDetail/Authenticate/Action", "value": "Logon"},
+                                        {"path": "EventDetail/Authenticate/LogonType", "field": "code",
+                                         "map": {"2": "Interactive"}, "default": "Other"}]}]}""", Map.class);
+        final Catalogue catalogue = Catalogue.fromJson(JsonUtil.readValue("""
+                {"event_types": [
+                  {"type_id": "Authenticate-Logon", "event_detail": "Authenticate", "action": "Logon",
+                   "recognised_by": [{"when": [{"field": "code", "one_of": ["2", "5"]}]}], "status": "confirmed"}],
+                 "catch_all": {"status": "confirmed"}}""", Map.class));
+
+        final Map<String, Object> checked = MappingSampleCheck.check(TranslationMapping.fromJson(json),
+                List.of(sample), null, TranslationWorld.SCHEMA, false, Clock.systemUTC(), catalogue, null);
+
+        assertThat(strings(checked.get("warnings"))).noneMatch(warning -> warning.contains("vendor")
+                                                                          || warning.contains("Data named"));
+        // Without the map's default the code is mapped whole, not kept: said as before.
+        json.put("events", JsonUtil.readValue("""
+                [{"name": "logon",
+                  "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
+                             {"path": "EventDetail/Authenticate/Action", "value": "Logon"},
+                             {"path": "EventDetail/Authenticate/LogonType", "field": "code",
+                              "map": {"2": "Interactive", "5": "Other"}}]}]""", List.class));
+        assertThat(strings(MappingSampleCheck.check(TranslationMapping.fromJson(json), List.of(sample), null,
+                TranslationWorld.SCHEMA, false, Clock.systemUTC(), catalogue, null).get("warnings")))
+                .anyMatch(warning -> warning.contains("Data named"));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void aCheckAgainAfterTheUsersAnswersGivesWhatAWholeCheckGives() {
         // The domain split and the stand-ins left out, as the user answers the forms after the first check: the

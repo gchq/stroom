@@ -108,7 +108,7 @@
           <Permit>
             <xsl:apply-templates select="." mode="source"/>
             <xsl:apply-templates select="." mode="destination"/>
-            <xsl:apply-templates select="." mode="data_severity_to_bytes_received"/>
+            <xsl:apply-templates select="." mode="data_severity_to_protocol"/>
           </Permit>
         </Network>
       </EventDetail>
@@ -128,7 +128,7 @@
           <Deny>
             <xsl:apply-templates select="." mode="source"/>
             <xsl:apply-templates select="." mode="destination"/>
-            <xsl:apply-templates select="." mode="data_severity_to_bytes_received"/>
+            <xsl:apply-templates select="." mode="data_severity_to_protocol"/>
           </Deny>
         </Network>
       </EventDetail>
@@ -165,7 +165,7 @@
               <xsl:value-of select="(data[@name='message']/@value)[1]"/>
             </Command>
           </xsl:if>
-          <xsl:apply-templates select="." mode="data_severity_to_bytes_received_2"/>
+          <xsl:apply-templates select="." mode="data_severity_to_bytes_received"/>
         </Process>
       </EventDetail>
     </Event>
@@ -229,7 +229,7 @@
               </Success>
             </Outcome>
           </xsl:if>
-          <xsl:apply-templates select="." mode="data_severity_to_bytes_received_2"/>
+          <xsl:apply-templates select="." mode="data_severity_to_bytes_received"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -246,7 +246,7 @@
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
-          <xsl:apply-templates select="." mode="data_severity_to_bytes_received_2"/>
+          <xsl:apply-templates select="." mode="data_severity_to_bytes_received"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -410,12 +410,13 @@
       </Destination>
     </xsl:if>
   </xsl:template>
-  <!-- data_severity_to_bytes_received: shared by the rules 'traffic_permitted', 'traffic_denied' -->
-  <xsl:template match="node()" mode="data_severity_to_bytes_received">
+  <!-- data_severity_to_protocol: shared by the rules 'traffic_permitted', 'traffic_denied' -->
+  <xsl:template match="node()" mode="data_severity_to_protocol">
     <xsl:sequence select="mcp:data('severity', data[@name='severity']/@value)"/>
     <xsl:sequence select="mcp:data('rule_id', data[@name='rule_id']/@value)"/>
     <xsl:sequence select="mcp:data('bytes_sent', data[@name='bytes_sent']/@value)"/>
     <xsl:sequence select="mcp:data('bytes_received', data[@name='bytes_received']/@value)"/>
+    <xsl:sequence select="mcp:data('protocol', data[@name='protocol']/@value)"/>
   </xsl:template>
   <!-- event_detail: shared by the rules 'system_config_change', 'admin_config_change' -->
   <xsl:template match="node()" mode="event_detail">
@@ -443,15 +444,15 @@
                 </Configuration>
               </After>
             </xsl:if>
-            <xsl:apply-templates select="." mode="data_severity_to_bytes_received_2"/>
+            <xsl:apply-templates select="." mode="data_severity_to_bytes_received"/>
           </Update>
         </xsl:if>
       </EventDetail>
     </xsl:if>
   </xsl:template>
-  <!-- data_severity_to_bytes_received_2: shared by the rules 'system_config_change', 'system_service', 'admin_logon',
+  <!-- data_severity_to_bytes_received: shared by the rules 'system_config_change', 'system_service', 'admin_logon',
        'admin_logoff', 'admin_config_change' -->
-  <xsl:template match="node()" mode="data_severity_to_bytes_received_2">
+  <xsl:template match="node()" mode="data_severity_to_bytes_received">
     <xsl:sequence select="mcp:data('severity', data[@name='severity']/@value)"/>
     <xsl:sequence select="mcp:data('protocol', data[@name='protocol']/@value)"/>
     <xsl:sequence select="mcp:data('rule_id', data[@name='rule_id']/@value)"/>

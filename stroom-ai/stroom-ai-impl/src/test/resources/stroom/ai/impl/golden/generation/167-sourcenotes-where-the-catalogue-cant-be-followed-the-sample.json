@@ -342,6 +342,7 @@
     ],
     "fields": [
      "EventDetail/Description",
+     "EventDetail/Network/Permit/Data[protocol]",
      "EventDetail/Network/Permit/Data[rule_id]",
      "EventDetail/Network/Permit/Destination/Device/IPAddress",
      "EventDetail/Network/Permit/Destination/Port",
@@ -369,6 +370,7 @@
     ],
     "fields": [
      "EventDetail/Description",
+     "EventDetail/Network/Deny/Data[protocol]",
      "EventDetail/Network/Deny/Data[rule_id]",
      "EventDetail/Network/Deny/Destination/Device/IPAddress",
      "EventDetail/Network/Deny/Destination/Port",

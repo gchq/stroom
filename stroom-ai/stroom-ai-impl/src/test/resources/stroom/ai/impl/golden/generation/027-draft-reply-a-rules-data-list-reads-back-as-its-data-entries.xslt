@@ -95,7 +95,7 @@
           <Permit>
             <xsl:apply-templates select="." mode="source"/>
             <xsl:apply-templates select="." mode="destination"/>
-            <xsl:apply-templates select="." mode="data_severity_to_bytes_received"/>
+            <xsl:apply-templates select="." mode="data_severity_to_protocol"/>
           </Permit>
         </Network>
       </EventDetail>
@@ -115,7 +115,7 @@
           <Deny>
             <xsl:apply-templates select="." mode="source"/>
             <xsl:apply-templates select="." mode="destination"/>
-            <xsl:apply-templates select="." mode="data_severity_to_bytes_received"/>
+            <xsl:apply-templates select="." mode="data_severity_to_protocol"/>
           </Deny>
         </Network>
       </EventDetail>
@@ -328,12 +328,13 @@
       </Destination>
     </xsl:if>
   </xsl:template>
-  <!-- data_severity_to_bytes_received: shared by the rules 'traffic_permitted', 'traffic_denied' -->
-  <xsl:template match="node()" mode="data_severity_to_bytes_received">
+  <!-- data_severity_to_protocol: shared by the rules 'traffic_permitted', 'traffic_denied' -->
+  <xsl:template match="node()" mode="data_severity_to_protocol">
     <xsl:sequence select="mcp:data('severity', data[@name='severity']/@value)"/>
     <xsl:sequence select="mcp:data('rule_id', data[@name='rule_id']/@value)"/>
     <xsl:sequence select="mcp:data('bytes_sent', data[@name='bytes_sent']/@value)"/>
     <xsl:sequence select="mcp:data('bytes_received', data[@name='bytes_received']/@value)"/>
+    <xsl:sequence select="mcp:data('protocol', data[@name='protocol']/@value)"/>
   </xsl:template>
   <!-- data_protocol_to_bytes_received: shared by the rules 'admin_logon', 'system_alert' -->
   <xsl:template match="node()" mode="data_protocol_to_bytes_received">

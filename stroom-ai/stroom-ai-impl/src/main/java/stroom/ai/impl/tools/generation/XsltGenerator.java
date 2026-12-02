@@ -359,17 +359,19 @@ public final class XsltGenerator {
 
     /// The XSLT for a mapping.
     ///
-    /// @param mapping   The mapping.
+    /// @param given     The mapping (a field a map sends to its default kept as Data too: [MappedCodes]).
     /// @param schema    The event-logging schema the events are written in.
     /// @param version   Its version, e.g. `4.1.0`, written in the Events element.
     /// @param markRules True to put a comment naming the rule in each Event, for the documentation run (stepping
     ///                  with draft code, nothing saved): the Field mapping tables then know exactly which rule wrote
     ///                  what.
     /// @return What was generated: the XSLT, or the problems that stopped it.
-    public static Generated generate(final TranslationMapping mapping,
+    public static Generated generate(final TranslationMapping given,
                                      final EventSchema schema,
                                      final String version,
                                      final boolean markRules) {
+        // A code a map sends to its default kept as Data too (decided by the user 2026-12-02).
+        final TranslationMapping mapping = MappedCodes.kept(given, schema);
         final SourceTypeModule module = mapping.module();
         final XsltGenerator generator;
         final String xslt;

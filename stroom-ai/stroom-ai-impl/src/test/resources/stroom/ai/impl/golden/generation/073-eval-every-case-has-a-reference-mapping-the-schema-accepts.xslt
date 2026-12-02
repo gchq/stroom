@@ -154,8 +154,8 @@
         <Description>The firewall detected an intrusion attempt</Description>
         <Alert>
           <Type>Other</Type>
+          <xsl:variable name="severity" select="data[@name='severity']/@value[normalize-space(.)]"/>
           <Severity>
-            <xsl:variable name="severity" select="data[@name='severity']/@value[normalize-space(.)]"/>
             <xsl:value-of select="if ($severity[1] = 'critical') then 'Critical' else if ($severity[1] = 'high') then 'Major' else if ($severity[1] = 'medium') then 'Minor' else 'Info'"/>
           </Severity>
           <xsl:if test="data[@name='attack']/@value[normalize-space(.)]">
@@ -166,6 +166,7 @@
           <xsl:sequence select="mcp:data('type', data[@name='type']/@value)"/>
           <xsl:sequence select="mcp:data('logid', data[@name='logid']/@value)"/>
           <xsl:sequence select="mcp:data('action', data[@name='action']/@value)"/>
+          <xsl:sequence select="mcp:data('severity', $severity)"/>
         </Alert>
       </EventDetail>
     </Event>

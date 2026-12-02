@@ -105,6 +105,7 @@
             <xsl:sequence select="mcp:data('rule_id', *[@key='rule_id'])"/>
             <xsl:sequence select="mcp:data('bytes_sent', *[@key='bytes_sent'])"/>
             <xsl:sequence select="mcp:data('bytes_received', *[@key='bytes_received'])"/>
+            <xsl:sequence select="mcp:data('protocol', *[@key='protocol'])"/>
           </Permit>
         </Network>
       </EventDetail>

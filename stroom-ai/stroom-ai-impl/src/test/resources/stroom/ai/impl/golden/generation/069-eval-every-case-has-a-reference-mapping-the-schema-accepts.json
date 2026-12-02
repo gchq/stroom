@@ -123,6 +123,7 @@
     ],
     "fields": [
      "EventDetail/Description",
+     "EventDetail/Network/Open/Data[action]",
      "EventDetail/Network/Open/Data[app]",
      "EventDetail/Network/Open/Data[end_reason]",
      "EventDetail/Network/Open/Data[rule]",
