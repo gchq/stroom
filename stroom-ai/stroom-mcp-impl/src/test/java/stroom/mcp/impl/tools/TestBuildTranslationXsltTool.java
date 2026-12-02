@@ -349,8 +349,8 @@ class TestBuildTranslationXsltTool {
                 "splitter", Map.of("kind", "delimited", "header", true), "build", "acme-v1", "name",
                 "ACME-Events"));
 
-        assertThat(list(saved.get("warnings"))).as("%s", saved).contains("sample: checked against the build's "
-                                                                         + "sample streams [6, 7] (neither sample nor stream_ids was given)");
+        assertThat(list(saved.get("warnings"))).contains("sample: checked against the build's sample streams "
+                                                         + "[6, 7] (neither sample nor stream_ids was given)");
         Mockito.verify(world.sampleStreamTexts).read(List.of(6L, 7L));
     }
 
@@ -365,7 +365,7 @@ class TestBuildTranslationXsltTool {
 
         final Map<String, Object> other = world.call(tool, arguments);
 
-        assertThat(list(other.get("warnings"))).as("%s", other).contains("sample: checked against streams [9], not the streams the "
+        assertThat(list(other.get("warnings"))).contains("sample: checked against streams [9], not the streams the "
                                                          + "catalogue was checked against [6, 7]: its event types "
                                                          + "were judged on those (leave out stream_ids and sample "
                                                          + "to check against them)");
