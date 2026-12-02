@@ -20,9 +20,11 @@ import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.Several;
 import stroom.ai.impl.tools.catalogue.CatalogueValidation.Problem;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.ToolJson;
 
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -72,6 +76,32 @@ class TestCatalogueCheck {
         assertThat(check.problems()).isEmpty();
         // The SOAP, REST and Executable records: none recognises them.
         assertThat(check.uncatalogued().records()).isEqualTo(21 + 6 + 1);
+    }
+
+    @Test
+    void waysOnColumnsReadByPositionAreCheckedByTheNamesTheReadingGivesThem() {
+        // Decided by the user 2026-12-02: cells a Data Splitter writes unnamed (over 100 columns), named by the
+        // mapping's columns. Read here through the build's saved converter, by Stroom's own parser.
+        final SplitterSpec converter = SplitterSpec.ofConverter(SplitterXml.converter(SplitterSpec
+                .builder("delimited").delimiter("|").positional(true).build()));
+        final String wide = IntStream.rangeClosed(3, 150).mapToObj(n -> "v" + n).collect(Collectors.joining("|"));
+        final String text = "alice|login|" + wide + "\nbob|logout|" + wide + "\ncarol|login|" + wide + "\n";
+        final List<String> columns = new ArrayList<>(List.of("user", "action"));
+        IntStream.rangeClosed(3, 150).forEach(n -> columns.add("col" + n));
+        final TranslationMapping reading = CatalogueSample.reading("data_splitter", null, null, null, null, columns,
+                null, null);
+        final Catalogue catalogue = catalogue(
+                type("Authenticate-Logon", "Logon", EventType.AGENT_KNOWLEDGE, way(equalsTo("action", "login"))),
+                type("Authenticate-Logoff", "Logoff", EventType.AGENT_KNOWLEDGE, way(equalsTo("action", "logout"),
+                        equalsTo("col150", "v150"))));
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue, CatalogueSample.read(reading, text,
+                converter, 0, null), null);
+
+        assertThat(check.counts().get("Authenticate-Logon").records()).isEqualTo(2);
+        assertThat(check.counts().get("Authenticate-Logoff").records()).isEqualTo(1);
+        assertThat(check.uncatalogued().records()).isZero();
+        assertThat(check.problems()).isEmpty();
     }
 
     // Seen in testing: the catch-all said every uncatalogued record would become Unknown, whatever drops the build's

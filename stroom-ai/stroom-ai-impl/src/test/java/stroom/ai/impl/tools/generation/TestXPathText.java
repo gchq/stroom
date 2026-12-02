@@ -27,9 +27,50 @@ import net.sf.saxon.s9api.XPathSelector;
 import net.sf.saxon.s9api.XdmAtomicValue;
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestXPathText {
+
+    @Test
+    void aColumnNamedByPositionIsReadAtItsPlaceAndAnyOtherFieldByName() {
+        final TranslationMapping mapping = positional(List.of("time", "", "user"));
+
+        assertThat(XPathText.fieldText(mapping, "user")).isEqualTo("data[3]/@value");
+        assertThat(XPathText.fieldText(mapping, "time")).isEqualTo("data[1]/@value");
+        assertThat(XPathText.fieldText(mapping, "other")).isEqualTo("data[@name='other']/@value");
+        assertThat(mapping.toJson(DumpMode.COMPACT)).containsEntry("columns", List.of("time", "", "user"));
+    }
+
+    @Test
+    void columnsAreForADataSplittersInputWithEachNameOnceAndNoPathOrPosition() {
+        assertThatThrownBy(() -> positional(List.of("a", "a"))).isInstanceOf(MappingValidationException.class)
+                .hasMessageContaining("columns: 'a' names two positions");
+        assertThatThrownBy(() -> positional(List.of("#2"))).isInstanceOf(MappingValidationException.class)
+                .hasMessageContaining("'#2' can't name a column");
+        assertThatThrownBy(() -> positional(List.of("a/b"))).isInstanceOf(MappingValidationException.class)
+                .hasMessageContaining("'a/b' can't name a column");
+        final Map<String, Object> json = new LinkedHashMap<>(positionalJson(List.of("a")));
+        json.put("input", "json");
+        assertThatThrownBy(() -> TranslationMapping.fromJson(json)).isInstanceOf(MappingValidationException.class)
+                .hasMessageContaining("columns name a Data Splitter's unnamed data by position: for data_splitter "
+                                      + "input, not json");
+        // "" for a position not read may come more than once.
+        assertThat(positional(List.of("", "", "a")).columns()).containsExactly("", "", "a");
+    }
+
+    private static TranslationMapping positional(final List<String> columns) {
+        return TranslationMapping.fromJson(positionalJson(columns));
+    }
+
+    private static Map<String, Object> positionalJson(final List<String> columns) {
+        return Map.of("input", "data_splitter", "columns", columns, "events", List.of(Map.of("name", "all",
+                "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "T")))));
+    }
 
     @Test
     void aLiteralDoublesItsQuotes() {

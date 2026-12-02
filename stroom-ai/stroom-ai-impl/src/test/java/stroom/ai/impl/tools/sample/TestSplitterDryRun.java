@@ -458,6 +458,9 @@ class TestSplitterDryRun {
                 .build()).hasMessage("positional is for delimited text");
         assertThatThrownBy(() -> SplitterSpec.builder("delimited").positional(true).commentPrefix("#").build())
                 .hasMessage("positional is not with comment_prefix or body");
+        assertThatThrownBy(() -> SplitterSpec.builder("syslog").body(SplitterSpec.builder("delimited")
+                .positional(true).build()).build())
+                .hasMessage("positional is for a record's own delimited cells, not a body's");
         assertThatThrownBy(() -> SplitterSpec.builder("delimited").header(true).headerDirective("#Fields:").build())
                 .hasMessageStartingWith("header_directive and directives need comment_prefix");
         assertThatThrownBy(() -> SplitterSpec.builder("delimited").header(true).commentPrefix("#")

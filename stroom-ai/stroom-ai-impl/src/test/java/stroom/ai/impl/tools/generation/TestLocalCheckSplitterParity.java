@@ -37,6 +37,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import javax.xml.parsers.SAXParserFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +60,26 @@ class TestLocalCheckSplitterParity extends XsltRuns {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void positionalColumnsAreReadByTheNamesTheMappingGivesThem() {
+        // Decided by the user 2026-12-02: cells written unnamed (over 100 columns), named by position in the mapping.
+        final SplitterSpec positional = SplitterSpec.builder("delimited").delimiter("|").quote("\"").positional(true)
+                .build();
+        final String wide = IntStream.rangeClosed(1, 150).mapToObj(n -> "v" + n).collect(Collectors.joining("|"));
+        final String sample = "alice|login| 10.0.0.1 |\"a|b\"\nbob|logout||x\n" + wide + "\n";
+        final List<String> columns = new ArrayList<>(List.of("user", "action", "", "b"));
+        IntStream.rangeClosed(5, 150).forEach(n -> columns.add("col" + n));
+
+        assertThat(disagreements(positional, columns, sample, List.of(equals("user", "alice"),
+                equals("action", "logout"), equals("b", "a|b"), equals("b", "x"), equals("col150", "v150"),
+                equals("col57", "v57"), equals("user", "v1"), not(equals("action", "login"))))).isEmpty();
+        // A position the columns don't name isn't read: the third cell is no field.
+        final TranslationMapping mapping = mapping(List.of(equals("user", "alice")), columns);
+        assertThat((Map<Object, Object>) LocalCheck.sampleRecords(mapping, sample, positional).records().getFirst())
+                .containsEntry("user", "alice").containsEntry("b", "a|b").hasSize(3);
+    }
+
+    @Test
     void aQuoteInsideAnUnquotedCellIsTestedAsStroomWritesIt() {
         // Stroom's Data Splitter writes 'say "hi' (the closing quote lost); the dry run 'say hi'.
         final String sample = "a,b\nsay \"hi\",2\n";
@@ -65,10 +87,18 @@ class TestLocalCheckSplitterParity extends XsltRuns {
     }
 
     private static List<String> disagreements(final String sample, final List<Map<String, Object>> conditions) {
-        final TranslationMapping mapping = mapping(conditions);
-        final List<Object> records = LocalCheck.sampleRecords(mapping, sample, CSV).records();
+        return disagreements(CSV, List.of(), sample, conditions);
+    }
+
+    private static List<String> disagreements(final SplitterSpec spec,
+                                              final List<String> columns,
+                                              final String sample,
+                                              final List<Map<String, Object>> conditions) {
+        final TranslationMapping mapping = mapping(conditions, columns);
+        final List<Object> records = LocalCheck.sampleRecords(mapping, sample, spec).records();
         final List<Condition> when = mapping.events().getFirst().when();
-        final List<List<Boolean>> xslt = TestLocalCheckJsonParity.xsltVerdicts(mapping, when, stroomXml(sample));
+        final List<List<Boolean>> xslt = TestLocalCheckJsonParity.xsltVerdicts(mapping, when,
+                stroomXml(spec, sample));
         assertThat(xslt).hasSize(records.size());
         final List<String> out = new ArrayList<>();
         for (int n = 0; n < records.size(); n++) {
@@ -84,14 +114,14 @@ class TestLocalCheckSplitterParity extends XsltRuns {
     }
 
     // The records as Stroom's Data Splitter writes them from the tools' converter.
-    private static String stroomXml(final String sample) {
+    private static String stroomXml(final SplitterSpec spec, final String sample) {
         try {
             final RootFactory factory = new RootFactory();
             final SAXParserFactory parserFactory = SAXParserFactory.newInstance();
             parserFactory.setNamespaceAware(true);
             final XMLReader configReader = parserFactory.newSAXParser().getXMLReader();
             configReader.setContentHandler(new ConfigFilter(factory));
-            configReader.parse(new InputSource(new StringReader(SplitterXml.converter(CSV))));
+            configReader.parse(new InputSource(new StringReader(SplitterXml.converter(spec))));
             factory.compile();
             final DS3Parser parser = new DS3Parser(factory.newInstance(new VarMap()), RootFactory.MIN_BUFFER_SIZE,
                     factory.getBufferSize());
@@ -106,8 +136,12 @@ class TestLocalCheckSplitterParity extends XsltRuns {
         }
     }
 
-    private static TranslationMapping mapping(final List<Map<String, Object>> conditions) {
+    private static TranslationMapping mapping(final List<Map<String, Object>> conditions,
+                                              final List<String> columns) {
         final Map<String, Object> json = new LinkedHashMap<>(Map.of("input", "data_splitter"));
+        if (!columns.isEmpty()) {
+            json.put("columns", columns);
+        }
         json.put("unmatched", "skip");
         json.put("log_unmapped_fields", false);
         json.put("common", List.of(

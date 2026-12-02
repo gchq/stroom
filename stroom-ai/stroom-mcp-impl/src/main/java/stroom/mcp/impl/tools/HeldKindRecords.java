@@ -22,12 +22,14 @@ import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.PairMatches;
 import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.sample.HeldText;
+import stroom.ai.impl.tools.sample.PositionalColumns;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -96,6 +98,15 @@ final class HeldKindRecords {
     static List<Map<String, Object>> unpacked(final List<Map<String, Object>> records,
                                               final Map<String, Object> mapping,
                                               final PairMatches matches) {
+        // Cells a Data Splitter wrote unnamed read by the names the mapping's columns give their positions.
+        final List<String> columns = JsonValues.strings(mapping.get("columns"));
+        if (!columns.isEmpty()) {
+            for (final Map<String, Object> record : records) {
+                final Map<String, Object> named = new LinkedHashMap<>(PositionalColumns.named(record, columns));
+                record.clear();
+                record.putAll(named);
+            }
+        }
         final List<Object> held = new ArrayList<>(records);
         // Each held value read once, JSON and XML held in each other to a fixed point, as the checks read them.
         LocalCheck.withHeldFields(held, JsonValues.strings(mapping.get("json_fields")),

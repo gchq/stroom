@@ -28,6 +28,10 @@
    "description": "Input fields holding XML text (a SOAP payload, an XML audit record inside a JSON or CSV record): a path inside one is the field <field>/<path>, its steps element names matched whatever their namespace (payload/Envelope/Body/Login/User), '//' for anywhere below (payload//User), '@name' for an attribute. Read safely: a record whose field is empty, or isn't XML, gives nothing. Never map the field itself into an element.",
    "model": null
   },
+  "columns": {
+   "description": "data_splitter input whose Data Splitter writes its cells unnamed (positional: true, for over 100 columns): each position's field name, in order ('' for one not read). The fields then use these names; the XSLT reads data[n]. draft_translation_mapping proposes them.",
+   "model": null
+  },
   "pairs": {
    "description": "Key/value pairs in a text field (srcip=10.0.0.1 type=\"traffic\", or 'Source IP: 192.0.2.45; User: [x]'), each key a field of its own: one entry for many keys, read as extract reads one (each key becomes an extract entry). e.g. {\"field\": \"body\", \"style\": \"quoted\", \"keys\": [\"type\", \"subtype\"]}.",
    "model": "KeyValuePairs"

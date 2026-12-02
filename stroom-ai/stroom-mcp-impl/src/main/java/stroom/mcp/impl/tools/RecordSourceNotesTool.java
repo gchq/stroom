@@ -77,7 +77,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
 
     // A note's keys, in the order the notes keep them; the first required key names the note.
     private static final List<String> FIELD_KEYS = List.of("field", "meaning", "type", "example",
-            "event_logging_path", "values", "basis", "confidence");
+            "event_logging_path", "values", "column", "basis", "confidence");
     private static final List<String> FIELD_REQUIRED = List.of("field", "meaning");
     private static final int MAX_NAME = 200;
     // Where a note came from: the user's documentation (the default), or the agent's own knowledge of the source.
@@ -590,6 +590,11 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                     throw new ToolRefusal(name + "[" + i + "]." + key + " is required");
                 }
             }
+            final Object column = given.get(i).get(SourceNotes.COLUMN);
+            if (column != null && SourceNotes.column(column) == null) {
+                throw new ToolRefusal(name + "[" + i + "].column is the field's column, a whole number from 1, not '"
+                                      + text(column) + "'");
+            }
             final Map<String, Object> note = normalised(given.get(i), keys, needed);
             basisChecked(note, name + "[" + i + "]");
             notes.add(note);
@@ -701,6 +706,11 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                 if (value instanceof final List<?> names && !names.isEmpty()) {
                     out.put(key, names.stream().map(RecordSourceNotesTool::text).toList());
                 }
+            } else if (SourceNotes.COLUMN.equals(key)) {
+                final Integer column = SourceNotes.column(value);
+                if (column != null) {
+                    out.put(key, column);
+                }
             } else if ("success".equals(key)) {
                 if (value instanceof final Boolean bool) {
                     out.put(key, bool);
@@ -750,6 +760,9 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                         .description("The field's codes and what each means, from the documentation, e.g. {'0x0': "
                                      + "'success'}.")
                         .build())
+                .addIntegerProperty(SourceNotes.COLUMN, "Where the columns are read by position (a Data Splitter "
+                                                        + "with positional: true): the field's column, from 1; the "
+                                                        + "draft names that column by the field.")
                 .required("field", "meaning")
                 .build();
     }

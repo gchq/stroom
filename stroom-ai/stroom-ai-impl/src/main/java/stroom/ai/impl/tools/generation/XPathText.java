@@ -89,6 +89,22 @@ public final class XPathText {
         return fieldName;
     }
 
+    /// [#fieldText(String, String)] for a mapping's field: a name the mapping's `columns` give a position read as
+    /// the record's data element at that position (`data[57]/@value`), which a positional Data Splitter writes with
+    /// no name.
+    ///
+    /// @param mapping   The mapping.
+    /// @param fieldName An input field.
+    /// @return The field as the parser presents it.
+    public static String fieldText(final TranslationMapping mapping, final String fieldName) {
+        final int column = "data_splitter".equals(mapping.input())
+                ? mapping.columns().indexOf(fieldName)
+                : -1;
+        return column >= 0
+                ? "data[" + (column + 1) + "]/@value"
+                : fieldText(mapping.input(), fieldName);
+    }
+
     /// @param names A Data Splitter field's names, the outermost first.
     /// @return The data element they name, each nested in the one before it.
     public static String nestedDataText(final List<String> names) {

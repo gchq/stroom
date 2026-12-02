@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.CatalogueSample;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.PairMatches;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.processing.TranslationInputText;
@@ -53,7 +54,7 @@ class CatalogueReading {
     // The keys of a translation mapping that say how a record is read (not how it is translated): what the conditions
     // are evaluated over.
     static final List<String> READING_KEYS = List.of("input", "root", "record", "xml_namespace", "json_layout",
-            "json_fields", "xml_fields", "pairs", "extract", "nil_values", "for_each");
+            "json_fields", "xml_fields", "columns", "pairs", "extract", "nil_values", "for_each");
     // A rule for a reading parsed as a mapping, which needs one: never evaluated.
     private static final Map<String, Object> READING_RULE = Map.of("name", "reading", "fields",
             List.of(Map.of("path", "EventDetail/TypeId", "value", "Reading")));
@@ -139,8 +140,9 @@ class CatalogueReading {
         final PairMatches matches = PairMatches.create();
         // The streams' texts as they are, by name (seen in user testing, 2026-11-30: taken for a model's, a JSON
         // line holding an escaped stack trace was unescaped and refused as not JSON, naming no stream).
+        // Columns read by position named as the translation's draft names them: from the notes' column list.
         final Map<String, Object> draft = DraftMapping.draft(SampleTexts.asRead(samples), calling.source(), null, null,
-                null, null, splitter, null, matches);
+                null, null, splitter, null, matches, SourceNotes.columnNames(calling.notesNow()));
         final Map<String, Object> mapping = NullSafe.map(JsonValues.map(draft.get("mapping")));
         final Optional<Map<String, Object>> reading = readingOf(calling, mapping);
         final List<Map<String, Object>> raw = DraftMapping.records(samples, splitter).records();
@@ -307,7 +309,8 @@ class CatalogueReading {
         return CatalogueSample.reading(input, CatalogueEventTypesTool.text(mapping.get("record")),
                 CatalogueEventTypesTool.text(mapping.get("xml_namespace")),
                 JsonValues.strings(mapping.get("json_fields")), JsonValues.strings(mapping.get("xml_fields")),
-                JsonValues.strings(mapping.get("nil_values")), extractions);
+                JsonValues.strings(mapping.get("columns")), JsonValues.strings(mapping.get("nil_values")),
+                extractions);
     }
 
     // The field a record's line format (its variant) is written in, when the records are in several; else none.

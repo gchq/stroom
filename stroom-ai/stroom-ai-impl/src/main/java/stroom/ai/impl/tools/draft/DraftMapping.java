@@ -31,6 +31,7 @@ import stroom.ai.impl.tools.sample.HeldMarkup;
 import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.KindFields;
 import stroom.ai.impl.tools.sample.Placeholders;
+import stroom.ai.impl.tools.sample.PositionalColumns;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SplitterDryRun;
@@ -226,6 +227,8 @@ public final class DraftMapping {
     private static final String TIMESTAMP = "timestamp";
     private static final String TIMESTAMP_PREFIX = "timestamp (";
     private static final String DATA_SPLITTER = "data_splitter";
+    // In a reading's info: the names given the columns of records read by position (withColumnsNamed).
+    private static final String POSITIONAL_COLUMNS = "positional_columns";
     private static final String JSON_LINES = SampleProfiler.JSON_LINES;
     private static final String JSON_ARRAY = SampleProfiler.JSON_ARRAY;
     private static final String PATH = "path";
@@ -355,8 +358,39 @@ public final class DraftMapping {
                                             final SplitterSpec splitter,
                                             final String forEach,
                                             final PairMatches matches) {
+        return draft(samples, sourceName, systemName, environment, sourceNotes, detailCheck, splitter, forEach,
+                matches, SourceNotes.columnNames(sourceNotes));
+    }
+
+    /// [#draft(Object, String, String, String, Map, Function, SplitterSpec, String, PairMatches)] naming the columns
+    /// of records read by position (a positional Data Splitter's) as given, rather than from the source notes: the
+    /// catalogue's reading, drafted without the notes, names them as the translation's draft will.
+    ///
+    /// @param samples     The samples ([SampleTexts#asNamedSamples(Object, String)]).
+    /// @param sourceName  The source's name ("" for none).
+    /// @param systemName  EventSource/System/Name, or null.
+    /// @param environment EventSource/System/Environment, or null.
+    /// @param sourceNotes The source notes, or null.
+    /// @param detailCheck Why a catalogued event's `event_detail` can't be an action element, or null.
+    /// @param splitter    The Data Splitter the text is read with, or null to infer it.
+    /// @param forEach     The field of a JSON record holding its items, or null.
+    /// @param matches     The call's regex matches.
+    /// @param columnNames The names of columns read by position, by position from 1 ([SourceNotes#columnNames]);
+    ///                    the others `col1`, `col2`...
+    /// @return What [#draft(Object, String, String, String, Map, Function, SplitterSpec)] returns.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public static Map<String, Object> draft(final Object samples,
+                                            final String sourceName,
+                                            final String systemName,
+                                            final String environment,
+                                            final Map<String, Object> sourceNotes,
+                                            final Function<String, String> detailCheck,
+                                            final SplitterSpec splitter,
+                                            final String forEach,
+                                            final PairMatches matches,
+                                            final Map<Integer, String> columnNames) {
         final Map<String, String> named = SampleTexts.asNamedSamples(samples, null);
-        final Records read = records(named, splitter, forEach);
+        final Records read = withColumnsNamed(records(named, splitter, forEach), columnNames);
         final String source = sourceName == null
                 ? ""
                 : sourceName;
@@ -391,6 +425,22 @@ public final class DraftMapping {
             drafted.put("notes", withFormats);
         }
         return drafted;
+    }
+
+    // Records whose cells a Data Splitter writes unnamed (a positional spec, for records of over 100 columns): each
+    // position named, from the user's or vendor's column list where it gives one, else col1, col2... for the model or
+    // the user to rename; never a name guessed (decided by the user 2026-12-02). The mapping's columns give the names
+    // (Drafting.input), so the XSLT reads each position as its name.
+    private static Records withColumnsNamed(final Records read, final Map<Integer, String> columnNames) {
+        if (!PositionalColumns.positional(read.records())) {
+            return read;
+        }
+        final List<String> names = PositionalColumns.names(columnNames, PositionalColumns.width(read.records()));
+        final List<Map<String, Object>> records = new ArrayList<>();
+        read.records().forEach(record -> records.add(PositionalColumns.named(record, names)));
+        final Map<String, Object> info = new LinkedHashMap<>(read.info());
+        info.put(POSITIONAL_COLUMNS, names);
+        return new Records(info, records, read.spec());
     }
 
     // Texts of different formats are drafted together, as one reading (decided with the user, 2026-11-30), and said
@@ -958,6 +1008,11 @@ public final class DraftMapping {
     // The XPath for an input field, as the generator writes it for the mapping's input kind.
     private static String selector(final Map<String, Object> mapping, final String field) {
         if (DATA_SPLITTER.equals(mapping.get("input"))) {
+            // A column read by position: the record's data element at its place (XPathText.fieldText).
+            final int column = JsonValues.strings(mapping.get("columns")).indexOf(field);
+            if (column >= 0) {
+                return "data[" + (column + 1) + "]/@value";
+            }
             final List<String> steps = new ArrayList<>();
             for (final String part : field.split("/", -1)) {
                 steps.add("data[@name='" + part + "']");
@@ -1360,6 +1415,12 @@ public final class DraftMapping {
                         : "records:2");
             } else {
                 mapping.put("input", DATA_SPLITTER);
+                if (info.get(POSITIONAL_COLUMNS) instanceof final List<?> columns) {
+                    mapping.put("columns", columns);
+                    notes.add("The Data Splitter writes the cells unnamed, by position: columns names them (col1, "
+                              + "col2... where the source notes' field dictionary gives no column), and the fields "
+                              + "use those names. Rename a column in columns and in the fields that read it.");
+                }
                 if (spec == null) {
                     notes.add("The text's format could not be inferred (" + fmt + "): build_data_splitter with a "
                               + "regex spec first, then name its fields here.");

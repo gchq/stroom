@@ -154,8 +154,32 @@ public record CatalogueSample(TranslationMapping reading,
                                              final List<String> xmlFields,
                                              final List<String> nilValues,
                                              final List<Extraction> extract) {
-        return new TranslationMapping(input, null, record, xmlNamespace, null, jsonFields, xmlFields, null, extract,
-                null, nilValues, null, null, null, null, null, false, null, null, null, null, null, null);
+        return reading(input, record, xmlNamespace, jsonFields, xmlFields, null, nilValues, extract);
+    }
+
+    /// [#reading(String, String, String, List, List, List, List)] naming a Data Splitter's unnamed data by
+    /// position.
+    ///
+    /// @param input        `data_splitter`, `json`, `xml` or `xml_fragments`.
+    /// @param record       An XML input's record element, or null.
+    /// @param xmlNamespace An XML input's namespace, or null.
+    /// @param jsonFields   The fields holding JSON text, or null.
+    /// @param xmlFields    The fields holding XML text, or null.
+    /// @param columns      The names of a Data Splitter's unnamed data, by position, or null.
+    /// @param nilValues    The values that count as none, or null.
+    /// @param extract      The extractions (fields read out of text), or null.
+    /// @return The mapping.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public static TranslationMapping reading(final String input,
+                                             final String record,
+                                             final String xmlNamespace,
+                                             final List<String> jsonFields,
+                                             final List<String> xmlFields,
+                                             final List<String> columns,
+                                             final List<String> nilValues,
+                                             final List<Extraction> extract) {
+        return new TranslationMapping(input, null, record, xmlNamespace, null, jsonFields, xmlFields, columns, null,
+                extract, null, nilValues, null, null, null, null, null, false, null, null, null, null, null, null);
     }
 
     /// @param budget The longest one condition's regex may take over the sample's records.

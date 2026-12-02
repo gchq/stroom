@@ -883,10 +883,11 @@ public final class SplitterDryRun {
             bodies.forEach(body -> widths.add(splitQuoted(body, delimiter, quote).size()));
             if (!widths.isEmpty() && widths.stream().mapToInt(Integer::intValue).min().orElse(0) >= 6
                 && widths.stream().filter(w -> w.equals(widths.getFirst())).count() >= 0.8 * widths.size()) {
-                // Columns named by position: a vendor's own names (its documentation) are the model's to give.
+                // Columns named by position: a vendor's own names (its documentation) are the model's to give. A
+                // body's are always named: positional cells are a record's own (SplitterSpec).
                 final int most = widths.stream().mapToInt(Integer::intValue).max().orElse(0);
-                return withColumns(SplitterSpec.builder("delimited").delimiter(delimiter).quote(quote),
-                        PositionalColumns.names(Map.of(), most)).build();
+                return SplitterSpec.builder("delimited").delimiter(delimiter).quote(quote)
+                        .header(PositionalColumns.names(Map.of(), most)).build();
             }
         }
         return null;

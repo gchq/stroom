@@ -744,7 +744,7 @@ public final class XsltGenerator {
             // stopping the pipeline ("empty sequence" fatal errors, seen in a test environment).
             selector = JSON_CALL.matcher(xpath).replaceAll(Matcher.quoteReplacement("mcp:json-to-xml("));
         } else {
-            selector = XPathText.fieldText(m.input(), fieldName);
+            selector = XPathText.fieldText(m, fieldName);
         }
         if (itemMode && "record".equals(inputScope)) {
             usesRecord = true;
@@ -2719,7 +2719,7 @@ public final class XsltGenerator {
         final String read;
         if (attribute == null) {
             value.addElement(XSL, "param", "name", "record", "as", "element()");
-            read = "string(($record/" + XPathText.fieldText(m.input(), field) + ")[1])";
+            read = "string(($record/" + XPathText.fieldText(m, field) + ")[1])";
         } else {
             read = "string(stroom:meta(" + XPathText.literal(attribute) + "))";
         }
@@ -3399,7 +3399,7 @@ public final class XsltGenerator {
     // A record's zone from its source: the value (blank-trimmed), each mapped value its zone, then mcp:zone.
     private String zoneText(final ZoneSource source) {
         final String value = "normalize-space(string((" + (source.field() != null
-                ? XPathText.fieldText(m.input(), source.field())
+                ? XPathText.fieldText(m, source.field())
                 : "stroom:meta(" + XPathText.literal(source.meta()) + ")") + ")[1]))";
         String mapped = value;
         if (source.map() != null) {

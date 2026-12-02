@@ -223,6 +223,25 @@ class TestRecordSourceNotesTool {
     }
 
     @Test
+    void aFieldsColumnIsKeptForTheDraftToNameAPositionByIt() {
+        // Decided by the user 2026-12-02: a positional Data Splitter's columns named from the documentation's list.
+        final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"ERP\", "
+                                                    + "\"summary\": \"s\", \"fields\": [{\"field\": \"user\", "
+                                                    + "\"meaning\": \"User\", \"column\": 3}, {\"field\": "
+                                                    + "\"host\", \"meaning\": \"Host\", \"column\": \"2\"}, "
+                                                    + "{\"field\": \"msg\", \"meaning\": \"M\"}]}"));
+        final Map<String, Object> notes = SourceNotes.readNotes(world.body(String.valueOf(noted.get("uuid"))));
+
+        assertThat(SourceNotes.columnNames(notes)).isEqualTo(Map.of(3, "user", 2, "host"));
+        assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"fields\": [{\"field\": "
+                        + "\"x\", \"meaning\": \"m\", \"column\": 0}]}").text())
+                .isEqualTo("fields[0].column is the field's column, a whole number from 1, not '0'");
+        assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"fields\": [{\"field\": "
+                        + "\"x\", \"meaning\": \"m\", \"column\": \"third\"}]}").text())
+                .isEqualTo("fields[0].column is the field's column, a whole number from 1, not 'third'");
+    }
+
+    @Test
     void whatCantBeKeptIsRefusedSayingWhy() {
         assertThat(call("{\"build\": \"acme\", \"source\": \"A\", \"summary\": \"s\", \"documents\": [{\"title\": "
                         + "\"t\", \"text\": \"x\", \"uuid\": \"u\"}]}").text())

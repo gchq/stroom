@@ -306,6 +306,35 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void columnsReadByPositionAreNamedFromTheColumnListElseByPlace() {
+        // Decided by the user 2026-12-02: an ERP feed of about 150 headerless columns, written unnamed by position.
+        // The draft names a column from the source notes' column list where it gives one, else col<n>: never a guess.
+        final String sample = IntStream.rangeClosed(1, 3).mapToObj(row -> "2026-10-01T10:0" + row + ":00Z|erp0"
+                + row + "|user" + row + "|" + IntStream.rangeClosed(4, 150).mapToObj(n -> "v" + n)
+                .collect(Collectors.joining("|"))).collect(Collectors.joining("\n", "", "\n"));
+        final Map<String, Object> notes = map("fields", List.of(
+                map("field", "event_time", "meaning", "When the event happened", "column", 1),
+                map("field", "host", "meaning", "The ERP host", "column", "2"),
+                map("field", "not_a_column", "meaning", "Has no column")));
+
+        final Map<String, Object> draft = DraftMapping.draft(List.of(sample), "ERP", null, null, notes, null, null);
+
+        assertThat((Map<String, Object>) draft.get("splitter")).containsEntry("positional", true);
+        final Map<String, Object> mapping = mappingOf(draft);
+        final List<String> columns = JsonValues.strings(mapping.get("columns"));
+        assertThat(columns).hasSize(150).startsWith("event_time", "host", "col3", "col4").endsWith("col150");
+        assertThat(common(draft).get("EventTime/TimeCreated").get("field")).isEqualTo("event_time");
+        assertThat(notes(draft)).anyMatch(note -> note.startsWith("The Data Splitter writes the cells unnamed"));
+        final XsltGenerator.Generated generated = generate(mapping, SCHEMA, "4.1.0");
+        assertThat(generated.problems()).isEmpty();
+        assertThat(generated.xslt()).contains("data[1]/@value").doesNotContain("@name='event_time'");
+        // Without the notes, every column is named by its place.
+        assertThat(JsonValues.strings(mappingOf(DraftMapping.draft(List.of(sample), "ERP", null, null, null, null,
+                null)).get("columns"))).startsWith("col1", "col2", "col3");
+    }
+
+    @Test
     void textFormatsComeWithTheirSplitterAndNaiveTimesGetAZoneNote() {
         final String kv = """
                 date=2026-10-01 time=10:00:00 devname="fw01" srcip=10.0.0.1 dstip=203.0.113.5 dstport=443 \

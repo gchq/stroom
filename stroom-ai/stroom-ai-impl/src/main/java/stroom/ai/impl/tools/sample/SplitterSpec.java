@@ -275,6 +275,10 @@ public record SplitterSpec(String kind,
                                                + "translation mapping's columns to name)");
         }
         checkPositional(kind, positional, headerLine, columns, commentPrefix, body);
+        if (body != null && body.positional()) {
+            // Its cells would be placed after the header's named fields, which the mapping's columns don't count.
+            throw new IllegalArgumentException("positional is for a record's own delimited cells, not a body's");
+        }
         if ("key_value".equals(kind) && ",".equals(delimiter)) {
             delimiter = " ";
         }
@@ -1052,8 +1056,9 @@ public record SplitterSpec(String kind,
 
         public SplitterSpec build() {
             return new SplitterSpec(kind, delimiter, headerLine, columns, positional, quote, pattern, names,
-                    pairSeparator, rfc, namePrefix, body, bodyField, quotedNewlines, recordEnd, recordStart, commentPrefix, headerDirective,
-                    directives, escape, spacedValues, catchAll, blankLineRecords, fields, continuation, parts,
+                    pairSeparator, rfc, namePrefix, body, bodyField, quotedNewlines, recordEnd, recordStart,
+                    commentPrefix, headerDirective, directives, escape, spacedValues, catchAll, blankLineRecords,
+                    fields, continuation, parts,
                     variant, match, variantField, carry, recordKey, keyField, lineName, leadField,
                     joinUnkeyed, skipLines, words, singleQuotes, converter);
         }

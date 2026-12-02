@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.generation.WrittenTwice;
 import stroom.ai.impl.tools.generation.ZoneSource;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.Placeholders;
+import stroom.ai.impl.tools.sample.PositionalColumns;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SplitterDryRun;
 import stroom.ai.impl.tools.sample.SplitterSpec;
@@ -372,7 +373,9 @@ public final class LocalCheck {
             // each: a condition holds on any, a value written is the first.
             final SplitterDryRun.DryRun run = SplitterDryRun.dryRunEvery(splitter, text);
             for (int n = 0; n < run.records().size(); n++) {
-                final Map<String, Object> record = new LinkedHashMap<>(run.records().get(n));
+                // Unnamed data read by the names the mapping's columns give their positions, as the XSLT reads them.
+                final Map<String, Object> record = new LinkedHashMap<>(PositionalColumns.named(
+                        run.records().get(n), mapping.columns()));
                 run.repeatsOf(n).forEach((name, values) -> record.put(name,
                         new ToolJson.Repeated(new ArrayList<>(values))));
                 records.add(record);

@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.sample.PositionalColumns;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,6 +45,9 @@ import java.util.stream.Stream;
 /// @param jsonLayout   `json_layout`: json input only, `array` or `lines`.
 /// @param jsonFields   `json_fields`: input fields holding JSON text.
 /// @param xmlFields    `xml_fields`: input fields holding XML text.
+/// @param columns      data_splitter input: the names of a record's unnamed data elements, by position (a
+///                     positional Data Splitter's cells, [stroom.ai.impl.tools.sample.PositionalColumns]); "" for a
+///                     position not read. The mapping's fields use the names; the XSLT reads `data[n]`.
 /// @param pairs        Key/value pairs in a text field; always empty once validated (they become extract
 ///                     entries).
 /// @param extract      Fields parsed out of text fields with regular expressions.
@@ -75,6 +79,7 @@ public record TranslationMapping(String input,
                                  String jsonLayout,
                                  List<String> jsonFields,
                                  List<String> xmlFields,
+                                 List<String> columns,
                                  List<KeyValuePairs> pairs,
                                  List<Extraction> extract,
                                  String forEach,
@@ -101,6 +106,7 @@ public record TranslationMapping(String input,
         jsonLayout = Objects.requireNonNullElse(jsonLayout, "array");
         jsonFields = copy(jsonFields);
         xmlFields = copy(xmlFields);
+        columns = copy(columns);
         pairs = copy(pairs);
         extract = copy(extract);
         nilValues = copy(nilValues);
@@ -150,6 +156,7 @@ public record TranslationMapping(String input,
                 fields.literal("json_layout", "array", List.of("array", "lines")),
                 fields.strings("json_fields"),
                 fields.strings("xml_fields"),
+                fields.strings("columns"),
                 fields.models("pairs", (value, at) -> KeyValuePairs.read(reader, value, at)),
                 fields.models("extract", (value, at) -> Extraction.read(reader, value, at)),
                 fields.optionalString("for_each"),
@@ -169,6 +176,11 @@ public record TranslationMapping(String input,
         if (!fields.ok()) {
             return null;
         }
+        final String columnsProblem = mapping.columnsProblem();
+        if (columnsProblem != null) {
+            fields.valueError(columnsProblem);
+            return null;
+        }
         final String catchAllProblem = catchAllProblem(mapping.events);
         if (catchAllProblem != null) {
             fields.valueError(catchAllProblem);
@@ -181,6 +193,28 @@ public record TranslationMapping(String input,
         }
         return mapping.withPairsAsExtract().withDataNamesInStyle().withListsRead().withListPairsExcepted()
                 .withListChangesExcepted();
+    }
+
+    // columns name a Data Splitter's unnamed data by position: each a name a field can have, once; "" for a position
+    // not read. Null when they are fine.
+    private String columnsProblem() {
+        if (columns.isEmpty()) {
+            return null;
+        }
+        if (!"data_splitter".equals(input)) {
+            return "columns name a Data Splitter's unnamed data by position: for data_splitter input, not " + input;
+        }
+        final Set<String> seen = new LinkedHashSet<>();
+        for (final String name : columns) {
+            final String problem = PositionalColumns.nameProblem(name);
+            if (problem != null) {
+                return "columns: " + problem;
+            }
+            if (!name.isEmpty() && !seen.add(name)) {
+                return "columns: '" + name + "' names two positions";
+            }
+        }
+        return null;
     }
 
     // A pair (ListPair) or a change (ListChange) reads a list of the JSON input's records, the XML input's, or one in
@@ -221,7 +255,8 @@ public record TranslationMapping(String input,
         final List<EventRule> rules = events.stream()
                 .map(rule -> rule.withFields(listsRead(rule.fields())))
                 .toList();
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, listsRead(common), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -257,7 +292,8 @@ public record TranslationMapping(String input,
         final List<EventRule> rules = events.stream()
                 .map(rule -> rule.withFields(excepted(rule.fields(), rule.fields())))
                 .toList();
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, excepted(common, List.of()), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -276,7 +312,8 @@ public record TranslationMapping(String input,
                     return rule.withFields(changesExcepted(rule.fields(), changesRead(all)));
                 })
                 .toList();
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, changesExcepted(common, changesRead(common)), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -404,7 +441,8 @@ public record TranslationMapping(String input,
                 front += added.size();
             }
         }
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, List.of(),
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, List.of(),
                 entries, forEach, nilValues, dropWhen, common, events, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared,
                 functions, module, seenSourceTypes);
@@ -419,7 +457,8 @@ public record TranslationMapping(String input,
         final List<EventRule> rules = events.stream()
                 .map(rule -> rule.withFields(namedInStyle(rule.fields())))
                 .toList();
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, namedInStyle(common), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports,
                 shared, functions, module, seenSourceTypes);
@@ -451,7 +490,8 @@ public record TranslationMapping(String input,
     /// @param events The event rules.
     /// @return This mapping with those rules.
     public TranslationMapping withEvents(final List<EventRule> events) {
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared,
                 functions, module, seenSourceTypes);
@@ -460,7 +500,8 @@ public record TranslationMapping(String input,
     /// @param ignored The input fields left out of the events on purpose (`ignored_fields`).
     /// @return This mapping with those.
     public TranslationMapping withIgnoredFields(final List<String> ignored) {
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignored, logUnmappedFields, style,
                 imports, shared, functions, module, seenSourceTypes);
     }
@@ -468,7 +509,8 @@ public record TranslationMapping(String input,
     /// @param log Whether fields no rule reads are logged.
     /// @return This mapping with that set.
     public TranslationMapping withLogUnmappedFields(final boolean log) {
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, log, style, imports,
                 shared, functions, module, seenSourceTypes);
     }
@@ -476,7 +518,8 @@ public record TranslationMapping(String input,
     /// @param module The module it is of an aggregated feed's translation, or null for a whole translation.
     /// @return This mapping as that module.
     public TranslationMapping withModule(final SourceTypeModule module) {
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
                 style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -484,7 +527,8 @@ public record TranslationMapping(String input,
     /// @param seen The source types the survey saw, for a whole translation, or null for none.
     /// @return This mapping with those.
     public TranslationMapping withSeenSourceTypes(final SeenSourceTypes seen) {
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
                 style, imports, shared, functions, module, seen);
     }
@@ -493,7 +537,8 @@ public record TranslationMapping(String input,
     /// @param shared The named templates of shared XSLTs called in their element's place.
     /// @return This mapping with those.
     public TranslationMapping withCommonAndShared(final List<FieldMapping> common, final List<SharedTemplate> shared) {
-        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields, pairs,
+        return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
+                columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
                 style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -523,6 +568,10 @@ public record TranslationMapping(String input,
                 .put("json_layout", jsonLayout, "array")
                 .put("json_fields", jsonFields, List.of())
                 .put("xml_fields", xmlFields, List.of())
+                // Added after mappings were first kept: written only when given, so the others are as they were.
+                .putIfSet("columns", columns.isEmpty()
+                        ? null
+                        : columns)
                 .models("pairs", pairs, pair -> pair.toJson(mode))
                 .models("extract", extract, extraction -> extraction.toJson(mode))
                 .put("for_each", forEach, null)

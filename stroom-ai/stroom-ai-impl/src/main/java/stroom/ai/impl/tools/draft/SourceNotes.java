@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueKept;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.PositionalColumns;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.EventSchema.Child;
@@ -112,10 +113,51 @@ public final class SourceNotes {
     /// them out of its rules' Data too, so its note ("The text itself isn't mapped") and its mapping agree. Put
     /// there by the draft ([#withNotMapped]); never in the user's documentation.
     public static final String NOT_MAPPED = "not_mapped";
+    /// The key of a field dictionary entry giving the field's column, from 1, where the columns are read by position
+    /// (a positional Data Splitter): the draft names that column by the entry's field.
+    public static final String COLUMN = "column";
     private static final String EVENT_DETAIL = "EventDetail/";
 
     private SourceNotes() {
         // Static methods only.
+    }
+
+    /// @param value A dictionary entry's column, as given or kept.
+    /// @return It as a whole number from 1, or null when it isn't one.
+    public static Integer column(final Object value) {
+        if (value instanceof final Number number) {
+            return number.doubleValue() == number.intValue() && number.intValue() >= 1
+                    ? number.intValue()
+                    : null;
+        }
+        final String text = NullSafe.string(value == null
+                ? null
+                : String.valueOf(value)).strip();
+        if (!text.matches("[1-9][0-9]{0,8}")) {
+            return null;
+        }
+        return Integer.parseInt(text);
+    }
+
+    /// The columns the user's or vendor's column list names (the field dictionary's entries with a [#COLUMN]), for
+    /// a record whose columns are read by position.
+    ///
+    /// @param notes The source notes, or null.
+    /// @return Each column's name by its position, from 1 (the first entry for a column given twice); empty for none.
+    public static Map<Integer, String> columnNames(final Map<String, Object> notes) {
+        final Map<Integer, String> names = new LinkedHashMap<>();
+        if (notes == null) {
+            return names;
+        }
+        for (final Map<String, Object> field : JsonValues.maps(notes.get("fields"))) {
+            final Integer column = column(field.get(COLUMN));
+            final String name = text(field.get("field"));
+            if (column != null && !name.isBlank() && PositionalColumns.nameProblem(name) == null
+                && !names.containsValue(name)) {
+                names.putIfAbsent(column, name);
+            }
+        }
+        return names;
     }
 
     /// @param notes The notes.

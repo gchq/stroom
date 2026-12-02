@@ -327,8 +327,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                            + crowded.element() + ">, and Stroom's Data Splitter schema allows at most "
                            + DataSplitterSchema.MAX_CHILDREN + " in one element, so Stroom would refuse it. ";
         if (!"delimited".equals(spec.kind()) || spec.columns().isEmpty()) {
-            return why + "Read the record with fewer named parts in one element (e.g. a body for each part), or, "
-                   + "for delimited cells, a delimited spec with positional: true.";
+            return why + "Read the record with fewer named parts in one element. Positional columns (positional: "
+                   + "true) are for a delimited record's own cells, not a body's.";
         }
         final SplitterSpec inferred = sample == null
                 ? null
