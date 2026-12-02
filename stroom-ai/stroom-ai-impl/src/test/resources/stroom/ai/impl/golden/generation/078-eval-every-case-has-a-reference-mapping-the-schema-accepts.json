@@ -12,6 +12,23 @@
     "names": [
      "verb"
     ]
+   },
+   {
+    "field": "message",
+    "regex": "^connection authorized: user=\\S+ database=(\\S+) application_name=(\\S+)$",
+    "names": [
+     "connect_database",
+     "application_name"
+    ]
+   },
+   {
+    "field": "message",
+    "regex": "^disconnection: session time: (\\S+) user=\\S+ database=(\\S+) host=(\\S+)$",
+    "names": [
+     "session_time",
+     "disconnect_database",
+     "client_host"
+    ]
    }
   ],
   "common": [
@@ -40,10 +57,6 @@
    {
     "path": "EventSource/User/Id",
     "field": "user"
-   },
-   {
-    "path": "EventDetail/Description",
-    "field": "message"
    }
   ],
   "events": [
@@ -61,12 +74,26 @@
       "value": "Authenticate-Logon"
      },
      {
+      "path": "EventDetail/Description",
+      "value": "connection authorized"
+     },
+     {
       "path": "EventDetail/Authenticate/Action",
       "value": "Logon"
      },
      {
       "path": "EventDetail/Authenticate/User/Id",
       "field": "user"
+     },
+     {
+      "path": "EventDetail/Authenticate/Data",
+      "field": "connect_database",
+      "data_name": "database"
+     },
+     {
+      "path": "EventDetail/Authenticate/Data",
+      "field": "application_name",
+      "data_name": "application_name"
      }
     ]
    },
@@ -84,12 +111,30 @@
       "value": "Authenticate-Logoff"
      },
      {
+      "path": "EventDetail/Description",
+      "value": "disconnection"
+     },
+     {
+      "path": "EventSource/Client/IPAddress",
+      "field": "client_host"
+     },
+     {
       "path": "EventDetail/Authenticate/Action",
       "value": "Logoff"
      },
      {
       "path": "EventDetail/Authenticate/User/Id",
       "field": "user"
+     },
+     {
+      "path": "EventDetail/Authenticate/Data",
+      "field": "session_time",
+      "data_name": "session_time"
+     },
+     {
+      "path": "EventDetail/Authenticate/Data",
+      "field": "disconnect_database",
+      "data_name": "database"
      }
     ]
    },
@@ -105,6 +150,10 @@
      {
       "path": "EventDetail/TypeId",
       "value": "Select-Rows"
+     },
+     {
+      "path": "EventDetail/Description",
+      "field": "message"
      },
      {
       "path": "EventDetail/View/Data",
@@ -135,6 +184,10 @@
       "value": "Update-Rows"
      },
      {
+      "path": "EventDetail/Description",
+      "field": "message"
+     },
+     {
       "path": "EventDetail/Update/Data",
       "field": "verb",
       "data_name": "verb"
@@ -161,6 +214,10 @@
      {
       "path": "EventDetail/TypeId",
       "value": "Delete-Rows"
+     },
+     {
+      "path": "EventDetail/Description",
+      "field": "message"
      },
      {
       "path": "EventDetail/Delete/Data",
@@ -197,6 +254,8 @@
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
+     "EventDetail/Authenticate/Data[application_name]",
+     "EventDetail/Authenticate/Data[database]",
      "EventDetail/Authenticate/User/Id",
      "EventDetail/Description",
      "EventDetail/TypeId",
@@ -215,9 +274,12 @@
     ],
     "fields": [
      "EventDetail/Authenticate/Action",
+     "EventDetail/Authenticate/Data[database]",
+     "EventDetail/Authenticate/Data[session_time]",
      "EventDetail/Authenticate/User/Id",
      "EventDetail/Description",
      "EventDetail/TypeId",
+     "EventSource/Client/IPAddress",
      "EventSource/Device/HostName",
      "EventSource/Generator",
      "EventSource/System/Environment",

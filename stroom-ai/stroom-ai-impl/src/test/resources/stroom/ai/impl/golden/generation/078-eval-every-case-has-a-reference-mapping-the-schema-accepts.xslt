@@ -51,39 +51,59 @@
     </xsl:if>
   </xsl:template>
   <!-- Rule 'connect': records where message matches ^connection authorized. Writes an Authenticate event (TypeId
-       Authenticate-Logon) from user. -->
+       Authenticate-Logon) from user, connect_database, application_name (connect_database, application_name
+       extracted from message). -->
   <xsl:template match="node()" mode="event_type_connect">
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>Authenticate-Logon</TypeId>
-        <xsl:apply-templates select="." mode="description"/>
+        <Description>connection authorized</Description>
         <Authenticate>
           <Action>Logon</Action>
-          <xsl:apply-templates select="." mode="user"/>
+          <xsl:apply-templates select="." mode="authenticate_user"/>
+          <xsl:variable name="connect_database_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^connection authorized: user=\S+ database=(\S+) application_name=(\S+)$')"/>
+          <xsl:sequence select="mcp:data('database', $connect_database_parts/fn:match//fn:group[@nr=1])"/>
+          <xsl:sequence select="mcp:data('application_name', $connect_database_parts/fn:match//fn:group[@nr=2])"/>
         </Authenticate>
       </EventDetail>
     </Event>
   </xsl:template>
   <!-- Rule 'disconnect': records where message matches ^disconnection. Writes an Authenticate event (TypeId
-       Authenticate-Logoff) from user. -->
+       Authenticate-Logoff) from client_host, user, session_time, disconnect_database (client_host,
+       session_time, disconnect_database extracted from message). -->
   <xsl:template match="node()" mode="event_type_disconnect">
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
-      <xsl:apply-templates select="." mode="event_source"/>
+      <xsl:variable name="session_time_parts" select="analyze-string(string((data[@name='message']/@value)[1]), '^disconnection: session time: (\S+) user=\S+ database=(\S+) host=(\S+)$')"/>
+      <EventSource>
+        <xsl:apply-templates select="." mode="system"/>
+        <Generator>PostgreSQL</Generator>
+        <xsl:apply-templates select="." mode="device"/>
+        <xsl:if test="$session_time_parts/fn:match//fn:group[@nr=3][normalize-space(.)]">
+          <Client>
+            <IPAddress>
+              <xsl:value-of select="($session_time_parts/fn:match//fn:group[@nr=3])[1]"/>
+            </IPAddress>
+          </Client>
+        </xsl:if>
+        <xsl:apply-templates select="." mode="user"/>
+      </EventSource>
       <EventDetail>
         <TypeId>Authenticate-Logoff</TypeId>
-        <xsl:apply-templates select="." mode="description"/>
+        <Description>disconnection</Description>
         <Authenticate>
           <Action>Logoff</Action>
-          <xsl:apply-templates select="." mode="user"/>
+          <xsl:apply-templates select="." mode="authenticate_user"/>
+          <xsl:sequence select="mcp:data('session_time', $session_time_parts/fn:match//fn:group[@nr=1])"/>
+          <xsl:sequence select="mcp:data('database', $session_time_parts/fn:match//fn:group[@nr=2])"/>
         </Authenticate>
       </EventDetail>
     </Event>
   </xsl:template>
-  <!-- Rule 'query': records where verb = SELECT. Writes a View event (TypeId Select-Rows) from verb, database (verb
-       extracted from message). -->
+  <!-- Rule 'query': records where verb = SELECT. Writes a View event (TypeId Select-Rows) from message, verb,
+       database (verb extracted from message). -->
   <xsl:template match="node()" mode="event_type_query">
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
@@ -102,8 +122,8 @@
       </EventDetail>
     </Event>
   </xsl:template>
-  <!-- Rule 'update': records where verb = UPDATE. Writes an Update event (TypeId Update-Rows) from verb, database
-       (verb extracted from message). -->
+  <!-- Rule 'update': records where verb = UPDATE. Writes an Update event (TypeId Update-Rows) from message, verb,
+       database (verb extracted from message). -->
   <xsl:template match="node()" mode="event_type_update">
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
@@ -128,8 +148,8 @@
       </EventDetail>
     </Event>
   </xsl:template>
-  <!-- Rule 'delete': records where verb = DELETE. Writes a Delete event (TypeId Delete-Rows) from verb, database
-       (verb extracted from message). -->
+  <!-- Rule 'delete': records where verb = DELETE. Writes a Delete event (TypeId Delete-Rows) from message, verb,
+       database (verb extracted from message). -->
   <xsl:template match="node()" mode="event_type_delete">
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
@@ -158,35 +178,29 @@
       </EventTime>
     </xsl:if>
   </xsl:template>
-  <!-- event_source: shared by the rules 'connect', 'disconnect', 'query', 'update', 'delete' -->
+  <!-- event_source: shared by the rules 'connect', 'query', 'update', 'delete' -->
   <xsl:template match="node()" mode="event_source">
     <EventSource>
-      <System>
-        <Name>Finance Database</Name>
-        <Environment>Eval</Environment>
-      </System>
+      <xsl:apply-templates select="." mode="system"/>
       <Generator>PostgreSQL</Generator>
-      <Device>
-        <HostName>pg01</HostName>
-      </Device>
-      <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
-        <User>
-          <Id>
-            <xsl:value-of select="(data[@name='user']/@value)[1]"/>
-          </Id>
-        </User>
-      </xsl:if>
+      <xsl:apply-templates select="." mode="device"/>
+      <xsl:apply-templates select="." mode="user"/>
     </EventSource>
   </xsl:template>
-  <!-- description: shared by the rules 'connect', 'disconnect', 'query', 'update', 'delete' -->
-  <xsl:template match="node()" mode="description">
-    <xsl:if test="data[@name='message']/@value[normalize-space(.)]">
-      <Description>
-        <xsl:value-of select="(data[@name='message']/@value)[1]"/>
-      </Description>
-    </xsl:if>
+  <!-- system: shared by the rules 'connect', 'disconnect', 'query', 'update', 'delete' -->
+  <xsl:template match="node()" mode="system">
+    <System>
+      <Name>Finance Database</Name>
+      <Environment>Eval</Environment>
+    </System>
   </xsl:template>
-  <!-- user: shared by the rules 'connect', 'disconnect' -->
+  <!-- device: shared by the rules 'connect', 'disconnect', 'query', 'update', 'delete' -->
+  <xsl:template match="node()" mode="device">
+    <Device>
+      <HostName>pg01</HostName>
+    </Device>
+  </xsl:template>
+  <!-- user: shared by the rules 'connect', 'disconnect', 'query', 'update', 'delete' -->
   <xsl:template match="node()" mode="user">
     <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
       <User>
@@ -194,6 +208,24 @@
           <xsl:value-of select="(data[@name='user']/@value)[1]"/>
         </Id>
       </User>
+    </xsl:if>
+  </xsl:template>
+  <!-- authenticate_user: shared by the rules 'connect', 'disconnect' -->
+  <xsl:template match="node()" mode="authenticate_user">
+    <xsl:if test="data[@name='user']/@value[normalize-space(.)]">
+      <User>
+        <Id>
+          <xsl:value-of select="(data[@name='user']/@value)[1]"/>
+        </Id>
+      </User>
+    </xsl:if>
+  </xsl:template>
+  <!-- description: shared by the rules 'query', 'update', 'delete' -->
+  <xsl:template match="node()" mode="description">
+    <xsl:if test="data[@name='message']/@value[normalize-space(.)]">
+      <Description>
+        <xsl:value-of select="(data[@name='message']/@value)[1]"/>
+      </Description>
     </xsl:if>
   </xsl:template>
   <!-- name: shared by the rules 'query', 'delete' -->

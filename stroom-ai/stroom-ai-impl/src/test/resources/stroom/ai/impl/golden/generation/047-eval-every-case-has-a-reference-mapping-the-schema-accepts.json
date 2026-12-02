@@ -5,6 +5,16 @@
  "mark_rules": false,
  "mapping": {
   "input": "json",
+  "extract": [
+   {
+    "xpath": "json-to-xml(*[@key='event'])/*/*[@key='message']",
+    "regex": "^([\\s\\S]+?)(?:: user=\\S+ reason=(\\S+))?$",
+    "names": [
+     "message",
+     "reason"
+    ]
+   }
+  ],
   "common": [
    {
     "path": "EventTime/TimeCreated",
@@ -33,7 +43,7 @@
    },
    {
     "path": "EventDetail/Description",
-    "xpath": "json-to-xml(*[@key='event'])/*/*[@key='message']"
+    "field": "message"
    }
   ],
   "events": [
@@ -177,6 +187,11 @@
      {
       "path": "EventDetail/Delete/Document/Name",
       "xpath": "json-to-xml(*[@key='event'])/*/*[@key='resource']"
+     },
+     {
+      "path": "EventDetail/Delete/Data",
+      "field": "reason",
+      "data_name": "reason"
      }
     ]
    }
@@ -276,6 +291,7 @@
     ],
     "fields": [
      "EventDetail/Delete/Data[event_type]",
+     "EventDetail/Delete/Data[reason]",
      "EventDetail/Delete/Document/Name",
      "EventDetail/Description",
      "EventDetail/TypeId",

@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<xsl:stylesheet xmlns="event-logging:3" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:stroom="stroom" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:mcp="stroom-mcp:functions" version="3.0" xpath-default-namespace="http://www.w3.org/2013/XSL/json" exclude-result-prefixes="stroom xs mcp">
+<xsl:stylesheet xmlns="event-logging:3" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:stroom="stroom" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:fn="http://www.w3.org/2005/xpath-functions" xmlns:mcp="stroom-mcp:functions" version="3.0" xpath-default-namespace="http://www.w3.org/2013/XSL/json" exclude-result-prefixes="stroom xs fn mcp">
   <!-- Fields of the source no rule reads are logged (WARN, once a stream) to the Error stream: false() to stop it
        (the mapping's log_unmapped_fields) -->
   <xsl:variable name="log_unmapped_fields" as="xs:boolean" select="true()"/>
@@ -165,7 +165,7 @@
     </Event>
   </xsl:template>
   <!-- Rule 'delete': records where json-to-xml(*[@key='event'])/*/*[@key='event_type'] = DOCUMENT_DELETE. Writes a
-       Delete event (TypeId Delete-Document). -->
+       Delete event (TypeId Delete-Document) from reason (extracted from an xpath). -->
   <xsl:template match="node()" mode="event_type_delete">
     <Event>
       <xsl:apply-templates select="." mode="event_time"/>
@@ -173,9 +173,10 @@
       <EventDetail>
         <TypeId>Delete-Document</TypeId>
         <xsl:apply-templates select="." mode="description"/>
+        <xsl:variable name="message_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='event'])/*/*[@key='message'])[1]), '^([\s\S]+?)(?:: user=\S+ reason=(\S+))?$')"/>
         <xsl:variable name="outcome_success" select="(mcp:json-to-xml(*[@key='event'])/*/*[@key='event_type'])[normalize-space(.)]"/>
         <xsl:variable name="document_name" select="(mcp:json-to-xml(*[@key='event'])/*/*[@key='resource'])[normalize-space(.)]"/>
-        <xsl:if test="exists($document_name) or exists($outcome_success)">
+        <xsl:if test="exists($document_name) or exists($outcome_success) or $message_parts/fn:match//fn:group[@nr=2][normalize-space(.)]">
           <Delete>
             <xsl:if test="exists($document_name)">
               <Document>
@@ -191,6 +192,7 @@
               <xsl:sequence select="stroom:log('WARN', concat('Several values (', count($outcome_success), ') for ', 'EventDetail/Delete/Data, only the first written (repeat: true writes each): record ', stroom:record-no()))"/>
             </xsl:if>
             <xsl:sequence select="mcp:data('event_type', $outcome_success)"/>
+            <xsl:sequence select="mcp:data('reason', $message_parts/fn:match//fn:group[@nr=2])"/>
           </Delete>
         </xsl:if>
       </EventDetail>
@@ -240,13 +242,10 @@
   </xsl:template>
   <!-- description: shared by the rules 'logon', 'logoff', 'password change', 'view', 'delete' -->
   <xsl:template match="node()" mode="description">
-    <xsl:variable name="event_detail_description" select="(mcp:json-to-xml(*[@key='event'])/*/*[@key='message'])[normalize-space(.)]"/>
-    <xsl:if test="exists($event_detail_description)">
+    <xsl:variable name="message_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='event'])/*/*[@key='message'])[1]), '^([\s\S]+?)(?:: user=\S+ reason=(\S+))?$')"/>
+    <xsl:if test="$message_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
       <Description>
-        <xsl:if test="count($event_detail_description) gt 1">
-          <xsl:sequence select="stroom:log('WARN', concat('Several values (', count($event_detail_description), ') for ', 'EventDetail/Description, only the first written (repeat: true writes each): record ', stroom:record-no()))"/>
-        </xsl:if>
-        <xsl:value-of select="$event_detail_description[1]"/>
+        <xsl:value-of select="($message_parts/fn:match//fn:group[@nr=1])[1]"/>
       </Description>
     </xsl:if>
   </xsl:template>

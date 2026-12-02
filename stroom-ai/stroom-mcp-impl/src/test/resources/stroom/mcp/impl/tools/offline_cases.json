@@ -670,10 +670,6 @@
 "field": "user"
 },
 {
-"path": "EventDetail/Description",
-"xpath": "json-to-xml(*[@key='payload'])/*/*[@key='msg']"
-},
-{
 "path": "EventDetail/Authenticate/User/Id",
 "field": "user"
 },
@@ -684,6 +680,11 @@
 "success": "true",
 "failure": "false"
 }
+},
+{
+"path": "EventDetail/Authenticate/Data",
+"data_name": "result",
+"field": "result"
 }
 ],
 "events": [
@@ -1055,6 +1056,16 @@
 "mapping": {
 "input": "json",
 "json_layout": "array",
+"extract": [
+{
+"xpath": "json-to-xml(*[@key='event'])/*/*[@key='message']",
+"regex": "^([\\s\\S]+?)(?:: user=\\S+ reason=(\\S+))?$",
+"names": [
+"message",
+"reason"
+]
+}
+],
 "common": [
 {
 "path": "EventTime/TimeCreated",
@@ -1083,7 +1094,7 @@
 },
 {
 "path": "EventDetail/Description",
-"xpath": "json-to-xml(*[@key='event'])/*/*[@key='message']"
+"field": "message"
 }
 ],
 "events": [
@@ -1227,6 +1238,11 @@
 {
 "path": "EventDetail/Delete/Document/Name",
 "xpath": "json-to-xml(*[@key='event'])/*/*[@key='resource']"
+},
+{
+"path": "EventDetail/Delete/Data",
+"data_name": "reason",
+"field": "reason"
 }
 ]
 }

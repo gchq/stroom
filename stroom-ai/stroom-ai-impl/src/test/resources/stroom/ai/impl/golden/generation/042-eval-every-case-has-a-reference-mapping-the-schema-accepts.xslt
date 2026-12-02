@@ -59,12 +59,12 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>Authenticate-Logon</TypeId>
-        <xsl:apply-templates select="." mode="description"/>
         <Authenticate>
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
           <xsl:apply-templates select="." mode="outcome"/>
           <xsl:variable name="user_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[1]), '^user=(\S+) action=(\S+) src=(\S+) result=(\S+)$')"/>
+          <xsl:sequence select="mcp:data('result', $user_parts/fn:match//fn:group[@nr=4])"/>
           <xsl:sequence select="mcp:data('action', $user_parts/fn:match//fn:group[@nr=2])"/>
         </Authenticate>
       </EventDetail>
@@ -78,12 +78,12 @@
       <xsl:apply-templates select="." mode="event_source"/>
       <EventDetail>
         <TypeId>Authenticate-Logoff</TypeId>
-        <xsl:apply-templates select="." mode="description"/>
         <Authenticate>
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
           <xsl:apply-templates select="." mode="outcome"/>
           <xsl:variable name="user_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[1]), '^user=(\S+) action=(\S+) src=(\S+) result=(\S+)$')"/>
+          <xsl:sequence select="mcp:data('result', $user_parts/fn:match//fn:group[@nr=4])"/>
           <xsl:sequence select="mcp:data('action', $user_parts/fn:match//fn:group[@nr=2])"/>
         </Authenticate>
       </EventDetail>
@@ -134,18 +134,6 @@
         </User>
       </xsl:if>
     </EventSource>
-  </xsl:template>
-  <!-- description: shared by the rules 'logon', 'logoff' -->
-  <xsl:template match="node()" mode="description">
-    <xsl:variable name="text" select="(mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[normalize-space(.)]"/>
-    <xsl:if test="exists($text)">
-      <Description>
-        <xsl:if test="count($text) gt 1">
-          <xsl:sequence select="stroom:log('WARN', concat('Several values (', count($text), ') for ', 'EventDetail/Description, only the first written (repeat: true writes each): record ', stroom:record-no()))"/>
-        </xsl:if>
-        <xsl:value-of select="$text[1]"/>
-      </Description>
-    </xsl:if>
   </xsl:template>
   <!-- user: shared by the rules 'logon', 'logoff' -->
   <xsl:template match="node()" mode="user">

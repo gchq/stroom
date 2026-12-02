@@ -48,10 +48,6 @@
     "field": "user"
    },
    {
-    "path": "EventDetail/Description",
-    "xpath": "json-to-xml(*[@key='payload'])/*/*[@key='msg']"
-   },
-   {
     "path": "EventDetail/Authenticate/User/Id",
     "field": "user"
    },
@@ -62,6 +58,11 @@
      "success": "true",
      "failure": "false"
     }
+   },
+   {
+    "path": "EventDetail/Authenticate/Data",
+    "field": "result",
+    "data_name": "result"
    }
   ],
   "events": [
@@ -131,9 +132,9 @@
     "fields": [
      "EventDetail/Authenticate/Action",
      "EventDetail/Authenticate/Data[action]",
+     "EventDetail/Authenticate/Data[result]",
      "EventDetail/Authenticate/Outcome/Success",
      "EventDetail/Authenticate/User/Id",
-     "EventDetail/Description",
      "EventDetail/TypeId",
      "EventSource/Client/IPAddress",
      "EventSource/Device/HostName",
@@ -152,9 +153,9 @@
     "fields": [
      "EventDetail/Authenticate/Action",
      "EventDetail/Authenticate/Data[action]",
+     "EventDetail/Authenticate/Data[result]",
      "EventDetail/Authenticate/Outcome/Success",
      "EventDetail/Authenticate/User/Id",
-     "EventDetail/Description",
      "EventDetail/TypeId",
      "EventSource/Client/IPAddress",
      "EventSource/Device/HostName",
