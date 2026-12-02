@@ -5,8 +5,8 @@ request: >
   Onboard the document service's audit log (a JSON array from our log shipper). The shipper adds the host and the
   time it received each record; the event itself is JSON held as a string in the event field: its own timestamp
   (with a UTC offset), the username, the event_type (logins and logouts, password changes, documents viewed and
-  deleted, with the document in resource) and a free-form message. Keep each message whole as the event's
-  description. Index the events.
+  deleted, with the document in resource) and a free-form message. Keep each message as the event's description,
+  reading any key=value pairs in it as fields. Index the events.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.
@@ -17,7 +17,7 @@ expected:
   paths: [EventTime/TimeCreated, EventSource/User/Id, EventDetail/TypeId, EventDetail/Description]
   values:
     EventTime/TimeCreated: ["2026-10-01T22:15:30.120Z"]
-    EventDetail/Description: ['Sign-in rejected: password expired (policy "90-day rotation")', "Moved to recycle bin: user=alice reason=duplicate"]
+    EventDetail/Description: ['Sign-in rejected: password expired (policy "90-day rotation")', Moved to recycle bin]
 sample: |
   [{"host": "dms01", "received": "2026-10-01T22:15:31Z", "event": "{\"timestamp\": \"2026-10-02T08:15:30.120+10:00\", \"username\": \"alice\", \"event_type\": \"LOGIN_SUCCESS\", \"message\": \"Signed in with SSO from the web portal\"}"},
    {"host": "dms01", "received": "2026-10-01T22:16:03Z", "event": "{\"timestamp\": \"2026-10-02T08:16:02.004+10:00\", \"username\": \"bob\", \"event_type\": \"LOGIN_FAILURE\", \"message\": \"Sign-in rejected: password expired (policy \\\"90-day rotation\\\")\"}"},
@@ -25,10 +25,15 @@ sample: |
    {"host": "dms01", "received": "2026-10-01T22:21:46Z", "event": "{\"timestamp\": \"2026-10-02T08:21:45.000+10:00\", \"username\": \"bob\", \"event_type\": \"PASSWORD_CHANGE\", \"message\": \"Password changed after expiry; next change due 2026-12-30\"}"},
    {"host": "dms01", "received": "2026-10-01T22:40:10Z", "event": "{\"timestamp\": \"2026-10-02T08:40:09.250+10:00\", \"username\": \"alice\", \"event_type\": \"DOCUMENT_DELETE\", \"resource\": \"draft-v2.docx\", \"message\": \"Moved to recycle bin: user=alice reason=duplicate\"}"},
    {"host": "dms01", "received": "2026-10-01T23:02:01Z", "event": "{\"timestamp\": \"2026-10-02T09:02:00.000+10:00\", \"username\": \"alice\", \"event_type\": \"LOGOUT\", \"message\": \"Session ended after 47 minutes\"}"}]
+# Decided 2026-12-01: Description holds a message's prose; a message's key=value pairs are read (the delete's
+# reason as Data, its user the record's username) and only the prose before them is the Description.
 reference:
   mapping:
     input: json
     json_layout: array
+    extract:
+      - {xpath: "json-to-xml(*[@key='event'])/*/*[@key='message']", regex: '^([\s\S]+?)(?:: user=\S+ reason=(\S+))?$',
+         names: [message, reason]}
     common:
       - {path: EventTime/TimeCreated, xpath: "json-to-xml(*[@key='event'])/*/*[@key='timestamp']", time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"}
       - {path: EventSource/System/Name, value: Document Service}
@@ -36,7 +41,7 @@ reference:
       - {path: EventSource/Generator, value: dms}
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventSource/User/Id, xpath: "json-to-xml(*[@key='event'])/*/*[@key='username']"}
-      - {path: EventDetail/Description, xpath: "json-to-xml(*[@key='event'])/*/*[@key='message']"}
+      - {path: EventDetail/Description, field: message}
     events:
       - name: logon
         when: [{xpath: "json-to-xml(*[@key='event'])/*/*[@key='event_type']", one_of: [LOGIN_SUCCESS, LOGIN_FAILURE]}]
@@ -72,3 +77,4 @@ reference:
           - {path: EventDetail/TypeId, value: Delete-Document}
           - {path: EventDetail/Delete/Data, data_name: event_type, xpath: "json-to-xml(*[@key='event'])/*/*[@key='event_type']"}
           - {path: EventDetail/Delete/Document/Name, xpath: "json-to-xml(*[@key='event'])/*/*[@key='resource']"}
+          - {path: EventDetail/Delete/Data, data_name: reason, field: reason}
