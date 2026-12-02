@@ -446,7 +446,10 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         final List<String> warnings = new ArrayList<>();
         if (!writes.readsEvents(typed.properties(), eventVersions.eventsNamespaces())) {
             final List<Map<String, Object>> sampleReaders = writes.sampleReaders(build);
-            PipelineStructure.refuseMissingReaders(sampleReaders, planned);
+            if (!request.acceptParserMismatch()) {
+                // Not for a pipeline said not to read the sample (an indexing pipeline reads Events).
+                PipelineStructure.refuseMissingReaders(sampleReaders, planned);
+            }
             warnings.addAll(PipelineStructure.separatorWarnings(sampleReaders, merged.properties(),
                     typed.properties(), planned));
         }
