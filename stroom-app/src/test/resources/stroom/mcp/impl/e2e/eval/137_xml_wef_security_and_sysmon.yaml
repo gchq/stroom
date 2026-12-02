@@ -25,9 +25,8 @@ user_knows: >
   Hashes Data holds four hashes (SHA1, MD5, SHA256, IMPHASH), each wanted on its own. 4719's AuditPolicyChanges lists
   the changes made, comma-separated. A Remote Desktop session's Address is the client's IP address, or LOCAL for one
   at the console. Users' Ids without the domain (EXAMPLE\ari.bloom is ari.bloom). The system is Windows.
-  The environment is Eval. The Generator is one fixed value for every event, Windows Event Forwarding (the collector
-  they come through), never a record's provider; the provider's Name and the EventID are each kept as Data, so the
-  events can be searched by them.
+  The environment is Eval. The Generator is each record's provider, System/Provider/@Name, what generated the event
+  (it differs per record); the EventID is kept as Data, so the events can be searched by it.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.
@@ -39,18 +38,13 @@ expected:
     EventSource/Client/IPAddress: ["10.1.12.146", "10.1.15.3", "10.1.16.213", "10.1.7.28", "10.2.11.95", "10.2.12.60"]
     EventDetail/Network/Open/Destination/Device/IPAddress: ["10.1.2.40", "10.2.15.248", "10.2.5.33", "10.2.7.31"]
     EventSource/Device/HostName: ["dc01.corp.example.org", "dc02.corp.example.org", "fs02.corp.example.org", "ws-0412.corp.example.org"]
-    # One fixed Generator, never a record's provider.
-    EventSource/Generator: [Windows Event Forwarding]
-  forbidden_values:
+    # Each record's provider: what generated the event (the schema's namespace for its type ids).
     EventSource/Generator: [Microsoft-Windows-Security-Auditing, Microsoft-Windows-Eventlog, Microsoft-Windows-Sysmon, Microsoft-Windows-TerminalServices-LocalSessionManager]
   event_types: [Authenticate, View, Process, Update, Delete, Network, Create]
   forbidden_types: [Unknown]
-  paths: [EventTime/TimeCreated, EventSource/Device/HostName, EventSource/User/Id, EventDetail/TypeId]
+  paths: [EventTime/TimeCreated, EventSource/Device/HostName, EventSource/Generator, EventSource/User/Id, EventDetail/TypeId]
+  # Sysmon's hashes, each a Data named by its key (in the process events).
   data:
-    # The vendor's code, the provider's Name with the EventID, as Data under the action.
-    - {name: Name, value: Microsoft-Windows-Sysmon, at: "EventDetail/Process|EventDetail/Network/Open|EventDetail/Create", every: false}
-    - {name: Name, value: Microsoft-Windows-Security-Auditing, at: EventDetail/Authenticate, every: false}
-    # Sysmon's hashes, each a Data named by its key (in the process events).
     - {name: SHA256, at: EventDetail/Process, every: false}
     - {name: IMPHASH, at: EventDetail/Process, every: false}
   # Sysmon's Hashes list whole, and a Security event's rendered Message whole: in no event.
@@ -94,7 +88,7 @@ reference:
       - {path: EventTime/TimeCreated, xpath: "replace(System/TimeCreated/@SystemTime, '(\\.\\d{3})\\d*Z$', '$1Z')", time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
       - {path: EventSource/System/Name, value: Windows}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, value: Windows Event Forwarding}
+      - {path: EventSource/Generator, field: System/Provider/@Name}
       - {path: EventSource/Device/HostName, field: System/Computer}
     # Each event type's values: those placed in the schema's elements, every other a Data named by its item's own
     # name (an EventData Data's Name, a UserData element's name), never a path. UserData's elements are in namespaces
@@ -106,8 +100,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Authenticate-Logon"}
           - {path: EventDetail/Description, value: "An account was successfully logged on"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Authenticate/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Authenticate/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Authenticate/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, field: "EventData/Data[@Name='TargetUserName']"}
@@ -133,8 +126,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Authenticate-FailedLogon"}
           - {path: EventDetail/Description, value: "An account failed to log on"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Authenticate/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Authenticate/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Authenticate/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, field: "EventData/Data[@Name='TargetUserName']"}
@@ -162,8 +154,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "View-File"}
           - {path: EventDetail/Description, value: "An attempt was made to access an object"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/View/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/View/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/View/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, field: "EventData/Data[@Name='SubjectUserName']"}
@@ -185,8 +176,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Process-Start"}
           - {path: EventDetail/Description, value: "A new process has been created"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Process/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Process/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Process/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, field: "EventData/Data[@Name='SubjectUserName']"}
@@ -208,8 +198,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Update-AuditPolicy"}
           - {path: EventDetail/Description, value: "System audit policy was changed"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Update/After/Configuration/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Update/After/Configuration/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Update/After/Configuration/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, field: "EventData/Data[@Name='SubjectUserName']"}
@@ -229,8 +218,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Clear-AuditLog"}
           - {path: EventDetail/Description, value: "The audit log was cleared"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Delete/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Delete/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Delete/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, xpath: "UserData/*:LogFileCleared/*:SubjectUserName"}
@@ -245,8 +233,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Process-Create"}
           - {path: EventDetail/Description, value: "Process creation (Sysmon)"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Process/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Process/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Process/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, field: "EventData/Data[@Name='User']", transform: "strip_domain"}
@@ -284,8 +271,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Network-Connection"}
           - {path: EventDetail/Description, value: "Network connection detected (Sysmon)"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Network/Open/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Network/Open/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Network/Open/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, field: "EventData/Data[@Name='User']", transform: "strip_domain"}
@@ -312,8 +298,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Create-File"}
           - {path: EventDetail/Description, value: "File created (Sysmon)"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Create/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Create/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Create/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, field: "EventData/Data[@Name='User']", transform: "strip_domain"}
@@ -330,8 +315,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Authenticate-RemoteSessionLogon"}
           - {path: EventDetail/Description, value: "Remote Desktop Services: session logon succeeded"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Authenticate/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Authenticate/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Authenticate/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, xpath: "UserData/*:EventXML/*:User", transform: "strip_domain"}
@@ -347,8 +331,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Authenticate-RemoteSessionDisconnect"}
           - {path: EventDetail/Description, value: "Remote Desktop Services: session has been disconnected"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Authenticate/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Authenticate/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Authenticate/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, xpath: "UserData/*:EventXML/*:User", transform: "strip_domain"}
@@ -364,8 +347,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: "Authenticate-RemoteSessionReconnect"}
           - {path: EventDetail/Description, value: "Remote Desktop Services: session reconnection succeeded"}
-          # The vendor's code (its provider and event id) and the record's id, as Data.
-          - {path: EventDetail/Authenticate/Data, data_name: "Name", field: "System/Provider/@Name"}
+          # The vendor's code and the record's id, as Data.
           - {path: EventDetail/Authenticate/Data, data_name: "EventID", field: "System/EventID"}
           - {path: EventDetail/Authenticate/Data, data_name: "EventRecordID", field: "System/EventRecordID"}
           - {path: EventSource/User/Id, xpath: "UserData/*:EventXML/*:User", transform: "strip_domain"}
