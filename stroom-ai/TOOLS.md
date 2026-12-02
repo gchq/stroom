@@ -6242,7 +6242,7 @@ a part. With `draft_code`, it tries a change without saving it.
 
 Processing · read-only (records a clean verdict in the build record) · requires Stepping; unlocked further by View
 Data; checks View on the pipeline · takes a run slot · Classes: `StepSampleTool`, `PipelineStepping`,
-`SteppingVerdicts`, `PassedOverRecords`, `SteppedEventTypes`, `BuildRecords`
+`SteppingVerdicts`, `PassedOverRecords`, `SteppedEventTypes`, `FinalEvents`, `BuildRecords`
 
 The correctness check before processing. Steps every record of the sample streams, stream by stream, each stream
 walked in one session, and returns one verdict for the whole sample: error groups triaged with the records they
@@ -6263,7 +6263,9 @@ promotion and returns the plan's `next`.
 * **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `draft_code_used`, the triage (`verdict`,
   `groups_by_class`, `groups`, each group with up to 20 `records`, keys such as `7:3` or `7:1:3` past the first
   part), `first_record_output` (each default output element's output for the first record, up to 5,000
-  characters), and as they apply `hint`, `stopped_early`, `record` and `next`. For an indexing pipeline with an
+  characters), and as they apply `hint`, `stopped_early`, `record` and `next`. `final_events_check` where an XSLT
+  with code set follows the translation (a template's decoration step): the stages judged and how many records lost
+  or broke their Events there. For an indexing pipeline with an
   index plan kept with its XSLT: `fields_always_empty`, the planned fields no document written held a value for, as
   `name <- source` (`EmptyFields`; seen in eval 142: "clean" while every document left each Data field empty). With a catalogue, for an events
   pipeline: `stepped_by_event_type` (records stepped of each event type stepped, by TypeId, in the catalogue's
@@ -6280,7 +6282,14 @@ promotion and returns the plan's `next`.
   * Blocking groups beyond the triage: Unknown nobody agreed to (above); every record wrote Events but none an Event
     (`SteppingVerdicts.noEvents`: XML fragments read with no namespace came out as empty Events and stepping said
     clean); every record wrote referenceData but no reference (`noReference`: a header line read as data named the
-    columns `col1`..., and processing then wrote no Reference stream with nothing saying why). No record stepped at
+    columns `col1`..., and processing then wrote no Reference stream with nothing saying why). The Events as the
+    pipeline writes them, after the XSLTs that follow the translation (`FinalEvents`, 2026-12-02: a template's
+    decoration step that dropped every Event stepped clean, its own errors an inherited element's review): an XSLT
+    there writing nothing for a record the translation wrote an Event for, or Events failing the schema where the
+    translation's pass it, is an error of that XSLT the rule `drops or breaks the Events the translation wrote`
+    blocks, inherited or not; no Event at the final Events stage (the last writing Events) for any record blocks
+    (`No record kept an Event at the final Events stage`). Each names the XSLT and, when inherited, its template:
+    the user's to fix. An XSLT element with no XSLT set passes its input through and isn't judged. No record stepped at
     all is never clean (`nothingStepped`), and an element that fails before the first record (an XSLT that doesn't
     compile) is reported.
   * A source type group's pipeline passes over the feed's other source types' records, logging nothing of them (a
@@ -6661,8 +6670,8 @@ the JSON, and refused: "Stroom has no XML schema").
     (`BuildRecords.VALIDATED`), only for pipelines in a build, and the plan moves on (its checklist had stayed on
     processing). It stays read-only for the same reasons as the stepping tools' record.
   * **Old Events refused (decided by the user, 2026-12-01).** `stream_ids` a build's pipeline made before its code
-    last changed are refused (`EventsFreshness`: the code is its own XSLTs and text converters, the pipeline, and
-    every XSLT they import; dated by the code digest's `code_since` in its build record entry, kept while the code
+    last changed are refused (`EventsFreshness`: the code is its own XSLTs and text converters, the XSLTs it
+    inherits from its templates (a decoration step, 2026-12-02), the pipeline, and every XSLT they import; dated by the code digest's `code_since` in its build record entry, kept while the code
     stays the same, so a save that changes no code leaves its Events current; else by the latest save of that
     code), nothing checked or recorded, naming the reprocess: `reprocess_streams
     pipeline_uuid=<it> stream_ids=<their raw streams>`, then check_events over the new Events. Seen in eval 142: a
@@ -8267,7 +8276,7 @@ content · write · unlocked by Stepping (the pipeline is stepped as the user fo
 checks View and Edit; the Documentation doc is created in the build folder or saved as the user · changes only its
 build · takes a run slot · Classes: `WriteDocumentationTool`, `BuildDocumentation`, `FieldMappingSections`,
 `IndexDocumentation`, `GeneratedDrift`, `KeptMappings`, `DocumentationVersions`, `DocumentWrites`, `DocumentPlaces`,
-`AcceptedErrors`, `EventFieldDocs`, `Descriptions`, `ReferenceEvaluation`
+`AcceptedErrors`, `EventFieldDocs`, `Descriptions`, `ReferenceEvaluation`, `XsltLookupsTool`
 
 Creates or updates the Documentation doc of a pipeline in the build (named as the pipeline, in the same role
 subfolder), or with `index_uuid` of an existing index (named as its index doc). The agent writes the markdown; the
@@ -8315,6 +8324,12 @@ tool generates two sections in it and keeps the version control:
   indexed twice; Lucene only adds documents, so a stream indexed again is there twice until its shards are deleted.
   Seen in chat 177: the agent wrote "The document _id is <StreamId>-<EventId>, so re-indexing the same Events
   stream replaces its documents".
+* **Decoration** is generated for an events pipeline that inherits an XSLT running after its translation (a
+  template's decoration step; `FieldMappingSections.decorationSection`, 2026-12-02: the documentation never said
+  one ran), never written by the agent: each such XSLT and its template, linked, said to be the template's; its
+  lookups in a line (`XsltLookupsTool.mapsLookedUp`: each map, with the pipeline's reference loaders that write it,
+  as feed via loader); and the Events paths it adds, in the Events it writes for the sample records but not in those
+  it reads, at most 25 named (`MAX_PATHS`). The Field mapping stays the translation's.
 * **Reference maps** is generated for a reference data pipeline (`PipelineShapes` stage `reference`; its XSLT, made
   by build_reference_xslt or by hand, keeps no mapping) in place of the agent's own section of that name
   (`FieldMappingSections.referenceMapsSection`): the pipeline is stepped over `stream_ids` (its Raw Reference
@@ -9483,7 +9498,9 @@ the user is away from (nothing needing agreement is done unattended).
   said to choose the work, `stream_meta`, and never reached the pipeline).
 * **Events freshness (decided by the user, 2026-12-01).** An Events stream is current when made after its
   pipeline's code last changed (`EventsFreshness.codeChange`: the code of the documents its code fingerprint covers,
-  the pipeline's own elements and properties, and every XSLT their imports and includes pull in, `ImportClosure`);
+  the XSLTs it inherits from its templates and runs (a template's decoration step, 2026-12-02: a change to it left the
+  build's Events current), the pipeline's own elements and properties, and every XSLT their imports and includes
+  pull in, `ImportClosure`);
   only a build's pipelines are judged. A save that changes no code (a description, the version history comment, a
   source notes link) is no change: the code's digest is kept in the pipeline's record entry with the time it was
   first seen (`code_since`), dated by the latest save when new or changed, and recorded only when the pipeline is

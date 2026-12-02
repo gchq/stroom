@@ -2688,8 +2688,35 @@ records, e.g. unpacking nested JSON strings), translation (records to Events), d
 namespace first appears), else by the XSLT's output namespace. Every tool uses it: the existing translation offered
 (`ExistingTranslations` took the first own XSLT, a pre-processor where there is one), `rebuild_mapping`, the survey
 and the catalogue's conditions (read at the translation's input, the pre-processor's output), where kept blocks go
-(translation: mapping and source-notes link; indexing: plan), new versions (the chain kept whole), field provenance
-(decorated fields from the decorator).
+(translation: mapping and source-notes link; indexing: plan), new versions (the chain kept whole). Fields are
+attributed by the index plan, else the Events XML; no field is attributed to a decorator. What a template's
+decoration step adds is listed instead in the pipeline documentation's generated Decoration section (below).
+
+**A template's decoration step** (2026-12-02, gaps found scoping S2, fixed with the user's approval). A site's
+template may set an XSLT that runs after the build's translation (Events to Events, e.g. enrichment by lookups). The
+build tools now treat it as part of what the pipeline writes:
+
+* **Stepping judges the final Events** (`FinalEvents`). step_sample judged the translation's output only, and an
+  inherited element's ERROR triages as review, so a decoration step that dropped or broke every Event stepped clean.
+  For each record the translation wrote an Event for, the XSLTs after it (each with an XSLT set: an empty one passes
+  its input through) are read in chain order: one writing nothing at all is an error of that XSLT; else the last
+  writing Events is the final Events stage, whose Events are checked against the schema where the translation's
+  pass it, and with no Event there in any record the step blocks. Each says which XSLT broke them and, when
+  inherited, that it is the template's, the user's to fix; the error rule `drops or breaks the Events the
+  translation wrote` blocks whoever owns it. The result's `final_events_check` says which stages were judged.
+* **Documented** (`FieldMappingSections.decorationSection`): a generated `## Decoration` section, never written by
+  the agent, names and links each inherited XSLT after the translation and its template, the maps it looks up with
+  the reference loaders that write them (`XsltLookupsTool.mapsLookedUp`, the `xslt_lookups` analysis in short) and
+  the Events paths it adds (in the Events it writes for the sample, not in those it reads).
+* **Freshness** (`EventsFreshness`): the code digest covers the inherited XSLTs the merged pipeline runs and their
+  imports (`ImportClosure`), as the pipeline's own, so a change to the template's decoration step makes the build's
+  Events old. Only pipelines in a build are judged, and only the processing calls record `code_since`, as before.
+
+**S2, decoration written by the tools: DEFERRED** (the user, 2026-12-02). Templates provide decoration today. Scoped:
+(a) a hand-written decoration XSLT added through a named structure op, about 5 lanes, when a site's templates have no
+decoration step and enrichment is needed; (b) one generated from a lookup mapping, about 10 to 12 lanes, after (a) has
+been used several times. Risks: lookup ordering, reference data freshness, enriching twice with the translation's own
+lookups, inheritance clashes with a template's decoration step, and inserting elements in schema order.
 
 **Field lookup** (`TimelineFields` and every tool finding fields): the call or skill, AGENTS `## Fields`, the index
 plans of every feeding pipeline, the index documentation's From column, the field conventions (labelled, with the
@@ -7985,6 +8012,7 @@ behaviour; the settled ones are listed here with the section that records them.
 
 | Date | Decision | Section |
 | --- | --- | --- |
+| 2026-12-02 | A template's decoration step (approved by the user after scoping S2): step_sample judges the Events at the final Events stage after the translation (`FinalEvents`; a decoration step that drops, empties or breaks the translation's Events blocks, named as the template's, the user's to fix; `final_events_check` says what was judged); the pipeline documentation gets a generated Decoration section (the inherited XSLT and its template linked, its lookups and loaders, the Events paths it adds); `EventsFreshness` counts the inherited XSLTs and their imports in the code digest. The earlier claim of field provenance "decorated fields from the decorator" was corrected: fields are attributed by the index plan, else the Events XML. S2 (decoration written by the tools) DEFERRED with its scope. | [Many feeds, shared translations and the timeline's reading](#many-feeds-shared-translations-and-the-timelines-reading-decided-2026-11-25) |
 | 2026-12-02 | Generator is what generated the event (decided by the user, grounded in the schema; supersedes the same day's "Generator holds one common log-source value"): the schema's EventSource/Generator is "the thing that generated the event" (an application, service or OS entity), "a namespace for event type ids", and may differ per record. The draft takes a field named as one might be (`FieldHomes.GENERATOR_NAMES`: the home's names, a record's source or provider, an EventSourceName; candidates only) whose values read as such names (`GeneratorValues`, by shape alone, no vendor tables: words, not numbers, ids, addresses, times or paths; few for the records; not classes' paths, components inside an application such as a logger's class; other dotted names, such as CloudTrail's `signin.amazonaws.com`, unclear), never the build's source type field; one named so whose values don't fit is said in a note, Generator then a fixed value (the system name) for the agent and the user to settle, as is more than one that fits. A Windows event's `Source`, a provider's `System/Provider/@Name` and a syslog `ProcessName` (`sshd`) are drafted as Generator; a log4j logger's class stays Data; a NetScaler's module is not chosen (fixed `NetScaler`, the module Data). A catalogue recognising field written at Generator keeps the vendor's code: the draft writes no Data copy of it, and `VendorCodeKept` warns only of a code written nowhere searchable. Eval references 135 (Generator `Source`), 136 (sshd `ProcessName`), 137 (`System/Provider/@Name`), 142 and 144 (fixed `NetScaler`, module Data) follow it; 138 keeps its logger as Data and a fixed application name. | Event type catalogue (The vendor's code; The vendor's code kept); Translation mapping |
 | 2026-12-02 | Kept as decided by the user (from the design review): field-name notes' child-of-action note only for a child shared by at most two action elements (lane 4 (3): User, File, Outcome and the like, shared by most, say nothing); decision 4's bracketed-key exception (a `data_name` that is the key its field names in brackets, `labels['app.kubernetes.io/name']` named `app.kubernetes.io/name`, is the key's own spelling, not a selector, and is not refused: `DataNames.problem`). | Event type catalogue; Translation mapping |
 | 2026-12-02 | Design review fixes (approved by the user): survey docs are told by `FeedDocNames.isNamed`/`feedOf` (`StroomBuildFacts.isSurvey`, `surveyFeed`), never by a name ending ` - Survey`, so a reference doc titled so is no survey; the draft's `data_placement` note is worded neutrally (decision 6: place a field at the element that means it, or keep it as Data saying why, either an answer); the Elasticsearch request's label says "for the cluster admin to copy"; `IndexingHolds` judges the given Events streams only (an indexing run in a build always names its streams; the build-wide branch was unreachable and is gone); create_processor_filter and reprocess_streams record the code's `code_since` just before they make the filter, after every gate and form (its date is the code's latest save when new, never the call's time); the indexing guide points to the template commit form and the cluster-template refusals. | Builds; Index templates; Indexing runs; TOOLS.md (check_events, reprocess_streams, promote_build, build_status input digests, draft_translation_mapping, catalogue_event_types) |
