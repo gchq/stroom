@@ -113,6 +113,39 @@ class TestXsltGeneratorHeldLists {
     }
 
     @Test
+    void aRepeatOverJsonAnElementHoldsWritesEveryValue() {
+        // Eval 139 (Haiku, 2026-12-01): json_fields naming the element itself, as the draft gives it (no extraction).
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "xml_fragments");
+        mapping.put("xml_namespace", "urn:s");
+        mapping.put("record", "Envelope");
+        mapping.put("json_fields", List.of("Body/*:Prefs/*:Json"));
+        mapping.put("common", List.of(Map.of("path", "EventTime/TimeCreated", "meta", "ReceivedTime",
+                        "time_format", "yyyy-MM-dd'T'HH:mm:ss.SSSX"),
+                Map.of("path", "EventSource/System/Name", "value", "S"),
+                Map.of("path", "EventSource/System/Environment", "value", "E"),
+                Map.of("path", "EventSource/Generator", "value", "G"),
+                Map.of("path", "EventSource/Device/Name", "value", "d")));
+        mapping.put("events", List.of(Map.of("name", "prefs", "fields", List.of(
+                Map.of("path", "EventDetail/TypeId", "value", "Update-Prefs"),
+                Map.of("path", "EventDetail/Update/After/Object/Type", "value", "Prefs"),
+                Map.of("path", "EventDetail/Update/After/Object/Data", "data_name", "channel",
+                        "field", "Body/*:Prefs/*:Json.channel"),
+                Map.of("path", "EventDetail/Update/After/Object/Data", "data_name", "topic",
+                        "field", "Body/*:Prefs/*:Json.topics", "repeat", true)))));
+        final XsltGenerator.Generated generated = XsltGenerator.generate(TranslationMapping.fromJson(mapping),
+                SCHEMA, "4.1.0");
+        final String input = "<records xmlns=\"records:2\"><Envelope xmlns=\"urn:s\"><Body><c:Prefs "
+                             + "xmlns:c=\"urn:c\"><c:Json>{\"channel\":\"email\",\"topics\":[\"security\","
+                             + "\"billing\"]}</c:Json></c:Prefs></Body></Envelope></records>";
+
+        final List<String> out = new ArrayList<>();
+        data(XsltRuns.transform(generated.xslt(), input), out);
+
+        assertThat(out).containsExactly("channel=email", "topic=security", "topic=billing");
+    }
+
+    @Test
     void elementsInANamespaceOtherThanTheRecordsAreRead() {
         // Probe X6 (2026-12-01): the record in no namespace, its Root in another; drafted as Root/User, which the
         // XSLT (reading the record's namespace by default) read as nothing while the tools read it by local name.

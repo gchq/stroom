@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.draft;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DataNames;
+import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.sample.NameValueLists;
 import stroom.ai.impl.tools.sample.NameValueLists.ChangeList;
 import stroom.ai.impl.tools.sample.NameValueLists.NameValueList;
@@ -94,6 +95,7 @@ final class ListFields {
     private static final String DATA = "Data";
     private static final String DATA_SUFFIX = "/Data";
     private static final String CHANGE = "change";
+    private static final String JSON_FIELDS = "json_fields";
     // An Update's Data, whose old/new lists are drafted as its snapshots.
     private static final String UPDATE = "EventDetail/Update/";
     // The object a snapshot holds where nothing better is known.
@@ -125,7 +127,8 @@ final class ListFields {
     ///
     /// @param mapping The draft's mapping, changed in place.
     /// @param values  Each field's non-empty values in the sample.
-    /// @param json    True if the input is JSON, whose fields may hold arrays of objects.
+    /// @param jsonInput True if the input is JSON, whose fields may hold arrays of objects (as may the keys of JSON
+    ///                  a field of any input holds, its json_fields).
     /// @param sides   The user's answers, by the list ([NameValueLists#nestedName] for a list inside an array's
     ///                items): the key holding the value before; a list with none taken as proposed (by its keys'
     ///                names, else their order).
@@ -133,7 +136,7 @@ final class ListFields {
     /// @return The notes to add to the draft.
     static List<String> propose(final Map<String, Object> mapping,
                                 final Map<String, List<String>> values,
-                                final boolean json,
+                                final boolean jsonInput,
                                 final Map<String, String> sides,
                                 final List<Map<String, Object>> found) {
         final Map<String, Split> splits = new LinkedHashMap<>();
@@ -150,20 +153,23 @@ final class ListFields {
         final Set<String> repeated = new LinkedHashSet<>();
         // Each field examined once, though many rules carry its Data.
         final Set<String> examined = new HashSet<>();
+        final List<String> jsonFields = JsonValues.strings(mapping.get(JSON_FIELDS));
         for (final Map<String, Object> entry : entries(mapping)) {
             if (!plainData(entry)) {
                 continue;
             }
             final String field = (String) entry.get(FIELD);
             final List<String> held = values.getOrDefault(field, List.of());
+            // A key of JSON a field holds is JSON whatever the input (an XML record's element holding JSON).
+            final boolean jsonValued = jsonInput || MappingFacts.heldJsonField(jsonFields, field) != null;
             if (examined.add(field)) {
-                final Optional<NameValueList> pairs = json
+                final Optional<NameValueList> pairs = jsonValued
                         ? NameValueLists.detect(held)
                         : Optional.empty();
-                final List<String> keys = json && pairs.isEmpty()
+                final List<String> keys = jsonValued && pairs.isEmpty()
                         ? arrayKeys(held)
                         : List.of();
-                final Optional<ChangeList> changes = json && pairs.isEmpty()
+                final Optional<ChangeList> changes = jsonValued && pairs.isEmpty()
                         ? NameValueLists.changes(held).map(list -> list.oriented(sides.get(field)))
                         : Optional.empty();
                 if (changes.isPresent()) {
@@ -181,7 +187,7 @@ final class ListFields {
                         found.add(changeListFound(name, sided, NameValueLists.heldIn(held, nested.getKey()),
                                 sides.containsKey(name)));
                     });
-                } else if (json && valueArrays(held)) {
+                } else if (jsonValued && valueArrays(held)) {
                     repeated.add(field);
                 } else {
                     final Split split = splitOf(held);
@@ -217,7 +223,7 @@ final class ListFields {
         // The old/new lists of the groups and entries the draft didn't write itself (a catalogue's placements: seen
         // in eval case 76, targets placed as a group in After alone, no property written): a Data per property in
         // each snapshot whatever placed them (2026-11-23).
-        final List<String> written = json
+        final List<String> written = jsonInput
                 ? SnapshotChanges.apply(mapping, field -> values.getOrDefault(field, List.of()), sides)
                 : List.of();
         final List<String> notes = new ArrayList<>();

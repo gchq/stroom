@@ -983,6 +983,29 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void anArrayInJsonAnXmlRecordsElementHoldsIsRepeated() {
+        // Eval 139 (Haiku, 2026-12-01): XML records whose element holds JSON with an array (topics); its key was
+        // drafted as one Data, without repeat, so the XSLT ran the array's values together ('securitybilling'). A
+        // JSON record's own array is drafted with repeat.
+        final String records = IntStream.range(0, 4)
+                .mapToObj(n -> "<Envelope xmlns=\"urn:s\"><Body><c:Prefs xmlns:c=\"urn:c\"><c:Customer>C" + n
+                               + "</c:Customer><c:Json>" + ToolJson.dumps(Map.of("channel", "email", "topics",
+                        List.of("security", "billing" + n))) + "</c:Json></c:Prefs></Body></Envelope>")
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> mapping = mappingOf(DraftMapping.draft(List.of(records), "App", null, null, null,
+                null, null));
+
+        assertThat(JsonValues.strings(mapping.get("json_fields"))).containsExactly("Body/*:Prefs/*:Json");
+        assertThat(entriesReading(mapping, "Body/*:Prefs/*:Json.topics"))
+                .isNotEmpty()
+                .allSatisfy(entry -> assertThat(entry).containsEntry("repeat", true));
+        assertThat(entriesReading(mapping, "Body/*:Prefs/*:Json.channel"))
+                .isNotEmpty()
+                .allSatisfy(entry -> assertThat(entry).doesNotContainKey("repeat"));
+    }
+
+    @Test
     void aFieldHoldingEachRecordsOwnIdIsTheEventId() {
         // Before: never inferred (eval 133/135's _ItemId left as Data).
         final String lines = IntStream.range(0, 5)
@@ -1736,5 +1759,12 @@ class TestDraftMapping extends DraftFixtures {
         JsonValues.maps(mappingOf(drafted).get("events")).forEach(rule -> entries.addAll(JsonValues.maps(
                 rule.get("fields"))));
         return entries;
+    }
+
+    // The mapping's entries (common and every rule's) that read a field.
+    private static List<Map<String, Object>> entriesReading(final Map<String, Object> mapping, final String field) {
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        return entries.stream().filter(entry -> field.equals(entry.get("field"))).toList();
     }
 }
