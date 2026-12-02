@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.validation.EventSchema;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /// The schema checks of what an event type means (its event detail, Action, outcome and what it acts on), shared by
@@ -68,7 +69,8 @@ public final class EventMeaning {
         if (allowed.isEmpty()) {
             problems.add(label + ": " + element + "/Action takes only " + String.join(", ",
                     SourceNotes.allowedActions(schema, detail)) + ", not '" + action + "': give the one nearest "
-                         + "the kind (its own name stays in type_id and description)");
+                         + "the kind (its own name stays in type_id and description)" + namesElement(schema, detail,
+                    action));
             return new Parts(null, problems);
         }
         return new Parts(allowed.get(), problems);
@@ -87,6 +89,16 @@ public final class EventMeaning {
         }
         return "; " + element + " is an action element of its own: event_detail " + element + ", if that is what "
                + "the records are";
+    }
+
+    // A refused Action that names an action element of its own, said to be one, as a note only (eval cases 133 and
+    // 135, Haiku 2026-12-01: an account created written as Authorise with the Action Create).
+    private static String namesElement(final EventSchema schema, final String detail, final String action) {
+        final String element = new FieldNameNotes(schema).otherActions(detail).get(action.strip()
+                .toLowerCase(Locale.ROOT));
+        return element == null
+                ? ""
+                : "; " + element + " is an action element of its own (EventDetail/" + element + "): worth a look";
     }
 
     /// What it acts on (`affected_as`) checked against its action element, written out to the leaf the affected

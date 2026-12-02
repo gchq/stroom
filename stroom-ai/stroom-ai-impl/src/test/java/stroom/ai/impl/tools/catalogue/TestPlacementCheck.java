@@ -1259,6 +1259,29 @@ class TestPlacementCheck {
                 List.of())), SCHEMA)).isEmpty();
     }
 
+    @Test
+    void aTypeIdNamingAnotherActionElementInAnyWordIsWorthALook() {
+        // Eval cases 133 and 135 (Haiku, 2026-12-01): object-first TypeIds (Account-Create, Service-Install) were
+        // read by their first word only, so an account created written as Authorise went unremarked.
+        final EventType account = type("Account-Create", "Authorise", "Create", List.of());
+        final EventType service = type("Service-Install", "Process", "Install", List.of());
+        // A word naming the element it is written as is fine, whatever else it names.
+        final EventType process = type("Process-Create", "Process", "Create", List.of());
+        final EventType permit = type("Network-Connection-Permit", "Network/Permit", "Permit", List.of());
+        final EventType plain = type("Account-Lockout", "Authenticate", "Lockout", List.of());
+
+        final List<Problem> notes = CatalogueCheck.verbsOtherThanWritten(List.of(account, service, process, permit,
+                plain), SCHEMA);
+
+        assertThat(notes).extracting(Problem::typeId).containsExactly("Account-Create", "Service-Install");
+        assertThat(notes.getFirst().problem()).isEqualTo("its TypeId's verb Create is an action element of its own, "
+                                                         + "but its records are written as Authorise");
+        assertThat(notes.get(1).problem()).contains("verb Install", "written as Process");
+        // A TypeId of one word is read too.
+        assertThat(CatalogueCheck.verbsOtherThanWritten(List.of(type("Create", "Authorise", "Create", List.of())),
+                SCHEMA)).singleElement().extracting(Problem::problem).asString().contains("verb Create");
+    }
+
     // A logon naming its client application, and an inbox rule updated with its parameters (name/value objects).
     private static CatalogueSample clientSample() {
         final List<String> lines = List.of(

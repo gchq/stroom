@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.XPathText;
+import stroom.ai.impl.tools.query.FieldMatches;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.KindFields;
 import stroom.ai.impl.tools.sample.RecordSplitter;
@@ -345,18 +346,27 @@ public final class CatalogueCheck {
         final FieldNameNotes names = new FieldNameNotes(schema);
         final List<Problem> out = new ArrayList<>();
         for (final EventType type : types) {
-            final String typeId = NullSafe.string(type.typeId()).strip();
-            final int dash = typeId.indexOf('-');
-            if (type.drop() || dash <= 0 || NullSafe.isBlankString(type.eventDetail())) {
+            if (type.drop() || NullSafe.isBlankString(type.typeId()) || NullSafe.isBlankString(type.eventDetail())) {
                 continue;
             }
-            final String verb = typeId.substring(0, dash);
             final String written = ToolText.strip(type.eventDetail().strip(), "/");
-            // Another action element, a nested one's siblings among them (Deny for Network/Permit; decision 5).
-            if (names.otherActions(written).containsKey(verb.toLowerCase(Locale.ROOT))) {
-                out.add(new Problem(type.typeId(), -1, "its TypeId's verb " + verb + " is an action element of its "
-                                                       + "own, but its records are written as " + written));
+            // Any word of it, not only the first: TypeIds are written object first too (Account-Create, eval cases
+            // 133 and 135, 2026-12-01). One naming the element it is written as (Process-Create as Process) is fine.
+            final List<String> words = FieldMatches.words(type.typeId());
+            if (ToolText.split(written, "/").stream()
+                    .anyMatch(step -> words.contains(step.toLowerCase(Locale.ROOT)))) {
+                continue;
             }
+            // Another action element, a nested one's siblings among them (Deny for Network/Permit; decision 5).
+            final Map<String, String> others = names.otherActions(written);
+            words.stream()
+                    .map(others::get)
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .ifPresent(verb -> out.add(new Problem(type.typeId(), -1, "its TypeId's verb " + verb + " is an "
+                                                                              + "action element of its own, but its "
+                                                                              + "records are written as "
+                                                                              + written)));
         }
         return out;
     }
