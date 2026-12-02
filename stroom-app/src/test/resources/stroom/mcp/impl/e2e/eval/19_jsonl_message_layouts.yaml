@@ -8,7 +8,8 @@ request: >
   which analysts treat as alerts. Values with spaces are quoted. Anything else is free text: keep it as an event
   too, with the text. Index the events.
 expected:
-  # The records say what happened (a message field), so every event has a Description.
+  # Every event has a Description: the event type's meaning where a message's parts are all read, the free text
+  # itself where nothing is.
   description_every_event: true
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.
@@ -29,6 +30,9 @@ sample: |
   {"host": "vpn01", "time": "2026-10-02T08:30:44Z", "severity": "info", "message": "SESSION end user=\"Jane Doe\" duration=1963s"}
   {"host": "vpn01", "time": "2026-10-02T08:31:00Z", "severity": "info", "message": "Heartbeat from monitoring probe 3"}
   {"host": "vpn01", "time": "2026-10-02T09:12:27Z", "severity": "warning", "message": "AUTH fail user=\"svc backup\" src=198.51.100.23 reason=\"account locked\" attempts=5"}
+# Decided 2026-12-01: every pair of a message read (each typed or a Data named by its key: attempts and duration
+# too); a message whose parts are read is not written whole as the Description, which says what the event type
+# means instead; the free text, read as nothing else, is the catch-all's Description.
 # The reference's rules use the event type catalogue's conditions (`not`, the catch_all flag): its reference build
 # waits for the generator to read them (phase 1).
 reference:
@@ -41,21 +45,22 @@ reference:
       - {field: message, regex: ' src=(\S+)', names: [src]}
       - {field: message, regex: ' method=(\S+)', names: [method]}
       - {field: message, regex: ' reason="([^"]*)"', names: [reason]}
-      - {field: message, regex: ' duration=(\d+)s', names: [duration]}
+      - {field: message, regex: ' attempts=(\S+)', names: [attempts]}
+      - {field: message, regex: ' duration=(\S+)', names: [duration]}
       - {field: message, regex: ' peer=(\S+)', names: [peer]}
-      - {field: message, regex: ' name=(\S+)', names: [tunnel]}
+      - {field: message, regex: ' name=(\S+)', names: [name]}
     common:
       - {path: EventTime/TimeCreated, field: time, time_format: "yyyy-MM-dd'T'HH:mm:ssX"}
       - {path: EventSource/System/Name, value: Remote Access VPN}
       - {path: EventSource/System/Environment, value: Eval}
       - {path: EventSource/Generator, value: vpn}
       - {path: EventSource/Device/HostName, field: host}
-      - {path: EventDetail/Description, field: message}
     events:
       - name: auth
         when: [{field: kind, equals: AUTH}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Description, value: A user authenticated to the VPN}
           - {path: EventDetail/Authenticate/Data, data_name: kind, field: kind}
           - {path: EventSource/User/Id, any_of: [user_quoted, user_plain]}
           - {path: EventSource/Client/IPAddress, field: src}
@@ -64,29 +69,33 @@ reference:
           - {path: EventDetail/Authenticate/Outcome/Success, field: verb, map: {ok: "true", fail: "false"}}
           - {path: EventDetail/Authenticate/Outcome/Description, field: reason}
           - {path: EventDetail/Authenticate/Data, data_name: method, field: method}
+          - {path: EventDetail/Authenticate/Data, data_name: attempts, field: attempts}
       - name: session end
         when: [{field: kind, equals: SESSION}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Description, value: A user's VPN session ended}
           - {path: EventDetail/Authenticate/Data, data_name: kind, field: kind}
           - {path: EventSource/User/Id, any_of: [user_quoted, user_plain]}
           - {path: EventDetail/Authenticate/Action, value: Logoff}
           - {path: EventDetail/Authenticate/User/Id, any_of: [user_quoted, user_plain]}
-          - {path: EventDetail/Authenticate/Data, data_name: duration_seconds, field: duration}
+          - {path: EventDetail/Authenticate/Data, data_name: duration, field: duration}
       - name: tunnel
         when: [{field: kind, equals: TUNNEL}]
         fields:
           - {path: EventDetail/TypeId, value: Alert-Tunnel}
+          - {path: EventDetail/Description, value: A VPN tunnel went up or down}
           - {path: EventDetail/Alert/Data, data_name: kind, field: kind}
           - {path: EventDetail/Alert/Type, value: Network}
           - {path: EventDetail/Alert/Severity, field: verb, map: {down: Major, up: Info}}
           - {path: EventDetail/Alert/Network/Source/Device/HostName, field: host}
           - {path: EventDetail/Alert/Network/Destination/Device/IPAddress, field: peer}
-          - {path: EventDetail/Alert/Data, data_name: tunnel, field: tunnel}
+          - {path: EventDetail/Alert/Data, data_name: name, field: name}
       - name: other
         catch_all: true
         # The request: anything else is free text, kept as an event with the text.
         allow_unknown: free text with no recognised layout, kept with its text as the request asks
         fields:
           - {path: EventDetail/TypeId, value: Unknown}
+          - {path: EventDetail/Description, field: message}
           - {path: EventDetail/Unknown/Data, data_name: severity, field: severity}
