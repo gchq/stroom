@@ -278,53 +278,6 @@ public class AskStroomAiClient {
         }, taskMonitorFactory);
     }
 
-    /// Clears every user's own choice of Ask Stroom AI model, so that everyone uses the default model; their other
-    /// settings are kept. Needs the Manage Properties permission.
-    ///
-    /// @param consumer           Given how many users' (and default) preference records were changed.
-    /// @param taskMonitorFactory Shows the change in progress.
-    void clearAllUsersModelChoice(final Consumer<Integer> consumer, final TaskMonitorFactory taskMonitorFactory) {
-        restFactory
-                .create(RESOURCE)
-                .method(AskStroomAiResource::clearAllUsersModelChoice)
-                .onSuccess(count -> {
-                    // This user's own choice was cleared too, so stop using the one loaded earlier.
-                    final UserPreferences current = userPreferencesManager.getCurrentUserPreferences();
-                    final AskStroomAiConfig config = NullSafe.get(current, UserPreferences::getAskStroomAiConfig);
-                    if (config != null) {
-                        userPreferencesManager.setCurrentPreferences(current.copy()
-                                .askStroomAiConfig(config.copy().modelRef(null).build())
-                                .build());
-                    }
-                    consumer.accept(count);
-                })
-                .taskMonitorFactory(taskMonitorFactory)
-                .exec();
-    }
-
-    /// Resets every user's Ask Stroom AI settings to the configured defaults. Needs the Manage Properties
-    /// permission.
-    ///
-    /// @param consumer Given how many users' (and default) preference records were changed.
-    void resetAllUsersConfig(final Consumer<Integer> consumer, final TaskMonitorFactory taskMonitorFactory) {
-        restFactory
-                .create(RESOURCE)
-                .method(AskStroomAiResource::resetAllUsersConfig)
-                .onSuccess(count -> {
-                    defaultConfig = null;
-                    // This user's own settings were reset too, so stop using the ones loaded earlier.
-                    final UserPreferences current = userPreferencesManager.getCurrentUserPreferences();
-                    if (current != null) {
-                        userPreferencesManager.setCurrentPreferences(current.copy()
-                                .askStroomAiConfig(null)
-                                .build());
-                    }
-                    consumer.accept(count);
-                })
-                .taskMonitorFactory(taskMonitorFactory)
-                .exec();
-    }
-
     void getDefaultConfig(final Consumer<AskStroomAiConfig> consumer,
                           final TaskMonitorFactory taskMonitorFactory) {
         // Users who have not changed their settings use the defaults all the time, so keep them.

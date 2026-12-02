@@ -306,22 +306,6 @@ public interface AskStroomAiResource extends RestResource, DirectRestService {
                                       @PathParam("actionId") String actionId);
 
     @POST
-    @Path("/resetAllUsersConfig")
-    @Operation(
-            summary = "Reset every user's Ask Stroom AI settings (model, prompts, dock position and so on) to the " +
-                      "configured defaults",
-            operationId = "resetAllUsersAskStroomAiConfig")
-    Integer resetAllUsersConfig();
-
-    @POST
-    @Path("/clearAllUsersModelChoice")
-    @Operation(
-            summary = "Clear every user's own choice of Ask Stroom AI model, so that everyone uses the default " +
-                      "model, keeping their other settings",
-            operationId = "clearAllUsersAskStroomAiModelChoice")
-    Integer clearAllUsersModelChoice();
-
-    @POST
     @Path("/setDefaultAskStroomAIConfig")
     @Operation(
             summary = "Set the default Stroom AI config to use for asking questions",

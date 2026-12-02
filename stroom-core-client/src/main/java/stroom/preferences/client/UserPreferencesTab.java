@@ -18,18 +18,24 @@ package stroom.preferences.client;
 
 import stroom.task.client.TaskMonitorFactory;
 import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesSection;
 import stroom.widget.tab.client.presenter.TabData;
 
 import com.gwtplatform.mvp.client.Layer;
 
 /// A tab that another part of Stroom adds to the User Preferences dialog, for settings of its own that are kept in
-/// the user's preferences (e.g. the Stroom AI settings). Its own buttons act on its settings only: Set As Default,
-/// Revert To Default and, where [#isApplyToAllUsersAllowed()], Apply To All Users. A new tab is made each time the
-/// dialog is opened (see [UserPreferencesTabs]).
+/// the user's preferences (e.g. the Stroom AI settings), as one section of them. The dialog's buttons act on the
+/// tab's section only: Revert To Default and Apply To All Users clear the user's own values of it (or everyone's) on
+/// the server, then the tab is given the preferences as now held; Set As Default asks the tab to make its settings
+/// the default, where it keeps its defaults. A new tab is made each time the dialog is opened (see
+/// [UserPreferencesTabs]).
 public interface UserPreferencesTab {
 
     /// @return The tab, with its name.
     TabData getTabData();
+
+    /// @return The section of the user's preferences that the tab shows.
+    UserPreferencesSection getSection();
 
     /// @return What the tab shows.
     Layer getLayer();
@@ -52,22 +58,17 @@ public interface UserPreferencesTab {
     /// @param ok True if the user pressed OK and the preferences were saved, false if they cancelled.
     void onHide(boolean ok);
 
-    /// Makes the settings shown the defaults for everyone who has not chosen their own. Only shown to users who
-    /// may set the defaults.
+    /// Makes the settings shown the defaults for everyone who has not chosen their own, where the tab keeps its
+    /// defaults. Only offered to users who may set the defaults, once they have confirmed it. The dialog then clears
+    /// the user's own values of the section, as they are now the defaults.
     ///
     /// @param taskMonitorFactory Shows the change in progress.
-    void setAsDefault(TaskMonitorFactory taskMonitorFactory);
+    /// @param onDone             Called once the defaults are set; not called if they were not.
+    void setAsDefault(TaskMonitorFactory taskMonitorFactory, Runnable onDone);
 
-    /// Shows the default settings in the tab, so that, on OK, the user follows the defaults again.
+    /// Called once the user's own values of the tab's section were cleared on the server, so that they follow the
+    /// defaults: shows the settings as now held, and keeps them if the dialog is cancelled.
     ///
-    /// @param taskMonitorFactory Shows the defaults being read.
-    void revertToDefault(TaskMonitorFactory taskMonitorFactory);
-
-    /// @return True if this user may replace every user's settings of this tab with the defaults.
-    boolean isApplyToAllUsersAllowed();
-
-    /// Replaces every user's settings of this tab with the defaults, after asking the user to confirm.
-    ///
-    /// @param taskMonitorFactory Shows the change in progress.
-    void applyToAllUsers(TaskMonitorFactory taskMonitorFactory);
+    /// @param userPreferences The user's preferences, as the server now holds them.
+    void onReset(UserPreferences userPreferences);
 }

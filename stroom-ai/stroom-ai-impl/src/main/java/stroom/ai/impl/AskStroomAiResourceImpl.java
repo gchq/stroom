@@ -73,7 +73,6 @@ import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
 import stroom.query.api.SearchRequestSource;
 import stroom.query.shared.QuerySearchRequest;
-import stroom.ui.config.shared.UserPreferencesService;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -105,21 +104,18 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
 
     private final Provider<AskStroomAIService> askStroomAIServiceProvider;
     private final Provider<StroomEventLoggingService> stroomEventLoggingServiceProvider;
-    private final Provider<UserPreferencesService> userPreferencesServiceProvider;
     private final Provider<UserActionService> userActionServiceProvider;
     private final Provider<AiSpanEventsService> spanEventsServiceProvider;
 
     @Inject
     AskStroomAiResourceImpl(final Provider<AskStroomAIService> askStroomAIServiceProvider,
                             final Provider<StroomEventLoggingService> stroomEventLoggingServiceProvider,
-                            final Provider<UserPreferencesService> userPreferencesServiceProvider,
                             final Provider<UserActionService> userActionServiceProvider,
                             final Provider<AiSpanEventsService> spanEventsServiceProvider) {
         this.spanEventsServiceProvider = spanEventsServiceProvider;
         this.userActionServiceProvider = userActionServiceProvider;
         this.askStroomAIServiceProvider = askStroomAIServiceProvider;
         this.stroomEventLoggingServiceProvider = stroomEventLoggingServiceProvider;
-        this.userPreferencesServiceProvider = userPreferencesServiceProvider;
     }
 
     @AutoLogged(OperationType.MANUALLY_LOGGED)
@@ -338,42 +334,6 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
     @Override
     public AiUserActionResult undoUserAction(final int chatId, final int messageId, final String actionId) {
         return userActionServiceProvider.get().undoUserAction(chatId, messageId, actionId);
-    }
-
-    @AutoLogged(OperationType.MANUALLY_LOGGED)
-    @Override
-    public Integer resetAllUsersConfig() {
-        return stroomEventLoggingServiceProvider.get().loggedWorkBuilder()
-                .withTypeId(StroomEventLoggingUtil.buildTypeId(this, "resetAllUsersConfig"))
-                .withDescription("Reset every user's Ask Stroom AI settings to the defaults")
-                .withDefaultEventAction(UpdateEventAction.builder()
-                        .withAfter(MultiObject.builder()
-                                .addObject(OtherObject.builder()
-                                        .withType("AskStroomAIConfig")
-                                        .withName("All users")
-                                        .build())
-                                .build())
-                        .build())
-                .withSimpleLoggedResult(() -> userPreferencesServiceProvider.get().clearAskStroomAiConfigs())
-                .getResultAndLog();
-    }
-
-    @AutoLogged(OperationType.MANUALLY_LOGGED)
-    @Override
-    public Integer clearAllUsersModelChoice() {
-        return stroomEventLoggingServiceProvider.get().loggedWorkBuilder()
-                .withTypeId(StroomEventLoggingUtil.buildTypeId(this, "clearAllUsersModelChoice"))
-                .withDescription("Clear every user's own choice of Ask Stroom AI model, so everyone uses the default")
-                .withDefaultEventAction(UpdateEventAction.builder()
-                        .withAfter(MultiObject.builder()
-                                .addObject(OtherObject.builder()
-                                        .withType("AskStroomAIConfig")
-                                        .withName("All users' model")
-                                        .build())
-                                .build())
-                        .build())
-                .withSimpleLoggedResult(() -> userPreferencesServiceProvider.get().clearAskStroomAiModels())
-                .getResultAndLog();
     }
 
     @AutoLogged(OperationType.MANUALLY_LOGGED)

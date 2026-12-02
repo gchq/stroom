@@ -20,6 +20,7 @@ import stroom.ui.config.shared.UserPreferences;
 import stroom.util.shared.UserRef;
 
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 public interface UserPreferencesDao {
 
@@ -35,17 +36,32 @@ public interface UserPreferencesDao {
 
     int delete(UserRef userRef);
 
-    /// Removes the Ask Stroom AI settings from every user's preferences, and from the default preferences, so
-    /// that everyone uses the configured AI defaults again.
-    ///
-    /// @param userRef The user doing it, recorded as the last to update each changed record.
-    /// @return How many preference records were changed.
-    int clearAskStroomAiConfigs(UserRef userRef);
+    /// @param userRef The user.
+    /// @return The user's own preferences record, as stored, or empty if they have none.
+    Optional<String> fetchJson(UserRef userRef);
 
-    /// Removes the choice of Ask Stroom AI model from every user's preferences, and from the default preferences,
-    /// keeping their other AI settings, so that everyone uses the configured default model.
+    /// @return The default preferences record, as stored, or empty if there is none.
+    Optional<String> fetchDefaultJson();
+
+    /// Saves a user's own preferences record, as given.
+    ///
+    /// @param userRef The user, who is recorded as the last to update it.
+    /// @param json    The record.
+    /// @return How many records were written.
+    int updateJson(UserRef userRef, String json);
+
+    /// Saves the default preferences record, as given.
+    ///
+    /// @param userRef The user doing it, recorded as the last to update it.
+    /// @param json    The record.
+    /// @return How many records were written.
+    int updateDefaultJson(UserRef userRef, String json);
+
+    /// Changes every user's own preferences record, not the default one.
     ///
     /// @param userRef The user doing it, recorded as the last to update each changed record.
-    /// @return How many preference records were changed.
-    int clearAskStroomAiModels(UserRef userRef);
+    /// @param change  Given each record as stored, gives it back as it is to be stored; a record given back
+    ///                equal is left as it is.
+    /// @return How many records were changed.
+    int updateAllUsersJson(UserRef userRef, UnaryOperator<String> change);
 }

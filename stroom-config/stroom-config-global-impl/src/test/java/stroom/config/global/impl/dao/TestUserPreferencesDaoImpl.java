@@ -33,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -61,76 +62,50 @@ class TestUserPreferencesDaoImpl {
     }
 
     @Test
-    void clearAskStroomAiConfigs_resetsEveryoneIncludingTheDefaults() {
-        userPreferencesDao.update(USER_A, UserPreferences.builder()
-                .theme("Light")
-                .askStroomAiConfig(STALE_CONFIG)
-                .build());
-        // User B has never used the chat.
-        userPreferencesDao.update(USER_B, UserPreferences.builder().theme("Dark").build());
-        userPreferencesDao.updateDefault(ADMIN, UserPreferences.builder()
-                .askStroomAiConfig(STALE_CONFIG)
-                .build());
-
-        final int changed = userPreferencesDao.clearAskStroomAiConfigs(ADMIN);
-
-        assertThat(changed).isEqualTo(2);
-        assertThat(userPreferencesDao.fetch(USER_A).orElseThrow().getAskStroomAiConfig()).isNull();
-        assertThat(userPreferencesDao.fetchDefault().orElseThrow().getAskStroomAiConfig()).isNull();
-        // Everything else is left as it was.
-        assertThat(userPreferencesDao.fetch(USER_A).orElseThrow().getTheme()).isEqualTo("Light");
-        assertThat(userPreferencesDao.fetch(USER_B).orElseThrow().getTheme()).isEqualTo("Dark");
-    }
-
-    @Test
     void newPreferencesHaveNoAskStroomAiConfig() {
         // So that the configured defaults are used, rather than an empty config with no model.
         assertThat(UserPreferences.builder().build().getAskStroomAiConfig()).isNull();
     }
 
     @Test
-    void clearAskStroomAiConfigs_nothingToClear() {
-        userPreferencesDao.update(USER_B, UserPreferences.builder().theme("Dark").build());
+    void jsonRecordsAreStoredAndReadAsGiven() {
+        assertThat(userPreferencesDao.fetchJson(USER_A)).isEmpty();
+        assertThat(userPreferencesDao.fetchDefaultJson()).isEmpty();
 
-        assertThat(userPreferencesDao.clearAskStroomAiConfigs(ADMIN)).isZero();
+        userPreferencesDao.updateJson(USER_A, "{\"font\":\"Arial\"}");
+        userPreferencesDao.updateDefaultJson(ADMIN, "{\"theme\":\"Dark\"}");
+        userPreferencesDao.updateJson(USER_A, "{\"font\":\"Courier\"}");
+
+        assertThat(userPreferencesDao.fetchJson(USER_A)).hasValue("{\"font\":\"Courier\"}");
+        assertThat(userPreferencesDao.fetchDefaultJson()).hasValue("{\"theme\":\"Dark\"}");
+        // A record holding only some properties reads with the rest unset or built in.
+        assertThat(userPreferencesDao.fetch(USER_A).orElseThrow().getFont()).isEqualTo("Courier");
+        assertThat(userPreferencesDao.fetch(USER_A).orElseThrow().getTheme())
+                .isEqualTo(UserPreferences.DEFAULT_THEME_NAME);
     }
 
     @Test
-    void clearAskStroomAiModels_clearsOnlyTheModelForEveryoneIncludingTheDefaults() {
-        final AskStroomAiConfig docked = STALE_CONFIG.copy()
-                .dockType(AskStroomAiConfig.DockType.DOCK)
-                .dockLocation(AskStroomAiConfig.DockLocation.LEFT)
-                .build();
+    void updateAllUsersJsonChangesEveryUsersRecordButNotTheDefault() {
         userPreferencesDao.update(USER_A, UserPreferences.builder()
                 .theme("Light")
-                .askStroomAiConfig(docked)
-                .build());
-        // User B has never used the chat.
-        userPreferencesDao.update(USER_B, UserPreferences.builder().theme("Dark").build());
-        userPreferencesDao.updateDefault(ADMIN, UserPreferences.builder()
                 .askStroomAiConfig(STALE_CONFIG)
                 .build());
+        userPreferencesDao.updateJson(USER_B, "{\"font\":\"Arial\"}");
+        userPreferencesDao.updateDefaultJson(ADMIN, "{\"theme\":\"Dark\"}");
+        final List<String> seen = new ArrayList<>();
 
-        final int changed = userPreferencesDao.clearAskStroomAiModels(ADMIN);
+        final int changed = userPreferencesDao.updateAllUsersJson(ADMIN, json -> {
+            seen.add(json);
+            return json.contains("Arial")
+                    ? "{\"font\":\"Courier\"}"
+                    : json;
+        });
 
-        assertThat(changed).isEqualTo(2);
-        final AskStroomAiConfig userA = userPreferencesDao.fetch(USER_A).orElseThrow().getAskStroomAiConfig();
-        assertThat(userA.getModelRef()).isNull();
-        // The user's other choices are kept.
-        assertThat(userA.getDockType()).isEqualTo(AskStroomAiConfig.DockType.DOCK);
-        assertThat(userA.getDockLocation()).isEqualTo(AskStroomAiConfig.DockLocation.LEFT);
-        assertThat(userPreferencesDao.fetch(USER_A).orElseThrow().getTheme()).isEqualTo("Light");
-        assertThat(userPreferencesDao.fetchDefault().orElseThrow().getAskStroomAiConfig().getModelRef()).isNull();
-        assertThat(userPreferencesDao.fetch(USER_B).orElseThrow().getAskStroomAiConfig()).isNull();
-    }
-
-    @Test
-    void clearAskStroomAiModels_nothingToClear() {
-        userPreferencesDao.update(USER_A, UserPreferences.builder()
-                .askStroomAiConfig(AskStroomAiConfig.builder().dockType(AskStroomAiConfig.DockType.DOCK).build())
-                .build());
-        userPreferencesDao.update(USER_B, UserPreferences.builder().theme("Dark").build());
-
-        assertThat(userPreferencesDao.clearAskStroomAiModels(ADMIN)).isZero();
+        assertThat(changed).as("a record given back equal is left as it is").isEqualTo(1);
+        assertThat(seen).hasSize(2);
+        assertThat(userPreferencesDao.fetchJson(USER_B)).hasValue("{\"font\":\"Courier\"}");
+        assertThat(userPreferencesDao.fetch(USER_A).orElseThrow().getAskStroomAiConfig().getModelRef())
+                .isEqualTo(STALE_CONFIG.getModelRef());
+        assertThat(userPreferencesDao.fetchDefaultJson()).hasValue("{\"theme\":\"Dark\"}");
     }
 }

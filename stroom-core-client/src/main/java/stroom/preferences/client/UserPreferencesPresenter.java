@@ -16,7 +16,7 @@
 
 package stroom.preferences.client;
 
-import stroom.ai.shared.AskStroomAiConfig;
+import stroom.alert.client.event.AlertEvent;
 import stroom.alert.client.event.ConfirmEvent;
 import stroom.editor.client.presenter.ChangeCurrentPreferencesEvent;
 import stroom.editor.client.presenter.CurrentPreferences;
@@ -26,6 +26,7 @@ import stroom.security.shared.AppPermission;
 import stroom.ui.config.shared.Theme;
 import stroom.ui.config.shared.ThemeType;
 import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesSection;
 import stroom.widget.popup.client.event.ShowPopupEvent;
 import stroom.widget.popup.client.presenter.PopupSize;
 import stroom.widget.popup.client.presenter.PopupType;
@@ -44,15 +45,18 @@ import com.gwtplatform.mvp.client.View;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Consumer;
 
+/// The User Preferences dialog. Its buttons act on the tab shown, i.e. one section of the preferences
+/// ([UserPreferencesSection]), leaving the other tabs as they are: Revert To Default (everyone) clears the user's
+/// own values of it, Set As Default (administrators) makes the values shown the default for everyone who has not
+/// chosen their own, and Apply To All Users (administrators) clears everyone's own values of it, once confirmed.
 public final class UserPreferencesPresenter
         extends MyPresenterWidget<UserPreferencesView>
         implements UserPreferencesUiHandlers {
 
-    private static final TabData THEME = new TabDataImpl("Theme");
-    private static final TabData EDITOR = new TabDataImpl("Editor");
-    private static final TabData DATE_AND_TIME = new TabDataImpl("Date and Time");
+    private static final TabData THEME = new TabDataImpl(UserPreferencesSection.THEME.getDisplayName());
+    private static final TabData EDITOR = new TabDataImpl(UserPreferencesSection.EDITOR.getDisplayName());
+    private static final TabData DATE_AND_TIME = new TabDataImpl(UserPreferencesSection.DATE_AND_TIME.getDisplayName());
 
     private final UserPreferencesManager userPreferencesManager;
     private final ThemePreferencesPresenter themePreferencesPresenter;
@@ -60,6 +64,7 @@ public final class UserPreferencesPresenter
     private final TimePreferencesPresenter timePreferencesPresenter;
     // Tabs added by other parts of Stroom, for settings of their own (e.g. Stroom AI).
     private final List<UserPreferencesTab> extraTabs;
+    // The user's preferences as the server holds them, put back on Cancel.
     private UserPreferences fetchedUserPreferences;
     private TabData selectedTab;
 
@@ -80,8 +85,12 @@ public final class UserPreferencesPresenter
         this.timePreferencesPresenter = timePreferencesPresenter;
         this.extraTabs = userPreferencesTabs.createTabs();
         view.setUiHandlers(this);
-        view.setAsDefaultVisible(clientSecurityContext
-                .hasAppPermission(AppPermission.MANAGE_PROPERTIES_PERMISSION));
+        // The buttons that change the defaults, or everyone's preferences, are for those who may set the defaults,
+        // on every tab.
+        final boolean mayChangeDefaults = clientSecurityContext
+                .hasAppPermission(AppPermission.MANAGE_PROPERTIES_PERMISSION);
+        view.setAsDefaultVisible(mayChangeDefaults);
+        view.setApplyToAllUsersVisible(mayChangeDefaults);
 
         addTab(THEME);
         addTab(EDITOR);
@@ -121,9 +130,6 @@ public final class UserPreferencesPresenter
                 setLayer(extraTab.getLayer());
             }
         }
-        // Apply To All Users is only for the settings of a tab that offers it, never the app preferences.
-        final UserPreferencesTab extraTab = getExtraTab(tabData);
-        getView().setApplyToAllUsersVisible(extraTab != null && extraTab.isApplyToAllUsersAllowed());
     }
 
     private void setLayer(final Layer layer) {
@@ -138,6 +144,30 @@ public final class UserPreferencesPresenter
             }
         }
         return null;
+    }
+
+    // The extra tab that shows the section, or null if it is one of the dialog's own.
+    private UserPreferencesTab getExtraTab(final UserPreferencesSection section) {
+        for (final UserPreferencesTab extraTab : extraTabs) {
+            if (extraTab.getSection() == section) {
+                return extraTab;
+            }
+        }
+        return null;
+    }
+
+    // The section of the preferences that the tab shows.
+    private UserPreferencesSection getSection(final TabData tabData) {
+        if (Objects.equals(EDITOR, tabData)) {
+            return UserPreferencesSection.EDITOR;
+        } else if (Objects.equals(DATE_AND_TIME, tabData)) {
+            return UserPreferencesSection.DATE_AND_TIME;
+        } else {
+            final UserPreferencesTab extraTab = getExtraTab(tabData);
+            return extraTab != null
+                    ? extraTab.getSection()
+                    : UserPreferencesSection.THEME;
+        }
     }
 
     @Override
@@ -168,71 +198,86 @@ public final class UserPreferencesPresenter
     }
 
     @Override
+    public void onRevertToDefault() {
+        final UserPreferencesSection section = getSection(selectedTab);
+        userPreferencesManager.resetSectionToDefault(section, result -> onReset(section, result), this);
+    }
+
+    @Override
     public void onSetAsDefault() {
-        final UserPreferencesTab extraTab = getExtraTab(selectedTab);
-        if (extraTab != null) {
-            extraTab.setAsDefault(this);
-            return;
-        }
+        final UserPreferencesSection section = getSection(selectedTab);
+        final String name = section.getDisplayName();
         ConfirmEvent.fire(this,
-                "Are you sure you want to set the current preferences as the defaults for ALL users?" +
-                "\nThis will not change individual users' saved preferences.",
-                (ok) -> {
+                "Make the " + name + " settings shown the default for everyone who hasn't chosen their own? "
+                + "The defaults on the other tabs are not changed.",
+                ok -> {
                     if (ok) {
-                        final UserPreferences before = userPreferencesManager.getCurrentUserPreferences();
-                        // Only the app preferences: the Stroom AI settings have defaults of their own.
-                        final UserPreferences userPreferences = write(before).copy()
-                                .askStroomAiConfig(null)
-                                .build();
-                        keepingOwnExtraSettings(consumer ->
-                                userPreferencesManager.setDefaultUserPreferences(userPreferences, consumer, this));
+                        final UserPreferencesTab extraTab = getExtraTab(selectedTab);
+                        if (extraTab != null) {
+                            // The tab keeps its defaults elsewhere; the user's own values are now the defaults.
+                            extraTab.setAsDefault(this, () -> userPreferencesManager.resetSectionToDefault(
+                                    section, result -> onDefaultSet(section, result), this));
+                        } else {
+                            final UserPreferences shown = write(userPreferencesManager.getCurrentUserPreferences());
+                            userPreferencesManager.setSectionAsDefault(section, shown,
+                                    result -> onDefaultSet(section, result), this);
+                        }
                     }
                 });
     }
 
     @Override
-    public void onRevertToDefault() {
-        final UserPreferencesTab extraTab = getExtraTab(selectedTab);
-        if (extraTab != null) {
-            extraTab.revertToDefault(this);
-        } else {
-            keepingOwnExtraSettings(consumer ->
-                    userPreferencesManager.resetToDefaultUserPreferences(consumer, this));
-        }
-    }
-
-    @Override
     public void onApplyToAllUsers() {
-        final UserPreferencesTab extraTab = getExtraTab(selectedTab);
-        if (extraTab != null && extraTab.isApplyToAllUsersAllowed()) {
-            extraTab.applyToAllUsers(this);
+        final UserPreferencesSection section = getSection(selectedTab);
+        final String name = section.getDisplayName();
+        ConfirmEvent.fire(this,
+                "Reset every user's " + name + " settings to the default? Their own choices for these settings "
+                + "are lost. The other tabs' settings are not changed.",
+                ok -> {
+                    if (ok) {
+                        userPreferencesManager.resetSectionForAllUsers(section, count ->
+                                userPreferencesManager.fetch(result -> {
+                                    onReset(section, result);
+                                    AlertEvent.fireInfo(this,
+                                            "Reset the " + name + " settings of " + count + " "
+                                            + (count == 1
+                                                    ? "user"
+                                                    : "users")
+                                            + " to the default. Users with Stroom open get them when they next "
+                                            + "load it.",
+                                            null);
+                                }, this), this);
+                    }
+                });
+    }
+
+    private void onDefaultSet(final UserPreferencesSection section, final UserPreferences result) {
+        onReset(section, result);
+        AlertEvent.fireInfo(this, "The " + section.getDisplayName() + " defaults were updated.", null);
+    }
+
+    // The user's own values of a section were cleared on the server: show the section as now held, keeping what
+    // the other tabs show.
+    private void onReset(final UserPreferencesSection section, final UserPreferences result) {
+        fetchedUserPreferences = result;
+        // The Stroom AI settings in use are those held, as they are only taken from the dialog on OK.
+        final UserPreferences current = userPreferencesManager.getCurrentUserPreferences();
+        userPreferencesManager.setCurrentPreferences(current.copy()
+                .askStroomAiConfig(result.getAskStroomAiConfig())
+                .build());
+        final UserPreferencesTab extraTab = getExtraTab(section);
+        if (extraTab != null) {
+            extraTab.onReset(result);
+        } else if (section == UserPreferencesSection.THEME) {
+            themePreferencesPresenter.read(result);
+        } else if (section == UserPreferencesSection.EDITOR) {
+            // The editor themes offered are those of the theme shown, which may not be saved yet.
+            final UserPreferences shown = write(userPreferencesManager.getCurrentUserPreferences());
+            editorPreferencesPresenter.read(result.copy().theme(shown.getTheme()).build());
+        } else if (section == UserPreferencesSection.DATE_AND_TIME) {
+            timePreferencesPresenter.read(result);
         }
-    }
-
-    // Setting the app preferences as the default, or reverting to the default, removes the user's own preferences
-    // record on the server, with their Stroom AI settings in it. Those buttons act on the app preferences only, so
-    // the user's own Stroom AI settings, as the server holds them, are put back.
-    private void keepingOwnExtraSettings(final Consumer<Consumer<UserPreferences>> resetAction) {
-        userPreferencesManager.fetch(held -> resetAction.accept(result -> {
-            final AskStroomAiConfig ownAiConfig = held != null
-                    ? held.getAskStroomAiConfig()
-                    : null;
-            if (ownAiConfig != null) {
-                final UserPreferences restored = result.copy()
-                        .askStroomAiConfig(ownAiConfig)
-                        .build();
-                userPreferencesManager.update(restored, done -> reset(restored), this);
-            } else {
-                reset(result);
-            }
-        }), this);
-    }
-
-    private void reset(final UserPreferences userPreferences) {
-        fetchedUserPreferences = userPreferences;
-        readAppPreferences(userPreferences);
-        userPreferencesManager.setCurrentPreferences(userPreferences);
-        triggerThemeChange(userPreferencesManager.getCurrentPreferences());
+        onChange();
     }
 
     /// Opens the dialog on its first tab.
@@ -242,7 +287,8 @@ public final class UserPreferencesPresenter
 
     /// Opens the dialog on the tab of the name given.
     ///
-    /// @param tabLabel The name of the tab to show first, e.g. "Stroom AI", or null for the first tab.
+    /// @param tabLabel The name of the tab to show first, e.g. "Stroom AI", or null (or a name no tab has) for the
+    ///                 first tab.
     public void show(final String tabLabel) {
         final String caption = "User Preferences";
         final TabData firstTab = findTab(tabLabel);
@@ -284,6 +330,11 @@ public final class UserPreferencesPresenter
 
     private TabData findTab(final String tabLabel) {
         if (tabLabel != null) {
+            for (final TabData tabData : List.of(THEME, EDITOR, DATE_AND_TIME)) {
+                if (tabLabel.equals(tabData.getLabel())) {
+                    return tabData;
+                }
+            }
             for (final UserPreferencesTab extraTab : extraTabs) {
                 if (tabLabel.equals(extraTab.getTabData().getLabel())) {
                     return extraTab.getTabData();
@@ -309,16 +360,12 @@ public final class UserPreferencesPresenter
     }
 
     private void read(final UserPreferences userPreferences) {
-        readAppPreferences(userPreferences);
-        for (final UserPreferencesTab extraTab : extraTabs) {
-            extraTab.read(userPreferences);
-        }
-    }
-
-    private void readAppPreferences(final UserPreferences userPreferences) {
         themePreferencesPresenter.read(userPreferences);
         editorPreferencesPresenter.read(userPreferences);
         timePreferencesPresenter.read(userPreferences);
+        for (final UserPreferencesTab extraTab : extraTabs) {
+            extraTab.read(userPreferences);
+        }
     }
 
     // The app preferences only, as shown, on top of those given. These are applied as they change, to preview them.

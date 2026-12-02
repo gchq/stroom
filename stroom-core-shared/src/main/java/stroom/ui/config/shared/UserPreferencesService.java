@@ -22,25 +22,12 @@ public interface UserPreferencesService {
 
     UserPreferences fetchDefault();
 
-    /// @return The current user's preferences, else the default preferences, else the built-in ones.
+    /// @return The current user's preferences: for each one, their own value, else the default, else the built-in
+    /// one. The Stroom AI settings are the user's own only, as their defaults are kept elsewhere.
     UserPreferences fetch();
 
     /**
      * Delete the user preferences for a user.
      */
     boolean delete(final UserRef userRef);
-
-    /// Removes the Ask Stroom AI settings (model, prompts, dock position and so on) from every user's
-    /// preferences, and from the default preferences, so that everyone uses the configured AI defaults again.
-    /// Needs the Manage Properties permission.
-    ///
-    /// @return How many preference records were changed.
-    int clearAskStroomAiConfigs();
-
-    /// Removes the choice of Ask Stroom AI model from every user's preferences, and from the default preferences,
-    /// so that everyone uses the configured default model; their other AI settings are kept. Needs the Manage
-    /// Properties permission.
-    ///
-    /// @return How many preference records were changed.
-    int clearAskStroomAiModels();
 }

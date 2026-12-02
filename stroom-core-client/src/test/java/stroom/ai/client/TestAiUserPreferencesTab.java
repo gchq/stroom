@@ -24,9 +24,8 @@ import stroom.ai.shared.AskStroomAiResource;
 import stroom.alert.client.event.ConfirmEvent;
 import stroom.docref.DocRef;
 import stroom.preferences.client.UserPreferencesManager;
-import stroom.security.client.api.ClientSecurityContext;
-import stroom.security.shared.AppPermission;
 import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesSection;
 
 import com.google.gwt.event.shared.GwtEvent;
 import com.google.gwt.junit.GWTMockUtilities;
@@ -43,9 +42,9 @@ import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The Stroom AI tab of User Preferences: what it saves for the user on OK, and its own Set As Default, Revert To
-/// Default and Apply To All Users buttons. The tab's form is a fake that holds the settings it was last shown, which
-/// a test changes as a user would.
+/// The Stroom AI tab of User Preferences: what it saves for the user on OK, how it sets the AI defaults for the
+/// dialog's Set As Default, and what it shows once the dialog has cleared the user's own settings. The tab's form is
+/// a fake that holds the settings it was last shown, which a test changes as a user would.
 class TestAiUserPreferencesTab {
 
     private static final DocRef MODEL_A = new DocRef("OpenAIModel", "model-a-uuid", "Model A");
@@ -77,10 +76,6 @@ class TestAiUserPreferencesTab {
         Mockito.when(resource.setDefaultAskStroomAIConfig(Mockito.any())).thenAnswer(invocation -> {
             serverDefaults.set(invocation.getArgument(0));
             return true;
-        });
-        Mockito.when(resource.resetAllUsersConfig()).thenAnswer(invocation -> {
-            stored.set(stored.get().copy().askStroomAiConfig(null).build());
-            return 3;
         });
 
         final UserPreferencesManager preferences = Mockito.mock(UserPreferencesManager.class);
@@ -130,7 +125,7 @@ class TestAiUserPreferencesTab {
 
     @Test
     void aUserWhoFollowsTheDefaultsAndChangesNothingKeepsFollowingThem() {
-        final AiUserPreferencesTab tab = openedTab(false);
+        final AiUserPreferencesTab tab = openedTab();
 
         assertThat(shown.get().getModelRef()).as("the default model is shown").isEqualTo(MODEL_A);
         assertThat(saved(tab)).as("no settings of the user's own").isNull();
@@ -138,7 +133,7 @@ class TestAiUserPreferencesTab {
 
     @Test
     void aChangedPromptIsSavedAsTheUsersOwnFollowingTheDefaultModel() {
-        final AiUserPreferencesTab tab = openedTab(false);
+        final AiUserPreferencesTab tab = openedTab();
         shown.set(shown.get().copy().chatSystemPrompt("My prompt").build());
 
         final AskStroomAiConfig saved = saved(tab);
@@ -151,7 +146,7 @@ class TestAiUserPreferencesTab {
 
     @Test
     void aChangedDockIsSaved() {
-        final AiUserPreferencesTab tab = openedTab(false);
+        final AiUserPreferencesTab tab = openedTab();
         shownDock.set(new DockBehaviour(DockType.TAB, DockLocation.LEFT));
 
         final AskStroomAiConfig saved = saved(tab);
@@ -168,25 +163,37 @@ class TestAiUserPreferencesTab {
                 .tableAnalysisConfig(null)
                 .build();
         stored.set(stored.get().copy().askStroomAiConfig(own).build());
-        final AiUserPreferencesTab tab = openedTab(false);
+        final AiUserPreferencesTab tab = openedTab();
 
         assertThat(shown.get().getModelRef()).isEqualTo(OWN_MODEL);
         assertThat(saved(tab)).isSameAs(own);
     }
 
     @Test
-    void revertToDefaultShowsTheDefaultsAndSavesNoSettingsOfTheUsersOwn() {
+    void onceTheUsersOwnSettingsAreClearedTheDefaultsAreShownAndKept() {
         stored.set(stored.get().copy().askStroomAiConfig(AskStroomAiConfig.builder()
                 .modelRef(OWN_MODEL)
                 .chatSystemPrompt("Own prompt")
+                .dockType(DockType.TAB)
+                .dockLocation(DockLocation.LEFT)
                 .build()).build());
-        final AiUserPreferencesTab tab = openedTab(false);
+        // So that the tab's events are fired, as they are when the chat listens for them.
+        AiSettingsChangeEvent.getType();
+        final AiUserPreferencesTab tab = openedTab();
+        fired.clear();
 
-        tab.revertToDefault(null);
+        tab.onReset(UserPreferences.builder().build());
 
         assertThat(shown.get().getChatSystemPrompt()).isEqualTo(AskStroomAiConfig.DEFAULT_CHAT_SYSTEM_PROMPT);
         assertThat(shown.get().getModelRef()).isEqualTo(MODEL_A);
-        assertThat(saved(tab)).isNull();
+        assertThat(saved(tab)).as("no settings of the user's own").isNull();
+        assertThat(fired).as("the chat is told of the settings now held").hasSize(1);
+
+        // Cancelled, the chat keeps the dock now held, not the one shown when the dialog opened.
+        fired.clear();
+        tab.onHide(false);
+        final AiSettingsChangeEvent event = (AiSettingsChangeEvent) fired.get(0);
+        assertThat(event.getDockBehaviour()).isEqualTo(shownDock.get());
     }
 
     @Test
@@ -195,11 +202,13 @@ class TestAiUserPreferencesTab {
                 .modelRef(OWN_MODEL)
                 .attachmentDownloadTimeoutMs(1L)
                 .build()).build());
-        final AiUserPreferencesTab tab = openedTab(true);
+        final AiUserPreferencesTab tab = openedTab();
         shown.set(shown.get().copy().historySummaryPrompt("Summary prompt").build());
 
-        tab.setAsDefault(null);
+        final AtomicReference<Boolean> done = new AtomicReference<>(false);
+        tab.setAsDefault(null, () -> done.set(true));
 
+        assertThat(done.get()).isTrue();
         final ArgumentCaptor<AskStroomAiConfig> captor = ArgumentCaptor.forClass(AskStroomAiConfig.class);
         Mockito.verify(resource).setDefaultAskStroomAIConfig(captor.capture());
         final AskStroomAiConfig defaults = captor.getValue();
@@ -208,52 +217,30 @@ class TestAiUserPreferencesTab {
         assertThat(defaults.getAttachmentDownloadTimeoutMs()).as("not shown on this tab")
                 .isEqualTo(DEFAULT_TIMEOUT_MS);
         assertThat(defaults.getTableAnalysis()).as("left as it is").isNull();
-        assertThat(fired).as("asked whether everyone should use the new default model")
-                .anyMatch(ConfirmEvent.class::isInstance);
+        assertThat(fired).as("no offer to switch everyone to the new default model")
+                .noneMatch(ConfirmEvent.class::isInstance);
     }
 
     @Test
-    void applyToAllUsersIsOnlyForAdministrators() {
-        assertThat(openedTab(false).isApplyToAllUsersAllowed()).isFalse();
-        assertThat(openedTab(true).isApplyToAllUsersAllowed()).isTrue();
+    void setAsDefaultBeforeTheSettingsAreReadDoesNothing() {
+        final AiUserPreferencesTab tab = new AiUserPreferencesTab(generalPresenter, client);
+        final AtomicReference<Boolean> done = new AtomicReference<>(false);
+
+        tab.setAsDefault(null, () -> done.set(true));
+
+        assertThat(done.get()).isFalse();
+        Mockito.verify(resource, Mockito.never()).setDefaultAskStroomAIConfig(Mockito.any());
     }
 
     @Test
-    void applyToAllUsersAsksFirstThenShowsTheDefaults() {
-        stored.set(stored.get().copy().askStroomAiConfig(AskStroomAiConfig.builder()
-                .modelRef(OWN_MODEL)
-                .chatSystemPrompt("Own prompt")
-                .build()).build());
-        final AiUserPreferencesTab tab = openedTab(true);
-
-        tab.applyToAllUsers(null);
-        Mockito.verify(resource, Mockito.never()).resetAllUsersConfig();
-        final ConfirmEvent confirm = (ConfirmEvent) fired.stream()
-                .filter(ConfirmEvent.class::isInstance)
-                .findFirst()
-                .orElseThrow();
-        assertThat(confirm.getMessage().asString()).contains("Apply the Stroom AI defaults to every user");
-        confirm.getCallback().onResult(true);
-
-        Mockito.verify(resource).resetAllUsersConfig();
-        assertThat(shown.get().getChatSystemPrompt()).isEqualTo(AskStroomAiConfig.DEFAULT_CHAT_SYSTEM_PROMPT);
-        assertThat(saved(tab)).as("the user follows the defaults").isNull();
-    }
-
-    @Test
-    void cancellingApplyToAllUsersChangesNothing() {
-        final AiUserPreferencesTab tab = openedTab(true);
-
-        tab.applyToAllUsers(null);
-        ((ConfirmEvent) fired.get(fired.size() - 1)).getCallback().onResult(false);
-
-        Mockito.verify(resource, Mockito.never()).resetAllUsersConfig();
+    void theTabIsTheStroomAiSection() {
+        assertThat(openedTab().getSection()).isEqualTo(UserPreferencesSection.STROOM_AI);
     }
 
     @Test
     void settingsNotYetReadAreLeftAsTheServerHoldsThem() {
         final AskStroomAiConfig own = AskStroomAiConfig.builder().modelRef(OWN_MODEL).build();
-        final AiUserPreferencesTab tab = new AiUserPreferencesTab(generalPresenter, client, securityContext(false));
+        final AiUserPreferencesTab tab = new AiUserPreferencesTab(generalPresenter, client);
         final UserPreferences.Builder builder = UserPreferences.builder().askStroomAiConfig(own);
 
         tab.write(builder);
@@ -263,16 +250,10 @@ class TestAiUserPreferencesTab {
 
     // --------------------------------------------------------------------------------
 
-    private AiUserPreferencesTab openedTab(final boolean admin) {
-        final AiUserPreferencesTab tab = new AiUserPreferencesTab(generalPresenter, client, securityContext(admin));
+    private AiUserPreferencesTab openedTab() {
+        final AiUserPreferencesTab tab = new AiUserPreferencesTab(generalPresenter, client);
         tab.read(stored.get());
         return tab;
-    }
-
-    private static ClientSecurityContext securityContext(final boolean admin) {
-        final ClientSecurityContext securityContext = Mockito.mock(ClientSecurityContext.class);
-        Mockito.when(securityContext.hasAppPermission(AppPermission.MANAGE_PROPERTIES_PERMISSION)).thenReturn(admin);
-        return securityContext;
     }
 
     // What pressing OK saves for the user.

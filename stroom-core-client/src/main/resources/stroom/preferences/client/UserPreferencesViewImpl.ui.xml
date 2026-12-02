@@ -9,10 +9,12 @@
         </g:FlowPanel>
         <tab:LayerContainerImpl ui:field="layerContainer" styleName="dock-max"/>
         <g:FlowPanel styleName="preferencesViewImpl-buttons button-group">
-            <b:Button ui:field="setAsDefault" addStyleNames="allow-focus" text="Set As Default"/>
-            <b:Button ui:field="revertToDefault" addStyleNames="allow-focus" text="Revert To Default"/>
+            <b:Button ui:field="revertToDefault" addStyleNames="allow-focus" text="Revert To Default"
+                      title="Put your settings on this tab back to the default"/>
+            <b:Button ui:field="setAsDefault" addStyleNames="allow-focus" text="Set As Default"
+                      title="Make the settings on this tab the default for everyone who hasn't chosen their own"/>
             <b:Button ui:field="applyToAllUsers" addStyleNames="allow-focus" text="Apply To All Users"
-                      title="Replace every user's settings on this tab with the defaults"/>
+                      title="Reset every user's settings on this tab to the default"/>
         </g:FlowPanel>
     </g:FlowPanel>
 </ui:UiBinder>
