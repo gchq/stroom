@@ -36,7 +36,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.IntPredicate;
 
-/// The confirmed event types whose rules no longer write the vendor's code as Data ([VendorCode]): the build still
+/// The confirmed event types whose rules no longer write the vendor's code as Data ([VendorCode]), nor as
+/// EventSource/Generator (where a field naming what emitted the event keeps it, searchable): the build still
 /// builds, and is warned, so the agent can put it back. Seen in eval cases 67 and 70 on Haiku: mappings saved whose
 /// rules for an event type had lost the Data the draft wrote for its code. A rule is an event type's by the sampled
 /// records it takes of each way of recognising the type ([CatalogueKept]), never by its name or conditions; the
@@ -44,6 +45,8 @@ import java.util.function.IntPredicate;
 /// [ConfirmedEventTypes]' to say. An event type read back from an existing pipeline ([EventType#EXISTING_PIPELINE])
 /// is held to nothing here: its rules write what that pipeline wrote.
 final class VendorCodeKept {
+
+    private static final String GENERATOR = "EventSource/Generator";
 
     private VendorCodeKept() {
         // Static only.
@@ -123,8 +126,9 @@ final class VendorCodeKept {
         return type.withTypeId(typeId).withRecognisedBy(List.of(way));
     }
 
-    // True when the rule (or common) carries the field as Data: an entry reading it as Data, one of the Data name
-    // its code is written under, or the rule's data list naming it.
+    // True when the rule (or common) carries the field where it is searched: an entry reading it as Data, one of
+    // the Data name its code is written under, the rule's data list naming it, or an entry writing it as
+    // EventSource/Generator (decided by the user 2026-12-02: what emitted the event, a namespace for its type ids).
     private static boolean writes(final TranslationMapping mapping, final EventRule rule, final String code) {
         if (rule.data() != null && rule.data().contains(code)) {
             return true;
@@ -138,7 +142,8 @@ final class VendorCodeKept {
             entries.addAll(mapping.common());
         }
         return entries.stream().anyMatch(entry -> entry.dataName() != null
-                                                  && (code.equals(entry.field()) || name.equals(entry.dataName())));
+                                                  && (code.equals(entry.field()) || name.equals(entry.dataName()))
+                                                  || GENERATOR.equals(entry.path()) && code.equals(entry.field()));
     }
 
     private static boolean jsonKeys(final TranslationMapping mapping, final String code) {

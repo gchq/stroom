@@ -83,6 +83,29 @@ class TestVendorCodeKept {
     }
 
     @Test
+    void theCodeWrittenAsTheGeneratorIsKeptWithoutADataCopy() {
+        // Decided by the user 2026-12-02: a recognising field written at EventSource/Generator (a Windows event's
+        // Source, a provider's Name) is the vendor's code kept, searchable there.
+        final String atGenerator = """
+                [{"name": "Authenticate-Logon", "when": [{"field": "event.code", "equals": "4624"}],
+                  "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
+                             {"path": "EventDetail/Authenticate/Action", "value": "Logon"}%s]}]""";
+
+        assertThat(VendorCodeKept.missing(mapping(atGenerator.formatted(
+                ", {\"path\": \"EventSource/Generator\", \"field\": \"event.code\"}")), RECORDS,
+                catalogue(logon()), null)).isEmpty();
+        assertThat(VendorCodeKept.missing(TranslationMapping.fromJson(JsonUtil.readValue("""
+                {"input": "json", "common": [{"path": "EventSource/Generator", "field": "event.code"}],
+                 "events": %s}""".formatted(atGenerator.formatted("")), Map.class)), RECORDS,
+                catalogue(logon()), null)).isEmpty();
+        // Written at another element, not searchable as the code: still warned of.
+        assertThat(VendorCodeKept.missing(mapping(atGenerator.formatted(
+                ", {\"path\": \"EventDetail/Description\", \"field\": \"event.code\"}")), RECORDS,
+                catalogue(logon()), null)).singleElement()
+                .satisfies(warning -> assertThat(warning).contains("event.code"));
+    }
+
+    @Test
     void theSourceTypeFieldAndNotConditionsAreNotTheVendorsCode() {
         final EventType logon = EventType.builder()
                 .typeId("Authenticate-Logon")
