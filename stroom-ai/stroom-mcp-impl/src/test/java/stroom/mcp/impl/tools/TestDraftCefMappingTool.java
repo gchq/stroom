@@ -137,7 +137,7 @@ class TestDraftCefMappingTool {
     private final XsltCompileCheck compileCheck = Mockito.mock(XsltCompileCheck.class);
     private final DraftCefMappingTool tool = new DraftCefMappingTool(agentInstructions, consent, eventStreams,
             world.stepping(), keptMappings, documentAccess, sources, saves, plan, compileCheck,
-            new CefChoices(Mockito.mock(SecurityContext.class)));
+            new CefChoices(Mockito.mock(SecurityContext.class)), () -> Mockito.mock(BuildRecords.class));
     private List<Map<String, Object>> instructions = List.of();
 
     @BeforeEach

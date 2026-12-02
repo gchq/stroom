@@ -129,6 +129,42 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void everySampleStreamIsReadWithTheSentinelTheBuildRecorded() {
+        // One sentinel per build (2026-12-02): recorded as ␁ (an earlier sample held ␀ in a value), and the build's
+        // Data Splitter splits on ␁, as the pipeline's one reader writes it for every stream. Read alone, each of
+        // these streams would get ␀, and the splitter would read none of their records.
+        world.records().rememberSeparatorSentinels(BUILD, "ACME", Map.of(0x00, 0x2401));
+        Mockito.when(sampleStreamTexts.read(List.of(7L, 8L))).thenReturn(new SampleStreamTexts.Texts(
+                orderedTexts("stream 7", nulFields("alice"), "stream 8", nulFields("bob")), List.of()));
+        final Map<String, Object> splitter = Map.of("kind", "delimited", "delimiter", "␁", "header",
+                List.of("time", "user", "action", "place"));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(7, 8), "splitter",
+                splitter), plain());
+
+        assertThat(listed).containsEntry("status", "listed");
+        assertThat(list(map(listed.get("evidence")).get("fields")))
+                .filteredOn(field -> "action".equals(field.get("field")))
+                .singleElement().satisfies(field -> assertThat(map(field.get("values"))).containsEntry("LOGIN", 2)
+                        .containsEntry("PAY RUN", 2).containsEntry("LOGOUT", 2));
+    }
+
+    private static String nulFields(final String user) {
+        return String.join("\n",
+                "2026-11-30 10:00:01\u0000" + user + " smith\u0000LOGIN\u0000Head office, floor 2",
+                "2026-11-30 10:05:12\u0000" + user + " jones\u0000PAY RUN\u0000Batch #42 (approved)",
+                "2026-11-30 10:07:40\u0000" + user + " white\u0000LOGOUT\u0000Head office, floor 2") + "\n";
+    }
+
+    private static Map<String, String> orderedTexts(final String k1, final String v1, final String k2,
+                                                    final String v2) {
+        final Map<String, String> texts = new LinkedHashMap<>();
+        texts.put(k1, v1);
+        texts.put(k2, v2);
+        return texts;
+    }
+
+    @Test
     void aStreamsJsonLineHoldingAnEscapedStackTraceIsReadAsItIs() {
         // Seen in user testing (2026-11-30): every call refused "This starts as JSON but isn't valid JSON" over a
         // JSON-lines feed whose part held one record, its JSON text holding an escaped stack trace, which survey_feed

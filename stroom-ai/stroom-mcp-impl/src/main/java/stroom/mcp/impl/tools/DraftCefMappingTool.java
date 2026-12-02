@@ -143,6 +143,7 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
     private final BuildPlan plan;
     private final XsltCompileCheck compileCheck;
     private final CefChoices choices;
+    private final Provider<BuildRecords> buildRecords;
     // The reviewed pipeline's inheritance; none in tests that make the tool themselves.
     private Provider<PipelineInheritance> inheritanceProvider;
 
@@ -157,7 +158,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                         final XsltSaves saves,
                         final BuildPlan plan,
                         final XsltCompileCheck compileCheck,
-                        final CefChoices choices) {
+                        final CefChoices choices,
+                        final Provider<BuildRecords> buildRecords) {
         this.agentInstructions = agentInstructions;
         this.consent = consent;
         this.eventStreams = eventStreams;
@@ -169,6 +171,7 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         this.plan = plan;
         this.compileCheck = compileCheck;
         this.choices = choices;
+        this.buildRecords = buildRecords;
     }
 
     /// Says which template a reviewed pipeline inherits from and flags an XSLT of its own where its template
@@ -323,7 +326,10 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
-            return JsonResults.of(draft(call, context, request(call)));
+            // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
+            return JsonResults.of(SeparatorSentinels.reading(buildRecords, SeparatorSentinels.buildOf(
+                    stringArg(call, BUILD_ARG), plan.currentBuild(context)), () -> draft(call, context,
+                    request(call))));
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
         } catch (final StreamReader.StreamReadException | PipelineUnreadableException e) {

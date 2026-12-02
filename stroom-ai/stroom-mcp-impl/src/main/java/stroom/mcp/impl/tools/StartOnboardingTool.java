@@ -208,7 +208,9 @@ class StartOnboardingTool extends AbstractBuiltInTool {
             if (!files.isEmpty() && samples == null && streamIds.isEmpty()) {
                 return JsonResults.of(filesFirst(context, sourceName, files, build, folders, kind));
             }
-            return JsonResults.of(start(context, sourceName, samples, build, folders, streamIds, kind));
+            // Field separators read as the sentinels the build recorded, if it has any (one per build, 2026-12-02).
+            return JsonResults.of(SeparatorSentinels.reading(() -> buildRecords, build, () -> start(context,
+                    sourceName, samples, build, folders, streamIds, kind)));
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
         }

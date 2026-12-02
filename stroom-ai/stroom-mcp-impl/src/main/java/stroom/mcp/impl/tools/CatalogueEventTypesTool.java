@@ -413,7 +413,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
-            final Map<String, Object> result = catalogue(call, context);
+            // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
+            final Map<String, Object> result = SeparatorSentinels.reading(buildRecords, stringArg(call, BUILD_ARG),
+                    () -> catalogue(call, context));
             // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
             // and gives its model the outline in the result's stub.
             final String build = stringArg(call, BUILD_ARG);
