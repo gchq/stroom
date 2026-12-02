@@ -83,6 +83,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
 
     private static final String FIELD_MAPPING = "Field mapping";
     private static final String REFERENCE_MAPS = "Reference maps";
+    private static final String DECORATION = "Decoration";
     private static final String NOT_AN_OBJECT = "field_descriptions is an object, {field: description}";
     // A link to a document, as the chat writes one: [name](?action=open-doc&docType=<type>&docUuid=<uuid>).
     private static final Pattern DOCUMENT_LINK = Pattern.compile(
@@ -535,6 +536,14 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                 }
             }
             body = KeptMapping.replaceSection(body, FIELD_MAPPING, generated, false);
+            if (translation) {
+                // A template's decoration step after the translation: its Events are what the pipeline writes, which
+                // the Field mapping (the translation's) doesn't show.
+                final Optional<String> decoration = sections.decorationSection(context, pipeline, streamIds);
+                if (decoration.isPresent()) {
+                    body = KeptMapping.replaceSection(body, DECORATION, decoration.get(), true);
+                }
+            }
         } else {
             final String stage = pipelineShapes.shape(pipelineUuid).stage();
             if ("indexing".equals(stage) || "discovery".equals(stage)) {

@@ -255,6 +255,45 @@ public class XsltLookupsTool extends AbstractWorkspaceTool {
         return ToolResult.text(sb.toString());
     }
 
+    /// The maps an XSLT looks up as a pipeline runs it, each with the pipeline's reference loaders that write it, in
+    /// short: for a pipeline's documentation (a template's decoration step).
+    ///
+    /// @param context  The call's context, for an XSLT the user has open unsaved in a chat.
+    /// @param xslt     The XSLT.
+    /// @param pipeline The pipeline that runs it.
+    /// @return A line each map looked up, e.g. `'USER_TO_PERSON', written by feed 'HR-REF' via 'Reference Loader'`
+    /// (`written by no loader of the pipeline` where none does); none if it makes no lookup.
+    /// @throws WorkspaceException if the XSLT can't be read, or isn't XML.
+    public List<String> mapsLookedUp(final ToolCallContext context, final DocRef xslt, final DocRef pipeline) {
+        final Analysis analysis = new Analysis(context);
+        final List<Lookup> lookups = analysis.lookups(xslt);
+        if (lookups == null) {
+            throw new WorkspaceException("XSLT '" + xslt.getName() + "' couldn't be read");
+        }
+        final List<Loader> loaders = analysis.loadersOf(pipeline);
+        final Set<String> lines = new LinkedHashSet<>();
+        for (final Lookup lookup : lookups) {
+            final List<String> writers = loaders.stream()
+                    .filter(loader -> loader.writes().stream().anyMatch(write -> writes(write, lookup.map())))
+                    .map(XsltLookupsTool::loaderInShort)
+                    .distinct()
+                    .toList();
+            lines.add(lookup.map().describe() + (writers.isEmpty()
+                    ? ", written by no loader of the pipeline"
+                    : ", written by " + String.join("; ", writers)));
+        }
+        analysis.importedCalls(xslt).forEach(call -> lines.add(call.said()));
+        logView(context, analysis);
+        return List.copyOf(lines);
+    }
+
+    // A loader in short: its feed and loader pipeline.
+    private static String loaderInShort(final Loader loader) {
+        return (loader.feed() == null
+                ? ""
+                : "feed '" + loader.feed().getName() + "' via ") + "'" + loader.pipeline().getName() + "'";
+    }
+
     private void report(final DocRef xslt,
                         final Set<DocRef> pipelines,
                         final Analysis analysis,

@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.cef.CefField;
@@ -50,6 +51,7 @@ import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamSummaries;
+import stroom.ai.impl.tools.streams.XsltLookupsTool;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docref.DocRef;
@@ -67,6 +69,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -89,6 +92,8 @@ class FieldMappingSections {
 
     /// The most records stepped for a section.
     static final int RECORDS = 200;
+    /// The most Events paths a decoration step adds that the Decoration section names.
+    static final int MAX_PATHS = 25;
 
     private final PipelineStepping stepping;
     private final DraftCefMappingTool cef;
@@ -105,6 +110,8 @@ class FieldMappingSections {
     private Provider<BuildPlan> planProvider;
     // Tells each XSLT's stage; none in tests that make this themselves.
     private XsltStages xsltStages;
+    // Reads the lookups an XSLT makes; none in tests that make this themselves (lookups then go unsaid).
+    private XsltLookupsTool xsltLookups;
 
     /// @param stepping        Steps the pipeline over the sample streams.
     /// @param cef             Steps a CEF pipeline, reading its lines and the Events they came from.
@@ -157,6 +164,119 @@ class FieldMappingSections {
     @Inject
     void setXsltStages(final XsltStages xsltStages) {
         this.xsltStages = xsltStages;
+    }
+
+    /// Reads the lookups an XSLT makes, for the Decoration section (set by injection; none in tests that make this
+    /// themselves).
+    ///
+    /// @param xsltLookups The lookups analysis.
+    @Inject
+    void setXsltLookups(final XsltLookupsTool xsltLookups) {
+        this.xsltLookups = xsltLookups;
+    }
+
+    /// The Decoration section of an events pipeline's documentation: each XSLT it inherits from its template that runs
+    /// after its translation (a template's decoration step), named and linked with its template, the maps it looks up
+    /// (with the reference loaders that write them, [XsltLookupsTool#mapsLookedUp]) and the Events paths it adds: those
+    /// in the Events it writes for the sample records that aren't in the Events it reads. Generated, never written by
+    /// the agent: the Field mapping documents the translation's Events only.
+    ///
+    /// @param context   The call's context.
+    /// @param pipeline  The pipeline documented.
+    /// @param streamIds The sample raw streams.
+    /// @return The section; empty where the pipeline inherits no XSLT after its translation.
+    Optional<String> decorationSection(final ToolCallContext context,
+                                       final PipelineDoc pipeline,
+                                       final List<Long> streamIds) {
+        final SteppedPipeline loaded = load(pipeline.getUuid());
+        final List<TranslationDoc> inherited = loaded.xsltsAfterOutput().stream()
+                .filter(TranslationDoc::inheritedFromTemplate)
+                .toList();
+        if (inherited.isEmpty()) {
+            return Optional.empty();
+        }
+        final StringBuilder section = new StringBuilder();
+        for (final TranslationDoc doc : inherited) {
+            section.append(section.isEmpty()
+                            ? ""
+                            : "\n")
+                    .append("After the translation, the Events pass through ").append(linked(doc.doc()))
+                    .append(" (element `").append(doc.element()).append("`), inherited from template ")
+                    .append(templateNamed(loaded, doc.setBy()).map(this::linked).orElse("'" + doc.setBy() + "'"))
+                    .append(": the template's, so a change to it is made there.\n\n")
+                    .append("- Lookups: ").append(lookupsOf(context, doc, loaded)).append('\n')
+                    .append("- Events paths it adds: ").append(pathsAdded(context, loaded, doc, streamIds))
+                    .append('\n');
+        }
+        return Optional.of(section.toString());
+    }
+
+    // A document as a link the documentation opens it by, or by name where the user can't find it.
+    private String linked(final DocRef docRef) {
+        final boolean found = documentAccessProvider.get().findDocRef(docRef.getUuid()).isPresent();
+        return found
+                ? StroomLinks.CHAT.document(docRef)
+                : "'" + docRef.getName() + "'";
+    }
+
+    // The template in the pipeline's chain whose layer set an XSLT, by its name.
+    private static Optional<DocRef> templateNamed(final SteppedPipeline pipeline, final String name) {
+        return pipeline.merged().templateChain().stream()
+                .filter(template -> template != null && Objects.equals(template.getName(), name))
+                .findFirst();
+    }
+
+    // The maps an inherited XSLT looks up, with the loaders that write them, in a line.
+    private String lookupsOf(final ToolCallContext context, final TranslationDoc doc, final SteppedPipeline pipeline) {
+        if (xsltLookups == null) {
+            return "not read";
+        }
+        try {
+            final List<String> maps = xsltLookups.mapsLookedUp(context, doc.doc(), pipeline.ref());
+            return maps.isEmpty()
+                    ? "none"
+                    : "map " + String.join("; map ", maps);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The lookups of {} weren't read: {}", doc.doc().getName(),
+                    e.getMessage()), e);
+            return "not read (" + e.getMessage() + ")";
+        }
+    }
+
+    // The Events paths an XSLT after the translation adds: in the Events it writes for the records stepped, not in
+    // those it reads, at most MAX_PATHS named.
+    private String pathsAdded(final ToolCallContext context,
+                              final SteppedPipeline pipeline,
+                              final TranslationDoc doc,
+                              final List<Long> streamIds) {
+        final PipelineStepping.Outputs stepped = steppedOutputs(context, pipeline, streamIds, doc.element(), null);
+        final Set<String> read = eventPaths(stepped.inputs().values());
+        final Set<String> written = eventPaths(stepped.outputs().values());
+        written.removeAll(read);
+        final int records = stepped.outputs().size();
+        if (written.isEmpty()) {
+            return "none in the " + records + " record(s) stepped";
+        }
+        final List<String> named = written.stream()
+                .sorted()
+                .limit(MAX_PATHS)
+                .map(path -> "`" + path + "`")
+                .toList();
+        return String.join(", ", named) + (written.size() > MAX_PATHS
+                ? " and " + (written.size() - MAX_PATHS) + " more"
+                : "") + " (from the " + records + " record(s) stepped)";
+    }
+
+    // Every path the Events hold, each Event's sections read as the Field mapping keys them (a Data by its Name).
+    private static Set<String> eventPaths(final Collection<String> outputs) {
+        final Set<String> paths = new LinkedHashSet<>();
+        for (final XmlElement event : EventFieldDocs.sampledEvents(outputs.stream()
+                .filter(Objects::nonNull)
+                .toList())) {
+            final List<String> sections = event.childElements().stream().map(XmlElement::localName).toList();
+            EventFieldDocs.eventValues(event, sections).keySet().forEach(key -> paths.add(key.xpath()));
+        }
+        return paths;
     }
 
     /// The Field mapping section generated from the kept mapping (stepped over the sample streams, with each Event

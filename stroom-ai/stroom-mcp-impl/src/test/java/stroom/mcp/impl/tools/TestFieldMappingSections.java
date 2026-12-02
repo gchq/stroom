@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.XsltStages;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.streams.StreamSummaries;
+import stroom.ai.impl.tools.streams.XsltLookupsTool;
 import stroom.ai.impl.tools.validation.HeldSchemas;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docref.DocRef;
@@ -103,6 +104,67 @@ class TestFieldMappingSections {
                 List.of(873L), FieldDocs.BY_EVENT_TYPE, new Descriptions()))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("streams ['873 (ACME, Events)'] hold no events");
+    }
+
+    @Test
+    void aTemplatesDecorationStepIsDocumentedWithItsLookupsAndThePathsItAdds() {
+        // Found 2026-12-02: the documentation never said a template's decoration step ran after the translation, so
+        // the paths it adds were documented nowhere.
+        final DocRef decorator = new DocRef(XsltDoc.TYPE, "dec", "Site Decoration");
+        final DocRef template = new DocRef(PipelineDoc.TYPE, "tpl", "Event Data (Decorated)");
+        final SteppedPipeline loaded = decorated(new MergedPipeline.TranslationDoc("decorationFilter", "XSLTFilter",
+                decorator, template.getName(), true), template);
+        Mockito.when(documentAccess.findDocRef("dec")).thenReturn(Optional.of(decorator));
+        Mockito.when(documentAccess.findDocRef("tpl")).thenReturn(Optional.of(template));
+        final String read = events("<TypeId>login</TypeId><Authenticate/>");
+        final String written = read.replace("<System>", "<Device><Location><Site>Paris</Site></Location></Device>"
+                                                         + "<System>")
+                .replace("<Authenticate/>", "<Authenticate/><Data Name=\"person\" Value=\"p-1\"/>");
+        Mockito.when(stepping.outputs(any(), any(), any(), eq("decorationFilter"), any(), anyInt()))
+                .thenReturn(new PipelineStepping.Outputs(Map.of("5:0", written), Map.of("5:0", read), false));
+        final XsltLookupsTool lookups = Mockito.mock(XsltLookupsTool.class);
+        Mockito.when(lookups.mapsLookedUp(any(), eq(decorator), any())).thenReturn(List.of(
+                "'USER_TO_PERSON' (resolved), written by feed 'HR-REF' via 'Reference Loader'"));
+        sections.setXsltLookups(lookups);
+
+        final Optional<String> section = sections.decorationSection(BuildToolCalls.context(), pipeline,
+                List.of(5L));
+
+        assertThat(section).hasValueSatisfying(text -> assertThat(text)
+                .contains("[Site Decoration](?action=open-doc&docType=XSLT&docUuid=dec) (element `decorationFilter`), "
+                          + "inherited from template [Event Data (Decorated)](?action=open-doc&docType=Pipeline"
+                          + "&docUuid=tpl): the template's")
+                .contains("- Lookups: map 'USER_TO_PERSON' (resolved), written by feed 'HR-REF' via 'Reference "
+                          + "Loader'")
+                .contains("- Events paths it adds: `EventDetail/Data[@Name='person']/@Value`, "
+                          + "`EventSource/Device/Location/Site` (from the 1 record(s) stepped)")
+                .doesNotContain("TimeCreated"));
+    }
+
+    @Test
+    void aDecorationStepThatAddsNothingOrThePipelinesOwnIsSaidSoOrLeftOut() {
+        final DocRef decorator = new DocRef(XsltDoc.TYPE, "dec", "Site Decoration");
+        final DocRef template = new DocRef(PipelineDoc.TYPE, "tpl", "Event Data (Decorated)");
+        decorated(new MergedPipeline.TranslationDoc("decorationFilter", "XSLTFilter", decorator, template.getName(),
+                true), template);
+        final String read = events("<TypeId>login</TypeId><Authenticate/>");
+        Mockito.when(stepping.outputs(any(), any(), any(), eq("decorationFilter"), any(), anyInt()))
+                .thenReturn(new PipelineStepping.Outputs(Map.of("5:0", read), Map.of("5:0", read), false));
+
+        // Documents the user can't find are named, not linked; with no lookups analysis, the lookups go unread.
+        assertThat(sections.decorationSection(BuildToolCalls.context(), pipeline, List.of(5L)))
+                .hasValueSatisfying(text -> assertThat(text)
+                        .contains("'Site Decoration' (element `decorationFilter`), inherited from template "
+                                  + "'Event Data (Decorated)'")
+                        .contains("- Lookups: not read")
+                        .contains("- Events paths it adds: none in the 1 record(s) stepped"));
+
+        // The pipeline's own step after its translation is its own to document, and no step at all is no section.
+        decorated(new MergedPipeline.TranslationDoc("decorationFilter", "XSLTFilter", decorator, "ACME-Events",
+                false), template);
+        assertThat(sections.decorationSection(BuildToolCalls.context(), pipeline, List.of(5L))).isEmpty();
+        Mockito.when(stepping.load("p").xsltsAfterOutput()).thenReturn(List.of());
+        assertThat(sections.decorationSection(BuildToolCalls.context(), pipeline, List.of(5L))).isEmpty();
     }
 
     @Test
@@ -307,6 +369,20 @@ class TestFieldMappingSections {
                                                                        + "own, committed to the cluster (confirmed "
                                                                        + "by them 2026-10-05, not agreed here).\n");
         assertThat(FieldMappingSections.agreedLine(pipeline)).isEmpty();
+    }
+
+    // The pipeline p, as stepping loads it: its template chain, and the XSLT after its translation.
+    private SteppedPipeline decorated(final MergedPipeline.TranslationDoc after, final DocRef template) {
+        final SteppedPipeline loaded = Mockito.mock(SteppedPipeline.class);
+        final MergedPipeline merged = Mockito.mock(MergedPipeline.class);
+        Mockito.when(merged.templateChain()).thenReturn(List.of(template, new DocRef(PipelineDoc.TYPE, "p",
+                "ACME-Events")));
+        Mockito.when(loaded.merged()).thenReturn(merged);
+        Mockito.when(loaded.name()).thenReturn("ACME-Events");
+        Mockito.when(loaded.ref()).thenReturn(new DocRef(PipelineDoc.TYPE, "p", "ACME-Events"));
+        Mockito.when(loaded.xsltsAfterOutput()).thenReturn(List.of(after));
+        Mockito.when(stepping.load("p")).thenReturn(loaded);
+        return loaded;
     }
 
     private static String events(final String detail) {

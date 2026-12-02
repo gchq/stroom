@@ -17,12 +17,10 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.processing.ErrorTriage;
-import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.validation.OutputSchemas;
 import stroom.ai.impl.tools.validation.SchemaErrors;
-import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.shared.stepping.SteppingResult;
 
 import java.util.ArrayList;
@@ -50,8 +48,6 @@ final class FinalEvents {
 
     /// Nothing judged: no XSLT follows the pipeline's translation.
     static final FinalEvents NONE = new FinalEvents(null, null, List.of(), Map.of(), Set.of());
-
-    private static final String XSLT_FILTER = "XSLTFilter";
 
     private final OutputSchemas outputSchemas;
     private final String translation;
@@ -84,45 +80,30 @@ final class FinalEvents {
     /// @param pipeline      The pipeline walked.
     /// @return The check for its records: [#NONE] when no XSLT follows its output element (its translation).
     static FinalEvents of(final OutputSchemas outputSchemas, final SteppedPipeline pipeline) {
-        final String translation = pipeline.outputElement();
-        final MergedPipeline merged = pipeline.merged();
-        final List<String> chain = merged.chain();
-        if (!chain.contains(translation)) {
+        final List<TranslationDoc> after = pipeline.xsltsAfterOutput();
+        if (after.isEmpty()) {
             return NONE;
         }
-        final Map<String, TranslationDoc> docs = new LinkedHashMap<>();
-        merged.translationDocs(pipeline.ref().getUuid()).stream()
-                .filter(doc -> XsltDoc.TYPE.equals(doc.doc().getType()))
-                .forEach(doc -> docs.putIfAbsent(doc.element(), doc));
-        // An XSLT element with no XSLT set passes its input through as it is (Stroom's own templates have an empty
-        // decoration step): nothing of it to judge.
-        final Set<String> after = merged.downstream(translation);
-        final List<String> stages = chain.stream()
-                .filter(after::contains)
-                .filter(id -> XSLT_FILTER.equals(pipeline.types().get(id)) && docs.containsKey(id))
-                .toList();
-        if (stages.isEmpty()) {
-            return NONE;
-        }
+        final List<String> stages = after.stream().map(TranslationDoc::element).toList();
         final Map<String, String> described = new LinkedHashMap<>();
         final Set<String> inherited = new HashSet<>();
-        for (final String stage : stages) {
-            final TranslationDoc doc = docs.get(stage);
-            if (doc.inheritedFromTemplate() || !pipeline.own().contains(stage)) {
-                inherited.add(stage);
+        for (final TranslationDoc doc : after) {
+            if (doc.inheritedFromTemplate()) {
+                inherited.add(doc.element());
             }
-            described.put(stage, describe(stage, doc, inherited.contains(stage)));
+            described.put(doc.element(), describe(doc));
         }
+        final String translation = pipeline.outputElement();
         return new FinalEvents(outputSchemas, translation, stages, described, inherited);
     }
 
     // An XSLT after the translation in words: its element, its XSLT, and whose it is.
-    private static String describe(final String element, final TranslationDoc doc, final boolean inherited) {
+    private static String describe(final TranslationDoc doc) {
         final String xslt = "XSLT '" + doc.doc().getName() + "'";
-        if (inherited) {
-            return element + " (" + xslt + ", inherited from template '" + doc.setBy() + "')";
+        if (doc.inheritedFromTemplate()) {
+            return doc.element() + " (" + xslt + ", inherited from template '" + doc.setBy() + "')";
         }
-        return element + " (" + xslt + ", the pipeline's own)";
+        return doc.element() + " (" + xslt + ", the pipeline's own)";
     }
 
     /// @param result The record's step.

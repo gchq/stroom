@@ -20,13 +20,17 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
+import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.XsltDoc;
 import stroom.pipeline.shared.data.PipelineReference;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
 
@@ -37,6 +41,7 @@ final class SteppedPipeline {
 
     static final String JSON_PARSER = "JSONParser";
     static final String ADD_ROOT_OBJECT = "addRootObject";
+    private static final String XSLT_FILTER = "XSLTFilter";
 
     private final MergedPipeline merged;
     private final List<String> mistyped;
@@ -135,6 +140,29 @@ final class SteppedPipeline {
     /// @return The element whose output is what the pipeline writes: the last of [#defaultOutputs()].
     String outputElement() {
         return defaultOutputs().getLast();
+    }
+
+    /// The XSLTs that run after its output element (its translation), in chain order: a template's decoration step,
+    /// say. An XSLT element with no XSLT set is left out: Stroom passes its input through as it is.
+    ///
+    /// @return Each with its element and whether it is inherited from a template; none where nothing follows.
+    List<TranslationDoc> xsltsAfterOutput() {
+        final String output = outputElement();
+        final List<String> chain = merged.chain();
+        if (!chain.contains(output)) {
+            return List.of();
+        }
+        final Map<String, TranslationDoc> docs = new LinkedHashMap<>();
+        merged.translationDocs(ref().getUuid()).stream()
+                .filter(doc -> XsltDoc.TYPE.equals(doc.doc().getType()))
+                .forEach(doc -> docs.putIfAbsent(doc.element(), doc));
+        final Set<String> after = merged.downstream(output);
+        return chain.stream()
+                .filter(after::contains)
+                .filter(id -> XSLT_FILTER.equals(types().get(id)))
+                .map(docs::get)
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     /// @return True if a JSON parser wraps everything in one root map, which makes a JSON array a single record.

@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ToolTestFixture;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.documents.DocumentLinksTool;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.shared.AiSteppingContext;
 import stroom.ai.shared.AiSteppingElement;
 import stroom.ai.shared.AiTabSnapshotPart;
@@ -54,6 +55,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestXsltLookupsTool {
 
@@ -171,6 +173,23 @@ class TestXsltLookupsTool {
                 .doesNotContain("Removed loader");
         // HOST_LONDON may be what the dynamic lookup uses, so it isn't flagged as unused.
         assertThat(result).doesNotContain("map 'HOST_LONDON' (resolved) written by");
+    }
+
+    @Test
+    void theMapsAnXsltLooksUpAreSaidInShortWithTheLoadersThatWriteThem() {
+        // For a pipeline's documentation of its template's decoration step (2026-12-02).
+        final XsltLookupsTool tool = new XsltLookupsTool(fixture.workspace, () -> fixture.dependencyService,
+                () -> docFinder, fixture.documentAccess(), fixture.auditLog(), tabSnapshots);
+
+        final List<String> maps = tool.mapsLookedUp(ToolCalls.inChat(1, fixture.workspace), mainXslt, child);
+
+        assertThat(maps).containsExactly(
+                "'USER_TO_EMAIL' (resolved), written by feed 'USER-REF' via 'User loader'",
+                "'NO_SUCH_MAP' (resolved), written by no loader of the pipeline",
+                "dynamic: HOST_… (from concat('HOST_', @site)), written by 'Host loader'");
+        // An XSLT that can't be read is refused, not taken for one that looks nothing up.
+        assertThatThrownBy(() -> tool.mapsLookedUp(ToolCalls.inChat(1, fixture.workspace),
+                new DocRef(XsltDoc.TYPE, "gone", "Gone"), child)).isInstanceOf(WorkspaceException.class);
     }
 
     @Test
