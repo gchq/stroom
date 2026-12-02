@@ -616,6 +616,13 @@ class PipelineStepping {
         return UnvalidatedOutput.of(outputSchemas, pipeline);
     }
 
+    /// @param pipeline The pipeline about to be walked.
+    /// @return The check of the Events as it writes them, after the XSLTs that follow its translation (a template's
+    /// decoration step, say), for each record.
+    FinalEvents finalEvents(final SteppedPipeline pipeline) {
+        return FinalEvents.of(outputSchemas, pipeline);
+    }
+
     /// @param pipeline A pipeline.
     /// @return The scope of the source type group whose pipeline it is (its source type field, the registry's rows
     /// and the group's source types), where its XSLT keeps the group's mapping; empty for any other pipeline.

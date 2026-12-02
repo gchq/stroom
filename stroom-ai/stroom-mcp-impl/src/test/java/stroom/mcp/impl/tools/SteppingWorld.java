@@ -183,6 +183,42 @@ final class SteppingWorld {
                 .addLink("translationFilter", "xmlWriter"));
     }
 
+    /// Makes the template an events one whose decoration step, an XSLT the template sets (`Site Decoration`), follows
+    /// the translation, as a site's templates may have: then a schema filter, or none (an XML writer).
+    ///
+    /// @param schemaFilter True for a schema filter after the decoration step.
+    void withTemplateDecorator(final boolean schemaFilter) {
+        final String last = schemaFilter
+                ? "schemaFilter"
+                : "xmlWriter";
+        pipeline(TEMPLATE, "Event Data (Decorated)", null, new PipelineDataBuilder()
+                .addElement(new PipelineElement("dsParser", "DSParser"))
+                .addElement(new PipelineElement("translationFilter", "XSLTFilter"))
+                .addElement(new PipelineElement("decorationFilter", "XSLTFilter"))
+                .addElement(new PipelineElement(last, schemaFilter
+                        ? "SchemaFilter"
+                        : "XMLWriter"))
+                .addProperty(new PipelineProperty("decorationFilter", "xslt",
+                        new PipelinePropertyValue(new DocRef(XsltDoc.TYPE, "dec", "Site Decoration"))))
+                .addLink("dsParser", "translationFilter")
+                .addLink("translationFilter", "decorationFilter")
+                .addLink("decorationFilter", last));
+    }
+
+    /// @return A step that found the record, the translation filter giving the first output and the template's
+    /// decoration step, reading it, the second.
+    static SteppingResult decorated(final long stream,
+                                    final long part,
+                                    final long record,
+                                    final String translated,
+                                    final String decorated) {
+        final Map<String, SharedElementData> elements = new LinkedHashMap<>();
+        elements.put("translationFilter", new SharedElementData("<records/>", translated, null, false, false, true));
+        elements.put("decorationFilter", new SharedElementData(translated, decorated, null, false, false, true));
+        return new SteppingResult("s", null, null, new StepLocation(stream, part, record),
+                new SharedStepData(null, elements), null, true, null, false, true);
+    }
+
     /// Makes [#outputSchemas] check every record's Events against event-logging 4.1.0, failing them where said.
     ///
     /// @param fails True to fail every record's Events, at /Events/Event/EventDetail.

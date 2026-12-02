@@ -333,7 +333,7 @@ class StepSampleTool extends AbstractBuiltInTool {
                         final boolean search,
                         final EmptyFields emptyFields) {
         final Walked walked = new Walked(keepOutputs, stepping.unvalidatedOutput(pipeline),
-                stepping.passedOver(pipeline), eventTypes, search, emptyFields);
+                stepping.finalEvents(pipeline), stepping.passedOver(pipeline), eventTypes, search, emptyFields);
         final CallProgress progress = CallProgress.of(context);
         final int share = ceilDiv(cap, Math.max(1, streamIds.size()));
         int n = 0;
@@ -490,6 +490,11 @@ class StepSampleTool extends AbstractBuiltInTool {
         found.addAll(SteppingVerdicts.emptyOutput(result, outputElement, key));
         found.addAll(walked.unvalidated.markers(output, key));
         found.addAll(walked.unvalidated.eventMarkers(result, key));
+        if (!sifted.passedOver()) {
+            // The Events as the pipeline writes them: a template's decoration step after the translation may drop or
+            // break them.
+            found.addAll(walked.finalEvents.markers(result, key));
+        }
         walked.markers.addAll(found);
         walked.records.add(new Stepped(key, found.size(), sifted.passedOver()));
         if (walked.keepOutputs) {
@@ -557,6 +562,7 @@ class StepSampleTool extends AbstractBuiltInTool {
         if (!judged.isEmpty() && walked.wroteEvents == judged.size() && walked.wroteAnEvent == 0) {
             SteppingVerdicts.block(summary, SteppingVerdicts.noEvents(outputElement, judged));
         }
+        SteppingVerdicts.block(summary, walked.finalEvents.noEvents());
         if (judged.isEmpty() && !keys.isEmpty()) {
             SteppingVerdicts.block(summary, SteppingVerdicts.allPassedOver(outputElement, keys,
                     walked.passedOver));
@@ -577,6 +583,7 @@ class StepSampleTool extends AbstractBuiltInTool {
         result.put("draft_code_used", PipelineStepping.draftCodeUsed(draftCode));
         result.putAll(summary);
         walked.unvalidated.eventsSaid().ifPresent(said -> result.put("events_schema_check", said));
+        walked.finalEvents.said().ifPresent(said -> result.put("final_events_check", said));
         final List<String> alwaysEmpty = walked.emptyFields == null
                 ? List.of()
                 : walked.emptyFields.alwaysEmpty();
@@ -768,6 +775,8 @@ class StepSampleTool extends AbstractBuiltInTool {
         private final List<String> outputs = new ArrayList<>();
         // Checks each record's output where no schema filter in the pipeline does.
         private final UnvalidatedOutput unvalidated;
+        // Checks the Events as the pipeline writes them, after the XSLTs that follow its translation.
+        private final FinalEvents finalEvents;
         // The records a source type group's pipeline passed over.
         private final PassedOverRecords passedOver;
 
@@ -787,12 +796,14 @@ class StepSampleTool extends AbstractBuiltInTool {
 
         private Walked(final boolean keepOutputs,
                        final UnvalidatedOutput unvalidated,
+                       final FinalEvents finalEvents,
                        final PassedOverRecords passedOver,
                        final SteppedEventTypes eventTypes,
                        final boolean search,
                        final EmptyFields emptyFields) {
             this.keepOutputs = keepOutputs;
             this.unvalidated = unvalidated;
+            this.finalEvents = finalEvents;
             this.passedOver = passedOver;
             this.eventTypes = eventTypes;
             this.search = search;

@@ -22,6 +22,8 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.tools.validation.OutputSchemas;
+import stroom.ai.impl.tools.validation.SchemaErrors;
 import stroom.docstore.api.DocFinder;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaRow;
@@ -148,6 +150,84 @@ class TestStepSampleTool {
         assertThat(String.valueOf(result.get("events_schema_check"))).contains("No schema filter follows "
                                                                               + "translationFilter",
                 "2 of 2 record(s) failed it");
+    }
+
+    @Test
+    void aTemplatesDecoratorThatDropsEveryEventIsBlockingAndNamed() {
+        // Found 2026-12-02: only the translation's output was judged, so a template's decoration step that dropped
+        // every Event stepped clean, its own errors at most a review (an inherited element's).
+        world.withTemplateDecorator(true);
+        world.stepper = (stream, at) -> at.getRecordIndex() < 2
+                ? SteppingWorld.decorated(stream, 0, at.getRecordIndex(), AN_EVENT, EMPTY_EVENTS)
+                : null;
+
+        final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(result.get("verdict")).isEqualTo("blocking");
+        final Map<String, Object> group = groups(result).getFirst();
+        assertThat(group.get("reason")).isEqualTo("No record kept an Event at the final Events stage");
+        assertThat(List.of(group.get("element"), group.get("own_element"), group.get("count")))
+                .containsExactly("decorationFilter", false, 2);
+        assertThat(firstMessage(group)).contains("XSLT 'Site Decoration', inherited from template 'Event Data "
+                                                 + "(Decorated)'", "the user's to fix", FinalEvents.BROKE);
+        assertThat(String.valueOf(result.get("final_events_check"))).contains("translationFilter",
+                "decorationFilter", "2 of 2 record(s) lost their Events there");
+    }
+
+    @Test
+    void aTemplatesDecoratorThatWritesNothingOrInvalidEventsIsBlocking() {
+        // With no schema filter after it, the decoration step's invalid Events were written as they were.
+        world.withTemplateDecorator(false);
+        Mockito.when(world.outputSchemas.checkEvents(any())).thenAnswer(inv -> Optional.of(
+                new OutputSchemas.Checked("event-logging:3", "file://event-logging-v4.1.0.xsd",
+                        String.valueOf((Object) inv.getArgument(0)).contains("Junk")
+                                ? List.of(new SchemaErrors.SchemaError(3, "/Events/Event/Junk",
+                                "Invalid content was found starting with element 'Junk'"))
+                                : List.of())));
+        world.stepper = (stream, at) -> switch ((int) at.getRecordIndex()) {
+            case 0 -> SteppingWorld.decorated(stream, 0, 0, AN_EVENT, "");
+            case 1 -> SteppingWorld.decorated(stream, 0, 1, AN_EVENT,
+                    "<Events xmlns=\"event-logging:3\"><Event><Junk/></Event></Events>");
+            default -> null;
+        };
+
+        final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(result.get("verdict")).isEqualTo("blocking");
+        // One group a kind of message: the record it wrote nothing for, and the one whose Events it broke.
+        assertThat(groups(result)).hasSize(2).allSatisfy(group -> {
+            assertThat(group.get("reason")).asString()
+                    .startsWith("An XSLT after the translation drops or breaks the Events the translation wrote");
+            assertThat(List.of(group.get("class"), group.get("element"))).containsExactly("blocking",
+                    "decorationFilter");
+        });
+        assertThat(groups(result)).extracting(TestStepSampleTool::firstMessage)
+                .anySatisfy(message -> assertThat(message).startsWith(SteppingVerdicts.NO_ELEMENTS))
+                .anySatisfy(message -> assertThat(message).contains("/Events/Event/Junk", "where the translation's "
+                                                                                        + "pass it"));
+        assertThat(result.get("records_with_errors")).isEqualTo(2);
+        assertThat(String.valueOf(result.get("final_events_check"))).contains("0 of 1 record(s) lost",
+                "1 failed the schema there");
+    }
+
+    @Test
+    void aTemplatesDecoratorThatKeepsTheEventsStepsCleanAndSaysWhatWasJudged() {
+        world.withTemplateDecorator(true);
+        world.stepper = (stream, at) -> at.getRecordIndex() < 2
+                ? SteppingWorld.decorated(stream, 0, at.getRecordIndex(), AN_EVENT,
+                "<Events xmlns=\"event-logging:3\"><Event><EventSource><Location/></EventSource></Event></Events>")
+                : null;
+
+        final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(result.get("verdict")).isEqualTo("clean");
+        assertThat(String.valueOf(result.get("final_events_check"))).contains("all 2 record(s) kept their Events");
+        // With no step after the translation, nothing more is judged or said.
+        final SteppingWorld plain = new SteppingWorld();
+        plain.records(1, AN_EVENT);
+        final ToolResult said = new StepSampleTool(plain.stepping()).execute(BuildToolCalls.call(StepSampleTool.NAME,
+                "{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}"), plain.context());
+        assertThat(BuildToolCalls.json(said.text())).doesNotContainKey("final_events_check");
     }
 
     @Test

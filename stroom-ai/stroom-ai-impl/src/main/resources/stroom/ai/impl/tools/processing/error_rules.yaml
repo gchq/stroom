@@ -76,6 +76,10 @@ rules:
   # (UnvalidatedOutput): processing writes them as they are, invalid (2026-11-25).
   - {message: 'no schema filter after the translation checks its Events', class: blocking,
      reason: "The translation's Events fail the event-logging schema (or the environment's fork of it), and no schema filter in the pipeline checks them, so processing writes them as they are, invalid. Fix the translation so its Events are valid, then step again"}
+  # The Events as the pipeline writes them, after an XSLT that follows the translation (a template's decoration step),
+  # checked by the step tools (FinalEvents): one that drops or breaks them blocks, inherited or not (2026-12-02).
+  - {message: 'drops or breaks the Events the translation wrote', class: blocking,
+     reason: "An XSLT after the translation drops or breaks the Events the translation wrote, so processing writes them that way. The message names the XSLT and whose it is: one inherited from the template (its decoration step) is the template's, the user's to fix, not the translation's"}
   # An XSLT's records:2, reference-data:2 or kafka-records:1 output checked by the step tools where no schema filter
   # does (UnvalidatedOutput): the element after it drops what doesn't fit, with no error (Stroom's Indexing template
   # has no schema filter).
