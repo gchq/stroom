@@ -6063,10 +6063,14 @@ Summarises streams in one of two ways:
   `max_events` (default 200, at most 2,000).
 * **Returns**: errors: `streams` by id, each `stream_id`, `error_streams`, `verdict`, `groups_by_class`, `groups`,
   `unread`, or `error` for a stream that couldn't be summarised. Events: `events`, `event_types`, `type_ids`,
-  `actions`, `path_population`, `data_names`, `hint`.
+  `actions`, `path_population`, `data_names`, `nested_data` (each outermost Data holding Data: `share`, `names`,
+  `keys` by their path from it, at most 50; only where there is any), `hint`.
 * **Refuses**: no stream ids or one that isn't a whole number; another `kind`; no View Data; an events summary
   failing.
-* **Notes**: `StreamSummaries.summariseEvents` also works out shares by action and each path's values (up to 500 a
+* **Notes**: Paths name each Data they pass through by its Name (`Data[@Name='Roles']/Data/...`), a position's step
+  with no predicate, so a list's items share one path; a Data holding Data with no Value is no path of its own
+  (2026-12-02: seen in eval case 134, nested Data profiled as `.../Data/Data/Data`, its names and positions lost).
+  `StreamSummaries.summariseEvents` also works out shares by action and each path's values (up to 500 a
   path, `values_by_path`) for the tools' own use; the reply leaves them out. The shares by action
   (`path_population_by_action`, `type_ids_by_action`) let an index's Field mapping document a field that only some
   kinds of event have under each kind that has it (`IndexFieldDocs`): seen in testing, `source.ip` (from
@@ -8792,6 +8796,20 @@ stay in the plan (the index maps them) but the XSLT calls the template instead o
 their types, are read from the shared XSLT itself, found by name as Stroom resolves the import, else typed as
 keyword with a note.
 
+**Nested Data.** A Data holding Data (a structured old/new value, written as a Data per key, per name or per
+position) is planned by its shape in the sample (`NestedData`; decided by the user, 2026-12-02), after the example
+renames the rest so its names follow the plan's style: names the same in each event (at most 10, most of them in
+every event holding it) are a keyword field each, from `<nested Data>/Data/Data[@Name='<name>']/@Value` (a
+position's step has no predicate, so a list's items pool into one field of several values), named after the side
+(Before/After), the Data's Name and the key's names (`after.strong_authentication_method.method_type`; ECS under the
+source's namespace); names that vary between events are one `flattened` field for Elasticsearch (its keys searched
+as `<field>.<name>` in Elasticsearch itself, e.g. Kibana; Stroom lists no flattened field, so its searches and the
+tools, ES|QL included, don't read it, and the index's documentation and verification leave it out), and are left out
+of a Lucene index, which has no dynamic mapping. At most 30 named fields of nested Data a plan (past them, flattened) and
+10 flattened; a nested Data a field already reads is left to it. `nested_data` says what was planned for each and
+what was left out. A flattened field (`"type": "flattened"`, its source the nested Data) can be given in
+`extra_fields` too; a Lucene plan holding one is refused.
+
 **Stand-ins for none.** For Elasticsearch, values in planned fields that look like stand-ins for none (`-`, `N/A`;
 `Placeholders`) are put to the user in one form: index each as missing, as null, or as written. Answers are kept
 for the session per index and go into the plan's `stand_ins`; without forms, `warnings` say to ask. Seen: W3C logs'
@@ -9178,6 +9196,8 @@ Checks a user's Elasticsearch index template (or an existing index's mapping), w
 as Elasticsearch composes them, against the documents the candidate indexing pipeline writes
 (`TemplateCheck.compare`): does it apply to the pipeline's index, and can it take every field written (types, date
 formats, IPs, the `dynamic` setting, value/object clashes, `@timestamp` for data streams, fields renamed or dropped).
+The keys written under a `flattened` field are its own, not fields the template lacks; a note says Stroom's own search
+can't search or show it.
 Each mismatch comes back as a change to make, mostly to the indexing XSLT, to put to the user before anything is
 changed. A compatible index template (one with `index_patterns`) is agreed as `propose_index_template`'s is: shown,
 then confirmed, then kept. A compatible mapping is not agreed: the hint says to give it to `propose_index_template`
