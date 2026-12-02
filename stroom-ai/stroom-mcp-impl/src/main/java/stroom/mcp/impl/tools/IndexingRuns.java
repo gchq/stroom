@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
@@ -29,6 +30,7 @@ import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.meta.shared.Meta;
+import stroom.meta.shared.Status;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.processor.shared.ProcessorFilter;
 import stroom.util.json.JsonUtil;
@@ -69,6 +71,10 @@ class IndexingRuns {
 
     /// The details key for an index this pipeline wrote to before, which is dropped (or emptied) by the user first.
     static final String ALREADY_INDEXED = "already indexed";
+    /// The details key for a further run that adds Events streams new to the index, with nothing dropped.
+    static final String ADDS = "adds to the index";
+    /// The details key for why an index this pipeline wrote to starts fresh, where a further run was asked for.
+    static final String WHY_FRESH = "why it starts fresh";
 
     // What Elasticsearch says when it refuses the writes themselves: the account, or an index it won't make.
     private static final Pattern REFUSED = Pattern.compile(
@@ -328,6 +334,41 @@ class IndexingRuns {
                           final Map<String, Object> destination,
                           final DocRef lucene,
                           final List<ProcessorFilter> filters) {
+        return freshIndex(pipeline, destination, lucene, filters, null);
+    }
+
+    /// What a further run of a pipeline that indexed before needs of its index (decided by the user, 2026-12-02: a
+    /// build's indexing takes stream ids only, so more Events come by further runs). Events streams new to the index
+    /// are added to it, nothing dropped, while the indexing code it was written with is unchanged ([IndexingCode])
+    /// and none of the Events it indexed has been superseded since (the translation processed their raw streams
+    /// again, so their documents would stand beside the new Events'). Otherwise, as [#freshIndex], saying why. The
+    /// streams it indexed before are refused before this ([ProcessorFilterWrites#alreadyProcessed]):
+    /// reprocess_streams takes those, and starts fresh.
+    ///
+    /// @param pipeline    The indexing pipeline.
+    /// @param destination Its Elasticsearch destination, or null.
+    /// @param lucene      Its Lucene index, or null.
+    /// @param filters     Its processor filters.
+    /// @param streamIds   The Events streams to index, none of them indexed by it before.
+    /// @param codeChanged Why its indexing code isn't the code its index was written with; empty when it is.
+    /// @return The details for the approval (`adds to the index`, or what [#freshIndex] gives with why), and whether
+    /// the build's own Lucene index is emptied first.
+    /// @throws ToolRefusal for a production Elasticsearch index.
+    FreshIndex furtherRun(final PipelineDoc pipeline,
+                          final Map<String, Object> destination,
+                          final DocRef lucene,
+                          final List<ProcessorFilter> filters,
+                          final List<Long> streamIds,
+                          final Optional<String> codeChanged) {
+        return freshIndex(pipeline, destination, lucene, filters, new Further(streamIds, codeChanged));
+    }
+
+    // As freshIndex, and for a further run, its streams added where nothing calls for a fresh start.
+    private FreshIndex freshIndex(final PipelineDoc pipeline,
+                                  final Map<String, Object> destination,
+                                  final DocRef lucene,
+                                  final List<ProcessorFilter> filters,
+                                  final Further further) {
         if (destination != null) {
             productionIndexes.refuseProduction(pipeline, destination);
         }
@@ -343,6 +384,15 @@ class IndexingRuns {
                                         + "holds nothing of this pipeline's: nothing is dropped. Approve only once "
                                         + "what refused it is fixed, or it is refused again");
             return new FreshIndex(details, false);
+        }
+        if (further != null) {
+            final Optional<String> why = whyFresh(filters, further);
+            if (why.isEmpty()) {
+                // Short: the approval form holds a few hundred characters.
+                details.put(ADDS, "yes, beside what it holds; nothing dropped (indexing code unchanged)");
+                return new FreshIndex(details, false);
+            }
+            details.put(WHY_FRESH, why.get());
         }
         if (destination != null) {
             final String index = String.valueOf(destination.get("index name"));
@@ -393,6 +443,45 @@ class IndexingRuns {
         return shards.stream().mapToLong(IndexShard::getDocumentCount).sum();
     }
 
+    // Why a further run's index starts fresh, rather than taking the streams beside what it holds: the indexing code
+    // changed, a filter selected Events by what they are (what it indexed can't be told), or Events it indexed were
+    // superseded since. Empty when none of these.
+    private Optional<String> whyFresh(final List<ProcessorFilter> filters, final Further further) {
+        if (further.codeChanged().isPresent()) {
+            return further.codeChanged();
+        }
+        final Set<Long> indexed = new TreeSet<>();
+        for (final ProcessorFilter filter : filters) {
+            final Set<Long> selected = ProcessorFilterWrites.selectedIds(ProcessorFilterWrites.expressionOf(filter));
+            if (selected.isEmpty()) {
+                return Optional.of("filter " + filter.getId() + " of this pipeline selected Events by what they are, "
+                                   + "not by id, so which Events the index holds can't be told");
+            }
+            indexed.addAll(selected);
+        }
+        final List<Meta> earlier = streamProcessing.metas(List.copyOf(indexed));
+        final List<Long> superseded = earlier.stream()
+                .filter(meta -> meta.getStatus() == Status.DELETED)
+                .map(Meta::getId)
+                .toList();
+        if (!superseded.isEmpty()) {
+            return Optional.of("Events stream(s) " + ToolText.repr(superseded) + " this pipeline indexed were "
+                               + "superseded since (their raw streams processed again), and their documents are "
+                               + "still in the index");
+        }
+        final Set<Long> rawIndexed = new TreeSet<>();
+        earlier.forEach(meta -> NullSafe.consume(meta.getParentMetaId(), rawIndexed::add));
+        final List<Long> again = streamProcessing.metas(further.streamIds()).stream()
+                .filter(meta -> meta.getParentMetaId() != null && rawIndexed.contains(meta.getParentMetaId()))
+                .map(Meta::getId)
+                .toList();
+        if (!again.isEmpty()) {
+            return Optional.of("Events stream(s) " + ToolText.repr(again) + " are of raw streams whose Events this "
+                               + "pipeline indexed before: those documents are still in the index");
+        }
+        return Optional.empty();
+    }
+
     // The ids of the pipeline's elements of a type, in order.
     private static Set<String> elementsOf(final MergedPipeline merged, final String type) {
         final Set<String> ids = new LinkedHashSet<>();
@@ -436,6 +525,11 @@ class IndexingRuns {
     ///                `earlier runs`).
     /// @param empty   True if the build's own Lucene index is emptied (its shards deleted) once approved.
     record FreshIndex(Map<String, String> details, boolean empty) {
+
+    }
+
+    // A further run: its Events streams, and why the indexing code isn't the code the index was written with.
+    private record Further(List<Long> streamIds, Optional<String> codeChanged) {
 
     }
 

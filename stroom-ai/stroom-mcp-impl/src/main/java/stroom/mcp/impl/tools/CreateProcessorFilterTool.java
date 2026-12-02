@@ -120,6 +120,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     private Provider<IndexingHolds> holdsProvider;
     // Dates the code processed; none in tests that make the tool themselves.
     private Provider<EventsFreshness> freshnessProvider;
+    // The code an indexing pipeline last indexed with; none in tests that make the tool themselves (a further run
+    // then starts its index fresh).
+    private Provider<IndexingCode> indexingCodeProvider;
     // The time now, which a feed scope's window ends at unless the call says otherwise.
     private LongSupplier clockMs = System::currentTimeMillis;
 
@@ -178,6 +181,13 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         this.freshnessProvider = freshness;
     }
 
+    /// @param indexingCode Keeps the code an indexing pipeline last indexed with, so a further run adds to its index
+    ///                     while that code is unchanged.
+    @Inject
+    void setIndexingCode(final Provider<IndexingCode> indexingCode) {
+        this.indexingCodeProvider = indexingCode;
+    }
+
     /// @param clockMs The time now, for tests: a feed scope's window ends at it unless the call says otherwise.
     void setClock(final LongSupplier clockMs) {
         this.clockMs = clockMs;
@@ -198,10 +208,11 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                              + ProcessorFilterWrites.MAX_FEED_FILTER_TASKS + " tasks at a time; streams arriving "
                              + "later are processed once promoted. An indexing pipeline takes stream_ids only. "
                              + "Streams the pipeline already processed are refused: use reprocess_streams for those. "
-                             + "An indexing pipeline whose earlier Events have since been superseded (the "
-                             + "translation processed their raw streams again) still has their documents in its "
-                             + "index: a drop_first reply comes before the approval, with what the cluster admin "
-                             + "drops (a build's own Lucene index holding only those is emptied, its shards "
+                             + "An indexing pipeline's further run adds Events streams new to its index while its "
+                             + "indexing code, index plan and template are unchanged since it last indexed. If they "
+                             + "changed, or Events it indexed were superseded since (the translation processed "
+                             + "their raw streams again), a drop_first reply comes before the approval, saying why "
+                             + "and what the cluster admin drops (a build's own Lucene index is emptied, its shards "
                              + "deleted, with no such step). The sample's first run into an Elasticsearch index "
                              + "that already exists holding documents (made by something else) gets an "
                              + "index_exists reply before anything is asked or processed: not a translation "
@@ -422,13 +433,15 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (existingNote != null) {
             details.put(ExistingIndexes.EXISTING_INDEX, existingNote);
         }
-        // A sample indexed into an index this pipeline already wrote to: the index starts fresh, dropped first
-        // (asked for by the user). Not a feed's filter beside an earlier one (a backfill, then new data): those add
-        // to the index.
+        // Events indexed into an index this pipeline already wrote to: new Events streams are added while its
+        // indexing code is unchanged and none it indexed was superseded (decided by the user, 2026-12-02: a build's
+        // indexing takes stream ids only, so more Events come by further runs); otherwise the index starts fresh,
+        // dropped first (asked for by the user). The streams it indexed before were refused above (sampleScope).
         final DocRef lucene = indexingRuns.luceneIndex(pipelineUuid).orElse(null);
         boolean clear = false;
         if (!streamIds.isEmpty() && (destination != null || lucene != null) && !filters.isEmpty()) {
-            final IndexingRuns.FreshIndex fresh = indexingRuns.freshIndex(pipeline, destination, lucene, filters);
+            final IndexingRuns.FreshIndex fresh = indexingRuns.furtherRun(pipeline, destination, lucene, filters,
+                    streamIds, indexingCodeChanged(pipeline));
             details.putAll(fresh.details());
             clear = fresh.empty();
         }
@@ -511,10 +524,19 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         recordCode(run.ref().getUuid());
         final ProcessorFilter created = filterWrites.createFilter(run.ref(), run.expression(), run.priority(),
                 run.scope().maxTasks(), run.scope().minMs(), run.scope().maxMs(), true);
+        if ((run.destination() != null || run.lucene() != null) && indexingCodeProvider != null) {
+            indexingCodeProvider.get().record(run.pipeline());
+        }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("filter_id", created.getId());
         result.putAll(run.common());
         result.put("enabled", true);
+        if (details.containsKey(IndexingRuns.ADDS)) {
+            result.put("index_run", "added: these Events streams are new to the index, and its indexing code is "
+                                    + "unchanged since this pipeline last indexed, so nothing was dropped");
+        } else if (details.containsKey(IndexingRuns.WHY_FRESH)) {
+            result.put("index_run", "started fresh: " + details.get(IndexingRuns.WHY_FRESH));
+        }
         result.put("hint", "Processing has started: wait_for_processing with filter_id=" + created.getId() + "."
                            + (run.scope().maxMs() != null
                 ? " " + FEED_WINDOW
@@ -603,6 +625,15 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                 : "feed " + feed + " (" + streamType + ") streams created " + bounds.said();
         return new Scope(ProcessorFilterWrites.allOf(children), said, ProcessorFilterWrites.MAX_FEED_FILTER_TASKS,
                 bounds.minMs(), bounds.maxMs());
+    }
+
+    // Why the indexing pipeline's code isn't the code its index was last written with; taken as changed where it
+    // can't be told.
+    private Optional<String> indexingCodeChanged(final PipelineDoc pipeline) {
+        if (indexingCodeProvider == null) {
+            return Optional.of("the code this pipeline indexed with before isn't known");
+        }
+        return indexingCodeProvider.get().changedSince(pipeline);
     }
 
     // Whether a feed scope's default stream type is Events: the pipeline indexes them.

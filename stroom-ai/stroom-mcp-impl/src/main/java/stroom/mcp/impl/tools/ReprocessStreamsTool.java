@@ -73,6 +73,8 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
     private Provider<EventsFreshness> freshnessProvider;
     // Reads the cluster's index templates; none in tests that make the tool themselves.
     private Provider<ClusterTemplates> clusterTemplatesProvider;
+    // Keeps the code an indexing pipeline last indexed with; none in tests that make the tool themselves.
+    private Provider<IndexingCode> indexingCodeProvider;
 
     @Inject
     ReprocessStreamsTool(final ProcessorFilterWrites filterWrites,
@@ -114,6 +116,13 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
     @Inject
     void setClusterTemplates(final Provider<ClusterTemplates> clusterTemplates) {
         this.clusterTemplatesProvider = clusterTemplates;
+    }
+
+    /// @param indexingCode Keeps the code an indexing pipeline last indexed with: what a reprocess writes its index
+    ///                     with, so create_processor_filter's further runs add to it while that code is unchanged.
+    @Inject
+    void setIndexingCode(final Provider<IndexingCode> indexingCode) {
+        this.indexingCodeProvider = indexingCode;
     }
 
     @Override
@@ -316,6 +325,9 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         recordCode(pipelineUuid);
         final ProcessorFilter created = filterWrites.createFilter(ref, expression,
                 ProcessorFilterWrites.DEFAULT_PRIORITY, maxTasks, null, true);
+        if ((destination != null || lucene != null) && indexingCodeProvider != null) {
+            indexingCodeProvider.get().record(pipeline);
+        }
         final Map<String, Object> result = result(created, pipeline, streamIds, maxTasks, true);
         result.put("hint", "wait_for_processing with filter_id=" + created.getId() + " so only this run's outputs "
                            + "count." + reindexHint(verified, runningIndexing(ref)));

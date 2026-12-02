@@ -135,6 +135,8 @@ final class ProcessingWorld {
     final IndexingRuns indexingRuns;
     final SampleStreamTexts sampleStreamTexts;
     final PromotionProcessing promotion;
+    // The code each indexing pipeline last indexed with, kept in its build record entry.
+    final IndexingCode indexingCode;
 
     ProcessingWorld() {
         final FeedAccess feedAccess = Mockito.mock(FeedAccess.class);
@@ -160,6 +162,9 @@ final class ProcessingWorld {
         indexingRuns = new IndexingRuns(world.pipelineShapes, world.guard(), streamProcessing,
                 () -> indexResource, streamId -> errorTexts.getOrDefault(streamId, ""), existingIndexes,
                 productionIndexes);
+        indexingCode = new IndexingCode(new EventsFreshness(world.pipelineShapes, world.documentAccess, null,
+                world::guard, null, world::records), new KeptMappings(world.pipelineShapes, world.documentAccess),
+                world.guard(), world.records());
         sampleStreamTexts = new SampleStreamTexts(feeds.streamReader, world.documentAccess, AiConfig::new);
         promotion = new PromotionProcessing(filterWrites, streamProcessing, pipelineOutputs, agreements,
                 indexingRuns, pipelineDocs, productionIndexes, () -> FEED_MADE + 100_000_000L);
@@ -178,6 +183,7 @@ final class ProcessingWorld {
                 indexingRuns, agreements, pipelineOutputs, world.pipelineShapes, sampleStreamTexts, world.records(),
                 feeds.consent, feeds.plan);
         tool.setClusterTemplates(() -> clusterTemplates);
+        tool.setIndexingCode(() -> indexingCode);
         tool.setClock(() -> NOW);
         return tool;
     }
@@ -187,6 +193,7 @@ final class ProcessingWorld {
         final ReprocessStreamsTool tool = new ReprocessStreamsTool(filterWrites, sources, approvals, indexingRuns,
                 agreements, sampleStreamTexts, feeds.consent, feeds.plan, world.records());
         tool.setClusterTemplates(() -> clusterTemplates);
+        tool.setIndexingCode(() -> indexingCode);
         return tool;
     }
 

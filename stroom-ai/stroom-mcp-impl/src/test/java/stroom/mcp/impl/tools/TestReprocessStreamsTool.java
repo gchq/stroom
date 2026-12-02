@@ -254,6 +254,25 @@ class TestReprocessStreamsTool {
     }
 
     @Test
+    void reprocessingStillDropsTheIndexAndRecordsItsCodeForFurtherRuns() {
+        // Reprocessing indexes streams already in the index: it starts fresh whatever the code (decided by the user,
+        // 2026-12-02). The index is then written by the current code, so a further run of new Events adds to it.
+        elasticReprocess();
+        w.indexingCode.record(w.pipelineDoc("p1"));
+
+        final Gated gated = reprocessed(Map.of("stream_ids", List.of(5), "source_pipeline_uuid", "ev"));
+
+        assertThat(gated.statuses()).containsExactly("drop_first", "needs_approval");
+        assertThat(gated.gates().getFirst()).doesNotContainKey("why_not_added");
+        w.world.docs.put("p1", w.pipelineDoc("p1").copy()
+                .pipelineData(w.layer("p1", "xsltFilter", "XSLTFilter").data())
+                .build());
+        assertThat(w.indexingCode.changedSince(w.pipelineDoc("p1"))).isPresent();
+        reprocessed(Map.of("stream_ids", List.of(5), "source_pipeline_uuid", "ev"));
+        assertThat(w.indexingCode.changedSince(w.pipelineDoc("p1"))).isEmpty();
+    }
+
+    @Test
     void reprocessingIntoElasticsearchIsRefusedWhileNoMatchingTemplateIsOnTheCluster() {
         // As create_processor_filter (decision 13, 2026-12-01): indexing before the template is committed makes the
         // index with a dynamic mapping the template can't change later.

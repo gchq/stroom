@@ -269,6 +269,10 @@ class ProcessingApprovals {
         out.put("status", "drop_first");
         out.put("pipeline", pipeline.getName());
         out.put("already_indexed", details.get(IndexingRuns.ALREADY_INDEXED));
+        if (details.containsKey(IndexingRuns.WHY_FRESH)) {
+            // A further run of new Events: why they aren't added beside what the index holds.
+            out.put("why_not_added", details.get(IndexingRuns.WHY_FRESH));
+        }
         UserActionEntries.withEntries(out, drop);
         out.put("hint", "Nothing has been processed. Before this pipeline indexes again, the index it wrote to must "
                         + "be dropped, so it starts fresh with the agreed template's mapping: an existing index (or "

@@ -22,6 +22,7 @@ import stroom.ai.impl.AiBuildsConfig;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.docref.DocRef;
+import stroom.index.shared.LuceneIndexDoc;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.Status;
 import stroom.processor.shared.ProcessorFilter;
@@ -358,6 +359,200 @@ class TestCreateProcessorFilterTool {
         assertThat(String.valueOf(gated.gates().getLast().get("summary"))).contains("once the index is dropped");
         assertThat(gated.result().get("enabled")).isEqualTo(true);
         assertThat(w.created).hasSize(1);
+    }
+
+    @Test
+    void aFurtherRunOfNewEventsAddsToTheIndexWhileItsIndexingCodeIsUnchanged() {
+        // Seen in eval 142 (2026-12-02): the sample's 50 Events indexed and verified, the rest of the survey window
+        // could only come by a second stream-id run (a build's indexing takes stream ids only), which asked for the
+        // index to be dropped; the user declined, and nothing more was ever indexed.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        final Gated first = gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        assertThat(first.result().get("enabled")).isEqualTo(true);
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+
+        final Gated second = gatedThrough(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"));
+
+        assertThat(second.statuses()).containsExactly("needs_approval");
+        final Map<String, Object> details = details(second.gates().getFirst());
+        assertThat(details).doesNotContainKeys(IndexingRuns.ALREADY_INDEXED, IndexingRuns.WHY_FRESH);
+        assertThat(String.valueOf(details.get(IndexingRuns.ADDS))).contains("nothing dropped")
+                .contains("indexing code unchanged");
+        assertThat(String.valueOf(second.result().get("index_run"))).startsWith("added: ")
+                .contains("nothing was dropped");
+        assertThat(w.created).hasSize(2);
+        assertThat(ProcessorFilterWrites.selectedIds(w.lastExpression())).containsExactly(7L);
+    }
+
+    @Test
+    void aFurtherRunStillNeedsTheTemplateOnTheCluster() {
+        // Decision 13 holds for every run, a further one too.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        w.elasticIndexDoc("ecs-acme-v2", "ecs-acme-v2");
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+        w.elasticIndexDoc("ecs-acme-v2", null);
+
+        final ToolResult called = call(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"),
+                BuildToolCalls.user(Map.of("value", true)).context());
+
+        assertThat(called.text()).contains("No index template matching Elasticsearch index 'ecs-acme-v2'");
+        assertThat(w.created).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pipeline", "template"})
+    void aFurtherRunAfterTheIndexingCodeChangedDropsTheIndexFirst(final String changed) {
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+        if ("pipeline".equals(changed)) {
+            w.world.docs.put("p1", w.pipelineDoc("p1").copy()
+                    .pipelineData(w.layer("p1", "xsltFilter", "XSLTFilter").data())
+                    .build());
+        } else {
+            // The template's body changed: the index keeps the mapping it was made with.
+            w.world.docs.put("p1", w.pipelineDoc("p1").copy()
+                    .description(ProcessingWorld.withAgreed(ProcessingWorld.agreed(
+                            "PUT _index_template/ecs-acme-v2\n{\"priority\":500}")))
+                    .build());
+        }
+
+        final Gated second = gatedThrough(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"));
+
+        assertThat(second.statuses()).containsExactly("drop_first", "needs_approval");
+        assertThat(String.valueOf(second.gates().getFirst().get("why_not_added")))
+                .contains("changed since this pipeline last indexed");
+        assertThat(details(second.gates().getLast())).doesNotContainKey(IndexingRuns.ADDS);
+        assertThat(String.valueOf(second.result().get("index_run"))).startsWith("started fresh: ");
+    }
+
+    @Test
+    void aTemplateAgreedAgainUnchangedIsNoChangeOfTheIndexingCode() {
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+        final Map<String, Object> again = ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}");
+        again.put("agreed", "2026-12-02T01:00:00Z");
+        w.world.docs.put("p1", w.pipelineDoc("p1").copy().description(ProcessingWorld.withAgreed(again)).build());
+
+        final Gated second = gatedThrough(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"));
+
+        assertThat(second.statuses()).containsExactly("needs_approval");
+    }
+
+    @Test
+    void aFurtherRunAfterEventsItIndexedWereSupersededDropsTheIndexFirst() {
+        // The reason the drop exists (seen in testing): the translation amended and its sample processed again, the
+        // new Events indexed beside the superseded Events' documents.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(w.streams.get(6L).copy().status(Status.DELETED).build());
+        w.stream(8, "ACME-EVENTS", "Events", "ev", 4L);
+
+        final Gated second = gatedThrough(Map.of("stream_ids", List.of(8), "source_pipeline_uuid", "ev"));
+
+        assertThat(second.statuses()).containsExactly("drop_first", "needs_approval");
+        assertThat(String.valueOf(second.gates().getFirst().get("why_not_added")))
+                .contains("Events stream(s) [6] this pipeline indexed were superseded since");
+    }
+
+    @Test
+    void aFurtherRunOfEventsOfARawStreamItIndexedDropsTheIndexFirst() {
+        // Events of the same raw stream from another run of the translation, the earlier ones not (yet) marked
+        // superseded: their records are in the index already.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(8, "ACME-EVENTS", "Events", "ev", 4L);
+
+        final Gated second = gatedThrough(Map.of("stream_ids", List.of(8), "source_pipeline_uuid", "ev"));
+
+        assertThat(second.statuses()).containsExactly("drop_first", "needs_approval");
+        assertThat(String.valueOf(second.gates().getFirst().get("why_not_added")))
+                .contains("Events stream(s) [8] are of raw streams whose Events this pipeline indexed before");
+    }
+
+    @Test
+    void streamsAFurtherRunIndexedBeforeAreRefusedForReprocessing() {
+        // Duplicates are refused before the index is considered (L-04): indexing them again is a reprocess, which
+        // starts the index fresh.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+
+        final ToolResult called = call(Map.of("stream_ids", List.of(6, 7), "source_pipeline_uuid", "ev"),
+                BuildToolCalls.user(Map.of("value", true)).context());
+
+        assertThat(called.isError()).isTrue();
+        assertThat(called.text()).contains("has already processed stream(s) [6]", "reprocess_streams");
+        assertThat(w.created).hasSize(1);
+    }
+
+    @Test
+    void aFurtherRunOfAPipelineThatIndexedBeforeItsCodeWasRecordedDropsTheIndexFirst() {
+        // Indexed before the code was recorded (or by a run this server didn't record): taken as other code.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        w.idFilter("p1", 3, 5);
+
+        final Gated gated = gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+
+        assertThat(gated.statuses()).containsExactly("drop_first", "needs_approval");
+        assertThat(String.valueOf(gated.gates().getFirst().get("why_not_added"))).contains("isn't known");
+    }
+
+    @Test
+    void anotherPipelinesFirstRunIntoAnIndexHoldingDocumentsStopsAsBefore() {
+        // A different pipeline into the same index: its first run, as before (index_exists), whatever p1 recorded.
+        elasticInBuild(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n{}"));
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        final DocRef p2 = new DocRef(P1.getType(), "p2", "Acme-2");
+        w.pipeline(p2, true, ProcessingWorld.withAgreed(ProcessingWorld.agreed("PUT _index_template/ecs-acme-v2\n"
+                                                                               + "{}")));
+        w.elastic("p2");
+        w.steppedClean(p2);
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+        w.presences.put("ecs-acme-v2", dataStream(1L));
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("pipeline_uuid", "p2");
+        arguments.put("stream_ids", List.of(7));
+        arguments.put("source_pipeline_uuid", "ev");
+
+        final ToolResult called = w.createTool().execute(BuildToolCalls.call(CreateProcessorFilterTool.NAME,
+                JsonUtil.writeValueAsString(arguments)), BuildToolCalls.user(Map.of("value", true)).context());
+
+        assertThat(ProcessingWorld.json(called)).containsEntry("status", ExistingIndexes.STATUS);
+        assertThat(w.created).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aLuceneIndexTakesAFurtherRunAsElasticsearchDoes(final boolean codeChanged) {
+        final DocRef index = w.world.inBuild(ProcessingWorld.BUILD, LuceneIndexDoc.TYPE, "ACME-INDEX", "i-1");
+        w.pipeline(P1, true, "Indexes Acme.");
+        w.lucene("p1", index);
+        w.steppedClean(P1);
+        w.pipeline(EV, true, null);
+        w.translation("ev");
+        w.stream(6, "ACME-EVENTS", "Events", "ev", 4L);
+        gatedThrough(Map.of("stream_ids", List.of(6), "source_pipeline_uuid", "ev"));
+        w.stream(7, "ACME-EVENTS", "Events", "ev", 5L);
+        if (codeChanged) {
+            w.world.docs.put("p1", w.pipelineDoc("p1").copy()
+                    .pipelineData(w.layer("p1", "xsltFilter", "XSLTFilter").data())
+                    .build());
+        }
+
+        final Gated second = gatedThrough(Map.of("stream_ids", List.of(7), "source_pipeline_uuid", "ev"));
+
+        // The build's own Lucene index is emptied once approved, with no drop_first round.
+        assertThat(second.statuses()).containsExactly("needs_approval");
+        final Map<String, Object> details = details(second.gates().getFirst());
+        if (codeChanged) {
+            assertThat(details).containsKey("earlier documents").doesNotContainKey(IndexingRuns.ADDS);
+            assertThat(String.valueOf(details.get(IndexingRuns.WHY_FRESH))).contains("changed since");
+        } else {
+            assertThat(details).containsKey(IndexingRuns.ADDS).doesNotContainKey("earlier documents");
+        }
     }
 
     @Test
