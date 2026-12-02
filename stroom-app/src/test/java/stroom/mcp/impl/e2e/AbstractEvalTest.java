@@ -2700,18 +2700,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                             .findFirst()
                             .orElse(null);
             final List<String> stale = new ArrayList<>();
-            int lastSave = -1;
+            final int lastSave = lastTranslationSave(calls, translation == null
+                    ? Set.of()
+                    : pipelineXslts(translation));
             int lastDocumented = -1;
             for (int i = 0; i < calls.size(); i++) {
                 final McpTestClient.Called call = calls.get(i);
-                if (Boolean.TRUE.equals(call.result().isError())) {
-                    continue;
-                }
-                if (TRANSLATION_SAVES.contains(call.tool()) && call.arguments().get("index_plan") == null
-                    && call.arguments().get("build") != null) {
-                    lastSave = i;
-                } else if ("write_documentation".equals(call.tool()) && translation != null
-                           && translation.equals(call.arguments().get("pipeline_uuid"))) {
+                if (!Boolean.TRUE.equals(call.result().isError())
+                    && "write_documentation".equals(call.tool()) && translation != null
+                    && translation.equals(call.arguments().get("pipeline_uuid"))) {
                     lastDocumented = i;
                 }
             }
@@ -2740,6 +2737,42 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             score.genericCheck("build_checks_ran", false, e.getClass().getSimpleName() + ": "
                                                           + firstLines(e.getMessage()));
         }
+    }
+
+    /// The last of a build's calls that saved its translation XSLT: a save ([#TRANSLATION_SAVES]) for the build,
+    /// done, whose result names an XSLT the translation pipeline runs. A save's arguments don't tell: `save_xslt`
+    /// saves an indexing XSLT without `index_plan` when it takes the plan kept for the session.
+    ///
+    /// @param calls            The build's own tool calls, in the order made.
+    /// @param translationXslts The UUIDs of the XSLTs its translation pipeline runs.
+    /// @return The call's index in `calls`, or -1 if none did.
+    static int lastTranslationSave(final List<McpTestClient.Called> calls, final Set<String> translationXslts) {
+        int lastSave = -1;
+        for (int i = 0; i < calls.size(); i++) {
+            final McpTestClient.Called call = calls.get(i);
+            final String saved = savedXslt(call.result().structuredContent());
+            if (!Boolean.TRUE.equals(call.result().isError()) && TRANSLATION_SAVES.contains(call.tool())
+                && call.arguments().get("build") != null && saved != null && translationXslts.contains(saved)) {
+                lastSave = i;
+            }
+        }
+        return lastSave;
+    }
+
+    // The UUID of the XSLT a save's result names: build_translation_xslt's and rebuild_mapping's `saved` (null when
+    // nothing was saved), save_xslt's own `uuid`.
+    private static String savedXslt(final Object result) {
+        if (!(result instanceof final Map<?, ?> map)) {
+            return null;
+        }
+        if (map.containsKey("saved")) {
+            return map.get("saved") instanceof final Map<?, ?> saved
+                    ? (String) saved.get("uuid")
+                    : null;
+        }
+        return map.get("uuid") instanceof final String uuid
+                ? uuid
+                : null;
     }
 
     // The Elasticsearch requests the calls' results gave (a text starting PUT, POST or DELETE, anywhere in a result)

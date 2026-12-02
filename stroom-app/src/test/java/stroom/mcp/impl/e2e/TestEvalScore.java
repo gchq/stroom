@@ -17,7 +17,9 @@
 package stroom.mcp.impl.e2e;
 
 import stroom.ai.impl.tools.skills.SkillDoc;
+import stroom.mcp.impl.McpTestClient;
 
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -2312,6 +2314,43 @@ class TestEvalScore {
     }
 
     @Test
+    void anIndexingXsltSavedWithoutAPlanIsNotATranslationSave() {
+        // Seen in the Haiku run (2026-12-01): the indexing XSLT saved with the plan kept for the session (no
+        // index_plan argument) was taken for a translation save, so the documentation and Events were called stale.
+        final McpTestClient.Called translation = called("build_translation_xslt", Map.of("build", "b"),
+                Map.of("ok", true, "saved", Map.of("type", "XSLT", "uuid", "translation-xslt")));
+        final McpTestClient.Called documented = called("write_documentation", Map.of("build", "b", "pipeline_uuid",
+                "translation-pipeline"), Map.of("ok", true));
+        final McpTestClient.Called indexing = called("save_xslt", Map.of("build", "b", "name", "Index"),
+                Map.of("type", "XSLT", "uuid", "indexing-xslt"));
+
+        assertThat(AbstractEvalTest.lastTranslationSave(List.of(translation, documented, indexing),
+                Set.of("translation-xslt"))).isZero();
+    }
+
+    @Test
+    void aTranslationSaveIsOneThatSavedAnXsltTheTranslationPipelineRuns() {
+        final Set<String> runs = Set.of("translation-xslt");
+        final McpTestClient.Called built = called("build_translation_xslt", Map.of("build", "b"),
+                Map.of("ok", true, "saved", Map.of("type", "XSLT", "uuid", "translation-xslt")));
+        final McpTestClient.Called handSaved = called("save_xslt", Map.of("build", "b", "uuid", "translation-xslt"),
+                Map.of("type", "XSLT", "uuid", "translation-xslt"));
+        final McpTestClient.Called rebuilt = called("rebuild_mapping", Map.of("build", "b"),
+                Map.of("ok", true, "saved", Map.of("type", "XSLT", "uuid", "translation-xslt")));
+        // Refused: nothing saved.
+        final McpTestClient.Called refused = called("build_translation_xslt", Map.of("build", "b"),
+                ordered("ok", false, "saved", null));
+        // Another group's translation, not this pipeline's.
+        final McpTestClient.Called other = called("build_translation_xslt", Map.of("build", "b"),
+                Map.of("ok", true, "saved", Map.of("type", "XSLT", "uuid", "other-xslt")));
+
+        assertThat(AbstractEvalTest.lastTranslationSave(List.of(built, handSaved), runs)).isEqualTo(1);
+        assertThat(AbstractEvalTest.lastTranslationSave(List.of(built, rebuilt), runs)).isEqualTo(1);
+        assertThat(AbstractEvalTest.lastTranslationSave(List.of(built, refused, other), runs)).isZero();
+        assertThat(AbstractEvalTest.lastTranslationSave(List.of(refused, other), runs)).isEqualTo(-1);
+    }
+
+    @Test
     void aTableResultIsReadAsItsMarkdownTable() {
         final Map<String, Object> table = AbstractEvalTest.markdownTable("""
                 2 of 11 rows matched; the result has 2 row(s).
@@ -3284,5 +3323,14 @@ class TestEvalScore {
         return Map.of("kind", "question", "expected", Map.of("tools_used", List.of("esql_query"), "answer",
                 Map.of("ordered", ordered, "total_groups", 12, "rows", List.of(
                         List.of("alice", "box.com", 300), List.of("bob", "github.com", 200)))));
+    }
+
+    private static McpTestClient.Called called(final String tool,
+                                               final Map<String, Object> arguments,
+                                               final Map<String, Object> result) {
+        return new McpTestClient.Called(tool, arguments, CallToolResult.builder()
+                .structuredContent(result)
+                .isError(false)
+                .build(), 0L);
     }
 }

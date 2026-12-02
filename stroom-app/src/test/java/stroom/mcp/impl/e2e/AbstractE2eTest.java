@@ -1750,6 +1750,20 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         });
     }
 
+    /// The XSLTs a pipeline runs, its own and those its templates set.
+    ///
+    /// @param pipeline The pipeline's UUID.
+    /// @return Their UUIDs; none if the pipeline isn't found.
+    Set<String> pipelineXslts(final String pipeline) {
+        return asUser(admin, () -> MergedPipeline.load(pipelineAccess, pipeline)
+                .map(merged -> merged.translationDocs(pipeline).stream()
+                        .map(MergedPipeline.TranslationDoc::doc)
+                        .filter(doc -> XsltDoc.TYPE.equals(doc.getType()))
+                        .map(DocRef::getUuid)
+                        .collect(Collectors.toSet()))
+                .orElse(Set.of()));
+    }
+
     /// A pipeline property naming a document, as Stroom keeps it.
     ///
     /// @param element  An element.
