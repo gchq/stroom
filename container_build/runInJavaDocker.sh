@@ -200,13 +200,6 @@ dest_dir="/builder/shared"
 
 docker_group_id="$(stat -c '%g' /var/run/docker.sock)"
 
-echo -e "${GREEN}HOME ${BLUE}${HOME}${NC}"
-echo -e "${GREEN}Host IP ${BLUE}${host_ip}${NC}"
-echo -e "${GREEN}User ID ${BLUE}${user_id}${NC}"
-echo -e "${GREEN}Group ID ${BLUE}${group_id}${NC}"
-echo -e "${GREEN}Host repo root dir ${BLUE}${host_abs_repo_dir}${NC}"
-echo -e "${GREEN}Docker group id ${BLUE}${docker_group_id}${NC}"
-
 # Create a persistent vol for the home dir, idempotent
 docker volume create builder-home-dir-vol
 
@@ -214,7 +207,15 @@ docker volume create builder-home-dir-vol
 # will pull images
 docker_login
 
-echo "${GRP_START}Setting up buildx caching"
+echo "${GRP_START}Preparing for docker buildx build"
+
+echo -e "${GREEN}HOME ${BLUE}${HOME}${NC}"
+echo -e "${GREEN}Host IP ${BLUE}${host_ip}${NC}"
+echo -e "${GREEN}User ID ${BLUE}${user_id}${NC}"
+echo -e "${GREEN}Group ID ${BLUE}${group_id}${NC}"
+echo -e "${GREEN}Host repo root dir ${BLUE}${host_abs_repo_dir}${NC}"
+echo -e "${GREEN}Docker group id ${BLUE}${docker_group_id}${NC}"
+
 # Make a hash of these things and effectively use this as the cache key for
 # buildx so any change makes it ignore a previous cache.
 cache_key=
@@ -276,12 +277,14 @@ build_args=(
 echo "Using docker build_args: " "${build_args[@]}"
 
 echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
+start_secs=$SECONDS
 time docker buildx build \
   --tag "${image_tag}" \
   "${build_args[@]}" \
   "${cache_args[@]}" \
   --load \
   "${local_repo_root}/container_build/docker_java"
+echo "${GREEN}Build completed in ${BLUE}$((SECONDS - start_secs))s${NC}"
 
 end_log_group
 
@@ -372,3 +375,5 @@ docker run \
   "${image_tag}" \
   "${run_cmd[@]}"
 
+echo -e "${GREEN}Finished running image ${BLUE}${image_tag}${NC} with command${BLUE}" \
+  "${run_cmd[@]}" "${NC}"

@@ -168,7 +168,7 @@ start_services() {
 # show_services_start_output shows once they have started.
 start_services_in_background() {
   services_log_file="$(mktemp)"
-  echo -e "${GREEN}Starting [$*] in the background${NC}"
+  echo -e "Starting [$*] in the background${NC}"
   # All background output goes into a file rather than console
   start_services "$@" > "${services_log_file}" 2>&1 &
   services_pid=$!
