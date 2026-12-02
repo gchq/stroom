@@ -122,7 +122,7 @@ class IndexingHolds {
     /// `ok: false` for the Events it would index ([#held]).
     ///
     /// @param pipeline  The pipeline a processor filter or reprocess is for.
-    /// @param streamIds The streams it would process; none for a feed-wide run.
+    /// @param streamIds The Events streams it would process (an indexing run in a build is given its streams).
     /// @return The refusal; empty for any other pipeline, or when no such check is recorded.
     Optional<String> heldRun(final DocRef pipeline, final List<Long> streamIds) {
         try {
@@ -133,19 +133,17 @@ class IndexingHolds {
             // Said by the tool's own checks of the pipeline.
             return Optional.empty();
         }
-        return held(guard.buildOf(pipeline).orElse(null), streamIds);
+        return held(streamIds);
     }
 
     /// Why indexing these Events is refused, when check_events last reported `ok: false` for Events the current
     /// code of the pipeline that wrote them made.
     ///
-    /// @param build     The indexing pipeline's build, or null.
-    /// @param streamIds The Events streams to index; none for a feed-wide run, which indexes what every pipeline
-    ///                  of the build writes.
-    /// @return The refusal; empty when no such check is recorded.
-    Optional<String> held(final String build, final List<Long> streamIds) {
+    /// @param streamIds The Events streams to index.
+    /// @return The refusal; empty when no such check is recorded, or no streams are given.
+    Optional<String> held(final List<Long> streamIds) {
         final Map<String, List<Long>> failed = new LinkedHashMap<>();
-        for (final DocRef pipeline : writers(build, streamIds)) {
+        for (final DocRef pipeline : writers(streamIds)) {
             buildRecords.checkFailed(pipeline).ifPresent(streams -> failed.put(
                     NullSafe.nonBlankStringElse(pipeline.getName(), pipeline.getUuid()), streams));
         }
@@ -161,19 +159,12 @@ class IndexingHolds {
                            + "then check_events over the new Events: indexing is refused until it passes.");
     }
 
-    // The pipelines whose Events these are: each stream's, or every pipeline of the build for a feed-wide run.
-    private List<DocRef> writers(final String build, final List<Long> streamIds) {
+    // The pipelines whose Events these are, each stream's. An indexing run in a build is always given its streams
+    // (create_processor_filter refuses a feed for one; reprocess_streams takes streams only).
+    private List<DocRef> writers(final List<Long> streamIds) {
         final List<DocRef> found = new ArrayList<>();
-        if (NullSafe.isEmptyCollection(streamIds)) {
-            if (NullSafe.isNonBlankString(build)) {
-                guard.folderContents(build).stream()
-                        .filter(doc -> PipelineDoc.TYPE.equals(doc.type()))
-                        .forEach(doc -> found.add(new DocRef(PipelineDoc.TYPE, doc.uuid(), doc.name())));
-            }
-            return found;
-        }
         final Set<String> uuids = new TreeSet<>();
-        for (final Long streamId : streamIds) {
+        for (final Long streamId : NullSafe.list(streamIds)) {
             streamReader.metaRow(streamId)
                     .map(MetaRow::getMeta)
                     .map(Meta::getPipelineUuid)
