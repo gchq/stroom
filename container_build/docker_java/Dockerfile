@@ -33,24 +33,6 @@ ARG PLANT_ERD_VERSION="v0.4.13"
 ARG PLANT_ERD_URL="https://github.com/sue445/plant_erd/releases/download/${PLANT_ERD_VERSION}/plant_erd_linux_amd64"
 ARG PLANT_ERD_BINARY="/builder/plant_erd_linux_amd64"
 
-# Pass in the uid/gid of the running user so we can use the same user id
-# in the container so that any files created can be read outside the
-# container.
-ARG USER_ID
-ARG GROUP_ID
-# The gid of the docker group on the host, needed so we can add our
-# non-root user to it to get access to the docker.sock
-ARG DOCKER_GROUP_ID
-
-# Pass in the abs path to the repo root on the docker host
-# Needed to allow us to mount it in containers we spawn from here.
-ARG HOST_REPO_DIR
-
-# The IP/hostname of the docker host so we can comminicate with other containers
-# via the host's address
-# The name DOCKER_HOST is used by docker so don't use that.
-ARG DOCKER_HOST_IP
-
 ENV LANG=en_GB.UTF-8
 
 CMD [ "id" ]
@@ -77,12 +59,15 @@ RUN set -eu; \
       rsync \
       shadow-utils;
 
-# As this container will be trying to use the docker cli to run/interact with other
-# containers we need to add our non-root user to the docker group i.e. the same gid as
-# on the host, but may have a different name or that gid in the container or none at all.
-# If we have the gid then find its name and add the user to it, if not create a group
-# with that gid then add the user.
-# We need this membership to have access to docker.sock.
+# Pass in the uid/gid of the running user so we can use the same user id
+# in the container so that any files created can be read outside the
+# container.
+ARG USER_ID
+ARG GROUP_ID
+# The gid of the docker group on the host, needed so we can add our
+# non-root user to it to get access to the docker.sock
+ARG DOCKER_GROUP_ID
+
 RUN set -eu; \
     curl -Ls "${PLANTUML_URL}" -o "/builder/plantuml.jar"; \
     curl -Ls "${PLANT_ERD_URL}" -o "${PLANT_ERD_BINARY}"; \
@@ -90,6 +75,7 @@ RUN set -eu; \
     echo "USER_ID: [$USER_ID]"; \
     echo "GROUP_ID: [$GROUP_ID]"; \
     echo "PLANTUML_VERSION: [$PLANTUML_VERSION]"; \
+    echo "PLANT_ERD_VERSION: [$PLANT_ERD_VERSION]"; \
     echo "DOCKER_GROUP_ID: [$DOCKER_GROUP_ID]"; \
     echo; \
     echo "Ensuring group exists for group id [${GROUP_ID}]"; \
@@ -143,6 +129,21 @@ RUN set -eu; \
     echo "alias ll='ls -la'" >> /etc/bash.bashrc
 
 COPY --chown=$USER_ID:$GROUP_ID *.sh /builder/
+
+# Pass in the abs path to the repo root on the docker host
+# Needed to allow us to mount it in containers we spawn from here.
+ARG HOST_REPO_DIR
+
+# The IP/hostname of the docker host so we can comminicate with other containers
+# via the host's address
+# The name DOCKER_HOST is used by docker so don't use that.
+ARG DOCKER_HOST_IP
+# As this container will be trying to use the docker cli to run/interact with other
+# containers we need to add our non-root user to the docker group i.e. the same gid as
+# on the host, but may have a different name or that gid in the container or none at all.
+# If we have the gid then find its name and add the user to it, if not create a group
+# with that gid then add the user.
+# We need this membership to have access to docker.sock.
 
 # Set the user ID into an env var so the entrypoint can see it
 # Do this at the end because DOCKER_HOST_IP will likely vary between runs
