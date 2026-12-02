@@ -4853,16 +4853,26 @@ replace the spread (`SurveyWindow`): every stream created in the window is read,
 ones are, up to 100 a call; a window of more is confirmed by the user in a form first (asked once, before any of it
 is read; refused without forms), then read call by call, each call reading on from the streams read
 (`skip_stream_ids`, or the build's survey doc). With a build, the go-ahead is kept in the build record at once with
-the window it was given for (`survey_window_go_aheads`, by feed: `latest_hours=N`, or the `from`/`to` instants), so
-the window's later calls carry on without asking, even after a first call that kept nothing (stopped before it read
-a stream); another window of more than a call reads is asked about again (2026-12-02). A stream of the window Stroom
-can't read (every part tried failed) is tried once, kept in the survey doc's `unreadable`, and not read again; each
-call says them (`unreadable`, their ids; `per_stream` says why), apart from those read, and leaves them out of
-`stream_coverage`; a call none of whose streams can be read is said, not refused, while the window has more to read
-or the survey read others (2026-12-02; seen in lane 5b's review: left to read again, they ended the later calls in
-"Nothing readable"). `window` (`said`, `from`, `to`, `streams`, `read`, `unreadable` when any, `left`) and `coverage`
-say how far: `NOT COVERED: 99 of the 289 streams created in ... read, 1 unreadable; 189 left` until every one is read
-or tried.
+the window it was given for (`survey_window_go_aheads`, by feed: `latest_hours=N`, or the `from`/`to` instants) and
+the ends it was measured to then (`ends`: `latest_hours` from the newest stream at that moment, an open `to` fixed at
+the newest stream in the window), so the window's later calls carry on without asking over the same streams, however
+many arrive since (2026-12-02, live-data review: re-measured at each call, the window slid, its oldest unread
+streams fell out, and it was still said covered); once every stream of it is read or tried the go-ahead is
+forgotten, and a later call of the window is measured afresh (asked about again if it holds more than a call
+reads). A go-ahead is kept even after a first call that kept nothing (stopped before it read a stream); another
+window of more than a call reads is asked about again (2026-12-02). Streams still being written (not Unlocked) are
+left out of the window, and of a spread, and counted (`being_written` in the result and in `window`; the coverage
+says how many were left out, to read once written); a later call reads them (2026-12-02: one tried while being
+received failed, was kept unreadable and never read once written). A stream of the window Stroom can't read (every
+part tried failed) is tried once, kept in the survey doc's `unreadable` with its status then (`unreadable_status`),
+and not read again while its status stays as it was; each call says them (`unreadable`, their ids; `per_stream` says
+why), apart from those read, and leaves them out of `stream_coverage`; a call none of whose streams can be read is
+said, not refused, while the window has more to read or the survey read others (2026-12-02; seen in lane 5b's
+review: left to read again, they ended the later calls in "Nothing readable"). `window` (`said`, `from`, `to`,
+`streams`, `read`, `unreadable` when any, `left`, `being_written` when any) and `coverage` say how far: `NOT
+COVERED: 99 of the 289 streams created in ... read, 1 unreadable; 189 left` until every one is read or tried. A
+failed read never counts towards covered, in a window or a spread: a spread's `covered: every stream in the feed has
+been read whole but the 1 unreadable (Stroom couldn't read them)`, and its saturation counts only the streams read.
 Refused: `latest_hours` with `from`/`to`; `from` not before `to` (an empty window, or one ending before it
 starts); a time that isn't ISO; a window with `stream_ids`, `find` or `max_streams`; no streams created in the
 window; more than 5,000 streams in it (a narrower window).
@@ -5343,7 +5353,10 @@ not XML a parser could read").
 
 **Over the survey as it is** (2026-12-02, `InputDigests`): a catalogue confirmed (`status: confirmed`) records the
 survey's kinds of event it was confirmed over; once the survey finds new ones, the plan's `catalogue` step is to do
-again (`next.why`), and build_translation_xslt waits for it, until it is confirmed again.
+again (`next.why`), and build_translation_xslt waits for it, until it is confirmed again. The kinds are those
+survey_feed counts: a known text template widened by a routine record (`user root`, then `user alice`) is kept as
+the kind it widens (`widens` on the survey doc's shape), so it changes nothing, as `new_shapes: 0` says; a structured
+record with a field not seen before is a new kind (kept so by the user, 2026-12-02).
 
 **Survey first.** A build catalogues only once `survey_feed` has run for it (the survey alone finds an aggregated
 feed's source type field): refused until then, naming the `survey_feed` call (its feed, or the build's own sample
@@ -5351,8 +5364,10 @@ streams). A survey refused for nothing readable lets cataloguing go on from the 
 `survey` says so, for the agent to tell the user.
 
 **The records.** The build's scope's records (its source type group: `SampleStreamTexts.scoped`, `scope` in the
-result), from `stream_ids`, else the streams the catalogue was last checked against, else the build's newest five raw
-sample streams, else (a build on an existing feed) the streams its survey read; with the `splitter` given, else the
+result), from `stream_ids`, else the build's recorded sample (`RecordedSample`, which build_translation_xslt reads
+too): the streams the catalogue was last checked against, else the build's newest five raw sample streams, else (a
+build on an existing feed) the survey's example streams, those the plan names (was: the oldest five it read); with
+the `splitter` given, else the
 build's saved Data Splitter (`read_with`). They are read as the build's latest mapping reads them (the draft last sent,
 else the mapping kept with the XSLT: its input, held fields, nil values and extractions), and as processing will read
 them: strings cut at the JSONParser's `stringTruncateLength` (10,000 by default; the raised limit where the user chose
@@ -7427,10 +7442,13 @@ through the model. A call runs in this order:
    not XML or a JSON array, whose records can't stand apart from their text. Seen in testing: a sample read to its
    4,004th record of 25,000 refused the fields of the rare kinds near the end (a file upload's name and size), and
    the agent read them through raw XPath to get past the check, which then checked none of them. `sample: []` is
-   no sample. A save (`build`, or `uuid`) given neither `sample` nor `stream_ids` is checked against the build's own
-   sample streams (`BuildPlan.rawSampleStreams`, the newest five), else the newest five streams its survey read
-   (`SurveyDoc.streams`), a warning naming them; a build with neither is refused, asking for `stream_ids` or
-   `sample`. A save whose check read no record is a problem (`no sample record was checked`, with the reader's
+   no sample. A save (`build`, or `uuid`) given neither `sample` nor `stream_ids` is checked against the build's
+   recorded sample (`RecordedSample`, as catalogue_event_types reads it): the streams the catalogue was checked
+   against, else the build's own sample streams (the newest five), else the survey's example streams (those the plan
+   names for the catalogue), a warning naming them; a build with none is refused, asking for `stream_ids` or
+   `sample`. A save checked on other streams, or on sample text, than the catalogue's says so in a warning (its event
+   types were judged on the catalogue's; 2026-12-02, live-data review: once the survey read on, the save was checked
+   on the newest streams it named, which the catalogue never judged). A save whose check read no record is a problem (`no sample record was checked`, with the reader's
    note), so nothing is saved: a check over no records says nothing of the mapping. Seen in the agent eval (case 36
    on Haiku): saved with `"sample": []` and no `stream_ids`, 0 records were checked, the save returned ok, and every
    form the check drives (domain split, placeholders, confirmed event types, rules kept as Unknown) was skipped. An
@@ -9493,7 +9511,10 @@ fragment wrapper (`FragmentWrappers`).
   prefix`, the XML types with a `note` to keep the field whole and read it in the translation through xml_fields; one that reads as a document, `HeldMarkup`, told to keep it as one Data value, 2026-11-22), `suggested_parser`, and what the format
   needs (`text_converter`, `parser_properties`, `xslt_input`, `delimiter`, `has_header`, `columns`, `malformed_lines`,
   `note`). Up to 200 records a sample are profiled. Lines that are not records are named from up to 5,000 lines (a JSON
-  line cut short, a CSV row short of columns or with an unclosed quote, a key=value line with no pairs); a key=value
+  line cut short, a CSV row short of columns or with an unclosed quote, a key=value line with no pairs, or one the
+  inferred key=value split wouldn't parse (over the first 500,000 characters), as build_data_splitter infers it:
+  text around its pairs it doesn't read, such as `[Remote ip = 10.1.2.3]`, 2026-12-02, said early rather than first
+  at build_data_splitter's dry run, which refuses to save over it); a key=value
   line's fields are the pairs the pair scanner reads that a Data Splitter splits (`key=value`, a key's first value; a
   single-quoted value's pairs in its place; 2026-12-02); a file mostly
   of JSON lines is still JSON lines, read through a Data Splitter with `json_fields`, as Stroom's JSONParser stops at
