@@ -8916,13 +8916,20 @@ renames the rest so its names follow the plan's style: names the same in each ev
 every event holding it) are a keyword field each, from `<nested Data>/Data/Data[@Name='<name>']/@Value` (a
 position's step has no predicate, so a list's items pool into one field of several values), named after the side
 (Before/After), the Data's Name and the key's names (`after.strong_authentication_method.method_type`; ECS under the
-source's namespace); names that vary between events are one `flattened` field for Elasticsearch (its keys searched
-as `<field>.<name>` in Elasticsearch itself, e.g. Kibana; Stroom lists no flattened field, so its searches and the
-tools, ES|QL included, don't read it, and the index's documentation and verification leave it out), and are left out
-of a Lucene index, which has no dynamic mapping. At most 30 named fields of nested Data a plan (past them, flattened) and
-10 flattened; a nested Data a field already reads is left to it. `nested_data` says what was planned for each and
-what was left out. A flattened field (`"type": "flattened"`, its source the nested Data) can be given in
-`extra_fields` too; a Lucene plan holding one is refused.
+source's namespace); names that vary between events are one object for Elasticsearch, mapped dynamically (type
+`dynamic`; decided by the user 2026-12-02, replacing a `flattened` field): each name below it a field of its own as
+it first arrives, searched as `<field>.<name>`, typed by its value (the indexing XSLT writes a value in JSON's number
+form as a number, so long or float; a date by date detection; else a keyword), listed by Stroom's Elastic Index doc
+and read by search_events and esql_query. The template maps the object `dynamic: true, subobjects: false`, a dynamic
+template keeping its strings keywords, and sets `index.mapping.ignore_malformed` and
+`index.mapping.total_fields.ignore_dynamic_beyond_limit`: a value its name's type can't take, or a new name past the
+field limit, is left unindexed (listed in the document's `_ignored`) rather than the document refused.
+`numeric_detection` isn't used: it is refused on an object and, on the root, retypes ECS fields `ecs@mappings` maps.
+Varying names are left out of a Lucene index, which has no dynamic mapping, and of an Elasticsearch index of
+`subobjects: false`, which holds no object. At most 30 named fields of nested Data a plan (past them, dynamic) and 10
+dynamic objects; a nested Data a field already reads is left to it. `nested_data` says what was planned for each and
+what was left out. A dynamic field (`"type": "dynamic"`, its source the nested Data) can be given in
+`extra_fields` too; a Lucene or `subobjects: false` plan holding one is refused.
 
 **Stand-ins for none.** For Elasticsearch, values in planned fields that look like stand-ins for none (`-`, `N/A`;
 `Placeholders`) are put to the user in one form: index each as missing, as null, or as written. Answers are kept
@@ -9311,7 +9318,10 @@ as Elasticsearch composes them, against the documents the candidate indexing pip
 (`TemplateCheck.compare`): does it apply to the pipeline's index, and can it take every field written (types, date
 formats, IPs, the `dynamic` setting, value/object clashes, `@timestamp` for data streams, fields renamed or dropped).
 The keys written under a `flattened` field are its own, not fields the template lacks; a note says Stroom's own search
-can't search or show it.
+can't search or show it. The names written below an object the template maps `dynamic: true` (a plan's nested Data
+with varying names) are mapped as they arrive, said in one note an object; with names below one, a note says
+`index.mapping.ignore_malformed` and `index.mapping.total_fields.ignore_dynamic_beyond_limit` are set, or a warning
+says which isn't and what it costs (a document refused for one value or one name too many).
 Each mismatch comes back as a change to make, mostly to the indexing XSLT, to put to the user before anything is
 changed. A compatible index template (one with `index_patterns`) is agreed as `propose_index_template`'s is: shown,
 then confirmed, then kept. A compatible mapping is not agreed: the hint says to give it to `propose_index_template`
