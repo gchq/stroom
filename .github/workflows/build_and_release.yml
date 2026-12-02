@@ -42,6 +42,7 @@ jobs:
             echo "BUILD_DIR=${GITHUB_WORKSPACE}"
             echo "BUILD_COMMIT=${GITHUB_SHA}"
             echo "ACTIONS_SCRIPTS_DIR=${GITHUB_WORKSPACE}/.github/workflows/scripts"
+            echo "DOCKER_BUILDX_CACHE_DIR=${RUNNER_TEMP}/docker_java_buildx_cache"
 
             if [[ ${GITHUB_REF} =~ ^refs/tags/ ]]; then
               # strip off the 'refs/tags/' bit
@@ -78,17 +79,19 @@ jobs:
           
 
         # Make a cache key for the docker_java build
-      - name: Generate buildx cache key
+      - name: Generate docker buildx cache key
         id: generate_buildx_cache_key
         run: |
-          echo "cache_key=$(./container_build/generate_buildx_cache_key.sh)" >> $GITHUB_OUTPUT
+          cache_key=$(./container_build/generate_buildx_cache_key.sh)
+          echo "cache_key=${cache_key}"
+          echo "cache_key=${cache_key}" >> $GITHUB_OUTPUT
         shell: bash
 
-      - name: Cache Docker layers for docker_java build
+      - name: Docker buildx cache
         uses: actions/cache@v6
         with:
-          path: /tmp/docker_java_buildx_caches
-          key: ${{ runner.os }}-hugo-buildx-${{ steps.generate_buildx_cache_key.outputs.cache_key }}
+          path: ${{ env.DOCKER_BUILDX_CACHE_DIR }}
+          key: ${{ runner.os }}-docker-java-buildx-${{ steps.generate_buildx_cache_key.outputs.cache_key }}
 
         # Saves the gradle build cache at the end of the job and restores the
         # most recent one (from this branch, else the default branch) at the
