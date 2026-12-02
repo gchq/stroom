@@ -6509,7 +6509,8 @@ review), and `ReferenceData` (find_reference_data's maps and pipeline references
     40), `type_mismatches` (up to 20: a value its field's type can't take, as `TemplateCheck.fits` judges an index
     template; or free text of several words in a keyword field), `hint`, and for Elasticsearch `index_template`
     (`agreed`, and `next`: check_index_template when one is agreed, which it does not run, else why there is
-    none). It never runs verify_index.
+    none), and `dropped_fields` as verify_index gives it, for the documents of the input streams evaluated (else the
+    whole index), never a failure here. It never runs verify_index.
   * `cef` (forwarding): its lines stepped with the Events they came from (up to 100 records) and reviewed by
     `CefLines.review`: `status`, `output` (kafka and its topic, or text), `lines_stepped`, `custom_keys` (from the
     plan kept with its XSLT, else not known), `header_todo` (header fields still holding a TODO constant),
@@ -7333,6 +7334,11 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   this Stroom holds the version in more than one XML schema document, the UUID of the one the user chose);
   `long_values` (`whole` or `cut`: the user's choice for JSON string values longer than the JSON parser keeps; with
   `build` only; given otherwise than recorded, refused unless `user_changed=true`).
+Data Names never start with `_` (2026-12-02): Stroom's Elasticsearch indexing drops any key starting with one, so a
+Data named from a source key such as `_index` is named `index` (`DataNames.dataName`; underscores only: `unnamed`; one
+made the same as another Data's of its element numbered `_2`, `_3`: `DataNames.inElement`), and a note lists the names
+changed (`DataNames.renamedNote`).
+
 * **Returns** (`schema_check.unfilled` says when rules' action elements need parts the draft couldn't fill):
   `mapping`, `source_notes`, `splitter`, `format`, `records`, `kinds`, `notes`, `unmapped_fields`,
   `fields_seen`; `long_strings` (JSON values longer than the JSON parser keeps, with those of events too long to
@@ -7492,6 +7498,12 @@ in the build folder (Create) or changed (Edit) · changes only its build · take
 `BuildTranslationXsltTool`, `TranslationBuilds`, `TranslationDocs`, `MappingSampleCheck`, `MappingProblems`,
 `DomainSplits`, `PlaceholderChoices`, `UnsavedChoices`, `SentMappings`, `RequiredImports`, `CurrentTranslations`,
 `Consent`, `XsltGenerator`, `MappingChanges`, `ConfirmedEventTypes`, `CatalogueKept`
+
+Every Data Name is written without leading underscores (2026-12-02; `TranslationMapping.withoutLeadingUnderscores`,
+and in the XSLT `mcp:data-name` for the names a Data per pair, per property or an old/new value's nested keys take
+from the records), as Stroom's Elasticsearch indexing drops any key starting with `_`: `_type` is `type`, underscores
+only `unnamed`, a name made the same as another of its element numbered `_2`, `_3`; a warning lists the mapping's names
+so changed.
 
 A split Id written with `repeat` (a User the schema lets repeat, its Id not) becomes a `for_each: {array: <field>}`
 group at the User, its fields `Id` (`item: true`, `transform: strip_domain`, the entry's other settings kept) and
@@ -9409,7 +9421,12 @@ searched and is the hit's, matching on the hit's other columns when stepping num
 alone, every record was numbered 1). The stepped document is read as the XML version it declares (found testing awkward values,
 2026-11-18: an Elasticsearch indexing XSLT's XML 1.1 output holding `&#xc;` was read as XML 1.0, giving "no
 document", so the check failed). With `pipeline_uuid`, a field the pipeline's plan writes for these Events that
-the index lacks fails the run.
+the index lacks fails the run. On Elasticsearch, `dropped_fields` (`DroppedFields`, read through the core
+`ElasticIgnoredFields`, as the user) lists the fields Elasticsearch left unindexed in the streams' documents (their
+`_ignored`): each with how many documents dropped it, why (a type clash, a keyword past `ignore_above`, or a name past
+the field limit, from the field's mapping) and the fix (map its type explicitly in the plan; raise `ignore_above`;
+raise `index.mapping.total_fields.limit`). It fails the run only where a field the plan names was dropped in every
+document read (`blocking`); otherwise it is a finding for the user. A read that fails is said, never fails the run.
 
 Passing records the build's pipelines writing to the index as verified (`BuildRecords.VERIFIED`), with the streams
 searched (`indexed_streams`), and returns the build's `next`. The plan's `indexed` step stays done only while those
@@ -9431,7 +9448,8 @@ with no searches; nothing is marked verified.
   `trace`, its `errors` the first 3 and how many more; among the parts a large result's stub gives in full, so the
   failures reach Stroom AI's chat's model past its 4,000-character inline limit, which before showed the dashboard
   and the first check, passing, and the agent read 130 lines of the saved result), `unfinished` and `next` when time
-  ran out, `verified` (pipelines recorded); or `checks_skipped`.
+  ran out, `verified` (pipelines recorded), `dropped_fields` (Elasticsearch: `documents`, `documents_dropping`,
+  `fields` each `field`, `documents`, `why`, `fix`; any `more`, `blocking`, `next`); or `checks_skipped`.
 * **Refuses**: `stream_ids` a build's pipeline made before its code last changed (`EventsFreshness`, naming the
   reprocess: a pass is recorded for the indexing pipeline); missing arguments; `backend` other than the two;
   `expected_documents` or `retries` not a whole number
