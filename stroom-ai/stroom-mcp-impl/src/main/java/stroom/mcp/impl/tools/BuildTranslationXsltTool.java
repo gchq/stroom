@@ -493,7 +493,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
-            final Map<String, Object> result = new LinkedHashMap<>(build(call, context));
+            // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
+            final Map<String, Object> result = new LinkedHashMap<>(SeparatorSentinels.reading(buildRecords,
+                    SeparatorSentinels.buildOf(stringArg(call, BUILD_ARG), plan.currentBuild(context)),
+                    () -> build(call, context)));
             // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
             // and gives its model the outline in the result's stub.
             final String key = LargeResults.keyOf(stringArg(call, BUILD_ARG), stringArg(call, NAME_ARG));

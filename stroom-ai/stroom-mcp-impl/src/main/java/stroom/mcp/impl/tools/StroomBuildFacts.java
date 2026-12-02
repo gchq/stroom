@@ -412,6 +412,17 @@ class StroomBuildFacts implements BuildFacts {
     }
 
     @Override
+    public Map<Integer, Integer> separatorSentinels(final String build) {
+        try {
+            return buildRecords.separatorSentinels(build);
+        } catch (final RuntimeException e) {
+            // Advice: an unreadable record leaves the sample read as it is.
+            LOGGER.debug("Unable to read the record of build {}", build, e);
+            return Map.of();
+        }
+    }
+
+    @Override
     public Optional<List<Long>> checkFailed(final Map<String, Object> pipeline) {
         return buildRecords.checkFailed(ref(pipeline));
     }

@@ -163,6 +163,12 @@ public class BuildRecords {
     /// `agents` (each AGENTS conflict's `value` and `folder` chosen) and `index` ([#INDEX_PER_FEED] or
     /// [#INDEX_SHARED]).
     public static final String FEED_COMPARISON = "feed_comparison";
+    /// The record's key for the sentinel each field separator is read as, by feed (or [#SAMPLE_TEXT] for sample text
+    /// given as such) and then separator, each a code point as `U+0000`: recorded the first time one is chosen for
+    /// the build, and read as it by every tool after ([SeparatorSentinels]).
+    public static final String SEPARATOR_SENTINELS = "separator_sentinels";
+    /// The [#SEPARATOR_SENTINELS] key for sentinels chosen for sample text given as text, of no feed.
+    public static final String SAMPLE_TEXT = "sample text";
     /// The [#FEED_COMPARISON] index choice: one index per feed.
     public static final String INDEX_PER_FEED = "per_feed";
     /// The [#FEED_COMPARISON] index choice: one index shared by every feed.
@@ -649,6 +655,71 @@ public class BuildRecords {
     public Map<String, Object> rememberLongValues(final String build, final Map<String, Object> choice) {
         final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
         return save(build, found.orElse(null), state -> state.put(LONG_VALUES, new LinkedHashMap<>(choice)));
+    }
+
+    /// @param build A build's name, or null.
+    /// @return The sentinel each field separator is read as in the build, by separator (code points): the first
+    /// recorded for it, whichever feed it was chosen for; none when none was recorded (or `build` is null).
+    public Map<Integer, Integer> separatorSentinels(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        final Map<Integer, Integer> out = new LinkedHashMap<>();
+        JsonValues.mapOrEmpty(load(build).get(SEPARATOR_SENTINELS)).values().forEach(byFeed ->
+                JsonValues.mapOrEmpty(byFeed).forEach((separator, sentinel) -> {
+                    final Optional<Integer> from = codePoint(separator);
+                    final Optional<Integer> to = codePoint(String.valueOf(sentinel));
+                    if (from.isPresent() && to.isPresent()) {
+                        out.putIfAbsent(from.get(), to.get());
+                    }
+                }));
+        return out;
+    }
+
+    /// Records the sentinels first chosen for field separators of the build, so every later read of its samples
+    /// reads them as the same ones (decided by the user 2026-12-02: one sentinel per build, as its pipeline's one
+    /// reader writes it). A separator with a sentinel recorded for the feed keeps it.
+    ///
+    /// @param build  A build's name.
+    /// @param feed   The feed the samples are of, or [#SAMPLE_TEXT].
+    /// @param chosen The sentinels, by separator (code points).
+    /// @return The record as saved.
+    public Map<String, Object> rememberSeparatorSentinels(final String build,
+                                                          final String feed,
+                                                          final Map<Integer, Integer> chosen) {
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> {
+            final Map<String, Object> all = state.get(SEPARATOR_SENTINELS) instanceof final Map<?, ?> kept
+                    ? new LinkedHashMap<>(asMap(kept))
+                    : new LinkedHashMap<>();
+            final Map<String, Object> forFeed = all.get(feed) instanceof final Map<?, ?> kept
+                    ? new LinkedHashMap<>(asMap(kept))
+                    : new LinkedHashMap<>();
+            chosen.forEach((separator, sentinel) -> forFeed.putIfAbsent(codePointText(separator),
+                    codePointText(sentinel)));
+            all.put(feed, forFeed);
+            state.put(SEPARATOR_SENTINELS, all);
+        });
+    }
+
+    // A code point as the record keeps it, e.g. U+0000.
+    private static String codePointText(final int c) {
+        return String.format("U+%04X", c);
+    }
+
+    // A code point the record kept, e.g. U+0000; empty when it isn't one.
+    private static Optional<Integer> codePoint(final String text) {
+        if (text == null || !text.startsWith("U+")) {
+            return Optional.empty();
+        }
+        try {
+            final int c = Integer.parseInt(text.substring(2), 16);
+            return Character.isValidCodePoint(c)
+                    ? Optional.of(c)
+                    : Optional.empty();
+        } catch (final NumberFormatException e) {
+            return Optional.empty();
+        }
     }
 
     /// @param build A build's name, or null.

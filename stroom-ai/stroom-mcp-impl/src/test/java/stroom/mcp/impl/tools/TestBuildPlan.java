@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.docref.DocRef;
 import stroom.security.api.SecurityContext;
 import stroom.util.shared.UserRef;
@@ -607,5 +608,30 @@ class TestBuildPlan {
                 return answer;
             }
         }).build();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theSampleFormatsReadersWriteTheSentinelTheBuildRecorded() {
+        // The readers create_pipeline is advised (and refuses without) are the build's: its one reader writes the
+        // sentinel recorded for the separator, not the one this stream alone would get (2026-12-02).
+        final String nulFields = String.join("\n",
+                "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u0000Head office, floor 2",
+                "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u0000Batch #42 (approved)",
+                "2026-11-30 10:07:40\u0000carol white\u0000LOGOUT\u0000Head office, floor 2") + "\n";
+        facts.ownRaw = List.of(7L);
+        facts.heads = streamId -> nulFields;
+        facts.profiler = SampleProfiler::profile;
+
+        final List<Map<String, Object>> alone = (List<Map<String, Object>>) plan.sampleFormat("b").orElseThrow()
+                .get("readers");
+        facts.separatorSentinels = Map.of(0x00, 0x2401);
+        final List<Map<String, Object>> inTheBuild = (List<Map<String, Object>>) plan.sampleFormat("b")
+                .orElseThrow().get("readers");
+
+        assertThat(alone).singleElement().satisfies(reader ->
+                assertThat(reader).containsEntry("replacement", "\\u2400"));
+        assertThat(inTheBuild).singleElement().satisfies(reader ->
+                assertThat(reader).containsEntry("replacement", "\\u2401"));
     }
 }

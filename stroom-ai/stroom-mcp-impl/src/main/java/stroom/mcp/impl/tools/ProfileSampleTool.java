@@ -30,11 +30,13 @@ import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.SampleTexts;
+import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.shared.AiToolCategory;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,6 +45,8 @@ import java.util.Optional;
 
 /// `profile_sample` - profiles raw data: its format, record structure and fields, which parser and template to use, and
 /// whether a text converter is needed. It only reads: the samples given as text, or sample streams read as the user.
+/// Within the build the session is on, it records the sentinel first chosen for a field separator
+/// ([SeparatorSentinels]).
 class ProfileSampleTool extends AbstractBuiltInTool {
 
     static final String NAME = "profile_sample";
@@ -52,11 +56,18 @@ class ProfileSampleTool extends AbstractBuiltInTool {
 
     private final SampleProfiling sampleProfiler;
     private final SampleStreamTexts sampleStreamTexts;
+    private final BuildMemory memory;
+    private final Provider<BuildRecords> buildRecords;
 
     @Inject
-    ProfileSampleTool(final SampleProfiling sampleProfiler, final SampleStreamTexts sampleStreamTexts) {
+    ProfileSampleTool(final SampleProfiling sampleProfiler,
+                      final SampleStreamTexts sampleStreamTexts,
+                      final BuildMemory memory,
+                      final Provider<BuildRecords> buildRecords) {
         this.sampleProfiler = sampleProfiler;
         this.sampleStreamTexts = sampleStreamTexts;
+        this.memory = memory;
+        this.buildRecords = buildRecords;
     }
 
     @Override
@@ -114,13 +125,13 @@ class ProfileSampleTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
-            return JsonResults.of(profile(call));
+            return JsonResults.of(profile(call, context));
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
         }
     }
 
-    private Map<String, Object> profile(final ToolCall call) {
+    private Map<String, Object> profile(final ToolCall call, final ToolCallContext context) {
         final String sample = rawArg(call, SAMPLE_ARG);
         final Object samples = argsMap(call).get(SAMPLES_ARG);
         final List<Long> streamIds = StartOnboardingTool.streamIds(call, STREAM_IDS_ARG);
@@ -138,8 +149,23 @@ class ProfileSampleTool extends AbstractBuiltInTool {
         if (named.isEmpty()) {
             throw new ToolRefusal("Give sample (the file's text), samples (several files' texts), or stream_ids");
         }
-        // XML fragments with the environment's own wrapper.
-        final Map<String, Object> result = new LinkedHashMap<>(sampleProfiler.profileAll(named));
+        // XML fragments with the environment's own wrapper. Within the session's build, one sentinel per field
+        // separator, chosen across all the samples the first time (2026-12-02).
+        final String build = memory.current(context == null
+                ? null
+                : context.session()).orElse(null);
+        final List<String> feeds = streamIds.isEmpty() || sample != null || samples != null
+                ? List.of()
+                : sampleStreamTexts.feedsOf(streamIds);
+        final Map<String, Object> result = SeparatorSentinels.recording(buildRecords, build, feeds,
+                List.copyOf(named.values()), () -> {
+                    final Map<String, Object> profiled = new LinkedHashMap<>(sampleProfiler.profileAll(named));
+                    final List<String> held = StroomInput.sentinelsInValues(named);
+                    if (!held.isEmpty()) {
+                        profiled.put("sentinel_warnings", held);
+                    }
+                    return profiled;
+                });
         // A value the JSONParser would cut in an event too long to sample is still said.
         skipped.forEach(left -> JsonStringValues.addSkipped(result, left.name(), left.events()));
         final Optional<String> tooLong = streamIds.isEmpty()

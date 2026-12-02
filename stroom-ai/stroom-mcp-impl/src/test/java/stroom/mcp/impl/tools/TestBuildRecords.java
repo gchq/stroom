@@ -373,6 +373,30 @@ class TestBuildRecords {
         assertThat(BuildRecords.parse("```json build-record\n{\"docs\": []}\n```")).isEqualTo(BuildRecords.empty());
     }
 
+    @Test
+    void aSeparatorsSentinelIsTheFirstRecordedForItWhicheverFeed() {
+        // One sentinel per build (2026-12-02): kept by feed and separator, read by separator.
+        records.rememberSeparatorSentinels(BUILD, "ACME-ERP", Map.of(0x00, 0x2401));
+        records.rememberSeparatorSentinels(BUILD, "ACME-ERP", Map.of(0x00, 0x2400, 0x1f, 0x241F));
+        records.rememberSeparatorSentinels(BUILD, "ACME-HR", Map.of(0x00, 0x2402));
+
+        assertThat(records.separatorSentinels(BUILD)).containsExactlyInAnyOrderEntriesOf(Map.of(0x00, 0x2401,
+                0x1f, 0x241F));
+        assertThat(world.body(recordUuid())).contains("\"separator_sentinels\"", "\"ACME-ERP\"",
+                "\"U+0000\": \"U+2401\"");
+        assertThat(records.separatorSentinels(null)).isEmpty();
+        assertThat(records.separatorSentinels("another-build")).isEmpty();
+    }
+
+    @Test
+    void aSentinelTheRecordDoesNotHoldAsACodePointIsLeftOut() {
+        records.rememberSeparatorSentinels(BUILD, "ACME-ERP", Map.of(0x00, 0x2401));
+        final String body = world.body(recordUuid()).replace("\"U+2401\"", "\"two\"");
+        world.docs.put(recordUuid(), ((DocumentationDoc) world.docs.get(recordUuid())).copyWithData(body));
+
+        assertThat(records.separatorSentinels(BUILD)).isEmpty();
+    }
+
     private void code(final String xslt) {
         world.docs.put("x", XsltDoc.builder().uuid("x").name("Acme").data(xslt).build());
     }

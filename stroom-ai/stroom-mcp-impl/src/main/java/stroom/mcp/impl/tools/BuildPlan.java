@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
+import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.data.shared.StreamTypeNames;
 import stroom.docref.DocRef;
@@ -581,6 +582,14 @@ public class BuildPlan {
     /// `format`, `namespace`, `root`, `suggested_parser` and `needs_text_converter`; for a build on an existing
     /// feed, with no sample stream of its own, the format its survey found; empty without either.
     public Optional<Map<String, Object>> sampleFormat(final String build) {
+        // Field separators read as the sentinels the build recorded, so the readers advised are its own
+        // (2026-12-02).
+        return StroomInput.within(new StroomInput.Sentinels(facts.separatorSentinels(build)),
+                () -> sampleFormatRead(build));
+    }
+
+    // As sampleFormat, within the build's sentinels.
+    private Optional<Map<String, Object>> sampleFormatRead(final String build) {
         final List<Map<String, Object>> docs = facts.buildDocs(build);
         final Optional<Map<String, Object>> own = sampleFormat(facts.sampleStreams(build, docs));
         if (own.isPresent()) {

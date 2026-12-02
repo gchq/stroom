@@ -253,7 +253,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
         try {
-            return draft(call, context);
+            // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
+            return SeparatorSentinels.reading(buildRecords, SeparatorSentinels.buildOf(stringArg(call, BUILD_ARG),
+                    plan.currentBuild(context)), () -> draft(call, context));
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
         } catch (final PatternTimeoutException e) {

@@ -46,6 +46,7 @@ import stroom.security.shared.DocumentPermission;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -93,6 +94,7 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     private final EventVersions eventVersions;
     private final BuildPlan plan;
     private final DataSplitterSchema dataSplitterSchema;
+    private final Provider<BuildRecords> buildRecords;
 
     @Inject
     BuildDataSplitterTool(final SampleStreamTexts sampleStreamTexts,
@@ -101,7 +103,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                           final TranslationDocs translationDocs,
                           final EventVersions eventVersions,
                           final BuildPlan plan,
-                          final DataSplitterSchema dataSplitterSchema) {
+                          final DataSplitterSchema dataSplitterSchema,
+                          final Provider<BuildRecords> buildRecords) {
         this.sampleStreamTexts = sampleStreamTexts;
         this.streamReader = streamReader;
         this.sampleProfiling = sampleProfiling;
@@ -109,6 +112,7 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         this.eventVersions = eventVersions;
         this.plan = plan;
         this.dataSplitterSchema = dataSplitterSchema;
+        this.buildRecords = buildRecords;
     }
 
     @Override
@@ -222,18 +226,43 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     }
 
     private Map<String, Object> build(final ToolCall call, final ToolCallContext context) {
-        String sample = rawArg(call, SAMPLE_ARG);
+        final String given = rawArg(call, SAMPLE_ARG);
         final List<Long> streamIds = StartOnboardingTool.streamIds(call, STREAM_IDS_ARG);
-        final List<String> others = new ArrayList<>();
-        if (sample == null && !streamIds.isEmpty()) {
-            final List<String> texts = new ArrayList<>(sampleStreamTexts.read(streamIds).texts().values());
-            if (!texts.isEmpty()) {
-                sample = texts.getFirst();
-                others.addAll(texts.subList(1, texts.size()));
-            }
-        } else if (sample != null) {
-            SampleTexts.checkSample(sample, SAMPLE_ARG);
+        final Map<String, String> named = new LinkedHashMap<>();
+        if (given == null && !streamIds.isEmpty()) {
+            named.putAll(sampleStreamTexts.read(streamIds).texts());
+        } else if (given != null) {
+            SampleTexts.checkSample(given, SAMPLE_ARG);
+            named.put("the sample", given);
         }
+        final List<String> feeds = given == null && !streamIds.isEmpty()
+                ? sampleStreamTexts.feedsOf(streamIds)
+                : List.of();
+        // One sentinel per build for a field separator, chosen across all the texts the first time (2026-12-02).
+        final String build = SeparatorSentinels.buildOf(stringArg(call, BUILD_ARG),
+                plan.currentBuild(context));
+        return SeparatorSentinels.recording(buildRecords, build, feeds, List.copyOf(named.values()), () -> {
+            final Map<String, Object> result = new LinkedHashMap<>(build(call, context, named, streamIds));
+            final List<String> held = StroomInput.sentinelsInValues(named);
+            if (!held.isEmpty()) {
+                result.put("sentinel_warnings", held);
+            }
+            return result;
+        });
+    }
+
+    // The splitter, from the sample's texts (by name: the first the sample).
+    private Map<String, Object> build(final ToolCall call,
+                                      final ToolCallContext context,
+                                      final Map<String, String> named,
+                                      final List<Long> streamIds) {
+        final List<String> read = List.copyOf(named.values());
+        final String sample = read.isEmpty()
+                ? null
+                : read.getFirst();
+        final List<String> others = read.isEmpty()
+                ? List.of()
+                : read.subList(1, read.size());
         final Map<String, Object> spec = ToolArgs.map(call, SPEC_ARG);
         if (sample == null && spec == null) {
             throw new ToolRefusal("Give the sample (the file's text, or stream_ids): the spec is inferred from it");

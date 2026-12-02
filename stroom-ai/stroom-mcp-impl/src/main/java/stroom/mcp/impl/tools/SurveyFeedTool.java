@@ -48,6 +48,7 @@ import stroom.ai.impl.tools.sample.SourceTypeReading;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.RecordPicks;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -447,8 +448,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final Integer fewer = request.find() == null
                     ? confirmFewerStreams(call, context, feed, request, chosen)
                     : null;
-            final Map<String, Object> surveyed = withinTimeLimit(context, () -> survey(call, context, request, feed,
-                    chosen, fewer));
+            // One sentinel per build for a field separator: the build's, else the first chosen, recorded (2026-12-02).
+            final Map<String, Object> surveyed = SeparatorSentinels.recording(buildRecords, request.build(),
+                    List.of(feed), List.of(), () -> withinTimeLimit(context, () -> survey(call, context, request, feed,
+                            chosen, fewer)));
             // A build's survey is a step of its plan (surveyed, then covered for an existing feed): what comes next.
             final Map<String, Object> result = new LinkedHashMap<>(request.build() == null || request.find() != null
                     ? surveyed
@@ -2584,6 +2587,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             if (chunk.note() != null) {
                 reading.perStream.add(entry("stream", meta.getId(), "part", part, "note", chunk.note()));
             }
+            // A sentinel in force that the stream's values hold: said, never switched.
+            final String named = parts > 1
+                    ? "stream " + meta.getId() + " part " + part
+                    : "stream " + meta.getId();
+            reading.sentinelWarnings.addAll(StroomInput.sentinelsInValues(Map.of(named, head.text())));
             // The part's records are judged with its own meta (a source type field read from it).
             shapes.at(meta.getId(), part);
             if (reading.format != null && !chunk.format().equals(reading.format)) {
@@ -3100,6 +3108,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 ? stoppedCoverage(context, readIds.size(), outcome.picked())
                 : coverage(outcome, saturated, readable, unreadable.size(), partly, reading.recordsRead));
         result.put("per_stream", reading.perStream);
+        if (!reading.sentinelWarnings.isEmpty()) {
+            result.put("sentinel_warnings", List.copyOf(reading.sentinelWarnings));
+        }
         if (!reading.quotedNewlinesIn.isEmpty()) {
             result.put("quoted_newlines", QUOTED_NEWLINES_NOTE.replace("{streams}",
                     String.valueOf(List.copyOf(reading.quotedNewlinesIn))));
@@ -3738,6 +3749,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         private boolean stopped;
         // Streams whose delimited records hold a quoted value over several lines.
         private final Set<Long> quotedNewlinesIn = new LinkedHashSet<>();
+        // The streams whose values hold the sentinel in force for a field separator, each said once.
+        private final Set<String> sentinelWarnings = new LinkedHashSet<>();
         // The parts of streams to be read whole that were read only in part, and can be read deeper.
         private final List<SurveyDepth.Part> partial = new ArrayList<>();
         // The records read deeper in the call, by stream.

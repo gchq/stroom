@@ -240,6 +240,37 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aBuildsSurveyRecordsTheSentinelFirstChosenAndWarnsOfAStreamHoldingIt() {
+        // One sentinel per build (2026-12-02): stream 7's values hold ␀, so its NULs read as ␁, and stream 8 and
+        // every later read of the build's feed read them so too; a later stream whose values hold ␁ is said, not
+        // read with another.
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, nulFields().replace("floor 2", "floor ␀ 2"), false);
+        stream(8, "ACME-VPN", 1, nulFields(), false);
+        stream(9, "ACME-VPN", 2, nulFields().replace("floor 2", "floor ␁ 2"), false);
+
+        final Map<String, Object> first = json(call("{\"stream_ids\": [7, 8], \"max_streams\": 2, "
+                                                    + "\"build\": \"acme-v1\"}"));
+        final Map<String, Object> later = json(call("{\"stream_ids\": [9], \"max_streams\": 1, "
+                                                    + "\"build\": \"acme-v1\"}"));
+
+        assertThat(first).doesNotContainKey("sentinel_warnings");
+        assertThat(world.records().separatorSentinels("acme-v1")).containsExactly(Map.entry(0x00, 0x2401));
+        assertThat((List<String>) later.get("sentinel_warnings")).singleElement().satisfies(warning ->
+                assertThat(warning).startsWith("stream 9: its values hold ␁ (U+2401)").contains("ask the user"));
+        assertThat(world.records().separatorSentinels("acme-v1")).containsExactly(Map.entry(0x00, 0x2401));
+    }
+
+    private static String nulFields() {
+        return String.join("\n",
+                "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u0000Head office, floor 2",
+                "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u0000Batch #42 (approved)",
+                "2026-11-30 10:07:40\u0000carol white\u0000LOGOUT\u0000Head office, floor 2",
+                "2026-11-30 10:09:03\u0000dan brown\u0000EXPORT\u0000Ledger: Q4 draft") + "\n";
+    }
+
+    @Test
     void aFewOfAnExistingFeedsStreamsByIdAreTheUsersToConfirm() {
         // Seen in testing: an existing feed onboarded from 5 streams, given by id, so not asked about.
         final DocRef existing = new DocRef(FeedDoc.TYPE, "feed-0", "ACME-VPN");

@@ -48,8 +48,19 @@ class TestProfileSampleTool {
                                   + "date=2026-10-01 time=10:00:05 devname=\"fw01\" srcip=10.0.0.2 dstip=203.0.113.6 "
                                   + "dstport=80 action=\"deny\"\n";
 
+    private static final String BUILD = "acme-v1";
+    // Fields NUL-delimited (an ERP feed's, 2026-12-02), values holding spaces.
+    private static final String NUL_FIELDS = String.join("\n",
+            "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u0000Head office, floor 2",
+            "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u0000Batch #42 (approved)",
+            "2026-11-30 10:07:40\u0000carol white\u0000LOGOUT\u0000Head office, floor 2",
+            "2026-11-30 10:09:03\u0000dan brown\u0000EXPORT\u0000Ledger: Q4 draft") + "\n";
+
     private final SampleStreamTexts streamTexts = Mockito.mock(SampleStreamTexts.class);
-    private final ProfileSampleTool tool = new ProfileSampleTool(new SampleProfiling.Profiled(), streamTexts);
+    private final BuildWorld builds = new BuildWorld();
+    private final BuildMemory memory = new BuildMemory();
+    private final ProfileSampleTool tool = new ProfileSampleTool(new SampleProfiling.Profiled(), streamTexts, memory,
+            builds::records);
 
     @Test
     void theToolRefusesPathsWithTheInstructionToPassTheText() {
@@ -188,7 +199,7 @@ class TestProfileSampleTool {
                                                     + "\"},{\"a\":\"also short\"}]");
         Mockito.when(streamReader.charsetReport(7L)).thenReturn(null);
         final ProfileSampleTool withStreams = new ProfileSampleTool(new SampleProfiling.Profiled(),
-                new SampleStreamTexts(streamReader, documentAccess, AiConfig::new));
+                new SampleStreamTexts(streamReader, documentAccess, AiConfig::new), memory, builds::records);
 
         final Map<String, Object> result = BuildToolCalls.json(withStreams.execute(BuildToolCalls.call(
                 ProfileSampleTool.NAME, "{\"stream_ids\": [7]}"), BuildToolCalls.context()).text());
@@ -200,12 +211,89 @@ class TestProfileSampleTool {
     }
 
     @Test
+    void withinTheSessionsBuildTheFirstSentinelChosenIsRecordedAndReadAfter() {
+        // Stream 7's values hold NUL's own picture: its NULs read as ␁, recorded for the feed. Stream 8's don't,
+        // and alone would read as ␀: in the build, ␁, as the pipeline's one reader writes it for both.
+        memory.remember(BuildToolCalls.context().session(), BUILD);
+        stream(7L, NUL_FIELDS.replace("floor 2", "floor ␀ 2"));
+        stream(8L, NUL_FIELDS);
+
+        final Map<String, Object> first = json(call(Map.of("stream_ids", List.of(7))));
+        final Map<String, Object> later = json(call(Map.of("stream_ids", List.of(8))));
+
+        assertThat(replacements(first)).containsExactly("\\u2401");
+        assertThat(replacements(later)).containsExactly("\\u2401");
+        assertThat(later).containsEntry("delimiter", "␁").doesNotContainKey("sentinel_warnings");
+        assertThat(builds.records().separatorSentinels(BUILD)).containsExactly(Map.entry(0x00, 0x2401));
+        assertThat(String.valueOf(builds.records().load(BUILD).get(BuildRecords.SEPARATOR_SENTINELS)))
+                .contains("ACME-ERP");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aLaterStreamHoldingTheRecordedSentinelIsWarnedOfNotSwitched() {
+        // A new sentinel would need the reader and the Data Splitter changed together: the user is asked.
+        memory.remember(BuildToolCalls.context().session(), BUILD);
+        stream(8L, NUL_FIELDS);
+        stream(7L, NUL_FIELDS.replace("floor 2", "floor ␀ 2"));
+
+        json(call(Map.of("stream_ids", List.of(8))));
+        final Map<String, Object> later = json(call(Map.of("stream_ids", List.of(7))));
+
+        assertThat(replacements(later)).containsExactly("\\u2400");
+        assertThat((List<String>) later.get("sentinel_warnings")).singleElement().satisfies(warning ->
+                assertThat(warning).startsWith("stream 7: its values hold ␀ (U+2400)").contains("ask the user"));
+        assertThat(builds.records().separatorSentinels(BUILD)).containsExactly(Map.entry(0x00, 0x2400));
+    }
+
+    @Test
+    void withoutABuildEachSampleChoosesItsOwnAndNothingIsRecorded() {
+        stream(7L, NUL_FIELDS.replace("floor 2", "floor ␀ 2"));
+        stream(8L, NUL_FIELDS);
+
+        final Map<String, Object> first = json(call(Map.of("stream_ids", List.of(7))));
+        final Map<String, Object> later = json(call(Map.of("stream_ids", List.of(8))));
+
+        assertThat(replacements(first)).containsExactly("\\u2401");
+        assertThat(replacements(later)).containsExactly("\\u2400");
+        assertThat(builds.guard().folderContents(BUILD, true)).isEmpty();
+    }
+
+    @Test
+    void twoSeparatorsOfOneFeedAreEachRecorded() {
+        memory.remember(BuildToolCalls.context().session(), BUILD);
+        stream(7L, String.join("\n",
+                "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u001fHead office\u001ffloor 2\u001fok",
+                "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u001fBatch #42\u001fapproved\u001fok",
+                "2026-11-30 10:07:40\u0000carol white\u0000LOGOUT\u001fHead office\u001ffloor 2\u001fok",
+                "2026-11-30 10:09:03\u0000dan brown\u0000EXPORT\u001fLedger: Q4\u001fdraft\u001fno") + "\n");
+
+        json(call(Map.of("stream_ids", List.of(7))));
+
+        assertThat(builds.records().separatorSentinels(BUILD)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                0x00, 0x2400, 0x1f, 0x241F));
+    }
+
+    @Test
     void itOnlyReadsAndIsTheOnboardingStart() {
         assertThat(tool.isReadOnly()).isTrue();
         assertThat(tool.confirmsItself()).isFalse();
         assertThat(tool.usesRunSlot()).isFalse();
         assertThat(tool.category()).isEqualTo(AiToolCategory.PROCESSING);
         assertThat(tool.definition().description().toString()).startsWith("Onboarding start: Profile raw data");
+    }
+
+    private void stream(final long id, final String text) {
+        Mockito.when(streamTexts.read(List.of(id))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream " + id, text), List.of(), List.of(), List.of()));
+        Mockito.when(streamTexts.feedsOf(List.of(id))).thenReturn(List.of("ACME-ERP"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> replacements(final Map<String, Object> profile) {
+        return ((List<Map<String, Object>>) profile.get("readers")).stream()
+                .map(reader -> reader.get("replacement"))
+                .toList();
     }
 
     private ToolResult call(final Map<String, Object> arguments) {

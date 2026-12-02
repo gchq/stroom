@@ -97,6 +97,10 @@ final class FakeBuildFacts implements BuildFacts {
     Set<String> keptAtPromotion = Set.of();
     List<String> columns = List.of();
     Function<String, Map<String, Object>> profiler = text -> profileOf("json lines");
+    // Each stream's head, as the build's sample streams are read.
+    Function<Long, String> heads = streamId -> "head of " + streamId;
+    // The sentinel each field separator is read as, as the build's record keeps them (none by default).
+    Map<Integer, Integer> separatorSentinels = Map.of();
     RuntimeException docsFail;
     // Each feed whose survey read nothing, with why, as the build's record keeps them.
     Map<String, String> unreadableSurveys = new LinkedHashMap<>();
@@ -185,7 +189,12 @@ final class FakeBuildFacts implements BuildFacts {
 
     @Override
     public String streamHead(final long streamId) {
-        return "head of " + streamId;
+        return heads.apply(streamId);
+    }
+
+    @Override
+    public Map<Integer, Integer> separatorSentinels(final String build) {
+        return separatorSentinels;
     }
 
     @Override

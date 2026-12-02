@@ -51,11 +51,17 @@ class TestBuildDataSplitterTool {
 
     private static final String CSV = "time,user,action\n2026-10-01T10:00:00Z,alice,login\n"
                                        + "2026-10-01T10:05:00Z,bob,logout\n";
+    // Fields NUL-delimited (an ERP feed's, 2026-12-02), values holding spaces.
+    private static final String NUL_FIELDS = String.join("\n",
+            "2026-11-30 10:00:01\u0000alice smith\u0000LOGIN\u0000Head office, floor 2",
+            "2026-11-30 10:05:12\u0000bob jones\u0000PAY RUN\u0000Batch #42 (approved)",
+            "2026-11-30 10:07:40\u0000carol white\u0000LOGOUT\u0000Head office, floor 2",
+            "2026-11-30 10:09:03\u0000dan brown\u0000EXPORT\u0000Ledger: Q4 draft") + "\n";
 
     private final TranslationWorld world = new TranslationWorld();
     private final BuildDataSplitterTool tool = new BuildDataSplitterTool(world.sampleStreamTexts,
             world.streamReader, world.sampleProfiling, world.docs, world.eventVersions, world.plan,
-            world.dataSplitterSchema);
+            world.dataSplitterSchema, world.world::records);
 
     @Test
     void toolsReadTheSampleFromItsStreamsInsteadOfItsText() {
@@ -549,7 +555,7 @@ class TestBuildDataSplitterTool {
         Mockito.when(wrappers.version(any())).thenReturn(TranslationWorld.VERSION);
         final BuildDataSplitterTool environment = new BuildDataSplitterTool(world.sampleStreamTexts,
                 world.streamReader, new SampleProfiling.Profiled(wrappers), world.docs, world.eventVersions,
-                world.plan, world.dataSplitterSchema);
+                world.plan, world.dataSplitterSchema, world.world::records);
 
         final Map<String, Object> result = world.call(environment, Map.of("sample", TestSampleProfiling.FRAGMENTS,
                 "save_as", "ACME-WRAPPER", "build", "acme-v1"));
@@ -562,6 +568,30 @@ class TestBuildDataSplitterTool {
         final TextConverterDoc doc = (TextConverterDoc) world.world.docs.get(String.valueOf(
                 ((Map<?, ?>) result.get("saved")).get("uuid")));
         assertThat(doc.getConverterType()).isEqualTo(TextConverterType.XML_FRAGMENT);
+    }
+
+    @Test
+    void aBuildReadsEveryStreamsSeparatorAsTheSentinelFirstChosenForIt() {
+        // Stream 7's values hold NUL's own picture, so its separator is read as the next, ␁; stream 8's don't, and
+        // read on its own it would get ␀. One build, one sentinel (decided 2026-12-02): the pipeline's reader
+        // writes ␁ for every stream, so stream 8 is read with ␁ too.
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", NUL_FIELDS.replace("floor 2", "floor ␀ 2")), List.of()));
+        Mockito.when(world.sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 8", NUL_FIELDS), List.of()));
+
+        final Map<String, Object> first = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
+        final Map<String, Object> later = world.call(tool, Map.of("stream_ids", List.of(8), "build", "acme-v1"));
+
+        assertThat(replacements(first)).containsExactly("\\u2401");
+        assertThat(replacements(later)).containsExactly("\\u2401");
+        assertThat(firstRecord(later)).containsValue("alice smith");
+    }
+
+    private static List<Object> replacements(final Map<String, Object> splitter) {
+        return ((List<Map<String, Object>>) splitter.get("readers")).stream()
+                .map(reader -> reader.get("replacement"))
+                .toList();
     }
 
     private static Map<String, String> orderedOf(final String k1, final String v1, final String k2, final String v2) {

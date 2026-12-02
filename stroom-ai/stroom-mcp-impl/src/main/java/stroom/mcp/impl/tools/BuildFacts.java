@@ -97,6 +97,13 @@ interface BuildFacts {
     default void rememberSkippedStage(final String build, final String stage) {
     }
 
+    /// @param build A build.
+    /// @return The sentinel each field separator is read as in the build, by separator (code points), as its record
+    /// keeps them ([BuildRecords#separatorSentinels]); none when none is recorded.
+    default Map<Integer, Integer> separatorSentinels(final String build) {
+        return Map.of();
+    }
+
     /// @param pipeline An events pipeline of the build.
     /// @return The Events streams of the last check_events that reported `ok: false` for its current code
     /// ([BuildRecords#checkFailed]); empty when none is recorded.

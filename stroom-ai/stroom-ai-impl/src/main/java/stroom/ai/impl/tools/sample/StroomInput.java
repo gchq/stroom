@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 /// Text as the build's pipeline reads it: the characters XML 1.0 doesn't allow (control characters other than tab,
 /// new line and carriage return) are taken out by Stroom's parser (`CombinedParser`, `InvalidXmlCharFilter`), whatever
@@ -36,6 +37,9 @@ import java.util.TreeMap;
 /// and the rest of the tools read the text so. Elsewhere (noise, or a separator in only some lines: auditd's ENRICHED
 /// format puts a group separator, `\x1d`, before its translated fields in some of its lines) they are taken out, as
 /// Stroom does; where one stands between fields, a space in its place reads them.
+///
+/// Within a build, one sentinel serves every text ([#within]): the one the build recorded for the separator, else
+/// the first chosen in the work in hand, as the pipeline's one reader writes it for every stream.
 public final class StroomInput {
 
     /// The Unicode block a sentinel is taken from: Control Pictures, printable, XML 1.0-valid, in the BMP and no
@@ -50,13 +54,16 @@ public final class StroomInput {
     // The records the profile confirming a separator reads.
     private static final int CONFIRMING_RECORDS = 50;
     private static final int KNOWN_MAX = 8;
-    // The last texts' separators, as the tools read one sample many times (asParsed); keyed by the texts.
-    private static final Map<List<String>, Separators> KNOWN = new LinkedHashMap<>(16, 0.75f, true) {
+    // The last texts' separators, as the tools read one sample many times (asParsed); keyed by the texts and the
+    // sentinels in force.
+    private static final Map<Known, Separators> KNOWN = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(final Map.Entry<List<String>, Separators> eldest) {
+        protected boolean removeEldestEntry(final Map.Entry<Known, Separators> eldest) {
             return size() > KNOWN_MAX;
         }
     };
+    // The sentinels in force for the work in hand on this thread (a tool's call for a build), if any.
+    private static final ThreadLocal<Sentinels> IN_FORCE = new ThreadLocal<>();
     private static final int DELETE = 0x7F;
     private static final int DELETE_PICTURE = 0x2421;
     private static final String NOISE_CLASS = "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]";
@@ -99,28 +106,84 @@ public final class StroomInput {
                 : parsed.replace("\r", "");
     }
 
+    /// Does work with sentinels in force: every text read in it reads a separator as the sentinel they hold for it,
+    /// and a separator they hold none for is read as the first sentinel chosen for it in the work, which they then
+    /// hold ([Sentinels#chosen]). A text whose values hold a sentinel in force still reads as it (said by
+    /// [#sentinelsInValues]): a new one would need the pipeline's reader and the Data Splitter changed together.
+    ///
+    /// @param sentinels The sentinels in force (a build's, as it recorded them).
+    /// @param work      The work.
+    /// @param <T>       The type of the result.
+    /// @return The work's result.
+    public static <T> T within(final Sentinels sentinels, final Supplier<T> work) {
+        final Sentinels before = IN_FORCE.get();
+        IN_FORCE.set(sentinels);
+        try {
+            return work.get();
+        } finally {
+            if (before == null) {
+                IN_FORCE.remove();
+            } else {
+                IN_FORCE.set(before);
+            }
+        }
+    }
+
     /// Tells, by shape, which of the characters Stroom's parser takes out separate fields: in most lines, a steady
     /// count per line, with fields on either side. Each gets a sentinel absent from every text: the Control Picture
-    /// of the character first (␀ for NUL, ␟ for US), then the block's others.
+    /// of the character first (␀ for NUL, ␟ for US), then the block's others; within sentinels in force ([#within]),
+    /// the one they hold for it.
     ///
     /// @param texts Sample texts.
     /// @return The separators, those with no free sentinel, and the other characters taken out (noise).
     public static Separators separators(final List<String> texts) {
+        final Sentinels sentinels = IN_FORCE.get();
+        final Map<Integer, Integer> pinned = sentinels == null
+                ? Map.of()
+                : sentinels.inForce();
+        final Known key = new Known(texts, pinned);
+        Separators found;
         synchronized (KNOWN) {
-            final Separators known = KNOWN.get(texts);
-            if (known != null) {
-                return known;
+            found = KNOWN.get(key);
+        }
+        if (found == null) {
+            found = findSeparators(texts, pinned);
+            synchronized (KNOWN) {
+                KNOWN.put(new Known(new ArrayList<>(texts), pinned), found);
             }
         }
-        final Separators found = findSeparators(texts);
-        synchronized (KNOWN) {
-            KNOWN.put(new ArrayList<>(texts), found);
+        if (sentinels != null) {
+            found.found().forEach(separator -> sentinels.choose(separator.codePoint(), separator.sentinel()));
         }
         return found;
     }
 
-    // As separators, worked out.
-    private static Separators findSeparators(final List<String> texts) {
+    /// @param named Texts, by name (e.g. `stream 7`).
+    /// @return A warning for each text whose values hold the sentinel in force for one of its separators
+    /// ([#within]), naming the text; none outside sentinels in force.
+    public static List<String> sentinelsInValues(final Map<String, String> named) {
+        if (IN_FORCE.get() == null) {
+            return List.of();
+        }
+        final List<String> warnings = new ArrayList<>();
+        named.forEach((name, text) -> {
+            if (text != null && !text.codePoints().allMatch(XML_10::isValidLiteral)) {
+                separators(List.of(text)).found().stream()
+                        .filter(Separator::inValues)
+                        .forEach(separator -> warnings.add(name + ": its values hold " + separator.shownSentinel()
+                                                           + ", the sentinel this build reads "
+                                                           + named(separator.codePoint()) + " as, so where one does "
+                                                           + "the fields can't be told apart. The sentinel is kept: "
+                                                           + "ask the user. A new one would need the pipeline's "
+                                                           + "FindReplaceFilter reader and the Data Splitter changed "
+                                                           + "together."));
+            }
+        });
+        return warnings;
+    }
+
+    // As separators, worked out, with the sentinels in force for some separators.
+    private static Separators findSeparators(final List<String> texts, final Map<Integer, Integer> pinned) {
         final Map<Integer, Integer> removed = new TreeMap<>();
         final List<String> lines = new ArrayList<>();
         for (final String text : texts) {
@@ -137,7 +200,8 @@ public final class StroomInput {
         final List<Separator> found = new ArrayList<>();
         final List<Integer> unresolved = new ArrayList<>();
         final Map<Integer, Integer> noise = new TreeMap<>();
-        final Set<Integer> taken = new HashSet<>();
+        // A sentinel in force for one separator is never chosen for another.
+        final Set<Integer> taken = new HashSet<>(pinned.values());
         for (final Map.Entry<Integer, Integer> entry : removed.entrySet()) {
             final int c = entry.getKey();
             final Shape shape = shape(lines, c);
@@ -153,12 +217,19 @@ public final class StroomInput {
                 noise.put(c, entry.getValue());
                 continue;
             }
+            final Integer inForce = pinned.get(c);
+            if (inForce != null) {
+                // The sentinel in force, even where the values hold it: said, not changed.
+                found.add(new Separator(c, entry.getValue(), shape.lines(), shape.perLine(), inForce,
+                        holds(texts, inForce)));
+                continue;
+            }
             if (sentinel.isEmpty()) {
                 unresolved.add(c);
                 continue;
             }
             taken.add(sentinel.get());
-            found.add(new Separator(c, entry.getValue(), shape.lines(), shape.perLine(), sentinel.get()));
+            found.add(new Separator(c, entry.getValue(), shape.lines(), shape.perLine(), sentinel.get(), false));
         }
         return new Separators(List.copyOf(found), List.copyOf(unresolved), noise);
     }
@@ -183,7 +254,10 @@ public final class StroomInput {
             final List<String> each = separators.found().stream()
                     .map(found -> named(found.codePoint()) + " separates the fields of " + found.lines()
                                   + " lines (" + found.perLine() + " a line), read as " + found.shownSentinel()
-                                  + ", which no value holds")
+                                  + (found.inValues()
+                                          ? ", the build's sentinel for it, though values here hold it too: "
+                                            + "kept, not changed, so ask the user"
+                                          : ", which no value holds"))
                     .toList();
             note.append(String.join("; ", each)).append(". Stroom's parser would take it out and run the fields "
                                                          + "together: create_pipeline readers= (the readers given "
@@ -271,6 +345,11 @@ public final class StroomInput {
         return profile.get("columns") instanceof final List<?> columns
                 ? columns.size()
                 : 0;
+    }
+
+    // Whether any text holds the character.
+    private static boolean holds(final List<String> texts, final int c) {
+        return texts.stream().anyMatch(text -> text != null && text.codePoints().anyMatch(cp -> cp == c));
     }
 
     // A character no text holds, past the Control Pictures, to confirm a separator by when no sentinel is free.
@@ -383,7 +462,9 @@ public final class StroomInput {
     /// @param lines     How many lines hold it.
     /// @param perLine   How many a line holds, most often.
     /// @param sentinel  The sentinel read in its place.
-    public record Separator(int codePoint, int count, int lines, int perLine, int sentinel) {
+    /// @param inValues  Whether the text's values hold the sentinel too: only ever a sentinel in force
+    ///                  ([StroomInput#within]), which is kept rather than changed.
+    public record Separator(int codePoint, int count, int lines, int perLine, int sentinel, boolean inValues) {
 
         /// @return The sentinel as shown to people: the character and its code point, e.g. `␀ (U+2400)`.
         public String shownSentinel() {
@@ -397,7 +478,9 @@ public final class StroomInput {
             reader.put("find", escaped(codePoint));
             reader.put("replacement", escaped(sentinel));
             reader.put("why", named(codePoint) + " separates the fields; Stroom's parser would take it out, so it is "
-                              + "read as " + shownSentinel() + ", which no value holds");
+                              + "read as " + shownSentinel() + (inValues
+                    ? ", the build's sentinel for it"
+                    : ", which no value holds"));
             return reader;
         }
     }
@@ -433,8 +516,45 @@ public final class StroomInput {
         }
     }
 
+    /// The sentinels in force for some work ([StroomInput#within]): those a build recorded for its separators, and
+    /// those first chosen in the work for the others.
+    public static final class Sentinels {
+
+        private final Map<Integer, Integer> recorded;
+        private final Map<Integer, Integer> chosen = new LinkedHashMap<>();
+
+        /// @param recorded The sentinels recorded, by the separator each is read in place of.
+        public Sentinels(final Map<Integer, Integer> recorded) {
+            this.recorded = Map.copyOf(recorded);
+        }
+
+        /// @return The sentinels first chosen in the work, by separator, in the order chosen: those to record.
+        public synchronized Map<Integer, Integer> chosen() {
+            return new LinkedHashMap<>(chosen);
+        }
+
+        // Those recorded and those chosen, by separator.
+        private synchronized Map<Integer, Integer> inForce() {
+            final Map<Integer, Integer> all = new TreeMap<>(recorded);
+            all.putAll(chosen);
+            return Map.copyOf(all);
+        }
+
+        // A separator's sentinel, kept if it has none in force.
+        private synchronized void choose(final int separator, final int sentinel) {
+            if (!recorded.containsKey(separator)) {
+                chosen.putIfAbsent(separator, sentinel);
+            }
+        }
+    }
+
     // How a character sits in a text's lines.
     private record Shape(boolean separates, int lines, int perLine) {
+
+    }
+
+    // The key of a text's separators: the texts, and the sentinels in force.
+    private record Known(List<String> texts, Map<Integer, Integer> inForce) {
 
     }
 }
