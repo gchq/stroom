@@ -2744,7 +2744,10 @@ public final class XsltGenerator {
         final String read;
         if (attribute == null) {
             value.addElement(XSL, "param", "name", "record", "as", "element()");
-            read = "string(($record/" + XPathText.fieldText(m, field) + ")[1])";
+            // An XML record's field read as the survey names it (a leaf or Element@attribute anywhere below it).
+            read = SourceTypeReadingXslt.XML_INPUTS.contains(m.input())
+                    ? SourceTypeReadingXslt.fieldRead(m.input(), field)
+                    : "string(($record/" + XPathText.fieldText(m, field) + ")[1])";
         } else {
             read = "string(stroom:meta(" + XPathText.literal(attribute) + "))";
         }

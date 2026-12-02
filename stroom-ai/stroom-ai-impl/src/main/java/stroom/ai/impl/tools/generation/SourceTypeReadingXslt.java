@@ -16,14 +16,17 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.SourceTypeReading;
 import stroom.ai.impl.tools.validation.XmlTrees;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /// The XSLT functions reading a record's source type through a reading into held values ([SourceTypeReading]), as
 /// the tools read it ([HeldText]): each held value's format told per record by the same rules in the same order
@@ -37,8 +40,17 @@ import java.util.stream.Collectors;
 /// two groups never meet.
 final class SourceTypeReadingXslt {
 
+    /// The mapping inputs whose records are XML.
+    static final Set<String> XML_INPUTS = Set.of("xml", "xml_fragments");
+
     private static final String XSL = XmlTrees.XSL;
     private static final String S = "'s'";
+    // The characters a blank XML leaf is made of, as the survey tells one ([ToolText#isSpace]), as an XPath sequence
+    // of code points.
+    private static final String SPACE_CODE_POINTS = "(" + IntStream.rangeClosed(0, Character.MAX_CODE_POINT)
+            .filter(ToolText::isSpace)
+            .mapToObj(String::valueOf)
+            .collect(Collectors.joining(", ")) + ")";
 
     private SourceTypeReadingXslt() {
         // Static only.
@@ -78,8 +90,7 @@ final class SourceTypeReadingXslt {
         value.addElement(XSL, "param", "name", "record", "as", "element()");
         final List<String> readings = new ArrayList<>();
         for (final SourceTypeReading.Path path : reading.paths()) {
-            // A field's value, as the tools take it: a string, number or boolean, not an object or a list.
-            String read = "string(($record/" + XPathText.fieldText(input, path.field()) + ")[1][not(*)])";
+            String read = fieldRead(input, path.field());
             for (final SourceTypeReading.Step step : path.held()) {
                 read = call(namer, "reading-held", read, literal(step.format()), literal(step.special()),
                         literal(step.raw()), literal(HeldText.keyRegex(step.raw())), sequence(step.names()),
@@ -88,6 +99,37 @@ final class SourceTypeReadingXslt {
             readings.add(call(namer, "reading-value", read));
         }
         value.addElement(XSL, "sequence", "select", "string((" + String.join(", ", readings) + ")[. ne ''][1])");
+    }
+
+    /// @param input The mapping's input, how a record's field is read.
+    /// @param field A record's field, as the survey names it.
+    /// @return The XPath reading the field's value from `$record` as the survey reads it. A JSON or Data Splitter
+    /// record's field is read at its path: a string, number or boolean, not an object or a list. An XML record's is
+    /// read as the survey's XML records name it ([stroom.ai.impl.tools.sample.RecordSplitter]): a leaf (no child
+    /// elements, not blank) by its local name, or an attribute as `Element@name` (`Element@{namespace}name` for one
+    /// in a namespace), anywhere in the record, the last in document order. Seen in eval 137 (2026-12-02): Windows
+    /// events' `Channel`, under `System`, read as `$record/Channel`, and every record passed over as of no source
+    /// type.
+    static String fieldRead(final String input, final String field) {
+        if (!XML_INPUTS.contains(input)) {
+            return "string(($record/" + XPathText.fieldText(input, field) + ")[1][not(*)])";
+        }
+        final int at = field.indexOf('@');
+        if (at > 0) {
+            final String attribute = field.substring(at + 1);
+            final int close = attribute.startsWith("{")
+                    ? attribute.indexOf('}')
+                    : -1;
+            final String namespace = close > 0
+                    ? attribute.substring(1, close)
+                    : "";
+            final String localName = attribute.substring(close + 1);
+            return "string(($record/descendant-or-self::*[local-name() eq " + literal(field.substring(0, at))
+                   + "]/@*[local-name() eq " + literal(localName) + " and namespace-uri() eq " + literal(namespace)
+                   + "])[last()])";
+        }
+        return "string(($record/descendant-or-self::*[local-name() eq " + literal(field) + "][not(*)]"
+               + "[exists(string-to-codepoints(string(.))[not(. = " + SPACE_CODE_POINTS + ")])])[last()])";
     }
 
     /// Writes the functions the value functions call: the normaliser, and, where a reading steps into held values,
