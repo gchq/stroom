@@ -220,11 +220,6 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                                   + "clean, then reprocess. A change to its XSLT or converter since the last clean "
                                   + "step needs stepping again." + clean.said());
         }
-        // The code processed is dated now, before processing writes Events, so a later save that changes no code
-        // leaves them current (EventsFreshness keeps when the code was first seen as it is).
-        if (freshnessProvider != null) {
-            freshnessProvider.get().recordCodeChange(pipelineUuid);
-        }
         // As create_processor_filter: not while check_events reports ok: false for the Events it would index.
         if (holdsProvider != null) {
             holdsProvider.get().heldRun(ref, streamIds).ifPresent(held -> {
@@ -285,6 +280,7 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         // Reprocessing an events or indexing pipeline while it is developed in a build runs once the user approves
         // it (asked for by the user); every other filter is made disabled, for the user to enable.
         if (!runs) {
+            recordCode(pipelineUuid);
             final ProcessorFilter created = filterWrites.createFilter(ref, expression,
                     ProcessorFilterWrites.DEFAULT_PRIORITY, maxTasks, null, false);
             final Map<String, Object> result = result(created, pipeline, streamIds, maxTasks, false);
@@ -317,12 +313,23 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
         if (clear) {
             indexingRuns.deleteIndexShards(lucene.getUuid());
         }
+        recordCode(pipelineUuid);
         final ProcessorFilter created = filterWrites.createFilter(ref, expression,
                 ProcessorFilterWrites.DEFAULT_PRIORITY, maxTasks, null, true);
         final Map<String, Object> result = result(created, pipeline, streamIds, maxTasks, true);
         result.put("hint", "wait_for_processing with filter_id=" + created.getId() + " so only this run's outputs "
                            + "count." + reindexHint(verified, runningIndexing(ref)));
         return plan.nextFor(context, ref, result);
+    }
+
+    // The code about to be processed, recorded in the pipeline's build record entry before processing writes Events:
+    // its digest, dated by the code's latest save when new or changed and kept while it stays the same (never the
+    // time of this call), so a later save that changes no code leaves the Events current. After every gate and
+    // form, just before the filter is made.
+    private void recordCode(final String pipelineUuid) {
+        if (freshnessProvider != null) {
+            freshnessProvider.get().recordCodeChange(pipelineUuid);
+        }
     }
 
     // The build's other pipelines verified as indexing, or none (a hint only: the plan's next step still says

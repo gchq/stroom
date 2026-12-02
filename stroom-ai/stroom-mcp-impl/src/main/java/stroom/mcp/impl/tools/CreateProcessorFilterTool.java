@@ -316,11 +316,6 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                   + "verdict is clean, then process. A change to its XSLT or converter since the "
                                   + "last clean step needs stepping again." + clean.said());
         }
-        // The code processed is dated now, before processing writes Events, so a later save that changes no code
-        // leaves them current (EventsFreshness keeps when the code was first seen as it is).
-        if (freshnessProvider != null) {
-            freshnessProvider.get().recordCodeChange(pipelineUuid);
-        }
         // Not while check_events reports ok: false for the Events it would index (decided by the user, 2026-12-01).
         if (holdsProvider != null) {
             holdsProvider.get().heldRun(ref, streamIds).ifPresent(held -> {
@@ -462,6 +457,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
         // A pipeline that sends elsewhere (CEF to Kafka) or loads reference data: disabled (asked for by the user),
         // so there is no approval form: enabling it in Stroom is the user's approval.
+        recordCode(pipelineUuid);
         final ProcessorFilter created = filterWrites.createFilter(ref, expression, priority, scope.maxTasks(),
                 scope.minMs(), scope.maxMs(), false);
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -471,6 +467,16 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         result.putAll(ProcessingApprovals.forTheUser(context.links(), ref, created.getId(), details,
                 ProcessingApprovals.beforeActions(context.links(), pipeline, destination, lucene, details)));
         return plan.nextFor(context, ref, result);
+    }
+
+    // The code about to be processed, recorded in the pipeline's build record entry before processing writes Events:
+    // its digest, dated by the code's latest save when new or changed and kept while it stays the same (never the
+    // time of this call), so a later save that changes no code leaves the Events current. After every gate and
+    // form, just before the filter is made.
+    private void recordCode(final String pipelineUuid) {
+        if (freshnessProvider != null) {
+            freshnessProvider.get().recordCodeChange(pipelineUuid);
+        }
     }
 
     // The build's sample, or a feed's streams, through an events or indexing pipeline: processed once the user
@@ -502,6 +508,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         if (run.clear()) {
             indexingRuns.deleteIndexShards(run.lucene().getUuid());
         }
+        recordCode(run.ref().getUuid());
         final ProcessorFilter created = filterWrites.createFilter(run.ref(), run.expression(), run.priority(),
                 run.scope().maxTasks(), run.scope().minMs(), run.scope().maxMs(), true);
         final Map<String, Object> result = new LinkedHashMap<>();
