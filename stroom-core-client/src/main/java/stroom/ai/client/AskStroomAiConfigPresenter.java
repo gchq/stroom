@@ -53,6 +53,14 @@ public class AskStroomAiConfigPresenter
         this.askStroomAiClient = askStroomAiClient;
         this.tableAnalysisPresenter = tableAnalysisPresenter;
         view.setContent(tableAnalysisPresenter.getView());
+        view.setOnRevertToDefault(this::revertToDefault);
+    }
+
+    /// Shows Stroom's own defaults in the form, in place of the settings everyone uses now. Nothing is saved until
+    /// the administrator presses OK, when the changed settings are saved as they would be after any edit; Cancel
+    /// leaves the settings as they were.
+    void revertToDefault() {
+        tableAnalysisPresenter.read(new TableAnalysisConfig(), null);
     }
 
     /// Shows the dialog. Changes are saved, as the defaults everyone uses, when the administrator presses OK.
@@ -116,5 +124,8 @@ public class AskStroomAiConfigPresenter
 
         /// @param view The settings to show.
         void setContent(View view);
+
+        /// @param onRevertToDefault What the Revert To Default button does.
+        void setOnRevertToDefault(Runnable onRevertToDefault);
     }
 }

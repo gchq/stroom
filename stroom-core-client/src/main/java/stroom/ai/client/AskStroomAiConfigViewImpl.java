@@ -17,9 +17,13 @@
 package stroom.ai.client;
 
 import stroom.ai.client.AskStroomAiConfigPresenter.AskStroomAiConfigView;
+import stroom.svg.shared.SvgImage;
+import stroom.widget.button.client.Button;
 
+import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
+import com.google.gwt.uibinder.client.UiHandler;
 import com.google.gwt.user.client.ui.SimplePanel;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
@@ -34,10 +38,15 @@ public class AskStroomAiConfigViewImpl
 
     @UiField
     SimplePanel content;
+    @UiField
+    Button revertToDefault;
+
+    private Runnable onRevertToDefault;
 
     @Inject
     public AskStroomAiConfigViewImpl(final Binder binder) {
         widget = binder.createAndBindUi(this);
+        revertToDefault.setIcon(SvgImage.UNDO);
     }
 
     @Override
@@ -48,6 +57,18 @@ public class AskStroomAiConfigViewImpl
     @Override
     public void setContent(final View view) {
         content.setWidget(view.asWidget());
+    }
+
+    @Override
+    public void setOnRevertToDefault(final Runnable onRevertToDefault) {
+        this.onRevertToDefault = onRevertToDefault;
+    }
+
+    @UiHandler("revertToDefault")
+    void onClickRevertToDefault(final ClickEvent event) {
+        if (onRevertToDefault != null) {
+            onRevertToDefault.run();
+        }
     }
 
     // ---------------------------------------------------------------------
