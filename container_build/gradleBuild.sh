@@ -133,6 +133,7 @@ wait_for_elasticsearch() {
 }
 
 main() {
+  echo "::group::Preparing for gradle builds"
 
   # We want to run from the repo root
   local local_repo_root
@@ -157,6 +158,8 @@ main() {
   else
     test_args=( "test" )
   fi
+
+  echo "::endgroup::"
 
   # TODO remove this block, just here to diagnose issues in proxy tests
   #echo "::group::Proxy tests build"

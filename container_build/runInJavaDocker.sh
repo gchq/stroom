@@ -40,14 +40,15 @@ IFS=$'\n\t'
 # Only use Github action log grouping when in CI
 if [[ -n "${CI}" ]]; then
   GRP_START="::group::"
-  GRP_END="::endgroup::"
 else
   GRP_START=""
-  GRP_END=""
 fi
 export GRP_START
 export GRP_ERD
 
+end_log_group() {
+  [[ -n "${CI}" ]] && echo "::endgroup::"
+}
 
 determine_host_address() {
   if [ "$(uname)" == "Darwin" ]; then
@@ -111,7 +112,7 @@ docker_login() {
         "limited, pushes will fail.${NC}"
     fi
   fi
-  [[ -n "${GRP_END}" ]] && echo "::endgroup::"
+  end_log_group
 }
 
 # We may be inside a container so the host ip may have been passed in
@@ -162,7 +163,7 @@ else
     run_cmd=( \
       "bash" \
       "-c"  \
-      "pwd; export STROOM_JDBC_DRIVER_URL=\"jdbc:mysql://${host_ip}:3307/stroom?useUnicode=yes&characterEncoding=UTF-8\"; java -jar ./stroom-app/build/libs/stroom-app-all.jar migrate ./local.yml" \
+      "./container_build/runDatabaseMigration.sh" \
     )
   elif [[ $# -ge 1 ]] && [[ "${func}" = "SVG" ]]; then
     run_cmd=( \
@@ -262,7 +263,7 @@ else
   cache_args=( "--cache-to=type=local,dest=${cache_dir_from},mode=max" )
 fi
 
-[[ -n "${GRP_END}" ]] && echo "::endgroup::"
+end_log_group
 
 echo "${GRP_START}Building docker image ${image_tag}"
 build_args=(
@@ -282,7 +283,7 @@ time docker buildx build \
   --load \
   "${local_repo_root}/container_build/docker_java"
 
-[[ -n "${GRP_END}" ]] && echo "::endgroup::"
+end_log_group
 
 
 # Mount the whole repo into the container so we can run the build
@@ -294,9 +295,7 @@ time docker buildx build \
 # pulls/pushes with dockerhub
 
 # shellcheck disable=SC2145
-echo "${GRP_START}Running docker image ${image_tag} for function ${func}"
-echo -e "${GREEN}Running image ${BLUE}${image_tag}${NC} with command" \
-  "${BLUE}${run_cmd[*]}${NC}"
+echo "${GRP_START}Preparing to run docker image ${image_tag} for function '${func}'"
 
 if [ -t 1 ]; then
   # In a terminal
@@ -345,6 +344,13 @@ if [[ -n "${STROOM_USER_DIR:-}" ]]; then
   )
 fi
 
+end_log_group
+
+# Each 'function' is responsible for log grouping so the function
+# can use more than one log group if it wants
+echo -e "${GREEN}Running image ${BLUE}${image_tag}${NC} with command${BLUE}" \
+  "${run_cmd[@]}" "${NC}"
+
 docker run \
   "${tty_args[@]+"${tty_args[@]}"}" \
   --rm \
@@ -365,4 +371,3 @@ docker run \
   "${image_tag}" \
   "${run_cmd[@]}"
 
-[[ -n "${GRP_END}" ]] && echo "::endgroup::"

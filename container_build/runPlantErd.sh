@@ -29,6 +29,19 @@ IFS=$'\n\t'
   NC='\033[0m' # No Colour
 }
 
+# Only use Github action log grouping when in CI
+if [[ -n "${CI}" ]]; then
+  GRP_START="::group::"
+else
+  GRP_START=""
+fi
+export GRP_START
+export GRP_ERD
+
+end_log_group() {
+  [[ -n "${CI}" ]] && echo "::endgroup::"
+}
+
 run_java_build() {
 
   echo -e "${GREEN}Running java build to create app jar file${NC}"
@@ -59,6 +72,7 @@ run_db_migration() {
 
 main() {
   #pushd "${SCRIPT_DIR}" > /dev/null
+  echo "${GRP_START}${GREEN}Running ERD generation${NC}"
 
   local host_ip
   #host_ip="${DOCKER_HOST_IP:-$(determine_host_address)}"
@@ -147,6 +161,7 @@ main() {
   echo -e "${GREEN}Contents of ${BLUE}${build_dir}/${NC}"
   ls -l "${build_dir}/"
   echo -e "${GREEN}Generation complete${NC}"
+  end_log_group
 }
 
 main "$@"
