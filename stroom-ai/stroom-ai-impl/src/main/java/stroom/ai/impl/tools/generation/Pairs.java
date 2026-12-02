@@ -177,7 +177,8 @@ public final class Pairs {
 
     /// The regex reading the value a key gives the nth time in one text (decided by the user 2026-12-02: eval case
     /// 136's `user gus.pereira(uid=1106) by (uid=0)`, whose second uid was lost): the key where it starts a pair
-    /// n - 1 times, any text after each, then the style's regex, its value captured. The first time is [#pairRegex(String, String)] itself.
+    /// n - 1 times, any text after each, then the style's regex, its value captured. The first time is
+    /// [#pairRegex(String, String)] itself.
     ///
     /// @param style      One of [#STYLES].
     /// @param key        A key, as the text writes it.

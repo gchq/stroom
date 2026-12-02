@@ -2031,8 +2031,9 @@ final class PlacementCheck {
 
     // An element's children: its leaves by name first, then those holding others, each with the leaf a value most
     // often goes in. A child outside a choice that names something of its own (a Source's Device) is said as a
-    // group of its own in `nested` instead, with all its leaves (eval case 133, Haiku 2026-12-01: `Source/Device/Id` alone
-    // hid Device's IPAddress, and the addresses were placed in Device/Id); one level only, so the list stays short.
+    // group of its own in `nested` instead, with all its leaves (eval case 133, Haiku 2026-12-01:
+    // `Source/Device/Id` alone hid Device's IPAddress, and the addresses were placed in Device/Id); one level only,
+    // so the list stays short.
     private String homesIn(final String name, final Element decl, final List<String> nested) {
         final List<String> leaves = new ArrayList<>();
         final List<String> holding = new ArrayList<>();

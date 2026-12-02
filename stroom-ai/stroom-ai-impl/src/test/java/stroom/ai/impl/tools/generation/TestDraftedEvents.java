@@ -119,8 +119,9 @@ class TestDraftedEvents extends XsltRuns {
         // Decided by the user 2026-12-02 (eval case 136): uid, then uid_2, the XSLT reading them as the draft did.
         final StringBuilder lines = new StringBuilder();
         for (int n = 0; n < 4; n++) {
-            lines.append("{\"time\": \"2026-11-20T10:0").append(n).append(":00.000Z\", \"msg\": \"pam_unix(sshd:session): "
-                         + "session opened for user u").append(n).append("(uid=110").append(n).append(") by (uid=0)\"}\n");
+            lines.append("{\"time\": \"2026-11-20T10:0").append(n)
+                    .append(":00.000Z\", \"msg\": \"pam_unix(sshd:session): session opened for user u").append(n)
+                    .append("(uid=110").append(n).append(") by (uid=0)\"}\n");
         }
         final Map<String, Object> mapping = decided(DraftMapping.draft(Map.of("auth.jsonl", lines.toString()),
                 "sshd", "Auth", "Prod", null, null, null));
