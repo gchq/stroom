@@ -89,9 +89,10 @@ request to show in the chat as a code block, with a `review_id`; called again wi
 composed of, how many fields): the notes are in the reply, for the chat. The template has the example's priority, or
 none: pass `priority` only when the user asks for one. Show the template in your answer,
 not in your thinking. `check_index_template` after a review needs only `reviewed=`: the template shown is kept, so
-don't retype it. They confirm it, or correct it (`check_index_template`); once
-they say the cluster admin has committed it, `create_processor_filter` starts indexing once the user approves it
-(the approval confirms the template is committed). An alias in the example
+don't retype it. They confirm it, or correct it (`check_index_template`). The agreed request is shown for the
+cluster admin to copy; ask with an `ask_user` form ("Committed, check it" / "Not yet"): on "Committed",
+`check_index_template` reads the cluster. `create_processor_filter` and `reprocess_streams` refuse while no matching
+template is on the cluster. An alias in the example
 becomes a field when the pipeline writes that field (documents can't write to an alias), typed as its target.
 
 The choice is the user's: `get_field_conventions backend=elasticsearch` asks them in a form, with the choices as a
