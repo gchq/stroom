@@ -41,23 +41,24 @@ CMD [ "id" ]
 # rsync for gradle task :stroom-app:gwt:jakarta
 # Split into two RUN commands to avoid cache invalidation
 RUN set -eu; \
+    microdnf install -y --nodocs \
+      bash \
+      ca-certificates \
+      curl \
+      dejavu-sans-fonts \
+      fontconfig \
+      git \
+      graphviz \
+      procps-ng \
+      rsync \
+      shadow-utils; \
     mkdir -p /etc/yum.repos.d; \
     curl \
       -fsSL \
       https://download.docker.com/linux/centos/docker-ce.repo \
       -o /etc/yum.repos.d/docker-ce.repo; \
     microdnf install -y --nodocs \
-      bash \
-      ca-certificates \
-      curl \
-      dejavu-sans-fonts \
-      docker-ce-cli \
-      fontconfig \
-      git \
-      graphviz \
-      procps-ng \
-      rsync \
-      shadow-utils;
+      docker-ce-cli\
 
 # Pass in the uid/gid of the running user so we can use the same user id
 # in the container so that any files created can be read outside the
