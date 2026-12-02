@@ -168,9 +168,10 @@ start_services() {
 # show_services_start_output shows once they have started.
 start_services_in_background() {
   services_log_file="$(mktemp)"
-  echo -e "${GREEN}Starting [$*] in the background${NC}"
+  echo -e "::group::${GREEN}Starting [$*] in the background${NC}"
   start_services "$@" > "${services_log_file}" 2>&1 &
   services_pid=$!
+  echo "::endgroup::"
 }
 
 # Wait for start_services_in_background to finish and show its output. Fails
@@ -195,6 +196,7 @@ show_services_start_output() {
 
 # If the build fails while the services are starting or before their output
 # has been shown, show it, as it may be why the build failed
+# shellcheck disable=SC2329
 on_exit() {
   local -r exit_code=$?
   if [[ ${exit_code} -ne 0 ]]; then
@@ -454,6 +456,7 @@ releaseToDockerHub() {
 }
 
 docker_login() {
+  echo "::group::Docker login"
   # The username and password are configured in the travis gui
   if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
     # Docker login stores the creds in a file so check it to
@@ -479,9 +482,11 @@ docker_login() {
       "skipping docker login. Pulls/builds will be un-authenticated and rate" \
       "limited, pushes will fail.${NC}"
   fi
+  echo "::endgroup::"
 }
 
 docker_logout() {
+  echo "::group::Docker logout"
   # The username and password are configured in the travis gui
   if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
     echo -e "Logging out of Docker"
@@ -490,6 +495,7 @@ docker_logout() {
     echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
       "skipping docker logout"
   fi
+  echo "::endgroup::"
 }
 
 install_docker_scout() {
@@ -540,14 +546,14 @@ copy_swagger_ui_content() {
 }
 
 check_for_out_of_date_puml_svgs() {
-  local convert_cmd=( "./container_build/runInJavaDocker.sh" "SVG" )
 
-  echo -e "${GREEN}Ensuring all PlantUML generated .svg files are up to date${NC}"
+  #echo -e "${GREEN}Ensuring all PlantUML generated .svg files are up to date${NC}"
 
   # shellcheck disable=SC2068
   # Convert any .puml files into .puml.svg if the sha1 hash of the .puml file
   # does not match that in .puml.sha1 (or .puml.sha1 doesn't exist)
-  ${convert_cmd[@]}
+  # This will do its own log grouping
+  ./container_build/runInJavaDocker.sh SVG
 
   # Now see if git thinks there are any differences
   # if so, fail the build as it means the puml has been changed
@@ -586,7 +592,8 @@ check_for_out_of_date_puml_svgs() {
 
   if [[ ${out_of_date_file_count} -gt 0 ]]; then
     echo -e "${RED}ERROR${NC}: ${out_of_date_file_count} PlantUML generated" \
-      "file(s) are out of date. Run '${convert_cmd[*]}' to update them," \
+      "file(s) are out of date." \
+      "Run './container_build/runInJavaDocker.sh SVG' to update them," \
     "then commit. Failing the build!${NC}"
 
     exit 1

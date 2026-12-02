@@ -253,7 +253,7 @@ fi
 
 echo "${GRP_START}Building docker image ${image_tag}"
 echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
-docker buildx build \
+time docker buildx build \
   --tag "${image_tag}" \
   --build-arg "USER_ID=${user_id}" \
   --build-arg "GROUP_ID=${group_id}" \
