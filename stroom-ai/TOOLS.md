@@ -4784,8 +4784,9 @@ a build with a saved XML_FRAGMENT wrapper reads the fragments in the namespaces 
   recorded (`SeparatorSentinels.recording`). A sample whose values hold the recorded sentinel is read with it all the
   same and named in `sentinel_warnings` (ask the user: a new sentinel needs the reader and the Data Splitter changed
   together). survey_feed (with `build`, per stream read) and build_data_splitter (with `build` or the session's) do
-  the same; draft_translation_mapping, build_translation_xslt and `BuildPlan.sampleFormat` (the `readers` advice
-  create_pipeline and update_pipeline check) read with the recorded ones without recording.
+  the same; draft_translation_mapping, build_translation_xslt, catalogue_event_types, draft_cef_mapping,
+  start_onboarding's own profile and `BuildPlan.sampleFormat` (the `readers` advice create_pipeline and
+  update_pipeline check) read with the recorded ones without recording.
 
 ### `survey_feed`
 
