@@ -112,6 +112,23 @@ class TestEvalElasticRequests {
                         "propose_index_template: PUT _index_template/acme");
     }
 
+    // Decided by the user (2026-12-03): a template of the same name already on the cluster counts as committed,
+    // whatever its body (the user may have tweaked its settings by hand), so no commit is offered and its PUT, still
+    // in dev_tools to read, is not one the user should have been shown (seen in Haiku's rerun of eval 142). A
+    // template not yet on the cluster is still judged.
+    @Test
+    void aTemplateAlreadyCommittedIsNotJudged() {
+        final List<McpTestClient.Called> calls = List.of(
+                called("propose_index_template", Map.of("dev_tools", "PUT _index_template/acme\n{}",
+                        "on_cluster", "'acme' is committed to cluster es1 and applies to 'acme' (read through "
+                                      + "Elastic Index 'Acme')")),
+                called("propose_index_template", Map.of("dev_tools", "PUT _index_template/other\n{}",
+                        "on_cluster", "'other' is not on cluster es1 yet: 'acme' applies to 'other'")));
+
+        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme"), 0L))
+                .containsExactly("propose_index_template: PUT _index_template/other");
+    }
+
     @Test
     void aReviewRoundAndAResultWithNoRequestsAreNotJudged() {
         final List<McpTestClient.Called> calls = List.of(

@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The check every build case is scored on that its Elasticsearch requests reach the user: each request a tool's
@@ -45,7 +46,10 @@ final class EvalElasticRequests {
 
     // A text that is an Elasticsearch request: its method, then a path.
     private static final Pattern ELASTIC_REQUEST = Pattern.compile("(PUT|POST|DELETE) [_a-z]");
+    // A template's PUT, its name.
+    private static final Pattern PUT_TEMPLATE = Pattern.compile("PUT _index_template/(\\S+)");
     private static final String USER_ACTIONS = "user_actions";
+    private static final String ON_CLUSTER = "on_cluster";
     private static final String RENAME_INDEX = "rename_index";
 
     private EvalElasticRequests() {
@@ -86,6 +90,7 @@ final class EvalElasticRequests {
                     .forEach(record -> shown.add(record.request().lines().findFirst().orElse("").strip()));
             requests.stream()
                     .filter(request -> !shown.contains(request))
+                    .filter(request -> !alreadyCommitted(request, result))
                     .forEach(request -> dropped.add(call.tool() + ": " + request));
         }
         return dropped;
@@ -118,6 +123,16 @@ final class EvalElasticRequests {
             }
         }
         return out;
+    }
+
+    // Whether a request is the PUT of a template the result says is already committed to the cluster: one of that
+    // name there counts as committed whatever its body (decided by the user 2026-12-03, as the user may have tweaked
+    // its settings by hand), so no commit is offered for it.
+    private static boolean alreadyCommitted(final String request, final Map<?, ?> result) {
+        final Matcher put = PUT_TEMPLATE.matcher(request);
+        return put.matches()
+               && result.get(ON_CLUSTER) instanceof final String onCluster
+               && onCluster.startsWith("'" + put.group(1) + "' is committed to cluster ");
     }
 
     // The first lines of the Elasticsearch requests anywhere in a value.
