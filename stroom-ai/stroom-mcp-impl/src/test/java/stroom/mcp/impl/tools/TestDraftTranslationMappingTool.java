@@ -59,6 +59,14 @@ class TestDraftTranslationMappingTool {
     private final DraftTranslationMappingTool tool = world.draftTool();
 
     @Test
+    void theDataPlacementNoteHoldsKeepingAsDataAsGoodAsPlacing() {
+        // Decision 6 (2026-12-01): the agent accounts for each Data field, placed or kept with why, neither better.
+        assertThat(DraftTranslationMappingTool.DATA_PLACEMENT_NOTE)
+                .contains("the element that means it", "keep it as Data, saying why", "either is an answer")
+                .doesNotContain("only for those", "a home");
+    }
+
+    @Test
     void toolsReadTheSampleFromItsStreamsInsteadOfItsText() {
         // The text goes through the model once, to upload_sample; the tools after it take stream_ids.
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(

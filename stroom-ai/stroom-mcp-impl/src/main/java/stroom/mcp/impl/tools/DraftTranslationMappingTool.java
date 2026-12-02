@@ -79,6 +79,14 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     static final String STREAM_IDS_ARG = "stream_ids";
     static final String SPLITTER_ARG = "splitter";
     static final String BUILD_ARG = "build";
+    /// The note beside data_placement. Worded neutrally (decision 6, 2026-12-01): keeping a field as Data is as
+    /// good an answer as placing it.
+    static final String DATA_PLACEMENT_NOTE = "Some fields are carried as Data (data_placement lists them per rule, "
+                                              + "beside the elements EventSource and the rule's action element "
+                                              + "have): before build_translation_xslt, place each at the element "
+                                              + "that means it, or keep it as Data, saying why; either is an "
+                                              + "answer. Never put a value in an element that means something "
+                                              + "else.";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String CONTINUATION_LINES_ARG = "continuation_lines";
     /// The question put to the user when records carry stack traces.
@@ -832,11 +840,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
         result.put("data_placement", placement);
         final List<Object> notes = new ArrayList<>(JsonValues.listOrEmpty(result.get("notes")));
-        notes.add("Some fields are carried as Data (data_placement lists them per rule, beside the elements "
-                  + "EventSource and the rule's action element have): place each in the element that means it "
-                  + "(a city, coordinates, a URL, a method, a status code, a rule each have one), in EventSource "
-                  + "or the action element, before build_translation_xslt; keep Data only for those no element "
-                  + "means.");
+        notes.add(DATA_PLACEMENT_NOTE);
         result.put("notes", notes);
     }
 
