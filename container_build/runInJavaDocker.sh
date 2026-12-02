@@ -264,6 +264,7 @@ fi
 
 [[ -n "${GRP_END}" ]] && echo "::endgroup::"
 
+echo "${GRP_START}Building docker image ${image_tag}"
 build_args=(
   "--build-arg" "USER_ID=${user_id}" \
   "--build-arg" "GROUP_ID=${group_id}" \
@@ -271,9 +272,8 @@ build_args=(
   "--build-arg" "DOCKER_HOST_IP=${host_ip}" \
   "--build-arg" "DOCKER_GROUP_ID=${docker_group_id}" \
 )
-echo "Using docker build_args: ${build_args[*]}"
+echo "Using docker build_args: " "${build_args[@]}"
 
-echo "${GRP_START}Building docker image ${image_tag}"
 echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
 time docker buildx build \
   --tag "${image_tag}" \
