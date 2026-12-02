@@ -21,7 +21,9 @@ import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.AiBuildsConfig;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.docref.DocRef;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.Status;
@@ -56,6 +58,8 @@ class TestCreateProcessorFilterTool {
     private static final DocRef P1 = ProcessingWorld.P1;
     private static final DocRef EV = ProcessingWorld.EV;
     private static final ExpressionTerm PIPELINE_TERM = ProcessorFilterWrites.pipelineTerm(EV);
+
+    private static final long DAY = 24L * 60 * 60 * 1000;
 
     private ProcessingWorld w;
 
@@ -907,6 +911,57 @@ class TestCreateProcessorFilterTool {
         assertThat(w.created).isEmpty();
     }
 
+    // Decided by the user (2026-12-03). Seen in eval case 142: the user asked for the latest 48 hours only, the
+    // survey read them (2026-11-30T14:55 to 2026-12-02T14:55), and the filter was given created_after 2026-11-01,
+    // translating 142 older raw streams no one had surveyed.
+    @Test
+    void aFeedWindowStartingBeforeTheSurveysWindowIsRefused() {
+        translationInBuild(true);
+        final long surveyedFrom = ProcessingWorld.FEED_MADE + 20L * DAY;
+        surveyed(Instant.ofEpochMilli(surveyedFrom).toString(), Instant.ofEpochMilli(surveyedFrom + 2 * DAY)
+                .toString());
+        w.stream(Meta.builder().id(12).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(ProcessingWorld.FEED_MADE + DAY).build());
+        w.stream(Meta.builder().id(13).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(surveyedFrom + DAY).build());
+
+        final ToolResult result = call(Map.of("feed", "ACME", "created_after", "2026-10-09T22:00:00Z"));
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("This filter's window (from 2026-10-09T22:00:00.000Z to "
+                                           + "2026-11-08T21:06:40.000Z) starts before the window build 'acme-v1' "
+                                           + "surveyed feed ACME over (from 2026-10-29T21:06:40.000Z to "
+                                           + "2026-10-31T21:06:40.000Z)",
+                "(created_after=2026-10-29T21:06:40.000Z)",
+                "survey_feed build=acme-v1 feed=ACME from=2026-10-09T22:00:00.000Z");
+        assertThat(w.created).isEmpty();
+    }
+
+    // Its start at the survey's, its end later than the survey's (streams arriving after it are the feed's later
+    // ones), or a survey with no window (a spread over the feed's life) or one open at its start: not refused.
+    @ParameterizedTest
+    @ValueSource(strings = {"at the survey's start", "no window", "open start"})
+    void aFeedWindowWithinOrAfterTheSurveysOrWithNoneIsMade(final String surveyed) {
+        translationInBuild(true);
+        final long surveyedFrom = ProcessingWorld.FEED_MADE + 20L * DAY;
+        switch (surveyed) {
+            case "no window" -> surveyed(null, null);
+            case "open start" -> surveyed(null, Instant.ofEpochMilli(surveyedFrom).toString());
+            default -> surveyed(Instant.ofEpochMilli(surveyedFrom).toString(),
+                    Instant.ofEpochMilli(surveyedFrom + 2 * DAY).toString());
+        }
+        w.stream(Meta.builder().id(13).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(surveyedFrom + 5 * DAY).build());
+
+        final Gated gated = gatedThrough(Map.of("feed", "ACME", "created_after",
+                "at the survey's start".equals(surveyed)
+                        ? Instant.ofEpochMilli(surveyedFrom).toString()
+                        : "2026-10-09T22:00:00Z"));
+
+        assertThat(gated.result().get("enabled")).isEqualTo(true);
+        assertThat(w.created).hasSize(1);
+    }
+
     @Test
     void theSameFeedWideFilterIsNotMadeTwice() {
         otherInBuild();
@@ -1136,6 +1191,27 @@ class TestCreateProcessorFilterTool {
 
     private static Presence dataStream(final long documents) {
         return new Presence(State.PRESENT, List.of("ecs-acme-v2"), List.of(), List.of(), documents, null);
+    }
+
+    // The build's survey of feed ACME, of a window of time from and to (ISO times, null for open), or with no
+    // window for both null (a spread over the feed's life).
+    private void surveyed(final String from, final String to) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("feed", "ACME");
+        result.put("format", "json lines");
+        result.put("streams_read", List.of(13L));
+        result.put("saturated", true);
+        if (from != null || to != null) {
+            final Map<String, Object> window = new LinkedHashMap<>();
+            window.put("from", from);
+            window.put("to", to);
+            result.put(SurveyDoc.WINDOW, window);
+        }
+        final Map<String, Object> state = SurveyDoc.merge(null, result, Map.of(), 2, "now");
+        final String survey = w.world.inBuild(ProcessingWorld.BUILD, DocumentationDoc.TYPE,
+                SurveyDoc.docName("ACME"), null).getUuid();
+        w.world.docs.put(survey, DocumentationDoc.builder().uuid(survey).name(SurveyDoc.docName("ACME"))
+                .version("v0").data(SurveyDoc.render(state)).build());
     }
 
     private void inBuild() {

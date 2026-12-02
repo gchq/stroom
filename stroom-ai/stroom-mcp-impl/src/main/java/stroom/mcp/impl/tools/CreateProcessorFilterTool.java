@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.shared.AiToolCategory;
@@ -46,6 +47,7 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -123,6 +125,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     // The code an indexing pipeline last indexed with; none in tests that make the tool themselves (a further run
     // then starts its index fresh).
     private Provider<IndexingCode> indexingCodeProvider;
+    // The build's survey docs, whose window a feed scope may not start before; none in tests that make the tool
+    // themselves.
+    private Provider<SurveyDocuments> surveyDocumentsProvider;
     // The time now, which a feed scope's window ends at unless the call says otherwise.
     private LongSupplier clockMs = System::currentTimeMillis;
 
@@ -188,6 +193,13 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         this.indexingCodeProvider = indexingCode;
     }
 
+    /// @param surveyDocuments Reads a build's survey of a feed, whose window of time a feed scope may not start
+    ///                        before.
+    @Inject
+    void setSurveyDocuments(final Provider<SurveyDocuments> surveyDocuments) {
+        this.surveyDocumentsProvider = surveyDocuments;
+    }
+
     /// @param clockMs The time now, for tests: a feed scope's window ends at it unless the call says otherwise.
     void setClock(final LongSupplier clockMs) {
         this.clockMs = clockMs;
@@ -243,8 +255,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                                             + "feed's own (Raw Events, Raw Reference, ...).")
                         .addStringProperty(CREATED_AFTER_ARG, "With a feed scope: the window's start, an ISO time. "
                                                               + "Required for a feed scope; refused if the window "
-                                                              + "holds none of the feed's streams. To process the "
-                                                              + "sample, give stream_ids instead.")
+                                                              + "holds none of the feed's streams, or starts before "
+                                                              + "the window the build's survey of the feed read. To "
+                                                              + "process the sample, give stream_ids instead.")
                         .addStringProperty(CREATED_BEFORE_ARG, "With a feed scope: the window's end, an ISO time "
                                                                + "no later than now. Left out: now.")
                         .addIntegerProperty(PRIORITY_ARG, "The filter's priority (" + MIN_PRIORITY + " to "
@@ -611,6 +624,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                                   + "filter processes streams already in the feed, and stops. Streams arriving later "
                                   + "are processed once the build is promoted. Leave created_before out for now.");
         }
+        refuseBeforeSurvey(pipeline, feed, given, until, zone);
         final ProcessorFilterWrites.FeedBounds bounds = filterWrites.feedBounds(pipeline, feed, streamType, given,
                 until, zone);
         // With the source pipeline named (below), its Events are those meant, whatever feed they are in: no feed
@@ -625,6 +639,50 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                 : "feed " + feed + " (" + streamType + ") streams created " + bounds.said();
         return new Scope(ProcessorFilterWrites.allOf(children), said, ProcessorFilterWrites.MAX_FEED_FILTER_TASKS,
                 bounds.minMs(), bounds.maxMs());
+    }
+
+    // A build's feed scope starting before the window of time its survey of the feed read (decided by the user,
+    // 2026-12-03; seen in eval case 142: the user asked for the latest 48 hours only, the survey read them, and the
+    // filter started a month earlier, translating 142 raw streams no one had surveyed). Its end may be later: streams
+    // arriving after the survey are the feed's later ones. A survey with no window (a spread over the feed's life)
+    // or a window open at its start refuses nothing.
+    private void refuseBeforeSurvey(final DocRef pipeline,
+                                    final String feed,
+                                    final long fromMs,
+                                    final long untilMs,
+                                    final ToolTimeZone zone) {
+        if (surveyDocumentsProvider == null) {
+            return;
+        }
+        final String build = plan.buildOf(pipeline).orElse(null);
+        if (build == null) {
+            return;
+        }
+        final Map<String, Object> state;
+        try {
+            state = surveyDocumentsProvider.get().load(build, feed)
+                    .map(record -> SurveyDoc.readState(record.text()))
+                    .orElse(null);
+        } catch (final RuntimeException e) {
+            // A survey that can't be read says nothing of its window: the filter is judged as before.
+            LOGGER.debug(() -> LogUtil.message("No survey of feed {} read for build {}: {}", feed, build,
+                    e.getMessage()), e);
+            return;
+        }
+        final Instant surveyedFrom = SurveyDoc.windowFrom(state).orElse(null);
+        if (surveyedFrom == null || fromMs >= surveyedFrom.toEpochMilli()) {
+            return;
+        }
+        final String surveyed = "from " + zone.dateTime(surveyedFrom) + SurveyDoc.windowTo(state)
+                .map(to -> " to " + zone.dateTime(to))
+                .orElse("");
+        throw new ToolRefusal("This filter's window (from " + zone.dateTime(fromMs) + " to " + zone.dateTime(untilMs)
+                              + ") starts before the window build '" + build + "' surveyed feed " + feed + " over ("
+                              + surveyed + "): streams created before it were never surveyed, so kinds of event "
+                              + "only they hold would go through the catch-all unseen. Start at the survey's start "
+                              + "(created_after=" + zone.dateTime(surveyedFrom) + "), or survey the earlier streams "
+                              + "first (survey_feed build=" + build + " feed=" + feed + " from="
+                              + zone.dateTime(fromMs) + "). Nothing was processed.");
     }
 
     // Why the indexing pipeline's code isn't the code its index was last written with; taken as changed where it

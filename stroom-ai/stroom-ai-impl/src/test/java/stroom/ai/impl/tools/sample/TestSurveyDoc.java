@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +45,47 @@ class TestSurveyDoc {
         return SampleProfiler.map("feed", "SRC", "format", "json array", "streams_read", streams,
                 "records_read", records, "saturated", saturated, "new_shapes", 1,
                 "time_range", SampleProfiler.map("oldest", "t0", "newest", "t1"));
+    }
+
+    @Test
+    void aSurveyKeepsItsWindowsEarliestStartAndLatestEndAnOpenEndStayingOpen() {
+        final Map<String, Object> state = SurveyDoc.merge(null, windowed(List.of(1L), "2026-11-30T14:55:00Z",
+                "2026-12-02T14:55:00Z"), Map.of(), 2, "now");
+        SurveyDoc.merge(state, windowed(List.of(2L), "2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z"), Map.of(), 2,
+                "now");
+
+        assertThat(SurveyDoc.windowFrom(state)).contains(Instant.parse("2026-11-30T14:55:00Z"));
+        assertThat(SurveyDoc.windowTo(state)).contains(Instant.parse("2026-12-03T00:00:00Z"));
+        // Another call with no window leaves it as it is.
+        SurveyDoc.merge(state, result(List.of(3L), 5, true), Map.of(), 2, "now");
+        assertThat(SurveyDoc.windowFrom(state)).contains(Instant.parse("2026-11-30T14:55:00Z"));
+
+        // A window open at its start: the survey's start is open from then on.
+        SurveyDoc.merge(state, windowed(List.of(4L), null, "2026-11-01T00:00:00Z"), Map.of(), 2, "now");
+        assertThat(SurveyDoc.windowFrom(state)).isEmpty();
+        assertThat(SurveyDoc.windowTo(state)).contains(Instant.parse("2026-12-03T00:00:00Z"));
+    }
+
+    @Test
+    void aSurveyThatReadASpreadFirstHasNoWindow() {
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 5, false), Map.of(), 2, "now");
+        SurveyDoc.merge(state, windowed(List.of(2L), "2026-11-30T14:55:00Z", "2026-12-02T14:55:00Z"), Map.of(), 2,
+                "now");
+
+        assertThat(state).doesNotContainKey(SurveyDoc.WINDOW);
+        assertThat(SurveyDoc.windowFrom(state)).isEmpty();
+        assertThat(SurveyDoc.windowFrom(null)).isEmpty();
+    }
+
+    // A call's result over a window of time, its ends ISO times or null for open.
+    private static Map<String, Object> windowed(final List<Long> streams, final String from, final String to) {
+        final Map<String, Object> result = result(streams, 5, true);
+        final Map<String, Object> window = new LinkedHashMap<>();
+        window.put("from", from);
+        window.put("to", to);
+        window.put("said", "a window");
+        result.put(SurveyDoc.WINDOW, window);
+        return result;
     }
 
     @Test

@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
+import stroom.util.shared.NullSafe;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -50,7 +51,7 @@ import java.util.regex.Pattern;
 /// (each `at`, `streams`, `records`, `new_shapes`), `shapes` (by signature: `count`, `streams`, `examples` with
 /// `text` and `location`, `first_seen`, and for an aggregated feed `source_values`), `handling` (by signature:
 /// `handling`, `reason`, `at`), and for an aggregated feed `source_types` ([SourceTypeProfiles], with the build's
-/// scope) and `scope_read` (what each stream was read for).
+/// scope), `scope_read` (what each stream was read for), and `window` ([#WINDOW]) for a survey of a window of time.
 public final class SurveyDoc {
 
     /// The fenced block holding the state.
@@ -94,11 +95,20 @@ public final class SurveyDoc {
     /// was read through ([SourceTypeScope#signature()]), or [SourceTypeScope#ALL] for every one. A stream read with
     /// no entry was read before scopes were kept: for every source type.
     public static final String SCOPE_READ = "scope_read";
+    /// The key, in a survey_feed call's result and the state, for the window of time the survey read every stream
+    /// of (survey_feed `from`/`to` or `latest_hours`): `from` and `to`, ISO times, null for an end left open. The
+    /// state keeps its windows' earliest start and latest end, and only for a survey that read by windows from its
+    /// first call: one that read a spread over the feed's life first has none.
+    public static final String WINDOW = "window";
 
     // What the survey says of kinds told apart within source types.
     private static final String WITHIN_SAID = "The event types are told apart within each source type, not "
                                               + "across the feed: catalogue_event_types catalogues them over the "
                                               + "build's own source types' records.";
+
+    // A window's ends ([#WINDOW]).
+    private static final String WINDOW_FROM = "from";
+    private static final String WINDOW_TO = "to";
 
     private static final DateTimeFormatter AT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")
             .withZone(ZoneOffset.UTC);
@@ -325,6 +335,7 @@ public final class SurveyDoc {
         final List<Object> resultStreams = JsonValues.truthy(result.get("streams_read"))
                 ? (List<Object>) result.get("streams_read")
                 : List.of();
+        mergeWindow(merged, result);
         merged.put("streams_read", sortedUnion((Collection<Object>) merged.get("streams_read"), resultStreams));
         merged.put(STREAMS_IN_PART, inPart(merged, result, resultStreams));
         // The fields that tell the feed's kinds of event apart, chosen once (KindFields): kept for later calls.
@@ -419,6 +430,84 @@ public final class SurveyDoc {
             }
         }
         return merged;
+    }
+
+    /// @param state A survey state, or null.
+    /// @return When the window of time the survey read every stream of starts ([#WINDOW]); empty when it has no
+    /// window, its window's start is open, or doesn't read.
+    public static Optional<Instant> windowFrom(final Map<String, Object> state) {
+        return windowEnd(state, WINDOW_FROM);
+    }
+
+    /// @param state A survey state, or null.
+    /// @return When the window of time the survey read every stream of ends ([#WINDOW]); empty when it has no
+    /// window, its window's end is open, or doesn't read.
+    public static Optional<Instant> windowTo(final Map<String, Object> state) {
+        return windowEnd(state, WINDOW_TO);
+    }
+
+    private static Optional<Instant> windowEnd(final Map<String, Object> state, final String end) {
+        if (state == null || !(state.get(WINDOW) instanceof final Map<?, ?> window)
+            || !(window.get(end) instanceof final String time)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Instant.parse(time));
+        } catch (final RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    // The window a call read, added to the state's: the earliest start and the latest end, an open end staying open.
+    // A survey that read streams before without a window (a spread over the feed's life) is given none.
+    private static void mergeWindow(final Map<String, Object> merged, final Map<String, Object> result) {
+        if (!(result.get(WINDOW) instanceof final Map<?, ?> window)) {
+            return;
+        }
+        final boolean kept = merged.get(WINDOW) instanceof Map<?, ?>;
+        if (!kept && !JsonValues.listOrEmpty(merged.get("streams_read")).isEmpty()) {
+            return;
+        }
+        final Instant from = kept
+                ? earlier(windowEnd(merged, WINDOW_FROM).orElse(null), instantOf(window.get(WINDOW_FROM)))
+                : instantOf(window.get(WINDOW_FROM));
+        final Instant to = kept
+                ? later(windowEnd(merged, WINDOW_TO).orElse(null), instantOf(window.get(WINDOW_TO)))
+                : instantOf(window.get(WINDOW_TO));
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put(WINDOW_FROM, NullSafe.get(from, Instant::toString));
+        out.put(WINDOW_TO, NullSafe.get(to, Instant::toString));
+        merged.put(WINDOW, out);
+    }
+
+    // Null for an open end.
+    private static Instant earlier(final Instant one, final Instant other) {
+        return one == null || other == null
+                ? null
+                : one.isBefore(other)
+                        ? one
+                        : other;
+    }
+
+    // Null for an open end.
+    private static Instant later(final Instant one, final Instant other) {
+        return one == null || other == null
+                ? null
+                : one.isAfter(other)
+                        ? one
+                        : other;
+    }
+
+    // A time a window gives, or null for an open end (or one that doesn't read, taken as open).
+    private static Instant instantOf(final Object value) {
+        if (!(value instanceof final String time)) {
+            return null;
+        }
+        try {
+            return Instant.parse(time);
+        } catch (final RuntimeException e) {
+            return null;
+        }
     }
 
     /// @param state  A survey state.

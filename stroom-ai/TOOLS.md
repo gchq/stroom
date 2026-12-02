@@ -5882,7 +5882,11 @@ saying to survey on, the user asked whether to read deeper or choosing to stop (
   streams still to process created before it (seen: an agent guessed midnight after its sample arrived and the filter
   selected nothing), as is a window overlapping another filter's of the same selection (`refuseDuplicate`: both
   would process the overlap; seen: the same filter made twice, neither selecting anything), saying where a later
-  window starts.
+  window starts. A window starting before the window of time the build's survey of the feed read (survey_feed
+  `from`/`to` or `latest_hours`, kept as the survey state's `window`) is refused, naming both, with the two ways on:
+  start at the survey's start, or survey the earlier streams first (`survey_feed ... from=`); its end may be later
+  than the survey's, and a survey with no window (a spread) or one open at its start refuses nothing (decided by the
+  user, 2026-12-03; eval case 142: the latest 48 hours surveyed, a month translated).
 
 Gates, in order: the pipeline's current code has a recorded clean step (`BuildRecords.steppedClean`); a translation
 pipeline processes only the build's own feeds or the existing feeds it works from (`ProcessingSources.buildFeedsOnly`),
@@ -5941,7 +5945,8 @@ an existing empty index, or one that can't be looked up, is indexed into with a 
   (`start_build feeds=`); streams older than their feed; a feed scope without `created_after`; `created_before`
   later than now, before `created_after`, or with `stream_ids`; a feed scope for an indexing pipeline; streams
   already processed, or selected by an enabled filter of the pipeline; the source checks; no agreed template; a
-  feed window overlapping another filter's of the same selection, or holding none of the feed's streams; the form
+  feed window overlapping another filter's of the same selection, holding none of the feed's streams, or starting
+  before the build's survey's window; the form
   declined; Stroom
   refusing to list or create the filter; an indexing run over Events check_events last reported `ok: false` for, their
   code unchanged since (`IndexingHolds`, decided by the user 2026-12-01; reprocess_streams refuses the same).

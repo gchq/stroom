@@ -184,6 +184,8 @@ final class ProcessingWorld {
                 feeds.consent, feeds.plan);
         tool.setClusterTemplates(() -> clusterTemplates);
         tool.setIndexingCode(() -> indexingCode);
+        tool.setSurveyDocuments(() -> new SurveyDocuments(world.guard(), world.documentAccess,
+                new DocumentWrites(world.documentAccess)));
         tool.setClock(() -> NOW);
         return tool;
     }

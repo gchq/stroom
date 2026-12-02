@@ -205,6 +205,31 @@ class TestSurveyFeedToolWindow {
         assertThat((String) after.get("coverage")).startsWith("covered: every one of the 130 stream(s)");
     }
 
+    // The build's survey keeps the window it read, for create_processor_filter to refuse a feed scope starting
+    // before it (decided by the user, 2026-12-03; eval case 142); a later window reaching further back widens it.
+    @Test
+    void theSurveyKeepsTheWindowItReadAndAnEarlierOneWidensIt() {
+        sampleFeedInABuild();
+        for (int i = 0; i < 6; i++) {
+            stream(10 + i, NEWEST - Duration.ofHours(5 - i).toMillis(), logins(2));
+        }
+
+        final Map<String, Object> latest = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
+                                                     + "\"latest_hours\": 2}"));
+
+        assertThat(map(surveyState(latest).get(SurveyDoc.WINDOW)))
+                .containsEntry("from", "2020-03-04T10:00:00Z")
+                .containsEntry("to", "2020-03-04T12:00:00Z");
+
+        final Map<String, Object> earlier = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
+                                                      + "\"from\": \"2020-03-04T07:00:00Z\", "
+                                                      + "\"to\": \"2020-03-04T09:30:00Z\"}"));
+
+        assertThat(map(surveyState(earlier).get(SurveyDoc.WINDOW)))
+                .containsEntry("from", "2020-03-04T07:00:00Z")
+                .containsEntry("to", "2020-03-04T12:00:00Z");
+    }
+
     @Test
     void aStreamOfTheWindowThatCantBeReadIsSaidUnreadableAndNotLeftToReadAgain() {
         // Seen in lane 5b's review: a stream that couldn't be read stayed left, so the window's last call read only
