@@ -170,7 +170,7 @@ main() {
     #:stroom-proxy:stroom-proxy-app:test
   #echo "::endgroup::"
 
-  echo "::group::Run Java compile"
+  echo "::group::Java compile"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Run Java compile${NC}"
@@ -191,7 +191,7 @@ main() {
   # may help to stop out of memory issues.
   # This will implicitly run the java compile too
   # Run with --quiet so it is easier to see CS issues.
-  echo "::group::Run checkstyle"
+  echo "::group::Checkstyle"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Run checkstyle${NC}"
@@ -214,7 +214,7 @@ main() {
   # content pack zips
   # Fully qualify the shadowJar tasks as we want to run lucene553 shadowJar
   if [[ "${SKIP_TESTS:-false}" != true ]]; then
-    echo "::group::Wait for the DB and elasticsearch"
+    echo "::group::Wait for the DB and elasticsearch to start"
     wait_for_db
     wait_for_elasticsearch
     echo "::endgroup::"

@@ -184,8 +184,10 @@ show_services_start_output() {
   wait "${services_pid}" || exit_code=$?
   services_pid=
 
-  echo "::group::Start ${STROOM_DB_SERVICE_NAME} and elasticsearch"
+  echo "::group::Show logs from async start of ${STROOM_DB_SERVICE_NAME} and elasticsearch"
+  echo "-------------------------------------------------"
   cat "${services_log_file}"
+  echo "-------------------------------------------------"
   echo "::endgroup::"
 
   if [[ ${exit_code} -ne 0 ]]; then
@@ -200,6 +202,7 @@ show_services_start_output() {
 on_exit() {
   local -r exit_code=$?
   if [[ ${exit_code} -ne 0 ]]; then
+    echo "Build failed with exit_code ${exit_code}, dumping service start output"
     show_services_start_output || true
   fi
 }
