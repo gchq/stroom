@@ -168,7 +168,7 @@ start_services() {
 # show_services_start_output shows once they have started.
 start_services_in_background() {
   services_log_file="$(mktemp)"
-  echo -e "Starting [$*] in the background${NC}"
+  echo -e "Starting containers [$*] in the background"
   # All background output goes into a file rather than console
   start_services "$@" > "${services_log_file}" 2>&1 &
   services_pid=$!
@@ -459,11 +459,9 @@ releaseToDockerHub() {
 }
 
 docker_login() {
-  echo "::group::Docker login"
   # The username and password are configured in the travis gui
-  if [[ "${IS_DOCKER_LOGGED_IN}" = true ]]; then
-    echo "Docker already logged in"
-  else
+  if [[ "${IS_DOCKER_LOGGED_IN}" != true ]]; then
+    echo "::group::Docker login"
     if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
       # Docker login stores the creds in a file so check it to
       # see if we are already logged in
@@ -489,26 +487,29 @@ docker_login() {
         "skipping docker login. Pulls/builds will be un-authenticated and rate" \
         "limited, pushes will fail.${NC}"
     fi
+    echo "::endgroup::"
   fi
-  echo "::endgroup::"
 }
 
 docker_logout() {
-  echo "::group::Docker logout"
-  # The username and password are configured in the travis gui
-  if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
-    echo -e "Logging out of Docker"
-    docker logout >/dev/null 2>&1
-  else
-    echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
-      "skipping docker logout"
+  if [[ "${IS_DOCKER_LOGGED_IN}" = true ]]; then
+    echo "::group::Docker logout"
+    # The username and password are configured in the travis gui
+    if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
+      echo -e "Logging out of Docker"
+      docker logout >/dev/null 2>&1
+      echo -e "Successfully logged out of docker"
+    else
+      echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
+        "skipping docker logout"
+    fi
+    echo "::endgroup::"
   fi
-  echo "::endgroup::"
 }
 
 install_docker_scout() {
   # Install scout for docker image scanning
-  echo "::group::Docker Scout Install"
+  echo "::group::Install Docker Scout"
   curl -sSfL https://raw.githubusercontent.com/docker/scout-cli/main/install.sh \
     | sh -s --
   echo "::endgroup::"

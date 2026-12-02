@@ -82,11 +82,9 @@ determine_host_address() {
 }
 
 docker_login() {
-  echo "${GRP_START}Docker login"
   # The username and password are configured in the travis gui
-  if [[ "${IS_DOCKER_LOGGED_IN}" = true ]]; then
-    echo "Docker already logged in"
-  else
+  if [[ "${IS_DOCKER_LOGGED_IN}" != true ]]; then
+    echo "${GRP_START}Docker login"
     if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
       # Docker login stores the creds in a file so check it to
       # see if we are already logged in
@@ -111,8 +109,8 @@ docker_login() {
         "skipping docker login. Pulls/builds will be un-authenticated and rate" \
         "limited, pushes will fail.${NC}"
     fi
+    end_log_group
   fi
-  end_log_group
 }
 
 # We may be inside a container so the host ip may have been passed in
@@ -200,14 +198,16 @@ dest_dir="/builder/shared"
 
 docker_group_id="$(stat -c '%g' /var/run/docker.sock)"
 
-# Create a persistent vol for the home dir, idempotent
-docker volume create builder-home-dir-vol
-
 # So we are not rate limited, login before doing the build as this
 # will pull images
 docker_login
 
 echo "${GRP_START}Preparing for docker buildx build"
+
+# Create a persistent vol for the home dir, idempotent
+builder_vol="builder-home-dir-vol"
+echo "${GREEN}Ensuring docker volume ${BLUE}${builder_vol}${NC}"
+docker volume create "${builder_vol}" >/dev/null
 
 echo -e "${GREEN}HOME ${BLUE}${HOME}${NC}"
 echo -e "${GREEN}Host IP ${BLUE}${host_ip}${NC}"
@@ -216,8 +216,8 @@ echo -e "${GREEN}Group ID ${BLUE}${group_id}${NC}"
 echo -e "${GREEN}Host repo root dir ${BLUE}${host_abs_repo_dir}${NC}"
 echo -e "${GREEN}Docker group id ${BLUE}${docker_group_id}${NC}"
 
-# Make a hash of these things and effectively use this as the cache key for
-# buildx so any change makes it ignore a previous cache.
+# Make a hash of the files that impact the docker build so we can
+# use it as the buildx cache key.
 cache_key=
 cache_key="$( \
   "${local_repo_root}/container_build/generate_buildx_cache_key.sh"
@@ -256,7 +256,7 @@ fi
 # This stops warnings if the cache is not there
 cache_args=()
 if [[ -f "$cache_dir_from/index.json" ]]; then
-  echo -e "${GREEN}Using buildx cache ${BLUE}${cache_dir_from}${NC}"
+  echo -e "${GREEN}Using existing buildx cache ${BLUE}${cache_dir_from}${NC}"
   cache_args=( "--cache-from=type=local,src=${cache_dir_from}" )
 else
   echo -e "${GREEN}No buildx cache found at ${BLUE}${cache_dir_from}${NC}"
@@ -359,7 +359,7 @@ docker run \
   --rm \
   --tmpfs /tmp:exec \
   --mount "type=bind,src=${host_abs_repo_dir},dst=${dest_dir}" \
-  --volume builder-home-dir-vol:/home/builder \
+  --volume "${builder_vol}:/home/builder" \
   "${build_cache_args[@]}" \
   "${user_home_args[@]}" \
   "${stroom_user_dir_args[@]}" \
