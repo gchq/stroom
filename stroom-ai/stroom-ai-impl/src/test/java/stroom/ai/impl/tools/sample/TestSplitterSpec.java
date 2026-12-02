@@ -47,6 +47,19 @@ class TestSplitterSpec {
     }
 
     @Test
+    void positionalGoesToAndFromJsonWithNoHeader() {
+        final Map<String, Object> json = Map.of("kind", "delimited", "delimiter", "|", "positional", true);
+
+        final SplitterSpec spec = SplitterSpec.fromMap(json);
+
+        assertThat(spec.positional()).isTrue();
+        assertThat(spec.headerLine()).isFalse();
+        assertThat(spec.columns()).isEmpty();
+        assertThat(spec.toMap()).isEqualTo(json);
+        assertThat(SplitterSpec.builder("delimited").header(true).build().toMap()).doesNotContainKey("positional");
+    }
+
+    @Test
     void eachOptionIsRefusedWhereItMeansNothing() {
         assertThatThrownBy(() -> SplitterSpec.builder("regex").pattern("(.*)").names(List.of("a")).escape("\\")
                 .build()).hasMessageContaining("escape is for delimited text");

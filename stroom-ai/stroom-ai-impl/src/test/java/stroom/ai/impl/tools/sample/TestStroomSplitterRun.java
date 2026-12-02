@@ -91,6 +91,12 @@ class TestStroomSplitterRun {
                                 .escape("\\").build(), "x\\,y,2\n3,4\n"),
                 Arguments.of("Named columns", SplitterSpec.builder("delimited").delimiter("|")
                         .header(List.of("time", "user")).build(), "10:00|alice\n10:01|bob\n"),
+                Arguments.of("Positional columns: unnamed cells, quoted, empty and of differing counts",
+                        SplitterSpec.builder("delimited").delimiter(",").quote("\"").positional(true).build(),
+                        "a, \" b,c \",,d\n1,2\n\n3\n"),
+                Arguments.of("Positional columns with escapes",
+                        SplitterSpec.builder("delimited").delimiter("|").escape("\\").positional(true).build(),
+                        "x\\|y|2|3\n4|5|6\n"),
                 Arguments.of("key=value", SplitterSpec.builder("key_value").delimiter(" ").quote("\"").build(),
                         "a=1 b=\"two words\" c=3\n"),
                 Arguments.of("key=value, values holding spaces (the Stroom docs' reverse example)",
@@ -263,7 +269,33 @@ class TestStroomSplitterRun {
         final StroomSplitterRun.Result run = StroomSplitterRun.run(SplitterXml.converter(CSV),
                 "a, b\n 1 ,\"  2  \",3\n");
 
-        assertThat(run.records()).containsExactly(Map.of("a", "1", "b", "2", StroomSplitterRun.UNNAMED, "3"));
+        assertThat(run.records()).containsExactly(Map.of("a", "1", "b", "2", PositionalColumns.key(3), "3"));
+    }
+
+    @Test
+    void aLongCellIsReadInHeaderRowMode() {
+        // Reported (2026-12-02): header-row mode failing with a var-store error for a field over 1,000 characters.
+        // Stroom's RemoteStore refuses a var value of 1,000 characters or more, but only the heading's cells are kept
+        // in the var: a record's cell is its own split's value, so any length is read.
+        final String longValue = "x".repeat(1_500);
+        final StroomSplitterRun.Result run = StroomSplitterRun.run(SplitterXml.converter(CSV),
+                "a,b\n1," + longValue + "\n");
+
+        assertThat(run.errors()).isEmpty();
+        assertThat(run.records()).containsExactly(Map.of("a", "1", "b", longValue));
+    }
+
+    @Test
+    void aHeadingOfAThousandCharactersIsRefusedByTheVarStore() {
+        final String longHeading = "h".repeat(1_000);
+        final StroomSplitterRun.Result run = StroomSplitterRun.run(SplitterXml.converter(CSV),
+                "a," + longHeading + "\n1,2\n");
+
+        // Exactly as reported: "FATAL: You cannot store more than 1000 characters in variable:
+        // split[0]/group[0]/split[0]/var[0] : <var id="heading">".
+        assertThat(run.errors()).anySatisfy(error -> assertThat(error)
+                .contains("FATAL: You cannot store more than 1000 characters in variable: ")
+                .contains("<var id=\"heading\">"));
     }
 
     @Test

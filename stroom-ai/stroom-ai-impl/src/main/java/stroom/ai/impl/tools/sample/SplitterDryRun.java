@@ -587,16 +587,19 @@ public final class SplitterDryRun {
             if (fields.isEmpty()) {
                 return null;
             }
-        } else if (applied.headerLine()) {
+        } else if (applied.headerLine() || applied.positional()) {
             // As Stroom's split gives a cell ($1, or $2 with escapes): without the white space round it, quoted or
-            // not; a cell past the heading is written with no name (seen in Stroom).
+            // not; a cell past the heading, or every cell of a positional spec, is written with no name (seen in
+            // Stroom), kept by its place among the record's data elements (PositionalColumns).
             final List<String> cells = splitQuoted(text, applied.delimiter(), applied.quote(), applied.escape());
             fields = new LinkedHashMap<>();
             for (int n = 0; n < cells.size(); n++) {
-                if (heading != null) {
+                if (applied.positional()) {
+                    fields.put(PositionalColumns.key(n + 1), ToolText.strip(cells.get(n)));
+                } else if (heading != null) {
                     fields.putIfAbsent(n < heading.size()
                             ? heading.get(n)
-                            : StroomSplitterRun.UNNAMED, ToolText.strip(cells.get(n)));
+                            : PositionalColumns.key(n + 1), ToolText.strip(cells.get(n)));
                 }
             }
         } else if (applied.escape() != null) {
@@ -882,14 +885,24 @@ public final class SplitterDryRun {
                 && widths.stream().filter(w -> w.equals(widths.getFirst())).count() >= 0.8 * widths.size()) {
                 // Columns named by position: a vendor's own names (its documentation) are the model's to give.
                 final int most = widths.stream().mapToInt(Integer::intValue).max().orElse(0);
-                final List<String> columns = new ArrayList<>();
-                for (int i = 1; i <= most; i++) {
-                    columns.add("col" + i);
-                }
-                return SplitterSpec.builder("delimited").delimiter(delimiter).quote(quote).header(columns).build();
+                return withColumns(SplitterSpec.builder("delimited").delimiter(delimiter).quote(quote),
+                        PositionalColumns.names(Map.of(), most)).build();
             }
         }
         return null;
+    }
+
+    /// Headerless columns: named, a data element each, up to the most children the Data Splitter schema allows in an
+    /// element; past it (decided by the user 2026-12-02), written unnamed by position, the translation mapping's
+    /// columns naming them. Named ones read by name in stepping and keep every converter that fits as it was.
+    ///
+    /// @param builder A delimited spec's builder.
+    /// @param columns The columns' names (`col1`...), one a column.
+    /// @return The builder, with the names or positional.
+    static SplitterSpec.Builder withColumns(final SplitterSpec.Builder builder, final List<String> columns) {
+        return columns.size() > DataSplitterSchema.MAX_CHILDREN
+                ? builder.positional(true)
+                : builder.header(columns);
     }
 
     /// A key=value spec that keeps the text between its pairs (words) when some records hold text that isn't pairs
@@ -1101,7 +1114,7 @@ public final class SplitterDryRun {
             if (Boolean.TRUE.equals(info.get("has_header"))) {
                 builder.header(true);
             } else {
-                builder.header(JsonValues.strings(info.get("columns")));
+                withColumns(builder, JsonValues.strings(info.get("columns")));
             }
             return new Inferred(builder.build(), info);
         }

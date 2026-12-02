@@ -33,11 +33,13 @@ import stroom.xmlschema.shared.XmlSchemaDoc;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import org.w3c.dom.Element;
+import org.w3c.dom.Node;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.xml.XMLConstants;
@@ -66,6 +68,12 @@ public class DataSplitterSchema {
                                           + "stream without it, so no Data Splitter can run here until it is "
                                           + "installed: ask an administrator to import the core XML schemas content "
                                           + "pack.";
+
+    /// The most child elements the Data Splitter schema allows in any one element (data-splitter-v3.0.xsd: each
+    /// element's children are an `xs:choice` of `maxOccurs="100"`). Seen (2026-12-02, an ERP feed of about 150
+    /// columns): a data element a column made a converter Stroom refuses past 100; a header line's names, or cells
+    /// written unnamed by position, are one data element however many columns.
+    public static final int MAX_CHILDREN = 100;
 
     // As Stroom's schema filter shortens the validator's messages: no `cvc-...:` code, no namespaces in quotes.
     private static final Pattern CVC = Pattern.compile("cvc-[^:]*:\\s*");
@@ -145,6 +153,46 @@ public class DataSplitterSchema {
         }
     }
 
+    /// The element of a Data Splitter with the most child elements, when that is more than the schema allows
+    /// ([#MAX_CHILDREN]): counted in the XML itself, whatever wrote it.
+    ///
+    /// @param converter A Data Splitter's XML.
+    /// @return That element and its count; empty when none has too many, or the XML isn't well-formed (which
+    /// [#check] reports).
+    public static Optional<Crowded> crowded(final String converter) {
+        final Element root;
+        try {
+            root = XmlTrees.parse(converter);
+        } catch (final XmlTrees.NotWellFormedException e) {
+            return Optional.empty();
+        }
+        final Crowded most = mostChildren(root);
+        return most.children() > MAX_CHILDREN
+                ? Optional.of(most)
+                : Optional.empty();
+    }
+
+    // The element under (and including) this one with the most child elements.
+    private static Crowded mostChildren(final Element element) {
+        Crowded most = null;
+        int children = 0;
+        for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof final Element inner) {
+                children++;
+                final Crowded below = mostChildren(inner);
+                if (most == null || below.children() > most.children()) {
+                    most = below;
+                }
+            }
+        }
+        if (most == null || children > most.children()) {
+            return new Crowded(element.getLocalName() == null
+                    ? element.getTagName()
+                    : element.getLocalName(), children);
+        }
+        return most;
+    }
+
     // The namespace to location pairs of an xsi:schemaLocation.
     private static Map<String, String> schemaLocations(final String value) {
         final Map<String, String> locations = new HashMap<>();
@@ -185,5 +233,17 @@ public class DataSplitterSchema {
         public boolean valid() {
             return problems.isEmpty();
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An element of a Data Splitter and how many child elements it holds.
+    ///
+    /// @param element  The element's name, e.g. `regex`.
+    /// @param children How many child elements it holds.
+    public record Crowded(String element, int children) {
+
     }
 }

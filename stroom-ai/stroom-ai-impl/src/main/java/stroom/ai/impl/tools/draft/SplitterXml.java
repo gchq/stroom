@@ -607,6 +607,12 @@ public final class SplitterXml {
                    + ">\n" + indent + "  <data name=\"$heading$1\" value=\"" + value + "\" />\n" + indent
                    + "</split>\n";
         }
+        if (spec.positional()) {
+            // Each cell written with no name, in order: one data element in the split, however many columns
+            // (PositionalColumns); the translation mapping's columns name them by position.
+            return indent + "<split delimiter=\"" + attr(spec.delimiter()) + "\"" + container(spec) + escape(spec)
+                   + ">\n" + indent + "  <data value=\"" + value + "\" />\n" + indent + "</split>\n";
+        }
         if (hasText(spec.escape())) {
             // Named columns with escapes: a split per column, each taking one cell in turn (a regex can't take
             // escapes out).

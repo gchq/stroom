@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -420,6 +421,66 @@ class TestBuildDataSplitterTool {
         assertThat((Map<String, Object>) splitter.get("stroom_check")).containsEntry("matches", true);
         assertThat(((List<Map<String, String>>) splitter.get("first_records")).getFirst())
                 .containsEntry("zones", "Zone 1, Zone 2").containsEntry("user", "An end user");
+    }
+
+    @Test
+    void aSpecOfMoreThanAHundredNamedColumnsIsRefusedBeforeSaving() {
+        // Reported 2026-12-02: an ERP feed of about 150 delimited fields with no header. Data Splitter's schema allows
+        // at most 100 children in one element, so a data element a column is an invalid converter past 100.
+        final List<String> columns = IntStream.rangeClosed(1, 150).mapToObj(n -> "f" + n).toList();
+        final String line = String.join("|", columns.stream().map(name -> name + "v").toList());
+
+        final Map<String, Object> refused = world.call(tool, Map.of("sample", line + "\n" + line + "\n", "spec",
+                Map.of("kind", "delimited", "delimiter", "|", "header", columns), "save_as", "ACME-SPLITTER",
+                "build", "acme-v1"));
+
+        assertThat((String) refused.get("error")).startsWith("The converter would put 150 elements in one <regex>, "
+                                                             + "and Stroom's Data Splitter schema allows at most 100")
+                .contains("Give positional: true in place of the column names");
+        assertThat(world.world.guard().folderContents("acme-v1")).isEmpty();
+    }
+
+    @Test
+    void aHeaderLineOfMoreThanAHundredColumnsIsPointedTo() {
+        final List<String> columns = IntStream.rangeClosed(1, 150).mapToObj(n -> "name" + n).toList();
+        final String line = String.join("|", IntStream.rangeClosed(1, 150).mapToObj(n -> String.valueOf(n * 7))
+                .toList());
+
+        final Map<String, Object> refused = world.call(tool, Map.of("sample", String.join("|", columns) + "\n"
+                                                                              + line + "\n" + line + "\n", "spec",
+                Map.of("kind", "delimited", "delimiter", "|", "header", columns)));
+
+        assertThat((String) refused.get("error")).contains("The sample's first line names the columns: give "
+                                                           + "header: true");
+    }
+
+    @Test
+    void moreThanAHundredHeaderlessColumnsAreInferredPositionalAndSaved() {
+        final String line = String.join("|", IntStream.rangeClosed(1, 150).mapToObj(n -> "v" + n).toList());
+
+        final Map<String, Object> split = world.call(tool, Map.of("sample", line + "\n" + line.replace("v7", "w7")
+                                                                            + "\n", "save_as", "ACME-SPLITTER",
+                "build", "acme-v1"));
+
+        assertThat((Map<String, Object>) split.get("spec")).containsEntry("positional", true)
+                .doesNotContainKey("header");
+        assertThat((String) split.get("converter")).contains("<data value=\"$1\" />");
+        assertThat((Map<String, Object>) split.get("stroom_check")).containsEntry("matches", true);
+        assertThat(((List<Map<String, String>>) split.get("first_records")).get(1)).hasSize(150)
+                .containsEntry("#1", "v1").containsEntry("#7", "w7").containsEntry("#150", "v150");
+        assertThat((String) split.get("hint")).contains("the translation mapping's columns name them");
+        assertThat(split).containsKey("saved").doesNotContainKey("wider_than_header");
+    }
+
+    @Test
+    void aHundredHeaderlessColumnsStayNamed() {
+        final String line = String.join("|", IntStream.rangeClosed(1, 100).mapToObj(n -> "v" + n).toList());
+
+        final Map<String, Object> split = world.call(tool, Map.of("sample", line + "\n" + line + "\n"));
+
+        assertThat((Map<String, Object>) split.get("spec")).doesNotContainKey("positional").containsKey("header");
+        assertThat(((List<Map<String, String>>) split.get("first_records")).getFirst()).containsEntry("col100",
+                "v100");
     }
 
     @Test

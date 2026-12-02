@@ -42,6 +42,10 @@ import java.util.regex.PatternSyntaxException;
 /// @param delimiter       delimited: the column separator; key_value: what separates pairs (' ' by default).
 /// @param headerLine      delimited: true when the first line names the columns.
 /// @param columns         delimited: the column names in order, when no line names them; else empty.
+/// @param positional      delimited, with no header line or column names: each record's cells written with no name,
+///                        in order ([PositionalColumns]), for the translation mapping's `columns` to name by
+///                        position. For records of more than 100 columns, which a data element a column can't
+///                        write (the Data Splitter schema allows at most 100 children in an element).
 /// @param quote           delimited and key_value: the character that quotes a value holding the delimiter, or
 ///                        null.
 /// @param pattern         regex: the pattern (a Java regex, as Data Splitter runs it), or null.
@@ -110,6 +114,7 @@ public record SplitterSpec(String kind,
                            String delimiter,
                            boolean headerLine,
                            List<String> columns,
+                           boolean positional,
                            String quote,
                            String pattern,
                            List<String> names,
@@ -264,9 +269,12 @@ public record SplitterSpec(String kind,
         if ("regex".equals(kind) && (pattern == null || pattern.isEmpty() || names.isEmpty())) {
             throw new IllegalArgumentException("regex needs pattern and names");
         }
-        if ("delimited".equals(kind) && !headerLine && columns.isEmpty()) {
-            throw new IllegalArgumentException("delimited needs header: True (a header line) or the column names");
+        if ("delimited".equals(kind) && !headerLine && columns.isEmpty() && !positional) {
+            throw new IllegalArgumentException("delimited needs header: True (a header line), the column names, or "
+                                               + "positional: true (the cells written unnamed, by position, for the "
+                                               + "translation mapping's columns to name)");
         }
+        checkPositional(kind, positional, headerLine, columns, commentPrefix, body);
         if ("key_value".equals(kind) && ",".equals(delimiter)) {
             delimiter = " ";
         }
@@ -288,6 +296,29 @@ public record SplitterSpec(String kind,
         }
         if (headerDirective != null && !headerDirective.isEmpty() && !headerLine) {
             throw new IllegalArgumentException("header_directive names the columns: give header: true with it");
+        }
+    }
+
+    // positional: a delimited record's cells unnamed, so nothing else may name them or come before them among the
+    // record's data elements (a directive's value, a body's fields).
+    private static void checkPositional(final String kind,
+                                        final boolean positional,
+                                        final boolean headerLine,
+                                        final List<String> columns,
+                                        final String commentPrefix,
+                                        final SplitterSpec body) {
+        if (!positional) {
+            return;
+        }
+        if (!"delimited".equals(kind)) {
+            throw new IllegalArgumentException("positional is for delimited text");
+        }
+        if (headerLine || !columns.isEmpty()) {
+            throw new IllegalArgumentException("positional writes the cells unnamed: not with header (the "
+                                               + "translation mapping's columns name them)");
+        }
+        if ((commentPrefix != null && !commentPrefix.isEmpty()) || body != null) {
+            throw new IllegalArgumentException("positional is not with comment_prefix or body");
         }
     }
 
@@ -511,8 +542,8 @@ public record SplitterSpec(String kind,
     /// Reads a spec from its JSON (the form [#toMap()] writes).
     ///
     /// @param json The spec as JSON: `kind`, and any of `delimiter`, `header` (true or false, or the column
-    ///             names), `quote`, `pattern`, `names`, `pair_separator`, `rfc`, `name_prefix`, `body` (a spec),
-    ///             `body_field`,
+    ///             names), `positional`, `quote`, `pattern`, `names`, `pair_separator`, `rfc`, `name_prefix`,
+    ///             `body` (a spec), `body_field`,
     ///             `quoted_newlines`, `record_end`, `record_start`, `comment_prefix`, `header_directive`,
     ///             `directives`, `escape`, `spaced_values`, `catch_all`, `blank_line_records`, `fields`,
     ///             `continuation`, `parts` (specs), `variant`, `match`, `variant_field` and `carry`.
@@ -531,6 +562,7 @@ public record SplitterSpec(String kind,
         } else {
             builder.headerLine = Boolean.TRUE.equals(header);
         }
+        builder.positional = Boolean.TRUE.equals(json.get("positional"));
         builder.quote = (String) json.get("quote");
         builder.pattern = (String) json.get("pattern");
         builder.names = (List<String>) json.get("names");
@@ -596,6 +628,7 @@ public record SplitterSpec(String kind,
         builder.delimiter = delimiter;
         builder.headerLine = headerLine;
         builder.columns = columns;
+        builder.positional = positional;
         builder.quote = quote;
         builder.pattern = pattern;
         builder.names = names;
@@ -671,6 +704,7 @@ public record SplitterSpec(String kind,
         }
         putIf(map, "delimiter", delimiter, !",".equals(delimiter));
         putIf(map, "header", header(), headerLine || !columns.isEmpty());
+        putIf(map, "positional", positional, positional);
         putIf(map, "quote", quote, quote != null);
         putIf(map, "pattern", pattern, pattern != null);
         putIf(map, "names", names, !names.isEmpty());
@@ -728,6 +762,7 @@ public record SplitterSpec(String kind,
         private String delimiter = ",";
         private boolean headerLine;
         private List<String> columns = List.of();
+        private boolean positional;
         private String quote;
         private String pattern;
         private List<String> names = List.of();
@@ -787,6 +822,14 @@ public record SplitterSpec(String kind,
         public Builder header(final List<String> columns) {
             this.headerLine = false;
             this.columns = columns;
+            return this;
+        }
+
+        /// @param positional True to write each record's cells unnamed, in order, for the mapping to name by
+        ///                   position.
+        /// @return This builder.
+        public Builder positional(final boolean positional) {
+            this.positional = positional;
             return this;
         }
 
@@ -1008,8 +1051,8 @@ public record SplitterSpec(String kind,
         }
 
         public SplitterSpec build() {
-            return new SplitterSpec(kind, delimiter, headerLine, columns, quote, pattern, names, pairSeparator, rfc,
-                    namePrefix, body, bodyField, quotedNewlines, recordEnd, recordStart, commentPrefix, headerDirective,
+            return new SplitterSpec(kind, delimiter, headerLine, columns, positional, quote, pattern, names,
+                    pairSeparator, rfc, namePrefix, body, bodyField, quotedNewlines, recordEnd, recordStart, commentPrefix, headerDirective,
                     directives, escape, spacedValues, catchAll, blankLineRecords, fields, continuation, parts,
                     variant, match, variantField, carry, recordKey, keyField, lineName, leadField,
                     joinUnkeyed, skipLines, words, singleQuotes, converter);

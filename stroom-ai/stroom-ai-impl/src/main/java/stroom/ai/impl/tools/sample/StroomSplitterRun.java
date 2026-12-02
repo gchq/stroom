@@ -70,9 +70,6 @@ public final class StroomSplitterRun {
     public static final Duration TIME_LIMIT = Duration.ofSeconds(20);
     /// The most errors kept.
     public static final int MAX_ERRORS = 20;
-    /// The name a record's data element with no name (a cell past its heading) is kept under.
-    public static final String UNNAMED = "(no name)";
-
     private static final SAXParserFactory PARSER_FACTORY = SAXParserFactoryFactory.newInstance();
     private static final ElementId ELEMENT_ID = new ElementId("dsParser");
     private static final ExecutorService RUNNER = Executors.newCachedThreadPool(runnable -> {
@@ -194,7 +191,8 @@ public final class StroomSplitterRun {
     /// What Stroom's parser made of the text.
     ///
     /// @param records The records, each its data elements' names to values (the first, when a name is given
-    ///                again; nested data by its own name), in order.
+    ///                again; nested data by its own name; one with no name by its place, [PositionalColumns]), in
+    ///                order.
     /// @param errors  The errors and warnings it reported (at most [#MAX_ERRORS]), each with its line and column.
     /// @param total   How many it reported in all.
     public record Result(List<Map<String, String>> records, List<String> errors, int total) {
@@ -218,6 +216,9 @@ public final class StroomSplitterRun {
         // The data elements open, outermost first: a nested one is named by its path (SYSCALL/exe), as a mapping
         // field reads it.
         private final Deque<OpenData> open = new ArrayDeque<>();
+        // How many data elements the record holds directly, so far: a data element with no name is kept by its
+        // place among them.
+        private int topLevel;
         private Map<String, String> current;
 
         @Override
@@ -231,18 +232,24 @@ public final class StroomSplitterRun {
             if ("record".equals(name)) {
                 current = new LinkedHashMap<>();
                 open.clear();
+                topLevel = 0;
             } else if ("data".equals(name) && current != null) {
                 final String dataName = attribute(attributes, "name");
-                // A data element with no name (a cell past the heading) is kept as Stroom writes it: unnamed.
                 final String value = attribute(attributes, "value");
+                final int place;
+                if (open.isEmpty()) {
+                    place = ++topLevel;
+                } else {
+                    open.peekLast().parent = true;
+                    place = ++open.peekLast().children;
+                }
+                // A data element with no name (a cell past the heading, a positional spec's cells) is kept by its
+                // place among its parent's data elements, as data[n] reads it.
                 final String path = (open.isEmpty()
                         ? ""
-                        : open.peekLast().path + "/") + (dataName == null
-                        ? UNNAMED
+                        : open.peekLast().path + "/") + (dataName == null || dataName.isEmpty()
+                        ? PositionalColumns.key(place)
                         : dataName);
-                if (!open.isEmpty()) {
-                    open.peekLast().parent = true;
-                }
                 final boolean added = !current.containsKey(path);
                 current.putIfAbsent(path, value == null
                         ? ""
@@ -290,6 +297,7 @@ public final class StroomSplitterRun {
             private final String path;
             private final boolean valueless;
             private boolean parent;
+            private int children;
 
             private OpenData(final String path, final boolean valueless) {
                 this.path = path;

@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.sample.DataSplitterSchema;
+import stroom.ai.impl.tools.sample.PositionalColumns;
 import stroom.ai.impl.tools.sample.RecordLengths;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SampleTexts;
@@ -175,7 +176,9 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                                 + "'message']}; {'kind': 'syslog', 'rfc': 'rfc3164', 'body': {'kind': "
                                 + "'key_value'}}; {'kind': 'fields', 'fields': {'user': 'user=(\\S+)', 'src': "
                                 + "'src=(\\S+)'}} (each field found anywhere, in any order). Options: escape: '\\\\' "
-                                + "(delimited: a character escaping the delimiter or quote); spaced_values: true "
+                                + "(delimited: a character escaping the delimiter or quote); positional: true "
+                                + "(delimited without a header line: cells unnamed, for over 100 columns; the "
+                                + "mapping's columns name them); spaced_values: true "
                                 + "(key_value: values hold spaces unquoted, read from the end; inferred when needed); "
                                 + "name_prefix: 'relay_' (syslog: the header's names start with it, a relay's "
                                 + "header before the source's own; inferred); "
@@ -248,6 +251,10 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         } else {
             chosen = given(spec, sample);
         }
+        final Optional<DataSplitterSchema.Crowded> crowded = DataSplitterSchema.crowded(SplitterXml.converter(chosen));
+        if (crowded.isPresent()) {
+            throw new ToolRefusal(crowdedRefusal(chosen, crowded.get(), sample));
+        }
         final Map<String, Object> result = new LinkedHashMap<>();
         final OptionalInt bufferSize = bufferSize(call, chosen, sample, others, streamIds, result);
         result.put("spec", chosen.toMap());
@@ -308,6 +315,31 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
             }
         }
         return result;
+    }
+
+    // A spec whose converter has more children in one element than the Data Splitter schema allows, refused before
+    // it is run or saved. Seen (2026-12-02, an ERP feed of about 150 columns with no header): a data element a
+    // column, the dry run said every line parsed, and Stroom's schema error named only a line of the converter.
+    private static String crowdedRefusal(final SplitterSpec spec,
+                                         final DataSplitterSchema.Crowded crowded,
+                                         final String sample) {
+        final String why = "The converter would put " + crowded.children() + " elements in one <"
+                           + crowded.element() + ">, and Stroom's Data Splitter schema allows at most "
+                           + DataSplitterSchema.MAX_CHILDREN + " in one element, so Stroom would refuse it. ";
+        if (!"delimited".equals(spec.kind()) || spec.columns().isEmpty()) {
+            return why + "Read the record with fewer named parts in one element (e.g. a body for each part), or, "
+                   + "for delimited cells, a delimited spec with positional: true.";
+        }
+        final SplitterSpec inferred = sample == null
+                ? null
+                : SplitterDryRun.inferSpec(sample).spec();
+        if (inferred != null && "delimited".equals(inferred.kind()) && inferred.headerLine()) {
+            return why + "The sample's first line names the columns: give header: true, which names any number of "
+                   + "them from it.";
+        }
+        return why + "Give positional: true in place of the column names: each cell is written unnamed, by "
+               + "position, however many there are, and the translation mapping's columns name them "
+               + "(draft_translation_mapping proposes them).";
     }
 
     // The Data Splitter's read buffer: the one given, else enough for the sample's longest record (its longest line,
@@ -415,7 +447,11 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         result.put("first_records", records.subList(0, Math.min(5, records.size())));
         result.put("unmatched_lines", unmatched.subList(0, Math.min(10, unmatched.size())));
         result.put("unmatched_count", unmatched.size());
-        final long wider = records.stream().filter(record -> record.containsKey(StroomSplitterRun.UNNAMED)).count();
+        // A cell past the header's names is written unnamed, kept by its place (a positional spec's cells all are).
+        final long wider = chosen.positional()
+                ? 0
+                : records.stream().filter(record -> record.keySet().stream()
+                        .anyMatch(name -> PositionalColumns.position(name).isPresent())).count();
         if (wider > 0) {
             result.put("wider_than_header", wider);
         }
@@ -430,6 +466,11 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         } else if (!unmatched.isEmpty()) {
             result.put("hint", unmatched.size() + " line(s) match nothing and would produce no record: widen the "
                                + "spec, or confirm with the user that they are noise.");
+        } else if (chosen.positional()) {
+            result.put("hint", "Every line parsed. The cells are written unnamed, kept by position (#1, #2...): "
+                               + "the translation mapping's columns name them, and its fields use those names "
+                               + "(draft_translation_mapping proposes them); save_text_converter saves the converter "
+                               + "(or call again with save_as=<name>).");
         } else {
             result.put("hint", "Every line parsed. Use these field names in the mapping, with this spec as "
                                + "splitter; save_text_converter saves the converter (or call again with "

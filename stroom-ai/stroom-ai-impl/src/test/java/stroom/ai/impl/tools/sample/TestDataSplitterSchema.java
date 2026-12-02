@@ -20,7 +20,9 @@ import stroom.ai.impl.tools.draft.SplitterXml;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -28,6 +30,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestDataSplitterSchema {
 
     private final DataSplitterSchema schema = DataSplitterSchemas.held();
+
+    @Test
+    void anElementOfMoreChildrenThanTheSchemaAllowsIsFoundAndIsInvalid() {
+        // Reported 2026-12-02: an ERP feed of about 150 columns with no header, a data element a column.
+        final List<String> columns = IntStream.rangeClosed(1, 150).mapToObj(n -> "c" + n).toList();
+        final String named = SplitterXml.converter(SplitterSpec.builder("delimited").delimiter("|")
+                .header(columns).build());
+        final String positional = SplitterXml.converter(SplitterSpec.builder("delimited").delimiter("|")
+                .positional(true).build());
+        final String hundred = SplitterXml.converter(SplitterSpec.builder("delimited").delimiter("|")
+                .header(columns.subList(0, DataSplitterSchema.MAX_CHILDREN)).build());
+
+        assertThat(DataSplitterSchema.crowded(named)).contains(new DataSplitterSchema.Crowded("regex", 150));
+        assertThat(schema.check(named).problems()).singleElement().asString().contains("data[101]");
+        assertThat(DataSplitterSchema.crowded(positional)).isEmpty();
+        assertThat(schema.check(positional).problems()).isEmpty();
+        assertThat(DataSplitterSchema.crowded(hundred)).isEmpty();
+        assertThat(schema.check(hundred).problems()).isEmpty();
+        assertThat(DataSplitterSchema.crowded("<not xml")).isEmpty();
+    }
 
     @Test
     void theConvertersTheToolsWriteAreValid() {

@@ -450,7 +450,14 @@ class TestSplitterDryRun {
     @Test
     void anInconsistentSpecIsRefused() {
         assertThatThrownBy(() -> SplitterSpec.builder("delimited").build())
-                .hasMessage("delimited needs header: True (a header line) or the column names");
+                .hasMessage("delimited needs header: True (a header line), the column names, or positional: true (the "
+                            + "cells written unnamed, by position, for the translation mapping's columns to name)");
+        assertThatThrownBy(() -> SplitterSpec.builder("delimited").header(true).positional(true).build())
+                .hasMessageStartingWith("positional writes the cells unnamed: not with header");
+        assertThatThrownBy(() -> SplitterSpec.builder("regex").pattern("(a)").names(List.of("a")).positional(true)
+                .build()).hasMessage("positional is for delimited text");
+        assertThatThrownBy(() -> SplitterSpec.builder("delimited").positional(true).commentPrefix("#").build())
+                .hasMessage("positional is not with comment_prefix or body");
         assertThatThrownBy(() -> SplitterSpec.builder("delimited").header(true).headerDirective("#Fields:").build())
                 .hasMessageStartingWith("header_directive and directives need comment_prefix");
         assertThatThrownBy(() -> SplitterSpec.builder("delimited").header(true).commentPrefix("#")
