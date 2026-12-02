@@ -2155,7 +2155,9 @@ public final class XsltGenerator {
         for (final XmlElement variable : template.childElements(XSL, "variable")) {
             final String name = variable.get("name");
             final String select = variable.get("select");
-            if (keep.contains(name)) {
+            // A Data per pair's or per property's items are no field's value: never inlined (eval case 134,
+            // 2026-12-02: one at a shared template's top was, its selector unknown, and generation failed).
+            if (keep.contains(name) || name.equals(pairItems) || name.equals(changeItems)) {
                 continue;
             }
             final Pattern pattern = Pattern.compile("\\$" + Pattern.quote(name) + "(?![\\w.-])",

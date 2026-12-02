@@ -99,6 +99,39 @@ class TestListPair extends XsltRuns {
     }
 
     @Test
+    void aDataPerPairSharedByRulesIsGenerated() {
+        // Eval case 134 (2026-12-02): a run of Data several rules write, a Data per pair among them, is written once in
+        // a template of its own; the loop's items variable at its top was taken for a field's variable (an NPE).
+        final List<Object> data = List.of(entry("""
+                {"path": "EventDetail/Create/Data", "data_name": "Operation", "field": "Operation"}"""), entry("""
+                {"path": "EventDetail/Create/Data", "data_name": "Category", "field": "Category"}"""), entry("""
+                {"path": "EventDetail/Create/Data", "data_name": "Kind", "field": "Kind"}"""), entry("""
+                {"path": "EventDetail/Create/Data", "pair": {"list": "Parameters", "name_key": "Name",
+                 "value_key": "Value"}}"""));
+        final List<Object> rules = new ArrayList<>();
+        for (final String kind : List.of("A", "B", "C", "D")) {
+            final List<Object> fields = new ArrayList<>(List.of(entry("""
+                    {"path": "EventDetail/TypeId", "value": "Create-%s"}""".formatted(kind)), entry("""
+                    {"path": "EventDetail/Create/Configuration/Name", "value": "rule"}"""), entry("""
+                    {"path": "EventDetail/Create/Data", "data_name": "Kind%s", "value": "%s"}""".formatted(kind,
+                    kind))));
+            fields.addAll(data);
+            rules.add(rule(kind, "D".equals(kind)
+                    ? List.of()
+                    : List.of(Map.of("field", "host", "equals", kind)), fields));
+        }
+        final TranslationMapping mapping = mapping(with("input", "json", "common", BASE.subList(0, 5), "events",
+                rules));
+
+        final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
+
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+        final XmlElement create = find(children(transform(result.xslt(), RECORDS), "Event").getFirst(),
+                "EventDetail/Create");
+        assertThat(having(create, EVT, "Data", "Name", "From")).hasSize(1);
+    }
+
+    @Test
     void aPairKeptAsNamedDataIsWrittenThereOnly() {
         final TranslationMapping mapping = ruleMapping(entry("""
                 {"path": "EventDetail/Create/Configuration/Name", "value": "rule"}"""), entry("""
