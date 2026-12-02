@@ -4361,7 +4361,8 @@ Stroom's URI resolver does by `XsltImports.resolve`): "it fails until it is rest
 
 **Input digests (2026-12-02, decision 9).** Each output records the digests of its inputs in the build record
 (`BuildRecords.INPUT_DIGESTS`, by output: `catalogue`, `documentation <pipeline>`, `evaluation <pipeline>`,
-`index plan <index>`), and one check (`InputDigests.changed`) names the first input that changed since, so the plan
+`index plan <index>`, `translation <xslt>` <- the catalogue's content), and one check (`InputDigests.changed`)
+names the first input that changed since, so the plan
 reopens only that step: the catalogue (confirmed over the survey: reopened once the survey's kinds of event, its
 shape signatures, change: `BuildFacts.catalogueStale`; build_translation_xslt's catalogue gate says the catalogue is
 to do again), a pipeline's documentation (the survey for an events pipeline, whose Field mapping steps the survey's
@@ -4370,7 +4371,10 @@ predates the survey (it found new kinds of event since)`, which holds promotion 
 code`, a warning; the Field mapping's own mark is judged first), the evaluation report (its code: a warning; no plan
 step), and the index plan (the build's translation mappings: `the index plan for '<index>' predates the
 translation's current mapping`, reopening `indexing_pipeline`, whose call is then draft_index_mapping over the
-current Events and save_xslt uuid=<the indexing XSLT> index_plan=). Each documentation step reopens for its own
+current Events and save_xslt uuid=<the indexing XSLT> index_plan=), and a translation saved by build_translation_xslt
+(the catalogue's content: event types, ways, catch-all and scope; `The translation XSLT <uuid> was saved before the
+catalogue was confirmed again with other event types or ways`, reopening `translation`, whose call is
+draft_translation_mapping then build_translation_xslt uuid=<it>). Each documentation step reopens for its own
 pipeline's check only (seen in a probe, 2026-12-01: a stale indexing pipeline's documentation left its own step done
 and reopened the events pipeline's). Outputs made before their inputs were kept are not judged. Seen: external test
 note 7 (2026-12-01), the survey expanded after the documentation and nothing said it was out of date; eval case 142.
@@ -4665,7 +4669,8 @@ feed the build works from, the survey doc and the build record.
   stream types of its sample filters (the feed's own stream type, e.g. Raw Reference), or for a build on existing data
   its source feeds, never a test feed (seen in VS Code: the promoted filter selected the test feed). An indexing
   pipeline reading Events is filtered by its source pipeline (`Pipeline IS_DOC_REF`), not a feed. A pipeline with an
-  enabled filter already selecting what arrives gets no second one (it would process everything twice). An index read
+  enabled filter already selecting what arrives, other than the build's own, gets no second one (it would process
+everything twice); the build's own filters never count as covering (`build_filters`, `disable_first`: below). An index read
   by a pipeline promoted with its events pipeline has the events pipeline's filter made first (seen in e2e: both
   enabled together, the index held the sample twice). An index starts fresh: `before_enabling` says to drop (or empty)
   it first (an Elasticsearch request shown for the cluster admin to copy, a Lucene index's doc opened from a
@@ -5972,7 +5977,9 @@ production Elasticsearch index is refused first, as in `create_processor_filter`
   current code recorded: step_sample (or step_records) over the streams until the verdict is clean, then
   reprocess`); feeds outside the build; streams older than their feed; the source and template checks; an
   Elasticsearch run while no index template matching the index is on the cluster, naming the template to commit, as
-  `create_processor_filter` (`ClusterTemplates.refuseWithoutTemplate`, decision 13; 2026-12-02); the form declined.
+  `create_processor_filter` (`ClusterTemplates.refuseWithoutTemplate`, decision 13; 2026-12-02); an indexing
+  pipeline's run over Events check_events last reported `ok: false` for, while the code that wrote them is unchanged
+  (`Nothing indexed: ...`, `IndexingHolds`, decision 14); the form declined.
 
 ### `wait_for_processing`
 
@@ -6647,14 +6654,17 @@ the JSON, and refused: "Stroom has no XML schema").
     (`BuildRecords.VALIDATED`), only for pipelines in a build, and the plan moves on (its checklist had stayed on
     processing). It stays read-only for the same reasons as the stepping tools' record.
   * **Old Events refused (decided by the user, 2026-12-01).** `stream_ids` a build's pipeline made before its code
-    last changed (`EventsFreshness`: the latest save of its own XSLTs and text converters, the pipeline, and every
-    XSLT they import) are refused, nothing checked or recorded, naming the reprocess: `reprocess_streams
+    last changed are refused (`EventsFreshness`: the code is its own XSLTs and text converters, the pipeline, and
+    every XSLT they import; dated by the code digest's `code_since` in its build record entry, kept while the code
+    stays the same, so a save that changes no code leaves its Events current; else by the latest save of that
+    code), nothing checked or recorded, naming the reprocess: `reprocess_streams
     pipeline_uuid=<it> stream_ids=<their raw streams>`, then check_events over the new Events. Seen in eval 142: a
     TextConverter changed, the old Events passed and the new code was recorded as validated.
   * **A failed check holds indexing (decided by the user, 2026-12-01).** Streams that fail (`ok: false`) are
     recorded against each pipeline that wrote them (`BuildRecords.CHECK_FAILED`: the code's fingerprint and the
     streams) and the result says `indexing_held`; `create_processor_filter` and `reprocess_streams` on an indexing
-    pipeline refuse those Events while the record holds for the code saved now (`IndexingHolds`), and a check that
+    pipeline refuse those Events while the record holds for the Events of that pipeline's current code
+    (`IndexingHolds`), and a check that
     passes clears it. Seen in eval 140: the agent indexed after two failed checks. The hold stops new filters and
     reprocessing only (`indexing_held` says "New indexing of the Events of ..."): an enabled indexing filter of the
     build reading the pipeline's Events by their pipeline, not stream ids, keeps indexing them as they are written,
@@ -7012,9 +7022,16 @@ A starting translation mapping drafted from the sample, so the agent edits a val
 from nothing (a model asked to write one tends to send back the field inventory). `DraftMapping.draft` gives the
 input kind and layout from the profile, the obvious event-logging homes for fields by name (time with its pattern,
 host, client and server addresses and ports, user, event type, message: `FieldHomes`; a field for
-EventSource/Generator, which the schema requires, only when it is filled in the sample records of every catalogued
-event type, else the constant stands and a note names the event types without it: chat 194's `app`, the focus events'
-window, drafted as the Generator of 11 event types and filled in 2), its own rules (before the
+EventSource/Generator, which the schema requires, only when it is named as one might be (`FieldHomes.GENERATOR_NAMES`:
+the home's names, a record's source or provider) and its values read as the names of what generated the events
+(`GeneratorValues`, 2026-12-02: words, not numbers, ids, addresses, times or paths; few for the records; not
+classes' paths, components inside an application such as a logger's class; other dotted names, a service's address,
+unclear; never the source type field), so a Windows
+event's `Source`, a provider's `System/Provider/@Name` or a syslog `ProcessName` varies per record; one named so whose
+values don't fit, or more than one that fits, is said in a note and the constant stands; and only when it is filled
+in the sample records of every catalogued event type, else the constant stands and a note names the event types
+without it: chat 194's `app`, the focus events' window, drafted as the Generator of 11 event types and filled in 2;
+a catalogue's code field read as Generator gets no Data copy), its own rules (before the
 source is catalogued, one per value of the naming field: the catalogue's seed), a text field's key/value pairs read
 as one extract entry a key, every other field carried as Data, and notes on what is left to decide (the action element
 per rule, System Name and Environment, a time zone). A quoted value's escapes that Stroom's Data Splitter keeps are
@@ -7101,8 +7118,8 @@ Data per pair, `{"path": "EventDetail/<action>/Data", "pair": {"list": "event.Pa
 "value_key": "Value"}}` (each Data named by its pair's name, holding its value), not a Data group of Name and Value
 Data, with a note naming each list and its names (at most 10) and the pair form, `{"path": ..., "pair": {"list":
 ..., "name": "<its name>", "name_key": ..., "value_key": ...}}`, for the pairs whose names mean an element; a pair
-read so is left out of the list's Data per pair. A mapping entry's `pair` is JSON input only, outside groups, and
-names both keys (`value_key: "*"` for items holding their values under keys of their own).
+read so is left out of the list's Data per pair. A mapping entry's `pair` reads JSON or XML input, or JSON or XML
+held in a field (`ListItems`), never a Data Splitter's input; it is refused in groups, and names both keys (`value_key: "*"` for items holding their values under keys of their own).
 An old/new property-change list (2026-11-23, told by shape, `NameValueLists.changes`: see DESIGN.md, Old/new
 property-change lists) under an Update is drafted as its Before and After snapshots, `{"path":
 "EventDetail/Update/Before/<Object>/Data", "change": {"list": ..., "name_key": ..., "old_key": ..., "new_key":
@@ -7122,7 +7139,8 @@ keeps the answer with the build (`draft_choices.change_sides`, so a redraft isn'
 taken, and the note says to check it and swap `old_key` and `new_key`; keys given in a placement or entry win. The note
 also gives the change form for a property whose name means an element, typed in both snapshots; an item key
 of few words in a list of targets (`type: User, Group`) is noted as what may name the object. A mapping entry's
-`change` is JSON input only, its side its path's (below Before the old value, below After the new), allowed in a
+`change` reads JSON or XML input, or JSON or XML held in a field (`ListItems`), never a Data Splitter's input; its
+side is its path's (below Before the old value, below After the new), allowed in a
 group's fields (the list a key of the item). `rebuild_mapping` doesn't read the Data per property loop back from the
 XSLT (as with the Data per pair loop): a rebuild relies on the kept mapping. Whatever placed them (2026-11-23, eval
 case 76: the catalogue's targets as a group in After alone, no property written), the draft writes an Update's
@@ -7569,8 +7587,8 @@ template). A group on a record's field judges each record as below. It reads a r
 (any case), so processing and the survey count the same records as each source type. A group whose field is a
 reading into held values (`SourceTypeReadingXslt`) reads it with functions of its own (mode-prefixed): each held
 value's format told by the tools' rules in their order with their regular expressions (`HeldText`: `json-to-xml`
-of an object or of a JSON string holding one, `parse-xml` of a text holding no `<!DOCTYPE`, the syslog headers,
-`tokenize()` counting pairs; held JSON is JSON itself, `ToolJson.loadsStrict` in the tools: no `NaN` or `Infinity`,
+of an object or of a JSON string holding one, `parse-xml` of a text holding no `<!DOCTYPE`, the syslog headers, a
+key's value by the pair scanner's regexes where first written (`PairScanner`, lane 2b); held JSON is JSON itself, `ToolJson.loadsStrict` in the tools: no `NaN` or `Infinity`,
 each number read as written, `2.10` and `1e10`, as `json-to-xml` keeps it), then
 stepped into as the tools step (JSON keys; XML elements and attributes by local name, the first in document order;
 a key's first `key=` value; a syslog field), each reading's value normalised (control characters but tab, new line
@@ -7704,7 +7722,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     the same field (`for_each: {array: <field>}`, its field the item) are the same input: each writes the field's
     values one by one.
   * **The vendor's code kept** (`VendorCodeKept`, 2026-11-20): a confirmed event type whose rule no longer writes its
-    vendor-code Data is warned of in `sample_check` (`sample: …`), naming the event type, rule, field and Data; the
+    vendor-code Data, nor the code field at EventSource/Generator (which keeps it, searchable there: 2026-12-02), is
+    warned of in `sample_check` (`sample: …`), naming the event type, rule, field and Data; the
     XSLT is still built. Not for the catch-all, drop rules or event types not confirmed.
   * **A large result, outside Stroom** (`BuiltRulesTrim`): over 40,000 characters for a client outside Stroom,
     `events` counts each rule's Data rather than listing it, naming the first 12 (`data_names`, then `… N more`;
@@ -9801,7 +9820,8 @@ pipeline would, in `stroom-ai-impl`:
   returns `mapping` (JSON maps and lists, for `TranslationMapping.parse`), `source_notes`, `splitter`, `format`,
   `records`, `kinds`, `notes`, `unmapped_fields` and `fields_seen`. `records` refuses an empty sample
   (`IllegalArgumentException`); `pairExtracts` and `withPairs` turn a text field's key/value pairs (found by the
-  values' shape, never by names) into one extract entry a key, named in snake case. The field homes are the
+  values' shape, never by names) into one extract entry a key, named as the key is spelt (`Pairs.keyName`; decision
+11). The field homes are the
   generator's `FieldHomes`. Each rule's Data carries only the remaining fields its own records hold (`held`; seen:
   every rule given the whole rest, 23 SecretServer rules each with the same 63 Data entries, kept by the agent beside
   the elements it then mapped them to). The notes say which field reads as each event's message, so it goes to the
