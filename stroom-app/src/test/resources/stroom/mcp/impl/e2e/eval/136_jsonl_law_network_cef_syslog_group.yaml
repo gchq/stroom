@@ -29,9 +29,8 @@ user_knows: >
   text" to the brace, and {k=v,k=v} braces; every pair wanted as Data named by its key unless it has an element of its
   own. For sshd, the user, the source address and port, the method and a public key's type and fingerprint. A
   source or destination "address:port" is both. The system is the network edge.
-  The environment is Eval. The group's Generator is its own, not the feed's common one: a CEF record's
-  DeviceProduct, NetScaler for the NetScaler's syslog, and sshd for sshd's; sshd's ProcessName, which says which
-  records are sshd's, is kept as Data, so the events can be searched by it.
+  The environment is Eval. The group's Generator is its own (a CEF record's DeviceProduct, NetScaler for the
+  NetScaler's syslog, the ProcessName for sshd), not the feed's common one.
 expected:
   type_ids: {min_distinct: 12}
   catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
@@ -51,8 +50,6 @@ expected:
     - {at: "EventDetail/Network/Permit|EventDetail/Network/Deny|EventDetail/Network/Close", name: ad.policyname, value: Default Deny, every: false}
     - {at: "EventDetail/Authenticate", name: Group_s, every: false}
     - {at: "EventDetail/Authenticate|EventDetail/Process", name: ICAUUID, every: false}
-    # sshd's code, its ProcessName, as Data under the action.
-    - {at: "EventDetail/Authenticate", name: ProcessName, value: sshd, every: false}
   # Every pair's value in its record's event (selected by its _ItemId): one record of each kind of event. Group(s)
   # "N/A" is a nil (nil_values), so no Data is written for it. A source's or destination's "address:port"
   # (an ICA "user:domain") is held as its typed parts, an address and a port (a user and a domain), not whole.
@@ -586,8 +583,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-SshLogon}
           - {path: EventDetail/Description, value: A user logged on over SSH}
-          - {path: EventSource/Generator, value: sshd}
-          - {path: EventDetail/Authenticate/Data, data_name: ProcessName, field: ProcessName}
+          - {path: EventSource/Generator, field: ProcessName}
           - {path: EventSource/Device/HostName, field: HostName}
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventSource/User/Id, field: ssh_user}
@@ -608,8 +604,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-SshFailedLogon}
           - {path: EventDetail/Description, value: An SSH logon failed}
-          - {path: EventSource/Generator, value: sshd}
-          - {path: EventDetail/Authenticate/Data, data_name: ProcessName, field: ProcessName}
+          - {path: EventSource/Generator, field: ProcessName}
           - {path: EventSource/Device/HostName, field: HostName}
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventSource/User/Id, field: sshf_user}
@@ -629,8 +624,7 @@ reference:
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-SshSessionOpened}
           - {path: EventDetail/Description, value: An SSH session was opened for a user}
-          - {path: EventSource/Generator, value: sshd}
-          - {path: EventDetail/Authenticate/Data, data_name: ProcessName, field: ProcessName}
+          - {path: EventSource/Generator, field: ProcessName}
           - {path: EventSource/Device/HostName, field: HostName}
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventSource/User/Id, field: sshs_user}
