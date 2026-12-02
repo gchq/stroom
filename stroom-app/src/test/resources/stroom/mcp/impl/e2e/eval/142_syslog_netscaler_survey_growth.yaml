@@ -62,8 +62,8 @@ user_knows: >
   Users' Ids stay whole. The index's custom namespace is netscaler at first; later the user wants citrix_adc. Once
   the index template is agreed, the user commits it in Kibana and says so in the form.
   The system is NetScaler. The environment is Eval. The Generator is one fixed value for every event, NetScaler
-  ns.log (the log they come from), never a record's module; the module and event, which say which event it is, are
-  each kept as Data, so the events can be searched by them.
+  (the appliance that generated them), never a record's module (a part of the NetScaler); the module and event,
+  which say which event it is, are each kept as Data, so the events can be searched by them.
 later_streams: {resource: eval-1201/survey-growth/survey-growth-later.json, after: translation}
 streams: {resource: eval-1201/survey-growth/survey-growth.json}
 expected:
@@ -79,7 +79,7 @@ expected:
                           hana.ito, ivo.marsh, jun.sato]
     EventSource/Device/HostName: [ns01, ns02]
     # One fixed Generator, never a record's module.
-    EventSource/Generator: [NetScaler ns.log]
+    EventSource/Generator: [NetScaler]
   forbidden_values:
     EventSource/Generator: [SSLVPN, AAA]
   # The vendor's code, the module, as Data under the action.
@@ -197,7 +197,7 @@ reference:
       - {path: EventTime/TimeCreated, field: time, time_format: "MM/dd/yyyy:HH:mm:ss 'GMT'", timezone: UTC}
       - {path: EventSource/System/Name, value: NetScaler}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, value: NetScaler ns.log}
+      - {path: EventSource/Generator, value: NetScaler}
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventSource/User/Id, any_of: [user, failed_user, username]}
       - {path: EventSource/Client/IPAddress, any_of: [client_ip, remote_ip]}
