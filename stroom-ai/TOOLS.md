@@ -7297,6 +7297,9 @@ shallowest path the schema has for it outside EventDetail where no other is as s
     arrays, `pair` and `change` read the same over the record's own JSON or XML, JSON held as text (a key of it, or
     the array the text itself is, double encoded too: such a field is drafted into `json_fields` and stays mapped,
     its items drafted as a JSON record's array's are) and held XML; only a Data Splitter's input has no list shape.
+    A key of JSON an XML record's element holds is drafted as a JSON record's key is (an array of values `repeat`,
+    a name/value or old/new list as such: `ListFields`, eval 139, 2026-12-02), and the sample check reads it in the
+    record as the conditions do, not as a field "in none of the sample records" (`LocalCheck.heldValueOf`).
     XML siblings no attribute tells apart get `repeat: true` (a Data per value, positional items with no name
     included). An XML name/value list (siblings keyed by a naming attribute, each holding one value: its text or
     another attribute) is drafted as a Data per pair, `{"list": "EventData/Data", "name_key": "@Name",
