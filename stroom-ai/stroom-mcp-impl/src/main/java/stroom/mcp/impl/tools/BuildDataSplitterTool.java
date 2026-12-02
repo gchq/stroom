@@ -277,7 +277,10 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         final Optional<String> carriageReturns = carriageReturnsOnly(texts);
         if (!texts.isEmpty()) {
             final List<SplitterDryRun.DryRun> runs = dryRun(result, chosen, texts);
-            stroomCheck = stroomCheck((String) result.get("converter"), texts, runs);
+            // Stroom's parser is given the text as the advised readers give it: each field separator its sentinel.
+            final StroomInput.Separators separators = StroomInput.separators(texts);
+            stroomCheck = stroomCheck((String) result.get("converter"), texts.stream().map(separators::applyTo)
+                    .toList(), runs);
             result.put("stroom_check", stroomCheck);
             if (!Boolean.TRUE.equals(stroomCheck.get("matches"))) {
                 result.put("hint", "Stroom's own parser doesn't agree with the dry run (stroom_check): "
@@ -287,6 +290,10 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         }
         carriageReturns.ifPresent(note -> result.put("line_endings", note));
         StroomInput.removedNote(texts).ifPresent(note -> result.put("removed_characters", note));
+        final List<Map<String, Object>> readers = StroomInput.readers(texts);
+        if (!readers.isEmpty()) {
+            result.put("readers", readers);
+        }
         if (result.get("spans_lines") instanceof final Long spanning) {
             result.put("hint", spanning + " record(s) of the sample streams have a quoted value holding a line break: "
                                + "read line by line, each is split in two, its second part's values in the wrong "

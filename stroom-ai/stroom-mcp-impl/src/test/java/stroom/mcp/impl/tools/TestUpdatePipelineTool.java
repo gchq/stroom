@@ -16,10 +16,15 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.docref.DocRef;
+import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.data.PipelineData;
+import stroom.pipeline.shared.data.PipelineLink;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
+import stroom.util.shared.NullSafe;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -42,7 +47,8 @@ class TestUpdatePipelineTool {
         final ToolResult refused = call("{\"pipeline_uuid\": \"p\"}");
 
         assertThat(refused.isError()).isTrue();
-        assertThat(refused.text()).isEqualTo("Give set_properties, references, or both");
+        assertThat(refused.text()).isEqualTo("Give set_properties, references, or both (or readers, remove_readers, "
+                                             + "split)");
     }
 
     @Test
@@ -141,6 +147,76 @@ class TestUpdatePipelineTool {
 
         assertThat(refused.isError()).isTrue();
         assertThat(PipelineDocs.addedProperties(pipelines.pipelineDoc("prod"))).isEmpty();
+    }
+
+    @Test
+    void readersAreAddedOnceTheUserConfirmsAndRemovedAgain() {
+        pipelines.template(PipelineWorld.TEMPLATE_UUID, "Event Data (Text)", PipelineLayers.layer(
+                PipelineWorld.TEMPLATE_UUID).chain("Source", "Source", "dsParser", "DSParser", "translationFilter",
+                "XSLTFilter"));
+        pipelines.buildPipeline("p", "ERP-Events", new DocRef(PipelineDoc.TYPE, PipelineWorld.TEMPLATE_UUID,
+                "Event Data (Text)"), PipelineLayers.layer("p"));
+        final String add = "{\"pipeline_uuid\": \"p\", \"readers\": [{\"type\": \"FindReplaceFilter\", "
+                           + "\"find\": \"\\\\u0000\", \"replacement\": \"\\\\u241f\", \"why\": \"NUL "
+                           + "separates the fields\"}]}";
+
+        // Nothing changed until the user confirms.
+        assertThat(call(add).text()).startsWith("Not done: Change the structure of pipeline 'ERP-Events'");
+        assertThat(pipelines.pipelineDoc("p").getPipelineData().getAddedElements()).isEmpty();
+
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        final Map<String, Object> added = PipelineWorld.json(call(add, user.context()));
+
+        assertThat(user.forms()).singleElement().satisfies(form -> assertThat(String.valueOf(form.get("details")))
+                .contains("findReplaceFilter (FindReplaceFilter) \\u0000 -> \\u241f (\u241f): NUL separates"));
+        assertThat(added).containsKey("readers");
+        final PipelineData data = pipelines.pipelineDoc("p").getPipelineData();
+        assertThat(data.getAddedLinks()).containsExactly(new PipelineLink("Source", "findReplaceFilter"),
+                new PipelineLink("findReplaceFilter", "dsParser"));
+        assertThat(PipelineDocs.addedProperties(pipelines.pipelineDoc("p"))).contains(new PipelineProperty(
+                "findReplaceFilter", "replacement", new PipelinePropertyValue("\\u241f")));
+
+        PipelineWorld.json(call("{\"pipeline_uuid\": \"p\", \"remove_readers\": [\"findReplaceFilter\"]}",
+                BuildToolCalls.answering(Map.of("value", true))));
+
+        final PipelineData removed = pipelines.pipelineDoc("p").getPipelineData();
+        assertThat(NullSafe.list(NullSafe.get(removed, PipelineData::getAddedElements))).isEmpty();
+        assertThat(NullSafe.list(NullSafe.get(removed, PipelineData::getRemovedLinks))).isEmpty();
+        assertThat(PipelineDocs.addedProperties(pipelines.pipelineDoc("p"))).isEmpty();
+    }
+
+    @Test
+    void theSplitFilterIsSetAndAnElementsPropertiesMayBeGivenTogether() {
+        pipelines.buildPipeline("p", "Acme-Events", null, PipelineLayers.layer("p").chain("Source", "Source",
+                "jsonParser", "JSONParser", "splitFilter", "SplitFilter", "translationFilter", "XSLTFilter"));
+
+        PipelineWorld.json(call("{\"pipeline_uuid\": \"p\", \"split\": {\"depth\": 4}, \"set_properties\": "
+                                + "[{\"element\": \"jsonParser\", \"properties\": {\"addRootObject\": true, "
+                                + "\"stringTruncateLength\": 50000}}]}",
+                BuildToolCalls.answering(Map.of("value", true))));
+
+        assertThat(PipelineDocs.addedProperties(pipelines.pipelineDoc("p"))).contains(
+                new PipelineProperty("splitFilter", "splitDepth", new PipelinePropertyValue(4)),
+                new PipelineProperty("jsonParser", "addRootObject", new PipelinePropertyValue(true)),
+                new PipelineProperty("jsonParser", "stringTruncateLength", new PipelinePropertyValue(50_000)));
+        assertThat(pipelines.pipelineDoc("p").getPipelineData().getAddedElements()).hasSize(4);
+    }
+
+    @Test
+    void propertiesOfAReaderThePipelineLacksSayToAddItWithReaders() {
+        // The bug report: set_properties on a FindReplaceFilter the pipeline didn't have, refused, then refused again.
+        pipelines.buildPipeline("p", "ERP-Events", null, PipelineLayers.layer("p").chain("Source", "Source",
+                "dsParser", "DSParser", "translationFilter", "XSLTFilter"));
+
+        final ToolResult refused = call("{\"pipeline_uuid\": \"p\", \"set_properties\": [{\"element\": "
+                                        + "\"findReplaceFilter\", \"name\": \"find\", \"value\": \"x\"}]}");
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).contains("Add it with readers=[{type: 'FindReplaceFilter'");
+    }
+
+    private ToolResult call(final String arguments, final ToolCallContext context) {
+        return tool.execute(BuildToolCalls.call(UpdatePipelineTool.NAME, arguments), context);
     }
 
     private ToolResult call(final String arguments) {

@@ -102,7 +102,7 @@ final class PipelineWorld {
 
     /// @return update_pipeline, on this world.
     UpdatePipelineTool updateTool() {
-        return new UpdatePipelineTool(writes, feeds.plan, world::records);
+        return new UpdatePipelineTool(writes, feeds.plan, world::records, feeds.consent);
     }
 
     /// Adds a template, outside the workspace.
@@ -206,7 +206,14 @@ final class PipelineWorld {
         declared.put("XMLParser", Map.of());
         declared.put("DSParser", Map.of("textConverter", "TextConverter"));
         declared.put("XMLFragmentParser", Map.of("textConverter", "TextConverter"));
-        declared.put("CombinedParser", Map.of("textConverter", "TextConverter", "type", "String"));
+        declared.put("CombinedParser", Map.of("textConverter", "TextConverter", "type", "String",
+                "fixInvalidChars", "boolean"));
+        declared.put("FindReplaceFilter", Map.of("find", "String", "replacement", "String", "regex", "boolean",
+                "escapeFind", "boolean", "escapeReplacement", "boolean", "maxReplacements", "String", "dotAll",
+                "boolean", "bufferSize", "int", "showReplacementCount", "boolean"));
+        declared.put("BOMRemovalFilterInput", Map.of());
+        declared.put("InvalidXMLCharFilterReader", Map.of("xmlVersion", "String", "warnOnReplacement", "boolean"));
+        declared.put("BadTextXMLFilterReader", Map.of("tags", "String"));
         declared.put("SplitFilter", Map.of("splitCount", "int", "splitDepth", "int"));
         declared.put("RecordCountFilter", Map.of("countRead", "boolean"));
         declared.put("RecordOutputFilter", Map.of());

@@ -21,6 +21,8 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.generation.MappingFacts;
+import stroom.ai.impl.tools.sample.StroomInput;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
@@ -47,6 +49,10 @@ class TestCreatePipelineTool {
 
     private static final String BUILD = PipelineWorld.BUILD;
     private static final String TEMPLATE = PipelineWorld.TEMPLATE_UUID;
+
+    // NUL-separated fields, values holding spaces.
+    private static final String NUL_FIELDS = "2026-11-30 10:00\u0000alice smith\u0000LOGIN\n"
+                                             + "2026-11-30 10:05\u0000bob jones\u0000PAY RUN\n";
 
     private final PipelineWorld pipelines = new PipelineWorld();
     private final CreatePipelineTool tool = pipelines.createTool();
@@ -740,6 +746,151 @@ class TestCreatePipelineTool {
         assertThat(call(arguments, BuildToolCalls.user(Map.of()).context()).text())
                 .contains("shares its schema group");
         assertThat(pipelines.pipelineNamed("Acme-V1-Events")).isNull();
+    }
+
+    @Test
+    void aReaderChainBeforeTheParserIsConfirmedAndWrittenInTheChildOnly() {
+        // The external bug report (2026-12-02): an ERP feed's NUL-delimited fields, fused by Stroom's parser; the
+        // only fix, a FindReplaceFilter before the parser, was one no tool could make.
+        sourcedTextTemplate();
+        nulSeparatedSample();
+        pipelines.textConverter("tc", "ERP-Splitter");
+        pipelines.xslt("x1", "ERP-Events", Map.of());
+        final String arguments = "{\"build\": \"acme-v1\", \"name\": \"ERP-V1-Events\", \"template_uuid\": \""
+                                 + TEMPLATE + "\", \"readers\": [{\"type\": \"FindReplaceFilter\", \"find\": "
+                                 + "\"\\\\u0000\", \"replacement\": \"\\u2400\", \"why\": \"NUL separates the "
+                                 + "fields\"}]}";
+
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
+        final Map<String, Object> made = PipelineWorld.json(call(arguments, user.context()));
+
+        assertThat(user.forms()).singleElement().satisfies(form -> assertThat(
+                (Map<Object, Object>) form.get("details")).containsEntry("readers before the parser",
+                "findReplaceFilter (FindReplaceFilter) \\u0000 -> \\u2400 (\u2400): NUL separates the fields"));
+        final PipelineDoc doc = pipelines.pipelineNamed("ERP-V1-Events");
+        assertThat(doc.getParentPipeline().getUuid()).isEqualTo(TEMPLATE);
+        assertThat(doc.getPipelineData().getAddedElements()).containsExactly(
+                new PipelineElement("findReplaceFilter", "FindReplaceFilter"));
+        assertThat(doc.getPipelineData().getRemovedLinks()).containsExactly(new PipelineLink("Source", "dsParser"));
+        assertThat(doc.getPipelineData().getAddedLinks()).containsExactly(
+                new PipelineLink("Source", "findReplaceFilter"), new PipelineLink("findReplaceFilter", "dsParser"));
+        assertThat(PipelineDocs.addedProperties(doc)).contains(
+                new PipelineProperty("findReplaceFilter", "find", new PipelinePropertyValue("\\u0000")),
+                new PipelineProperty("findReplaceFilter", "replacement", new PipelinePropertyValue("\\u2400")));
+        // The template is untouched.
+        assertThat(pipelines.pipelineDoc(TEMPLATE).getPipelineData().getAddedElements())
+                .extracting(PipelineElement::getId).doesNotContain("findReplaceFilter");
+        assertThat(made).containsKey("readers");
+    }
+
+    @Test
+    void aSampleWhoseFieldsAControlCharacterSeparatesNeedsItsReader() {
+        textTemplate();
+        nulSeparatedSample();
+        pipelines.textConverter("tc", "ERP-Splitter");
+
+        final ToolResult refused = call("{\"build\": \"acme-v1\", \"name\": \"P\", \"template_uuid\": \""
+                                        + TEMPLATE + "\"}", BuildToolCalls.context());
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("The build's sample separates its fields with a control character")
+                .contains("readers=[{\"type\": \"FindReplaceFilter\"");
+        assertThat(pipelines.world.created).isEmpty();
+    }
+
+    @Test
+    void fixInvalidCharsOnASeparatedSampleIsWarnedOf() {
+        // The bug report's sibling pipeline set the CombinedParser's fixInvalidChars: it takes the NULs out too.
+        pipelines.template(TEMPLATE, "Event Data (Combined)", PipelineLayers.layer(TEMPLATE).chain("Source",
+                        "Source", "combinedParser", "CombinedParser", "translationFilter", "XSLTFilter",
+                        "streamAppender", "StreamAppender")
+                .property("combinedParser", "fixInvalidChars", "true")
+                .property("streamAppender", "streamType", "Events"));
+        nulSeparatedSample();
+        pipelines.textConverter("tc", "ERP-Splitter");
+
+        final String readers = ToolJson.dumps(StroomInput.readers(List.of(NUL_FIELDS)));
+        final Map<String, Object> made = PipelineWorld.json(call("{\"build\": \"acme-v1\", \"name\": \"P\", "
+                                                                 + "\"template_uuid\": \"" + TEMPLATE + "\", "
+                                                                 + "\"accept_parser_mismatch\": true, "
+                                                                 + "\"readers\": " + readers + "}",
+                BuildToolCalls.answering(Map.of())));
+
+        assertThat(String.valueOf(made.get("warnings"))).contains("combinedParser.fixInvalidChars is true");
+    }
+
+    @Test
+    void aSplitFilterIsAddedWhereTheTemplateHasNoneAndAnUnknownElementSaysHow() {
+        pipelines.template(TEMPLATE, "Event Data (JSON)", PipelineLayers.layer(TEMPLATE).chain("Source", "Source",
+                        "jsonParser", "JSONParser", "translationFilter", "XSLTFilter", "streamAppender",
+                        "StreamAppender")
+                .property("streamAppender", "streamType", "Events"));
+        pipelines.xslt("x1", "Acme-Events", null);
+
+        final ToolResult unknown = call("{\"build\": \"acme-v1\", \"name\": \"P\", \"template_uuid\": \""
+                                        + TEMPLATE + "\", \"set_properties\": \"splitFilter.splitDepth=4\"}",
+                BuildToolCalls.context());
+        PipelineWorld.json(call("{\"build\": \"acme-v1\", \"name\": \"P\", \"template_uuid\": \"" + TEMPLATE
+                                + "\", \"split\": {\"depth\": 4, \"count\": 100}}",
+                BuildToolCalls.answering(Map.of())));
+
+        assertThat(unknown.text()).contains("split={depth:");
+        final PipelineDoc doc = pipelines.pipelineNamed("P");
+        assertThat(doc.getPipelineData().getAddedLinks()).containsExactly(new PipelineLink("jsonParser",
+                "splitFilter"), new PipelineLink("splitFilter", "translationFilter"));
+        assertThat(PipelineDocs.addedProperties(doc)).contains(
+                new PipelineProperty("splitFilter", "splitDepth", new PipelinePropertyValue(4)),
+                new PipelineProperty("splitFilter", "splitCount", new PipelinePropertyValue(100)));
+    }
+
+    @Test
+    void aNextVersionCarriesTheReadersThePreviousVersionAdded() {
+        sourcedTextTemplate();
+        previousVersion(new DocRef(PipelineDoc.TYPE, TEMPLATE, "Event Data (Text)"));
+        final PipelineDoc v12 = pipelines.pipelineDoc("v12");
+        final PipelineDataBuilder data = new PipelineDataBuilder(v12.getPipelineData());
+        data.addElement(new PipelineElement("findReplaceFilter", "FindReplaceFilter"));
+        data.removeLink(new PipelineLink("Source", "dsParser"));
+        data.addLink(new PipelineLink("Source", "findReplaceFilter"));
+        data.addLink(new PipelineLink("findReplaceFilter", "dsParser"));
+        PipelineDoc withReader = v12.copy().pipelineData(data.build()).build();
+        withReader = PipelineDocs.withProperty(withReader, "findReplaceFilter", "find",
+                new PipelinePropertyValue("\\u0000"));
+        withReader = PipelineDocs.withProperty(withReader, "findReplaceFilter", "replacement",
+                new PipelinePropertyValue("\\u2400"));
+        pipelines.world.docs.put("v12", withReader);
+        pipelines.xslt("x13", "FG-Events-V1.3", Map.of());
+
+        final Map<String, Object> made = PipelineWorld.json(call("{\"build\": \"acme-v1\", \"name\": "
+                                                                 + "\"FG-V1.3\", \"version_of\": \"v12\", "
+                                                                 + "\"keep_references\": false}",
+                BuildToolCalls.answering(Map.of())));
+
+        final PipelineDoc doc = pipelines.pipelineNamed("FG-V1.3");
+        assertThat(doc.getPipelineData().getAddedElements()).contains(
+                new PipelineElement("findReplaceFilter", "FindReplaceFilter"));
+        assertThat(PipelineDocs.addedProperties(doc)).contains(
+                new PipelineProperty("findReplaceFilter", "find", new PipelinePropertyValue("\\u0000")));
+        assertThat(String.valueOf(made.get("readers"))).contains("as FG-V1.2 has it");
+        assertThat(String.valueOf(made.get("set_in_FG-V1.2_not_here"))).doesNotContain("findReplaceFilter");
+    }
+
+    // The build's sample: NUL-separated fields, as profile_sample reads them, with the readers it gives.
+    private void nulSeparatedSample() {
+        pipelines.feeds.facts.ownRaw = List.of(7L);
+        pipelines.feeds.facts.profiler = text -> {
+            final Map<String, Object> profile = new java.util.LinkedHashMap<>(FakeBuildFacts.profileOf("delimited"));
+            profile.put("readers", StroomInput.readers(List.of(NUL_FIELDS)));
+            return profile;
+        };
+    }
+
+    private void sourcedTextTemplate() {
+        pipelines.template(TEMPLATE, "Event Data (Text)", PipelineLayers.layer(TEMPLATE).chain("Source", "Source",
+                        "dsParser", "DSParser", "translationFilter", "XSLTFilter", "schemaFilter", "SchemaFilter",
+                        "streamAppender", "StreamAppender")
+                .property("schemaFilter", "schemaGroup", "EVENTS")
+                .property("streamAppender", "streamType", "Events"));
     }
 
     private void textTemplate() {

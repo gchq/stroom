@@ -2134,7 +2134,8 @@ public class BuildPlan {
 
     /// @param profiled Sample text's profile ([SampleProfiling#profile]).
     /// @return Its format, and whether it needs a text converter: `format`, `namespace`, `root`,
-    /// `suggested_parser` and `needs_text_converter`.
+    /// `suggested_parser` and `needs_text_converter`; with `readers` (for its field separators) and `split_depth`
+    /// where the profile gives them.
     public static Map<String, Object> textFormat(final Map<String, Object> profiled) {
         final String format = String.valueOf(profiled.get("format"));
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -2144,6 +2145,7 @@ public class BuildPlan {
             result.put("format", "json lines (some not JSON)");
             result.put("suggested_parser", profiled.get("suggested_parser"));
             result.put("needs_text_converter", true);
+            withStructure(profiled, result);
             return result;
         }
         result.put("format", format);
@@ -2151,7 +2153,18 @@ public class BuildPlan {
         result.put("root", profiled.get("root"));
         result.put("suggested_parser", profiled.get("suggested_parser"));
         result.put("needs_text_converter", TEXT_FORMATS.contains(format) || "xml fragments".equals(format));
+        withStructure(profiled, result);
         return result;
+    }
+
+    // The readers the sample's field separators need, and where its records sit for a SplitFilter, where known.
+    private static void withStructure(final Map<String, Object> profiled, final Map<String, Object> result) {
+        if (profiled.get("readers") instanceof final List<?> readers && !readers.isEmpty()) {
+            result.put("readers", readers);
+        }
+        if (profiled.get("split_depth") != null) {
+            result.put("split_depth", profiled.get("split_depth"));
+        }
     }
 
     // The format of the newest raw sample stream.

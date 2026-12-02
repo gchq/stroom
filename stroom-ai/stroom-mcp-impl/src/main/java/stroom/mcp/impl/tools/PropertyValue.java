@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /// A pipeline element's property as a tool is asked to set it: a document (`doc_uuid` and `doc_type`) or a plain value
@@ -85,12 +86,59 @@ record PropertyValue(String element, String name, String docUuid, String docType
         final List<PropertyValue> properties = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
             try {
-                properties.add(of(items.get(i)));
+                final List<Object> each = perElement(items.get(i));
+                for (final Object item : each) {
+                    properties.add(of(item));
+                }
             } catch (final IllegalArgumentException e) {
                 throw new ToolRefusal(argument + "[" + i + "]: " + e.getMessage());
             }
         }
         return properties;
+    }
+
+    /// An element's properties given together, as a reader's are given to create_pipeline: `{"element": "x",
+    /// "properties": {"a": 1, "b": 2}}`, or `{"x": {"a": 1, "b": 2}}`, read as one property each.
+    ///
+    /// @param given A property as given.
+    /// @return The properties it stands for: itself, unless it gives an element's properties together.
+    static List<Object> perElement(final Object given) {
+        if (!(given instanceof final Map<?, ?> map)) {
+            return List.of(given);
+        }
+        if (map.get("properties") instanceof final Map<?, ?> nested && map.get("element") != null
+            && !map.containsKey("name")) {
+            final List<Object> out = new ArrayList<>();
+            nested.forEach((name, value) -> out.add(entry(String.valueOf(map.get("element")), String.valueOf(name),
+                    value)));
+            return out;
+        }
+        if (map.size() == 1) {
+            final Map.Entry<?, ?> only = map.entrySet().iterator().next();
+            final String key = String.valueOf(only.getKey());
+            if (!key.contains(".") && !Set.of("element", "name", "property").contains(key)
+                && only.getValue() instanceof final Map<?, ?> nested && !nested.containsKey("element")
+                && !nested.containsKey("name")) {
+                final List<Object> out = new ArrayList<>();
+                nested.forEach((name, value) -> out.add(entry(key, String.valueOf(name), value)));
+                return out;
+            }
+        }
+        return List.of(given);
+    }
+
+    // One property of an element given with others: a document's {doc_uuid, doc_type}, or a plain value.
+    private static Map<String, Object> entry(final String element, final String name, final Object value) {
+        final Map<String, Object> map = new LinkedHashMap<>();
+        map.put("element", element);
+        map.put("name", name);
+        if (value instanceof final Map<?, ?> document && document.containsKey("doc_uuid")) {
+            map.put("doc_uuid", document.get("doc_uuid"));
+            map.put("doc_type", document.get("doc_type"));
+        } else {
+            map.put("value", value);
+        }
+        return map;
     }
 
     /// Reads one property. Agents guess the shape from `translationFilter.xslt` as the descriptions name a

@@ -16,11 +16,16 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.processing.MergedPipeline;
+import stroom.docref.DocRef;
 import stroom.pipeline.shared.stepping.StepLocation;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -102,5 +107,32 @@ class TestPipelineStepping {
                         ? SteppingWorld.stepFrom(stream, 0, at.getRecordIndex(),
                         SteppingWorld.azureRecord("ExchangeOnline"), AN_EVENT)
                         : null;
+    }
+
+    @Test
+    void anXsltStepPastItsElementLimitIsToldTheSplitFilterAndTheDepth() {
+        // The triage's group for Stroom's "Max element count ... exceeded" names this pipeline's SplitFilter and the
+        // depth where the build's sample's records sit.
+        final SteppedPipeline pipeline = Mockito.mock(SteppedPipeline.class);
+        final MergedPipeline merged = MergedPipeline.of(List.of(PipelineLayers.layer("p").chain("Source", "Source",
+                "jsonParser", "JSONParser", "splitFilter", "SplitFilter", "translationFilter", "XSLTFilter")
+                .property("splitFilter", "splitDepth", "2").build()));
+        Mockito.when(pipeline.types()).thenReturn(merged.elements());
+        Mockito.when(pipeline.merged()).thenReturn(merged);
+        Mockito.when(pipeline.name()).thenReturn("P");
+        Mockito.when(pipeline.ref()).thenReturn(new DocRef("Pipeline", "p", "P"));
+        Mockito.doReturn(Optional.of("b")).when(world.guard).buildOf(Mockito.any());
+        Mockito.when(world.plan.sampleFormat("b")).thenReturn(Optional.of(Map.of("split_depth", 4)));
+        final Map<String, Object> group = Map.of("class", "blocking", "reason", "... (stroom.pipeline.xslt."
+                                                                                + "maxElements, 1,000,000 ...");
+
+        final Map<String, Object> advised = world.stepping().withSplitAdvice(Map.of("groups", List.of(group,
+                Map.of("reason", "other"))), pipeline);
+
+        final List<?> groups = (List<?>) advised.get("groups");
+        assertThat(((Map<?, ?>) groups.getFirst()).get("split_advice")).isEqualTo(
+                "update_pipeline pipeline_uuid=p split={depth: 4} sets splitFilter's splitDepth (now 2) (the "
+                + "build's sample's records sit at depth 4).");
+        assertThat(((Map<?, ?>) groups.get(1)).containsKey("split_advice")).isFalse();
     }
 }

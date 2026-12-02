@@ -30,6 +30,7 @@ import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.processing.MergedPipeline;
+import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.streams.SteppingWalks;
@@ -591,9 +592,78 @@ class PipelineStepping {
     Map<String, Object> triage(final List<ErrorTriage.Marker> markers,
                                final SteppedPipeline pipeline,
                                final Integer recordCount) {
-        return streamSummaries.errorTriage().triage(markers, pipeline.own(), recordCount, EXAMPLES,
-                acceptedErrors.acceptedFor(pipeline.doc().getUuid()),
+        final Map<String, Object> triaged = streamSummaries.errorTriage().triage(markers, pipeline.own(), recordCount,
+                EXAMPLES, acceptedErrors.acceptedFor(pipeline.doc().getUuid()),
                 acceptedErrors.explainedFor(pipeline.doc().getUuid()));
+        return withSplitAdvice(triaged, pipeline);
+    }
+
+    /// Adds to the triage's group of an XSLT step past its element limit what to do on this pipeline: the element id
+    /// of its SplitFilter (or that it has none) and the depth where the build's sample's records sit.
+    ///
+    /// @param triaged  A step's triage.
+    /// @param pipeline The pipeline stepped.
+    /// @return It, the group given `split_advice` where there is one.
+    Map<String, Object> withSplitAdvice(final Map<String, Object> triaged, final SteppedPipeline pipeline) {
+        if (!(triaged.get("groups") instanceof final List<?> groups)
+            || groups.stream().noneMatch(PipelineStepping::pastElementLimit)) {
+            return triaged;
+        }
+        final String advice = splitAdvice(pipeline);
+        final List<Object> advised = new ArrayList<>();
+        for (final Object group : groups) {
+            if (pastElementLimit(group)) {
+                final Map<String, Object> with = new LinkedHashMap<>();
+                ((Map<?, ?>) group).forEach((key, value) -> with.put(String.valueOf(key), value));
+                with.put("split_advice", advice);
+                advised.add(with);
+            } else {
+                advised.add(group);
+            }
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(triaged);
+        out.put("groups", advised);
+        return out;
+    }
+
+    // Whether a triage group is of an XSLT step past its element limit (error_rules.yaml's rule for it).
+    private static boolean pastElementLimit(final Object group) {
+        return group instanceof final Map<?, ?> map
+               && String.valueOf(map.get("reason")).contains("stroom.pipeline.xslt.maxElements");
+    }
+
+    // What to set on this pipeline: its SplitFilter's id and the depth where the build's sample's records sit.
+    private String splitAdvice(final SteppedPipeline pipeline) {
+        final List<String> splitters = pipeline.types().entrySet().stream()
+                .filter(entry -> PipelineStructure.SPLIT_FILTER.equals(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList();
+        Optional<Integer> depth = Optional.empty();
+        try {
+            depth = guard.buildOf(pipeline.ref())
+                    .flatMap(plan::sampleFormat)
+                    .map(format -> format.get("split_depth") instanceof final Number number
+                            ? number.intValue()
+                            : null);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No sample depth for {}: {}", pipeline.name(), e.getMessage()));
+        }
+        final String depthText = depth.map(String::valueOf).orElse("<where the records sit: profile_sample's "
+                                                                   + "split_depth>");
+        final String where = depth.map(found -> " (the build's sample's records sit at depth " + found + ")")
+                .orElse("");
+        final String call = "update_pipeline pipeline_uuid=" + pipeline.ref().getUuid() + " split={depth: "
+                            + depthText + "}";
+        if (splitters.isEmpty()) {
+            return "Pipeline '" + pipeline.name() + "' has no SplitFilter: " + call + " adds one after its "
+                   + "parser" + where + ".";
+        }
+        final String id = splitters.getFirst();
+        final Object now = pipeline.merged().properties().get(new ElementProperty(id, PipelineStructure.SPLIT_DEPTH));
+        return call + " sets " + id + "'s splitDepth" + (now == null
+                ? ""
+                : " (now " + now + ")") + where + ".";
     }
 
     /// Adds to a step's triage the warnings of the records a group's pipeline passed over, as benign groups by

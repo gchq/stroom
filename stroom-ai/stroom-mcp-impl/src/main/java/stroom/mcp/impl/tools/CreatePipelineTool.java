@@ -199,7 +199,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
                 .description(BuildPlan.onboardingLabel(NAME)
                              + "Create a new pipeline as a child of a template, setting only what the child "
                              + "supplies. It keeps the template's structure and defaults (including any optional "
-                             + "steps such as an empty decoration XSLT), unless replace_parser swaps the parser. "
+                             + "steps such as an empty decoration XSLT), unless replace_parser swaps the parser, "
+                             + "readers puts readers before it or split sets (or adds) its SplitFilter. "
                              + "References attach reference data for stroom:lookup(). It refuses an XSLT or text "
                              + "converter from outside the build (a new source gets its own, from "
                              + "build_translation_xslt and build_data_splitter) and a template whose parser cannot "
@@ -243,6 +244,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
                                                                + "parser's place and links, with the id of its "
                                                                + "type (xmlFragmentParser), which set_properties "
                                                                + "may address (xmlFragmentParser.textConverter).")
+                        .addProperty(PipelineStructure.READERS_ARG, PipelineStructure.readersSchema())
+                        .addProperty(PipelineStructure.SPLIT_ARG, PipelineStructure.splitSchema())
                         .addProperty(REFERENCES_ARG, referencesSchema("Reference data the translation looks up "
                                                                       + "(the mapping's lookup entries): the feed "
                                                                       + "and its loader pipeline, from "
@@ -346,7 +349,11 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         return fromTemplate(call, context, new FromTemplate(build, proposed, templateGiven, given, description,
                 stringArg(call, REPLACE_PARSER_ARG),
                 ReferenceRequest.listOf(argsMap(call).get(REFERENCES_ARG), REFERENCES_ARG), reuse,
-                ToolArgs.flag(call, ACCEPT_PARSER_MISMATCH_ARG), versionOf, keepReferences));
+                ToolArgs.flag(call, ACCEPT_PARSER_MISMATCH_ARG), versionOf, keepReferences,
+                PipelineStructure.ReaderRequest.listOf(argsMap(call).get(PipelineStructure.READERS_ARG),
+                        PipelineStructure.READERS_ARG),
+                PipelineStructure.SplitRequest.of(argsMap(call).get(PipelineStructure.SPLIT_ARG),
+                        PipelineStructure.SPLIT_ARG)));
     }
 
     /// Creates a pipeline as a child of a template, setting only what the child supplies: create_pipeline's path,
@@ -382,17 +389,51 @@ class CreatePipelineTool extends AbstractBuiltInTool {
             elements.add(swap.newId());
             elementTypes.put(swap.newId(), replaceParser);
         }
+        // The readers before the parser and the SplitFilter after it, in the child only: given, or, for a new
+        // version, those the version it follows added.
+        final PipelineStructure.Delta delta = new PipelineStructure.Delta(data);
+        final List<PipelineStructure.ReaderRequest> readers = new ArrayList<>(request.readers());
+        PipelineStructure.SplitRequest split = request.split();
+        if (previous != null) {
+            final Layout before = writes.layout(previous.getUuid());
+            if (readers.isEmpty()) {
+                readers.addAll(PipelineStructure.addedReaders(before, previous.getPipelineData(), "as "
+                                                                                                 + previous.getName()
+                                                                                                 + " has it"));
+            }
+            if (split == null) {
+                split = PipelineStructure.addedSplit(before, previous.getPipelineData());
+            }
+        }
+        final PipelineStructure.Change readerChange = PipelineStructure.insertReaders(merged.withLayer(data.build()),
+                delta, readers, "the pipeline once it is made");
+        final PipelineStructure.Change splitChange = PipelineStructure.split(merged.withLayer(data.build()), delta,
+                split, "the pipeline once it is made");
+        final Layout planned = merged.withLayer(data.build());
+        planned.elements().forEach((id, type) -> {
+            elements.add(id);
+            elementTypes.put(id, type);
+        });
         final Set<String> unknown = new HashSet<>();
         given.forEach(property -> unknown.add(property.element()));
         unknown.removeAll(elements);
         PipelineWrites.oneParser(unknown, elementTypes);
+        PipelineStructure.refuseUnknownElements(unknown, writes.elementTypes(), elementTypes,
+                "the pipeline once it is made (create it without it first)");
         if (!unknown.isEmpty()) {
             throw new ToolRefusal("The pipeline has no element(s) " + ToolText.list(
                     PipelineWrites.sorted(unknown)) + "; its elements are " + ToolText.list(
                     PipelineWrites.sorted(elements)));
         }
         PipelineWrites.keepValidation(merged.elements(), given);
-        final Typed typed = writes.typedProperties(elementTypes, given);
+        final List<PropertyValue> withStructure = new ArrayList<>(given);
+        readerChange.properties().stream()
+                .filter(property -> given.stream().noneMatch(set -> set.dotted().equals(property.dotted())))
+                .forEach(withStructure::add);
+        splitChange.properties().stream()
+                .filter(property -> given.stream().noneMatch(set -> set.dotted().equals(property.dotted())))
+                .forEach(withStructure::add);
+        final Typed typed = writes.typedProperties(elementTypes, withStructure);
         // The parser first: a template whose parser can't read the sample is the wrong one, whatever else it lacks
         // (seen: an XML source refused the Data Splitter template for want of a text converter, not for its
         // parser).
@@ -400,6 +441,15 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         writes.parserReadsSample(build, merged, replaceParser, request.acceptParserMismatch()
                                                                || writes.readsEvents(typed.properties(),
                 eventVersions.eventsNamespaces()));
+        // A sample whose fields a control character separates needs its reader (the splitter was built from the text
+        // as that reads it); warned of what would take the separator out instead.
+        final List<String> warnings = new ArrayList<>();
+        if (!writes.readsEvents(typed.properties(), eventVersions.eventsNamespaces())) {
+            final List<Map<String, Object>> sampleReaders = writes.sampleReaders(build);
+            PipelineStructure.refuseMissingReaders(sampleReaders, planned);
+            warnings.addAll(PipelineStructure.separatorWarnings(sampleReaders, merged.properties(),
+                    typed.properties(), planned));
+        }
         final Filled slots = writes.fillOpenSlots(build, merged, replaceParser, typed.properties(), previous);
         final List<PropertyValue> properties = new ArrayList<>(slots.properties());
         final List<String> filled = new ArrayList<>(slots.filled());
@@ -460,7 +510,12 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         references.addAll(PipelineWrites.carriedReferences(merged, version.carried(), references));
         final List<String> left = previous == null
                 ? List.of()
-                : PipelineWrites.notCarried(previous, properties);
+                : PipelineWrites.notCarried(previous, properties).stream()
+                        .filter(line -> readerChange.ids().stream().noneMatch(id -> line.startsWith("element " + id
+                                                                                                     + " "))
+                                        && splitChange.ids().stream().noneMatch(id -> line.startsWith("element " + id
+                                                                                                      + " ")))
+                        .toList();
         final List<String> sets = properties.stream().map(PropertyValue::dotted).toList();
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("build", build);
@@ -484,6 +539,15 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         }
         if (swap != null) {
             details.put("parser", replaceParser + " in place of the template's " + swap.oldType());
+        }
+        if (!readerChange.shown().isEmpty()) {
+            details.put("readers before the parser", readerChange.shown());
+        }
+        if (!splitChange.shown().isEmpty()) {
+            details.put("split", splitChange.shown());
+        }
+        if (!warnings.isEmpty()) {
+            details.put("warning", warnings);
         }
         if (!references.isEmpty()) {
             details.put("reference data", references.stream().map(PipelineWrites::describe).toList());
@@ -588,6 +652,15 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         }
         if (!references.isEmpty()) {
             result.put("reference_data", references.stream().map(MergedPipeline::describe).toList());
+        }
+        if (!readerChange.shown().isEmpty()) {
+            result.put("readers", readerChange.shown());
+        }
+        if (!splitChange.shown().isEmpty()) {
+            result.put("split", splitChange.shown());
+        }
+        if (!warnings.isEmpty()) {
+            result.put("warnings", warnings);
         }
         return plan.withNext(context, build, result);
     }
@@ -1129,6 +1202,8 @@ class CreatePipelineTool extends AbstractBuiltInTool {
     /// @param versionOf            The pipeline this one is the next version of, or null.
     /// @param keepReferences       With versionOf: whether the new version loads its reference data; null when the
     ///                             user hasn't said.
+    /// @param readers              Readers to put before the parser, in order (none: the template's chain).
+    /// @param split                The SplitFilter's depth and count, or null.
     record FromTemplate(String build,
                         String name,
                         String template,
@@ -1139,8 +1214,37 @@ class CreatePipelineTool extends AbstractBuiltInTool {
                         boolean reuseExistingDocs,
                         boolean acceptParserMismatch,
                         String versionOf,
-                        Boolean keepReferences) {
+                        Boolean keepReferences,
+                        List<PipelineStructure.ReaderRequest> readers,
+                        PipelineStructure.SplitRequest split) {
 
+        /// What a pipeline is made from a template with, its structure the template's (no readers, no split).
+        ///
+        /// @param build                The build it belongs to.
+        /// @param name                 The name proposed for it.
+        /// @param template             The template's UUID or exact name.
+        /// @param properties           What the child supplies.
+        /// @param description          What it does, or empty.
+        /// @param replaceParser        The parser type to use instead of the template's, or null.
+        /// @param references           The reference data its translation looks up.
+        /// @param reuseExistingDocs    Whether documents from outside the build may be used.
+        /// @param acceptParserMismatch Whether a template whose parser can't read the build's sample may be used.
+        /// @param versionOf            The pipeline this one is the next version of, or null.
+        /// @param keepReferences       With versionOf: whether the new version loads its reference data.
+        FromTemplate(final String build,
+                     final String name,
+                     final String template,
+                     final List<PropertyValue> properties,
+                     final String description,
+                     final String replaceParser,
+                     final List<ReferenceRequest> references,
+                     final boolean reuseExistingDocs,
+                     final boolean acceptParserMismatch,
+                     final String versionOf,
+                     final Boolean keepReferences) {
+            this(build, name, template, properties, description, replaceParser, references, reuseExistingDocs,
+                    acceptParserMismatch, versionOf, keepReferences, List.of(), null);
+        }
     }
 
     /// A pipeline of its own, made with no template.

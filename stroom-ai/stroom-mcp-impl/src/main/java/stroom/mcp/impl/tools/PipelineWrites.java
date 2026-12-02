@@ -61,6 +61,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -172,6 +173,11 @@ class PipelineWrites {
             throw new ToolRefusal("The pipeline already has its parser " + ToolText.list(held) + ", so it can't "
                                   + "have " + ToolText.list(extra) + " too. " + ONE_PARSER);
         }
+    }
+
+    /// @return The pipeline element types this Stroom has; empty when it gives none.
+    Set<String> elementTypes() {
+        return propertyTypes.declared().keySet();
     }
 
     /// @param uuid A pipeline's UUID.
@@ -557,6 +563,48 @@ class PipelineWrites {
     }
 
     /// @param build The build, or null.
+    /// @return The readers the build's sample needs for the control characters that separate its fields
+    /// (profile_sample's `readers`); none when it has none, or it can't be told (never fail the write over it).
+    List<Map<String, Object>> sampleReaders(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return List.of();
+        }
+        try {
+            return plan.sampleFormat(build)
+                    .map(format -> format.get("readers") instanceof final List<?> readers
+                            ? readers.stream()
+                                    .filter(Map.class::isInstance)
+                                    .map(reader -> {
+                                        final Map<String, Object> each = new LinkedHashMap<>();
+                                        ((Map<?, ?>) reader).forEach((key, value) -> each.put(String.valueOf(key),
+                                                value));
+                                        return each;
+                                    })
+                                    .toList()
+                            : List.<Map<String, Object>>of())
+                    .orElse(List.of());
+        } catch (final RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /// @param build The build, or null.
+    /// @return Where the build's sample's records sit for a SplitFilter (profile_sample's `split_depth`), if known.
+    Optional<Integer> sampleSplitDepth(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Optional.empty();
+        }
+        try {
+            return plan.sampleFormat(build)
+                    .map(format -> format.get("split_depth") instanceof final Number depth
+                            ? depth.intValue()
+                            : null);
+        } catch (final RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /// @param build The build, or null.
     /// @return Whether the build's sample stream is a JSON array (each item a record, read with addRootObject
     /// false); false when it can't be told (a convenience on top: never fail the write over it).
     boolean sampleIsArray(final String build) {
@@ -792,6 +840,8 @@ class PipelineWrites {
                 new DocRef(PipelineDoc.TYPE, pipelineUuid, doc.getName()));
         final Map<String, String> types = layout(pipelineUuid).elements();
         if (!types.containsKey(property.element())) {
+            PipelineStructure.refuseUnknownElements(List.of(property.element()), elementTypes(), types,
+                    "pipeline '" + doc.getName() + "'");
             throw new ToolRefusal("No element '" + property.element() + "' in this pipeline; elements are "
                                   + ToolText.list(sorted(types.keySet())));
         }
@@ -813,6 +863,95 @@ class PipelineWrites {
         result.put("uuid", saved.getUuid());
         result.put("name", saved.getName());
         result.put("set", set.dotted());
+        return result;
+    }
+
+    /// Changes a build pipeline's structure, in its own layer only: removes readers the build added, puts readers
+    /// before its parser, and sets (or adds) its SplitFilter, once the user confirms what is shown.
+    ///
+    /// @param context      The call's context.
+    /// @param pipelineUuid The pipeline.
+    /// @param readers      Readers to put before the parser, in order.
+    /// @param remove       Readers the build added that are to go, by element id.
+    /// @param split        The SplitFilter's depth and count, or null.
+    /// @param confirm      Asks the user to confirm the change, shown as a summary and its details; returns once
+    ///                     they have.
+    /// @return `type`, `uuid`, `name`, and what changed: `readers`, `removed`, `split`, `warnings`.
+    /// @throws ToolRefusal if the pipeline isn't the tools' own in a build, or the change can't be made.
+    Map<String, Object> changeStructure(final ToolCallContext context,
+                                        final String pipelineUuid,
+                                        final List<PipelineStructure.ReaderRequest> readers,
+                                        final List<String> remove,
+                                        final PipelineStructure.SplitRequest split,
+                                        final BiConsumer<String, Map<String, Object>> confirm) {
+        final PipelineDoc doc = pipelineDocs.read(pipelineUuid);
+        final String build = guard.checkInBuild(context.session(),
+                new DocRef(PipelineDoc.TYPE, pipelineUuid, doc.getName()));
+        final String where = "pipeline '" + doc.getName() + "'";
+        final Layout before = layout(pipelineUuid);
+        final Layout parent = doc.getParentPipeline() == null
+                ? new Layout(Map.of(), List.of(), Map.of())
+                : layout(doc.getParentPipeline().getUuid());
+        final PipelineData own = doc.getPipelineData();
+        final PipelineStructure.Delta delta = new PipelineStructure.Delta(own == null
+                ? new PipelineDataBuilder()
+                : new PipelineDataBuilder(own));
+        final PipelineStructure.Change removed = PipelineStructure.removeReaders(before, own, delta, remove, where);
+        final PipelineStructure.Change added = PipelineStructure.insertReaders(parent.withLayer(delta.build()), delta,
+                readers, where);
+        final PipelineStructure.Change splitting = PipelineStructure.split(parent.withLayer(delta.build()), delta,
+                split, where);
+        final Layout planned = parent.withLayer(delta.build());
+        final List<PropertyValue> properties = new ArrayList<>(added.properties());
+        properties.addAll(splitting.properties());
+        final Typed typed = typedProperties(planned.elements(), properties);
+        final List<Map<String, Object>> sampleReaders = sampleReaders(build);
+        final boolean hadReader = before.elements().values().stream()
+                .anyMatch(PipelineStructure.FIND_REPLACE::equals);
+        if (hadReader) {
+            // A reader the sample's separators need is not removed from under the splitter built for it.
+            PipelineStructure.refuseMissingReaders(sampleReaders, planned);
+        }
+        final List<String> warnings = PipelineStructure.separatorWarnings(sampleReaders, before.properties(),
+                typed.properties(), planned);
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("pipeline", doc.getName());
+        if (!removed.shown().isEmpty()) {
+            details.put("readers removed", removed.shown());
+        }
+        if (!added.shown().isEmpty()) {
+            details.put("readers before the parser", added.shown());
+        }
+        if (!splitting.shown().isEmpty()) {
+            details.put("split", splitting.shown());
+        }
+        if (!warnings.isEmpty()) {
+            details.put("warning", warnings);
+        }
+        confirm.accept("Change the structure of pipeline '" + doc.getName() + "' (its own; the template is "
+                       + "unchanged)", details);
+        PipelineDoc changed = doc.copy().pipelineData(delta.build()).build();
+        for (final PropertyValue property : typed.properties()) {
+            changed = PipelineDocs.withProperty(changed, property.element(), property.name(),
+                    value(property, typed.keys().get(property.dotted())));
+        }
+        final PipelineDoc saved = pipelineDocs.write(changed);
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("type", PipelineDoc.TYPE);
+        result.put("uuid", saved.getUuid());
+        result.put("name", saved.getName());
+        if (!removed.shown().isEmpty()) {
+            result.put("removed", removed.shown());
+        }
+        if (!added.shown().isEmpty()) {
+            result.put("readers", added.shown());
+        }
+        if (!splitting.shown().isEmpty()) {
+            result.put("split", splitting.shown());
+        }
+        if (!warnings.isEmpty()) {
+            result.put("warnings", warnings);
+        }
         return result;
     }
 
@@ -1103,20 +1242,7 @@ class PipelineWrites {
                 if (data == null) {
                     continue;
                 }
-                // An entry missing what it needs is passed over, as Stroom passes it over.
-                NullSafe.list(data.getRemovedElements()).forEach(element -> elements.remove(element.getId()));
-                for (final PipelineElement element : NullSafe.list(data.getAddedElements())) {
-                    if (NullSafe.isNonBlankString(element.getId()) && NullSafe.isNonBlankString(element.getType())) {
-                        elements.put(element.getId(), element.getType());
-                    }
-                }
-                NullSafe.list(data.getRemovedLinks()).forEach(links::remove);
-                for (final PipelineLink link : NullSafe.list(data.getAddedLinks())) {
-                    if (NullSafe.isNonBlankString(link.getFrom()) && NullSafe.isNonBlankString(link.getTo())
-                        && !links.contains(link)) {
-                        links.add(new PipelineLink(link.getFrom(), link.getTo()));
-                    }
-                }
+                apply(data, elements, links);
             }
             // Links whose ends no longer exist are dropped, as Stroom does.
             links.removeIf(link -> !elements.containsKey(link.getFrom()) || !elements.containsKey(link.getTo()));
@@ -1127,6 +1253,39 @@ class PipelineWrites {
                 throw new PipelineUnreadableException(PipelineShapes.reason(e));
             }
             return new Layout(elements, List.copyOf(links), properties);
+        }
+
+        /// @param data A child's pipeline data, written over this pipeline.
+        /// @return The pipeline's elements and links as the child has them (its properties as this pipeline's).
+        Layout withLayer(final PipelineData data) {
+            final Map<String, String> withElements = new LinkedHashMap<>(elements);
+            final List<PipelineLink> withLinks = new ArrayList<>(links);
+            if (data != null) {
+                apply(data, withElements, withLinks);
+            }
+            withLinks.removeIf(link -> !withElements.containsKey(link.getFrom())
+                                       || !withElements.containsKey(link.getTo()));
+            return new Layout(withElements, List.copyOf(withLinks), properties);
+        }
+
+        // One layer's elements and links over those before it. An entry missing what it needs is passed over, as
+        // Stroom passes it over.
+        private static void apply(final PipelineData data,
+                                  final Map<String, String> elements,
+                                  final List<PipelineLink> links) {
+            NullSafe.list(data.getRemovedElements()).forEach(element -> elements.remove(element.getId()));
+            for (final PipelineElement element : NullSafe.list(data.getAddedElements())) {
+                if (NullSafe.isNonBlankString(element.getId()) && NullSafe.isNonBlankString(element.getType())) {
+                    elements.put(element.getId(), element.getType());
+                }
+            }
+            NullSafe.list(data.getRemovedLinks()).forEach(links::remove);
+            for (final PipelineLink link : NullSafe.list(data.getAddedLinks())) {
+                if (NullSafe.isNonBlankString(link.getFrom()) && NullSafe.isNonBlankString(link.getTo())
+                    && !links.contains(link)) {
+                    links.add(new PipelineLink(link.getFrom(), link.getTo()));
+                }
+            }
         }
 
         /// @return The element ids in processing order, following links from each element nothing feeds into.
