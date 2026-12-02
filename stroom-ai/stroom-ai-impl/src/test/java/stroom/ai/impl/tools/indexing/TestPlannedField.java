@@ -193,17 +193,21 @@ class TestPlannedField {
         assertThat(built.notes()).anyMatch(note -> note.contains("the plan's value over the example's mapping"));
     }
 
-    // Nested Data with varying names (2026-12-02): a flattened field reads the nested Data itself.
+    // Nested Data with varying names (2026-12-02): a dynamic field reads the nested Data itself. flattened, which it
+    // replaced the same day, is no type of a plan's.
     @Test
-    void aFlattenedFieldIsReadAsGivenAndTakesNoTransformOrItems() {
+    void aDynamicFieldIsReadAsGivenAndTakesNoTransformOrItems() {
         final PlannedField field = PlannedField.fromJson(IndexingFixtures.json(
-                "{\"name\": \"after.details\", \"type\": \"flattened\", "
+                "{\"name\": \"after.details\", \"type\": \"dynamic\", "
                 + "\"source\": \"EventDetail/Update/After/Data[@Name='d']\"}"));
-        assertThat(field.isFlattened()).isTrue();
+        assertThat(field.isDynamic()).isTrue();
         assertThat(PlannedField.fromJson(field.toJson())).isEqualTo(field);
         assertThatThrownBy(() -> PlannedField.fromJson(IndexingFixtures.json(
-                "{\"name\": \"d\", \"type\": \"flattened\", \"source\": \"EventDetail/Data[@Name='d']\", "
+                "{\"name\": \"d\", \"type\": \"dynamic\", \"source\": \"EventDetail/Data[@Name='d']\", "
                 + "\"transform\": \"outcome\"}"))).hasMessageContaining("no transform or items");
+        assertThatThrownBy(() -> PlannedField.fromJson(IndexingFixtures.json(
+                "{\"name\": \"d\", \"type\": \"flattened\", \"source\": \"EventDetail/Data[@Name='d']\"}")))
+                .hasMessageContaining("type");
     }
 
     private static FieldPlan plan(final String backend) {

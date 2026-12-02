@@ -294,9 +294,9 @@ class IndexFields {
                     .orElse(pipelineUuid);
             for (final PlannedField field : plan.leafFields()) {
                 final Double share = FieldPlans.populationOf(field.source(), population);
-                // A constant is in every document: Elasticsearch fills it, Lucene's XSLT writes it. A flattened field
-                // is never listed: Stroom lists no field of that type (2026-12-02).
-                if (field.isFlattened()) {
+                // A constant is in every document: Elasticsearch fills it, Lucene's XSLT writes it. A dynamic field is
+                // an object, never listed itself: Stroom lists the names below it, which the plan doesn't name.
+                if (field.isDynamic()) {
                     continue;
                 }
                 if (field.isConstant() || field.source().startsWith("@") || (share != null && share > 0)) {

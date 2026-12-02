@@ -106,10 +106,11 @@ final class FromExample {
                 .filter(n -> !components.containsKey(n) && !EcsSchema.COMPONENT.equals(n))
                 .toList();
         final Map<String, Map<String, Object>> inExample = TemplateMappings.readMapping(own).fields();
-        // The plan's values: not its object nodes (with subobjects: false, time and time.min are both values).
+        // The plan's values: not its object nodes (with subobjects: false, time and time.min are both values), but
+        // its objects mapped dynamically (a nested Data's varying names, 2026-12-02), each a field of the plan's.
         final Map<String, Map<String, Object>> leaves = new LinkedHashMap<>();
         TemplateMappings.readMappingFields(planned).forEach((path, spec) -> {
-            if (spec.get("type") != null && !"object".equals(spec.get("type"))) {
+            if (spec.get("type") != null && (!"object".equals(spec.get("type")) || dynamicObject(spec))) {
                 leaves.put(path, spec);
             }
         });
@@ -198,7 +199,11 @@ final class FromExample {
                 ? text
                 : "";
         final Map<String, Object> given = inExample.get(path);
-        if ("constant_keyword".equals(type) && spec.get("value") != null
+        if (dynamicObject(spec)) {
+            // The plan's object mapped dynamically, with the dynamic template and the guards that go with it.
+            fields.put(path, spec);
+            added.add(path);
+        } else if ("constant_keyword".equals(type) && spec.get("value") != null
             && (given == null || !spec.get("value").equals(given.get("value")))) {
             // A constant the user asked for: its value is the plan's, whatever the example or a component maps
             // under its name, so the documents hold what the plan (and verify_index) says.
@@ -251,6 +256,11 @@ final class FromExample {
             fields.put(path, spec);
             added.add(path);
         }
+    }
+
+    // An object of the plan's mapped dynamically: no properties of its own, dynamic set.
+    private static boolean dynamicObject(final Map<String, Object> spec) {
+        return "object".equals(spec.get("type")) && spec.containsKey("dynamic") && !spec.containsKey("properties");
     }
 
     // The example's constant_keyword fields with a value, though the pipeline doesn't write them: Elasticsearch gives
@@ -356,6 +366,7 @@ final class FromExample {
                 notes.add("dynamic mapping on, though the example's is " + ToolText.str(own.get("dynamic")) + ": "
                           + EcsSchema.COMPONENT + " maps a field only as a document brings it");
             }
+            withDynamicTemplates(mappings, plannedMappings);
         }
         // subobjects: false keeps each dotted name a field of its own (time beside time.min): no objects to nest.
         if (Boolean.FALSE.equals(mappings.get("subobjects"))) {
@@ -366,6 +377,26 @@ final class FromExample {
             mappings.put("properties", TemplateMappings.nest(fields, objects, typed));
         }
         return mappings;
+    }
+
+    // The plan's dynamic templates (a dynamic field's strings as keywords) ahead of the example's, so they map the
+    // names below the plan's dynamic objects whatever the example's map; its date detection where the example sets
+    // none.
+    @SuppressWarnings("unchecked")
+    private static void withDynamicTemplates(final Map<String, Object> mappings,
+                                             final Map<String, Object> plannedMappings) {
+        if (!(plannedMappings.get("dynamic_templates") instanceof final List<?> plannedTemplates)
+            || plannedTemplates.isEmpty()) {
+            return;
+        }
+        final List<Object> templates = new ArrayList<>(JsonValues.deepCopy(plannedTemplates));
+        if (mappings.get("dynamic_templates") instanceof final List<?> own) {
+            templates.addAll((List<Object>) own);
+        }
+        mappings.put("dynamic_templates", templates);
+        if (plannedMappings.containsKey("date_detection")) {
+            mappings.putIfAbsent("date_detection", plannedMappings.get("date_detection"));
+        }
     }
 
     // A data stream, as the example is, or as its index is (a data stream's backing index).

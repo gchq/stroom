@@ -323,7 +323,7 @@ public final class FieldPlans {
         types.put("boolean", "boolean");
         types.put("ip", "ip");
         types.put(PlannedField.CONSTANT, "constant_keyword");
-        types.put(PlannedField.FLATTENED, "flattened");
+        types.put(PlannedField.DYNAMIC, "object");
         return Collections.unmodifiableMap(types);
     }
 }

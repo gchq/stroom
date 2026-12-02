@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.indexing;
 
+import stroom.ai.impl.tools.generation.XsltStyle;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamSummaries;
 
@@ -30,8 +31,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /// Nested Data (a structured old/new value written as a Data holding Data, Lane 11) planned by its shape in the
-/// sample (decided by the user, 2026-12-02): fixed names as named fields, varying names as one flattened field
-/// (Elasticsearch) or left out (Lucene), bounded.
+/// sample (decided by the user, 2026-12-02): fixed names as named fields, varying names as one object Elasticsearch
+/// maps dynamically, each name typed as it first arrives (replacing a flattened field, 2026-12-02), or left out
+/// (Lucene, or an index of subobjects: false), bounded.
 class TestNestedData {
 
     private static final String AFTER = "EventDetail/Update/After/User/";
@@ -57,7 +59,7 @@ class TestNestedData {
     }
 
     @Test
-    void namesVaryingBetweenEventsAreOneFlattenedFieldForElasticsearch() {
+    void namesVaryingBetweenEventsAreOneDynamicObjectForElasticsearch() {
         // Name/value items written as a Data per name: the names differ from one event to the next.
         final NestedData.Planned planned = plan(List.of(
                 event(details("UserType", "Member", "User-Agent", "Firefox", "A1", "x")),
@@ -65,11 +67,29 @@ class TestNestedData {
                 event(details("UserType", "Member", "C1", "y", "C2", "z"))), FieldPlan.ELASTICSEARCH, ECS);
 
         assertThat(planned.fields()).extracting(PlannedField::name, PlannedField::type, PlannedField::source)
-                .containsExactly(tuple("after.additional_details", PlannedField.FLATTENED, DETAILS));
+                .containsExactly(tuple("after.additional_details", PlannedField.DYNAMIC, DETAILS));
         assertThat(planned.notes()).singleElement().asString()
                 .contains("its 7 names vary between events")
+                .contains("one object mapped dynamically")
                 .contains("searched as after.additional_details.<name>")
-                .contains("Stroom lists no flattened field");
+                .contains("after a field refresh")
+                .doesNotContain("flattened");
+    }
+
+    @Test
+    void namesVaryingBetweenEventsAreLeftOutOfAnIndexOfSubobjectsFalse() {
+        // Elasticsearch refuses an object mapped dynamically in an index whose subobjects is false (9.5.3: "not
+        // compatible with the value from its parent context").
+        final NestedData.Planned planned = NestedData.plan(held(List.of(
+                event(details("UserType", "Member", "A1", "x", "A2", "x")),
+                event(details("UserType", "Guest", "B1", "y", "B2", "z")))), FieldPlan.ELASTICSEARCH, ECS, false,
+                Set.of(), path -> false);
+
+        assertThat(planned.fields()).isEmpty();
+        assertThat(planned.notes()).singleElement().asString()
+                .startsWith("left out: " + DETAILS)
+                .contains("subobjects: false")
+                .contains("extra_fields");
     }
 
     @Test
@@ -138,7 +158,7 @@ class TestNestedData {
         assertThat(planned.fields()).extracting(PlannedField::name, PlannedField::type, PlannedField::source)
                 .containsExactlyInAnyOrder(
                         tuple("after.tags", "keyword", AFTER + "Data[@Name='Tags']/Data/@Value"),
-                        tuple("after.mixed", PlannedField.FLATTENED, AFTER + "Data[@Name='Mixed']"));
+                        tuple("after.mixed", PlannedField.DYNAMIC, AFTER + "Data[@Name='Mixed']"));
     }
 
     @Test
@@ -167,7 +187,7 @@ class TestNestedData {
         final NestedData.Planned lucene = plan(List.of(event(data.toString())), FieldPlan.LUCENE, FLAT);
 
         assertThat(elastic.fields()).hasSize(31);
-        assertThat(elastic.fields()).filteredOn(PlannedField::isFlattened).singleElement()
+        assertThat(elastic.fields()).filteredOn(PlannedField::isDynamic).singleElement()
                 .extracting(PlannedField::name).isEqualTo("after.object_4");
         assertThat(elastic.notes().getLast()).contains("capped at 30");
         assertThat(lucene.fields()).hasSize(30);
@@ -179,9 +199,9 @@ class TestNestedData {
     void aNameTakenTakesTheElementHoldingTheDataAndAReadDataIsLeftAlone() {
         final List<NestedData.Held> held = held(List.of(event(sam("6", "true"))));
 
-        final NestedData.Planned renamed = NestedData.plan(held, FieldPlan.ELASTICSEARCH, ECS,
+        final NestedData.Planned renamed = NestedData.plan(held, FieldPlan.ELASTICSEARCH, ECS, true,
                 Set.of("after.strong_authentication_method"), path -> false);
-        final NestedData.Planned read = NestedData.plan(held, FieldPlan.ELASTICSEARCH, ECS, Set.of(),
+        final NestedData.Planned read = NestedData.plan(held, FieldPlan.ELASTICSEARCH, ECS, true, Set.of(),
                 path -> path.equals(SAM));
 
         assertThat(renamed.fields()).extracting(PlannedField::name).containsExactlyInAnyOrder(
@@ -216,16 +236,18 @@ class TestNestedData {
     }
 
     // The fields written for an Elasticsearch index: a nested Data's fixed names as fields of several values, its
-    // varying names as one object, each name a key (positions left out), a name held twice an array. Checked
-    // against Elasticsearch 9.5 (2026-12-02): a flattened field takes an object (or a list of them), and refuses a
-    // single value with the whole document.
+    // varying names as one object, each name a key (positions left out), a name held twice an array, a value in
+    // JSON's number form a number (so Elasticsearch types it long or float as it first arrives), any other a
+    // string. Checked against Elasticsearch 9.5.3 (2026-12-02).
     @Test
-    void theIndexingXsltWritesFixedNamesAsFieldsAndVaryingNamesAsOneObject() {
+    void theIndexingXsltWritesFixedNamesAsFieldsAndVaryingNamesAsOneObjectTypedByValue() {
         final String events = "<Events xmlns=\"event-logging:3\">"
                               + event(sam("6", "true", "7", "false")
-                                      + details("UserType", "Member", "User-Agent", "Firefox", "A1", "x")
+                                      + details("UserType", "Member", "User-Agent", "Firefox", "A1", "x",
+                                      "Version", "12", "Ratio", "-1.5", "Code", "007", "Big", "1234567890123456789",
+                                      "Exp", "1e3", "Inf", "INF", "Padded", " 1")
                                       + "<Data Name=\"Mixed\"><Data Name=\"1\" Value=\"a\"/>"
-                                      + "<Data Name=\"2\"><Data Name=\"k\" Value=\"b\"/></Data>"
+                                      + "<Data Name=\"2\"><Data Name=\"k\" Value=\"3\"/></Data>"
                                       + "<Data Name=\"3\"><Data Name=\"k\" Value=\"c\"/></Data></Data>")
                               + event("<Data Name=\"flat\" Value=\"1\"/>")
                               + "</Events>";
@@ -237,22 +259,56 @@ class TestNestedData {
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
                 PlannedField.of("after.sam.method_type", "keyword", SAM + "/Data/Data[@Name='MethodType']/@Value")
                         .withMultiple(true),
-                PlannedField.of("after.additional_details", PlannedField.FLATTENED, DETAILS),
-                PlannedField.of("after.mixed", PlannedField.FLATTENED, AFTER + "Data[@Name='Mixed']")));
+                PlannedField.of("after.additional_details", PlannedField.DYNAMIC, DETAILS),
+                PlannedField.of("after.mixed", PlannedField.DYNAMIC, AFTER + "Data[@Name='Mixed']")));
 
         final String json = IndexingFixtures.xmlToJson(IndexingFixtures.transform(plan.xslt(), numbered));
 
+        // Fixed names: keyword fields, as before.
         assertThat(json).contains("\"method_type\":[\"6\",\"7\"]")
-                .contains("\"additional_details\":{\"UserType\":\"Member\",\"User-Agent\":\"Firefox\",\"A1\":\"x\"}")
-                .contains("\"mixed\":{\"" + NestedData.VALUE_KEY + "\":\"a\",\"k\":[\"b\",\"c\"]}");
+                .contains("\"additional_details\":{\"UserType\":\"Member\",\"User-Agent\":\"Firefox\",\"A1\":\"x\","
+                          + "\"Version\":12,\"Ratio\":-1.5,\"Code\":\"007\",\"Big\":\"1234567890123456789\","
+                          + "\"Exp\":\"1e3\",\"Inf\":\"INF\",\"Padded\":\" 1\"}")
+                .contains("\"mixed\":{\"" + NestedData.VALUE_KEY + "\":\"a\",\"k\":[3,\"c\"]}");
         // The event without nested Data writes none of them, not an empty object.
         assertThat(json.substring(json.lastIndexOf("\"EventId\""))).doesNotContain("after");
-        assertThat(ToolJson.dumps(plan.elasticTemplate("x", null, false, null)))
-                .contains("\"additional_details\": {\"type\": \"flattened\", \"ignore_above\": 1024}");
+    }
+
+    // The template maps the object dynamically, its strings keywords (as the plan's are), with the two guards the
+    // user chose: a value its name's type can't take is dropped (ignore_malformed) rather than the document, and a
+    // name past the field limit is left unindexed (ignore_dynamic_beyond_limit) rather than the document refused.
+    // Checked against Elasticsearch 9.5.3 (2026-12-02): numeric_detection is refused on an object, and on the root
+    // it retypes ECS fields left to ecs@mappings (event.code "4624" mapped long), so the XSLT types numbers instead.
+    @Test
+    void theTemplateMapsTheObjectDynamicallyWithTheTwoGuards() {
+        final FieldPlan plan = FieldPlan.of(FieldPlan.ELASTICSEARCH, "x", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("after.additional_details", PlannedField.DYNAMIC, DETAILS)));
+
+        final String template = ToolJson.dumps(plan.elasticTemplate("x", null, false, null));
+
+        assertThat(template)
+                .contains("\"additional_details\": {\"type\": \"object\", \"dynamic\": true, \"subobjects\": false}")
+                .contains("\"settings\": {\"index\": {\"mapping\": {\"ignore_malformed\": true, \"total_fields\": "
+                          + "{\"ignore_dynamic_beyond_limit\": true}}}}")
+                .contains("\"date_detection\": true")
+                .contains("{\"nested_data_after.additional_details\": {\"path_match\": \"after.additional_details.*\", "
+                          + "\"match_mapping_type\": \"string\", \"mapping\": {\"type\": \"keyword\", "
+                          + "\"ignore_above\": 1024}}}")
+                .doesNotContain("numeric_detection")
+                .doesNotContain("flattened");
+        // A plan without one is mapped as before: no guards, no dynamic templates.
+        final FieldPlan without = plan.withFields(plan.fields().subList(0, 3));
+        assertThat(ToolJson.dumps(without.elasticTemplate("x", null, false, null)))
+                .doesNotContain("settings")
+                .doesNotContain("dynamic_templates")
+                .doesNotContain("date_detection");
     }
 
     @Test
-    void aLuceneIndexWritesEachValueOfAFixedNameAndRefusesAFlattenedField() {
+    void aLuceneIndexWritesEachValueOfAFixedNameAndRefusesADynamicField() {
         final FieldPlan plan = FieldPlan.of(FieldPlan.LUCENE, "x", "EventTime", List.of(
                 PlannedField.of("StreamId", "id", "@StreamId"),
                 PlannedField.of("EventId", "id", "@EventId"),
@@ -266,17 +322,30 @@ class TestNestedData {
         assertThat(out).contains("<data name=\"AfterSamMethodType\" value=\"6\"/>"
                                  + "<data name=\"AfterSamMethodType\" value=\"7\"/>");
         final List<PlannedField> fields = new ArrayList<>(plan.fields());
-        fields.add(PlannedField.of("Details", PlannedField.FLATTENED, DETAILS));
-        final FieldPlan flattened = plan.withFields(fields);
-        assertThat(flattened.required()).singleElement().asString()
-                .startsWith("['Details']: flattened fields are Elasticsearch's");
-        assertThat(flattened.luceneFields()).extracting(field -> field.get("fldName")).doesNotContain("Details");
+        fields.add(PlannedField.of("Details", PlannedField.DYNAMIC, DETAILS));
+        final FieldPlan dynamic = plan.withFields(fields);
+        assertThat(dynamic.required()).singleElement().asString()
+                .startsWith("['Details']: dynamic fields are Elasticsearch's");
+        assertThat(dynamic.luceneFields()).extracting(field -> field.get("fldName")).doesNotContain("Details");
+    }
+
+    @Test
+    void anIndexOfSubobjectsFalseRefusesADynamicField() {
+        final FieldPlan plan = new FieldPlan(FieldPlan.ELASTICSEARCH, "x", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("after.details", PlannedField.DYNAMIC, DETAILS)), List.of(), null, List.of(),
+                List.of(), false, null, List.of(), XsltStyle.DEFAULT, Map.of());
+
+        assertThat(plan.required()).singleElement().asString()
+                .startsWith("['after.details']: an index of subobjects: false holds no object");
     }
 
     private static NestedData.Planned plan(final List<String> events,
                                            final String backend,
                                            final NestedData.Naming naming) {
-        return NestedData.plan(held(events), backend, naming, Set.of(), path -> false);
+        return NestedData.plan(held(events), backend, naming, true, Set.of(), path -> false);
     }
 
     private static List<NestedData.Held> held(final List<String> events) {

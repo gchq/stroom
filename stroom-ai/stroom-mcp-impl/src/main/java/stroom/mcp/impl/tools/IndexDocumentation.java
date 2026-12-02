@@ -171,9 +171,10 @@ class IndexDocumentation {
                         .add(String.valueOf(fed.get("name")));
             });
             if (plan.discovery() == null) {
-                // Not a flattened field: Stroom lists none (2026-12-02), so it is never in the index's fields.
+                // Not a dynamic field: an object, which Stroom never lists (the names below it it lists after a
+                // field refresh, but which names isn't known from the plan).
                 expected.put(String.valueOf(fed.get("name")), plan.leafFields().stream()
-                        .filter(field -> !field.isFlattened())
+                        .filter(field -> !field.isDynamic())
                         .map(PlannedField::name)
                         .toList());
             }

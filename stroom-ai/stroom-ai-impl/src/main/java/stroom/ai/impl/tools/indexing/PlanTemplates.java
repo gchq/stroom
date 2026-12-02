@@ -23,8 +23,10 @@ import java.util.Map;
 /// A field plan's Elasticsearch index template ([FieldPlan#elasticTemplate]).
 final class PlanTemplates {
 
-    // A flattened field's ignore_above: as ecs@mappings' keywords.
-    private static final int FLATTENED_IGNORE_ABOVE = 1024;
+    // A dynamic field's strings' ignore_above: as ecs@mappings' keywords.
+    private static final int DYNAMIC_IGNORE_ABOVE = 1024;
+    // The name of a dynamic field's template for its strings, before the field's name.
+    private static final String DYNAMIC_TEMPLATE_PREFIX = "nested_data_";
 
     private PlanTemplates() {
         // Static only.
@@ -52,7 +54,7 @@ final class PlanTemplates {
         // A field of objects is mapped as its items: users.login under users, an object array's own mapping.
         for (final PlannedField field : plan.leafFields()) {
             // A constant is mapped here, with its value, whatever the component would make of its name.
-            if (component && ecs != null && !field.isConstant()
+            if (component && ecs != null && !field.isConstant() && !field.isDynamic()
                 && ecs.leftToComponent(field.name(), field.type())) {
                 continue;
             }
@@ -69,6 +71,17 @@ final class PlanTemplates {
         mappings.put("dynamic", component);
         if (!plan.subobjects()) {
             mappings.put("subobjects", false);
+        }
+        final List<PlannedField> dynamic = plan.leafFields().stream().filter(PlannedField::isDynamic).toList();
+        if (!dynamic.isEmpty()) {
+            // A dynamic field's names are typed as they first arrive: a date by date detection (on by default, a
+            // root setting: with dynamic false at the root, it types only what a dynamic object brings), a number
+            // as the indexing XSLT writes it (numeric_detection is a root setting Elasticsearch refuses on an
+            // object, and on the root it would retype the ECS fields ecs@mappings maps as documents bring them,
+            // event.code "4624" mapped long; seen on Elasticsearch 9.5.3, 2026-12-02), its strings as keywords, as
+            // the plan's are.
+            mappings.put("date_detection", true);
+            mappings.put("dynamic_templates", dynamic.stream().map(PlanTemplates::dynamicStrings).toList());
         }
         mappings.put("properties", properties);
         final Map<String, Object> body = new LinkedHashMap<>();
@@ -89,9 +102,44 @@ final class PlanTemplates {
         // instead. A discovery index is decided from its documents (propose_index_template): a data stream when
         // every record has its time.
         body.put("data_stream", new LinkedHashMap<>());
-        body.put("template", new LinkedHashMap<>(Map.of("mappings", mappings)));
+        final Map<String, Object> template = new LinkedHashMap<>();
+        if (!dynamic.isEmpty()) {
+            template.put("settings", dynamicGuards());
+        }
+        template.put("mappings", mappings);
+        body.put("template", template);
         out.put("body", body);
         return out;
+    }
+
+    /// The settings that keep a document whatever its dynamic fields' names bring (decided by the user,
+    /// 2026-12-02; both seen on Elasticsearch 9.5.3): `ignore_malformed`, so a value its name's type can't take
+    /// (a name first seen as a number, later as text) is left unindexed, listed in the document's `_ignored`,
+    /// rather than the document refused; `total_fields.ignore_dynamic_beyond_limit`, so a new name past the
+    /// index's field limit is left unindexed (also in `_ignored`) rather than the document refused. They are index
+    /// settings: a malformed value of any field is dropped the same way.
+    ///
+    /// @return `{index: {mapping: {ignore_malformed: true, total_fields: {ignore_dynamic_beyond_limit: true}}}}`.
+    static Map<String, Object> dynamicGuards() {
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("ignore_malformed", true);
+        mapping.put("total_fields", new LinkedHashMap<>(Map.of("ignore_dynamic_beyond_limit", true)));
+        final Map<String, Object> settings = new LinkedHashMap<>();
+        settings.put("index", new LinkedHashMap<>(Map.of("mapping", mapping)));
+        return settings;
+    }
+
+    // A dynamic field's strings as keywords, as the plan maps its strings (without it, Elasticsearch maps a string
+    // as text with a keyword sub-field: two fields of the limit for each name).
+    private static Map<String, Object> dynamicStrings(final PlannedField field) {
+        final Map<String, Object> keyword = new LinkedHashMap<>();
+        keyword.put("type", "keyword");
+        keyword.put("ignore_above", DYNAMIC_IGNORE_ABOVE);
+        final Map<String, Object> strings = new LinkedHashMap<>();
+        strings.put("path_match", field.name() + ".*");
+        strings.put("match_mapping_type", "string");
+        strings.put("mapping", keyword);
+        return new LinkedHashMap<>(Map.of(DYNAMIC_TEMPLATE_PREFIX + field.name(), strings));
     }
 
     // A dotted name put as nested properties: user.name -> {user: {properties: {name: ...}}}.
@@ -117,10 +165,11 @@ final class PlanTemplates {
             // Elasticsearch gives every document the value: the indexing XSLT doesn't write it.
             spec.put("value", field.constant());
         }
-        if (field.isFlattened()) {
-            // Every value below it is a keyword: a longer one is kept in _source, not indexed, rather than the
-            // document refused (a value over Lucene's term limit is).
-            spec.put("ignore_above", FLATTENED_IGNORE_ABOVE);
+        if (field.isDynamic()) {
+            // Each name below it a field of its own, mapped as it first arrives; subobjects: false keeps a dotted
+            // name (a.b, from Data below Data) a field beside a, never an object a value can clash with.
+            spec.put("dynamic", true);
+            spec.put("subobjects", false);
         }
         return spec;
     }

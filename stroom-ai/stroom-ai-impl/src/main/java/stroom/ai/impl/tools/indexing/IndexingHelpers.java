@@ -250,8 +250,8 @@ public final class IndexingHelpers {
         for (final PlannedField field : plan.leafFields()) {
             final String source = field.source();
             if (source == null || source.isEmpty() || source.startsWith("@") || source.startsWith("shared:")
-                || plan.writtenBy(field.name()) != null || field.isFlattened()) {
-                // A flattened field reads a nested Data itself, not a value.
+                || plan.writtenBy(field.name()) != null || field.isDynamic()) {
+                // A dynamic field reads a nested Data itself, not a value.
                 continue;
             }
             final List<String> branches = FieldPlans.branches(source).stream()

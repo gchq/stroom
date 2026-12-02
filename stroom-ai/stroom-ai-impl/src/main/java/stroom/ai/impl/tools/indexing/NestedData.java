@@ -42,12 +42,14 @@ import java.util.regex.Pattern;
 /// * its names the same in each event (at most [#MAX_NAMED], most of them in every event that holds it): a
 ///   keyword field per name, several values each where a list's items pool;
 /// * its names varying between events (more than [#MAX_NAMED], most of them not in every event, or a list mixing
-///   single values and objects): one Elasticsearch `flattened` field, every name and value below it, its keys
-///   searched as `<field>.<name>` (bounded: one mapped field whatever the names); a Lucene index has no dynamic
-///   mapping, so it is left out and said.
+///   single values and objects): one Elasticsearch object mapped dynamically ([PlannedField#DYNAMIC]), each name
+///   below it a field of its own as it first arrives, typed by its value, searched as `<field>.<name>` (decided by
+///   the user, 2026-12-02, replacing a `flattened` field, which Stroom doesn't list). A Lucene index has no dynamic
+///   mapping, and Elasticsearch refuses a dynamic object in an index of `subobjects: false`, so there it is left
+///   out and said.
 ///
 /// A plan holds at most [#MAX_FIELDS] named fields of nested Data (a nested Data whose names would pass it is
-/// flattened instead) and [#MAX_FLATTENED] flattened ones; the rest are left out and said.
+/// mapped dynamically instead) and [#MAX_DYNAMIC] dynamic objects; the rest are left out and said.
 public final class NestedData {
 
     /// The key of the summary of Events ([stroom.ai.impl.tools.streams.StreamSummaries]) holding the outermost
@@ -57,11 +59,13 @@ public final class NestedData {
     public static final int MAX_NAMED = 10;
     /// The most named fields of nested Data a plan holds.
     public static final int MAX_FIELDS = 30;
-    /// The most flattened fields of nested Data a plan holds.
-    public static final int MAX_FLATTENED = 10;
+    /// The most objects of nested Data mapped dynamically a plan holds: each brings a dynamic template and as many
+    /// fields as its names, all within the index's field limit (`index.mapping.total_fields.limit`, 1,000 by
+    /// default), past which new names go unindexed.
+    public static final int MAX_DYNAMIC = 10;
     /// The most keys of a nested Data a summary keeps (the most common).
     public static final int MAX_KEYS_KEPT = 50;
-    /// The key a flattened field's object holds a list's single values under (they have no name of their own).
+    /// The key a dynamic field's object holds a list's single values under (they have no name of their own).
     public static final String VALUE_KEY = "value";
 
     private static final Pattern POSITIONAL = Pattern.compile("[0-9]+");
@@ -152,28 +156,30 @@ public final class NestedData {
 
     /// Plans the nested Data the sample's Events hold.
     ///
-    /// @param held    The nested Data ([#held(Map)]).
-    /// @param backend The plan's backend ([FieldPlan#LUCENE] or [FieldPlan#ELASTICSEARCH]).
-    /// @param naming  How the plan names its fields.
-    /// @param taken   The names of the fields planned already.
-    /// @param read    True for a nested Data a planned field reads already (it is left as it is).
+    /// @param held       The nested Data ([#held(Map)]).
+    /// @param backend    The plan's backend ([FieldPlan#LUCENE] or [FieldPlan#ELASTICSEARCH]).
+    /// @param naming     How the plan names its fields.
+    /// @param subobjects The Elasticsearch index's subobjects setting (false holds no object of any kind).
+    /// @param taken      The names of the fields planned already.
+    /// @param read       True for a nested Data a planned field reads already (it is left as it is).
     /// @return The fields, and a note on each nested Data.
     public static Planned plan(final List<Held> held,
                                final String backend,
                                final Naming naming,
+                               final boolean subobjects,
                                final Set<String> taken,
                                final Predicate<String> read) {
         final List<PlannedField> fields = new ArrayList<>();
         final List<String> notes = new ArrayList<>();
         final Set<String> names = new HashSet<>(taken);
-        final boolean elastic = FieldPlan.ELASTICSEARCH.equals(backend);
-        int flattened = 0;
+        final boolean dynamicMapping = FieldPlan.ELASTICSEARCH.equals(backend) && subobjects;
+        int dynamic = 0;
         for (final Held one : held) {
             if (one.keys().isEmpty() || read.test(one.path())) {
                 continue;
             }
             final boolean variable = one.variable();
-            final int room = MAX_FIELDS - (fields.size() - flattened);
+            final int room = MAX_FIELDS - (fields.size() - dynamic);
             if (!variable && one.keys().size() <= room) {
                 final List<PlannedField> named = named(one, naming, names);
                 if (named != null) {
@@ -190,27 +196,39 @@ public final class NestedData {
                     : one.keys().size() > room
                             ? "the plan's named fields of nested Data are capped at " + MAX_FIELDS
                             : "no name of its own was free";
-            if (elastic && flattened < MAX_FLATTENED) {
+            if (dynamicMapping && dynamic < MAX_DYNAMIC) {
                 final String name = free(naming, one, List.of(), names);
                 if (name != null) {
-                    fields.add(PlannedField.of(name, PlannedField.FLATTENED, one.path()));
+                    fields.add(PlannedField.of(name, PlannedField.DYNAMIC, one.path()));
                     names.add(name);
-                    flattened++;
-                    notes.add(name + " <- " + one.path() + ": " + why + ", so one flattened field holds every name "
-                              + "and value below it, searched as " + name + ".<name> in Elasticsearch itself "
-                              + "(Kibana); Stroom lists no flattened field, so its searches and these tools don't "
-                              + "read it");
+                    dynamic++;
+                    notes.add(name + " <- " + one.path() + ": " + why + ", so one object mapped dynamically holds "
+                              + "them: each name a field of its own as it first arrives (a number long or float, a "
+                              + "date date, else keyword), searched as " + name + ".<name>; Stroom lists them after a "
+                              + "field refresh. A value its name's type can't take, or a name past the index's "
+                              + "field limit, is left unindexed (kept in _source), not the document refused");
                     continue;
                 }
             }
-            notes.add("left out: " + one.path() + " (" + why + (elastic
-                    ? flattened >= MAX_FLATTENED
-                            ? "; the plan's flattened fields are capped at " + MAX_FLATTENED
-                            : ""
-                    : "; a Lucene index has no dynamic mapping") + "): give a named field (extra_fields) for any the "
-                      + "user wants, e.g. " + one.path() + "/" + one.keys().keySet().iterator().next() + "/@Value");
+            notes.add("left out: " + one.path() + " (" + why + whyNotDynamic(backend, subobjects, dynamic)
+                      + "): give a named field (extra_fields) for any the user wants, e.g. " + one.path() + "/"
+                      + one.keys().keySet().iterator().next() + "/@Value");
         }
         return new Planned(fields, notes);
+    }
+
+    // Why a nested Data whose names vary wasn't mapped dynamically, after why it wasn't named: nothing more where
+    // no name of its own was free.
+    private static String whyNotDynamic(final String backend, final boolean subobjects, final int dynamic) {
+        if (!FieldPlan.ELASTICSEARCH.equals(backend)) {
+            return "; a Lucene index has no dynamic mapping";
+        }
+        if (!subobjects) {
+            return "; an index of subobjects: false holds no object to map them dynamically";
+        }
+        return dynamic >= MAX_DYNAMIC
+                ? "; the plan's objects mapped dynamically are capped at " + MAX_DYNAMIC
+                : "";
     }
 
     // A field per key, or null where a name is taken (or can't be made).

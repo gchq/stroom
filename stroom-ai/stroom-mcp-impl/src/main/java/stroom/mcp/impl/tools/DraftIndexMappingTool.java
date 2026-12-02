@@ -653,7 +653,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         // Nested Data (a structured old/new value), named as the plan names its fields: after the example, so its
         // names are the example's style (decided by the user, 2026-12-02).
-        final NestedData.Planned nested = nestedData(events, backend, fields, profile, own);
+        final NestedData.Planned nested = nestedData(events, backend, subobjects, fields, profile, own);
         fields.addAll(nested.fields());
         nested.fields().forEach(field -> tools.add(field.name()));
         String timeField = fields.stream()
@@ -926,6 +926,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     // convention's structure), under the source's own namespace for ECS; one a field reads already is left to it.
     private static NestedData.Planned nestedData(final Map<String, Object> events,
                                                  final String backend,
+                                                 final boolean subobjects,
                                                  final List<PlannedField> fields,
                                                  final Map<String, Object> profile,
                                                  final String own) {
@@ -938,7 +939,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 ? nested
                 : ExampleNames.exampleDotted(names);
         return NestedData.plan(NestedData.held(events), backend, new NestedData.Naming(style, dotted, own),
-                new LinkedHashSet<>(names),
+                subobjects, new LinkedHashSet<>(names),
                 path -> fields.stream().anyMatch(field -> FieldPlans.readsWithin(field.source(), path)));
     }
 

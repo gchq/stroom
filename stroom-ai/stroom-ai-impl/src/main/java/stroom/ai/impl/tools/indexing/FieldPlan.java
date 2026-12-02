@@ -396,13 +396,18 @@ public record FieldPlan(String backend,
                          + "item instead (e.g. user_login from EventSource/User/Id | EventDetail//User/Id), which "
                          + "is several values in one event");
         }
-        final List<String> flattened = fields.stream()
-                .filter(PlannedField::isFlattened)
+        final List<String> dynamic = fields.stream()
+                .filter(PlannedField::isDynamic)
                 .map(PlannedField::name)
                 .toList();
-        if (!isElasticsearch() && !flattened.isEmpty()) {
-            problems.add(ToolText.list(flattened) + ": flattened fields are Elasticsearch's; a Lucene index has no "
+        if (!isElasticsearch() && !dynamic.isEmpty()) {
+            problems.add(ToolText.list(dynamic) + ": dynamic fields are Elasticsearch's; a Lucene index has no "
                          + "dynamic mapping: plan a named field for each name wanted instead (e.g. from "
+                         + "<nested Data>/Data[@Name='<name>']/@Value)");
+        } else if (!subobjects && !dynamic.isEmpty()) {
+            // Elasticsearch 9.5.3 refuses the mapping: "not compatible with the value from its parent context".
+            problems.add(ToolText.list(dynamic) + ": an index of subobjects: false holds no object, so none can be "
+                         + "mapped dynamically: plan a named field for each name wanted instead (e.g. from "
                          + "<nested Data>/Data[@Name='<name>']/@Value)");
         }
         if (isElasticsearch()) {
@@ -465,7 +470,7 @@ public record FieldPlan(String backend,
     public List<Map<String, Object>> luceneFields() {
         final List<Map<String, Object>> out = new ArrayList<>();
         for (final PlannedField field : fields) {
-            if (field.isFlattened()) {
+            if (field.isDynamic()) {
                 // Elasticsearch's only ([#required()] says so for Lucene).
                 continue;
             }

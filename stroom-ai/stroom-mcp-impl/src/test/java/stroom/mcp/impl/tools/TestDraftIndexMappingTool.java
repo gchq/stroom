@@ -130,7 +130,8 @@ class TestDraftIndexMappingTool {
 
     // Lane 11 (2026-12-02), eval case 134: a structured old/new value written as nested Data, planned by its shape
     // (decided by the user, 2026-12-02): StrongAuthenticationMethod's names are the same in each event, a field
-    // each; AdditionalDetails' vary, one flattened field for Elasticsearch, left out of a Lucene index and said.
+    // each; AdditionalDetails' vary, one object Elasticsearch maps dynamically (replacing a flattened field the
+    // same day), left out of a Lucene index and said.
     @Test
     @SuppressWarnings("unchecked")
     void nestedDataIsPlannedByItsShapeAndNamedAsThePlansFieldsAre() {
@@ -145,14 +146,16 @@ class TestDraftIndexMappingTool {
         assertThat(field(ecs, "firewall_edge.after.strong_authentication_method.method_type").get("source"))
                 .isEqualTo(sam + "/Data/Data[@Name='MethodType']/@Value");
         assertThat(field(ecs, "firewall_edge.after.additional_details"))
-                .containsEntry("type", "flattened")
+                .containsEntry("type", "dynamic")
                 .containsEntry("source", details);
         assertThat((List<String>) ecs.get("nested_data")).hasSize(2);
         // Nothing of either is said to be unread or unmapped.
         assertThat((List<String>) ecs.get("populated_paths_not_mapped")).noneMatch(path -> path.contains("/Data"));
         assertThat(ecs).doesNotContainKeys("data_sources", "fields_not_in_sample");
         assertThat(ecs.get("problems")).isEqualTo(List.of());
-        assertThat(ToolJson.dumps(ecs.get("rendered"))).contains("\"additional_details\": {\"type\": \"flattened\"");
+        assertThat(ToolJson.dumps(ecs.get("rendered"))).contains("\"additional_details\": {\"type\": \"object\", "
+                                                                 + "\"dynamic\": true, \"subobjects\": false}")
+                .contains("\"ignore_dynamic_beyond_limit\": true");
 
         assertThat(field(flat, "AfterStrongAuthenticationMethodMethodType").get("source"))
                 .isEqualTo(sam + "/Data/Data[@Name='MethodType']/@Value");

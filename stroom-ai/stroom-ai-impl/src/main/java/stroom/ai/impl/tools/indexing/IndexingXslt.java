@@ -177,7 +177,7 @@ final class IndexingXslt {
                     .items(field.items().stream().map(IndexingXslt::leavingOut).toList())
                     .build();
         }
-        if (field.isFlattened()) {
+        if (field.isDynamic()) {
             // Its source is the nested Data, not a value: its values are written as they are.
             return field;
         }

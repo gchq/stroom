@@ -894,6 +894,85 @@ class TestTemplateCheck {
                                   && note.contains("Stroom's own search can't search or show it"));
     }
 
+    // Nested Data with varying names mapped dynamically (2026-12-02): the names below the object are mapped as they
+    // arrive, not fields the template lacks; the check says the two guards are there, or what a missing one costs.
+    @Test
+    void theNamesOfADynamicObjectAreMappedAsTheyArriveAndTheGuardsAreChecked() {
+        final List<Map<String, Object>> docs = TemplateCheck.jsonXmlDocuments(
+                "<array xmlns=\"http://www.w3.org/2005/xpath-functions\"><map><map key=\"after\">"
+                + "<map key=\"details\"><string key=\"UserType\">Member</string><number key=\"Version\">2</number>"
+                + "<array key=\"k\"><string>b</string><string>c</string></array></map></map></map></array>");
+        final String properties = "{\"after\": {\"properties\": {\"details\": {\"type\": \"object\", "
+                                  + "\"dynamic\": true, \"subobjects\": false}}}}";
+        final Map<String, Object> guarded = template(properties, "false", "ecs-acme-v2");
+        JsonValues.map(guarded.get("template")).put("settings", IndexingFixtures.json(
+                "{\"index\": {\"mapping\": {\"ignore_malformed\": \"true\", \"total_fields\": "
+                + "{\"ignore_dynamic_beyond_limit\": true}}}}"));
+        final Map<String, Object> flatSettings = template(properties, "false", "ecs-acme-v2");
+        JsonValues.map(flatSettings.get("template")).put("settings", IndexingFixtures.json(
+                "{\"index.mapping.ignore_malformed\": true, "
+                + "\"index.mapping.total_fields.ignore_dynamic_beyond_limit\": \"true\"}"));
+
+        final Map<String, Object> result = compare(guarded, docs);
+        final Map<String, Object> flat = compare(flatSettings, docs);
+        final Map<String, Object> unguarded = compare(template(properties, "false", "ecs-acme-v2"), docs);
+
+        assertThat(result.get("blocking")).isEqualTo(List.of());
+        assertThat(strings(result, "notes")).noneMatch(note -> note.contains("after.details.")
+                                                               && note.contains("not mapped"))
+                .anyMatch(note -> note.startsWith("after.details: mapped dynamically")
+                                  && note.contains("3 names"))
+                .anyMatch(note -> note.contains("index.mapping.ignore_malformed and "
+                                                + "index.mapping.total_fields.ignore_dynamic_beyond_limit are set"));
+        assertThat(strings(result, "warnings")).isEmpty();
+        assertThat(strings(flat, "notes")).anyMatch(note -> note.contains("ignore_dynamic_beyond_limit are set"));
+        assertThat(strings(flat, "warnings")).isEmpty();
+        assertThat(unguarded.get("blocking")).isEqualTo(List.of());
+        assertThat(strings(unguarded, "warnings"))
+                .anyMatch(warning -> warning.startsWith("index.mapping.ignore_malformed is not set")
+                                     && warning.contains("refused"))
+                .anyMatch(warning -> warning.startsWith("index.mapping.total_fields.ignore_dynamic_beyond_limit is not "
+                                                        + "set"));
+    }
+
+    // A template with no object mapped dynamically is checked as before: nothing said of the guards.
+    @Test
+    void aTemplateWithoutADynamicObjectSaysNothingOfTheGuards() {
+        final List<Map<String, Object>> docs = TemplateCheck.jsonXmlDocuments(
+                "<array xmlns=\"http://www.w3.org/2005/xpath-functions\"><map><string key=\"user\">ari</string></map>"
+                + "</array>");
+
+        final Map<String, Object> result = compare(template("{\"user\": {\"type\": \"keyword\"}}", "false",
+                "ecs-acme-v2"), docs);
+
+        assertThat(strings(result, "warnings")).noneMatch(warning -> warning.contains("ignore_"));
+        assertThat(strings(result, "notes")).noneMatch(note -> note.contains("ignore_"));
+    }
+
+    // A template built from the user's example (2026-12-02): a dynamic field keeps its object mapped dynamically,
+    // its strings' dynamic template and the two guards, beside the example's own dynamic templates and settings.
+    @Test
+    void aTemplateFromAnExampleKeepsADynamicFieldsMappingTemplatesAndGuards() {
+        final Map<String, Object> example = IndexingFixtures.json("""
+                {"index_patterns": ["stroom-door-v1"], "template": {"settings": {"number_of_shards": 1},
+                 "mappings": {"dynamic": false, "dynamic_templates": [{"longs": {"match_mapping_type": "long",
+                 "mapping": {"type": "long"}}}], "properties": {"user": {"properties": {"name":
+                 {"type": "keyword"}}}}}}}""");
+
+        final Built built = fromExample(planTemplate(fields("StreamId id @StreamId", "EventId id @EventId",
+                "@timestamp date EventTime/TimeCreated", "user.name keyword EventSource/User/Id",
+                "after.details dynamic EventDetail/Update/After/User/Data[@Name='Details']")), example, Map.of());
+
+        final String body = ToolJson.dumps(built.body());
+        assertThat(TemplateMappings.readMappingFields(built.body()).get("after.details"))
+                .containsEntry("type", "object").containsEntry("dynamic", true).containsEntry("subobjects", false);
+        assertThat(body).contains("\"number_of_shards\": 1")
+                .contains("\"ignore_malformed\": true")
+                .contains("\"ignore_dynamic_beyond_limit\": true")
+                .contains("\"longs\"")
+                .contains("\"nested_data_after.details\"");
+    }
+
     private static Map<String, Object> compare(final Map<String, Object> body, final List<Map<String, Object>> docs) {
         return TemplateCheck.compare(body, docs, "ecs-acme-v2", ECS);
     }

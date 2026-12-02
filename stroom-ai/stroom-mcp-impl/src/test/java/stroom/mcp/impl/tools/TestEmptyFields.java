@@ -70,16 +70,16 @@ class TestEmptyFields {
         assertThat(empty.alwaysEmpty()).isEmpty();
     }
 
-    // Nested Data with varying names (2026-12-02): a flattened field holds an object of its keys.
+    // Nested Data with varying names (2026-12-02): a dynamic field holds an object of its keys.
     @Test
-    void aFlattenedFieldIsFilledByAnyKeyBelowIt() {
+    void aDynamicFieldIsFilledByAnyKeyBelowIt() {
         final EmptyFields empty = EmptyFields.of(FieldPlan.of("elasticsearch", "x", "@timestamp", List.of(
-                PlannedField.of("after.details", PlannedField.FLATTENED, "EventDetail/Update/After/User/"
+                PlannedField.of("after.details", PlannedField.DYNAMIC, "EventDetail/Update/After/User/"
                                                                          + "Data[@Name='Details']"),
-                PlannedField.of("after.other", PlannedField.FLATTENED, "EventDetail/Update/After/User/"
+                PlannedField.of("after.other", PlannedField.DYNAMIC, "EventDetail/Update/After/User/"
                                                                        + "Data[@Name='Other']"))));
 
-        empty.add(documents("<map><map key=\"after\"><map key=\"details\"><string key=\"UserType\">Member</string>"
+        empty.add(documents("<map><map key=\"after\"><map key=\"details\"><number key=\"Version\">2</number>"
                             + "</map></map></map>"));
 
         assertThat(empty.alwaysEmpty()).containsExactly(

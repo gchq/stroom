@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
@@ -50,8 +51,11 @@ public final class TemplateCheck {
             "unsigned_long");
     private static final Set<String> DECIMAL = JsonValues.nullSafeSet("double", "float", "half_float", "scaled_float");
     private static final Set<String> OBJECT = JsonValues.nullSafeSet("object", "nested", "flattened");
-    // An object whose names are keys of one field, not fields of their own.
+    // An object whose names are keys of one field, not fields of their own (an example or user's template's; the
+    // plans map nested Data dynamically instead, 2026-12-02).
     private static final String FLATTENED = "flattened";
+    private static final String IGNORE_MALFORMED = "index.mapping.ignore_malformed";
+    private static final String IGNORE_BEYOND_LIMIT = "index.mapping.total_fields.ignore_dynamic_beyond_limit";
     private static final List<String> CHECKED_FORMATS = List.of("strict_date_optional_time", "date_optional_time",
             "strict_date_time", "date_time", "strict_date_optional_time_nanos", "epoch_millis", "epoch_second");
     private static final int FLAGS = Pattern.UNICODE_CHARACTER_CLASS | Pattern.UNIX_LINES;
@@ -191,6 +195,8 @@ public final class TemplateCheck {
                 flattened.add(path);
             }
         });
+        final Set<String> dynamicObjects = dynamicObjects(mapping);
+        final Map<String, Integer> dynamicNames = new TreeMap<>();
         for (final String path : new TreeSet<>(emitted.keySet())) {
             final List<DocValue> values = emitted.get(path);
             if (disabled.stream().anyMatch(o -> path.startsWith(o + "."))) {
@@ -199,6 +205,17 @@ public final class TemplateCheck {
             }
             if (flattened.stream().anyMatch(o -> path.startsWith(o + "."))) {
                 // A key of a flattened field: mapped by it, whatever its name.
+                continue;
+            }
+            final String dynamicObject = dynamicObjects.stream()
+                    .filter(o -> path.startsWith(o + "."))
+                    .findFirst()
+                    .orElse(null);
+            if (dynamicObject != null && !mapping.fields().containsKey(path)) {
+                // A name below an object mapped dynamically: Elasticsearch maps it as it first arrives.
+                if (values.stream().anyMatch(value -> !"object".equals(value.kind()))) {
+                    dynamicNames.merge(dynamicObject, 1, Integer::sum);
+                }
                 continue;
             }
             if (flattened.contains(path) && values.stream().allMatch(value -> "object".equals(value.kind()))) {
@@ -229,6 +246,13 @@ public final class TemplateCheck {
                 continue;
             }
             checkValues(path, spec, values, blocking, changes, notes);
+        }
+        dynamicNames.forEach((object, names) -> notes.add(object + ": mapped dynamically, the " + names + " names "
+                + "below it in these documents each a field of its own as it first arrives (a number long or float, a "
+                + "date date, else as the template's dynamic templates map a string); Stroom lists them after a field "
+                + "refresh"));
+        if (!dynamicNames.isEmpty()) {
+            guards(JsonValues.mapAt(body, "template").get("settings"), notes, warnings);
         }
         final List<String> expected = new ArrayList<>();
         mapping.fields().forEach((path, spec) -> {
@@ -283,6 +307,57 @@ public final class TemplateCheck {
         result.put("documents_checked", (long) docs.size());
         result.put("fields_written", new ArrayList<>(new TreeSet<>(emitted.keySet())));
         return result;
+    }
+
+    // The objects a mapping maps dynamically of their own (dynamic: true on the object, not the root's).
+    private static Set<String> dynamicObjects(final Mapping mapping) {
+        final Set<String> out = new TreeSet<>();
+        mapping.dynamic().forEach((path, dynamic) -> {
+            if (!path.isEmpty() && "true".equals(ToolText.lower(ToolText.str(dynamic)))) {
+                out.add(path);
+            }
+        });
+        return out;
+    }
+
+    // The two settings that keep a document whatever the names of an object mapped dynamically bring (decided by
+    // the user, 2026-12-02), nested or dotted, with or without 'index.': said when set, a warning when not.
+    private static void guards(final Object settings, final List<String> notes, final List<String> warnings) {
+        final Map<String, String> flat = new TreeMap<>();
+        flattenSettings(settings, "", flat);
+        final List<String> missing = new ArrayList<>();
+        if (!"true".equals(flat.get("mapping.ignore_malformed"))) {
+            missing.add(IGNORE_MALFORMED);
+            warnings.add(IGNORE_MALFORMED + " is not set: a value of a name mapped dynamically that its first type "
+                         + "can't take (a number, later text) gets the whole document refused; set it true in the "
+                         + "template's settings");
+        }
+        if (!"true".equals(flat.get("mapping.total_fields.ignore_dynamic_beyond_limit"))) {
+            missing.add(IGNORE_BEYOND_LIMIT);
+            warnings.add(IGNORE_BEYOND_LIMIT + " is not set: a document bringing a new name past the index's field "
+                         + "limit (index.mapping.total_fields.limit, 1,000 by default) is refused; set it true in the "
+                         + "template's settings");
+        }
+        if (missing.isEmpty()) {
+            notes.add(IGNORE_MALFORMED + " and " + IGNORE_BEYOND_LIMIT + " are set: a value a name's type can't take, "
+                      + "or a name past the field limit, is left unindexed (kept in _source, listed in the document's "
+                      + "_ignored), not the document refused");
+        }
+    }
+
+    // Index settings as dotted names without 'index.': {index: {mapping: {ignore_malformed: true}}} and
+    // {"index.mapping.ignore_malformed": "true"} alike as mapping.ignore_malformed = true.
+    private static void flattenSettings(final Object value, final String prefix, final Map<String, String> out) {
+        if (value instanceof final Map<?, ?> map) {
+            map.forEach((key, inner) -> flattenSettings(inner, prefix.isEmpty()
+                    ? String.valueOf(key)
+                    : prefix + "." + key, out));
+        } else if (value != null) {
+            final String name = prefix.startsWith("index.")
+                    ? prefix.substring("index.".length())
+                    : prefix;
+            out.put(name, ToolText.lower(ToolText.str(value)));
+        }
     }
 
     /// Patterns ending in a digit then a wildcard, which also cover longer numbers: `acme-events-v1*` covers
