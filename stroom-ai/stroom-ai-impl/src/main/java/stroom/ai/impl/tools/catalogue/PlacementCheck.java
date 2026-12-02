@@ -106,6 +106,9 @@ final class PlacementCheck {
     private static final int EXAMPLE_LENGTH = 30;
     private static final int HOME_GROUPS = 6;
     private static final int HOMES_SHOWN = 14;
+    // The most groups said for elements nested in those groups (a Source's Device), and the most elements in one.
+    private static final int NESTED_GROUPS = 4;
+    private static final int NESTED_LEAVES_SHOWN = 8;
     // EventSource's objects listed (those partly written first), and the most leaves of each.
     private static final int SOURCE_GROUPS = 4;
     private static final int SOURCE_LEAVES_SHOWN = 8;
@@ -1128,9 +1131,8 @@ final class PlacementCheck {
         for (final Child child : allowed) {
             if (child.required() && !node.kids.containsKey(child.name())) {
                 out.add(label + ": " + at + "/" + child.name() + " is required by the schema, and nothing the "
-                        + "catalogue gives is written there: give a placement (e.g. {path: '"
-                        + below(at + "/" + child.name()) + example(child.decl()) + "', field: <the field that "
-                        + "holds it>}) from what the records hold" + otherChoices(at, hinted));
+                        + "catalogue gives is written there: " + placementFor(below(at + "/" + child.name()),
+                        child.decl()) + " from what the records hold" + otherChoices(at, hinted));
             }
         }
         for (final Map.Entry<Integer, List<String>> choice : schema.requiredChoices().entrySet()) {
@@ -1138,12 +1140,9 @@ final class PlacementCheck {
                 && choice.getValue().stream().noneMatch(node.kids::containsKey)) {
                 out.add(label + ": " + at + " needs one of " + String.join(", ", choice.getValue().subList(0,
                         Math.min(LEAVES_SHOWN * 2, choice.getValue().size()))) + " (what the event is of), and "
-                        + "nothing the catalogue gives is written there: give a placement (e.g. {path: '"
-                        + below(at + "/" + choice.getValue().getFirst()) + example(allowed.stream()
-                        .filter(child -> child.name().equals(choice.getValue().getFirst()))
-                        .findFirst()
-                        .map(Child::decl)
-                        .orElse(null)) + "', field: <the field that holds it>})" + otherChoices(at, hinted));
+                        + "nothing the catalogue gives is written there: give a placement at the one the "
+                        + "value is (e.g. {path: '" + below(at + "/<that element>") + "/<its element>', field: "
+                        + "<the field that holds it>})" + otherChoices(at, hinted));
             }
         }
         for (final Child child : allowed) {
@@ -1152,6 +1151,23 @@ final class PlacementCheck {
                 walk(label, at + "/" + child.name(), child.decl(), kid, out, hinted);
             }
         }
+    }
+
+    // The placement a required element nothing writes asks for: a leaf by its own path, an element holding others
+    // by what it takes, every leaf of it and of an element nested in it (`Source: Application, …; Source/Device: Id,
+    // Name, HostName, IPAddress, …`), the example naming none of them (eval cases 133 and 136, Haiku 2026-12-01: the
+    // example {path: 'Source/Device/Id'} was copied, and the addresses placed in Device/Id).
+    private String placementFor(final String path, final Element decl) {
+        if (decl == null || schema.isLeaf(decl)) {
+            return "give a placement (e.g. {path: '" + path + "', field: <the field that holds it>})";
+        }
+        final List<String> nested = new ArrayList<>();
+        final List<String> groups = new ArrayList<>();
+        groups.add(path + ": " + homesIn(path, decl, nested));
+        groups.addAll(nested);
+        groups.removeIf(group -> group.endsWith(": "));
+        return "give a placement at the element below it that means the value (" + String.join("; ", groups)
+               + "; e.g. {path: '" + path + "/<that element>', field: <the field that holds it>})";
     }
 
     // Where an element required at or below `at` is left empty below a member of a choice the catalogue's
@@ -1898,9 +1914,11 @@ final class PlacementCheck {
             }
         }
         final List<String> out = new ArrayList<>();
+        final List<String> nested = new ArrayList<>();
         for (final String object : objects) {
             if (out.size() < HOME_GROUPS) {
-                out.add(object + ": " + homesIn(schema.resolve(at + "/" + object).getLast().decl()));
+                out.add(object + ": " + homesIn(object, schema.resolve(at + "/" + object).getLast().decl(),
+                        nested));
             }
         }
         final List<String> leaves = new ArrayList<>();
@@ -1914,9 +1932,11 @@ final class PlacementCheck {
             } else if (schema.isObject(child.decl())) {
                 alternatives.add(child.name());
             } else if (out.size() < HOME_GROUPS) {
-                out.add(child.name() + ": " + homesIn(child.decl()));
+                out.add(child.name() + ": " + homesIn(child.name(), child.decl(), nested));
             }
         }
+        out.removeIf(group -> group.endsWith(": "));
+        out.addAll(nested.subList(0, Math.min(NESTED_GROUPS, nested.size())));
         if (!leaves.isEmpty()) {
             out.add(detail + ": " + capped(leaves));
         }
@@ -1985,8 +2005,37 @@ final class PlacementCheck {
     }
 
     // An element's children: its leaves by name first, then those holding others, each with the leaf a value most
-    // often goes in.
-    private String homesIn(final Element decl) {
+    // often goes in. A child outside a choice that names something of its own (a Source's Device) is said as a
+    // group of its own in `nested` instead, with all its leaves (eval case 133, Haiku 2026-12-01: `Source/Device/Id` alone
+    // hid Device's IPAddress, and the addresses were placed in Device/Id); one level only, so the list stays short.
+    private String homesIn(final String name, final Element decl, final List<String> nested) {
+        final List<String> leaves = new ArrayList<>();
+        final List<String> holding = new ArrayList<>();
+        // Each nested child's leaves -> the children that have them, said together (`Email/{From,To}: ...`).
+        final Map<String, List<String>> own = new LinkedHashMap<>();
+        for (final Child child : schema.children(decl)) {
+            if (DATA.equals(child.name()) || "Meta".equals(child.name())) {
+                continue;
+            }
+            if (schema.isLeaf(child.decl())) {
+                leaves.add(child.name());
+            } else if (child.choice() == null && identifiable(child.decl())) {
+                own.computeIfAbsent(homesIn(child.decl(), NESTED_LEAVES_SHOWN), ignored -> new ArrayList<>())
+                        .add(child.name());
+            } else {
+                holding.add(child.name() + example(child.decl()));
+            }
+        }
+        own.forEach((its, names) -> nested.add(name + "/" + (names.size() == 1
+                ? names.getFirst()
+                : "{" + String.join(",", names) + "}") + ": " + its));
+        leaves.addAll(holding);
+        return capped(leaves);
+    }
+
+    // An element's children as [#homesIn(String, Element, List)] says them, those holding others by their example,
+    // the most said given.
+    private String homesIn(final Element decl, final int most) {
         final List<String> leaves = new ArrayList<>();
         final List<String> holding = new ArrayList<>();
         for (final Child child : schema.children(decl)) {
@@ -2000,7 +2049,14 @@ final class PlacementCheck {
             }
         }
         leaves.addAll(holding);
-        return capped(leaves);
+        return cappedTo(leaves, most);
+    }
+
+    // True for an element that names something of its own: one holding a leaf an example would go to (an Id, a
+    // Name...), as a Device or a User does, and a classification or a list of tags doesn't.
+    private boolean identifiable(final Element decl) {
+        return !schema.isLeaf(decl) && schema.children(decl).stream()
+                .anyMatch(child -> PREFERRED_LEAVES.contains(child.name()) && schema.isLeaf(child.decl()));
     }
 
     private static String capped(final List<String> names) {

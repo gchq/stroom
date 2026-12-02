@@ -256,7 +256,9 @@ class TestPlacementCheck {
                 problem -> assertThat(problem).contains("event type Update-InboxRule",
                         "EventDetail/Update/After is required by the schema", "give a placement"),
                 problem -> assertThat(problem).contains("event type Send-Mail",
-                        "EventDetail/Send/Destination is required by the schema", "Destination/User/Id"),
+                        "EventDetail/Send/Destination is required by the schema",
+                        // What it takes, every one: no example to copy (eval case 133, 2026-12-01).
+                        "Destination: User/Id, Device/Id", "{path: 'Destination/<that element>'"),
                 problem -> assertThat(problem).contains("event type View-MailItems",
                         "EventDetail/View needs one of", "Email"));
         assertThat(check.toJson()).containsKey("unplaced");
@@ -336,6 +338,52 @@ class TestPlacementCheck {
                 placement("Source/Folder/Path", "event.Subject"),
                 placement("Destination/Folder/Path", "event.Subject")));
         assertThat(check(direct).unplaced()).isEmpty();
+    }
+
+    @Test
+    void aNestedElementsLeavesAreAllListedNotOnlyItsFirst() {
+        // Eval case 133 (Haiku, 2026-12-01): `Source/Device/Id` alone in the schema's elements hid Device's
+        // IPAddress, and the addresses were placed in Device/Id.
+        final EventType permit = type("Permit-Traffic", "Network/Permit", "Send", List.of());
+
+        final String schema = String.valueOf(toAccount(check(permit), "Permit-Traffic").get("schema"));
+
+        assertThat(List.of(schema.split("; "))).as(schema)
+                .contains("Source/Device: Id, Name, HostName, IPAddress, MACAddress, Port, Classification/Text, "
+                          + "Location/Country",
+                        "Destination/Device: Id, Name, HostName, IPAddress, MACAddress, Port, "
+                        + "Classification/Text, Location/Country")
+                .anyMatch(group -> group.startsWith("Source: Application, "));
+        assertThat(schema).doesNotContain("Device/Id");
+        // Bounded: it goes to the model with every check.
+        assertThat(schema.length()).isLessThan(1_200);
+    }
+
+    @Test
+    void aRequiredElementHoldingOthersIsExampledByWhatItTakesNotItsFirstLeaf() {
+        // Eval cases 133 and 136 (Haiku, 2026-12-01): the example {path: 'Source/Device/Id', ...} was copied, and
+        // the addresses placed in Device/Id.
+        final EventType permit = type("Permit-Traffic", "Network/Permit", "Send", List.of());
+
+        final List<String> unplaced = said(check(permit).unplaced());
+
+        assertThat(unplaced).anySatisfy(problem -> assertThat(problem)
+                .contains("EventDetail/Network/Permit/Source is required by the schema",
+                        "Source/Device: Id, Name, HostName, IPAddress, MACAddress, Port")
+                .doesNotContain("{path: 'Source/Device/Id'"));
+        // A required leaf is still exampled by itself.
+        final EventType logon = EventType.builder()
+                .typeId("Authenticate-Logon")
+                .title("Logon")
+                .eventDetail("Authenticate")
+                .actor("event.UserId")
+                .recognisedBy(List.of(way("UserLoggedIn")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        assertThat(said(check(logon).unplaced())).anySatisfy(problem -> assertThat(problem)
+                .contains("EventDetail/Authenticate/Action is required", "{path: 'Action'"));
     }
 
     @Test
