@@ -8,7 +8,7 @@ capabilities: [multiline, event_boundaries, schema_variation]
 request: >
   Onboard our PostgreSQL server's log (statement logging is on; the file is on my disk). Index the activity.
 expected:
-  # The records say what happened (a message field), so every event has a Description.
+  # Every event has a Description: a connection message's words before its pairs, or the statement.
   description_every_event: true
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.
@@ -22,6 +22,8 @@ expected:
     EventSource/User/Id: [alice, bob, svc_report]
 files:
   - {name: postgresql-2026-10-11.log, generate: {kind: postgres_log, records: 600, seed: 18}}
+# Decided 2026-12-01: a connection message's pairs are each read (the user the session's, the client's host typed,
+# the rest Data named by their keys) and only its words before them are the Description, never the message whole.
 reference:
   splitter:
     kind: regex
@@ -32,6 +34,10 @@ reference:
     input: data_splitter
     extract:
       - {field: message, regex: '^statement: (\w+)[\s\S]*$', names: [verb]}
+      - {field: message, regex: '^connection authorized: user=\S+ database=(\S+) application_name=(\S+)$',
+         names: [connect_database, application_name]}
+      - {field: message, regex: '^disconnection: session time: (\S+) user=\S+ database=(\S+) host=(\S+)$',
+         names: [session_time, disconnect_database, client_host]}
     common:
       - {path: EventTime/TimeCreated, field: time, time_format: 'yyyy-MM-dd HH:mm:ss.SSS', timezone: UTC}
       - {path: EventSource/System/Name, value: Finance Database}
@@ -39,24 +45,31 @@ reference:
       - {path: EventSource/Generator, value: PostgreSQL}
       - {path: EventSource/Device/HostName, value: pg01}
       - {path: EventSource/User/Id, field: user}
-      - {path: EventDetail/Description, field: message}
     events:
       - name: connect
         when: [{field: message, matches: '^connection authorized'}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Description, value: connection authorized}
           - {path: EventDetail/Authenticate/Action, value: Logon}
           - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: database, field: connect_database}
+          - {path: EventDetail/Authenticate/Data, data_name: application_name, field: application_name}
       - name: disconnect
         when: [{field: message, matches: '^disconnection'}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Description, value: disconnection}
+          - {path: EventSource/Client/IPAddress, field: client_host}
           - {path: EventDetail/Authenticate/Action, value: Logoff}
           - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: session_time, field: session_time}
+          - {path: EventDetail/Authenticate/Data, data_name: database, field: disconnect_database}
       - name: query
         when: [{field: verb, equals: SELECT}]
         fields:
           - {path: EventDetail/TypeId, value: Select-Rows}
+          - {path: EventDetail/Description, field: message}
           - {path: EventDetail/View/Data, data_name: verb, field: verb}
           - {path: EventDetail/View/Object/Type, value: Database query}
           - {path: EventDetail/View/Object/Name, field: database}
@@ -64,6 +77,7 @@ reference:
         when: [{field: verb, equals: UPDATE}]
         fields:
           - {path: EventDetail/TypeId, value: Update-Rows}
+          - {path: EventDetail/Description, field: message}
           - {path: EventDetail/Update/Data, data_name: verb, field: verb}
           - {path: EventDetail/Update/After/Object/Type, value: Database rows}
           - {path: EventDetail/Update/After/Object/Name, field: database}
@@ -71,6 +85,7 @@ reference:
         when: [{field: verb, equals: DELETE}]
         fields:
           - {path: EventDetail/TypeId, value: Delete-Rows}
+          - {path: EventDetail/Description, field: message}
           - {path: EventDetail/Delete/Data, data_name: verb, field: verb}
           - {path: EventDetail/Delete/Object/Type, value: Database rows}
           - {path: EventDetail/Delete/Object/Name, field: database}
