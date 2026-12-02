@@ -269,6 +269,53 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
     }
 
     @Test
+    void nulSeparatedFieldsAreReadThroughASentinelReaderBeforeTheParser() {
+        // The external bug report (2026-12-02): an ERP feed's records a line each, their fields NUL-separated, the
+        // values holding spaces and any printable ASCII. Stroom's parser took the NULs out and the fields ran
+        // together; the only fix, a FindReplaceFilter before the parser, was one no tool could make.
+        final String build = "aw-nul-fields";
+        final String feed = "AW-NUL-FIELDS";
+        createFeed(build, feed);
+        // Two records (translate fetches two), each value holding spaces and punctuation.
+        final List<String> users = List.of("aw-erp1", "aw-erp2");
+        final List<String> messages = List.of("Head office, floor 2; x=1", "Ledger: Q4 \"draft\" | 50% done");
+        final StringBuilder sample = new StringBuilder("ts\u0000user\u0000host\u0000msg\n");
+        for (int i = 0; i < users.size(); i++) {
+            sample.append(TS.formatted(i)).append('\u0000').append(users.get(i)).append("\u0000ws01\u0000")
+                    .append(messages.get(i)).append('\n');
+        }
+        final long raw = upload(feed, sample.toString());
+
+        // The profile finds the separator and reads the fields through a sentinel no value holds.
+        final Map<String, Object> profile = json("profile_sample", args("stream_ids", List.of(raw)));
+        assertThat(profile).as("profile: %s", profile).containsEntry("format", "delimited")
+                .containsEntry("delimiter", "\u2400");
+        final List<Map<String, Object>> readers = list(profile, "readers");
+        assertThat(readers).singleElement().satisfies(reader -> assertThat(reader)
+                .containsEntry("type", "FindReplaceFilter").containsEntry("find", "\\u0000")
+                .containsEntry("replacement", "\\u2400"));
+
+        // The splitter from the text as the reader gives it, Stroom's own parser agreeing.
+        final Map<String, Object> splitter = json("build_data_splitter", args("stream_ids", List.of(raw),
+                "save_as", feed + "-DS", "build", build));
+        assertThat(map(splitter, "stroom_check")).as("stroom_check: %s", splitter.get("stroom_check"))
+                .containsEntry("matches", true);
+        final Map<String, Object> draft = json("draft_translation_mapping", args("stream_ids", List.of(raw),
+                "source_name", "Awkward", "system_name", "Awkward", "environment", "Test",
+                "splitter", splitter.get("spec")));
+
+        // create_pipeline with the readers; stepping and processing read the fields split.
+        final Walked walked = translate(build, feed, raw, TEXT, mapping(draft, null, null), splitter.get("spec"),
+                List.of(), null, Map.of("readers", readers));
+
+        final Map<String, String> expected = new LinkedHashMap<>();
+        for (int i = 0; i < users.size(); i++) {
+            expected.put(users.get(i), messages.get(i));
+        }
+        assertThat(walked.stored()).isEqualTo(expected);
+    }
+
+    @Test
     void aSourceTypeHeldInAJsonStringHoldingAwkwardValuesIsReadAlikeByTheToolsAndTheGroupsPipeline() {
         final String feed = "AW-HELD";
         final String build = "aw-held-1";
@@ -400,13 +447,28 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
                              final Object spec,
                              final List<Value> values,
                              final Fix fix) {
+        return translate(build, feed, raw, template, mapping, spec, values, fix, Map.of());
+    }
+
+    // As translate, create_pipeline given more arguments (its readers, say).
+    private Walked translate(final String build,
+                             final String feed,
+                             final long raw,
+                             final String template,
+                             final Map<String, Object> mapping,
+                             final Object spec,
+                             final List<Value> values,
+                             final Fix fix,
+                             final Map<String, Object> creating) {
         surveyAndCatalogue(build);
         final Map<String, Object> built = agreed("build_translation_xslt", args("mapping", mapping,
                 "schema_version", VERSION, "stream_ids", List.of(raw), "build", build, "name", feed + "-Events",
                 "splitter", spec));
         assertThat(built).as("built: %s", built.get("problems")).containsEntry("ok", true);
-        final String pipeline = uuidOf(agreed("create_pipeline", args("build", build, "name", feed + "-Events",
-                "template_uuid", templateUuid("translation", template))));
+        final Map<String, Object> created = new LinkedHashMap<>(args("build", build, "name", feed + "-Events",
+                "template_uuid", templateUuid("translation", template)));
+        created.putAll(creating);
+        final String pipeline = uuidOf(agreed("create_pipeline", created));
         Map<String, Object> stepped = json("step_sample", args("pipeline_uuid", pipeline,
                 "stream_ids", List.of(raw)));
         assertThat(map(stepped, "groups_by_class")).as("stepped: %s", stepped.get("groups"))
