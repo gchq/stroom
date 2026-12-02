@@ -105,8 +105,24 @@ class TestStroomInput {
     }
 
     @Test
+    void aCharacterInsideAValueOfEveryLineIsNoiseNotASeparator() {
+        // TestStreamTextParity's awkward values: a backspace or ANSI colour codes in each line's message, one or two
+        // a line, steady: the lines are key=value with the sentinel in place, not delimited by it.
+        final String backspace = "id=0 action=login msg=\"typo\b fixed\"\nid=1 action=logout msg=\"typo\b fixed\"\n"
+                                 + "id=2 action=login msg=\"typo\b fixed\"\n";
+        final String colour = "id=0 action=login msg=\"\u001b[31mred\u001b[0m text\"\n"
+                              + "id=1 action=logout msg=\"\u001b[31mred\u001b[0m text\"\n"
+                              + "id=2 action=login msg=\"\u001b[31mred\u001b[0m text\"\n";
+
+        assertThat(StroomInput.separators(List.of(backspace)).found()).isEmpty();
+        assertThat(StroomInput.separators(List.of(colour)).found()).isEmpty();
+        assertThat(StroomInput.asParsed(backspace)).contains("typo fixed");
+    }
+
+    @Test
     void anUnevenCountOrACharacterAtTheLineEndIsNoSeparator() {
-        final String uneven = "a\u0000b\nc\u0000d\u0000e\u0000f\ng\u0000h\u0000\u0000i\nj\u0000k\u0000l\u0000m\u0000n\n";
+        final String uneven = "a\u0000b\nc\u0000d\u0000e\u0000f\ng\u0000h\u0000\u0000i\n"
+                              + "j\u0000k\u0000l\u0000m\u0000n\n";
         final String trailing = "a\u0000\nb\u0000\nc\u0000\n";
 
         assertThat(StroomInput.separators(List.of(uneven)).found()).isEmpty();

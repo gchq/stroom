@@ -47,6 +47,16 @@ public final class StroomInput {
 
     private static final Xml10Chars XML_10 = new Xml10Chars();
     private static final int MOST_NAMED = 5;
+    // The records the profile confirming a separator reads.
+    private static final int CONFIRMING_RECORDS = 50;
+    private static final int KNOWN_MAX = 8;
+    // The last texts' separators, as the tools read one sample many times (asParsed); keyed by the texts.
+    private static final Map<List<String>, Separators> KNOWN = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(final Map.Entry<List<String>, Separators> eldest) {
+            return size() > KNOWN_MAX;
+        }
+    };
     private static final int DELETE = 0x7F;
     private static final int DELETE_PICTURE = 0x2421;
     private static final String NOISE_CLASS = "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]";
@@ -96,6 +106,21 @@ public final class StroomInput {
     /// @param texts Sample texts.
     /// @return The separators, those with no free sentinel, and the other characters taken out (noise).
     public static Separators separators(final List<String> texts) {
+        synchronized (KNOWN) {
+            final Separators known = KNOWN.get(texts);
+            if (known != null) {
+                return known;
+            }
+        }
+        final Separators found = findSeparators(texts);
+        synchronized (KNOWN) {
+            KNOWN.put(new ArrayList<>(texts), found);
+        }
+        return found;
+    }
+
+    // As separators, worked out.
+    private static Separators findSeparators(final List<String> texts) {
         final Map<Integer, Integer> removed = new TreeMap<>();
         final List<String> lines = new ArrayList<>();
         for (final String text : texts) {
@@ -121,6 +146,13 @@ public final class StroomInput {
                 continue;
             }
             final Optional<Integer> sentinel = sentinel(c, texts, taken);
+            // Confirmed by the profile: read with the sentinel in its place, the text is delimited by it. A
+            // character inside values (a backspace in a key=value message, an ANSI colour code) leaves the lines'
+            // own structure as it was.
+            if (!delimits(texts, c, sentinel.orElseGet(() -> absent(texts)))) {
+                noise.put(c, entry.getValue());
+                continue;
+            }
             if (sentinel.isEmpty()) {
                 unresolved.add(c);
                 continue;
@@ -156,7 +188,8 @@ public final class StroomInput {
             note.append(String.join("; ", each)).append(". Stroom's parser would take it out and run the fields "
                                                          + "together: create_pipeline readers= (the readers given "
                                                          + "here) puts that FindReplaceFilter before the parser, and "
-                                                         + "the rest of this result reads the text as it then reads. Not a space in its place, "
+                                                         + "the rest of this result reads the text as it then reads. "
+                                                         + "Not a space in its place, "
                                                          + "nor the CombinedParser's fixInvalidChars (which takes it "
                                                          + "out too) nor an InvalidXMLCharFilterReader (which makes "
                                                          + "every such character the same \uFFFD): values hold "
@@ -182,10 +215,72 @@ public final class StroomInput {
                             + "them out before the Data Splitter reads the text, and so does the dry run. Where one "
                             + "stands between fields (a value would run into the next), a space reads them: "
                             + "create_pipeline readers=[{type: 'FindReplaceFilter', find: '" + NOISE_CLASS + "', "
-                            + "regex: true, replacement: ' ', why: ...}], and build the splitter from the sample "
-                            + "as it then reads.");
+                            + "regex: true, escapeFind: false, replacement: ' ', why: ...}] (escapeFind false: "
+                            + "with it true, Stroom unescapes the regex first and \\x00 becomes x00), and build "
+                            + "the splitter from the sample as it then reads.");
         }
         return Optional.of(note.toString());
+    }
+
+    // Whether the character is what tells the fields apart: read with it as the sentinel (the other characters
+    // Stroom takes out taken out), the texts profile as delimited by the sentinel, and read as Stroom reads them
+    // (all taken out) they have no structure of their own, or fewer columns. A character inside values (a backspace
+    // in a key=value message, ANSI colour codes) leaves the lines key=value either way. The texts profiled hold no
+    // character Stroom takes out, so the profile reads them as they are.
+    private static boolean delimits(final List<String> texts, final int c, final int sentinel) {
+        try {
+            final Map<String, Object> withSentinel = SampleProfiler.profile(read(texts, c, sentinel),
+                    CONFIRMING_RECORDS);
+            if (!new String(Character.toChars(sentinel)).equals(withSentinel.get("delimiter"))) {
+                return false;
+            }
+            final Map<String, Object> asStroom = SampleProfiler.profile(read(texts, c, -1), CONFIRMING_RECORDS);
+            final Object format = asStroom.get("format");
+            if (SampleProfiler.UNKNOWN_TEXT.equals(format) || SampleProfiler.MULTI_LINE.equals(format)) {
+                return true;
+            }
+            return SampleProfiler.DELIMITED.equals(format)
+                   && columns(asStroom) < columns(withSentinel);
+        } catch (final RuntimeException e) {
+            return false;
+        }
+    }
+
+    // The texts with the character replaced (by nothing, for -1) and the others Stroom takes out taken out.
+    private static String read(final List<String> texts, final int c, final int replacement) {
+        final StringBuilder read = new StringBuilder();
+        for (final String text : texts) {
+            if (text == null) {
+                continue;
+            }
+            text.codePoints().forEach(cp -> {
+                if (cp == c) {
+                    if (replacement >= 0) {
+                        read.appendCodePoint(replacement);
+                    }
+                } else if (XML_10.isValidLiteral(cp)) {
+                    read.appendCodePoint(cp);
+                }
+            });
+            read.append('\n');
+        }
+        return read.toString();
+    }
+
+    private static int columns(final Map<String, Object> profile) {
+        return profile.get("columns") instanceof final List<?> columns
+                ? columns.size()
+                : 0;
+    }
+
+    // A character no text holds, past the Control Pictures, to confirm a separator by when no sentinel is free.
+    private static int absent(final List<String> texts) {
+        for (int candidate = PICTURES_END + 1; ; candidate++) {
+            final int c = candidate;
+            if (usable(c) && texts.stream().noneMatch(text -> text != null && text.indexOf(c) >= 0)) {
+                return c;
+            }
+        }
     }
 
     // How a character sits in the text's lines.
@@ -264,7 +359,7 @@ public final class StroomInput {
     }
 
     /// @param c A code point.
-    /// @return It as Java escapes it, e.g. `\u0000`, which a FindReplaceFilter unescapes (its escapeFind and
+    /// @return It as Java escapes it, e.g. `\\u0000`, which a FindReplaceFilter unescapes (its escapeFind and
     /// escapeReplacement are true by default).
     public static String escaped(final int c) {
         return String.format("\\u%04x", c);
