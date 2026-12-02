@@ -80,6 +80,12 @@ public interface UserActionLookup {
     /// those of the Elastic Index documents it names. A name may hold variables, e.g. `{year}`.
     Set<String> elasticIndexNames(DocRef pipeline);
 
+    /// @param pipeline A pipeline.
+    /// @return The Elasticsearch index names the pipeline wrote to before rename_index gave it another, as kept
+    /// with it (`KeptMapping.readFormerIndexNames`): what they left on the cluster may be removed. None when it
+    /// keeps none or the user may not view it.
+    Set<String> formerElasticIndexNames(DocRef pipeline);
+
     /// @param query A StroomQL query.
     /// @return The data source the query reads, if it names one that exists and the user may use (Use permission,
     /// as running the query needs). Empty otherwise, with no difference between the cases.

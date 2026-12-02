@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.IndexingHelpers.Destination;
 import stroom.ai.impl.tools.processing.MergedPipeline;
@@ -194,6 +195,28 @@ class BuildIndexes {
         guard.checkInBuild(session, new DocRef(PipelineDoc.TYPE, doc.getUuid(), doc.getName()));
         pipelineDocs.write(PipelineDocs.withProperty(doc, pipeline.element(), "indexName",
                 new PipelinePropertyValue(indexName)));
+    }
+
+    /// Renames the index a build's pipeline writes to (its own property, over its templates'), keeping the name it
+    /// wrote to before with it ([KeptMapping#withFormerIndexName]), so what that name left on the cluster may be
+    /// shown for removal to any client, checked against Stroom (decided by the user, 2026-12-03).
+    ///
+    /// @param session  The session, for the audit of a refusal.
+    /// @param pipeline The pipeline.
+    /// @param oldName  The index name it wrote to.
+    /// @param newName  The index name it is to write to.
+    /// @throws ToolRefusal if the pipeline isn't the build's own.
+    void renameIndex(final ToolSession session,
+                     final Destination pipeline,
+                     final String oldName,
+                     final String newName) {
+        final PipelineDoc doc = pipelineDocs.read(pipeline.uuid());
+        guard.checkInBuild(session, new DocRef(PipelineDoc.TYPE, doc.getUuid(), doc.getName()));
+        final PipelineDoc renamed = PipelineDocs.withProperty(doc, pipeline.element(), "indexName",
+                new PipelinePropertyValue(newName));
+        pipelineDocs.write(renamed.copy()
+                .description(KeptMapping.withFormerIndexName(renamed.getDescription(), oldName))
+                .build());
     }
 
     /// Points a build's pipeline at a cluster (its own property, over its templates'), where it sets one of its own

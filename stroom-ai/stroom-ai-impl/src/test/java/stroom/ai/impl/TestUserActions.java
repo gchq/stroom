@@ -962,6 +962,20 @@ class TestUserActions {
         assertThat(userActions.check(null, List.of(es("drop", request)), NOW)).isEmpty();
     }
 
+    // Decided by the user (2026-12-03): rename_index's removals of the old name are shown to every client. The
+    // pipeline keeps the names it wrote to before, so only their removal is shown, never a template for one.
+    @Test
+    void anotherServersRemovalOfANameThePipelineWroteToBeforeIsShown() {
+        Mockito.when(lookup.formerElasticIndexNames(new DocRef("Pipeline", PIPELINE_UUID)))
+                .thenReturn(Set.of("ecs-acme-v0"));
+
+        assertThat(userActions.check(List.of(enable("enable-31", 31), es("t", "DELETE _index_template/ecs-acme-v0"),
+                es("ds", "DELETE _data_stream/ecs-acme-v0"), es("ix", "DELETE ecs-acme-v0"),
+                es("put", "PUT _index_template/ecs-acme-v0\n{}"), es("other", "DELETE ecs-other-v0")), NOW))
+                .extracting(UserActionRecord::id)
+                .containsExactly("enable-31", "t", "ds", "ix");
+    }
+
     @Test
     void anotherServersTemplateRemovalIsShownForAnIndexOfThePipeline() {
         assertThat(userActions.check(withPipeline(es("t", "DELETE _index_template/ecs-acme-v1")), NOW))

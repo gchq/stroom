@@ -1087,7 +1087,10 @@ public class UserActions {
                + "or lists).";
     }
 
-    /// @return Why another server's request cannot be shown, or null if it can.
+    /// @return Why another server's request cannot be shown, or null if it can: it must be for an index one of the
+    /// pipelines here writes to, as Stroom says (so a server can't have the user copy a request for any other index
+    /// to the cluster admin), or a removal of what one of them wrote before rename_index renamed it, as Stroom keeps
+    /// with the pipeline. A template for an old name is not committed again.
     private String elasticsearchProblem(final String request, final Set<DocRef> pipelines) {
         final String shape = elasticsearchShapeProblem(request);
         if (shape != null) {
@@ -1095,27 +1098,34 @@ public class UserActions {
         }
         final String firstLine = request.strip().lines().findFirst().orElse("").strip();
         final Set<String> indexes = new HashSet<>();
+        final Set<String> removable = new HashSet<>();
         for (final DocRef pipeline : pipelines) {
             indexes.addAll(lookup.elasticIndexNames(pipeline));
+            removable.addAll(lookup.formerElasticIndexNames(pipeline));
         }
-        Matcher matcher = PUT_TEMPLATE.matcher(firstLine);
-        if (!matcher.matches()) {
-            matcher = DELETE_TEMPLATE.matcher(firstLine);
-        }
-        if (matcher.matches()) {
-            final String template = matcher.group(1);
+        removable.addAll(indexes);
+        final Matcher put = PUT_TEMPLATE.matcher(firstLine);
+        if (put.matches()) {
+            final String template = put.group(1);
             return indexes.stream().anyMatch(index -> namedAfter(template, index))
                     ? null
                     : "the template is not named after an index of the pipelines here.";
         }
-        matcher = DELETE_DATA_STREAM.matcher(firstLine);
+        final Matcher delete = DELETE_TEMPLATE.matcher(firstLine);
+        if (delete.matches()) {
+            final String template = delete.group(1);
+            return removable.stream().anyMatch(index -> namedAfter(template, index))
+                    ? null
+                    : "the template is not named after an index of the pipelines here.";
+        }
+        Matcher matcher = DELETE_DATA_STREAM.matcher(firstLine);
         if (!matcher.matches()) {
             matcher = DELETE_INDEX.matcher(firstLine);
         }
         final String name = matcher.matches()
                 ? matcher.group(1)
                 : "";
-        return indexes.stream().anyMatch(index -> namesIndex(index, name))
+        return removable.stream().anyMatch(index -> namesIndex(index, name))
                 ? null
                 : "it does not name an index of the pipelines here.";
     }

@@ -16,6 +16,9 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.UserActionLookup;
+import stroom.ai.impl.UserActionRecord;
+import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -26,15 +29,23 @@ import stroom.query.api.ExpressionOperator;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// rename_index: one index name for the build's Elastic Index doc and its indexing pipelines, changed only in a
 /// build.
 class TestRenameIndexTool {
+
+    private static final long NOW = 1_000_000L;
+    // The build's indexing pipeline: a UUID, as Stroom checks one an action names.
+    private static final String IX = "0a1b2c3d-0000-4000-8000-0000000000aa";
 
     private final IndexingWorld world = new IndexingWorld();
 
@@ -44,10 +55,10 @@ class TestRenameIndexTool {
         final String agreed = KeptMapping.withAgreedTemplate(null, Map.of("name", "acme-v1", "index", "acme-v1",
                 "cluster", "ES", "dev_tools", ""));
         setUp("acme-v1", "acme-v1", agreed);
-        world.processing.filter("ix", 3, true, ExpressionOperator.builder().build(), null);
+        world.processing.filter(IX, 3, true, ExpressionOperator.builder().build(), null);
         final Map<String, Object> result = rename("acme-prod-v1", world.forms(question -> Map.of("value", true)));
         assertThat(((ElasticIndexDoc) world.world.docs.get("i")).getIndexName()).isEqualTo("acme-prod-v1");
-        assertThat(PipelineDocs.addedProperties(world.processing.pipelineDoc("ix")).getLast().getValue().getString())
+        assertThat(PipelineDocs.addedProperties(world.processing.pipelineDoc(IX)).getLast().getValue().getString())
                 .isEqualTo("acme-prod-v1");
         assertThat(result.get("pipelines")).isEqualTo(List.of("ACME-Indexing"));
         // What the old name left on the cluster, for the admin: its template, and the index this build wrote to.
@@ -57,6 +68,45 @@ class TestRenameIndexTool {
         assertThat((List<Map<String, Object>>) result.get("user_actions"))
                 .anyMatch(action -> "DELETE _index_template/acme-v1".equals(action.get("request")));
         assertThat(String.valueOf(result.get("hint"))).contains("propose_index_template again");
+    }
+
+    // Decided by the user (2026-12-03): what the old name left is shown to every client, as the template's commit
+    // is. Seen in eval case 142: checked as another server's requests (the eval scorer; Stroom AI's chat reading
+    // another Stroom's /mcp), the removals were dropped, as they named no pipeline and the old name was no longer
+    // the pipeline's index.
+    @Test
+    void theOldNamesRemovalsAreShownToAClientCheckingAnotherServersRequests() {
+        final String agreed = KeptMapping.withAgreedTemplate(null, Map.of("name", "acme-v1", "index", "acme-v1",
+                "cluster", "ES", "dev_tools", ""));
+        setUp("acme-v1", "acme-v1", agreed);
+        world.processing.filter(IX, 3, true, ExpressionOperator.builder().build(), null);
+
+        final Map<String, Object> result = rename("acme-v2", world.forms(question -> Map.of("value", true)));
+
+        final List<UserActionRecord> shown = new UserActions(lookup()).check(result.get("user_actions"), NOW);
+        assertThat(shown).extracting(UserActionRecord::request)
+                .containsExactly("DELETE _index_template/acme-v1", "DELETE _data_stream/acme-v1", "DELETE acme-v1")
+                .isEqualTo(result.get("for_the_cluster_admin"));
+    }
+
+    @Test
+    void aNameRenamedFromStaysRemovableButNoTemplateIsCommittedForIt() {
+        setUp("acme-v1", "acme-v1", "");
+        rename("acme-v2", world.forms(question -> Map.of("value", true)));
+        writesTo("acme-v2");
+        rename("acme-v3", world.forms(question -> Map.of("value", true)));
+
+        assertThat(KeptMapping.readFormerIndexNames(world.processing.pipelineDoc(IX).getDescription()))
+                .containsExactly("acme-v1", "acme-v2");
+        final UserActions userActions = new UserActions(lookup());
+        assertThat(userActions.check(List.of(another("DELETE _data_stream/acme-v1"),
+                another("DELETE _index_template/acme-v2"), another("DELETE acme-v3")), NOW))
+                .extracting(UserActionRecord::request)
+                .containsExactly("DELETE _data_stream/acme-v1", "DELETE _index_template/acme-v2", "DELETE acme-v3");
+        // A new template is only for the name the pipeline writes to now, and nothing for another index.
+        assertThat(userActions.check(List.of(another("PUT _index_template/acme-v1\n{}"),
+                another("DELETE other-v1")), NOW)).isEmpty();
+        assertThat(userActions.check(List.of(another("PUT _index_template/acme-v3\n{}")), NOW)).hasSize(1);
     }
 
     @Test
@@ -101,10 +151,38 @@ class TestRenameIndexTool {
 
     private void setUp(final String docIndex, final String pipelineIndex, final String description) {
         world.elasticIndex("i", "ACME-ES", docIndex, new DocRef("ElasticCluster", "c", "ES"), true);
-        world.processing.pipeline(new DocRef(PipelineDoc.TYPE, "ix", "ACME-Indexing"), true, description);
-        world.processing.layers("ix", world.processing.layer("ix", "xsltFilter", "XSLTFilter",
+        world.processing.pipeline(new DocRef(PipelineDoc.TYPE, IX, "ACME-Indexing"), true, description);
+        writesTo(pipelineIndex);
+    }
+
+    // The index name Stroom loads the pipeline with.
+    private void writesTo(final String pipelineIndex) {
+        world.processing.layers(IX, world.processing.layer(IX, "xsltFilter", "XSLTFilter",
                         "elasticIndexingFilter", "ElasticIndexingFilter")
                 .property("elasticIndexingFilter", "indexName", pipelineIndex));
+    }
+
+    // Stroom as the user sees it after the calls: the index name the pipeline doc sets now, and those it kept as
+    // written to before.
+    private UserActionLookup lookup() {
+        final UserActionLookup lookup = Mockito.mock(UserActionLookup.class);
+        Mockito.when(lookup.elasticIndexNames(ArgumentMatchers.argThat(ref -> IX.equals(ref.getUuid()))))
+                .thenAnswer(call -> Set.of(PipelineDocs.addedProperties(world.processing.pipelineDoc(IX))
+                        .getLast().getValue().getString()));
+        Mockito.when(lookup.formerElasticIndexNames(ArgumentMatchers.argThat(ref -> IX.equals(ref.getUuid()))))
+                .thenAnswer(call -> Set.copyOf(KeptMapping.readFormerIndexNames(
+                        world.processing.pipelineDoc(IX).getDescription())));
+        return lookup;
+    }
+
+    // A request as another MCP server gives it, for the build's indexing pipeline.
+    private static Map<String, Object> another(final String request) {
+        final Map<String, Object> action = new LinkedHashMap<>();
+        action.put("id", "r-" + Math.abs(request.hashCode()));
+        action.put("action", UserActions.ELASTICSEARCH_REQUEST);
+        action.put("request", request);
+        action.put("doc", Map.of("type", PipelineDoc.TYPE, "uuid", IX, "name", "ACME-Indexing"));
+        return action;
     }
 
     private Map<String, Object> rename(final String indexName,

@@ -62,6 +62,11 @@ public final class KeptMapping {
     public static final List<String> KINDS = List.of("translation", "index", "cef");
     /// The name of the block of a pipeline's agreed index template.
     public static final String AGREED_TEMPLATE = "agreed index template";
+    /// The name of the block of the Elasticsearch index names a pipeline wrote to before rename_index gave it
+    /// another: what the old names left on the cluster is the cluster admin's to remove.
+    public static final String FORMER_INDEX_NAMES = "former index names";
+    /// The most former index names a pipeline keeps, the latest last.
+    public static final int MAX_FORMER_INDEX_NAMES = 20;
     /// The name of the block of a translation XSLT's link to its source notes doc (which holds its event type
     /// catalogue): the doc's UUID, so the catalogue is found from the XSLT wherever either is moved or renamed.
     public static final String SOURCE_NOTES = "source notes";
@@ -208,6 +213,38 @@ public final class KeptMapping {
     /// @return The index template agreed for it, or empty if none.
     public static Optional<Map<String, Object>> readAgreedTemplate(final String description) {
         return readBlock(description, AGREED_TEMPLATE);
+    }
+
+    /// @param description A pipeline's description, or null.
+    /// @param indexName   An Elasticsearch index name the pipeline wrote to before it was renamed.
+    /// @return The description keeping the name with those kept before (once each, the latest last, at most
+    /// [#MAX_FORMER_INDEX_NAMES]). The user's own text is kept.
+    public static String withFormerIndexName(final String description, final String indexName) {
+        if (NullSafe.isBlankString(indexName)) {
+            return NullSafe.string(description);
+        }
+        final List<String> names = new ArrayList<>(readFormerIndexNames(description));
+        names.remove(indexName);
+        names.add(indexName);
+        final Map<String, Object> block = new LinkedHashMap<>();
+        block.put("names", List.copyOf(names.subList(Math.max(0, names.size() - MAX_FORMER_INDEX_NAMES),
+                names.size())));
+        return withBlock(description, FORMER_INDEX_NAMES, block);
+    }
+
+    /// @param description A pipeline's description, or null.
+    /// @return The Elasticsearch index names the pipeline wrote to before it was renamed ([#withFormerIndexName]),
+    /// the latest last; none if it keeps none.
+    public static List<String> readFormerIndexNames(final String description) {
+        final Object names = readBlock(description, FORMER_INDEX_NAMES).orElse(Map.of()).get("names");
+        if (!(names instanceof final List<?> list)) {
+            return List.of();
+        }
+        return list.stream()
+                .filter(String.class::isInstance)
+                .map(String.class::cast)
+                .filter(NullSafe::isNonBlankString)
+                .toList();
     }
 
     /// @param description A translation XSLT's description, or null.

@@ -41,10 +41,8 @@ import jakarta.inject.Inject;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /// `rename_index` - another Elasticsearch index name wherever the build uses one, when the user asks for it: the
@@ -169,7 +167,7 @@ class RenameIndexTool extends AbstractBuiltInTool {
                 .filter(p -> !old.isEmpty() && IndexingHelpers.writesToIndex(p.indexName(), old))
                 .toList();
         BuildIndexes.refuseBuiltNames(pipelines);
-        final List<String> removals = removals(pipelines, old);
+        final Map<String, DocRef> removals = removals(pipelines, old);
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("build", build);
         details.put("index doc", doc.getName());
@@ -179,18 +177,22 @@ class RenameIndexTool extends AbstractBuiltInTool {
                 : pipelines.stream().map(Destination::name).toList());
         details.put("index template", "proposed again for '" + newName + "': the one agreed was for '" + old + "'");
         if (!removals.isEmpty()) {
-            details.put("for the cluster admin, once they no longer want them", removals);
+            details.put("for the cluster admin, once they no longer want them", List.copyOf(removals.keySet()));
         }
         consent.require(call, context, Consent.Request.confirmation(NAME,
                 "Use index name '" + newName + "' instead of '" + old + "'", details));
         final ElasticIndexDoc saved = write(doc.copy().indexName(newName).build());
         for (final Destination pipeline : pipelines) {
-            buildIndexes.setIndexName(context.session(), pipeline, newName);
+            buildIndexes.renameIndex(context.session(), pipeline, old, newName);
         }
+        // Each names the pipeline that wrote to the old name, which keeps it, so a client checking an MCP server's
+        // requests against Stroom (as the eval scorer, or Stroom AI's chat reading another Stroom) shows it too.
         final List<Map<String, Object>> buttons = new ArrayList<>();
-        for (int n = 0; n < removals.size(); n++) {
-            buttons.add(UserActionEntries.esRequest("remove-old-" + (n + 1), removals.get(n),
-                    "No longer used: the build now writes to '" + newName + "'"));
+        int n = 0;
+        for (final Map.Entry<String, DocRef> removal : removals.entrySet()) {
+            n++;
+            buttons.add(UserActionEntries.esRequest("remove-old-" + n, removal.getKey(),
+                    "No longer used: the build now writes to '" + newName + "'", removal.getValue()));
         }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("type", ElasticIndexDoc.TYPE);
@@ -200,7 +202,7 @@ class RenameIndexTool extends AbstractBuiltInTool {
         result.put("was", old);
         result.put("pipelines", pipelines.stream().map(Destination::name).toList());
         if (!removals.isEmpty()) {
-            result.put("for_the_cluster_admin", removals);
+            result.put("for_the_cluster_admin", List.copyOf(removals.keySet()));
         }
         UserActionEntries.withEntries(result, buttons);
         result.put("hint", "The build now uses '" + newName + "'. propose_index_template again for it (its name and "
@@ -212,24 +214,24 @@ class RenameIndexTool extends AbstractBuiltInTool {
     }
 
     // What the old name left on the cluster: the template agreed for it (one the tools proposed), and an index this
-    // build's pipelines wrote to.
-    private List<String> removals(final List<Destination> pipelines, final String old) {
-        final Set<String> removals = new LinkedHashSet<>();
+    // build's pipelines wrote to; each with the first pipeline it is for.
+    private Map<String, DocRef> removals(final List<Destination> pipelines, final String old) {
+        final Map<String, DocRef> removals = new LinkedHashMap<>();
         for (final Destination pipeline : pipelines) {
             final PipelineDoc held = pipelineDocs.read(pipeline.uuid());
+            final DocRef ref = new DocRef(PipelineDoc.TYPE, pipeline.uuid(), pipeline.name());
             final Map<String, Object> agreed = KeptMapping.readAgreedTemplate(held.getDescription()).orElse(Map.of());
             if (agreed.get("name") != null && !"".equals(agreed.get("name"))
                 && !Boolean.TRUE.equals(agreed.get("by_user"))) {
-                removals.add("DELETE _index_template/" + agreed.get("name"));
+                removals.putIfAbsent("DELETE _index_template/" + agreed.get("name"), ref);
             }
-            final ProcessorFilterAccess.Filters filters = processorFilterAccess.filtersOf(new DocRef(PipelineDoc.TYPE,
-                    pipeline.uuid(), pipeline.name()));
+            final ProcessorFilterAccess.Filters filters = processorFilterAccess.filtersOf(ref);
             if (filters != null && !NullSafe.list(filters.filters()).isEmpty()) {
                 // Each one request of its own, so each is shown for the cluster admin to copy.
-                IndexingRuns.dropRequests(held, old).forEach(drop -> removals.add(drop.request()));
+                IndexingRuns.dropRequests(held, old).forEach(drop -> removals.putIfAbsent(drop.request(), ref));
             }
         }
-        return new ArrayList<>(removals);
+        return removals;
     }
 
     @SuppressWarnings("unchecked")

@@ -9227,7 +9227,9 @@ doesn't apply to the new one, so the reply says to `propose_index_template` agai
 Elasticsearch: the reply lists what the old name left on the cluster for the admin, the template the tools agreed
 for it (`DELETE _index_template/<name>`, not one the user brought) and, where a pipeline already had processor
 filters, the index or data stream it wrote to (`DELETE _data_stream/<name>` or `DELETE <name>`, as the agreed
-template made it), each also as a user action: a request shown for the cluster admin to copy.
+template made it), each also as a user action: a request shown for the cluster admin to copy. Each names its
+pipeline, which keeps the old name (`KeptMapping` `former index names`), so a client checking an MCP server's requests
+against Stroom shows them too (decided by the user, 2026-12-03).
 
 * **Arguments**: `index_uuid` (the build's Elastic Index doc), `index_name` (the new name); both required.
 * **Returns**: `type`, `uuid`, `name`, `index name`, `was`, `pipelines`, `for_the_cluster_admin`, user actions

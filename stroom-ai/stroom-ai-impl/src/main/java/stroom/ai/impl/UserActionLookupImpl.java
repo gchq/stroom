@@ -16,6 +16,7 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.skills.SkillDoc;
 import stroom.docref.DocRef;
@@ -278,6 +279,14 @@ public class UserActionLookupImpl implements UserActionLookup {
             }
         });
         return names;
+    }
+
+    @Override
+    public Set<String> formerElasticIndexNames(final DocRef pipeline) {
+        final PipelineDoc doc = read(pipeline, PipelineDoc.TYPE, PipelineDoc.class);
+        return doc == null
+                ? Set.of()
+                : Set.copyOf(KeptMapping.readFormerIndexNames(doc.getDescription()));
     }
 
     private <T> T read(final DocRef docRef, final String type, final Class<T> clazz) {

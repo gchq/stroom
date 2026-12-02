@@ -16,6 +16,7 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
 import stroom.docstore.api.DocumentTypeName;
@@ -84,6 +85,23 @@ class TestUserActionLookupImpl {
                 .containsExactly("stroom-ecs-twitter-v1");
         assertThat(lookup.elasticIndexNames(new DocRef(PipelineDoc.TYPE, PARENT_UUID)))
                 .containsExactly("template-index");
+    }
+
+    @Test
+    void theNamesAPipelineWroteToBeforeAreThoseItKeeps() {
+        pipelines.put(CHILD_UUID, PipelineDoc.builder()
+                .uuid(CHILD_UUID)
+                .name("TWITTER-Indexing-V1.0")
+                .description(KeptMapping.withFormerIndexName(KeptMapping.withFormerIndexName("Indexes tweets.",
+                        "stroom-ecs-twitter-v1"), "stroom-ecs-twitter-v2"))
+                .build());
+        pipelines.put(PARENT_UUID, PipelineDoc.builder().uuid(PARENT_UUID).name("No renames").build());
+
+        assertThat(lookup.formerElasticIndexNames(new DocRef(PipelineDoc.TYPE, CHILD_UUID)))
+                .containsExactlyInAnyOrder("stroom-ecs-twitter-v1", "stroom-ecs-twitter-v2");
+        assertThat(lookup.formerElasticIndexNames(new DocRef(PipelineDoc.TYPE, PARENT_UUID))).isEmpty();
+        Mockito.when(securityContext.hasDocumentPermission(Mockito.any(), Mockito.any())).thenReturn(false);
+        assertThat(lookup.formerElasticIndexNames(new DocRef(PipelineDoc.TYPE, CHILD_UUID))).isEmpty();
     }
 
     @Test

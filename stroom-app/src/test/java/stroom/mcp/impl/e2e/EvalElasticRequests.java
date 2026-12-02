@@ -164,6 +164,12 @@ final class EvalElasticRequests {
         }
 
         @Override
+        public Set<String> formerElasticIndexNames(final DocRef pipeline) {
+            // Kept, not undone: a name stays former once renamed from, whatever came after.
+            return now.formerElasticIndexNames(pipeline);
+        }
+
+        @Override
         public Optional<ProcessorFilter> filter(final int id) {
             return now.filter(id);
         }

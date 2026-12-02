@@ -64,6 +64,26 @@ class TestKeptMapping {
             Checked against the 2026 release.""";
 
     @Test
+    void aPipelineKeepsTheIndexNamesItWasRenamedFromOnceEachTheLatestLast() {
+        String description = KeptMapping.withAgreedTemplate("Indexes Acme.", Map.of("name", "acme-v1"));
+        description = KeptMapping.withFormerIndexName(description, "acme-v1");
+        description = KeptMapping.withFormerIndexName(description, "acme-v2");
+        // Renamed back and away again: once, the latest last.
+        description = KeptMapping.withFormerIndexName(description, "acme-v1");
+
+        assertThat(KeptMapping.readFormerIndexNames(description)).containsExactly("acme-v2", "acme-v1");
+        assertThat(description).startsWith("Indexes Acme.");
+        assertThat(KeptMapping.readAgreedTemplate(description)).contains(Map.of("name", "acme-v1"));
+        assertThat(KeptMapping.readFormerIndexNames("Indexes Acme.")).isEmpty();
+        assertThat(KeptMapping.withFormerIndexName("Indexes Acme.", " ")).isEqualTo("Indexes Acme.");
+        for (int i = 0; i < KeptMapping.MAX_FORMER_INDEX_NAMES + 5; i++) {
+            description = KeptMapping.withFormerIndexName(description, "acme-x" + i);
+        }
+        assertThat(KeptMapping.readFormerIndexNames(description)).hasSize(KeptMapping.MAX_FORMER_INDEX_NAMES)
+                .endsWith("acme-x" + (KeptMapping.MAX_FORMER_INDEX_NAMES + 4));
+    }
+
+    @Test
     void aSourceNotesLinkIsKeptByUuidAndReplacesAnEarlierOne() {
         final DocRef notes = new DocRef(DocumentationDoc.TYPE, "notes-1", "Acme VPN source notes");
 

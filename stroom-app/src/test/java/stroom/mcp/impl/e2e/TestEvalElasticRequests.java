@@ -47,9 +47,7 @@ class TestEvalElasticRequests {
                 rename("acme", "acme-v2"),
                 commit("acme-v2"));
 
-        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v2"), 0L))
-                .containsExactly("rename_index: DELETE _index_template/acme",
-                        "rename_index: DELETE _data_stream/acme");
+        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v2", "acme"), 0L)).isEmpty();
     }
 
     @Test
@@ -59,9 +57,7 @@ class TestEvalElasticRequests {
                 rename("acme", "acme-v2"),
                 drop("acme-v2"));
 
-        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v2"), 0L))
-                .containsExactly("rename_index: DELETE _index_template/acme",
-                        "rename_index: DELETE _data_stream/acme");
+        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v2", "acme"), 0L)).isEmpty();
     }
 
     // As in the run: renamed, renamed back, then renamed again, each name's requests made while it was the
@@ -80,12 +76,18 @@ class TestEvalElasticRequests {
                 commit("acme-v3"),
                 drop("acme-v3"));
 
-        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v3"), 0L))
+        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v3", "acme", "acme-v2"), 0L)).isEmpty();
+    }
+
+    // Decided by the user (2026-12-03): rename_index's removals are shown to every client, as the pipeline keeps the
+    // names it wrote to before; without them kept (a build renamed before), they are not.
+    @Test
+    void aRenamesRemovalsAreShownWhileThePipelineKeepsTheOldName() {
+        final List<McpTestClient.Called> calls = List.of(rename("acme", "acme-v2"));
+
+        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v2", "acme"), 0L)).isEmpty();
+        assertThat(EvalElasticRequests.notShown(calls, writingTo("acme-v2"), 0L))
                 .containsExactly("rename_index: DELETE _index_template/acme",
-                        "rename_index: DELETE _data_stream/acme",
-                        "rename_index: DELETE _index_template/acme-v2",
-                        "rename_index: DELETE _data_stream/acme-v2",
-                        "rename_index: DELETE _index_template/acme",
                         "rename_index: DELETE _data_stream/acme");
     }
 
@@ -120,11 +122,13 @@ class TestEvalElasticRequests {
         assertThat(EvalElasticRequests.notShown(calls, writingTo("acme"), 0L)).isEmpty();
     }
 
-    // Stroom's state: the pipeline writes to the index named.
-    private static UserActionLookup writingTo(final String index) {
+    // Stroom's state: the pipeline writes to the index named, and keeps the names it wrote to before.
+    private static UserActionLookup writingTo(final String index, final String... former) {
         final UserActionLookup lookup = Mockito.mock(UserActionLookup.class);
         Mockito.when(lookup.elasticIndexNames(new DocRef(PipelineDoc.TYPE, PIPELINE.getUuid())))
                 .thenReturn(Set.of(index));
+        Mockito.when(lookup.formerElasticIndexNames(new DocRef(PipelineDoc.TYPE, PIPELINE.getUuid())))
+                .thenReturn(Set.of(former));
         return lookup;
     }
 
@@ -140,16 +144,13 @@ class TestEvalElasticRequests {
                 List.of(action("drop-index", "DELETE _data_stream/" + index))));
     }
 
-    // rename_index's result: the old name's template and data stream to remove, naming no pipeline.
+    // rename_index's result: the old name's template and data stream to remove, naming the pipeline.
     private static McpTestClient.Called rename(final String was, final String now) {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("index name", now);
         result.put("was", was);
-        result.put("user_actions", List.of(
-                Map.of("id", "remove-old-1", "action", "elasticsearch_request", "request",
-                        "DELETE _index_template/" + was),
-                Map.of("id", "remove-old-2", "action", "elasticsearch_request", "request",
-                        "DELETE _data_stream/" + was)));
+        result.put("user_actions", List.of(action("remove-old-1", "DELETE _index_template/" + was),
+                action("remove-old-2", "DELETE _data_stream/" + was)));
         return called("rename_index", result);
     }
 
