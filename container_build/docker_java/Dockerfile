@@ -51,12 +51,7 @@ ARG HOST_REPO_DIR
 # The name DOCKER_HOST is used by docker so don't use that.
 ARG DOCKER_HOST_IP
 
-
-# Set the user ID into an env var so the entrypoint can see it
-ENV CONTAINER_USER_ID=$USER_ID \
-    HOST_REPO_DIR=$HOST_REPO_DIR \
-    DOCKER_HOST_IP=$DOCKER_HOST_IP \
-    LANG=en_GB.UTF-8
+ENV LANG=en_GB.UTF-8
 
 CMD [ "id" ]
 
@@ -145,5 +140,11 @@ RUN set -eu; \
     echo "alias ll='ls -la'" >> /etc/bash.bashrc
 
 COPY --chown=$USER_ID:$GROUP_ID *.sh /builder/
+
+# Set the user ID into an env var so the entrypoint can see it
+# Do this at the end because DOCKER_HOST_IP will likely vary between runs
+ENV CONTAINER_USER_ID=$USER_ID \
+    HOST_REPO_DIR=$HOST_REPO_DIR \
+    DOCKER_HOST_IP=$DOCKER_HOST_IP
 
 USER $USER_ID
