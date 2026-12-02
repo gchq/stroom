@@ -460,7 +460,13 @@ class TestE2eExistingFeed extends AbstractE2eTest {
             switch (String.valueOf(entry.get("path"))) {
                 case "EventSource/System/Name" -> settledEntry.put("value", "AppAudit");
                 case "EventSource/System/Environment" -> settledEntry.put("value", "Test");
-                case "EventSource/Generator" -> settledEntry.putIfAbsent("value", "app-audit");
+                // A constant only where the draft found no field naming what generated the events (2026-12-02:
+                // a provider's Name is drafted as the Generator).
+                case "EventSource/Generator" -> {
+                    if (!settledEntry.containsKey("field")) {
+                        settledEntry.putIfAbsent("value", "app-audit");
+                    }
+                }
                 default -> {
                 }
             }
