@@ -1120,6 +1120,66 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aKeyGivenTwiceInOneTextIsReadBothTimesNumbered() {
+        // Eval case 136 (2026-12-01): sshd's "user gus.pereira(uid=1106) by (uid=0)" drafted one uid extract,
+        // which reads the first, and the second was lost (decided by the user 2026-12-02: uid, then uid_2).
+        final String lines = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "msg",
+                        "pam_unix(sshd:session): session opened for user u" + n + "(uid=110" + n + ") by (uid=0)")))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> drafted = draft(List.of(lines), "");
+
+        final List<Map<String, Object>> extracts = JsonValues.maps(mappingOf(drafted).get("extract"));
+        assertThat(extracts).extracting(ex -> ex.get("names")).contains(List.of("uid"), List.of("uid_2"));
+        final Map<String, Object> second = extracts.stream()
+                .filter(ex -> List.of("uid_2").equals(ex.get("names")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(second.get("regex")).isEqualTo(Pairs.occurrenceRegex(Pairs.EQUALS, "uid", 2));
+        // Each time a field of the records, as the XSLT reads it, and Data named by the key and the number.
+        final List<Map<String, Object>> records = DraftMapping.records(Map.of("s", lines), null).records();
+        DraftMapping.withPairs(records, extracts);
+        assertThat(records.getFirst()).containsEntry("uid", "1100").containsEntry("uid_2", "0");
+        // The first a user's id by its name, the second Data.
+        assertThat(JsonValues.maps(mappingOf(drafted).get("common")))
+                .contains(map("path", "EventSource/User/Id", "field", "uid"));
+        assertThat(dataNames(rules(drafted).get("other"))).contains("uid_2");
+    }
+
+    @Test
+    void aKeyGivenThreeTimesInOneTextIsReadEachTime() {
+        final String lines = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "msg",
+                        "src=10.0.0." + n + " hop=a" + n + " hop=b" + n + " hop=c" + n + " dst=10.0.1." + n)))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> drafted = draft(List.of(lines), "");
+
+        final List<Map<String, Object>> extracts = JsonValues.maps(mappingOf(drafted).get("extract"));
+        assertThat(extracts).extracting(ex -> ex.get("names"))
+                .contains(List.of("hop"), List.of("hop_2"), List.of("hop_3"));
+        final List<Map<String, Object>> records = DraftMapping.records(Map.of("s", lines), null).records();
+        DraftMapping.withPairs(records, extracts);
+        assertThat(records.get(2)).containsEntry("hop", "a2").containsEntry("hop_2", "b2")
+                .containsEntry("hop_3", "c2");
+    }
+
+    @Test
+    void aKeyGivenOnceInEachTextIsNotNumbered() {
+        final String lines = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "msg",
+                        "user=u" + n + " uid=110" + n + " tty=pts" + n)))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> drafted = draft(List.of(lines), "");
+
+        assertThat(JsonValues.maps(mappingOf(drafted).get("extract"))).extracting(ex -> ex.get("names"))
+                .contains(List.of("uid"))
+                .noneMatch(names -> String.valueOf(names).contains("_2"));
+    }
+
+    @Test
     void theRuleForTheRestAlwaysHasAnActionElement() {
         // Seen: every field mapped already left the catch-all with nothing, and the whole mapping failed.
         for (final String name : List.of("csv_quoted", "json_lines", "xml_records")) {

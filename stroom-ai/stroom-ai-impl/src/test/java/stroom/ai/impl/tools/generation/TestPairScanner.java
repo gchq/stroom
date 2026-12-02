@@ -179,6 +179,61 @@ class TestPairScanner {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("repeated")
+    void aKeyGivenAgainIsReadEachTimeInJavaAndInTheXslt(final String name,
+                                                        final String text,
+                                                        final String key,
+                                                        final List<String> expected) throws SaxonApiException {
+        // Decided by the user 2026-12-02 (eval case 136: sshd's "user gus.pereira(uid=1106) by (uid=0)", the second
+        // uid lost): each time a field of its own.
+        final List<PairScanner.Pair> given = PairScanner.scan(text).pairs().stream()
+                .filter(pair -> pair.key().equals(key))
+                .toList();
+        assertThat(given).extracting(PairScanner.Pair::value).as("scanned").isEqualTo(expected);
+        final XPathCompiler xpath = new Processor(false).newXPathCompiler();
+        xpath.declareVariable(new QName("text"));
+        xpath.declareVariable(new QName("regex"));
+        final XPathSelector selector = xpath.compile(
+                "string((analyze-string($text, $regex)//*:group[@nr = 1])[1])").load();
+        for (int time = 1; time <= expected.size(); time++) {
+            final String style = given.get(time - 1).style();
+            final String regex = Pairs.occurrenceRegex(style, key, time);
+            assertThat(PairScanner.regexValue(text, style, key, time)).as(key + " time " + time)
+                    .isEqualTo(expected.get(time - 1));
+            selector.setVariable(new QName("text"), new XdmAtomicValue(text));
+            selector.setVariable(new QName("regex"), new XdmAtomicValue(regex));
+            assertThat(selector.evaluateSingle().getStringValue()).as(key + " time " + time + " in XPath")
+                    .isEqualTo(expected.get(time - 1));
+            assertThat(Pairs.occurrenceOf(regex).map(Pairs.Occurrence::occurrence).orElse(1)).isEqualTo(time);
+        }
+        // Not a time it is given: nothing read.
+        assertThat(PairScanner.regexValue(text, given.getFirst().style(), key, expected.size() + 1)).isNull();
+    }
+
+    static Stream<Arguments> repeated() {
+        return Stream.of(
+                Arguments.of("twice, in brackets", "pam_unix(sshd:session): session opened for user "
+                                                   + "gus.pereira(uid=1106) by (uid=0)", "uid",
+                        List.of("1106", "0")),
+                Arguments.of("three times", "src=10.0.0.1 hop=a hop=b hop=c dst=10.0.0.2", "hop",
+                        List.of("a", "b", "c")),
+                Arguments.of("quoted", "name=\"a b\" other=1 name=\"c d\"", "name", List.of("a b", "c d")),
+                Arguments.of("spaced", "[Remote ip = 10.0.0.1][Remote ip = 10.0.0.2] Message = done", "Remote ip",
+                        List.of("10.0.0.1", "10.0.0.2")));
+    }
+
+    @Test
+    void aRegexForALaterTimeIsToldFromOtherRegexes() {
+        assertThat(Pairs.occurrenceOf(Pairs.pairRegex(Pairs.EQUALS, "uid"))).isEmpty();
+        assertThat(Pairs.occurrenceOf("^(.+):(\\d+)$")).isEmpty();
+        assertThat(Pairs.occurrenceOf(Pairs.occurrenceRegex(Pairs.QUOTED, "Group(s)", 3)))
+                .contains(new Pairs.Occurrence(Pairs.QUOTED, "Group(s)", 3));
+        assertThat(Pairs.occurrenceRegex(Pairs.EQUALS, "uid", 1)).isEqualTo(Pairs.pairRegex(Pairs.EQUALS, "uid"));
+        assertThat(Pairs.occurrenceName("Source IP", 2)).isEqualTo("Source_IP_2");
+        assertThat(Pairs.occurrenceName("uid", 1)).isEqualTo("uid");
+    }
+
     @Test
     void strongPairsAreThoseWhoseShapeSaysTheyArePairs() {
         // SQL in a message: weak, so not taken for pairs; a trace's brackets: strong.

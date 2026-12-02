@@ -88,6 +88,8 @@ public final class Pairs {
     private static final String UNQUOTED = "([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)";
     // The start of a dashed part: the text's start, a dash and spaces, or a spaced colon (after a header).
     private static final String DASH_START = "(?:^|-\\s+|\\s:\\s+)";
+    // Any text between one time a key is given and the next (any character, line ends too, with no flag).
+    private static final String BETWEEN = "[\\s\\S]*?";
     private static final Pattern NOT_NAME = Pattern.compile("[^A-Za-z0-9_]+");
     private static final Pattern KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_. ():-]*");
     // A regex's special characters, escaped in a key (Group(s)) so it is read as written.
@@ -173,6 +175,67 @@ public final class Pairs {
         return PAIR_REGEX.get(style).replace("{key}", SPECIAL.matcher(key).replaceAll("\\\\$1"));
     }
 
+    /// The regex reading the value a key gives the nth time in one text (decided by the user 2026-12-02: eval case
+    /// 136's `user gus.pereira(uid=1106) by (uid=0)`, whose second uid was lost): the key where it starts a pair
+    /// n - 1 times, any text after each, then the style's regex, its value captured. The first time is [#pairRegex(String, String)] itself.
+    ///
+    /// @param style      One of [#STYLES].
+    /// @param key        A key, as the text writes it.
+    /// @param occurrence Which time it is given, from 1.
+    /// @return The regex, its first group the value given that time.
+    public static String occurrenceRegex(final String style, final String key, final int occurrence) {
+        final String pair = pairRegex(style, key);
+        if (occurrence <= 1) {
+            return pair;
+        }
+        final String earlier = beforeCapture(pair);
+        return (earlier + BETWEEN).repeat(occurrence - 1) + pair;
+    }
+
+    /// @param key        A key, as the text writes it.
+    /// @param occurrence Which time it is given, from 1.
+    /// @return The field the value given that time is, by default: [#keyName(String)], then `_2`, `_3`... for the
+    /// second and later times.
+    public static String occurrenceName(final String key, final int occurrence) {
+        return occurrence <= 1
+                ? keyName(key)
+                : keyName(key) + "_" + occurrence;
+    }
+
+    /// @param regex An extract entry's regex.
+    /// @return The style, key and time it reads, if [#occurrenceRegex(String, String, int)] writes it for a second
+    /// or later time.
+    public static Optional<Occurrence> occurrenceOf(final String regex) {
+        final int last = regex.lastIndexOf(BETWEEN);
+        if (last < 0) {
+            return Optional.empty();
+        }
+        return pairOf(regex.substring(last + BETWEEN.length()))
+                .map(found -> new Occurrence(found.style(), found.key(), regex.split(Pattern.quote(BETWEEN),
+                        -1).length))
+                .filter(found -> occurrenceRegex(found.style(), found.key(), found.occurrence()).equals(regex));
+    }
+
+    // A pair regex up to its value's group: the key where it starts a pair, to find each earlier time it is given.
+    // Its value and the end after it are left to the text between, so an end that takes the character before the
+    // next key (equals' white space) leaves it for that key's start (`hop=a hop=b`).
+    private static String beforeCapture(final String regex) {
+        boolean inClass = false;
+        for (int i = 0; i < regex.length(); i++) {
+            final char c = regex.charAt(i);
+            if (c == '\\') {
+                i++;
+            } else if (inClass) {
+                inClass = c != ']';
+            } else if (c == '[') {
+                inClass = true;
+            } else if (c == '(' && (i + 1 >= regex.length() || regex.charAt(i + 1) != '?')) {
+                return regex.substring(0, i);
+            }
+        }
+        return regex;
+    }
+
     /// @param key A key, as the text writes it.
     /// @return The field its value is, by default: the key as the text spells it (decided by the user 2026-12-01:
     /// `SHA256`, `Browser_type`, never lower-cased), each run of characters a name can't hold one `_` (`Source IP`
@@ -222,6 +285,19 @@ public final class Pairs {
             end--;
         }
         return text.substring(start, end);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a regex reading a key's value given a second or later time in a text reads.
+    ///
+    /// @param style      The style, one of [#STYLES].
+    /// @param key        The key, as the text writes it.
+    /// @param occurrence Which time, 2 or more.
+    public record Occurrence(String style, String key, int occurrence) {
+
     }
 
 

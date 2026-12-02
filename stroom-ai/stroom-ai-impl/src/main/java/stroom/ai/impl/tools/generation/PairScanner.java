@@ -112,6 +112,19 @@ public final class PairScanner {
                 : null;
     }
 
+    /// @param text       A text.
+    /// @param style      One of [Pairs#STYLES].
+    /// @param key        A key of the text.
+    /// @param occurrence Which time the key is given, from 1.
+    /// @return The value [Pairs#occurrenceRegex(String, String, int)] reads from the text, as the XSLT reads it, or
+    /// null where it reads none.
+    public static String regexValue(final String text, final String style, final String key, final int occurrence) {
+        final Matcher matcher = compiled(Pairs.occurrenceRegex(style, key, occurrence)).matcher(text);
+        return matcher.find()
+                ? matcher.group(1)
+                : null;
+    }
+
     // --- reading ---
 
     // Reads the items between from and to: an enclosure's inside, or the whole text.

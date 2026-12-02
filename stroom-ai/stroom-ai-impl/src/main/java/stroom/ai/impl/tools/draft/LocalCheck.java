@@ -2197,12 +2197,20 @@ public final class LocalCheck {
                 if (!matcher.find()) {
                     continue;
                 }
-                if (Pairs.pairOf(ex.regex()).isPresent() && matcher.groupCount() >= 1 && matcher.start(1) >= 0) {
+                final Optional<Pairs.Occurrence> again = Pairs.occurrenceOf(ex.regex());
+                if ((again.isPresent() || Pairs.pairOf(ex.regex()).isPresent()) && matcher.groupCount() >= 1
+                    && matcher.start(1) >= 0) {
                     int end = matcher.end(1);
                     if (end < text.length() && "\"']".indexOf(text.charAt(end)) >= 0) {
                         end++;
                     }
-                    covered.set(matcher.start(), end);
+                    // A key given again: from that time's key, not the first time's (the text between is the
+                    // other entries' to read).
+                    final int start = again
+                            .map(found -> text.lastIndexOf(found.key(), matcher.start(1)))
+                            .filter(at -> at >= matcher.start())
+                            .orElse(matcher.start());
+                    covered.set(start, end);
                 } else {
                     covered.set(matcher.start(), matcher.end());
                 }

@@ -57,6 +57,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -748,10 +749,18 @@ public final class DraftMapping {
         // Each key's styles, counted once a value, and its value in each value giving it.
         final Map<String, Map<String, Integer>> styles = new LinkedHashMap<>();
         final Map<String, Map<Integer, String>> given = new LinkedHashMap<>();
+        // Each key's values given a second or later time in one value: by the time, then the value's index.
+        final Map<String, Map<Integer, Map<Integer, String>>> again = new LinkedHashMap<>();
         for (int i = 0; i < scans.size(); i++) {
-            final Set<String> seen = new HashSet<>();
+            final Map<String, Integer> seen = new HashMap<>();
             for (final PairScanner.Pair pair : scans.get(i).pairs()) {
-                if ((pair.nested() != null && !nested.contains(pair.nested())) || !seen.add(pair.key())) {
+                if (pair.nested() != null && !nested.contains(pair.nested())) {
+                    continue;
+                }
+                final int time = seen.merge(pair.key(), 1, Integer::sum);
+                if (time > 1) {
+                    again.computeIfAbsent(pair.key(), k -> new TreeMap<>())
+                            .computeIfAbsent(time, k -> new LinkedHashMap<>()).put(i, pair.value());
                     continue;
                 }
                 styles.computeIfAbsent(pair.key(), k -> new LinkedHashMap<>()).merge(pair.style(), 1, Integer::sum);
@@ -775,22 +784,45 @@ public final class DraftMapping {
                 unread.add(key);
                 continue;
             }
-            final String base = Pairs.keyName(key);
-            String name = base;
-            int n = 2;
-            while (used.contains(name.toLowerCase(Locale.ROOT))) {
-                name = base + "_" + n;
-                n++;
-            }
-            used.add(name.toLowerCase(Locale.ROOT));
+            final String name = unique(Pairs.keyName(key), used);
             keys.put(name, key);
             extracts.add(dict(FIELD, field, "regex", Pairs.pairRegex(chosen, key), NAMES,
                     new ArrayList<>(List.of(name))));
+            // A key given more than once in a value: each later time a field of its own, numbered (uid, uid_2;
+            // decided by the user 2026-12-02), its Data named by the key and the number.
+            again.getOrDefault(key, Map.of()).forEach((time, values) -> {
+                if (values.size() < 2 && vals.size() >= 5 || extracts.size() >= MAX_PAIR_KEYS) {
+                    return;
+                }
+                final long read = values.entrySet().stream()
+                        .filter(value -> value.getValue().equals(PairScanner.regexValue(vals.get(value.getKey()),
+                                chosen, key, time)))
+                        .count();
+                if (read * 2 <= values.size()) {
+                    return;
+                }
+                final String later = unique(Pairs.occurrenceName(key, time), used);
+                keys.put(later, key + "_" + time);
+                extracts.add(dict(FIELD, field, "regex", Pairs.occurrenceRegex(chosen, key, time), NAMES,
+                        new ArrayList<>(List.of(later))));
+            });
         }
         if (extracts.isEmpty()) {
             return null;
         }
         return unreadText(extracts, keys, unread, scans);
+    }
+
+    // A field's name, numbered past those used (lower case), and then used.
+    private static String unique(final String base, final Set<String> used) {
+        String name = base;
+        int n = 2;
+        while (used.contains(name.toLowerCase(Locale.ROOT))) {
+            name = base + "_" + n;
+            n++;
+        }
+        used.add(name.toLowerCase(Locale.ROOT));
+        return name;
     }
 
     // The keys of quoted values whose own pairs most values giving the key hold.

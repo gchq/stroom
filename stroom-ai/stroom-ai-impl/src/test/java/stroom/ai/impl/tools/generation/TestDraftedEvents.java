@@ -112,4 +112,35 @@ class TestDraftedEvents extends XsltRuns {
                 .containsEntry("Item Id", "224")
                 .containsEntry("Action", "View");
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aKeyGivenTwiceInOneTextComesOutBothTimes() {
+        // Decided by the user 2026-12-02 (eval case 136): uid, then uid_2, the XSLT reading them as the draft did.
+        final StringBuilder lines = new StringBuilder();
+        for (int n = 0; n < 4; n++) {
+            lines.append("{\"time\": \"2026-11-20T10:0").append(n).append(":00.000Z\", \"msg\": \"pam_unix(sshd:session): "
+                         + "session opened for user u").append(n).append("(uid=110").append(n).append(") by (uid=0)\"}\n");
+        }
+        final Map<String, Object> mapping = decided(DraftMapping.draft(Map.of("auth.jsonl", lines.toString()),
+                "sshd", "Auth", "Prod", null, null, null));
+        mapping.put("unmatched", "skip");
+        // The host the agent would give.
+        final List<Object> common = new ArrayList<>((List<Object>) mapping.get("common"));
+        common.add(Map.of("path", "EventSource/Device/HostName", "value", "host-1"));
+        mapping.put("common", common);
+        final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA,
+                "4.1.0");
+        assertThat(result.problems()).as(String.valueOf(mapping)).isEmpty();
+        final String xml = "<map xmlns=\"http://www.w3.org/2013/XSL/json\"><map><string key=\"time\">"
+                           + "2026-11-20T10:00:00.000Z</string><string key=\"msg\">pam_unix(sshd:session): session "
+                           + "opened for user u0(uid=1100) by (uid=0)</string></map></map>";
+        final XmlElement events = transform(result.xslt().replace("stroom:format-date(", "string(")
+                .replace(", 'yyyy-MM-dd''T''HH:mm:ss.SSSX')", ")"), xml);
+        assertThat(invalid(events, XSD)).isEmpty();
+        assertThat(text(events, "Event/EventSource/User/Id")).isEqualTo("1100");
+        final Map<String, String> values = new LinkedHashMap<>();
+        events.iterElements(EVT, "Data").forEach(d -> values.put(d.get("Name"), d.get("Value")));
+        assertThat(values).containsEntry("uid_2", "0");
+    }
 }

@@ -188,6 +188,23 @@ class TestDraftPairs extends DraftFixtures {
     }
 
     @Test
+    void theSampleCheckReadsAKeyGivenAgainAsThatTimesPairOnly() {
+        // A key given twice (decided by the user 2026-12-02: uid, uid_2): the text between the two times is the other
+        // entries' to read, not the second time's, so words there are still said.
+        final IntFunction<String> body = n -> "uid=" + n + " user=alice" + n + " was here uid=0 src=10.0.0." + n;
+        final Map<String, Object> mapping = TestDraftMapping.decided(mappingOf(DraftMapping.draft(
+                List.of(lines(body)), "Gateway", "Gateway", "Test", null, null, null)));
+        assertThat(JsonValues.maps(mapping.get("extract"))).extracting(ex -> ex.get("names"))
+                .contains(List.of("uid_2"));
+        final List<Object> records = new ArrayList<>(LocalCheck.sampleRecords(mapping(mapping), lines(body), null)
+                .records());
+
+        assertThat(JsonValues.strings(LocalCheck.checkMapping(mapping(mapping), records).get("warnings")))
+                .anySatisfy(warning -> assertThat(warning).contains("leave text unread in 6 of 6 sample records",
+                        "was here"));
+    }
+
+    @Test
     void recordsWithoutTheTextHaveNothingLeftUnread() {
         // Seen in eval case 136: records of another source type lack the text a pairs entry reads, and the check
         // failed on them.
