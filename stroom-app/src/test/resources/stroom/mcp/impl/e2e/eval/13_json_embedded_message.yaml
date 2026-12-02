@@ -17,6 +17,8 @@ sample: |
   [{"host": "gw01", "received": "2026-10-01T10:00:02Z", "payload": "{\"ts\": \"2026-10-01T10:00:00Z\", \"level\": \"INFO\", \"msg\": \"user=alice action=LOGIN src=10.0.0.1 result=success\"}"},
    {"host": "gw01", "received": "2026-10-01T10:05:02Z", "payload": "{\"ts\": \"2026-10-01T10:05:00Z\", \"level\": \"WARN\", \"msg\": \"user=bob action=LOGIN src=10.0.0.9 result=failure\"}"},
    {"host": "gw02", "received": "2026-10-01T10:30:01Z", "payload": "{\"ts\": \"2026-10-01T10:30:00Z\", \"level\": \"INFO\", \"msg\": \"user=alice action=LOGOUT src=10.0.0.1 result=success\"}"}]
+# Decided 2026-12-01: the msg text is all pairs, each read (result typed as the outcome and kept as Data, the
+# vendor's word); no prose is left, so no Description is written from it.
 reference:
   mapping:
     input: json
@@ -32,9 +34,9 @@ reference:
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventSource/Client/IPAddress, field: src}
       - {path: EventSource/User/Id, field: user}
-      - {path: EventDetail/Description, xpath: "json-to-xml(*[@key='payload'])/*/*[@key='msg']"}
       - {path: EventDetail/Authenticate/User/Id, field: user}
       - {path: EventDetail/Authenticate/Outcome/Success, field: result, map: {success: "true", failure: "false"}}
+      - {path: EventDetail/Authenticate/Data, data_name: result, field: result}
     events:
       - name: logon
         when: [{field: action, equals: LOGIN}]
