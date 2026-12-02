@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.catalogue;
 
+import stroom.ai.impl.tools.IpAddresses;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult.DataToAccount;
@@ -94,6 +95,7 @@ final class PlacementCheck {
     private static final String DATA = "Data";
     private static final String SYSTEM = "System";
     private static final String UNKNOWN = "Unknown";
+    private static final String IP_ADDRESS = "/IPAddress";
     // The most distinct values a placement's check reads, and names when they fail.
     private static final int VALUES_READ = 2_000;
     private static final int SHOWN = 3;
@@ -1002,7 +1004,30 @@ final class PlacementCheck {
         if (entry.get(Placement.VALUE) != null) {
             return head + ": give a value the element takes";
         }
+        final String split = addressPortSplit(full, path, entry, values);
+        if (split != null) {
+            return head + ": " + split;
+        }
         return head + ": " + fix(bad, allowed, type) + ", or leave the field as Data (no placement)";
+    }
+
+    // An IP address element given addresses with ports, every one: the extract that splits them into the address
+    // and the port, and where each goes (eval case 136, Haiku 2026-12-01: the addresses refused with no word of
+    // splitting them); null otherwise.
+    private String addressPortSplit(final String full,
+                                    final String path,
+                                    final Map<String, Object> entry,
+                                    final List<String> values) {
+        if (!full.endsWith(IP_ADDRESS) || !(entry.get(Placement.FIELD) instanceof final String field)
+            || !IpAddresses.addressPorts(values)) {
+            return null;
+        }
+        final String port = path.substring(0, path.length() - IP_ADDRESS.length()) + "/Port";
+        return "its values are an address and a port: split them with an extract in the reading ("
+               + IpAddresses.splitExtract(field, values) + "), then place " + field + IpAddresses.ADDRESS_SUFFIX
+               + " at " + path + (schema.hasPath(full.substring(0, full.length() - IP_ADDRESS.length()) + "/Port")
+                ? " and " + field + IpAddresses.PORT_SUFFIX + " at " + port
+                : "");
     }
 
     private boolean valid(final String value,

@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.draft;
 
+import stroom.ai.impl.tools.IpAddresses;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.Condition;
@@ -88,6 +89,7 @@ public final class LocalCheck {
     // How [#ruleOf] names a drop rule: this, then its reason.
     static final String DROP = "drop: ";
 
+    private static final String IP_ADDRESS = "/IPAddress";
     private static final Pattern TOKEN = ToolText.re("^[A-Za-z][\\w.:-]{0,39}$");
     private static final Pattern WORD = ToolText.re("[A-Za-z_][\\w.-]*");
     // An element that holds a user's id, e.g. EventSource/User/Id, EventDetail/Authenticate/User/Id: without the
@@ -1698,14 +1700,31 @@ public final class LocalCheck {
                                     + " in " + count + " of the " + values.size() + " sample records: Stroom's "
                                     + "schema check refuses those events. " + (caseTransform != null
                         ? "They fit once " + caseTransform + "-cased: give the entry transform: " + caseTransform
-                        : "Map only the values that fit (an extract whose regex matches only them gives an empty "
-                          + "field otherwise), or map the field elsewhere (a name to a HostName, say)");
+                        : addressPortSplit(schema, entry, values).orElse("Map only the values that fit (an extract "
+                                + "whose regex matches only them gives an empty field otherwise), or map the field "
+                                + "elsewhere (a name to a HostName, say)"));
                 if (!out.contains(said)) {
                     out.add(said);
                 }
             }
         }
         return out;
+    }
+
+    // An IP address element given addresses with ports, every one: the extract that splits them into the address
+    // and the port, and where each goes (eval case 136, Haiku 2026-12-01: told only to map the values that fit).
+    private static Optional<String> addressPortSplit(final EventSchema schema,
+                                                     final FieldMapping entry,
+                                                     final List<String> values) {
+        if (!entry.path().endsWith(IP_ADDRESS) || !IpAddresses.addressPorts(values)) {
+            return Optional.empty();
+        }
+        final String port = entry.path().substring(0, entry.path().length() - IP_ADDRESS.length()) + "/Port";
+        return Optional.of("Their values are an address and a port: split them with an extract entry ("
+                           + IpAddresses.splitExtract(entry.field(), values) + "), then map " + entry.field()
+                           + IpAddresses.ADDRESS_SUFFIX + " to " + entry.path() + (schema.hasPath(port)
+                ? " and " + entry.field() + IpAddresses.PORT_SUFFIX + " to " + port
+                : "") + ", in place of " + entry.field());
     }
 
     // "lower" or "upper" if every value fits one of the patterns once so cased, else null.

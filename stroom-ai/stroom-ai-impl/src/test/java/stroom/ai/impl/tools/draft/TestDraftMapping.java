@@ -1076,6 +1076,50 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aFieldNamedForAnAddressHoldingAddressesWithPortsIsSplitByAnExtract() {
+        // Eval case 136 (2026-12-01): addresses with ports refused as IP addresses; the draft splits them as it reads
+        // a text's pairs, into the address and the port.
+        final String lines = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "action", "login",
+                        "src", "10.0.0." + n + ":5040" + n)))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> drafted = draft(List.of(lines), "");
+
+        final Map<String, Object> mapping = mappingOf(drafted);
+        assertThat(JsonValues.maps(mapping.get("extract"))).contains(map("field", "src", "regex", "^(.+):(\\d+)$",
+                "names", List.of("src.address", "src.port")));
+        assertThat(JsonValues.maps(mapping.get("common")))
+                .contains(map("path", "EventSource/Client/IPAddress", "field", "src.address"),
+                        map("path", "EventSource/Client/Port", "field", "src.port"));
+        assertThat(DraftFixtures.notes(drafted)).anyMatch(note -> note.startsWith("'src' holds an address and a "
+                                                                                + "port"))
+                .noneMatch(note -> note.startsWith("Worth a look: 'src'"));
+        // The sample check finds both parts as the schema takes them, and the generator takes them (the sample's
+        // other gaps, a host and a user, aside).
+        final List<Object> records = new ArrayList<>(DraftMapping.records(Map.of("s", lines), null).records());
+        assertThat(LocalCheck.checkSchemaValues(mapping(mapping), records, SCHEMA)).isEmpty();
+        assertThat(generate(mapping, SCHEMA, "4.1.0").problems()).noneMatch(problem -> problem.contains("src")
+                                                                                    || problem.contains("Client"));
+    }
+
+    @Test
+    void aFieldNamedForAnAddressHoldingSomeValuesWithoutAPortIsOnlyNoted() {
+        final String lines = IntStream.range(0, 4)
+                .mapToObj(n -> ToolJson.dumps(Map.of("time", "2026-11-20T10:0" + n + ":00Z", "action", "login",
+                        "src", n == 0
+                                ? "gateway"
+                                : "10.0.0." + n + ":5040" + n)))
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Object> drafted = draft(List.of(lines), "");
+
+        assertThat(mappingOf(drafted)).doesNotContainKey("extract");
+        assertThat(DraftFixtures.notes(drafted)).anyMatch(note -> note.startsWith("Worth a look: 'src'")
+                                                                && note.contains("aren't IP addresses"));
+    }
+
+    @Test
     void theRuleForTheRestAlwaysHasAnActionElement() {
         // Seen: every field mapped already left the catch-all with nothing, and the whole mapping failed.
         for (final String name : List.of("csv_quoted", "json_lines", "xml_records")) {

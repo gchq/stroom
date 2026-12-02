@@ -220,6 +220,29 @@ class TestPlacementCheck {
     }
 
     @Test
+    void addressesWithPortsPlacedAtAnIpAddressAreGivenTheExtractThatSplitsThem() {
+        // Eval case 136 (Haiku, 2026-12-01): '203.0.113.10:443' refused at Destination/Device/IPAddress with no
+        // word of splitting it into the address and the port.
+        final List<String> lines = List.of(
+                line("Connect", "UserId", "jo@acme.com", "Vserver", "203.0.113.10:443"),
+                line("Connect", "UserId", "jo@acme.com", "Vserver", "203.0.113.11:8443"));
+        final CatalogueSample sample = CatalogueSample.read(READING, String.join("\n", lines), null,
+                LocalCheck.JSON_PARSER_CUT, null);
+        final EventType connect = type("Connect-Session", "Network/Connect", "Connect", List.of(
+                placement("Source/Device/HostName", "event.UserId"),
+                placement("Destination/Device/IPAddress", "event.Vserver")));
+
+        final List<String> said = said(CatalogueCheck.check(catalogue(connect), sample, SCHEMA).problems());
+
+        assertThat(said).singleElement().asString()
+                .contains("Destination/Device/IPAddress", "'203.0.113.10:443'")
+                .contains("its values are an address and a port: split them with an extract in the reading ("
+                          + "{field: 'event.Vserver', regex: '^(.+):(\\d+)$', names: ['event.Vserver.address', "
+                          + "'event.Vserver.port']}), then place event.Vserver.address at Destination/Device/IPAddress "
+                          + "and event.Vserver.port at Destination/Device/Port");
+    }
+
+    @Test
     void aValueOutsideAnEnumerationIsRefusedWithAMapSuggested() {
         final EventType logon = EventType.builder()
                 .typeId("Authenticate-Logon")

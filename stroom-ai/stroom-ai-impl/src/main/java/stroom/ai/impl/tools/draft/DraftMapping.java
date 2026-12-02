@@ -42,6 +42,7 @@ import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.sample.XmlFields;
 import stroom.ai.impl.tools.sample.XmlTree;
+import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -2566,14 +2567,16 @@ public final class DraftMapping {
                 }
                 if (address) {
                     // Not a name the Generator takes (a Windows event's Source).
-                    names.stream().filter(n -> !taken.contains(n) && named.test(n) && !fits.test(n)
-                                               && !generatorCandidate(n)).findFirst()
-                            .ifPresent(n -> notes.add("Worth a look: " + ToolText.repr(n) + " is named as "
-                                                      + home.path() + " would be, but its values aren't IP "
-                                                      + "addresses (e.g. "
-                                                      + ToolText.repr(values.get(n).getFirst()) + "): not placed "
-                                                      + "there; map it to the element that means it, or keep it as "
-                                                      + "Data."));
+                    final String unfit = names.stream().filter(n -> !taken.contains(n) && named.test(n)
+                                                                    && !fits.test(n) && !generatorCandidate(n))
+                            .findFirst()
+                            .orElse(null);
+                    if (unfit != null && !splitAddressPort(unfit, home.path(), fits)) {
+                        notes.add("Worth a look: " + ToolText.repr(unfit) + " is named as " + home.path() + " would "
+                                  + "be, but its values aren't IP addresses (e.g. "
+                                  + ToolText.repr(values.get(unfit).getFirst()) + "): not placed there; map it to "
+                                  + "the element that means it, or keep it as Data.");
+                    }
                 }
                 final String field = names.stream()
                         .filter(n -> !taken.contains(n) && fits.test(n))
@@ -2602,6 +2605,42 @@ public final class DraftMapping {
                           + "Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the "
                           + "sender's address, only when the record names none.");
             }
+        }
+
+        // A field named for an address whose values are every one an address with a port, where no field fits the
+        // address's element: split by an extract as a text's pairs are read (<field>.address, <field>.port), the
+        // address placed there and the port beside it (eval case 136, 2026-12-01: '203.0.113.10:443' refused by the
+        // schema's IP pattern). False, and nothing done, otherwise.
+        @SuppressWarnings("unchecked")
+        private boolean splitAddressPort(final String field, final String path, final Predicate<String> fits) {
+            // A placeholder for none (`-`, `N/A`) is no value either way: the extract leaves it unread.
+            final List<String> held = NullSafe.list(values.get(field)).stream()
+                    .filter(value -> !Placeholders.isKnown(ToolText.strip(value)))
+                    .toList();
+            if (!IpAddresses.addressPorts(held) || names.stream().anyMatch(n -> !taken.contains(n) && fits.test(n))) {
+                return false;
+            }
+            final String address = field + IpAddresses.ADDRESS_SUFFIX;
+            final String port = field + IpAddresses.PORT_SUFFIX;
+            final Map<String, Object> split = dict(FIELD, field, "regex", IpAddresses.splitRegex(held), NAMES,
+                    new ArrayList<>(List.of(address, port)));
+            withPairs(records, List.of(split), matches);
+            ((List<Map<String, Object>>) mapping.computeIfAbsent(EXTRACT, k -> new ArrayList<>())).add(split);
+            survey();
+            taken.add(field);
+            notMapped.add(field);
+            common.add(readFrom(dict(PATH, path, FIELD, address), List.of(address)));
+            final String portPath = path.substring(0, path.lastIndexOf('/')) + "/Port";
+            final boolean portFree = common.stream().noneMatch(e -> portPath.equals(e.get(PATH)));
+            if (portFree) {
+                common.add(readFrom(dict(PATH, portPath, FIELD, port), List.of(port)));
+            }
+            notes.add(ToolText.repr(field) + " holds an address and a port (e.g. "
+                      + ToolText.repr(held.getFirst()) + "): split through extract into '" + address + "' ("
+                      + path + ")" + (portFree
+                    ? " and '" + port + "' (" + portPath + ")"
+                    : " and '" + port + "'") + "; the field itself isn't mapped.");
+            return true;
         }
 
         // A field named as Generator might be ([FieldHomes#GENERATOR_NAMES]) whose values read as the names of

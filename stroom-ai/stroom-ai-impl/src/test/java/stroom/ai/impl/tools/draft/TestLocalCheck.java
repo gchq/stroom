@@ -757,6 +757,31 @@ class TestLocalCheck extends DraftFixtures {
     }
 
     @Test
+    void addressesWithPortsAreGivenTheExtractThatSplitsThem() {
+        // Eval case 136 (Haiku, 2026-12-01): '203.0.113.10:443' refused at Device/IPAddress, told only to map the
+        // values that fit.
+        final TranslationMapping mapping = mapping(json("""
+                {"input": "json", "json_layout": "lines",
+                 "common": [{"path": "EventSource/Device/IPAddress", "field": "vserver"},
+                            {"path": "EventDetail/TypeId", "value": "x"}],
+                 "events": [{"name": "x", "fields": [{"path": "EventDetail/Authenticate/Action",
+                                                      "value": "Logon"}]}]}"""));
+        final List<Object> records = List.of(map("vserver", "203.0.113.10:443"), map("vserver", "[2001:db8::1]:80"));
+
+        assertThat(LocalCheck.checkSchemaValues(mapping, records, SCHEMA)).singleElement().asString()
+                .contains("Their values are an address and a port")
+                .contains("{field: 'vserver', regex: '^\\[?([^\\]]+)\\]?:(\\d+)$', names: "
+                          + "['vserver.address', 'vserver.port']}")
+                .contains("EventSource/Device/IPAddress", "EventSource/Device/Port")
+                .doesNotContain("Map only the values that fit");
+        // Some values without a port: the usual words.
+        assertThat(LocalCheck.checkSchemaValues(mapping, List.of(map("vserver", "203.0.113.10:443"),
+                map("vserver", "gateway")), SCHEMA)).singleElement().asString()
+                .contains("Map only the values that fit")
+                .doesNotContain("an address and a port");
+    }
+
+    @Test
     void extractedValuesAreCheckedAgainstTheSchemasPatterns() {
         // Seen: SecretServer's fields, read from its message's key/value pairs, were never checked (only the
         // record's own fields were), so a value the schema refuses would have failed only at stepping.

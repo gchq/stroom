@@ -17,7 +17,9 @@
 package stroom.ai.impl.tools;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /// IP addresses as the tools check a document's values: an IPv4 address of four decimal octets with no leading
 /// zeros, or an IPv6 address (at most one `::`, an IPv4 address as its last part, an optional `%scope`).
@@ -25,6 +27,14 @@ import java.util.List;
 public final class IpAddresses {
 
     private static final int HEXTETS = 8;
+    private static final int MAX_PORT = 65_535;
+    /// The suffix of the field an address with a port gives its address as, when split.
+    public static final String ADDRESS_SUFFIX = ".address";
+    /// The suffix of the field an address with a port gives its port as, when split.
+    public static final String PORT_SUFFIX = ".port";
+    // A host name: labels of letters, digits and hyphens, one with a letter (so `12:30` is no host and port).
+    private static final Pattern HOST = Pattern.compile("(?=.*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+                                                        + "(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*");
 
     private IpAddresses() {
         // Static only.
@@ -149,9 +159,76 @@ public final class IpAddresses {
         return true;
     }
 
+    /// An address with a port, as a field may hold one where an element takes the address alone (eval case 136,
+    /// 2026-12-01: `203.0.113.10:443` refused by the schema's IP pattern): an IPv4 address, an IPv6 address in
+    /// brackets, or a host name, then `:` and a port of 0 to 65535.
+    ///
+    /// @param text A text.
+    /// @return Its address and port, or null if it is not one.
+    public static AddressPort addressPort(final String text) {
+        final String stripped = text == null
+                ? ""
+                : text.strip();
+        final int colon = stripped.lastIndexOf(':');
+        if (colon <= 0 || colon == stripped.length() - 1) {
+            return null;
+        }
+        final String port = stripped.substring(colon + 1);
+        if (port.length() > 5 || !port.chars().allMatch(c -> c >= '0' && c <= '9')
+            || Integer.parseInt(port) > MAX_PORT) {
+            return null;
+        }
+        final String before = stripped.substring(0, colon);
+        if (before.startsWith("[") && before.endsWith("]")) {
+            final String inside = before.substring(1, before.length() - 1);
+            return isIpv6(inside)
+                    ? new AddressPort(inside, port)
+                    : null;
+        }
+        return isIpv4(before) || HOST.matcher(before).matches()
+                ? new AddressPort(before, port)
+                : null;
+    }
+
+    /// @param values A field's values.
+    /// @return True if there are some and every one is an address with a port ([#addressPort(String)]).
+    public static boolean addressPorts(final Collection<String> values) {
+        return values != null && !values.isEmpty() && values.stream().allMatch(value -> addressPort(value) != null);
+    }
+
+    /// @param values Addresses with ports ([#addressPorts(Collection)]).
+    /// @return The regex an extract splits them with into the address and the port: the brackets of an IPv6
+    /// address left out of the address when some are bracketed.
+    public static String splitRegex(final Collection<String> values) {
+        return values.stream().anyMatch(value -> value.strip().startsWith("["))
+                ? "^\\[?([^\\]]+)\\]?:(\\d+)$"
+                : "^(.+):(\\d+)$";
+    }
+
+    /// @param field  A field holding addresses with ports.
+    /// @param values Its values.
+    /// @return The extract entry that splits them, as words for a note: `{field: 'f', regex: '^(.+):(\d+)$',
+    /// names: ['f.address', 'f.port']}`.
+    public static String splitExtract(final String field, final Collection<String> values) {
+        return "{field: '" + field + "', regex: '" + splitRegex(values) + "', names: ['" + field + ADDRESS_SUFFIX
+               + "', '" + field + PORT_SUFFIX + "']}";
+    }
+
     private static boolean hextet(final String text) {
         return !text.isEmpty() && text.length() <= 4 && text.chars().allMatch(c -> (c >= '0' && c <= '9')
                                                                                    || (c >= 'a' && c <= 'f')
                                                                                    || (c >= 'A' && c <= 'F'));
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An address and its port.
+    ///
+    /// @param address The address, an IPv6 one without its brackets.
+    /// @param port    The port.
+    public record AddressPort(String address, String port) {
+
     }
 }
