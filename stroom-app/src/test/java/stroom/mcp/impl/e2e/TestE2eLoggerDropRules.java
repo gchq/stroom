@@ -41,10 +41,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// in external testing, 2026-11-26; records shaped like the tester's, [LoggerFeed]): each record's `event` is JSON
 /// text naming its logger and appender, some longer than the JSONParser's `stringTruncateLength`.
 ///
-/// - B: a catalogue drop rule (`drop: true`) on `event.appender_ref` is refused: for the cut held event (its long
-///   records), and, with `appender_ref` recorded as the source type field, for that too; each said plainly.
-/// - C: after that refusal, the catch-all is put to the user as ever, and declining it tells the agent its proposal
-///   wasn't recorded and to correct it, rather than sending it back to the same proposal.
+/// - B: a catalogue drop rule (`drop: true`) on `event.appender_ref` is recorded, worth a look, for the cut held
+///   event (its long records; a refusal until 2026-12-03, when the user decided the long values choice decides
+///   them); with `appender_ref` recorded as the source type field it is refused for that; each said plainly.
+/// - C: after a refused drop rule, the catch-all is put to the user as ever, and declining it tells the agent its
+///   proposal wasn't recorded and to correct it, rather than sending it back to the same proposal.
 /// - D: a mapping's `drop_when` on `event.logger_name` (negated, and positive) and an events rule with `drop: true`,
 ///   built and processed: the long records are missed alike, as the build now warns.
 @SuppressWarnings("unchecked")
@@ -52,6 +53,8 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
 
     private static final int RECORDS = 120;
     private static final String APPENDER = "event.appender_ref";
+    // The appender as an agent might misspell it: no record has it, so a drop rule on it is refused.
+    private static final String MISSPELT_APPENDER = "event.appenderRef";
     private static final String LOGGER = "event.logger_name";
     private static final String EVENT_TYPE = "event.eventType";
     private static final List<String> DROPPED_APPENDERS = List.of("CATALINA", "APPLICATION");
@@ -67,7 +70,8 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
              {"path": "EventSource/Device/HostName", "field": "host"}]""";
 
     // B, appender_ref recorded as the build's source type field (the survey offers it): the drop rule's condition
-    // on it is refused for that, and for the held event the string cut leaves unreadable on its long records.
+    // on it is refused for that, said in refused (each proposal recorded on its own merits since 2026-12-03); the
+    // held event the string cut leaves unreadable on its long records is no longer a reason to refuse it.
     @Test
     void aDropRuleOnTheAppenderRecordedAsTheSourceTypeFieldIsRefusedSayingWhy() {
         final String build = "drop-src-1";
@@ -87,32 +91,34 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
 
         final String reply = proposedText(build, raw, List.of(dropRule()));
         assertThat(reply).contains("\"recorded\":false");
-        assertThat(problemsOf(reply, DROP_RULE)).as("why the drop rule is refused").hasSize(2)
-                .anySatisfy(problem -> assertThat(problem).contains("event.appender_ref",
-                        "the build's source type field (event>appender_ref, recorded by the survey"))
-                .anySatisfy(problem -> assertThat(problem).contains("'event' is longer than stringTruncateLength",
-                        "on 20 record(s)", "never drops them"));
+        assertThat(refusedOf(reply, DROP_RULE)).as("why the drop rule is refused").singleElement().asString()
+                .contains("event.appender_ref",
+                        "the build's source type field (event>appender_ref, recorded by the survey");
     }
 
-    // B, a feed of one source: the drop rule's condition on the appender inside the held event, refused because
-    // the string cut leaves the held event unreadable on its 20 long records (stack traces), saying so.
+    // B, a feed of one source: the drop rule's condition on the appender inside the held event, recorded but worth
+    // a look because the string cut leaves the held event unreadable on its 20 long records (stack traces), saying
+    // so (decided by the user 2026-12-03: no longer a refusal; the long values choice decides those records).
     @Test
-    void aDropRuleOnTheAppenderOfAFeedOfOneSourceIsRefusedForTheCutHeldEvent() {
+    void aDropRuleOnTheAppenderOfAFeedOfOneSourceIsRecordedWorthALookForTheCutHeldEvent() {
         final String build = "drop-one-1";
         final List<Long> raw = oneSource(build, "E2E-DROP-ONE");
         json(CATALOGUE, args("build", build, "stream_ids", raw));
         assertThat(proposedText(build, raw, catalogue())).contains("\"recorded\":true");
 
         final String reply = proposedText(build, raw, List.of(dropRule()));
-        assertThat(reply).contains("\"recorded\":false");
-        assertThat(problemsOf(reply, DROP_RULE)).as("why the drop rule is refused").singleElement().asString()
-                .contains("'event' is longer than stringTruncateLength", "on 20 record(s)",
-                        "appender_ref among them", "never drops them");
+        assertThat(reply).contains("\"recorded\":true");
+        assertThat(problemsOf(reply, DROP_RULE)).as("the drop rule not refused").isEmpty();
+        assertThat(worthALookOf(reply, DROP_RULE)).as("why the drop rule is worth a look").singleElement().asString()
+                .contains("'event' is longer than stringTruncateLength", "on 20 sample record(s)",
+                        "appender_ref among them", "never drops them", "Recorded, worth a look",
+                        "the user's choice for long values");
     }
 
-    // C: the event types confirmed and the catch-all next, the drop rule for the rest refused (B). Put to the user
-    // then, the catch-all's form showed the same records becoming Unknown, and its decline sent the agent back to
-    // the same drop proposal.
+    // C: the event types confirmed and the catch-all next, the drop rule for the rest refused (naming a field the
+    // records don't have: the cut held event is no longer a refusal since 2026-12-03). Put to the user then, the
+    // catch-all's form showed the same records becoming Unknown, and its decline sent the agent back to the same
+    // drop proposal.
     @Test
     void theCatchAllAfterARefusedDropRuleIsShownAndItsDeclineSaysTheProposalWasNotRecorded() {
         final String build = "drop-all-1";
@@ -120,7 +126,8 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
         json(CATALOGUE, args("build", build, "stream_ids", raw));
         proposedText(build, raw, catalogue());
         confirmedUntilTheCatchAll(build);
-        assertThat(proposedText(build, raw, List.of(dropRule()))).contains("\"recorded\":false");
+        assertThat(proposedText(build, raw, List.of(dropRuleOn(MISSPELT_APPENDER))))
+                .contains("\"recorded\":false");
 
         final List<String> rounds = catchAllDeclined(build);
         assertThat(rounds).as("the catch-all not held over the refused proposal")
@@ -131,7 +138,8 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
                 .contains("Uncatalogued records: 60", "Held values that don't parse: 20 of the uncatalogued records"));
         assertThat(rounds.getLast()).as("what the agent is told of the decline")
                 .contains("The user declined the catch-all", "Your latest proposals for them were not recorded",
-                        "stringTruncateLength", "Correct those proposals", "rather than asking the user again");
+                        "no record has the field " + MISSPELT_APPENDER, "Correct those proposals",
+                        "rather than asking the user again");
     }
 
     // D: drop_when on the logger inside the held event (negated, and positive) and an events rule with drop: true,
@@ -234,10 +242,15 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
 
     // The user's drop rule for the operational appenders, as the agent proposed it.
     private static Map<String, Object> dropRule() {
+        return dropRuleOn(APPENDER);
+    }
+
+    // The drop rule for the operational appenders, its condition on the field given.
+    private static Map<String, Object> dropRuleOn(final String appender) {
         return args("op", "add", "type_id", DROP_RULE, "title", "Operational logs",
                 "description", "Tomcat and application operational records, dropped as the user said",
                 "drop", true, "basis", "user_confirmed", "confidence", "high", "event_detail", "Process",
-                "recognised_by", List.of(args("when", List.of(args("field", APPENDER, "one_of",
+                "recognised_by", List.of(args("when", List.of(args("field", appender, "one_of",
                         DROPPED_APPENDERS)), "names", List.of())));
     }
 
@@ -285,6 +298,24 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
     private static List<String> problemsOf(final String reply, final String typeId) {
         final Map<String, Object> result = (Map<String, Object>) ToolJson.loads(reply);
         return list(checkOf(result), "problems").stream()
+                .filter(problem -> typeId.equals(problem.get("type_id")))
+                .map(problem -> String.valueOf(problem.get("problem")))
+                .toList();
+    }
+
+    // Why a catalogue answer says one proposal (by its TypeId) was refused.
+    private static List<String> refusedOf(final String reply, final String typeId) {
+        final Map<String, Object> result = (Map<String, Object>) ToolJson.loads(reply);
+        return list(result, "refused").stream()
+                .filter(refused -> typeId.equals(refused.get("type_id")))
+                .map(refused -> String.valueOf(refused.get("why")))
+                .toList();
+    }
+
+    // What a catalogue answer says is worth a look of one event type (or drop rule).
+    private static List<String> worthALookOf(final String reply, final String typeId) {
+        final Map<String, Object> result = (Map<String, Object>) ToolJson.loads(reply);
+        return list(checkOf(result), "worth_a_look").stream()
                 .filter(problem -> typeId.equals(problem.get("type_id")))
                 .map(problem -> String.valueOf(problem.get("problem")))
                 .toList();
