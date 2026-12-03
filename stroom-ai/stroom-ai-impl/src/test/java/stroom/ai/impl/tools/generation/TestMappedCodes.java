@@ -165,6 +165,58 @@ class TestMappedCodes extends XsltRuns {
     }
 
     @Test
+    void aCodeOutsideEventDetailWithNoAncestorTakingADataIsNotKept() {
+        // Decided by the user (2026-12-03): no fall back to the rule's action element. 3.5.2's EventTime takes no
+        // Data (Event's own Data is no ancestor's: the paths are below Event).
+        assertThat(SCHEMA_352.hasPath("EventTime/Data")).isFalse();
+        final TranslationMapping mapping = typed(plus(LOGON, json("""
+                {"path": "EventTime/TimeSource", "field": "clock",
+                 "map": {"n": "NTP"}, "default": "Other"}""")));
+
+        assertThat(MappedCodes.kept(mapping, SCHEMA_352)).isSameAs(mapping);
+        assertThat(EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA_352)).doesNotContain("as read (the code mapped");
+        // Where the schema gives an ancestor a Data (4.1.0's EventTime), it is kept there.
+        assertThat(MappedCodes.kept(mapping, SCHEMA).events().getFirst().fields())
+                .filteredOn(entry -> "clock".equals(entry.dataName()))
+                .extracting(FieldMapping::path)
+                .containsExactly("EventTime/Data");
+    }
+
+    @Test
+    void aRuleWritingTheCommonCodeItselfCarriesItOnce() {
+        // A rule keeping env_code as Data of its own, and one writing the field as it is: neither event also gets
+        // the kept code.
+        final List<Map<String, Object>> asData = plus(LOGON, json("""
+                {"path": "EventDetail/Authenticate/Data", "data_name": "env_code", "field": "env_code"}"""));
+        final List<Map<String, Object>> asItIs = plus(LOGON, json("""
+                {"path": "EventDetail/Authenticate/Outcome/Description", "field": "env_code"}"""));
+        final TranslationMapping mapping = environmentMapped(List.of(
+                rule("logon", List.of(equalsCondition("action", "login")), asData),
+                rule("keepalive", List.of(equalsCondition("action", "keepalive")), asItIs),
+                rule("other", List.of(), json("""
+                        [{"path": "EventDetail/TypeId", "value": "Other"},
+                         {"path": "EventDetail/Unknown/Data", "data_name": "action", "field": "action"}]"""))));
+        final String records = ENVIRONMENT_RECORDS.replace("</records>", """
+                <record><data name="time" value="2026-09-28T10:02:00.000Z"/><data name="action" value="other"/>\
+                <data name="user" value="carol"/><data name="env_code" value="tst"/></record>
+                </records>""");
+
+        final XsltGenerator.Generated generated = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
+        assertThat(generated.problems()).isEmpty();
+        final XmlElement output = transform(generated.xslt(), records);
+        final List<XmlElement> events = children(output, "Event");
+
+        assertThat(events).hasSize(3);
+        assertThat(dataNamed(events.get(0), "env_code")).containsExactly("prd");
+        assertThat(dataOf(descendant(events.get(0), "System"))).doesNotContainKey("env_code");
+        assertThat(dataNamed(events.get(1), "env_code")).isEmpty();
+        assertThat(text(descendant(events.get(1), "Outcome"), "Description")).isEqualTo("xyz");
+        // The rule that doesn't write it keeps the code beside System/Environment.
+        assertThat(dataOf(descendant(events.get(2), "System"))).containsEntry("env_code", "tst");
+        assertThat(invalid(output, XSD)).isEmpty();
+    }
+
+    @Test
     void theDocumentationSaysTheKeptCodeComesFromTheMapping() {
         // Testing note 4 (2026-12-03): the documentation read the mapping without the kept codes, so the Data's From
         // said "not in the mapping (added by hand, or by a later step)".
@@ -189,6 +241,11 @@ class TestMappedCodes extends XsltRuns {
 
     // The base mapping with System/Environment read from env_code through a map with a default.
     private static TranslationMapping environmentMapped() {
+        return environmentMapped(null);
+    }
+
+    // It with the rules given, or the base mapping's for null.
+    private static TranslationMapping environmentMapped(final List<Map<String, Object>> rules) {
         final List<Map<String, Object>> common = new ArrayList<>();
         for (final Map<String, Object> entry : BASE) {
             if (!"EventSource/System/Environment".equals(entry.get("path"))) {
@@ -198,7 +255,17 @@ class TestMappedCodes extends XsltRuns {
         common.add(json("""
                 {"path": "EventSource/System/Environment", "field": "env_code",
                  "map": {"prd": "Production", "tst": "Test"}, "default": "Unknown"}"""));
-        return mapping(with("common", common));
+        return rules == null
+                ? mapping(with("common", common))
+                : mapping(with("common", common, "events", rules));
+    }
+
+    // The Values of every Data of that Name anywhere in an event.
+    private static List<String> dataNamed(final XmlElement event, final String name) {
+        return event.iterElements(EVT, "Data").stream()
+                .filter(data -> name.equals(data.get("Name")))
+                .map(data -> data.get("Value"))
+                .toList();
     }
 
     private static Map<String, String> dataOf(final XmlElement element) {
