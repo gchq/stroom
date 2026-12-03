@@ -402,6 +402,20 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void anEventDetailOfDataBelowAnActionElementIsRefusedByItsTypeId() {
+        // Eval case 136 (2026-12-03): event_detail Network/Data recorded, and refused only once the translation was
+        // built (Data is no action element: the schema lets Network hold Data, and Data holds Data).
+        final Map<String, Object> refused = propose(List.of(type("Network-Session", "Network/Data", "high",
+                "login")));
+
+        assertThat(refused).containsEntry("recorded", false);
+        assertThat(String.valueOf(refused.get("not_recorded"))).contains("Network-Session",
+                "'Network/Data' is not an EventDetail action element: Data holds values kept as Data, not what "
+                + "happened. 'Network' needs its action below it: ");
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).isEmpty();
+    }
+
+    @Test
     void placementsAreCheckedWithTheProposalsAndKeptInTheSourceNotesRowByRow() {
         // Decided by the user 2026-11-21 (chat 182: affected given as a field the records spell otherwise, accepted
         // unchecked).

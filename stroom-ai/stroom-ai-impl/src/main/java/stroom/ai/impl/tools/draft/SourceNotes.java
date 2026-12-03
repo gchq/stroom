@@ -72,7 +72,9 @@ public final class SourceNotes {
     private static final Pattern FAILURE = Pattern.compile(
             "\\b(fail(ed|ure)?|denied|den(y|ies)|reject(ed)?|block(ed)?|error|invalid|locked)\\b",
             Pattern.CASE_INSENSITIVE);
-    private static final Set<String> NOT_ACTIONS = Set.of("TypeId", "Description", "Classification", "Purpose");
+    private static final String DATA = "Data";
+    private static final Set<String> NOT_ACTIONS = Set.of("TypeId", "Description", "Classification", "Purpose",
+            DATA);
     private static final Set<String> ALLOW_OR_DENY = Set.of("allow", "allowed", "accept", "permit", "deny",
             "denied", "block", "blocked", "drop", "reject", "traffic");
     private static final String UNKNOWN = "Unknown";
@@ -311,6 +313,18 @@ public final class SourceNotes {
             chain = resolved.subList(1, resolved.size());
         } catch (final IllegalArgumentException e) {
             chain = null;
+        }
+        final List<String> steps = NullSafe.list(chain).stream().map(Child::name).toList();
+        final int data = steps.indexOf(DATA);
+        if (data > 0) {
+            // Data below an action element (Network/Data: the schema lets an element hold Data, and Data holds Data):
+            // values kept, never the action (seen in eval case 136, refused only once the translation was built).
+            final String parent = String.join("/", steps.subList(0, data));
+            final String parentProblem = detailProblem(schema, parent);
+            return "'" + given + "' is not an EventDetail action element: Data holds values kept as Data, not what "
+                   + "happened. " + (parentProblem != null
+                    ? parentProblem
+                    : "Give " + parent + " as the event_detail.");
         }
         if (chain == null || chain.isEmpty() || NOT_ACTIONS.contains(chain.getFirst().name())) {
             final String hint = ALLOW_OR_DENY.contains(given.split("/")[0].toLowerCase(Locale.ROOT))

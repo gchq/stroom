@@ -100,6 +100,20 @@ class TestSourceNotes {
     }
 
     @Test
+    void dataBelowAnActionElementIsNoActionElement() {
+        // Eval case 136 (2026-12-03): event_detail Network/Data recorded (the schema lets Network hold Data, and Data
+        // holds Data), refused only once the translation was built.
+        assertThat(CHECK.apply("Network/Data")).isEqualTo("'Network/Data' is not an EventDetail action element: "
+                                                          + "Data holds values kept as Data, not what happened. "
+                                                          + CHECK.apply("Network"));
+        assertThat(CHECK.apply("Network")).contains("Network/Permit");
+        assertThat(CHECK.apply("Authenticate/Data")).isEqualTo("'Authenticate/Data' is not an EventDetail action "
+                                                               + "element: Data holds values kept as Data, not what "
+                                                               + "happened. Give Authenticate as the event_detail.");
+        assertThat(CHECK.apply("Data")).contains("'Data' is not an EventDetail action element");
+    }
+
+    @Test
     void theDraftPlacesTheFieldsTheDocumentationPlaces() {
         final List<Map<String, Object>> events = new ArrayList<>(List.of(other()));
         final Map<String, Object> mapping = mapping(new ArrayList<>(List.of(entry("path", "EventSource/User/Id",
