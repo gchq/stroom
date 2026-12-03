@@ -423,4 +423,26 @@ class TestRecordSplitter {
         assertThat(chunk.parsedAt(1)).containsEntry("logger_name", "a.B");
         assertThat(chunk.parsedAt(2)).isNull();
     }
+
+    @Test
+    void aHeadOfOneRecordLongerThanTheReadSaysSoAndIsNotCef() {
+        // Seen in testing (2026-12-03): a JSON line holding a multi-megabyte image, cut by the read with no line
+        // end, split into no record and called CEF.
+        final String head = "{\"user\": \"u1\", \"image\": \"data:image/png;base64," + "QUJD".repeat(5_000);
+
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(head, 100, true);
+
+        assertThat(chunk.format()).isNotEqualTo(SampleProfiler.CEF_FORMAT);
+        assertThat(chunk.records()).isEmpty();
+        assertThat(chunk.note()).isEqualTo("its first record is longer than the read (20,047 characters, with no "
+                                           + "line end): no whole record was read");
+    }
+
+    @Test
+    void aWholeHeadOfOneLineWithNoLineEndIsARecord() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split("plain text with no line end", 100, false);
+
+        assertThat(chunk.records()).containsExactly("plain text with no line end");
+        assertThat(chunk.note()).isNull();
+    }
 }

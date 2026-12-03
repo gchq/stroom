@@ -778,4 +778,11 @@ class TestSampleProfiler {
             return e.getMessage();
         }
     }
+
+    @Test
+    void noLinesAreNotCef() {
+        // Seen in testing (2026-12-03): no whole line met every line format's share of none, CEF first.
+        assertThat(SampleProfiler.profile("").get("format")).isNotEqualTo(SampleProfiler.CEF_FORMAT);
+        assertThat(SampleProfiler.profile("\n\n").get("format")).isNotEqualTo(SampleProfiler.CEF_FORMAT);
+    }
 }

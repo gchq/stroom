@@ -18,6 +18,8 @@ package stroom.ai.impl.tools.sample;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /// The lines of a text read through from its start for a sample, as [RecordStream] reads one-record-a-line text but
@@ -78,6 +80,9 @@ public final class LineStream {
     /// @param ended              True if the text was read to its end.
     /// @param timedOut           True if time ran out first.
     /// @param full               True if reading stopped at the budget.
+    /// @param bytesThrough       How many bytes of the text, as UTF-8, its lines read through (kept or left out)
+    ///                           take: where in it reading stopped, at a line's end.
+    /// @param leftOut            The numbers (zero-based, among its non-blank lines) of the lines left out, in order.
     public record Read(String text,
                        long lines,
                        long seen,
@@ -87,7 +92,9 @@ public final class LineStream {
                        String longestSkippedPath,
                        boolean ended,
                        boolean timedOut,
-                       boolean full) {
+                       boolean full,
+                       long bytesThrough,
+                       List<Long> leftOut) {
 
     }
 
@@ -109,6 +116,10 @@ public final class LineStream {
         private long longestSkippedText;
         private String longestSkippedPath;
         private boolean full;
+        // The current line's bytes as UTF-8, and those of the lines read through before it.
+        private long lineBytes;
+        private long bytesThrough;
+        private final List<Long> leftOut = new ArrayList<>();
 
         private Collector(final int maxLineChars, final int budget) {
             this.maxLineChars = maxLineChars;
@@ -117,6 +128,7 @@ public final class LineStream {
 
         // True once reading is to stop.
         private boolean accept(final char c) {
+            lineBytes += utf8Bytes(c);
             if (c == '\n') {
                 if (!skipping) {
                     line.append(c);
@@ -153,6 +165,9 @@ public final class LineStream {
             }
             if (skipping) {
                 skipped++;
+                if (!blank) {
+                    leftOut.add(seen - 1);
+                }
                 largestSkipped = Math.max(largestSkipped, length);
                 if (strings.longest() > longestSkippedText) {
                     longestSkippedText = strings.longest();
@@ -168,6 +183,8 @@ public final class LineStream {
                     lines++;
                 }
             }
+            bytesThrough += lineBytes;
+            lineBytes = 0;
             line.setLength(0);
             length = 0;
             blank = true;
@@ -178,7 +195,18 @@ public final class LineStream {
 
         private Read read(final boolean ended, final boolean timedOut) {
             return new Read(kept.toString(), lines, seen, skipped, largestSkipped, longestSkippedText,
-                    longestSkippedPath, ended, timedOut && !full, full);
+                    longestSkippedPath, ended, timedOut && !full, full, bytesThrough, List.copyOf(leftOut));
+        }
+
+        // A character's bytes in UTF-8: a surrogate is half of a 4-byte character.
+        private static int utf8Bytes(final char c) {
+            if (c < 0x80) {
+                return 1;
+            }
+            if (c < 0x800 || Character.isSurrogate(c)) {
+                return 2;
+            }
+            return 3;
         }
     }
 }

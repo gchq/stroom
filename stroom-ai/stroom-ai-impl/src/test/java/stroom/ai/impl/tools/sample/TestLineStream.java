@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -95,5 +96,25 @@ class TestLineStream {
 
         assertThat(read.text()).isEmpty();
         assertThat(read.ended()).isTrue();
+    }
+
+    @Test
+    void whereReadingStoppedIsToldInBytesWithTheLinesLeftOut() throws IOException {
+        // A two-byte é, a blank line, and a line too long to keep: read through, counted in the bytes.
+        final String text = "é=1\n\n" + "x".repeat(200) + "\nb=2\n" + "y".repeat(300) + "\nc=3\n";
+
+        final LineStream.Read read = LineStream.read(new StringReader(text), 100, 1000, () -> false);
+
+        assertThat(read.text()).isEqualTo("é=1\n\nb=2\nc=3\n");
+        assertThat(read.bytesThrough()).isEqualTo(text.getBytes(StandardCharsets.UTF_8).length);
+        assertThat(read.leftOut()).containsExactly(1L, 3L);
+    }
+
+    @Test
+    void aLineLeftForALaterReadIsNotReadThrough() throws IOException {
+        final LineStream.Read read = LineStream.read(new StringReader("aaaa\nbbbb\ncccc\n"), 100, 12, () -> false);
+
+        assertThat(read.bytesThrough()).isEqualTo(10);
+        assertThat(read.leftOut()).isEmpty();
     }
 }

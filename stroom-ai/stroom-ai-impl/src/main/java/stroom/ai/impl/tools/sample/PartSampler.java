@@ -183,7 +183,7 @@ public final class PartSampler {
                     + " characters are read instead");
         }
         return new Sample(read.text(), Mode.LINES, read.lines(), read.ended() && read.skipped() == 0, false,
-                skipped, false, 0, read.timedOut(), null);
+                skipped, false, 0, read.timedOut(), null, read.bytesThrough(), read.leftOut());
     }
 
     // A part read from its start up to the most characters, cut back to its last line end (as a part's head was
@@ -305,6 +305,10 @@ public final class PartSampler {
     /// @param unterminatedChars How long that cut-off event was, as far as it went.
     /// @param timedOut          True if time ran out before the sample was read.
     /// @param fellBack          Why the part was read from its start rather than as its events, or null.
+    /// @param bytesThrough      Read a line at a time: how many bytes of the part (as UTF-8) the lines read
+    ///                          through, kept or left out, take, so where in the part reading stopped; else -1.
+    /// @param leftOut           Read a line at a time: the numbers (zero-based, among the part's non-blank lines)
+    ///                          of the lines left out, in order; else none.
     public record Sample(String text,
                          Mode mode,
                          long events,
@@ -314,7 +318,35 @@ public final class PartSampler {
                          boolean unterminated,
                          long unterminatedChars,
                          boolean timedOut,
-                         String fellBack) {
+                         String fellBack,
+                         long bytesThrough,
+                         List<Long> leftOut) {
+
+        /// A sample not read a line at a time: where reading stopped isn't told.
+        ///
+        /// @param text              The sample.
+        /// @param mode              How the part was read.
+        /// @param events            How many events were kept.
+        /// @param whole             True if the part was read to its end and nothing was left out.
+        /// @param cut               True if, read from its start, the part was cut at the most characters.
+        /// @param skipped           The events left out as too long to sample.
+        /// @param unterminated      True if the part ended inside its last event, which is left out.
+        /// @param unterminatedChars How long that cut-off event was, as far as it went.
+        /// @param timedOut          True if time ran out before the sample was read.
+        /// @param fellBack          Why the part was read from its start rather than as its events, or null.
+        public Sample(final String text,
+                      final Mode mode,
+                      final long events,
+                      final boolean whole,
+                      final boolean cut,
+                      final SkippedEvents skipped,
+                      final boolean unterminated,
+                      final long unterminatedChars,
+                      final boolean timedOut,
+                      final String fellBack) {
+            this(text, mode, events, whole, cut, skipped, unterminated, unterminatedChars, timedOut, fellBack, -1,
+                    List.of());
+        }
 
         /// @param maxEventChars The longest event kept, as the sample was read.
         /// @return What was left out or cut of the part, for a tool's notes (without the part's name); empty when

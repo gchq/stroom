@@ -2568,11 +2568,31 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final int most = budget * SPLIT_MORE * (scoped
                     ? SCOPE_SPREAD
                     : 1);
+            // Where the head ends in the part, in bytes, and how many of its records it read through; the lines
+            // left out of a sample read a line at a time.
+            long headBytes = -1;
+            long headRecords = -1;
+            List<Long> leftOut = List.of();
             if (head.truncated() && startsAsArray(head.text())) {
                 // One JSON array cut by the read: its whole events read instead, one too long to sample left out
                 // (seen in user testing: a newline-free array cut inside a \\u escape).
                 head = wholeEvents(reading, meta.getId(), part, head, new PartSampler.Limits(limits.maxEventChars(),
-                        limits.maxChars()), limits.maxEventChars());
+                        limits.maxChars()), limits.maxEventChars(), PartSampler.Mode.JSON_ARRAY).head();
+            } else if (head.truncated() && cutInLongJsonLine(head.text(), limits)) {
+                // JSON lines cut by the read inside a line too long to sample: read a line at a time instead, each
+                // too long to sample left out and said (seen in testing, 2026-12-03: chat audit lines holding
+                // multi-megabyte images read to the first image, 3 records of 30, with no word why).
+                final Sampled sampled = wholeEvents(reading, meta.getId(), part, head,
+                        new PartSampler.Limits(limits.maxEventChars(), limits.maxChars()), limits.maxEventChars(),
+                        PartSampler.Mode.LINES);
+                head = sampled.head();
+                headBytes = sampled.bytesThrough();
+                headRecords = sampled.recordsThrough();
+                leftOut = sampled.leftOut();
+            }
+            if (headBytes < 0) {
+                headBytes = head.text().getBytes(StandardCharsets.UTF_8).length;
+                headRecords = head.text().chars().filter(c -> c == '\n').count();
             }
             partsRead.add(part);
             cut = cut || head.truncated();
@@ -2596,12 +2616,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             reading.sentinelWarnings.addAll(StroomInput.sentinelsInValues(Map.of(named, head.text())));
             // The part's records are judged with its own meta (a source type field read from it).
             shapes.at(meta.getId(), part);
-            if (reading.format != null && !chunk.format().equals(reading.format)) {
+            // A part of no whole record, said in its note, tells no format (seen in testing, 2026-12-03: a head of
+            // one record longer than the read was called CEF, and the survey's format with it).
+            final boolean noFormat = chunk.records().isEmpty() && chunk.note() != null;
+            if (reading.format != null && !chunk.format().equals(reading.format) && !noFormat) {
                 reading.perStream.add(entry("stream", meta.getId(), "part", part, "note",
                         "reads as " + chunk.format() + ", not " + reading.format + "; skipped"));
                 continue;
             }
-            if (reading.format == null) {
+            if (reading.format == null && !noFormat) {
                 reading.format = chunk.format();
                 reading.firstChunk = chunk;
             }
@@ -2645,14 +2668,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 if (shapes.inScope(chunk, (int) index)) {
                     partRead++;
                 }
-                if (shapes.add(chunk, (int) index, meta.getId(), part)) {
+                // Where the record is in the part, past the lines left out before it.
+                if (shapes.add(chunk, (int) index, meta.getId(), part, inPart(index, leftOut) - index)) {
                     newHere++;
                 }
             }
             List<List<Long>> ranges = List.of();
             if (windowed && partRead < budget && !timeIsUp()) {
-                final WindowsRead read = readWindows(reading, meta, part, head, chunk, shapes, budget - partRead,
-                        scoped);
+                final WindowsRead read = readWindows(reading, meta, part, headBytes, chunk, shapes,
+                        budget - partRead, scoped);
                 windowsHere += read.windows();
                 partRead += read.records();
                 newHere += read.newShapes();
@@ -2669,9 +2693,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                             : "its records (" + chunk.format() + ") can't be read from part-way through";
                 }
                 if (limits.whole() && windowable(chunk)) {
-                    reading.partial.add(new SurveyDepth.Part(meta.getId(), part, picks.size(), ranges,
-                            chunk.header(), chunk.format(), partSize(meta.getId(), part),
-                            estimate(head, meta.getId(), part, picks.size()), false, null));
+                    reading.partial.add(new SurveyDepth.Part(meta.getId(), part, inPart(picks.size(), leftOut),
+                            ranges, chunk.header(), chunk.format(), partSize(meta.getId(), part),
+                            estimate(headBytes, headRecords, meta.getId(), part, picks.size()), false, null));
                 }
             }
             readHere += partRead;
@@ -2711,35 +2735,68 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
     // Whether a part's head starts as a JSON array.
     private static boolean startsAsArray(final String text) {
+        return startsAs(text, '[');
+    }
+
+    // Whether a part's head starts with the character, after any white space and byte order mark.
+    private static boolean startsAs(final String text, final char first) {
         for (int i = 0; i < text.length(); i++) {
             final char c = text.charAt(i);
             if (!Character.isWhitespace(c) && c != '﻿') {
-                return c == '[';
+                return c == first;
             }
         }
         return false;
     }
 
-    // A part that is one JSON array read as its whole events (PartSampler), what was left out said in per_stream;
-    // the head as read when the part can't be read so.
-    private RawHead wholeEvents(final Reading reading,
+    // Whether a head that starts as a JSON object (JSON lines) was cut inside a line too long to sample: it holds no
+    // line end, or the read's cut back to its last line end dropped more than the longest event sampled.
+    private static boolean cutInLongJsonLine(final String text, final Limits limits) {
+        if (!startsAs(text, '{')) {
+            return false;
+        }
+        return text.indexOf('\n') < 0 || (long) limits.maxChars() - text.length() > limits.maxEventChars();
+    }
+
+    // A part read as its whole events (PartSampler) the way asked for, what was left out said in per_stream; the
+    // head as read when the part can't be read so.
+    private Sampled wholeEvents(final Reading reading,
                                 final long streamId,
                                 final int part,
                                 final RawHead head,
                                 final PartSampler.Limits limits,
-                                final int maxEventChars) {
+                                final int maxEventChars,
+                                final PartSampler.Mode mode) {
+        final Sampled asRead = new Sampled(head, -1, -1, List.of());
         final PartSampler.Sample sample;
         try {
             sample = streamReader.samplePart(streamId, part, limits);
         } catch (final StreamReadException e) {
-            return head;
+            return asRead;
         }
-        if (sample == null || sample.mode() != PartSampler.Mode.JSON_ARRAY) {
-            return head;
+        if (sample == null || sample.mode() != mode) {
+            return asRead;
         }
         sample.said(maxEventChars).forEach(said -> reading.perStream.add(entry("stream", streamId, "part", part,
                 "note", said)));
-        return new RawHead(sample.text(), !sample.whole(), head.parts());
+        return new Sampled(new RawHead(sample.text(), !sample.whole(), head.parts()), sample.bytesThrough(),
+                sample.events() + sample.skipped().count(), sample.leftOut());
+    }
+
+    /// A record's index in its part, past the lines left out of a sample before it.
+    ///
+    /// @param index   Its index among the records read.
+    /// @param leftOut The lines left out, each its number in the part, in order.
+    /// @return Its index in the part.
+    static long inPart(final long index, final List<Long> leftOut) {
+        long at = index;
+        for (final long line : leftOut) {
+            if (line > at) {
+                break;
+            }
+            at++;
+        }
+        return at;
     }
 
     // A part's size in bytes; 0 when it can't be told.
@@ -2752,15 +2809,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     }
 
     // About how many records a part holds: its size over the bytes its head's lines take, a record a line (the
-    // formats read deeper are); never fewer than those read.
-    private long estimate(final RawHead head, final long streamId, final int part, final long read) {
+    // formats read deeper are), those left out as too long to sample counted in; never fewer than those read.
+    private long estimate(final long bytes, final long lines, final long streamId, final int part, final long read) {
         final long size = partSize(streamId, part);
-        final byte[] bytes = head.text().getBytes(StandardCharsets.UTF_8);
-        final long lines = head.text().chars().filter(c -> c == '\n').count();
-        if (size == 0 || bytes.length == 0 || lines == 0) {
+        if (size == 0 || bytes <= 0 || lines <= 0) {
             return read;
         }
-        return Math.max(read, size * lines / bytes.length);
+        return Math.max(read, size * lines / bytes);
     }
 
     // Windows of a part further in than its head, to its end, their records added to the shapes where they are (a
@@ -2768,15 +2823,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     private WindowsRead readWindows(final Reading reading,
                               final Meta meta,
                               final int part,
-                              final RawHead head,
+                              final long headBytes,
                               final RecordSplitter.Chunk chunk,
                               final Shapes shapes,
                               final int maxRecords,
                               final boolean scoped) {
         final List<StreamReader.Window> windows;
         try {
-            windows = streamReader.readWindows(meta.getId(), part,
-                    head.text().getBytes(StandardCharsets.UTF_8).length, WINDOWS, WINDOW_CHARS);
+            windows = streamReader.readWindows(meta.getId(), part, headBytes, WINDOWS, WINDOW_CHARS);
         } catch (final StreamReadException e) {
             reading.perStream.add(entry("stream", meta.getId(), "part", part, "note",
                     "only its head was read: Stroom couldn't read further in: " + e.getMessage()));
@@ -3385,10 +3439,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return KindValues.count(counts);
     }
 
-    // The kind values as a reply shows them: the first MAX_KIND_FIELDS fields, each with its commonest
-    // MAX_KIND_VALUES values, how many it has and how many are left out (seen in testing, 2026-12-03: 25 values
-    // shown and the rest dropped unsaid, so rarer kinds were never proposed as event types); and what was left out
-    // said in `kinds_warnings`. The survey doc lists every value (SurveyDoc.KIND_VALUES_HEADING).
+    /// Puts the kind values in a reply as it shows them: the first [#MAX_KIND_FIELDS] fields, each with its
+    /// commonest [#MAX_KIND_VALUES] values, how many it has (`distinct`) and how many are left out (`left_out`);
+    /// what was left out said in `kinds_warnings` (seen in testing, 2026-12-03: 25 values shown and the rest dropped
+    /// unsaid, so rarer kinds were never proposed as event types). The survey doc lists every value.
+    ///
+    /// @param result    The reply.
+    /// @param kinds     Every value of each kind field ([#kinds(List)]).
+    /// @param keptInDoc True if the survey is kept in a build's survey doc, which lists them all.
     static void putKinds(final Map<String, Object> result,
                          final Map<String, Map<String, Long>> kinds,
                          final boolean keptInDoc) {
@@ -3805,6 +3863,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     }
 
     private record WindowsRead(int windows, int records, int newShapes, List<List<Long>> ranges) {
+
+    }
+
+    // A part's head read as its whole events: the head, where it ends in the part in bytes and how many records it
+    // read through (-1 when not told), and the lines left out (a sample read a line at a time).
+    private record Sampled(RawHead head, long bytesThrough, long recordsThrough, List<Long> leftOut) {
 
     }
 }

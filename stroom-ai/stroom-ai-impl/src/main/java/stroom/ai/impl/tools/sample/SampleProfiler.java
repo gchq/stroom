@@ -1762,7 +1762,12 @@ public final class SampleProfiler {
                 : grouped.records().subList(0, Math.min(3, grouped.records().size())).stream()
                         .map(LineFormats::headOf)
                         .toList();
-        if (!firsts.isEmpty() && count(firsts, line -> ToolText.search(LEEF, line)) >= 0.8 * firsts.size()) {
+        if (firsts.isEmpty()) {
+            // No whole line (a head of one record longer than the read): no line format, where every share of none
+            // was met (seen in testing, 2026-12-03: such a head called CEF with no record).
+            return null;
+        }
+        if (count(firsts, line -> ToolText.search(LEEF, line)) >= 0.8 * firsts.size()) {
             return continued(with(result, "format", LEEF_FORMAT, "records", firsts.size(), "examples", examples,
                     "suggested_parser", "Data Splitter for LEEF: the header's fields, then the attributes' key=value "
                                         + "pairs, separated by the delimiter the header declares (2.0) or a tab "

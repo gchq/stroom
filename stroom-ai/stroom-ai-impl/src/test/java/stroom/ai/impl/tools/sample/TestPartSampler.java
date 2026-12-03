@@ -145,6 +145,17 @@ class TestPartSampler {
         assertThat(sample.text()).isEqualTo("a=1\na=2\na=3\n");
         assertThat(sample.skipped().count()).isEqualTo(1);
         assertThat(sample.said(100)).singleElement().asString().endsWith("; 3 lines sampled");
+        assertThat(sample.bytesThrough()).isEqualTo(text.length());
+        assertThat(sample.leftOut()).containsExactly(1L);
+    }
+
+    @Test
+    void aSampleNotReadALineAtATimeDoesNotSayWhereItStopped() {
+        final PartSampler.Sample sample = sample("[{\"a\": 1}, {\"a\": 2}]", LIMITS);
+
+        assertThat(sample.mode()).isEqualTo(PartSampler.Mode.JSON_ARRAY);
+        assertThat(sample.bytesThrough()).isEqualTo(-1);
+        assertThat(sample.leftOut()).isEmpty();
     }
 
     @Test

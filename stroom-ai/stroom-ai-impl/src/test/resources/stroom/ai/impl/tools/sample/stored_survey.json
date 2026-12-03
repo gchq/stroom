@@ -817,9 +817,9 @@
  },
  "extra:empty": {
   "text": "",
-  "profile_format": "cef",
-  "profile_records": 0,
-  "split_format": "cef",
+  "profile_format": "unknown text",
+  "profile_records": null,
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1013,7 +1013,7 @@
  "format:csv_noheader:third:head": {
   "profile_format": "delimited",
   "profile_records": 0,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1036,7 +1036,7 @@
  "format:csv_noheader_quoted:third:head": {
   "profile_format": "delimited",
   "profile_records": 0,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1090,7 +1090,7 @@
  "format:syslog5424_kv:third:head": {
   "profile_format": "syslog rfc5424",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1116,7 +1116,7 @@
  "format:cef:third:head": {
   "profile_format": "cef",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1142,7 +1142,7 @@
  "format:syslog_cef:third:head": {
   "profile_format": "cef",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1168,7 +1168,7 @@
  "format:kv_quoted:third:head": {
   "profile_format": "key=value",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1195,7 +1195,7 @@
  "format:json_lines:third:head": {
   "profile_format": "json lines",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1222,7 +1222,7 @@
  "format:json_offsets:third:head": {
   "profile_format": "json lines",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1275,7 +1275,7 @@
  "format:json_epoch_fraction:third:head": {
   "profile_format": "json lines",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1302,7 +1302,7 @@
  "format:json_micros:third:head": {
   "profile_format": "json lines",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1329,7 +1329,7 @@
  "format:json_epoch_micros:third:head": {
   "profile_format": "json lines",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1355,7 +1355,7 @@
  "format:json_epoch_s_micros:third:head": {
   "profile_format": "json lines",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1675,7 +1675,7 @@
  "eval:07_syslog3164_sudo:0:third:head": {
   "profile_format": "syslog rfc3164",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1701,7 +1701,7 @@
  "eval:08_kv_firewall:0:third:head": {
   "profile_format": "key=value",
   "profile_records": 1,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -1775,7 +1775,7 @@
   }
  },
  "eval:11_jsonl_message_text:0:third:head": {
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "profile_refused": true,
   "shapes": {}
@@ -2683,7 +2683,7 @@
  "extra:tilde:third:head": {
   "profile_format": "unknown text",
   "profile_records": null,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -2852,7 +2852,7 @@
  "extra:noheader3:third:head": {
   "profile_format": "delimited",
   "profile_records": 0,
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "shapes": {}
  },
@@ -2927,7 +2927,7 @@
   }
  },
  "extra:trail:third:head": {
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "profile_refused": true,
   "shapes": {}
@@ -2951,7 +2951,7 @@
   }
  },
  "extra:epochs:third:head": {
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "profile_refused": true,
   "shapes": {}
@@ -3152,7 +3152,7 @@
   }
  },
  "extra:nested_json:third:head": {
-  "split_format": "cef",
+  "split_format": "unknown text",
   "split_records": 0,
   "profile_refused": true,
   "shapes": {}

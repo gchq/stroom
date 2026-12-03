@@ -126,10 +126,19 @@ public final class RecordSplitter {
         List<String> lines = ToolText.nonBlankLines(trimmed);
         if (truncated && !lines.isEmpty() && !trimmed.endsWith("\n") && !trimmed.endsWith("\r")) {
             lines = lines.subList(0, lines.size() - 1);
+            if (lines.isEmpty()) {
+                return new Chunk(UNKNOWN_TEXT, List.of(), List.of(), null, null, List.of(), longerThanRead(trimmed));
+            }
         }
         final Map<String, Object> info = SampleProfiler.profile(String.join("\n",
                 lines.subList(0, Math.min(maxRecords + 1, lines.size()))), SampleProfiler.MAX_RECORDS);
         return splitLines(lines, info, maxRecords, truncated);
+    }
+
+    // Said of a head that holds no whole record: its first line runs past the read.
+    private static String longerThanRead(final String text) {
+        return "its first record is longer than the read (" + String.format(Locale.ROOT, "%,d", text.length())
+               + " characters, with no line end): no whole record was read";
     }
 
     /// Splits text from further into a part as the part's start was split: lines of mixed formats a record a line,
