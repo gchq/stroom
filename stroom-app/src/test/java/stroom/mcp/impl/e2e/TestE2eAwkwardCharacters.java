@@ -26,6 +26,8 @@ import stroom.mcp.impl.McpTestClient;
 import stroom.search.elastic.ElasticTestNode;
 
 import com.google.inject.Injector;
+import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -160,8 +163,9 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         final String feed = "AW-WHOLE";
         createFeed(build, feed);
         final long raw = upload(feed, jsonLines(values));
-        // The form's first answer, as a user taking it: kept whole.
-        client.answeringWith(McpTestClient::agree);
+        // The user keeps them whole: no longer the form's first answer for a free-text field nothing reads inside,
+        // cutting recommended there since 2026-12-03.
+        client.answeringWith(keepingWhole());
         final Map<String, Object> draft = json("draft_translation_mapping", args("stream_ids", List.of(raw),
                 "build", build));
         assertThat(formMessages()).anyMatch(message -> message.startsWith("Some values are longer than Stroom's "
@@ -776,6 +780,27 @@ class TestE2eAwkwardCharacters extends AbstractE2eTest {
         final Map<String, Object> promoted = json("promote_build", args("build", build, "destinations",
                 destinations, "reviewed", review.get("review_id")));
         assertThat(promoted).as("promoted: %s", promoted).containsKey("promoted");
+    }
+
+    // A user who keeps long values whole when asked (the long values form's answer starting so), and agrees to
+    // everything else.
+    private static Function<ElicitFormRequest, ElicitResult> keepingWhole() {
+        return form -> {
+            final Map<String, Object> content = new LinkedHashMap<>(McpTestClient.agree(form).content());
+            if (form.requestedSchema().get("properties") instanceof final Map<?, ?> fields) {
+                fields.forEach((name, field) -> {
+                    if (field instanceof final Map<?, ?> schema
+                        && schema.get("enum") instanceof final List<?> options) {
+                        options.stream()
+                                .map(String::valueOf)
+                                .filter(option -> option.startsWith("Keep them whole"))
+                                .findFirst()
+                                .ifPresent(option -> content.put(String.valueOf(name), option));
+                    }
+                });
+            }
+            return new ElicitResult(ElicitResult.Action.ACCEPT, content, null);
+        };
     }
 
 
