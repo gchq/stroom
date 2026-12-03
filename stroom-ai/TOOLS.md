@@ -6292,9 +6292,28 @@ Shared behaviour:
   limit) less 10 s (`PipelineStepping.MARGIN`) kept for triage, the record and the plan (`withinTimeLimit`, on
   `ToolDeadline`). `SteppingWalks` checks the deadline while waiting on a step, so an unfinished step stops too. A
   multi-record tool that runs out stops with `stopped_early: true` and the hint `Stopped after N records before this
-  session's time limit for a call (X s) ran out. Call again: each call has its own time, so there is nothing for the
-  user to do.`; its verdict is of those records only and is never recorded, as it isn't the full step promotion
-  relies on.
+  session's time limit for a call (X s) ran out. The verdict is of those records only.` and what a call made again
+  does; its verdict is never recorded, as it isn't the full step promotion relies on.
+* **Kept stepping sessions** (2026-12-03). Stroom captures a stream from its first part, whatever record is asked
+  for, and its stepping session goes on capturing on its own thread after the call returns. `step_pipeline`,
+  `step_sample` and `step_records` open their walks for the call's chat or MCP session (`PipelineStepping.open(context,
+  ...)`): a walk cut by the call's time (a step unfinished at the deadline or past its own 2-minute limit, or stopped
+  between steps) keeps its session in `KeptSteppingSessions` instead of ending it, keyed by the chat or MCP session,
+  pipeline, stream and child stream, with the code's digest. The session's next walk of the same place with the same
+  code carries on in it, its steps waiting on the capture already made; other code ends it. A kept session not taken
+  back within 10 minutes (`IDLE_EXPIRY`, Stroom's own idle time for a stepping session) is ended, a chat or MCP
+  session keeps at most 2 (`MAX_PER_SESSION`) and the node at most 4 (`MAX_ON_NODE`), the oldest ended first. Each is
+  kept with what ends it as its own user (Stroom ends a stepping session only for the identity that made it), so the
+  node's cap can end another user's; a kept session Stroom replaced with a new one (reaped, or another identity of
+  the user) is ended by the walk that met it. A kept session's capture is one of Stroom's own tasks (`Stepping
+  capture`, `Stepping reprocess`, registered by `TaskContextFactory`), shown in Server Tasks and terminable there. A
+  walk that finishes, is cancelled or is stopped ends its session as before. The hint then says `Call again with the same pipeline and draft_code within
+  10 minutes: the stepping session is kept, so Stroom's capture of the stream carries on from where it got to.`;
+  where no session was kept, `A call made again steps from each stream's start again, so give it less to step.`
+  (`compare_outputs` and `propose_index_template`, whose sessions aren't kept, say the latter). Before, every
+  out-of-time hint said `Call again: each call has its own time, so there is nothing for the user to do.`, false
+  for stepping: each call made again captured from the stream's start and was cut at the same place (seen
+  2026-12-03, a record in part 29 of a large gzipped stream).
 * **Cancelling.** When the call's thread is interrupted (the client gave up, or the chat's run was stopped), each
   stops at once and says `Stepping was stopped: the call was cancelled.`; the walk's session is still ended.
 * **Progress.** Each says what it is stepping as it starts, and now and then while stepping (`CallProgress`), never
@@ -6307,21 +6326,23 @@ Shared behaviour:
 Processing · read-only · requires Stepping; checks View on the pipeline and its templates · takes a run slot ·
 Classes: `StepPipelineTool`, `PipelineStepping`, `SteppedPipeline`, `SteppingVerdicts`, `SteppingWalks`
 
-Steps one record through a pipeline in a session of its own, ended once it answers, and shows the chosen elements'
-input and output and every element's errors and warnings, triaged. The record is `first`, `last`, or an index within
-a part. With `draft_code`, it tries a change without saving it.
+Steps one record through a pipeline in a session of its own, ended once it answers (kept when the call's time runs
+out, above), and shows the chosen elements' input and output and every element's errors and warnings, triaged. The
+record is `first`, `last`, or an index within a part. With `draft_code`, it tries a change without saving it.
 
 * **Arguments**: `pipeline_uuid`, `stream_id` (required); `record` (zero-based index within the part, or
-  `'first'` / `'last'`; default first; a number is read too); `part` (zero-based, default 0, as `locate_event`
-  gives it); `draft_code`; `show` (element ids whose input and output to return; default the pipeline's own XSLT
-  steps).
+  `'first'` / `'last'`; default first; a number is read too); `part` (zero-based, as `locate_event` gives it;
+  without it, an index is of part 0 and `first`/`last` the stream's); `draft_code`; `show` (element ids whose input
+  and output to return; default the pipeline's own XSLT steps). With `part`, `first` (or no `record`) is that part's
+  record 0, stepped in place (2026-12-03: part 29 asked for with no record stepped part 0's first record).
 * **Returns**: `pipeline`, `stream_id`, `part`, `record` (where the step landed), `draft_code_used` (element ids,
   sorted), `elements` (each shown element's `type`, `input`, `output`, cut so all of them share 20,000 characters),
   and the triage: `verdict`, `groups_by_class`, `groups`.
-* **Refuses**: no `pipeline_uuid` or `stream_id`; a `record` or `part` that isn't a whole number from 0; no record
-  at that place (`No record found in stream N for 'first'`); a step that outlasts the call's time limit (`The step
-  ran past this session's time limit for a call (X s): step a smaller stream, or call again.`); plus the shared
-  refusals above.
+* **Refuses**: no `pipeline_uuid` or `stream_id`; a `record` or `part` that isn't a whole number from 0; `part`
+  with `record: 'last'` (Stroom's stepping finds only the stream's last record: give a record number or `first`); no
+  record at that place (`No record found in stream N for 'first'`, `... in part P` with a part); a step that outlasts
+  the call's time limit (`The step ran past this session's time limit for a call (X s).` and the kept session's
+  `Call again ...`, above); plus the shared refusals above.
 * **Notes**: unlike `step_sample`, it doesn't check reference data is loaded or that the stream is the feed's own,
   and records nothing.
 
@@ -6449,7 +6470,9 @@ in one stream share a session.
 * **Returns**: `pipeline`, `records_stepped`, `records_with_errors`, `records_not_found`, `shapes_not_clean`,
   `left_untranslated_as_intended`, `draft_code_used`, the triage, `records` (the first 100, each `record`, `shape`,
   `events`, `errors`, and `found: false` with `why` for one not found), and as they apply `hint`, `stopped_early`
-  and `record`.
+  and `record`. Out of time (2026-12-03): `records_not_reached`, the location whose step the call's time ran out in
+  (`stream`, `part`, `record`, and `capture_reached` `{part, record}`, how far Stroom's capture had got, as the
+  unfinished step's progress location said), and `records_not_tried`, how many locations after it weren't stepped.
 * **Refuses**: no `pipeline_uuid`; empty `locations`; a location that isn't one, or without whole-number `stream`
   and `record` (`locations[0] needs stream and record (and part, if any) as whole numbers: ...`); an `expect` other
   than `event` or `none`.
@@ -6461,6 +6484,12 @@ in one stream share a session.
     into review over stepping's complaint that it had nothing to replay.
   * A shape is not clean if any of its records has errors or (expected to) writes no Event. The build record is
     written only when every shape is clean. The plan's `next` is not added.
+  * Nothing stepped because the call's time ran out first is `verdict: blocking` with the hint `No record was
+    stepped: the call's time ran out before Stroom's capture of stream S reached part P record R (it had got to part
+    p record r).` and what a call made again does (above); the stream's session is kept, so the calls made again
+    carry on until the record is reached (TestE2eStepRecordsCarriesOn). Before, it was `records_stepped: 0` with
+    `records_not_found: []` and the hint to call again. When some records were stepped, the out-of-time sentence is
+    added to a hint already given (no record found, say), not put in its place.
   * It doesn't check that reference data is loaded, as `step_sample` does.
 
 ### `compare_outputs`
