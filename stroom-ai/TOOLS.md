@@ -4841,9 +4841,23 @@ has them chosen spread through it, its first and last among them, `PartSampler.s
 OpenWebUI audit stream of 787 parts read through its first 20 only), every part chosen read to
 `max_chars_per_stream`, its own budget (never shared by a stream's parts: different parts can carry different
 sources, read breadth first); a head that is one JSON array cut by the read is read again as its whole events up to
-the same budget (`StreamReader.samplePart`), one too long to sample left out and said in `per_stream`. Each part is split into records by
-`RecordSplitter` (same detection as the profile), and added to `Shapes` (see "Sample analysis" for how a shape is
-signed). Where a part is longer than its head and its format is one record a line (delimited, JSON lines, key=value,
+the same budget (`StreamReader.samplePart`), one too long to sample left out and said in `per_stream`. So is a head of
+JSON lines cut inside a line too long to sample (it holds no line end, or the cut back to its last line end dropped
+more than `maxEventChars`; 2026-12-03: chat audit lines holding multi-megabyte images read to the first image, 3
+records of 30, with no word why): read a line at a time, each line over `maxEventChars` left out and said with its
+length and its longest string value's path (`N events over 100,000 characters left out of the sample (largest ...;
+longest string value ..., in 'messages[].files[].url'); M lines sampled`), its records' locations counting the lines
+left out before them, its windows starting where the lines read through end, and its record estimate counting them.
+A head of no whole record (its first line longer than the read) is said so in `per_stream` (`its first record is
+longer than the read (... characters, with no line end): no whole record was read`) and tells no format (it was
+called CEF). Each part is split into records by `RecordSplitter` (same detection as the profile), and added to
+`Shapes` (see "Sample analysis" for how a shape is signed). Streams are read and split on the call's own workers
+(`ai.sampling.surveyWorkers`, 4 by default; 1 reads one at a time), as the user, within the call's time and stop, up to
+as many streams ahead as there are workers, and their records are added to the shapes in stream order on the call's
+thread, so the survey is the same however many read (2026-12-03: a 24-hour window of 1,000 streams read one at a
+time). The first stream with records tells the line format; later streams' lines are split by it where their first
+200 lines profile the same way, with the same settings (`RecordSplitter.splitFor`), else detected afresh: detecting a
+1 MB stream's format took about 215 ms of its read, splitting it by the format known about 30 ms. Where a part is longer than its head and its format is one record a line (delimited, JSON lines, key=value,
 CEF, CRI, unknown text, and mixed lines whose records are each one line), up to 8 windows of 250,000 characters spread to the part's end are read too
 (`StreamReader.readWindows`), their records placed where they are, so a kind of event deep in a big stream can still be
 found. A part in a different format from the first is skipped and said.
@@ -4863,17 +4877,18 @@ whole life, and the rare kinds those hours held were missed; eval case 142). `fr
 start in UTC; either end may be left open) or `latest_hours` (the N hours up to the feed's newest stream, measured
 from its create time, not from now: measured from now, the latest 48 hours left out the streams at their start)
 replace the spread (`SurveyWindow`): every stream created in the window is read, oldest first, whole as a feed's last
-ones are, up to 100 a call; a window of more is confirmed by the user in a form first (asked once, before any of it
-is read; refused without forms), then read call by call, each call reading on from the streams read
-(`skip_stream_ids`, or the build's survey doc). With a build, the go-ahead is kept in the build record at once with
+ones are, as many a call as its time allows, up to 1,000 (2026-12-03; it was 100 a call); a window of more than 100 is
+confirmed by the user in a form first ("over as many calls as it takes"; asked once, before any of it is read;
+refused without forms), then read call by call, each call reading on from the streams read (`skip_stream_ids`, or
+the build's survey doc; the hint says how many are left). With a build, the go-ahead is kept in the build record at once with
 the window it was given for (`survey_window_go_aheads`, by feed: `latest_hours=N`, or the `from`/`to` instants) and
 the ends it was measured to then (`ends`: `latest_hours` from the newest stream at that moment, an open `to` fixed at
 the newest stream in the window), so the window's later calls carry on without asking over the same streams, however
 many arrive since (2026-12-02, live-data review: re-measured at each call, the window slid, its oldest unread
 streams fell out, and it was still said covered); once every stream of it is read or tried the go-ahead is
-forgotten, and a later call of the window is measured afresh (asked about again if it holds more than a call
-reads). A go-ahead is kept even after a first call that kept nothing (stopped before it read a stream); another
-window of more than a call reads is asked about again (2026-12-02). Streams still being written (not Unlocked) are
+forgotten, and a later call of the window is measured afresh (asked about again if it holds more than 100). A
+go-ahead is kept even after a first call that kept nothing (stopped before it read a stream); another window of more
+than 100 is asked about again (2026-12-02). Streams still being written (not Unlocked) are
 left out of the window, and of a spread, and counted (`being_written` in the result and in `window`; the coverage
 says how many were left out, to read once written); a later call reads them (2026-12-02: one tried while being
 received failed, was kept unreadable and never read once written). A stream of the window Stroom can't read (every
@@ -4950,8 +4965,13 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
 * **Returns**: `feed`, `format`, `time_range`, `streams_read`, `records_read`, `records_in` (an XML document's root
   with its namespace, which the examples inherit), `saturated`, `coverage`, `per_stream` (each stream's records,
   parts, `parts_read` (a stream of several), `head_only`, `new_shapes`, `windows`, and any undecodable bytes), `quoted_newlines`, `kinds` (each field
-  naming the kind of event, up to 6, with how many records hold each of its values, up to 25, over every shape;
-  seen: a 790 KB survey regrouped by x-type and x-action with jq), `shapes` (up to 60:
+  naming the kind of event, up to 5, with `distinct` (its values), `left_out` (those not shown) and `values`: how many
+  records hold each of its commonest values, up to 100, over every shape; seen: a 790 KB survey regrouped by x-type
+  and x-action with jq), `kinds_full_list` (with a build: every value is in the survey doc's Kind values section),
+  `kinds_warnings` (a field with more than 100 values: `<field>: 100 of N values shown (the rest are in the survey
+  doc). Rare kinds may be among those not shown: read the full list before proposing event types.`; more than 5 kind
+  fields: those not shown named, to ask the user about or pass as `kind_field`; 2026-12-03: 25 values shown and the
+  rest dropped unsaid), `shapes` (up to 60:
   `signature`, `new`, `count`, `share_percent`, `streams`, `example` up to 500 characters, `more_examples` (up to
   two more records whose text differs, 300 characters each, for the first 20 shapes), `locations`), `new_shapes`,
   `locations` (stream, part, record, shape, for `step_records`; only new shapes once some are known), `hint`,
@@ -9729,10 +9749,16 @@ fragment wrapper (`FragmentWrappers`).
   pairs), and a free-text field by another name (a Windows event's `Data`) is read for naming pairs, so a wrapper such
   as syslog shipped as JSON doesn't hide the kinds. Delimited rows by their naming (or low-variety) columns; CEF by the
   header's vendor, product, signature id and name; syslog and other text by the message with variable parts masked,
-  merged with messages differing in a few words.
+  merged with messages differing in a few words. Among lines of no one format (mixed lines, unknown text) a line that
+  is one whole JSON object has its fields as its view (`RecordSplitter`) and is signed as a JSON line (`fields:`), and
+  one that ends in a JSON object after a text prefix (a time and level, a syslog header) is signed by that object's
+  fields (`json:`, the prefix left out, as a message field's JSON is), so a kind field such as `logger_name` in them
+  tells their kinds apart (2026-12-03: a PEGA feed's JSON lines, every one with as many keys masked as one text, its
+  `logger_name` never a kind field).
 * **`SurveyDoc`** and **`FeedSampling`**: the survey doc (counts, shares, streams, examples with locations, then a
-  fenced JSON state block: `feed`, `format`, `time_range`, `streams_read`, `saturated`, `surveys`, `shapes`,
-  `handling`) and the sampling helpers (`pickSpread`, `keep`, `hint`, `charsetEntry`, and the limits `SURVEY_STREAMS`
+  a `Kind values` section listing every value of each kind field with its records, commonest first (`KindValues`,
+  over the doc's shapes: survey_feed's reply shows only the commonest), then a fenced JSON state block: `feed`,
+  `format`, `time_range`, `streams_read`, `saturated`, `surveys`, `shapes`, `handling`) and the sampling helpers (`pickSpread`, `keep`, `hint`, `charsetEntry`, and the limits `SURVEY_STREAMS`
   10, `FEED_CHARS` 250,000, `SAMPLE_CHARS` 2,000,000, `FEED_RECORDS` 1,000, `SAMPLE_RECORDS` 10,000). Example records
   are stored as they are; who can read them is down to the build folder's permissions, as for the feed's data. The
   survey doc's format, state block included (JSON indented by one space), is stored data: a later survey carries on
