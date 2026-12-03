@@ -45,7 +45,8 @@ import java.util.regex.Pattern;
 /// * **MIME-wrapped base64**: equal lines of 64 or 76 characters, [#MIN_RUN] characters in all;
 /// * a run of **hex**, plain or `0x`, of [#MIN_RUN] characters or more (letters and digits both), or byte pairs
 ///   parted by one repeated separator (`89 50 4e`, `89:50:4e`);
-/// * **escaped bytes** (a backslash then `xNN`, `uNNNN` or `NNN`, the backslash doubled or not), [#MIN_RUN] characters or more;
+/// * **escaped bytes** (a backslash then `xNN`, `uNNNN` or `NNN`, the backslash doubled or not), [#MIN_RUN]
+///   characters or more;
 /// * a **JSON byte array** of numbers 0 to 255 (a Node `{"type":"Buffer","data":[...]}` too), [#MIN_RUN] characters
 ///   or more, replaced by a string so the JSON still reads;
 /// * a **PEM block** (`-----BEGIN X-----` to `-----END X-----`), any length; a private key always, as

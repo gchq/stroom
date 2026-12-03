@@ -130,7 +130,8 @@ class TestBinaryText {
     void hexRunsPlainPrefixedAndPairedAreShortened() {
         assertThat(said(BinaryText.shorten("blob " + hex(GZIP, 2000) + " end"))).containsEntry(1, "hex")
                 .containsEntry(2, "application/gzip").containsEntry(3, "2.0KB");
-        assertThat(BinaryText.shorten("v=0x" + hex(PNG, 2000) + ";")).startsWith("v=«binary:hex:image/png:2.0KB:4002chars»;");
+        assertThat(BinaryText.shorten("v=0x" + hex(PNG, 2000) + ";"))
+                .startsWith("v=«binary:hex:image/png:2.0KB:4002chars»;");
         final String paired = String.join(":", HexFormat.of().formatHex(withStart(JPEG, 600)).split("(?<=\\G..)"));
         assertThat(said(BinaryText.shorten("[" + paired + "]"))).containsEntry(1, "hex")
                 .containsEntry(2, "image/jpeg").containsEntry(3, "600B");

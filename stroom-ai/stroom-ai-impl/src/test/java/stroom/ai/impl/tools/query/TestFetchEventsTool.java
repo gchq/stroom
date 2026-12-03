@@ -323,7 +323,8 @@ class TestFetchEventsTool {
         final Map<String, Object> read = runJson("{\"streamId\":7,\"recordCount\":2,\"maxChars\":200000}");
 
         assertThat(records(read)).hasSize(2).first().asString()
-                .startsWith("<Event><Data Name=\"url\" Value=\"data:image/png;base64,«binary:base64:image/png:45.0KB:60000chars»")
+                .startsWith("<Event><Data Name=\"url\" Value=\"data:image/png;base64,"
+                            + "«binary:base64:image/png:45.0KB:60000chars»")
                 .hasSizeLessThan(200);
         assertThat(records(read).get(1)).isEqualTo("<Event/>");
         assertThat((String) read.get(FetchEventsTool.BINARY_SHORTENED_KEY)).contains("placeholder")
