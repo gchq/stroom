@@ -34,8 +34,9 @@ import java.util.Set;
 
 /// The records the documentation steps where the build has a survey (decided by the user, 2026-12-03): chosen for
 /// coverage, not a count of records from a few streams. The survey's streams that hold its kinds of event (shapes)
-/// are picked as the catalogue picks them ([SampleCover]); one record of each shape is taken first, so every shape
-/// is stepped, then a second of each where one is in a stream already taken. The rest of [#MOST_RECORDS] is filled
+/// are picked as the catalogue picks them, within its reading budget ([SampleCover#coverWithin], 2026-12-04); one
+/// record of each shape is taken first, so every shape is stepped (a shape past the budget from its own first
+/// location), then a second of each where one is in a stream already taken. The rest of [#MOST_RECORDS] is filled
 /// from those streams' first records ([Plan#share()]), for the kinds of event a shape holds more than one of (told by
 /// a field's value, which the survey's shapes, by the records' fields, don't tell apart: seen in
 /// TestE2eGroupInLaterParts, three operations one shape). The records are given stream by stream, so each stream is
@@ -60,8 +61,13 @@ final class SurveySteps {
     /// @param scope  The source type group's scope whose pipeline is stepped (its own shapes and examples only),
     ///               or null for every shape.
     /// @param most   The most records.
+    /// @param costs  What a stream costs to read and the catalogue's reading budget ([SampleStreamTexts#costs()]),
+    ///               or null for no budget.
     /// @return The records to step, stream by stream; none where the survey kept no locations.
-    static Plan of(final List<Map<String, Object>> states, final SourceTypeScope scope, final int most) {
+    static Plan of(final List<Map<String, Object>> states,
+                   final SourceTypeScope scope,
+                   final int most,
+                   final SampleCover.Costs costs) {
         final Map<String, List<List<Long>>> shapes = shapeLocations(states, scope);
         final Map<String, Set<Long>> shapeStreams = new LinkedHashMap<>();
         shapes.forEach((shape, locations) -> {
@@ -69,13 +75,13 @@ final class SurveySteps {
             locations.forEach(location -> streams.add(location.getFirst()));
             shapeStreams.put(shape, streams);
         });
-        final List<Long> cover = SampleCover.ofShapes(shapeStreams, RecordedSample.MOST_COVER).streams();
+        final List<Long> cover = SampleCover.coverWithin(shapeStreams, costs);
         final Map<Long, Integer> rank = new HashMap<>();
         for (int i = 0; i < cover.size(); i++) {
             rank.put(cover.get(i), i);
         }
         // Each shape's first record in the stream picked first that holds it; a shape the picked streams don't hold
-        // (past the most streams picked) its first location.
+        // (past the reading budget) its first location.
         final Set<List<Long>> chosen = new LinkedHashSet<>();
         final Set<Long> streamsTaken = new LinkedHashSet<>();
         final Map<String, List<Long>> firsts = new LinkedHashMap<>();

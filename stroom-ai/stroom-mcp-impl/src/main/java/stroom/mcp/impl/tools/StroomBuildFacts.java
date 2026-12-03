@@ -135,6 +135,9 @@ class StroomBuildFacts implements BuildFacts {
     // Tells Events made before their pipeline's code last changed: its own documents and the pipeline until
     // injection gives the one that follows imports too.
     private EventsFreshness freshness;
+    // What a stream costs to read, and the catalogue's reading budget, for the survey's streams the plan names; none
+    // in tests that make the facts themselves (no budget).
+    private Provider<SampleStreamTexts> sampleStreamTexts;
 
     @Inject
     StroomBuildFacts(final WriteGuard guard,
@@ -191,6 +194,16 @@ class StroomBuildFacts implements BuildFacts {
     @Inject
     void setExistingTranslations(final Provider<ExistingTranslations> existing) {
         this.existingProvider = existing;
+    }
+
+    /// What a stream costs to read, and the catalogue's reading budget, by which the survey's streams the plan names
+    /// are picked (set by injection; none in tests that make the facts themselves, where they are picked without a
+    /// budget).
+    ///
+    /// @param sampleStreamTexts What a stream costs to read, and the budget ([SampleStreamTexts#costs()]).
+    @Inject
+    void setSampleStreamTexts(final Provider<SampleStreamTexts> sampleStreamTexts) {
+        this.sampleStreamTexts = sampleStreamTexts;
     }
 
     /// What each of a build's outputs was made from (set by injection; none in tests that make the facts
@@ -882,14 +895,19 @@ class StroomBuildFacts implements BuildFacts {
                             SurveyDoc.streams(state))))
                     .ifPresent(states::add);
         }
-        return combine(states);
+        return combine(states, states.isEmpty() || sampleStreamTexts == null
+                ? null
+                : sampleStreamTexts.get().costs());
     }
 
     /// @param states The states the survey docs keep.
+    /// @param costs  What a stream costs to read and the catalogue's reading budget ([SampleStreamTexts#costs()]),
+    ///               by which its streams are picked, or null for no budget.
     /// @return What they say together: covered (saturated) when every one is, every example's location (for
     /// step_records, at most 60), its streams, and examples of the records (to profile the feed's format); empty
     /// when there are none.
-    static Optional<Map<String, Object>> combine(final List<Map<String, Object>> states) {
+    static Optional<Map<String, Object>> combine(final List<Map<String, Object>> states,
+                                                 final SampleCover.Costs costs) {
         if (states.isEmpty()) {
             return Optional.empty();
         }
@@ -980,8 +998,9 @@ class StroomBuildFacts implements BuildFacts {
                 ? locations
                 : null);
         // The fewest of the survey's streams holding every kind of event it found (decided by the user, 2026-12-03:
-        // the newest 10 missed most of a 24-hour sample's kinds), the streams the catalogue and translation read.
-        final List<Long> covering = SampleCover.of(states, RecordedSample.MOST_COVER).streams();
+        // the newest 10 missed most of a 24-hour sample's kinds), within the catalogue's reading budget as the
+        // catalogue picks them with none given (2026-12-04: at most 20, whatever their size, before).
+        final List<Long> covering = SampleCover.within(states, null, costs).streams();
         survey.put("streams", covering.isEmpty()
                 ? streamList.subList(Math.max(0, streamList.size() - 10), streamList.size())
                 : covering);

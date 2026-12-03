@@ -263,6 +263,47 @@ class TestSteppedSamples {
         assertThat(located.getValue()).hasSize(80);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void theSurveysStreamsArePickedWithinTheCataloguesReadingBudget() {
+        // Decided by the user (2026-12-04): the catalogue's budgeted cover, not at most 20 streams. Each shape is
+        // first seen in a stream of its own (300 + i) and held by another (100 + i), which the cover picks while
+        // it fits; the shapes past it are stepped from their own first location.
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 30; i++) {
+            final String signature = "json:kind" + i;
+            shapes.put(signature, new LinkedHashMap<>(Map.of("signature", signature, "count", 1,
+                    "streams", List.of(300L + i, 100L + i), "examples", List.of(
+                            Map.of("text", "{}", "location", Map.of("stream", 300 + i, "part", 0, "record", 0)),
+                            Map.of("text", "{}", "location", Map.of("stream", 100 + i, "part", 0, "record", 0))))));
+        }
+        keepsASurvey(shapes);
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
+                .thenReturn(located(false, 30));
+        final SampleStreamTexts texts = Mockito.mock(SampleStreamTexts.class);
+        Mockito.when(texts.costs()).thenReturn(new SampleCover.Costs() {
+            @Override
+            public long cost(final long streamId) {
+                return 10;
+            }
+
+            @Override
+            public long budget() {
+                return 40;
+            }
+        });
+        samples.setSampleStreamTexts(() -> texts);
+
+        samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
+
+        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
+        assertThat(located.getValue()).hasSize(30);
+        assertThat(located.getValue()).extracting(StepLocation::getMetaId)
+                .filteredOn(stream -> stream < 300L)
+                .containsExactly(100L, 101L, 102L, 103L);
+    }
+
     // Keeps the build's survey of the feed, with its shapes.
     private void keepsASurvey(final Map<String, Map<String, Object>> shapes) {
         final WriteGuard.BuildDoc survey = new WriteGuard.BuildDoc(DocumentationDoc.TYPE, "s1",

@@ -39,13 +39,13 @@ class TestSampleCover {
                 "d", shape(List.of(3L, 9L), List.of()),
                 "e", shape(List.of(9L), List.of())));
 
-        final SampleCover.Cover cover = SampleCover.of(List.of(state), 20);
+        final SampleCover.Read cover = SampleCover.within(List.of(state), null, null);
 
         assertThat(cover.streams()).containsExactly(7L, 9L);
         assertThat(cover.held()).isEqualTo(5);
         assertThat(cover.shapes()).isEqualTo(5);
-        assertThat(cover.said()).containsEntry("said", "2 stream(s) of the survey's sample, the fewest holding "
-                                                       + "every one of the 5 kinds of event it found");
+        assertThat(cover.said()).containsEntry("said", "2 stream(s) read for every one of the 5 kinds of event the "
+                                                       + "survey found");
     }
 
     @Test
@@ -54,23 +54,39 @@ class TestSampleCover {
                 "a", shape(List.of(1L), List.of()),
                 "b", shape(List.of(), List.of(1L))));
 
-        assertThat(SampleCover.of(List.of(state), 20).streams()).containsExactly(1L);
+        assertThat(SampleCover.within(List.of(state), null, null).streams()).containsExactly(1L);
     }
 
     @Test
-    void noMoreThanTheMostArePickedAndTheShapesLeftAreSaid() {
-        final Map<String, Object> shapes = new LinkedHashMap<>();
-        for (long i = 1; i <= 5; i++) {
-            shapes.put("s" + i, shape(List.of(i), List.of()));
+    void theSharedCoverTakesMoreThanTwentySmallStreamsWhileTheyFit() {
+        // Decided by the user (2026-12-04): the plan's and the documentation's cover was at most 20 streams, whatever
+        // their size; 30 small streams fit the budget.
+        final Map<String, Set<Long>> shapes = new LinkedHashMap<>();
+        for (long i = 1; i <= 30; i++) {
+            shapes.put("s" + i, Set.of(i));
         }
 
-        final SampleCover.Cover cover = SampleCover.of(List.of(state("F", shapes)), 3);
+        assertThat(SampleCover.coverWithin(shapes, costs(Map.of(), 1, 100))).hasSize(30);
+        assertThat(SampleCover.coverWithin(shapes, null)).hasSize(30);
+    }
 
-        // Of streams holding as many, the lowest first.
-        assertThat(cover.streams()).containsExactly(1L, 2L, 3L);
-        assertThat(cover.held()).isEqualTo(3);
-        assertThat((String) cover.said().get("said")).contains("3 of the 5 kinds of event it found (the rest past "
-                                                               + "the most read)");
+    @Test
+    void theSharedCoverStopsAtTheBudget() {
+        final Map<String, Set<Long>> shapes = new LinkedHashMap<>();
+        for (long i = 1; i <= 30; i++) {
+            shapes.put("s" + i, Set.of(i));
+        }
+
+        // Five streams of 10 fit 55; of streams holding as many, the lowest first.
+        assertThat(SampleCover.coverWithin(shapes, costs(Map.of(), 10, 55))).containsExactly(1L, 2L, 3L, 4L, 5L);
+        // The first stream is read whatever its cost.
+        assertThat(SampleCover.coverWithin(shapes, costs(Map.of(), 100, 1))).containsExactly(1L);
+    }
+
+    @Test
+    void theSharedCoverOfNoShapesOrShapesWithNoStreamsIsEmpty() {
+        assertThat(SampleCover.coverWithin(Map.of(), costs(Map.of(), 1, 10))).isEmpty();
+        assertThat(SampleCover.coverWithin(Map.of("a", Set.of()), null)).isEmpty();
     }
 
     @Test
@@ -82,15 +98,15 @@ class TestSampleCover {
         other.put("count", 1);
         other.put("streams", List.of(8));
 
-        assertThat(SampleCover.of(List.of(state("F", Map.of("a", legacy, "b", other))), 20).streams())
+        assertThat(SampleCover.within(List.of(state("F", Map.of("a", legacy, "b", other))), null, null).streams())
                 .containsExactly(8L);
     }
 
     @Test
     void theShapesOfEveryFeedOfTheBuildAreHeld() {
-        final SampleCover.Cover cover = SampleCover.of(List.of(
+        final SampleCover.Read cover = SampleCover.within(List.of(
                 state("F", Map.of("a", shape(List.of(1L), List.of()))),
-                state("G", Map.of("a", shape(List.of(2L), List.of())))), 20);
+                state("G", Map.of("a", shape(List.of(2L), List.of())))), null, null);
 
         assertThat(cover.streams()).containsExactlyInAnyOrder(1L, 2L);
         assertThat(cover.shapes()).isEqualTo(2);
@@ -98,8 +114,8 @@ class TestSampleCover {
 
     @Test
     void aSurveyOfNoShapesHoldsNothing() {
-        assertThat(SampleCover.of(List.of(state("F", Map.of())), 20).streams()).isEmpty();
-        assertThat(SampleCover.of(List.of(), 20).streams()).isEmpty();
+        assertThat(SampleCover.within(List.of(state("F", Map.of())), null, null).streams()).isEmpty();
+        assertThat(SampleCover.within(List.of(), null, null).streams()).isEmpty();
     }
 
     @Test

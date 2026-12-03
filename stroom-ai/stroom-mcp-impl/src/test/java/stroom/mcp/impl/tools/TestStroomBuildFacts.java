@@ -80,16 +80,16 @@ class TestStroomBuildFacts {
     void surveysSayTogetherWhetherTheFeedIsCovered() {
         final Map<String, Object> one = state(true, "json lines", 5, 3);
         final Map<String, Object> two = state(false, null, 6, 2);
-        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(one, two)).orElseThrow();
+        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(one, two), null).orElseThrow();
         assertThat(survey.get("saturated")).isEqualTo(false);
         assertThat(survey.get("format")).isEqualTo("json lines");
         assertThat((List<?>) survey.get("locations")).hasSize(5);
         assertThat(survey.get("streams")).isEqualTo(List.of(5L, 6L));
         assertThat(String.valueOf(survey.get("sample")).lines()).hasSize(5);
         // More locations than a call can be given: left out, and stepped over the streams instead.
-        assertThat(StroomBuildFacts.combine(List.of(state(true, null, 5, 61))).orElseThrow().get("locations"))
+        assertThat(StroomBuildFacts.combine(List.of(state(true, null, 5, 61)), null).orElseThrow().get("locations"))
                 .isNull();
-        assertThat(StroomBuildFacts.combine(List.of())).isEmpty();
+        assertThat(StroomBuildFacts.combine(List.of(), null)).isEmpty();
     }
 
     @Test
@@ -99,7 +99,7 @@ class TestStroomBuildFacts {
         one.put(SurveyDoc.SAMPLE, Map.of("chosen", "25 streams spread over the feed's life"));
         final Map<String, Object> two = state(true, "json lines", 6, 2);
 
-        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(one, two)).orElseThrow();
+        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(one, two), null).orElseThrow();
 
         assertThat(JsonValues.mapOrEmpty(survey.get(StroomBuildFacts.SURVEY_SAMPLE)))
                 .containsEntry("feed", "ACME")
@@ -108,7 +108,7 @@ class TestStroomBuildFacts {
         assertThat(survey.get("sample")).isInstanceOf(String.class);
         final Map<String, Object> other = state(true, "json lines", 7, 1);
         other.put(SurveyDoc.SAMPLE, Map.of("chosen", "the latest 24 hours"));
-        assertThat(StroomBuildFacts.combine(List.of(one, other)).orElseThrow())
+        assertThat(StroomBuildFacts.combine(List.of(one, other), null).orElseThrow())
                 .doesNotContainKey(StroomBuildFacts.SURVEY_SAMPLE);
     }
 
@@ -120,10 +120,11 @@ class TestStroomBuildFacts {
         atInput.put(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);
         final Map<String, Object> raw = state(true, "json array", 6, 1);
 
-        assertThat(StroomBuildFacts.combine(List.of(atInput)).orElseThrow()).containsEntry(SurveyDoc.READ_AT,
+        assertThat(StroomBuildFacts.combine(List.of(atInput), null).orElseThrow()).containsEntry(SurveyDoc.READ_AT,
                 SurveyDoc.AT_TRANSLATION_INPUT);
-        assertThat(StroomBuildFacts.combine(List.of(atInput, raw)).orElseThrow()).doesNotContainKey(SurveyDoc.READ_AT);
-        assertThat(StroomBuildFacts.combine(List.of(raw)).orElseThrow()).doesNotContainKey(SurveyDoc.READ_AT);
+        assertThat(StroomBuildFacts.combine(List.of(atInput, raw), null).orElseThrow())
+                .doesNotContainKey(SurveyDoc.READ_AT);
+        assertThat(StroomBuildFacts.combine(List.of(raw), null).orElseThrow()).doesNotContainKey(SurveyDoc.READ_AT);
     }
 
     @Test
@@ -145,7 +146,7 @@ class TestStroomBuildFacts {
         state.put(SourceTypeProfiles.STATE_KEY, Map.of("field", "sourcetype", "records", 4, "values", values,
                 "scope", Map.of("build", "b", "source_types", List.of("PegaSecurityEvent"))));
 
-        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(state)).orElseThrow();
+        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(state), null).orElseThrow();
 
         assertThat((List<?>) survey.get("locations")).singleElement()
                 .isEqualTo(Map.of("stream", 5L, "part", 0, "record", 1));
@@ -170,11 +171,61 @@ class TestStroomBuildFacts {
         state.put(SourceTypeProfiles.STATE_KEY, Map.of("field", "Workload", "records", 2, "values", Map.of(),
                 "scope", Map.of("build", "b", "source_types", List.of("ExchangeOnline"))));
 
-        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(state)).orElseThrow();
+        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(state), null).orElseThrow();
 
         assertThat((List<?>) survey.get("locations")).singleElement()
                 .isEqualTo(Map.of("stream", 5L, "part", 0, "record", 1));
         assertThat(String.valueOf(survey.get("sample"))).contains("10.0.0.1").doesNotContain("10.0.0.9");
+    }
+
+    @Test
+    void thePlansStreamsAreTheCataloguesCoverWithinItsReadingBudget() {
+        // Decided by the user (2026-12-04): the plan's streams were the cover of at most 20, whatever their size.
+        final Map<String, Object> state = coverState(30);
+
+        // Five streams of 10 fit the budget of 50: the rarer shapes past it are read from their examples.
+        assertThat(JsonValues.listOrEmpty(StroomBuildFacts.combine(List.of(state), costs(10, 50)).orElseThrow()
+                .get("streams"))).containsExactly(100L, 101L, 102L, 103L, 104L);
+        // Small streams: all 30 fit, past the old 20.
+        assertThat(JsonValues.listOrEmpty(StroomBuildFacts.combine(List.of(state), costs(1, 1_000)).orElseThrow()
+                .get("streams"))).hasSize(30);
+        // The catalogue picks the same streams with none given.
+        assertThat(SampleCover.within(List.of(state), null, costs(10, 50)).streams())
+                .containsExactly(100L, 101L, 102L, 103L, 104L);
+    }
+
+    @Test
+    void theSurveyStateThePlanReadsPicksItsStreamsWithinTheInjectedBudget() {
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 30; i++) {
+            shapes.put("json:kind" + i, new LinkedHashMap<>(Map.of("signature", "json:kind" + i, "count", 1,
+                    "streams", List.of(100L + i), "examples", List.of(Map.of("text", "{}", "location",
+                            Map.of("stream", 100 + i, "part", 0, "record", 0))))));
+        }
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("feed", "ACME");
+        result.put("format", "json lines");
+        result.put("streams_read", List.of(100));
+        result.put("saturated", true);
+        result.put("records_read", 30);
+        result.put("new_shapes", 30);
+        final String text = SurveyDoc.render(SurveyDoc.merge(null, result, shapes, 30, "2026-12-04T00:00:00Z"));
+        final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
+        Mockito.when(documentAccess.read(new DocRef(DocumentationDoc.TYPE, "s1"), DocumentationDoc.class))
+                .thenReturn(Optional.of(DocumentationDoc.builder().uuid("s1").name("ACME" + StroomBuildFacts.SURVEY)
+                        .data(text).build()));
+        final SampleStreamTexts texts = Mockito.mock(SampleStreamTexts.class);
+        Mockito.when(texts.costs()).thenReturn(costs(10, 30));
+        final StroomBuildFacts facts = new StroomBuildFacts(null, null, documentAccess,
+                Mockito.mock(StreamReader.class), null, null, null, null, null, null, null, null, null);
+        final List<Map<String, Object>> surveys = List.of(Map.of("uuid", "s1"));
+
+        // Without the budget (tests that make the facts themselves): the whole cover.
+        assertThat(JsonValues.listOrEmpty(facts.surveyState(surveys).orElseThrow().get("streams"))).hasSize(30);
+
+        facts.setSampleStreamTexts(() -> texts);
+        assertThat(JsonValues.listOrEmpty(facts.surveyState(surveys).orElseThrow().get("streams")))
+                .containsExactly(100L, 101L, 102L);
     }
 
     @Test
@@ -488,6 +539,40 @@ class TestStroomBuildFacts {
         reader.put("name", name);
         reader.put("reads_events", false);
         return reader;
+    }
+
+    // A survey state of shapes, each held by a stream of its own (100 + i).
+    private static Map<String, Object> coverState(final int shapes) {
+        final Map<String, Object> kept = new LinkedHashMap<>();
+        final List<Long> streams = new ArrayList<>();
+        for (int i = 0; i < shapes; i++) {
+            streams.add(100L + i);
+            kept.put("s" + i, Map.of("count", 1, Shapes.LOCATIONS, List.of(Map.of("stream", 100L + i, "part", 0,
+                    "record", 0)), "examples", List.of(Map.of("text", "{\"n\": " + i + "}", "location",
+                    Map.of("stream", 100L + i, "part", 0, "record", 0)))));
+        }
+        final Map<String, Object> state = new LinkedHashMap<>();
+        state.put("feed", "ACME");
+        state.put("saturated", true);
+        state.put("format", "json lines");
+        state.put("streams_read", streams);
+        state.put("shapes", kept);
+        return state;
+    }
+
+    // Each stream costing the same; the budget in characters.
+    private static SampleCover.Costs costs(final long each, final long budget) {
+        return new SampleCover.Costs() {
+            @Override
+            public long cost(final long streamId) {
+                return each;
+            }
+
+            @Override
+            public long budget() {
+                return budget;
+            }
+        };
     }
 
     private static Map<String, Object> state(final boolean saturated,

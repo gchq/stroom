@@ -44,43 +44,23 @@ final class SampleCover {
         // Static methods only.
     }
 
-    /// @param states The build's survey states (one a feed).
-    /// @param most   The most streams.
-    /// @return The streams, in the order picked (each holding the most shapes not yet held), and how many shapes
-    /// they hold of how many.
-    static Cover of(final List<Map<String, Object>> states, final int most) {
-        return ofShapes(shapeStreams(states), most);
-    }
-
-    /// As [#of], over shapes' streams already read from the survey states.
+    /// The fewest streams holding the shapes given, picked as [#within] picks them: the stream holding the most
+    /// shapes not yet held first (of those holding as many, the lowest id), while their costs fit the budget, the
+    /// first whatever its cost. One cover for the catalogue's sample, the plan's streams ([StroomBuildFacts]) and the
+    /// documentation's stepping ([SurveySteps]) (decided by the user, 2026-12-04: the plan and the documentation
+    /// took at most 20 streams, whatever their size).
     ///
     /// @param shapes Each shape's streams, by the shape.
-    /// @param most   The most streams.
-    /// @return The streams, in the order picked, and how many shapes they hold of how many.
-    static Cover ofShapes(final Map<String, Set<Long>> shapes, final int most) {
-        final Set<String> left = new LinkedHashSet<>(shapes.keySet());
-        left.removeIf(shape -> shapes.get(shape).isEmpty());
-        final List<Long> picked = new ArrayList<>();
-        while (!left.isEmpty() && picked.size() < most) {
-            // The stream holding the most shapes not yet held; of those holding as many, the lowest id.
-            final Map<Long, Integer> holds = new TreeMap<>();
-            left.forEach(shape -> shapes.get(shape).forEach(stream -> holds.merge(stream, 1, Integer::sum)));
-            final long best = holds.entrySet().stream()
-                    .max(Map.Entry.<Long, Integer>comparingByValue()
-                            .thenComparing(Map.Entry.<Long, Integer>comparingByKey((a, b) -> Long.compare(b, a))))
-                    .orElseThrow()
-                    .getKey();
-            picked.add(best);
-            left.removeIf(shape -> shapes.get(shape).contains(best));
-        }
-        return new Cover(List.copyOf(picked), held(shapes, picked), shapes.size());
+    /// @param costs  What a stream costs to read and the budget, or null for no budget.
+    /// @return The streams, in the order picked; the shapes they don't hold are past the budget.
+    static List<Long> coverWithin(final Map<String, Set<Long>> shapes, final Costs costs) {
+        return cover(shapes, new Budget(costs, new HashMap<>())).streams();
     }
 
     /// The streams catalogue_event_types reads within its budget (decided by the user, 2026-12-03): the fewest
-    /// holding the survey's shapes, picked as [#of] picks them while their costs fit the budget; of streams given,
-    /// those holding the shapes first, then the rest in the order given while they fit. The first stream is read
-    /// whatever its cost. The shapes the streams picked don't hold are read from a few of their examples only
-    /// ([#over]).
+    /// holding the survey's shapes ([#coverWithin]); of streams given, those holding the shapes first, then the rest
+    /// in the order given while they fit. The first stream is read whatever its cost. The shapes the streams picked
+    /// don't hold are read from a few of their examples only ([#over]).
     ///
     /// @param states The build's survey states (one a feed); none reads the streams given in order.
     /// @param given  The streams given, or null to pick from the survey's.
@@ -95,30 +75,9 @@ final class SampleCover {
             }
             shapes.put(shape, kept);
         });
-        final Map<Long, Long> known = new HashMap<>();
-        final Budget budget = new Budget(costs, known);
-        final Set<String> left = new LinkedHashSet<>(shapes.keySet());
-        left.removeIf(shape -> shapes.get(shape).isEmpty());
-        final List<Long> picked = new ArrayList<>();
-        boolean full = false;
-        while (!left.isEmpty()) {
-            // The streams holding the most shapes not yet held first; of those holding as many, the lowest id.
-            final Map<Long, Integer> holds = new TreeMap<>();
-            left.forEach(shape -> shapes.get(shape).forEach(stream -> holds.merge(stream, 1, Integer::sum)));
-            final Optional<Long> best = holds.entrySet().stream()
-                    .sorted(Map.Entry.<Long, Integer>comparingByValue().reversed()
-                            .thenComparing(Map.Entry.comparingByKey()))
-                    .map(Map.Entry::getKey)
-                    .filter(stream -> picked.isEmpty() || budget.fits(stream))
-                    .findFirst();
-            if (best.isEmpty()) {
-                full = true;
-                break;
-            }
-            budget.take(best.get());
-            picked.add(best.get());
-            left.removeIf(shape -> shapes.get(shape).contains(best.get()));
-        }
+        final Budget budget = new Budget(costs, new HashMap<>());
+        final Picking picking = cover(shapes, budget);
+        final List<Long> picked = new ArrayList<>(picking.streams());
         final List<Long> leftOut = new ArrayList<>();
         if (given != null) {
             for (final Long stream : given) {
@@ -135,7 +94,33 @@ final class SampleCover {
         }
         return over(states, picked, given, costs == null
                 ? null
-                : costs.budget(), full || !leftOut.isEmpty(), leftOut);
+                : costs.budget(), picking.full() || !leftOut.isEmpty(), leftOut);
+    }
+
+    // The greedy cover of the shapes within the budget, its costs taken from it: the streams picked, and whether the
+    // budget held no more while shapes were left.
+    private static Picking cover(final Map<String, Set<Long>> shapes, final Budget budget) {
+        final Set<String> left = new LinkedHashSet<>(shapes.keySet());
+        left.removeIf(shape -> shapes.get(shape).isEmpty());
+        final List<Long> picked = new ArrayList<>();
+        while (!left.isEmpty()) {
+            // The streams holding the most shapes not yet held first; of those holding as many, the lowest id.
+            final Map<Long, Integer> holds = new TreeMap<>();
+            left.forEach(shape -> shapes.get(shape).forEach(stream -> holds.merge(stream, 1, Integer::sum)));
+            final Optional<Long> best = holds.entrySet().stream()
+                    .sorted(Map.Entry.<Long, Integer>comparingByValue().reversed()
+                            .thenComparing(Map.Entry.comparingByKey()))
+                    .map(Map.Entry::getKey)
+                    .filter(stream -> picked.isEmpty() || budget.fits(stream))
+                    .findFirst();
+            if (best.isEmpty()) {
+                return new Picking(List.copyOf(picked), true);
+            }
+            budget.take(best.get());
+            picked.add(best.get());
+            left.removeIf(shape -> shapes.get(shape).contains(best.get()));
+        }
+        return new Picking(List.copyOf(picked), false);
     }
 
     /// The streams read, and a few examples of each of the survey's shapes they don't hold, read from where the
@@ -278,28 +263,6 @@ final class SampleCover {
     // --------------------------------------------------------------------------------
 
 
-    /// The streams that hold a survey's shapes.
-    ///
-    /// @param streams The streams, in the order picked.
-    /// @param held    How many shapes they hold.
-    /// @param shapes  How many shapes the survey found.
-    record Cover(List<Long> streams, int held, int shapes) {
-
-        /// @return What was read, said in a catalogue result: the streams, and how many shapes they hold.
-        Map<String, Object> said() {
-            final Map<String, Object> said = new LinkedHashMap<>();
-            said.put("streams", streams);
-            said.put("shapes_held", held);
-            said.put("shapes", shapes);
-            said.put("said", streams.size() + " stream(s) of the survey's sample, the fewest holding "
-                             + (held == shapes
-                    ? "every one of the " + shapes + " kinds of event it found"
-                    : held + " of the " + shapes + " kinds of event it found (the rest past the most read)"));
-            return said;
-        }
-    }
-
-
     /// What reading a stream costs, and how much may be read.
     interface Costs {
 
@@ -374,6 +337,12 @@ final class SampleCover {
                     ? "; the kinds of event only they hold are read from their survey examples"
                     : "");
         }
+    }
+
+
+    // The streams a cover picked, and whether the budget held no more while shapes were left.
+    private record Picking(List<Long> streams, boolean full) {
+
     }
 
 

@@ -44,7 +44,7 @@ class TestSurveySteps {
         shapes.put("b", shape(List.of(location(1, 0, 4)), List.of()));
         shapes.put("c", shape(List.of(location(2, 1, 7)), List.of(location(2, 1, 9))));
 
-        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS);
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS, null);
 
         // Stream 9 isn't captured for a's second record: its second is stream 1's other one.
         assertThat(plan.locations()).extracting(TestSurveySteps::key)
@@ -61,12 +61,12 @@ class TestSurveySteps {
             shapes.put("s" + i, shape(List.of(), List.of(location(100 + i, 0, 0), location(100 + i, 0, 1))));
         }
 
-        final SurveySteps.Plan some = SurveySteps.of(List.of(state(shapes)), null, 13);
+        final SurveySteps.Plan some = SurveySteps.of(List.of(state(shapes)), null, 13, null);
         assertThat(some.locations()).hasSize(13);
         assertThat(some.locations().stream().map(StepLocation::getMetaId).distinct()).hasSize(10);
         assertThat(some.shapesStepped()).isEqualTo(10);
 
-        final SurveySteps.Plan fewer = SurveySteps.of(List.of(state(shapes)), null, 4);
+        final SurveySteps.Plan fewer = SurveySteps.of(List.of(state(shapes)), null, 4, null);
         assertThat(fewer.locations()).hasSize(4);
         assertThat(fewer.shapesStepped()).isEqualTo(4);
         assertThat(fewer.said()).contains("each of 4 of the 10 kinds of event")
@@ -81,14 +81,14 @@ class TestSurveySteps {
         shapes.put("c", shape(List.of(location(3, 0, 0)), List.of()));
 
         // 297 left over 3 streams: 99 each.
-        assertThat(SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS).share()).isEqualTo(99);
+        assertThat(SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS, null).share()).isEqualTo(99);
 
         final Map<String, Object> many = new LinkedHashMap<>();
         for (int i = 0; i < 400; i++) {
             many.put("s" + i, shape(List.of(location(1, 0, i)), List.of()));
         }
         // None left once the shapes take every record.
-        assertThat(SurveySteps.of(List.of(state(many)), null, SurveySteps.MOST_RECORDS).share()).isZero();
+        assertThat(SurveySteps.of(List.of(state(many)), null, SurveySteps.MOST_RECORDS, null).share()).isZero();
     }
 
     @Test
@@ -105,7 +105,7 @@ class TestSurveySteps {
                 new SourceTypeRows.Row("SecurityEvent", SourceTypeRows.VALUE, "SecurityEvent"),
                 new SourceTypeRows.Row("AuditLogs", SourceTypeRows.VALUE, "AuditLogs")), List.of("AuditLogs"));
 
-        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), scope, SurveySteps.MOST_RECORDS);
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), scope, SurveySteps.MOST_RECORDS, null);
 
         // The location of a shape doesn't say its record's source type: its in-scope example is stepped.
         assertThat(plan.locations()).extracting(TestSurveySteps::key).containsExactly("3:0:4");
@@ -113,12 +113,12 @@ class TestSurveySteps {
 
     @Test
     void noLocationsNoSurveyOrInvalidLocationsChooseNothing() {
-        assertThat(SurveySteps.of(List.of(), null, SurveySteps.MOST_RECORDS).locations()).isEmpty();
+        assertThat(SurveySteps.of(List.of(), null, SurveySteps.MOST_RECORDS, null).locations()).isEmpty();
         final Map<String, Object> shapes = new LinkedHashMap<>();
         shapes.put("a", Map.of("examples", List.of(Map.of("text", "a"), Map.of("text", "b", "location",
                 Map.of("stream", "seven", "record", 1)))));
         shapes.put("b", "not a shape");
-        assertThat(SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS).locations()).isEmpty();
+        assertThat(SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS, null).locations()).isEmpty();
     }
 
     @Test
@@ -129,7 +129,7 @@ class TestSurveySteps {
         period.put(SurveyDoc.SAMPLE, Map.of(SurveySamples.KIND, SurveySamples.PERIOD, SurveySamples.COUNT, 1000,
                 SurveySamples.SAID, "the 24 hours to 2026-12-03T00:00:00Z"));
 
-        assertThat(SurveySteps.of(List.of(period), null, SurveySteps.MOST_RECORDS).said()).isEqualTo(
+        assertThat(SurveySteps.of(List.of(period), null, SurveySteps.MOST_RECORDS, null).said()).isEqualTo(
                 "Stepped records chosen from the build's survey: 2 records, one or two of each of the 1 kinds of "
                 + "event (shapes) the survey found in the build's sample (the 24 hours to 2026-12-03T00:00:00Z, "
                 + "1,000 streams), from 1 of its streams, then those streams' first records, up to 300 in all.\n\n");
@@ -137,8 +137,66 @@ class TestSurveySteps {
         final Map<String, Object> spread = state(shapes);
         spread.put(SurveyDoc.SAMPLE, Map.of(SurveySamples.KIND, SurveySamples.STREAMS, SurveySamples.COUNT, 300,
                 SurveySamples.SAID, "300 streams spread over the feed's life"));
-        assertThat(SurveySteps.of(List.of(spread), null, SurveySteps.MOST_RECORDS).said())
+        assertThat(SurveySteps.of(List.of(spread), null, SurveySteps.MOST_RECORDS, null).said())
                 .contains("(300 streams spread over the feed's life)");
+    }
+
+    @Test
+    void theStreamsArePickedWithinTheReadingBudgetAndEveryShapeIsStillStepped() {
+        // Decided by the user (2026-12-04): the catalogue's budgeted cover, not at most 20 streams. Each shape is
+        // first seen in a stream of its own (300 + i) and held by another (100 + i), which the cover picks.
+        final Map<String, Object> shapes = thirtyShapes();
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS,
+                costs(10, 50));
+
+        // Five streams of 10 fit the budget of 50; the 25 shapes past it are stepped from their own first location.
+        assertThat(plan.shapesStepped()).isEqualTo(30);
+        assertThat(plan.locations()).hasSize(30);
+        assertThat(plan.locations()).extracting(StepLocation::getMetaId)
+                .filteredOn(stream -> stream < 300L)
+                .containsExactly(100L, 101L, 102L, 103L, 104L);
+        assertThat(plan.locations()).extracting(StepLocation::getMetaId)
+                .filteredOn(stream -> stream >= 300L)
+                .hasSize(25);
+        assertThat(plan.locations().getFirst().getMetaId()).isEqualTo(100L);
+    }
+
+    @Test
+    void smallStreamsArePickedPastTwenty() {
+        final Map<String, Object> shapes = thirtyShapes();
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS,
+                costs(1, 1_000));
+
+        // All 30 covering streams fit: each shape stepped where the cover holds it, none from its first location.
+        assertThat(plan.locations()).extracting(StepLocation::getMetaId).allMatch(stream -> stream < 300L)
+                .hasSize(30);
+        assertThat(plan.streams()).isEqualTo(30);
+    }
+
+    // Thirty shapes, each first seen in stream 300 + i, and held by stream 100 + i too.
+    private static Map<String, Object> thirtyShapes() {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 30; i++) {
+            shapes.put("s" + i, shape(List.of(location(300 + i, 0, 0), location(100 + i, 0, 0)), List.of()));
+        }
+        return shapes;
+    }
+
+    // Each stream costing the same; the budget in characters.
+    private static SampleCover.Costs costs(final long each, final long budget) {
+        return new SampleCover.Costs() {
+            @Override
+            public long cost(final long streamId) {
+                return each;
+            }
+
+            @Override
+            public long budget() {
+                return budget;
+            }
+        };
     }
 
     private static Map<String, Object> state(final Map<String, Object> shapes) {

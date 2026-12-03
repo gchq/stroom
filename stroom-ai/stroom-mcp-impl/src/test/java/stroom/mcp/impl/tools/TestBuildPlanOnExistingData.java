@@ -618,7 +618,7 @@ class TestBuildPlanOnExistingData {
                 Map.of("text", jsonLine(1, 0), "location", Map.of("stream", 5, "part", 0, "record", 1)),
                 Map.of("text", cut, "location", Map.of("stream", 5, "part", 0, "record", 2)),
                 Map.of("text", jsonLine(3, 0), "location", Map.of("stream", 5, "part", 0, "record", 3))))));
-        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(kept)).orElseThrow();
+        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(kept), null).orElseThrow();
         assertThat(String.valueOf(survey.get("sample"))).doesNotContain(cut);
         assertThat(String.valueOf(survey.get("sample")).lines()).hasSize(2);
         surveyedFeed();

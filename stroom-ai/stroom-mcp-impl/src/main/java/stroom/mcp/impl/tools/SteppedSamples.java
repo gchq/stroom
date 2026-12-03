@@ -71,6 +71,9 @@ class SteppedSamples {
     private final WriteGuard guard;
     private final Provider<DocumentAccess> documentAccessProvider;
     private final LongSupplier clock;
+    // What a stream costs to read, and the catalogue's reading budget; none in tests that make the samples themselves
+    // (no budget).
+    private Provider<SampleStreamTexts> sampleStreamTexts;
     private final Map<String, Map<String, Kept>> kept = Collections.synchronizedMap(
             new LinkedHashMap<>(16, 0.75F, true) {
                 @Override
@@ -105,6 +108,15 @@ class SteppedSamples {
         this.clock = clock;
     }
 
+    /// Where the survey's streams stepped are picked within the catalogue's reading budget (set by injection; tests
+    /// that make the samples themselves pick them without one).
+    ///
+    /// @param sampleStreamTexts What a stream costs to read, and the budget ([SampleStreamTexts#costs()]).
+    @Inject
+    void setSampleStreamTexts(final Provider<SampleStreamTexts> sampleStreamTexts) {
+        this.sampleStreamTexts = sampleStreamTexts;
+    }
+
     /// @param context   The call's context.
     /// @param pipeline  The pipeline.
     /// @param streamIds The sample streams.
@@ -122,8 +134,11 @@ class SteppedSamples {
                    final Map<String, String> code,
                    final int cap,
                    final String build) {
-        final SurveySteps.Plan plan = SurveySteps.of(surveyStates(build),
-                stepping.groupScope(pipeline).orElse(null), SurveySteps.MOST_RECORDS);
+        final List<Map<String, Object>> states = surveyStates(build);
+        final SurveySteps.Plan plan = SurveySteps.of(states, stepping.groupScope(pipeline).orElse(null),
+                SurveySteps.MOST_RECORDS, states.isEmpty() || sampleStreamTexts == null
+                        ? null
+                        : sampleStreamTexts.get().costs());
         final List<StepLocation> chosen = plan.locations();
         final String key = key(pipeline, streamIds, element, code, cap, chosen);
         final String session = context.session().id();

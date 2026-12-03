@@ -33,10 +33,6 @@ import java.util.function.Supplier;
 /// judged.
 final class RecordedSample {
 
-    /// The most of the survey's streams stepped or planned to hold its kinds of event ([SurveySteps],
-    /// [StroomBuildFacts]).
-    static final int MOST_COVER = 20;
-
     private RecordedSample() {
         // Static methods only.
     }
