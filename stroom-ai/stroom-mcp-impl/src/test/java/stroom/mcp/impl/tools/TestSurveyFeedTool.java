@@ -120,6 +120,95 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void everyValueOfAKindFieldIsCountedNotOnlyTheCommonest() {
+        // Seen in testing (2026-12-03): 25 values of a kind field kept, the rarer ones dropped unsaid.
+        assertThat(SurveyFeedTool.kinds(loggers(40)).get("logger")).hasSize(40);
+    }
+
+    @Test
+    void aMessageSignedAfterAStructuredRecordsNamingPairsIsNotAKindValue() {
+        final List<Map<String, Object>> found = List.of(Map.of("signature",
+                "event,message | event=login > message: kv:type=LOGIN", "count", 2L));
+
+        assertThat(SurveyFeedTool.kinds(found).get("event")).containsOnlyKeys("login");
+    }
+
+    @Test
+    void aKindFieldOfMoreValuesThanShownSaysHowManyAndWhereTheRestAre() {
+        final Map<String, Object> result = new LinkedHashMap<>();
+
+        SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(loggers(140)), true);
+
+        final Map<String, Object> logger = kindsMap(kindsMap(result.get("kinds")).get("logger"));
+        assertThat(logger).containsEntry("distinct", 140).containsEntry("left_out", 40);
+        assertThat(kindsMap(logger.get("values"))).hasSize(SurveyFeedTool.MAX_KIND_VALUES)
+                .containsEntry("com.example.Component0", 200L).doesNotContainKey("com.example.Component100");
+        assertThat(result.get("kinds_full_list")).asString().contains("Kind values");
+        assertThat((List<?>) result.get("kinds_warnings")).singleElement().isEqualTo(
+                "logger: 100 of 140 values shown (the rest are in the survey doc). Rare kinds may be among those "
+                + "not shown: read the full list before proposing event types.");
+    }
+
+    @Test
+    void withoutABuildTheRestOfAKindFieldsValuesAreSaidNotKept() {
+        final Map<String, Object> result = new LinkedHashMap<>();
+
+        SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(loggers(101)), false);
+
+        assertThat(result).doesNotContainKey("kinds_full_list");
+        assertThat((List<?>) result.get("kinds_warnings")).singleElement().asString()
+                .startsWith("logger: 100 of 101 values shown (the rest aren't kept: survey with a build");
+    }
+
+    @Test
+    void aKindFieldOfNoMoreValuesThanShownHasNoWarning() {
+        final Map<String, Object> result = new LinkedHashMap<>();
+
+        SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(loggers(100)), true);
+
+        assertThat(kindsMap(kindsMap(result.get("kinds")).get("logger"))).containsEntry("left_out", 0);
+        assertThat(result).doesNotContainKey("kinds_warnings");
+    }
+
+    @Test
+    void moreKindFieldsThanShownAreNamedForTheUserOrKindField() {
+        final List<Map<String, Object>> found = List.of(Map.of("signature",
+                "a,b,c,d,e,f,g | a=1, b=2, c=3, d=4, e=5, f=6, g=7", "count", 3L));
+        final Map<String, Object> result = new LinkedHashMap<>();
+
+        SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(found), true);
+
+        assertThat(kindsMap(result.get("kinds")).keySet()).containsExactly("a", "b", "c", "d", "e");
+        assertThat((List<?>) result.get("kinds_warnings")).singleElement().asString()
+                .contains("not shown: f, g", "kind_field");
+    }
+
+    @Test
+    void noKindFieldsPutsNoKinds() {
+        final Map<String, Object> result = new LinkedHashMap<>();
+
+        SurveyFeedTool.putKinds(result, SurveyFeedTool.kinds(List.of(Map.of("signature", "text:x|y", "count", 1L))),
+                true);
+
+        assertThat(result).isEmpty();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> kindsMap(final Object value) {
+        return (Map<String, Object>) value;
+    }
+
+    // Shapes of one kind field, logger, of `count` values, the first the commonest.
+    private static List<Map<String, Object>> loggers(final int count) {
+        final List<Map<String, Object>> found = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            found.add(Map.of("signature", "level,logger,message | logger=com.example.Component" + i,
+                    "count", 200L - i));
+        }
+        return found;
+    }
+
+    @Test
     void fewerStreamsThanTheDefaultAreTheUsersToConfirmOnce() {
         // Seen in VS Code: an agent surveyed a live feed 3 streams at a time until the user asked for a larger
         // sample. A number the user gives is still theirs: fewer is confirmed in a form, then not asked again for

@@ -101,6 +101,8 @@ public final class SurveyDoc {
     /// first call: one that read a spread over the feed's life first has none.
     public static final String WINDOW = "window";
 
+    /// The survey doc's section listing every value of each kind field.
+    public static final String KIND_VALUES_HEADING = "## Kind values";
     // What the survey says of kinds told apart within source types.
     private static final String WITHIN_SAID = "The event types are told apart within each source type, not "
                                               + "across the feed: catalogue_event_types catalogues them over the "
@@ -716,6 +718,16 @@ public final class SurveyDoc {
                         ToolText.str(example.get("text")), "```", ""));
             }
             n++;
+        }
+        final Map<String, Long> counts = new LinkedHashMap<>();
+        shapes.forEach(entry -> counts.put(entry.getKey(), count(entry.getValue())));
+        final List<String> kindValues = KindValues.said(KindValues.count(counts));
+        if (!kindValues.isEmpty()) {
+            // Every value of each kind field, which survey_feed's reply shows only the commonest of.
+            lines.addAll(List.of(KIND_VALUES_HEADING, "", "Every value of each field that names the kind of event, "
+                                                          + "with its records, commonest first:", ""));
+            lines.addAll(kindValues);
+            lines.add("");
         }
         sourceTypes(state).ifPresent(said -> lines.addAll(List.of("## Source types", "", said, "")));
         lines.addAll(List.of("## Surveys", "", "| When | Streams read | Records | New kinds |",

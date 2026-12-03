@@ -377,4 +377,28 @@ class TestSurveyDoc {
 
         assertThat(merged).doesNotContainKey(SurveyDoc.ACCEPTED).containsEntry("saturated", false);
     }
+
+    @Test
+    void theSurveyDocListsEveryValueOfEachKindField() {
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 140; i++) {
+            shapes.put("fields:logger,message | logger=com.example.C" + i, shape(200 - i, 4, "{}", i));
+        }
+
+        final String markdown = SurveyDoc.render(SurveyDoc.merge(null, result(List.of(4L), 5, false), shapes, 2,
+                "now"));
+
+        assertThat(markdown).contains(SurveyDoc.KIND_VALUES_HEADING)
+                .contains("- `logger`, 140 values: `com.example.C0` (200), `com.example.C1` (199)")
+                .contains("`com.example.C139` (61)");
+    }
+
+    @Test
+    void aSurveyWithNoKindFieldsHasNoKindValues() {
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("text:sshd|Accepted password for <*>", shape(3, 4, "Accepted", 0));
+
+        assertThat(SurveyDoc.render(SurveyDoc.merge(null, result(List.of(4L), 3, false), shapes, 2, "now")))
+                .doesNotContain(SurveyDoc.KIND_VALUES_HEADING);
+    }
 }

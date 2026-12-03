@@ -37,6 +37,7 @@ import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
 import stroom.ai.impl.tools.sample.KindFields;
+import stroom.ai.impl.tools.sample.KindValues;
 import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleProfiler;
@@ -212,9 +213,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // Who chose a source type field taken from the feed's registry.
     private static final String REGISTRY = "registry";
     /// The most fields naming the kind of event summed in `kinds`.
-    static final int MAX_KIND_FIELDS = 6;
-    /// The most values of each listed in `kinds`.
-    static final int MAX_KIND_VALUES = 25;
+    static final int MAX_KIND_FIELDS = 5;
+    /// The most values of each listed in `kinds`, commonest first: the survey doc lists them all.
+    static final int MAX_KIND_VALUES = 100;
 
     private final StreamReader streamReader;
     private final FeedNames feedNames;
@@ -898,7 +899,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 ? deepen(call, context, request, feed, reading, shapes, pending, earlier)
                 : List.of();
         final Map<String, Object> result = result(new Outcome(feed, span, chosen, exhausted, !known.isEmpty(),
-                state, streams.size(), request.maxStreams(), limits), reading, shapes, context, scopes.scope != null
+                state, streams.size(), request.maxStreams(), limits, request.build() != null), reading, shapes,
+                context, scopes.scope != null
                 ? scopes.scope
                 : scopes.reader);
         noteDepth(result, reading, depth);
@@ -1408,7 +1410,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                   + row.name() + "': " + whyNothingReadable(reading));
         }
         final Map<String, Object> result = result(new Outcome(feed, span(streams), chosen, false, !known.isEmpty(),
-                state, streams.size(), streams.size(), limits), reading, shapes, context, scopes.scope);
+                state, streams.size(), streams.size(), limits, true), reading, shapes, context, scopes.scope);
         // The survey's coverage is left as it was: a search for one source type doesn't judge it.
         result.remove("coverage");
         result.put("saturated", state != null && JsonValues.truthy(state.get("saturated")));
@@ -3115,10 +3117,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             result.put("quoted_newlines", QUOTED_NEWLINES_NOTE.replace("{streams}",
                     String.valueOf(List.copyOf(reading.quotedNewlinesIn))));
         }
-        final Map<String, Map<String, Long>> kinds = kinds(found);
-        if (!kinds.isEmpty()) {
-            result.put("kinds", kinds);
-        }
+        putKinds(result, kinds(found), outcome.keptInDoc());
         result.put("shapes", shapesShown(found, counts, drop, naming));
         result.put("new_shapes", newShapes.size());
         // Records of a kind left untranslated are stepped too, expecting no Event.
@@ -3381,41 +3380,53 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // found (not only those shown), commonest first. Seen: a 790 KB survey regrouped by x-type and x-action with jq,
     // its shapes being their combinations.
     static Map<String, Map<String, Long>> kinds(final List<Map<String, Object>> found) {
-        final Map<String, Map<String, Long>> counted = new LinkedHashMap<>();
-        for (final Map<String, Object> shape : found) {
-            final String naming = namingPart(signature(shape));
-            if (naming == null) {
-                continue;
-            }
-            for (final String pair : naming.split(", ")) {
-                final int eq = pair.indexOf('=');
-                if (eq > 0) {
-                    counted.computeIfAbsent(pair.substring(0, eq), k -> new LinkedHashMap<>())
-                            .merge(pair.substring(eq + 1), count(shape), Long::sum);
-                }
-            }
-        }
-        final Map<String, Map<String, Long>> kinds = new LinkedHashMap<>();
-        counted.entrySet().stream().limit(MAX_KIND_FIELDS).forEach(field -> {
-            final Map<String, Long> values = new LinkedHashMap<>();
-            field.getValue().entrySet().stream()
-                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-                    .limit(MAX_KIND_VALUES)
-                    .forEach(value -> values.put(value.getKey(), value.getValue()));
-            kinds.put(field.getKey(), values);
-        });
-        return kinds;
+        final Map<String, Long> counts = new LinkedHashMap<>();
+        found.forEach(shape -> counts.merge(signature(shape), count(shape), Long::sum));
+        return KindValues.count(counts);
     }
 
-    // The naming pairs of a signature (`row:a=x, b=y`, `kv:...`, `keys | a=x, b=y`), or null for one without them.
-    private static String namingPart(final String signature) {
-        if (signature.startsWith("row:") || signature.startsWith("kv:")) {
-            return signature.substring(signature.indexOf(':') + 1);
+    // The kind values as a reply shows them: the first MAX_KIND_FIELDS fields, each with its commonest
+    // MAX_KIND_VALUES values, how many it has and how many are left out (seen in testing, 2026-12-03: 25 values
+    // shown and the rest dropped unsaid, so rarer kinds were never proposed as event types); and what was left out
+    // said in `kinds_warnings`. The survey doc lists every value (SurveyDoc.KIND_VALUES_HEADING).
+    static void putKinds(final Map<String, Object> result,
+                         final Map<String, Map<String, Long>> kinds,
+                         final boolean keptInDoc) {
+        if (kinds.isEmpty()) {
+            return;
         }
-        final int bar = signature.indexOf(" | ");
-        return !signature.startsWith("text:") && !signature.startsWith("cef:") && bar >= 0
-                ? signature.substring(bar + 3)
-                : null;
+        final Map<String, Object> shown = new LinkedHashMap<>();
+        final List<String> warnings = new ArrayList<>();
+        final List<String> fields = new ArrayList<>(kinds.keySet());
+        for (final String field : fields.subList(0, Math.min(MAX_KIND_FIELDS, fields.size()))) {
+            final Map<String, Long> values = kinds.get(field);
+            final Map<String, Long> commonest = new LinkedHashMap<>();
+            values.entrySet().stream()
+                    .limit(MAX_KIND_VALUES)
+                    .forEach(value -> commonest.put(value.getKey(), value.getValue()));
+            shown.put(field, entry("distinct", values.size(), "left_out", values.size() - commonest.size(),
+                    "values", commonest));
+            if (values.size() > MAX_KIND_VALUES) {
+                warnings.add(field + ": " + MAX_KIND_VALUES + " of " + values.size() + " values shown (" + (keptInDoc
+                        ? "the rest are in the survey doc"
+                        : "the rest aren't kept: survey with a build to keep them in its survey doc")
+                             + "). Rare kinds may be among those not shown: read the full list before proposing "
+                             + "event types.");
+            }
+        }
+        if (fields.size() > MAX_KIND_FIELDS) {
+            warnings.add("More than " + MAX_KIND_FIELDS + " fields name the kind of event; not shown: "
+                         + String.join(", ", fields.subList(MAX_KIND_FIELDS, fields.size())) + ". Ask the user "
+                         + "which fields tell the kinds apart, or pass " + KIND_FIELD_ARG + ".");
+        }
+        result.put("kinds", shown);
+        if (keptInDoc) {
+            result.put("kinds_full_list", "every value of each kind field, in the survey doc's "
+                                          + SurveyDoc.KIND_VALUES_HEADING.substring(3) + " section");
+        }
+        if (!warnings.isEmpty()) {
+            result.put("kinds_warnings", warnings);
+        }
     }
 
     // The first characters of a text, counted in code points (a character outside the BMP is one).
@@ -3691,7 +3702,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                            Map<String, Object> state,
                            int picked,
                            int maxStreams,
-                           Limits limits) {
+                           Limits limits,
+                           boolean keptInDoc) {
 
     }
 
