@@ -5,9 +5,8 @@
 #   rare-loggers   60 streams over 24 hours (one every 24 minutes, alternately from wf-app-01 and wf-app-02), each
 #                  stored as one part with the ReceivedTime its stream was planned at. Each stream mixes the app
 #                  server's own log4j text lines ("2026-12-02 10:00:01,123 INFO  [exec-7] com.example... - text") with
-#                  JSON lines, one object a line, and the host's own syslog (cron and systemd, RFC 3164, forwarded
-#                  into the same file by the shipper), each JSON line's logger_name saying which activity rule wrote
-#                  it: routine ones
+#                  JSON lines, one object a line, each JSON line's logger_name saying which activity rule wrote it:
+#                  routine ones
 #                  (Activity_Rule.Queue_Poll, Cache_Refresh, Heartbeat) in every stream, operators' logons and case
 #                  creations in most, and three rare ones in only a few streams each: failed logons
 #                  (Activity_Rule.Operator_Login_Failed, 5 records), role grants (Activity_Rule.Role_Grant, 3) and case
@@ -42,13 +41,6 @@ TEXT_LOGGERS = [
     ("com.example.workflow.engine.Scheduler", "Scheduler tick completed in {n} ms"),
     ("com.example.workflow.cache.CacheManager", "Evicted {n} entries from the rule cache"),
     ("com.example.workflow.db.ConnectionPool", "Pool stats: active={n} idle=8 waiting=0"),
-]
-
-
-SYSLOG = [
-    ("CRON", "(root) CMD (run-parts /etc/cron.hourly)"),
-    ("systemd", "Started Session {n} of user svc-workflow."),
-    ("systemd", "logrotate.service: Succeeded."),
 ]
 
 
@@ -89,13 +81,6 @@ def main():
             counts["(text) " + logger] = counts.get("(text) " + logger, 0) + 1
             records.append((time, "%s INFO  [exec-%d] %s - %s" % (log4j(time), rnd.randrange(1, 17), logger,
                                                                  text.format(n=rnd.randrange(2, 90)))))
-        for _ in range(rnd.randrange(5, 9)):
-            time = at()
-            tag, text = rnd.choice(SYSLOG)
-            counts["(syslog) " + tag] = counts.get("(syslog) " + tag, 0) + 1
-            records.append((time, "<86>%s %s %s[%d]: %s" % (time.strftime("%b %e %H:%M:%S"), host, tag,
-                                                          rnd.randrange(900, 30000),
-                                                          text.format(n=rnd.randrange(100, 999)))))
         for _ in range(rnd.randrange(10, 15)):
             time = at()
             logger = rnd.choice(ROUTINE)

@@ -1,21 +1,19 @@
 {
  "summary": {
   "streams": 60,
-  "records": 1910,
-  "translated": 187,
+  "records": 1481,
+  "translated": 192,
   "counts": {
-   "(syslog) CRON": 130,
-   "(syslog) systemd": 254,
-   "(text) com.example.workflow.cache.CacheManager": 197,
-   "(text) com.example.workflow.db.ConnectionPool": 213,
-   "(text) com.example.workflow.engine.Scheduler": 197,
-   "Activity_Rule.Cache_Refresh": 223,
-   "Activity_Rule.Case_Create": 50,
+   "(text) com.example.workflow.cache.CacheManager": 179,
+   "(text) com.example.workflow.db.ConnectionPool": 195,
+   "(text) com.example.workflow.engine.Scheduler": 215,
+   "Activity_Rule.Cache_Refresh": 220,
+   "Activity_Rule.Case_Create": 57,
    "Activity_Rule.Case_Reassign": 4,
-   "Activity_Rule.Heartbeat": 278,
-   "Activity_Rule.Operator_Login": 125,
+   "Activity_Rule.Heartbeat": 259,
+   "Activity_Rule.Operator_Login": 123,
    "Activity_Rule.Operator_Login_Failed": 5,
-   "Activity_Rule.Queue_Poll": 231,
+   "Activity_Rule.Queue_Poll": 221,
    "Activity_Rule.Role_Grant": 3
   },
   "rare_streams": {

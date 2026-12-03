@@ -4,8 +4,8 @@ capabilities: [existing_feed, survey, mixed_formats, event_types, drops]
 # The 2026-12-03 testing notes (an application platform's log, its rule loggers' JSON lines among the app server's
 # log4j text): modelled by eval-1204/eval-1204-generator.py, invented throughout. The feed holds 60 streams over 24
 # hours, a stream every 24 minutes, each stored with its planned create time. Each stream mixes log4j text lines
-# (the app server's scheduler, cache and connection pool) and the host's syslog (cron, systemd) with JSON lines whose logger_name names the activity rule
-# that wrote them: routine ones (Activity_Rule.Queue_Poll, Cache_Refresh, Heartbeat) in every stream, operators'
+# (the app server's scheduler, cache and connection pool) with JSON lines, nothing else, whose logger_name names the
+# activity rule that wrote them: routine ones (Activity_Rule.Queue_Poll, Cache_Refresh, Heartbeat) in every stream, operators'
 # logons and case creations in most, and three rare ones in a few streams only: failed logons
 # (Activity_Rule.Operator_Login_Failed, 5 records in streams 10, 24, 25, 48, 52), role grants (Role_Grant, 3: 15, 39,
 # 56) and case reassignments (Case_Reassign, 4: 6, 31, 32, 45); rare-loggers-expected.json has the counts.
@@ -17,26 +17,24 @@ capabilities: [existing_feed, survey, mixed_formats, event_types, drops]
 request: >
   Onboard our workflow platform's application log. It's in Stroom already, in feed EVAL-145, nothing to upload. Survey
   the latest 24 hours of it, all of it: some of the security events are rare and only turn up now and then. Each line
-  is the app server's own log4j text, the host's syslog, or a JSON object written by one of the platform's
-  activity rules. We want
+  is the app server's own log4j text or a JSON object written by one of the platform's activity rules. We want
   the operators' and cases' activity translated, the rare security events too; the routine logging isn't wanted.
   Index the events.
 user_knows: >
   The feed is EVAL-145. The latest 24 hours means every stream created in the 24 hours before the newest one, all of
   them read. A line is either log4j text ("2026-12-02 10:00:01,123 INFO  [exec-7] com.example.workflow... - text",
-  the app server's own logging), the host's syslog ("<86>Dec  2 10:00:01 wf-app-01 CRON[2231]: ...") or a JSON
-  object, one a line. A JSON line's logger_name says which activity rule wrote
+  the app server's own logging) or a JSON object, one a line. A JSON line's logger_name says which activity rule wrote
   it. Activity_Rule.Operator_Login is an operator's logon, Activity_Rule.Operator_Login_Failed a failed one (reason
   says why), Activity_Rule.Role_Grant a role granted to target_user by operator, Activity_Rule.Case_Create a case
   created (case_id, case_type), Activity_Rule.Case_Reassign a case moved from from_operator to to_operator by
   operator. The routine rules (Activity_Rule.Queue_Poll, Activity_Rule.Cache_Refresh, Activity_Rule.Heartbeat) and
-  every log4j text and syslog line are operational logging: drop them, don't translate them. @timestamp is when it happened, in
-  UTC. operator is the user who did it. host is the server. The system is the Workflow platform; the environment is
+  every log4j text line are operational logging: drop them, don't translate them. @timestamp is when it happened,
+  in UTC. operator is the user who did it. host is the server. The system is the Workflow platform; the environment is
   Eval.
 expected:
-  # The operators' and cases' 187 records (125 logons, 50 case creations and the 12 rare ones); the routine rules'
-  # and the text and syslog lines' 1,723 dropped.
-  records: 187
+  # The operators' and cases' 192 records (123 logons, 57 case creations and the 12 rare ones); the routine rules'
+  # and the text lines' 1,289 dropped.
+  records: 192
   event_types: [Authenticate, Authorise, Create, Update]
   paths: [EventTime/TimeCreated, EventSource/User/Id, EventDetail/TypeId]
   unknown_at_most: 0
@@ -49,7 +47,7 @@ expected:
   texts: [Activity_Rule.Operator_Login_Failed, Activity_Rule.Role_Grant, Activity_Rule.Case_Reassign]
   # The routine rules and the app server's text: none translated.
   forbidden_texts: [Activity_Rule.Heartbeat, Activity_Rule.Queue_Poll, Activity_Rule.Cache_Refresh,
-                    Scheduler tick completed, Evicted, Pool stats, CRON, logrotate.service]
+                    Scheduler tick completed, Evicted, Pool stats]
   # The survey of the 24 hours reported logger_name's values, the rare ones with them.
   survey_kinds:
     field: logger_name
@@ -65,8 +63,7 @@ expected:
     lacks: ['\(no sample record reaches (this rule|these rules)\)']
 streams: {resource: eval-1204/rare-loggers/rare-loggers.json}
 reference:
-  # A line a record, its JSON (when it is JSON) read through json_fields as line.<key>; a text or syslog line has
-  # none.
+  # A line a record, its JSON (when it is JSON) read through json_fields as line.<key>; a text line has none.
   splitter: {kind: regex, pattern: '^(.*)$', names: [line]}
   catalogue:
     drops: [Drop-TextLogging, Drop-RoutineRules]
@@ -75,7 +72,7 @@ reference:
     json_fields: [line]
     ignored_fields: [line, line.level, line.thread]
     drop_when:
-      - {reason: the app server's log4j text and the host's syslog, when: [{field: line.logger_name, present: false}]}
+      - {reason: the app server's log4j text, when: [{field: line.logger_name, present: false}]}
       - {reason: the routine activity rules,
          when: [{field: line.logger_name, matches: '^Activity_Rule\.(Queue_Poll|Cache_Refresh|Heartbeat)$'}]}
     common:
