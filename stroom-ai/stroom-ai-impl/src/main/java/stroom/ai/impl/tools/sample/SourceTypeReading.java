@@ -85,6 +85,9 @@ public final class SourceTypeReading {
     // side, so a part left empty at either end is found too).
     private static final Pattern AND_SPLIT = Pattern.compile("\\s\\+\\s");
 
+    // The step written as an XML entity, as an agent sometimes escapes it (`event&gt;logger_name`, seen in testing
+    // 2026-12-03): read as the step, and only these two spellings.
+    private static final Pattern ESCAPED_HELD = Pattern.compile("&gt;|&#62;");
     private static final Map<String, SourceTypeReading> CACHE = new ConcurrentHashMap<>();
     private static final int MAX_CACHED = 1000;
 
@@ -107,7 +110,23 @@ public final class SourceTypeReading {
     /// @return True if it steps into a held value, tries several readings or combines readings; false for a field
     /// alone.
     public static boolean isReading(final String field) {
-        return field != null && (field.contains(HELD) || field.contains(OR.strip()) || isCombination(field));
+        final String text = plain(field);
+        return text != null && (text.contains(HELD) || text.contains(OR.strip()) || isCombination(text));
+    }
+
+    /// @param field A source type field or reading as given, or null.
+    /// @return It with each step written as an XML entity (`&gt;` or `&#62;`) as the step `>` itself; null for
+    /// null.
+    public static String plain(final String field) {
+        return field == null
+                ? null
+                : ESCAPED_HELD.matcher(field).replaceAll(HELD);
+    }
+
+    /// @param field A source type field or reading as given, or null.
+    /// @return True if it writes a step as an XML entity, read as `>` ([#plain]).
+    public static boolean hasEscapedStep(final String field) {
+        return field != null && ESCAPED_HELD.matcher(field).find();
     }
 
     /// @param field A source type field as the registry keeps it, or null.
@@ -218,7 +237,7 @@ public final class SourceTypeReading {
     public static String lastName(final String spec) {
         String last = spec == null
                 ? ""
-                : spec;
+                : plain(spec);
         if (isCombination(last)) {
             last = splitParts(last).getFirst();
         }
@@ -392,7 +411,7 @@ public final class SourceTypeReading {
             problems.add("a source type reading names a field");
             return new SourceTypeReading("", List.of());
         }
-        final String text = given.strip();
+        final String text = plain(given).strip();
         if (isCombination(text)) {
             return combination(text, problems);
         }

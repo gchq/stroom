@@ -209,6 +209,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     static final String EXAMPLES_ARG = "examples_per_shape";
     static final String BUILD_ARG = "build";
     static final String SOURCE_TYPE_FIELD_ARG = "source_type_field";
+    /// The result's key saying a step written as an XML entity was read as `>`.
+    static final String ESCAPED_STEP_KEY = "source_type_field_note";
+    /// What the result says of a step written as an XML entity.
+    static final String ESCAPED_STEP_NOTE = "source_type_field's '&gt;' was read as the step '>': write '>' plainly.";
     static final String AGGREGATED_ARG = "aggregated";
     static final String FIND_ARG = "find";
     /// The most of a feed's streams, newest first, a call with `find` picks from (those surveyed before left out).
@@ -999,6 +1003,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
         if (atInput) {
             result.put(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);
+        }
+        if (SourceTypeReading.hasEscapedStep(request.sourceTypeField())) {
+            result.put(ESCAPED_STEP_KEY, ESCAPED_STEP_NOTE);
         }
         if (kinds != null) {
             result.put(SurveyDoc.KIND_FIELDS, kinds);

@@ -1463,6 +1463,21 @@ class TestSurveyFeedTool {
     }
 
     @Test
+    void aReadingWithItsStepWrittenAsAnEntityIsTakenAsTheReadingAndSaidSo() {
+        // Testing note 1 (2026-12-03): the agent sent event&gt;logger_name; it was refused as naming no field.
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, heldLines(72), false);
+
+        final Map<String, Object> given = json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": "
+                                                    + "\"acme-v1\", \"source_type_field\": \"event&gt;logger_name | "
+                                                    + "event&gt;xml:@logger\"}"));
+
+        final Map<String, Object> sources = (Map<String, Object>) given.get("source_types");
+        assertThat(sources).containsEntry("field", "event>logger_name | event>xml:@logger");
+        assertThat(given).containsEntry(SurveyFeedTool.ESCAPED_STEP_KEY, SurveyFeedTool.ESCAPED_STEP_NOTE);
+    }
+
+    @Test
     void anAggregatedFeedReadByAHeldSourceTypeIsAskedNoKindFieldAndKeepsItsKindsWithinSourceTypes() {
         // Seen in testing (2026-11-18): a held source type reading, `event>logger_name`, set nothing aside, and the
         // kind field was chosen over every source type's records together, so only the outer fields they shared

@@ -227,6 +227,37 @@ class TestSourceTypeReading {
         assertThat(SourceTypeReading.asRecordsSpellIt("system + nothing>logger", records)).isEmpty();
     }
 
+    @Test
+    void aStepWrittenAsAnEntityIsReadAsTheStep() {
+        // Testing note 1 (2026-12-03): the agent sent event&gt;appender_ref for event>appender_ref; with no '>' it
+        // was taken as a field name the records don't have, and survey_feed refused it.
+        final List<Map<String, Object>> records = List.of(
+                record("{\"appender_ref\": \"console\", \"message\": \"started\"}"),
+                record("{\"appender_ref\": \"file\", \"message\": \"stopped\"}"));
+
+        for (final String escaped : List.of("event&gt;appender_ref", "event&#62;appender_ref")) {
+            assertThat(SourceTypeReading.isReading(escaped)).isTrue();
+            assertThat(SourceTypeReading.hasEscapedStep(escaped)).isTrue();
+            assertThat(SourceTypeReading.of(escaped).spec()).isEqualTo("event>appender_ref");
+            assertThat(SourceTypeReading.of(escaped).valueOf(records.getFirst())).isEqualTo("console");
+            assertThat(SourceTypeReading.asRecordsSpellIt(escaped, records)).hasValue("event>appender_ref");
+            assertThat(SourceTypeReading.lastName(escaped)).isEqualTo("appender_ref");
+        }
+        assertThat(SourceTypeReading.of("system + event&gt;appender_ref").spec())
+                .isEqualTo("system + event>appender_ref");
+        assertThat(SourceTypeReading.hasEscapedStep("event>appender_ref")).isFalse();
+    }
+
+    @Test
+    void onlyTheStepsEntitiesAreRead() {
+        // Other entities are left as written: '&lt;' is no step, nor is a bare '&gt' or '&amp;gt;'.
+        assertThat(SourceTypeReading.plain("a&lt;b")).isEqualTo("a&lt;b");
+        assertThat(SourceTypeReading.plain("a&gtb")).isEqualTo("a&gtb");
+        assertThat(SourceTypeReading.isReading("a&lt;b")).isFalse();
+        assertThat(SourceTypeReading.plain(null)).isNull();
+        assertThat(SourceTypeReading.isReading(null)).isFalse();
+    }
+
     private static Map<String, Object> record(final String event) {
         final Map<String, Object> record = new LinkedHashMap<>();
         record.put("system", "Teams");
