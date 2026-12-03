@@ -4975,8 +4975,12 @@ memory over the feed's listed streams.
 **Shape locations.** Each shape keeps a record in each of up to 3 streams (`Shapes.LOCATIONS`: `stream`, `part`,
 `record`, the first of its records seen in each), merged call by call in the survey state, each in another stream, at
 most 1,500 in all (past that, one a new shape); a stream gone since drops its locations. The plan's streams for the
-build (`StroomBuildFacts.combine`'s `streams`), and the catalogue's and translation's recorded sample, are the fewest
-streams holding every shape (`SampleCover`), not the newest 10.
+build (`StroomBuildFacts.combine`'s `streams`, the `stream_ids` its steps are given), and the catalogue's and
+translation's recorded sample, are the fewest streams holding every shape within the catalogue's reading budget
+(`SampleCover.within`: `ai.sampling.catalogueBudgetMb`, each stream costing its Raw Size, else measured, up to
+`maxCharsPerStream`; 2026-12-04, before at most 20 whatever their size), not the newest 10. The rarer shapes past the
+budget are read from their survey examples by catalogue_event_types called without `stream_ids` (given them, only
+examples in those streams), and by step_records over every location.
 
 **What the streams read cover** (2026-12-02, asked for by the user: a spread over a feed's life can land mostly on
 off-peak streams with little user activity, and nothing said so). Every call reading a feed's streams (not a build's
@@ -8622,7 +8626,8 @@ tool generates two sections in it and keeps the version control:
   XSLT. Where the build has a survey that kept where its shapes are, a translation's section (and a hand-written
   translation's, and the Decoration section's paths) steps the records the survey chooses for coverage, not the
   streams' first records (`SurveySteps`, decided by the user 2026-12-03): the survey's streams that hold its shapes,
-  picked as the catalogue picks them (`SampleCover`), one record of each shape first, then a second of each where
+  picked as the catalogue picks them, within its reading budget (`SampleCover.coverWithin`, 2026-12-04; a shape past
+  the budget stepped from its own first location), one record of each shape first, then a second of each where
   one is in a stream already taken, then those streams' first records (an even share a stream, stepped in the walk
   of its locations) up to 300 in all (`SurveySteps.MOST_RECORDS`), for the kinds of event one shape holds (told by a
   field's value); stream by stream so each stream is captured once, and none for filling alone; a group's pipeline's of its own source types (its shapes' examples of them). The section
