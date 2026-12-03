@@ -69,7 +69,8 @@ class TestSurveyFeedToolParts {
     private final SurveyFeedTool tool = new SurveyFeedTool(streamReader, feedNames, world.guard(),
             new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)), consent,
             new FewerStreams(securityContext),
-            world.documentAccess, auditLog, registries, world::records, () -> plan, AiConfig::new);
+            world.documentAccess, auditLog, registries, world::records, () -> plan,
+            AiConfig::new, Mockito.mock(SecurityContext.class));
 
     TestSurveyFeedToolParts() {
         Mockito.when(plan.withNext(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));

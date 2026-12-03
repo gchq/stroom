@@ -89,7 +89,8 @@ class TestSurveyFeedTool {
     private final SurveyFeedTool tool = new SurveyFeedTool(streamReader, feedNames, world.guard(),
             new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)), consent,
             new FewerStreams(securityContext),
-            world.documentAccess, auditLog, registries, world::records, () -> plan, AiConfig::new);
+            world.documentAccess, auditLog, registries, world::records, () -> plan,
+            AiConfig::new, Mockito.mock(SecurityContext.class));
 
     TestSurveyFeedTool() {
         Mockito.when(plan.withNext(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));
@@ -892,7 +893,7 @@ class TestSurveyFeedTool {
         final SurveyFeedTool restarted = new SurveyFeedTool(streamReader, feedNames, world.guard(),
                 new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
                 consent, new FewerStreams(securityContext), world.documentAccess, auditLog, besideFeed(),
-                world::records, () -> plan, AiConfig::new);
+                world::records, () -> plan, AiConfig::new, Mockito.mock(SecurityContext.class));
         final ToolResult again = restarted.execute(BuildToolCalls.call(SurveyFeedTool.NAME, args),
                 BuildToolCalls.context());
         assertThat(again.text()).doesNotContain("Not done: Survey feed 'ACME-VPN' only 3 stream(s)");
@@ -951,7 +952,7 @@ class TestSurveyFeedTool {
         final SurveyFeedTool withRegistry = new SurveyFeedTool(streamReader, feedNames, world.guard(),
                 new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
                 consent, new FewerStreams(securityContext), world.documentAccess, auditLog, registered, world::records,
-                () -> plan, AiConfig::new);
+                () -> plan, AiConfig::new, Mockito.mock(SecurityContext.class));
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "unused"));
 
         final Map<String, Object> surveyed = json(withRegistry.execute(BuildToolCalls.call(SurveyFeedTool.NAME,
@@ -1356,7 +1357,7 @@ class TestSurveyFeedTool {
         return new SurveyFeedTool(streamReader, feedNames, world.guard(),
                 new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
                 consent, new FewerStreams(securityContext), world.documentAccess, auditLog, registered, world::records,
-                () -> plan, AiConfig::new);
+                () -> plan, AiConfig::new, Mockito.mock(SecurityContext.class));
     }
 
     private static Map<String, Object> registry(final String field, final List<Map<String, Object>> rows) {

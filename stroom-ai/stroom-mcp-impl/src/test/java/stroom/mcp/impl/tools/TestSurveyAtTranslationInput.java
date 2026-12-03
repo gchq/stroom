@@ -70,7 +70,7 @@ class TestSurveyAtTranslationInput {
     private final SurveyFeedTool tool = new SurveyFeedTool(streamReader, feedNames, world.guard(),
             new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
             new Consent(() -> auditLog), new FewerStreams(Mockito.mock(SecurityContext.class)), world.documentAccess,
-            auditLog, registries, world::records, () -> plan, AiConfig::new);
+            auditLog, registries, world::records, () -> plan, AiConfig::new, Mockito.mock(SecurityContext.class));
 
     TestSurveyAtTranslationInput() {
         Mockito.when(plan.withNext(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));

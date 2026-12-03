@@ -106,6 +106,12 @@ public final class StroomInput {
                 : parsed.replace("\r", "");
     }
 
+    /// @return The sentinels in force for the work in hand on this thread, or null: to put in force for work it hands
+    /// to another thread ([#within]).
+    public static Sentinels inForce() {
+        return IN_FORCE.get();
+    }
+
     /// Does work with sentinels in force: every text read in it reads a separator as the sentinel they hold for it,
     /// and a separator they hold none for is read as the first sentinel chosen for it in the work, which they then
     /// hold ([Sentinels#chosen]). A text whose values hold a sentinel in force still reads as it (said by

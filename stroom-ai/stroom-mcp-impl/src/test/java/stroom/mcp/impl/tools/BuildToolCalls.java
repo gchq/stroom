@@ -26,6 +26,7 @@ import stroom.util.json.JsonUtil;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,9 +48,17 @@ final class BuildToolCalls {
     /// @return The context of a call from an MCP client that can't show forms, with no workspace: a call that needs
     /// the user's agreement is refused.
     static ToolCallContext context() {
+        return context((Duration) null);
+    }
+
+    /// @param timeLimit The call's time limit, or null for none.
+    /// @return The context of a call from an MCP client that can't show forms, with no workspace, and the time
+    /// limit.
+    static ToolCallContext context(final Duration timeLimit) {
         return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
                         new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
                 .userQuestions(UserQuestions.NONE)
+                .timeLimit(timeLimit)
                 .build();
     }
 
@@ -107,9 +116,17 @@ final class BuildToolCalls {
 
         /// @return The context of a call from an MCP client, with no workspace, whose forms this user answers.
         ToolCallContext context() {
+            return context((Duration) null);
+        }
+
+        /// @param timeLimit The call's time limit, or null for none.
+        /// @return The context of a call from an MCP client, with no workspace, whose forms this user answers, and
+        /// the time limit.
+        ToolCallContext context(final Duration timeLimit) {
             return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
                             new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
                     .userQuestions(this)
+                    .timeLimit(timeLimit)
                     .build();
         }
 

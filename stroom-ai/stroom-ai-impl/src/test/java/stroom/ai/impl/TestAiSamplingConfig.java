@@ -57,4 +57,20 @@ class TestAiSamplingConfig {
         assertThat(read.getSampling().getMaxEventChars()).isEqualTo(50_000);
         assertThat(read.getSampling().getMaxCharsPerStream()).isEqualTo(2_000_000);
     }
+
+    @Test
+    void aSurveyReadsFourStreamsAtOnceByDefault() {
+        assertThat(new AiSamplingConfig().getSurveyWorkers()).isEqualTo(4);
+        assertThat(JsonUtil.readValue("{}", AiSamplingConfig.class).getSurveyWorkers()).isEqualTo(4);
+        assertThat(new AiSamplingConfig(null, null).getSurveyWorkers()).isEqualTo(4);
+    }
+
+    @Test
+    void theStreamsASurveyReadsAtOnceAreKeptFromOneToThirtyTwo() {
+        assertThat(JsonUtil.readValue("{\"surveyWorkers\": 8}", AiSamplingConfig.class).getSurveyWorkers())
+                .isEqualTo(8);
+        assertThat(new AiSamplingConfig(null, null, 0).getSurveyWorkers()).isEqualTo(1);
+        assertThat(new AiSamplingConfig(null, null, -3).getSurveyWorkers()).isEqualTo(1);
+        assertThat(new AiSamplingConfig(null, null, 1000).getSurveyWorkers()).isEqualTo(32);
+    }
 }

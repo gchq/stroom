@@ -445,4 +445,59 @@ class TestRecordSplitter {
         assertThat(chunk.records()).containsExactly("plain text with no line end");
         assertThat(chunk.note()).isNull();
     }
+
+    @Test
+    void linesOfTheFormatDetectedBeforeAreSplitByItAsDetectingWouldSplitThem() {
+        final RecordSplitter.Split first = RecordSplitter.splitFor(TestShapes.mixedWithJson(3), 1000, false, null);
+        final String later = TestShapes.mixedWithJson(5);
+
+        final RecordSplitter.Split split = RecordSplitter.splitFor(later, 1000, false, first.detected());
+
+        assertThat(first.detected().format()).isEqualTo(SampleProfiler.MIXED_LINES);
+        assertThat(split.detected()).isSameAs(first.detected());
+        final RecordSplitter.Chunk detecting = RecordSplitter.split(later, 1000, false);
+        assertThat(split.chunk().format()).isEqualTo(detecting.format());
+        assertThat(split.chunk().records()).isEqualTo(detecting.records());
+        assertThat(split.chunk().parsed()).isEqualTo(detecting.parsed());
+    }
+
+    @Test
+    void linesThatDontReadAsTheFormatDetectedBeforeAreDetectedAfresh() {
+        final RecordSplitter.Split first = RecordSplitter.splitFor(TestShapes.mixedWithJson(3), 1000, false, null);
+        final String jsonLines = "{\"action\": \"login\"}\n{\"action\": \"logout\"}\n{\"action\": \"login\"}\n";
+
+        final RecordSplitter.Split split = RecordSplitter.splitFor(jsonLines, 1000, false, first.detected());
+
+        assertThat(split.chunk().format()).isEqualTo(RecordSplitter.JSON_LINES);
+        assertThat(split.detected().format()).isEqualTo(RecordSplitter.JSON_LINES);
+        assertThat(split.chunk().records()).hasSize(3);
+    }
+
+    @Test
+    void linesThatStopReadingAsTheFormatDetectedBeforePastItsProbeAreDetectedAfresh() {
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 300; i++) {
+            lines.add("{\"n\": " + i + "}");
+        }
+        final RecordSplitter.Split first = RecordSplitter.splitFor(String.join("\n", lines) + "\n", 1000, false,
+                null);
+        for (int i = 0; i < 300; i++) {
+            lines.add("plain text line " + i);
+        }
+        final String later = String.join("\n", lines) + "\n";
+
+        final RecordSplitter.Split split = RecordSplitter.splitFor(later, 1000, false, first.detected());
+
+        assertThat(first.detected().format()).isEqualTo(RecordSplitter.JSON_LINES);
+        assertThat(split.chunk().format()).isEqualTo(RecordSplitter.split(later, 1000, false).format());
+        assertThat(split.chunk().records()).hasSize(600);
+    }
+
+    @Test
+    void textNotOfLinesTellsNoLineFormat() {
+        final RecordSplitter.Split split = RecordSplitter.splitFor("[{\"a\": 1}, {\"a\": 2}]", 1000, false, null);
+
+        assertThat(split.chunk().format()).isEqualTo(RecordSplitter.JSON_ARRAY);
+        assertThat(split.detected()).isNull();
+    }
 }

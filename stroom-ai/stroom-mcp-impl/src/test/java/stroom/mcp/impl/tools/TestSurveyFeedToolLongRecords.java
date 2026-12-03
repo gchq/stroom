@@ -69,7 +69,7 @@ class TestSurveyFeedToolLongRecords {
         tool = new SurveyFeedTool(streamReader, feedNames, world.guard(),
                 new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
                 consent, new FewerStreams(securityContext), world.documentAccess, auditLog, registries,
-                world::records, () -> plan, AiConfig::new);
+                world::records, () -> plan, AiConfig::new, Mockito.mock(SecurityContext.class));
         Mockito.when(plan.withNext(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(2));
         Mockito.when(world.documentAccess.canViewData()).thenReturn(true);
         Mockito.when(feedNames.resolve(anyString(), anyString(), any(), any()))

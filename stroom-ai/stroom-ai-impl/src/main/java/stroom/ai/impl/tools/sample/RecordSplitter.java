@@ -18,6 +18,8 @@ package stroom.ai.impl.tools.sample;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -42,6 +45,8 @@ import java.util.regex.Pattern;
 /// A text cut off at the end (only the start of the part was read) loses only its cut-off last record: JSON arrays
 /// and XML are read incrementally, so the complete records before the cut still count.
 public final class RecordSplitter {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(RecordSplitter.class);
 
     /// The most records split by default.
     public static final int MAX_RECORDS = 5000;
@@ -62,6 +67,13 @@ public final class RecordSplitter {
 
     // Where a document's records go in its root's tags (Chunk.root).
     private static final String RECORDS_PLACE = "{records}";
+    // The lines profiled to tell whether a part's lines read as an earlier part's did.
+    private static final int PROBE_LINES = 200;
+    // The settings of a line format's profile that its records are split by: those of a later part's must be the
+    // same for it to be split by the earlier part's.
+    private static final List<String> SPLIT_SETTINGS = List.of(SplitterSpec.CONTINUATION, "record_start",
+            "record_end", "header_directive", "comment_prefix", "columns", "delimiter", "has_header",
+            "quoted_newlines");
     private static final Pattern NAMESPACE_DECLARATION = ToolText.re("\\s+xmlns(:\\w+)?=\"[^\"]*\"");
 
     private RecordSplitter() {
@@ -85,6 +97,26 @@ public final class RecordSplitter {
     /// @throws RuntimeException if the part can't be split (a JSON line that doesn't parse among JSON lines, say):
     /// the caller says it couldn't split the part.
     public static Chunk split(final String text, final int maxRecords, final boolean truncated) {
+        return splitFor(text, maxRecords, truncated, null).chunk();
+    }
+
+    /// Splits text into records as [#split(String, int, boolean)] does, but for text of lines read as an earlier
+    /// part's were: the line format and its profile detected there are used again where the first lines of this
+    /// text read the same way, rather than detected afresh over all of them (survey_feed reads many streams of one
+    /// feed, and seen in testing, 2026-12-03, detecting each stream's format took most of the time it spent reading
+    /// it). Where the text doesn't fit them, or is no text of lines, it is split as [#split(String, int, boolean)]
+    /// splits it.
+    ///
+    /// @param text       The start of one stream part.
+    /// @param maxRecords The most records to return.
+    /// @param truncated  True if only the start of the part was read: a cut-off last record is dropped.
+    /// @param known      The line format detected in an earlier part, or null to detect it.
+    /// @return Its records, and the line format they were split by (null for a text not of lines).
+    /// @throws RuntimeException if the part can't be split, as [#split(String, int, boolean)] does.
+    public static Split splitFor(final String text,
+                                 final int maxRecords,
+                                 final boolean truncated,
+                                 final Detected known) {
         // Read as Stroom's parsers read it (as the dry run does): the characters XML 1.0 doesn't allow taken out
         // first. Seen: JSON lines holding a raw form feed and NUL inside a string failed to parse, and the survey
         // called the feed unreadable, where Stroom processed it.
@@ -93,7 +125,7 @@ public final class RecordSplitter {
                 ? ""
                 : trimmed.substring(0, 1);
         if ("[".equals(head)) {
-            return jsonArray(trimmed, maxRecords, truncated);
+            return new Split(jsonArray(trimmed, maxRecords, truncated), null);
         }
         if ("{".equals(head)) {
             final Map.Entry<String, List<Object>> wrapped = SampleProfiler.wrappedRecords(ToolText.rstrip(trimmed));
@@ -113,26 +145,53 @@ public final class RecordSplitter {
                             : ToolJson.dumps(items.get(index)));
                     parsed.add(SampleProfiler.flatten(items.get(index)));
                 }
-                return new Chunk(JSON_OBJECT, records, parsed, null, null, List.of());
+                return new Split(new Chunk(JSON_OBJECT, records, parsed, null, null, List.of()), null);
             }
         }
         if ("<".equals(head) && !ToolText.match(SampleProfiler.SYSLOG_5424, trimmed)
             && !ToolText.match(SampleProfiler.SYSLOG_3164, trimmed)) {
             final Chunk chunk = xmlRecords(trimmed, maxRecords);
             if (chunk != null) {
-                return chunk;
+                return new Split(chunk, null);
             }
         }
         List<String> lines = ToolText.nonBlankLines(trimmed);
         if (truncated && !lines.isEmpty() && !trimmed.endsWith("\n") && !trimmed.endsWith("\r")) {
             lines = lines.subList(0, lines.size() - 1);
             if (lines.isEmpty()) {
-                return new Chunk(UNKNOWN_TEXT, List.of(), List.of(), null, null, List.of(), longerThanRead(trimmed));
+                return new Split(new Chunk(UNKNOWN_TEXT, List.of(), List.of(), null, null, List.of(),
+                        longerThanRead(trimmed)), null);
+            }
+        }
+        if (known != null && fits(lines, known)) {
+            try {
+                return new Split(splitLines(lines, known.info(), maxRecords, truncated), known);
+            } catch (final RuntimeException e) {
+                // Lines further in that don't read as the first did (a line that isn't JSON among JSON lines): the
+                // format detected over all of them, as for any part.
+                LOGGER.debug("Lines not split as the format detected before: {}", e.getMessage());
             }
         }
         final Map<String, Object> info = SampleProfiler.profile(String.join("\n",
                 lines.subList(0, Math.min(maxRecords + 1, lines.size()))), SampleProfiler.MAX_RECORDS);
-        return splitLines(lines, info, maxRecords, truncated);
+        return new Split(splitLines(lines, info, maxRecords, truncated),
+                new Detected((String) info.get("format"), info));
+    }
+
+    // Whether lines read as an earlier part's did: their first PROBE_LINES profile as the same format, with the same
+    // settings the split goes by.
+    private static boolean fits(final List<String> lines, final Detected known) {
+        final Map<String, Object> probe = SampleProfiler.profile(String.join("\n",
+                lines.subList(0, Math.min(PROBE_LINES, lines.size()))), SampleProfiler.MAX_RECORDS);
+        if (!Objects.equals(probe.get("format"), known.format())) {
+            return false;
+        }
+        for (final String key : SPLIT_SETTINGS) {
+            if (!Objects.equals(probe.get(key), known.info().get(key))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // Said of a head that holds no whole record: its first line runs past the read.
@@ -603,5 +662,25 @@ public final class RecordSplitter {
                     ? parsed.get(index)
                     : null;
         }
+    }
+
+
+    /// The line format a part was split by, and its profile ([SampleProfiler#profile(String, int)]), to split a
+    /// later part of the same kind by ([#splitFor]).
+    ///
+    /// @param format The format.
+    /// @param info   Its profile.
+    public record Detected(String format, Map<String, Object> info) {
+
+    }
+
+
+    /// A part split into records, with the line format it was split by.
+    ///
+    /// @param chunk    Its records.
+    /// @param detected The line format its lines were split by: detected in it, or the earlier part's it was split
+    ///                 by; null for text not of lines (JSON, XML).
+    public record Split(Chunk chunk, Detected detected) {
+
     }
 }

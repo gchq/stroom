@@ -122,6 +122,7 @@ appConfig:
     sampling:
       maxCharsPerStream: 2000000
       maxEventChars: 100000
+      surveyWorkers: 4
     shareActiveTab: true
     sideCalls:
       modelRef: null

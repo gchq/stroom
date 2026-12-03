@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docref.DocRef;
 import stroom.feed.shared.FeedDoc;
@@ -68,6 +69,8 @@ class TestSurveyFeedToolWindow {
     private static final String BUILD = "acme-v1";
     // Well before now: a window measured from now would hold none of the feed's streams.
     private static final long NEWEST = Instant.parse("2020-03-04T12:00:00Z").toEpochMilli();
+    // A call's time limit, for a call whose time runs out as it reads a stream (timeRunsOutReading).
+    private static final Duration TIME_LIMIT = Duration.ofSeconds(3);
 
     private final BuildWorld world = new BuildWorld();
     private final StreamReader streamReader = Mockito.mock(StreamReader.class);
@@ -78,7 +81,7 @@ class TestSurveyFeedToolWindow {
     private final SurveyFeedTool tool = new SurveyFeedTool(streamReader, feedNames, world.guard(),
             new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)), consent,
             new FewerStreams(Mockito.mock(SecurityContext.class)), world.documentAccess, auditLog,
-            besideFeed(), world::records, () -> plan, AiConfig::new);
+            besideFeed(), world::records, () -> plan, AiConfig::new, Mockito.mock(SecurityContext.class));
     private final List<Meta> metas = new ArrayList<>();
 
     TestSurveyFeedToolWindow() {
@@ -183,14 +186,16 @@ class TestSurveyFeedToolWindow {
                                                                           + "the 48 hours");
         Mockito.verify(streamReader, Mockito.never()).readHead(Mockito.anyLong(), anyInt(), anyInt());
 
+        // The call's time runs out as it reads the 100th.
+        timeRunsOutReading(1099);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
-        final Map<String, Object> first = json(call(args, user.context()));
+        final Map<String, Object> first = json(call(args, user.context(TIME_LIMIT)));
 
-        assertThat(user.shown()).singleElement().asString().contains("over 2 calls");
-        assertThat((List<?>) first.get("streams_read")).hasSize(SurveyWindow.STREAMS_A_CALL);
+        assertThat(user.shown()).singleElement().asString().contains("over as many calls as it takes");
+        assertThat((List<?>) first.get("streams_read")).hasSize(100);
         assertThat(first).containsEntry("saturated", false);
         assertThat((String) first.get("coverage")).startsWith("NOT COVERED: 100 of the 130 streams created in");
-        assertThat((String) first.get("hint")).contains("again with the same window", "next 30");
+        assertThat((String) first.get("hint")).contains("again with the same window", "the 30 left");
 
         // Read on: not asked again, and the rest are read.
         final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
@@ -242,7 +247,9 @@ class TestSurveyFeedToolWindow {
                 .thenThrow(new StreamReader.StreamReadException("its volume is gone"));
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 48}";
 
-        final Map<String, Object> first = json(call(args, BuildToolCalls.answering(Map.of("value", true))));
+        timeRunsOutReading(1099);
+        final Map<String, Object> first = json(call(args, BuildToolCalls.user(Map.of("value", true))
+                .context(TIME_LIMIT)));
 
         // Tried, as a spread's are, so not read again; said apart, and not taken as a quiet stream.
         assertThat((List<?>) first.get("streams_read")).hasSize(100);
@@ -252,7 +259,7 @@ class TestSurveyFeedToolWindow {
                 .containsEntry("left", 30);
         assertThat((String) first.get("coverage")).startsWith("NOT COVERED: 99 of the 130 streams created in")
                 .endsWith("read, 1 unreadable; 30 left");
-        assertThat((String) first.get("hint")).contains("next 30");
+        assertThat((String) first.get("hint")).contains("the 30 left");
 
         final Map<String, Object> second = json(call(args, BuildToolCalls.context()));
 
@@ -276,17 +283,23 @@ class TestSurveyFeedToolWindow {
         sampleFeedInABuild();
         for (int i = 0; i < 130; i++) {
             stream(1000 + i, NEWEST - Duration.ofMinutes(10L * (129 - i)).toMillis(), logins(1));
-            if (i < SurveyWindow.STREAMS_A_CALL) {
+            if (i < 100) {
                 Mockito.when(streamReader.readHead(eq(1000L + i), anyInt(), anyInt()))
                         .thenThrow(new StreamReader.StreamReadException("its volume is gone"));
             }
         }
+        // The call's time runs out as it tries the 100th, which can't be read either.
+        Mockito.when(streamReader.readHead(eq(1099L), anyInt(), anyInt())).thenAnswer(invocation -> {
+            waitForTheCallsTimeToRunOut();
+            throw new StreamReader.StreamReadException("its volume is gone");
+        });
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 48}";
 
         // Not refused as nothing readable: the rest of the window is still to read.
-        final Map<String, Object> first = json(call(args, BuildToolCalls.answering(Map.of("value", true))));
+        final Map<String, Object> first = json(call(args, BuildToolCalls.user(Map.of("value", true))
+                .context(TIME_LIMIT)));
 
-        assertThat((List<?>) first.get("unreadable")).hasSize(SurveyWindow.STREAMS_A_CALL);
+        assertThat((List<?>) first.get("unreadable")).hasSize(100);
         assertThat((String) first.get("coverage")).endsWith("0 of the 130 streams created in the 48 hours to the "
                                                             + "newest stream (2020-03-04T12:00:00.000Z) read, 100 "
                                                             + "unreadable; 30 left");
@@ -325,12 +338,13 @@ class TestSurveyFeedToolWindow {
         }
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"latest_hours\": 1}";
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        timeRunsOutReading(1099);
 
-        final Map<String, Object> first = json(call(args, user.context()));
+        final Map<String, Object> first = json(call(args, user.context(TIME_LIMIT)));
 
         assertThat(user.shown()).singleElement().asString().contains("150 streams");
         final Set<Long> read = new TreeSet<>(ids(first.get("streams_read")));
-        assertThat(read).hasSize(SurveyWindow.STREAMS_A_CALL);
+        assertThat(read).hasSize(100);
 
         // 120 more streams arrive before the next call.
         for (int j = 0; j < 120; j++) {
@@ -362,8 +376,9 @@ class TestSurveyFeedToolWindow {
         }
         final String args = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", "
                             + "\"from\": \"2020-03-04T10:00:00Z\"}";
+        timeRunsOutReading(1099);
 
-        json(call(args, BuildToolCalls.answering(Map.of("value", true))));
+        json(call(args, BuildToolCalls.user(Map.of("value", true)).context(TIME_LIMIT)));
         for (int j = 0; j < 30; j++) {
             stream(2000 + j, NEWEST + Duration.ofMinutes(j + 1).toMillis(), logins(1));
         }
@@ -556,13 +571,15 @@ class TestSurveyFeedToolWindow {
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
 
         assertThat(call(args, user.context()).text()).contains("before it had read a stream");
-        assertThat(user.shown()).singleElement().asString().contains("132 streams", "over 2 calls");
+        assertThat(user.shown()).singleElement().asString().contains("132 streams", "over as many calls as it takes");
         stopping.set(false);
+        // The call's time runs out as it reads the window's 100th stream.
+        timeRunsOutReading(1297);
 
         // Carried on without asking (this client can't show the form): the user agreed to this window.
-        final Map<String, Object> first = json(call(args, BuildToolCalls.context()));
+        final Map<String, Object> first = json(call(args, BuildToolCalls.context(TIME_LIMIT)));
 
-        assertThat((List<?>) first.get("streams_read")).hasSize(SurveyWindow.STREAMS_A_CALL);
+        assertThat((List<?>) first.get("streams_read")).hasSize(100);
 
         // Another window, of more streams than a call reads: asked again, though some of it has been read.
         final String wider = "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"from\": \"2020-03-01T00:00:00Z\", "
@@ -572,8 +589,7 @@ class TestSurveyFeedToolWindow {
                                                                            + "streams of feed 'ACME-VPN' created in "
                                                                            + "2020-03-01");
         final BuildToolCalls.FormUser again = BuildToolCalls.user(Map.of("value", true));
-        assertThat((List<?>) json(call(wider, again.context())).get("streams_read"))
-                .hasSize(SurveyWindow.STREAMS_A_CALL);
+        assertThat((List<?>) json(call(wider, again.context())).get("streams_read")).hasSize(330 - 100);
         assertThat(again.shown()).singleElement();
     }
 
@@ -611,6 +627,20 @@ class TestSurveyFeedToolWindow {
             }
             default -> true;
         };
+    }
+
+    // Reading the stream takes until the call's time has run out: the call reads it, and stops there.
+    private void timeRunsOutReading(final long id) {
+        Mockito.when(streamReader.readHead(eq(id), anyInt(), anyInt())).thenAnswer(invocation -> {
+            waitForTheCallsTimeToRunOut();
+            return new StreamReader.RawHead(logins(1), false, 1);
+        });
+    }
+
+    private static void waitForTheCallsTimeToRunOut() throws InterruptedException {
+        while (ToolDeadline.remaining().filter(left -> !left.isZero()).isPresent()) {
+            Thread.sleep(10);
+        }
     }
 
     private void stream(final long id, final long createMs, final String text) {

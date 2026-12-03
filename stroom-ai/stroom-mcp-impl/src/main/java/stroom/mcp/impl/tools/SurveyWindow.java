@@ -49,9 +49,13 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
     static final String TO_ARG = "to";
     /// The window as the latest hours before the feed's newest stream.
     static final String LATEST_HOURS_ARG = "latest_hours";
-    /// The most of a window's streams one call reads (the most `max_streams` takes): more are read over several
-    /// calls, which the user confirms first.
-    static final int STREAMS_A_CALL = 100;
+    /// The most of a window's streams one call reads: a call reads as many as its time allows, up to this many, and
+    /// the next call reads on from there (asked for by the user, 2026-12-03: a 24-hour window of 1,000 streams was
+    /// read 100 a call).
+    static final int STREAMS_A_CALL = 1_000;
+    /// The most of a window's streams read without asking: a window of more is put to the user first, as reading it
+    /// may take several calls.
+    static final int ASKED_ABOVE = 100;
     /// The most streams a window may hold: more is a narrower window's.
     static final int MOST_STREAMS = 5_000;
     /// The most hours `latest_hours` takes: ten years.

@@ -65,13 +65,16 @@ import stroom.meta.shared.MetaRow;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
+import stroom.util.shared.UserRef;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -81,6 +84,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -92,6 +96,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -229,6 +238,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     private final Provider<BuildRecords> buildRecords;
     private final Provider<BuildPlan> plan;
     private final Provider<AiConfig> aiConfigProvider;
+    private final SecurityContext securityContext;
     // Reads a build's records at its translation's input; none in tests that make the tool themselves.
     private Provider<TranslationInputs> translationInputs;
 
@@ -244,7 +254,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                    final SourceTypeRegistries besideFeed,
                    final Provider<BuildRecords> buildRecords,
                    final Provider<BuildPlan> plan,
-                   final Provider<AiConfig> aiConfigProvider) {
+                   final Provider<AiConfig> aiConfigProvider,
+                   final SecurityContext securityContext) {
         this.streamReader = streamReader;
         this.feedNames = feedNames;
         this.guard = guard;
@@ -257,6 +268,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         this.buildRecords = buildRecords;
         this.plan = plan;
         this.aiConfigProvider = aiConfigProvider;
+        this.securityContext = securityContext;
     }
 
     /// Where a build's records are read at its translation's input (set by injection; none in tests that make the
@@ -416,10 +428,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                         .addStringProperty(SurveyWindow.FROM_ARG, "A window of time to survey instead of a spread over "
                                                                   + "the feed's life (ISO, e.g. "
                                                                   + "2026-11-22T00:00:00Z; to= its end): every "
-                                                                  + "stream created in it is read, "
-                                                                  + SurveyWindow.STREAMS_A_CALL + " a call (more "
-                                                                  + "are confirmed by the user in a form, then "
-                                                                  + "read call by call).")
+                                                                  + "stream created in it is read, as many a "
+                                                                  + "call as its time allows (more than "
+                                                                  + SurveyWindow.ASKED_ABOVE + " are confirmed by "
+                                                                  + "the user in a form first).")
                         .addStringProperty(SurveyWindow.TO_ARG, "The window's end (see from).")
                         .addIntegerProperty(SurveyWindow.LATEST_HOURS_ARG, "A window of the N hours before the "
                                                                            + "feed's newest stream (not before "
@@ -868,13 +880,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         pending.forEach(part -> continuing.add(part.stream()));
         final Reading reading = read(context, progress, feed, streams.stream()
                 .filter(meta -> !continuing.contains(meta.getId()))
-                .toList(), shapes, limits, peeked, profiles, scopes, done -> false);
+                .toList(), shapes, limits, peeked, profiles, scopes, done -> false, true);
         if (reading.firstChunk() == null && pending.isEmpty()) {
-            if (reading.stopped()) {
+            // A window's call whose time ran out after trying only streams Stroom couldn't read says them, so the
+            // next reads on (2026-12-03: a window's calls are bounded by their time, not 100 streams).
+            if (reading.stopped() && (windowRead == null || reading.streamsRead().isEmpty())) {
                 throw new ToolTimeoutException();
             }
             final String why = whyNothingReadable(reading);
-            if (windowRead != null && (windowRead.left() > streams.size() || readBefore(state))) {
+            if (windowRead != null && (windowRead.left() > reading.streamsRead().size() || readBefore(state))) {
                 // Not the survey's end: the window has more to read, or the survey read others before. The streams
                 // tried are said unreadable and not read again (seen in lane 5b's review: left to read again, they
                 // ended every later call in "Nothing readable").
@@ -1038,18 +1052,18 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final boolean agreed = build == null
                 ? left.size() < in.size()
                 : goAhead;
-        if (left.size() > SurveyWindow.STREAMS_A_CALL && !agreed) {
-            final int calls = (in.size() + SurveyWindow.STREAMS_A_CALL - 1) / SurveyWindow.STREAMS_A_CALL;
+        if (left.size() > SurveyWindow.ASKED_ABOVE && !agreed) {
             final Map<String, Object> details = new LinkedHashMap<>();
             details.put("feed", feed);
             details.put("window", window.said());
             details.put("streams", in.size());
-            details.put("calls", calls + " (" + SurveyWindow.STREAMS_A_CALL + " streams a call)");
+            details.put("calls", "as many streams a call as its time allows, up to "
+                                 + String.format(Locale.ROOT, "%,d", SurveyWindow.STREAMS_A_CALL));
             consent.require(call, context, Consent.Request.confirmation(NAME, "Survey every one of the "
                                                                               + in.size() + " streams of feed '"
                                                                               + feed + "' created in "
-                                                                              + window.said() + ", over " + calls
-                                                                              + " calls", details));
+                                                                              + window.said() + ", over as many "
+                                                                              + "calls as it takes", details));
             // Kept under the window as asked for (its key), at the ends it has now.
             window = window.fixedTo(found.getLast().getCreateMs());
             buildRecords.get().rememberWindowGoAhead(build, feed, measured.key(), window.said(), window.ends());
@@ -1236,8 +1250,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                    + (unreadable.isEmpty()
                     ? ""
                     : ", " + unreadable.size() + " unreadable") + "; " + leftAfter + " left");
-            result.put("hint", "Call " + NAME + " again with the same window: it reads the next "
-                               + Math.min(SurveyWindow.STREAMS_A_CALL, leftAfter) + " of them." + unreadableHint);
+            result.put("hint", "Call " + NAME + " again with the same window: it reads on through the " + leftAfter
+                               + " left, as many as its time allows." + unreadableHint);
         } else if (Boolean.TRUE.equals(result.get("saturated"))) {
             result.put("coverage", "covered: every one of the " + windowRead.total() + " stream(s) created in "
                                    + said + " read" + butUnreadable(unreadable.size()));
@@ -1401,7 +1415,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final Limits limits = limits(request, named);
         // The streams named are read whole; the feed's until the row has as many records as a shape keeps examples.
         final Reading reading = read(context, CallProgress.of(context), feed, streams, shapes, limits, Map.of(),
-                profiles, scopes, done -> !named && done.recordsRead >= request.examples());
+                profiles, scopes, done -> !named && done.recordsRead >= request.examples(), false);
         if (reading.firstChunk() == null) {
             if (reading.stopped()) {
                 throw new ToolTimeoutException();
@@ -2482,7 +2496,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                          final Map<Long, RawHead> peeked,
                          final SourceTypeProfiles profiles,
                          final StreamScopes scopes,
-                         final Predicate<Reading> enough) {
+                         final Predicate<Reading> enough,
+                         final boolean readAhead) {
         final Reading reading = new Reading();
         reading.peeked.putAll(peeked);
         reading.scopes = scopes;
@@ -2490,7 +2505,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 ? "s"
                 : "") + " of " + feed);
         int n = 0;
-        try {
+        // Streams read and split by workers, a few ahead, and merged into the shapes here in stream order, so the
+        // survey is the same however many workers read (asked for by the user, 2026-12-03: a 24-hour window of 1,000
+        // streams read one at a time).
+        // A read that stops once it has enough (find) reads no stream ahead it might not need.
+        try (StreamFetches fetches = new StreamFetches(streams, Map.copyOf(reading.peeked), limits, scopes,
+                readAhead)) {
             for (final Meta meta : streams) {
                 n++;
                 // A head read already (to choose the kind fields) is surveyed, however late.
@@ -2504,7 +2524,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 scopes.prepare(meta.getId());
                 progress.nowAndThen("Reading stream " + meta.getId() + " (" + n + " of " + streams.size() + "): "
                                     + reading.recordsRead + " records read so far");
-                readStream(reading, meta, shapes, limits);
+                mergeStream(reading, meta, shapes, limits, fetches.next());
                 if (reading.stopped() || enough.test(reading)) {
                     break;
                 }
@@ -2517,44 +2537,40 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return reading;
     }
 
-    // One stream's parts, each up to its own budget of records (asked for by the user: a source can write different
-    // data to different parts, so a budget the parts shared could miss kinds of event in the later ones). A stream
+    // One stream's parts read and split into records (StreamFetch), on the caller's thread or a worker's: nothing
+    // of the survey is changed here, so streams can be fetched at once and merged in order (mergeStream). A stream
     // of more parts than a call reads has them chosen spread through it, from its first to its last (seen in user
     // testing: an OpenWebUI audit stream of 787 parts was read through its first 20 only, and the kinds of event
-    // only in its later parts could never be seen). Every part chosen is read to the same depth, its own budget.
-    private void readStream(final Reading reading, final Meta meta, final Shapes shapes, final Limits limits) {
-        int newHere = 0;
-        long readHere = 0;
-        int windowsHere = 0;
-        boolean cut = false;
-        boolean inPart = false;
-        // Why the stream can't be read further than this call reads, said to the user if it isn't read whole.
-        String notFurther = null;
-        final RawHead peekedHead = reading.peeked.remove(meta.getId());
+    // only in its later parts could never be seen). Lines are split by the format detected before in the call
+    // where they read the same way (RecordSplitter.splitFor).
+    private StreamFetch fetchStream(final long streamId,
+                                    final RawHead peekedHead,
+                                    final Limits limits,
+                                    final boolean scoped,
+                                    final RecordSplitter.Detected known) {
         int parts = peekedHead != null
                 ? peekedHead.parts()
-                : partCount(meta.getId());
+                : partCount(streamId);
         List<Integer> chosen = PartSampler.spread(parts, limits.maxParts());
-        final List<Integer> partsRead = new ArrayList<>();
+        final List<PartFetch> fetched = new ArrayList<>();
+        boolean timedOut = false;
+        RecordSplitter.Detected detected = null;
         for (int i = 0; i < chosen.size(); i++) {
             final int part = chosen.get(i);
             if (timeIsUp() && !(i == 0 && peekedHead != null)) {
                 // Stopped part-way: what is read of it so far counts, as the start of the stream.
-                reading.stop();
-                cut = true;
-                notFurther = "the survey's time ran out";
+                timedOut = true;
                 break;
             }
             RawHead head;
             try {
                 head = i == 0 && peekedHead != null
                         ? peekedHead
-                        : streamReader.readHead(meta.getId(), part, limits.maxChars());
+                        : streamReader.readHead(streamId, part, limits.maxChars());
             } catch (final StreamReadException e) {
                 // A feed's oldest streams are read too, and the likeliest to be on a volume Stroom can no longer
                 // read: said for that stream, the rest of the survey still made.
-                reading.perStream.add(entry("stream", meta.getId(), "part", part, "error",
-                        "Stroom couldn't read it: " + e.getMessage()));
+                fetched.add(PartFetch.unreadable(part, "Stroom couldn't read it: " + e.getMessage()));
                 break;
             }
             if (head.parts() > parts) {
@@ -2562,58 +2578,100 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 parts = head.parts();
                 chosen = PartSampler.spread(parts, limits.maxParts());
             }
-            final int budget = limits.maxRecords();
             // Within a build's scope, the budget is of the scope's records: more of the head is split to find them.
-            final boolean scoped = reading.scopes != null && reading.scopes.scoped(meta.getId());
-            final int most = budget * SPLIT_MORE * (scoped
+            final int most = limits.maxRecords() * SPLIT_MORE * (scoped
                     ? SCOPE_SPREAD
                     : 1);
             // Where the head ends in the part, in bytes, and how many of its records it read through; the lines
             // left out of a sample read a line at a time.
-            long headBytes = -1;
-            long headRecords = -1;
-            List<Long> leftOut = List.of();
+            Sampled sampled = new Sampled(head, -1, -1, List.of(), List.of());
             if (head.truncated() && startsAsArray(head.text())) {
                 // One JSON array cut by the read: its whole events read instead, one too long to sample left out
                 // (seen in user testing: a newline-free array cut inside a \\u escape).
-                head = wholeEvents(reading, meta.getId(), part, head, new PartSampler.Limits(limits.maxEventChars(),
-                        limits.maxChars()), limits.maxEventChars(), PartSampler.Mode.JSON_ARRAY).head();
+                sampled = wholeEvents(streamId, part, head, limits, PartSampler.Mode.JSON_ARRAY);
+                sampled = new Sampled(sampled.head(), -1, -1, List.of(), sampled.notes());
             } else if (head.truncated() && cutInLongJsonLine(head.text(), limits)) {
                 // JSON lines cut by the read inside a line too long to sample: read a line at a time instead, each
                 // too long to sample left out and said (seen in testing, 2026-12-03: chat audit lines holding
                 // multi-megabyte images read to the first image, 3 records of 30, with no word why).
-                final Sampled sampled = wholeEvents(reading, meta.getId(), part, head,
-                        new PartSampler.Limits(limits.maxEventChars(), limits.maxChars()), limits.maxEventChars(),
-                        PartSampler.Mode.LINES);
-                head = sampled.head();
-                headBytes = sampled.bytesThrough();
-                headRecords = sampled.recordsThrough();
-                leftOut = sampled.leftOut();
+                sampled = wholeEvents(streamId, part, head, limits, PartSampler.Mode.LINES);
             }
-            if (headBytes < 0) {
-                headBytes = head.text().getBytes(StandardCharsets.UTF_8).length;
-                headRecords = head.text().chars().filter(c -> c == '\n').count();
-            }
-            partsRead.add(part);
-            cut = cut || head.truncated();
-            final RecordSplitter.Chunk chunk;
+            head = sampled.head();
+            final long headBytes = sampled.bytesThrough() >= 0
+                    ? sampled.bytesThrough()
+                    : head.text().getBytes(StandardCharsets.UTF_8).length;
+            final long headRecords = sampled.bytesThrough() >= 0
+                    ? sampled.recordsThrough()
+                    : head.text().chars().filter(c -> c == '\n').count();
+            final RecordSplitter.Split split;
             try {
-                // More than are read, so those read can be spread over them (see below).
-                chunk = RecordSplitter.split(head.text(), most, head.truncated());
+                // More than are read, so those read can be spread over them (see mergeStream).
+                split = RecordSplitter.splitFor(head.text(), most, head.truncated(), known);
             } catch (final RuntimeException e) {
                 // A part this detector cannot split.
-                reading.perStream.add(entry("stream", meta.getId(), "part", part, "error",
-                        "could not split records: " + e.getMessage()));
+                fetched.add(new PartFetch(part, head.truncated(), headBytes, headRecords, sampled.leftOut(),
+                        sampled.notes(), null, "could not split records: " + e.getMessage(), null, List.of()));
                 continue;
             }
-            if (chunk.note() != null) {
-                reading.perStream.add(entry("stream", meta.getId(), "part", part, "note", chunk.note()));
+            if (detected == null && !split.chunk().records().isEmpty()) {
+                detected = split.detected();
             }
             // A sentinel in force that the stream's values hold: said, never switched.
             final String named = parts > 1
-                    ? "stream " + meta.getId() + " part " + part
-                    : "stream " + meta.getId();
-            reading.sentinelWarnings.addAll(StroomInput.sentinelsInValues(Map.of(named, head.text())));
+                    ? "stream " + streamId + " part " + part
+                    : "stream " + streamId;
+            fetched.add(new PartFetch(part, head.truncated(), headBytes, headRecords, sampled.leftOut(),
+                    sampled.notes(), split.chunk(), null, null,
+                    StroomInput.sentinelsInValues(Map.of(named, head.text()))));
+        }
+        return new StreamFetch(parts, chosen, fetched, timedOut, detected);
+    }
+
+    // One stream's parts, each up to its own budget of records (asked for by the user: a source can write different
+    // data to different parts, so a budget the parts shared could miss kinds of event in the later ones), added to
+    // the shapes as fetched (fetchStream). Every part chosen is read to the same depth, its own budget.
+    private void mergeStream(final Reading reading,
+                             final Meta meta,
+                             final Shapes shapes,
+                             final Limits limits,
+                             final StreamFetch fetch) {
+        int newHere = 0;
+        long readHere = 0;
+        int windowsHere = 0;
+        boolean cut = false;
+        boolean inPart = false;
+        // Why the stream can't be read further than this call reads, said to the user if it isn't read whole.
+        String notFurther = null;
+        reading.peeked.remove(meta.getId());
+        final int parts = fetch.parts();
+        final List<Integer> chosen = fetch.chosen();
+        final List<Integer> partsRead = new ArrayList<>();
+        final int budget = limits.maxRecords();
+        final boolean scoped = reading.scopes != null && reading.scopes.scoped(meta.getId());
+        final int most = budget * SPLIT_MORE * (scoped
+                ? SCOPE_SPREAD
+                : 1);
+        for (final PartFetch fetched : fetch.fetched()) {
+            final int part = fetched.part();
+            if (fetched.unreadable() != null) {
+                reading.perStream.add(entry("stream", meta.getId(), "part", part, "error", fetched.unreadable()));
+                break;
+            }
+            fetched.notes().forEach(note -> reading.perStream.add(entry("stream", meta.getId(), "part", part,
+                    "note", note)));
+            final long headBytes = fetched.headBytes();
+            final List<Long> leftOut = fetched.leftOut();
+            partsRead.add(part);
+            cut = cut || fetched.truncated();
+            if (fetched.splitError() != null) {
+                reading.perStream.add(entry("stream", meta.getId(), "part", part, "error", fetched.splitError()));
+                continue;
+            }
+            final RecordSplitter.Chunk chunk = fetched.chunk();
+            if (chunk.note() != null) {
+                reading.perStream.add(entry("stream", meta.getId(), "part", part, "note", chunk.note()));
+            }
+            reading.sentinelWarnings.addAll(fetched.sentinels());
             // The part's records are judged with its own meta (a source type field read from it).
             shapes.at(meta.getId(), part);
             // A part of no whole record, said in its note, tells no format (seen in testing, 2026-12-03: a head of
@@ -2631,7 +2689,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             if (holdsLineBreaks(chunk)) {
                 reading.quotedNewlinesIn.add(meta.getId());
             }
-            final boolean windowed = head.truncated() && windowable(chunk);
+            final boolean windowed = fetched.truncated() && windowable(chunk);
             final List<Long> picks;
             if (limits.whole()) {
                 // In order from the part's start, so reading it deeper goes on from there; the windows (a quarter of
@@ -2683,7 +2741,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 ranges = read.ranges();
             }
             // Every record of the part read: its whole text was read, and split into fewer records than the most.
-            final boolean partWhole = !head.truncated() && chunk.records().size() < most
+            final boolean partWhole = !fetched.truncated() && chunk.records().size() < most
                                       && picks.size() == chunk.records().size();
             if (!partWhole) {
                 inPart = true;
@@ -2695,10 +2753,16 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 if (limits.whole() && windowable(chunk)) {
                     reading.partial.add(new SurveyDepth.Part(meta.getId(), part, inPart(picks.size(), leftOut),
                             ranges, chunk.header(), chunk.format(), partSize(meta.getId(), part),
-                            estimate(headBytes, headRecords, meta.getId(), part, picks.size()), false, null));
+                            estimate(headBytes, fetched.headRecords(), meta.getId(), part, picks.size()), false, null));
                 }
             }
             readHere += partRead;
+        }
+        if (fetch.timedOut()) {
+            // Stopped part-way: what is read of it so far counts, as the start of the stream.
+            reading.stop();
+            cut = true;
+            notFurther = "the survey's time ran out";
         }
         reading.recordsRead += readHere;
         final boolean someParts = parts > chosen.size();
@@ -2758,29 +2822,26 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return text.indexOf('\n') < 0 || (long) limits.maxChars() - text.length() > limits.maxEventChars();
     }
 
-    // A part read as its whole events (PartSampler) the way asked for, what was left out said in per_stream; the
-    // head as read when the part can't be read so.
-    private Sampled wholeEvents(final Reading reading,
-                                final long streamId,
+    // A part read as its whole events (PartSampler) the way asked for, with what was left out said (in per_stream);
+    // the head as read when the part can't be read so.
+    private Sampled wholeEvents(final long streamId,
                                 final int part,
                                 final RawHead head,
-                                final PartSampler.Limits limits,
-                                final int maxEventChars,
+                                final Limits limits,
                                 final PartSampler.Mode mode) {
-        final Sampled asRead = new Sampled(head, -1, -1, List.of());
+        final Sampled asRead = new Sampled(head, -1, -1, List.of(), List.of());
         final PartSampler.Sample sample;
         try {
-            sample = streamReader.samplePart(streamId, part, limits);
+            sample = streamReader.samplePart(streamId, part, new PartSampler.Limits(limits.maxEventChars(),
+                    limits.maxChars()));
         } catch (final StreamReadException e) {
             return asRead;
         }
         if (sample == null || sample.mode() != mode) {
             return asRead;
         }
-        sample.said(maxEventChars).forEach(said -> reading.perStream.add(entry("stream", streamId, "part", part,
-                "note", said)));
         return new Sampled(new RawHead(sample.text(), !sample.whole(), head.parts()), sample.bytesThrough(),
-                sample.events() + sample.skipped().count(), sample.leftOut());
+                sample.events() + sample.skipped().count(), sample.leftOut(), sample.said(limits.maxEventChars()));
     }
 
     /// A record's index in its part, past the lines left out of a sample before it.
@@ -3866,9 +3927,160 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
     }
 
-    // A part's head read as its whole events: the head, where it ends in the part in bytes and how many records it
-    // read through (-1 when not told), and the lines left out (a sample read a line at a time).
-    private record Sampled(RawHead head, long bytesThrough, long recordsThrough, List<Long> leftOut) {
+    // The streams of a read, each fetched (fetchStream) in its turn: on the caller's thread until a part with records
+    // tells the line format the rest are split by (RecordSplitter.splitFor), then by the call's workers, up to as
+    // many streams ahead as there are workers, each as the user, within the call's time and stop. What each stream
+    // gives doesn't depend on when or where it was fetched, so the survey is the same as one read stream by stream.
+    private final class StreamFetches implements AutoCloseable {
 
+        private final List<Meta> streams;
+        private final Map<Long, RawHead> peeked;
+        private final Limits limits;
+        private final StreamScopes scopes;
+        private final int workers;
+        private final Map<Integer, Future<StreamFetch>> ahead = new HashMap<>();
+        private final UserRef user;
+        private final StroomInput.Sentinels sentinels;
+        private ExecutorService pool;
+        private int next;
+        private int submitted;
+        // Whether a part with records has told the line format the rest are split by (null for text not of lines).
+        private boolean settled;
+        private RecordSplitter.Detected known;
+
+        private StreamFetches(final List<Meta> streams,
+                              final Map<Long, RawHead> peeked,
+                              final Limits limits,
+                              final StreamScopes scopes,
+                              final boolean readAhead) {
+            this.streams = streams;
+            this.peeked = peeked;
+            this.limits = limits;
+            this.scopes = scopes;
+            this.workers = readAhead
+                    ? NullSafe.getOrElse(aiConfigProvider.get(), AiConfig::getSampling,
+                            AiSamplingConfig::getSurveyWorkers, AiSamplingConfig.DEFAULT_SURVEY_WORKERS)
+                    : 1;
+            this.user = securityContext == null
+                    ? null
+                    : securityContext.getUserRef();
+            this.sentinels = StroomInput.inForce();
+        }
+
+        // The next stream, fetched.
+        private StreamFetch next() {
+            final int index = next++;
+            if (!settled || workers <= 1) {
+                final StreamFetch fetch = fetch(index, known);
+                settle(fetch);
+                submitted = Math.max(submitted, next);
+                return fetch;
+            }
+            while (submitted < streams.size() && submitted <= index + workers) {
+                final int at = submitted++;
+                final RecordSplitter.Detected format = known;
+                final Optional<Duration> left = ToolDeadline.remaining();
+                ahead.put(at, pool().submit(ToolDeadline.carried(() -> asUser(() -> StroomInput.within(sentinels,
+                        () -> left.isPresent()
+                                ? ToolDeadline.run(left.get(), () -> fetch(at, format))
+                                : fetch(at, format))))));
+            }
+            return await(ahead.remove(index));
+        }
+
+        private StreamFetch fetch(final int index, final RecordSplitter.Detected format) {
+            final long id = streams.get(index).getId();
+            return fetchStream(id, peeked.get(id), limits, scopes.scoped(id), format);
+        }
+
+        // The line format the rest are split by, once a stream's part has given records.
+        private void settle(final StreamFetch fetch) {
+            if (settled) {
+                return;
+            }
+            if (fetch.fetched().stream().anyMatch(part -> part.chunk() != null && !part.chunk().records().isEmpty())) {
+                settled = true;
+                known = fetch.detected();
+            }
+        }
+
+        private <T> T asUser(final Supplier<T> work) {
+            return user == null
+                    ? work.get()
+                    : securityContext.asUserResult(user, work);
+        }
+
+        private ExecutorService pool() {
+            if (pool == null) {
+                final AtomicInteger named = new AtomicInteger();
+                pool = Executors.newFixedThreadPool(workers, runnable -> {
+                    final Thread thread = new Thread(runnable, "Stroom AI survey reader " + named.incrementAndGet());
+                    thread.setDaemon(true);
+                    return thread;
+                });
+            }
+            return pool;
+        }
+
+        private static StreamFetch await(final Future<StreamFetch> future) {
+            try {
+                return future.get();
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new TaskTerminatedException();
+            } catch (final ExecutionException e) {
+                if (e.getCause() instanceof final RuntimeException runtime) {
+                    throw runtime;
+                }
+                throw new IllegalStateException("Reading a stream failed: " + e.getCause(), e.getCause());
+            }
+        }
+
+        @Override
+        public void close() {
+            if (pool != null) {
+                pool.shutdownNow();
+            }
+        }
+    }
+
+    // A part's head read as its whole events: the head, where it ends in the part in bytes and how many records it
+    // read through (-1 when not told), the lines left out (a sample read a line at a time), and what is said of
+    // what was left out.
+    private record Sampled(RawHead head,
+                           long bytesThrough,
+                           long recordsThrough,
+                           List<Long> leftOut,
+                           List<String> notes) {
+
+    }
+
+    // A stream's parts as fetched (fetchStream): how many it has, those chosen, each fetched in order, whether the
+    // call's time ran out before the rest, and the line format the first part with records was split by.
+    private record StreamFetch(int parts,
+                               List<Integer> chosen,
+                               List<PartFetch> fetched,
+                               boolean timedOut,
+                               RecordSplitter.Detected detected) {
+
+    }
+
+    // One part as fetched: whether its head was cut, where it ends (bytes) and the records it read through, the
+    // lines left out of it and what is said of them, its records (null when they couldn't be split, said in
+    // splitError), why Stroom couldn't read it (null when it could), and the sentinel warnings its values give.
+    private record PartFetch(int part,
+                             boolean truncated,
+                             long headBytes,
+                             long headRecords,
+                             List<Long> leftOut,
+                             List<String> notes,
+                             RecordSplitter.Chunk chunk,
+                             String splitError,
+                             String unreadable,
+                             List<String> sentinels) {
+
+        private static PartFetch unreadable(final int part, final String why) {
+            return new PartFetch(part, false, 0, 0, List.of(), List.of(), null, null, why, List.of());
+        }
     }
 }
