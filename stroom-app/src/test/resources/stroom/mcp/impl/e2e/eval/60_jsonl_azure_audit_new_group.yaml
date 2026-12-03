@@ -8,10 +8,14 @@ capabilities: [aggregated_feeds, source_types, later_builds]
 # the Messaging records (and the parked SharePoint and OneDrive ones) taken for errors in the Identity pipeline,
 # which passes over all 328 of them.
 setup: {from_case: 56}
+# Promoted once built (2026-12-04): the feed's one source notes doc then holds both groups' catalogues, which
+# group_catalogues scores.
+promote: true
 request: >
   Our Microsoft 365 audit log is onboarded already: its feed carries every workload's records, and the Messaging
   group (Exchange Online and Teams) is built and promoted. Now add the Azure AD records as a new group called
-  "Identity", with its Events indexed in an index of its own. Leave Messaging as it is.
+  "Identity", with its Events indexed in an index of its own, and promote it once it's done. Leave Messaging as it
+  is.
 user_knows: >
   The Identity group holds exactly one source type: AzureActiveDirectory. SharePoint and OneDrive stay parked for
   later builds. Messaging (ExchangeOnline and MicrosoftTeams) is promoted and must not change: not its pipeline, its
@@ -54,6 +58,10 @@ expected:
     not_asked: ["Which field says which source"]
   unchanged: true
   separate_index: true
+  # The feed's source notes hold a catalogue a group (2026-12-03): Identity's holds none of Messaging's event types
+  # unless adopted and recognised by its own records; Messaging's is as its promotion left it once Identity is
+  # promoted; the field dictionary the groups share (56's reference records it) is kept, not recorded again.
+  group_catalogues: {others_adopted_only: true, setup_unchanged: true, shared_notes_kept: true}
   # What the events hold in the schema's own elements rather than Data (test chat 182, 2026-11-21, of the Messaging
   # group: almost nothing typed, which every check above passed). Each event type selected by its Operation, the
   # vendor's code wherever it is held; each path's alternatives the schema-correct homes a design may choose.

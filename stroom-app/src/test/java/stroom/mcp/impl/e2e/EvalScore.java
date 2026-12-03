@@ -18,6 +18,8 @@ package stroom.mcp.impl.e2e;
 
 import stroom.ai.impl.tools.catalogue.TypeIds;
 import stroom.ai.impl.tools.cef.CefPlan;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
@@ -873,6 +875,8 @@ final class EvalScore {
     ///   user 2026-11-27: `Drop-TomcatOperational` allowed, as the catalogue takes it), so not scored.
     ///   Whether a drop rule reads what processing reads (a field outside a cut held JSON field, or the long values
     ///   kept whole) shows in the Events, a case's `records` and `values` and `forbidden_values`, not here.
+    /// - `recognises_values`: each value named (a rare kind's code, say) is tested by some way of recognising an
+    ///   event type that isn't dropped: the catalogue records an event type of those records, whatever its TypeId.
     ///
     /// @param evalCase  The case.
     /// @param catalogue The build's source notes, as their JSON block reads, or null for none.
@@ -956,6 +960,7 @@ final class EvalScore {
                                                                                          + least);
         }
         scoreDropRules(maps(expected.get("drop_rules")), types);
+        scoreRecognisedValues(strings(expected.get("recognises_values")), types);
         for (final String named : strings(expected.get("dropped"))) {
             final Map<String, Object> type = typeNamed(types, named);
             catalogueCheck(named + " dropped", type != null && Boolean.TRUE.equals(type.get("drop")), type == null
@@ -979,6 +984,24 @@ final class EvalScore {
                                                                                      + "rule(s) " + drops
                                                                                      + ", expected " + count);
         }
+    }
+
+    // recognises_values: each value is one some condition of an event type that isn't dropped tests (its JSON text
+    // holds the value, quoted, or within a regular expression).
+    private void scoreRecognisedValues(final List<String> values, final List<Map<String, Object>> types) {
+        for (final String value : values) {
+            final boolean recognised = types.stream()
+                    .filter(type -> !Boolean.TRUE.equals(type.get("drop")))
+                    .anyMatch(type -> conditionsHold(type, value));
+            catalogueCheck(value + " recognised", recognised, "no event type of the catalogue is recognised by "
+                                                              + value);
+        }
+    }
+
+    // Whether a condition of the event type's names the value: as it is, or escaped as a regular expression would.
+    private static boolean conditionsHold(final Map<String, Object> type, final String value) {
+        final String conditions = JsonUtil.writeValueAsString(type.getOrDefault("recognised_by", List.of()), false);
+        return conditions.contains(value) || conditions.replace("\\", "").contains(value);
     }
 
     // documentation_only: the event types named (or at least so many) from the documentation, with no record in the
@@ -1215,6 +1238,187 @@ final class EvalScore {
                     : "index " + indexUsed) + ", expected one of their own, not the setup group's "
                                                                                            + before.index());
         }
+    }
+
+    /// Scores the kind values a build's surveys reported against the case's `expected.survey_kinds`: `field`, the
+    /// field naming the kind of record (matched by its last part, `logger_name` matching `json.logger_name` or
+    /// `event>logger_name`), and `values`, each of which some survey_feed reply listed among that field's values (a
+    /// rare kind left out of every reply was never seen by the agent; seen in testing, 2026-12-03).
+    ///
+    /// @param evalCase The case.
+    /// @param surveys  Each survey_feed reply of the build, as JSON.
+    void scoreSurveyKinds(final Map<String, Object> evalCase, final List<Map<String, Object>> surveys) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("survey_kinds"));
+        if (expected.isEmpty()) {
+            return;
+        }
+        final String field = String.valueOf(expected.get("field"));
+        final Set<String> reported = new TreeSet<>();
+        for (final Map<String, Object> survey : surveys) {
+            maps(survey.get("kinds")).forEach((name, shown) -> {
+                if (lastPart(name).equals(lastPart(field))) {
+                    reported.addAll(maps(maps(shown).get("values")).keySet());
+                }
+            });
+        }
+        final List<String> missing = strings(expected.get("values")).stream()
+                .filter(value -> !reported.contains(value))
+                .toList();
+        check("survey reports the kinds of " + field, missing.isEmpty(), surveys.isEmpty()
+                ? "no survey_feed reply to read the kinds of " + field + " from"
+                : "no survey reported " + field + " values " + missing + " (reported: " + reported + ")");
+    }
+
+    // A field's name past its last separator (`.`, `>` or `/`).
+    private static String lastPart(final String field) {
+        return field.replaceFirst("^.*[.>/]", "");
+    }
+
+    /// Scores the build's documentation against the case's `expected.documentation`: `lacks`, each a regular
+    /// expression found nowhere in it (e.g. a rule section saying no sample record reaches it, for rare records the
+    /// build's sample holds).
+    ///
+    /// @param evalCase      The case.
+    /// @param documentation The text of the documentation the build wrote last, or null for none.
+    void scoreDocumentation(final Map<String, Object> evalCase, final String documentation) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("documentation"));
+        if (expected.isEmpty()) {
+            return;
+        }
+        if (documentation == null) {
+            check("documentation written", false, "the build wrote no documentation to score");
+            return;
+        }
+        for (final String lacks : strings(expected.get("lacks"))) {
+            final Matcher found = Pattern.compile(lacks).matcher(documentation);
+            final boolean held = found.find();
+            check("documentation lacks " + lacks, !held, held
+                    ? "the documentation holds '" + found.group() + "' (" + lacks + ")"
+                    : null);
+        }
+    }
+
+    /// Scores a later build's source type group's catalogue beside the setup group's, both kept in the feed's one
+    /// source notes doc (a catalogue a group, `catalogues`, with the notes the groups share), against the case's
+    /// `expected.group_catalogues`:
+    ///
+    /// - `others_adopted_only`: each event type of the build's group's catalogue (drop rules aside) whose TypeId the
+    ///   setup group's catalogue has is one the group adopted and recognises in its own records: its Events hold that
+    ///   TypeId. A later group's catalogue that starts with the first group's event types, whose conditions read
+    ///   fields its records don't have, fails (the PEGA walk, 2026-12-03).
+    /// - `setup_unchanged`: the setup group's catalogue (its event types and catch-all) as the setup left it, the
+    ///   build's own group's written beside it, never over it.
+    /// - `shared_notes_kept`: each field of the field dictionary the setup's notes held is held now as it was, and no
+    ///   record_source_notes call of the build recorded one of them again (the shared notes reused, not asked for
+    ///   again).
+    ///
+    /// Events are scored first ([#scoreEvents]): their TypeIds are what the group's records were recognised as.
+    ///
+    /// @param evalCase   The case.
+    /// @param setupGroup The setup's source type group.
+    /// @param group      The build's source type group.
+    /// @param before     The feed's source notes as the setup left them (their JSON block), or null for none.
+    /// @param now        The feed's source notes now: the build's, or once promoted those promotion wrote back; null
+    ///                   for none.
+    /// @param recorded   The arguments of each record_source_notes call the build made.
+    void scoreGroupCatalogues(final Map<String, Object> evalCase,
+                              final String setupGroup,
+                              final String group,
+                              final Map<String, Object> before,
+                              final Map<String, Object> now,
+                              final List<Map<String, Object>> recorded) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("group_catalogues"));
+        if (expected.isEmpty()) {
+            return;
+        }
+        final Map<String, Object> setupBefore = catalogueEntry(before, setupGroup);
+        final Map<String, Object> setupNow = catalogueEntry(now, setupGroup);
+        if (Boolean.TRUE.equals(expected.get("others_adopted_only"))) {
+            final Set<String> setupTypes = new TreeSet<>();
+            catalogueTypes(setupBefore).forEach(type -> setupTypes.add(String.valueOf(type.get("type_id"))));
+            final Map<String, Object> own = catalogueEntry(now, group);
+            final List<String> unrecognised = catalogueTypes(own).stream()
+                    .map(type -> String.valueOf(type.get("type_id")))
+                    .filter(setupTypes::contains)
+                    .filter(typeId -> !typeIds.contains(typeId))
+                    .sorted()
+                    .toList();
+            check("other groups' event types adopted only", own != null && unrecognised.isEmpty(), own == null
+                    ? "the source notes hold no catalogue for group " + group
+                    : "group " + group + "'s catalogue holds group " + setupGroup + "'s event types " + unrecognised
+                      + ", which none of its Events are");
+        }
+        if (Boolean.TRUE.equals(expected.get("setup_unchanged"))) {
+            final boolean same = setupBefore != null && setupNow != null
+                                 && Objects.equals(setupBefore.get(SourceNotes.EVENT_TYPES),
+                    setupNow.get(SourceNotes.EVENT_TYPES))
+                                 && Objects.equals(setupBefore.get(SourceNotes.CATCH_ALL),
+                    setupNow.get(SourceNotes.CATCH_ALL));
+            check("setup group's catalogue unchanged", same, setupBefore == null
+                    ? "the setup left no catalogue for group " + setupGroup
+                    : setupNow == null
+                            ? "the source notes no longer hold group " + setupGroup + "'s catalogue"
+                            : "group " + setupGroup + "'s catalogue changed in the build of group " + group);
+        }
+        if (Boolean.TRUE.equals(expected.get("shared_notes_kept"))) {
+            final Map<String, Map<String, Object>> fieldsBefore = dictionary(before);
+            final Map<String, Map<String, Object>> fieldsNow = dictionary(now);
+            final List<String> changed = fieldsBefore.entrySet().stream()
+                    .filter(entry -> !Objects.equals(entry.getValue(), fieldsNow.get(entry.getKey())))
+                    .map(Map.Entry::getKey)
+                    .toList();
+            final Set<String> again = new TreeSet<>();
+            for (final Map<String, Object> call : recorded) {
+                for (final Object field : call.get("fields") instanceof final List<?> fields
+                        ? fields
+                        : List.of()) {
+                    if (field instanceof final Map<?, ?> entry
+                        && fieldsBefore.containsKey(String.valueOf(entry.get("field")))) {
+                        again.add(String.valueOf(entry.get("field")));
+                    }
+                }
+            }
+            check("shared source notes kept", !fieldsBefore.isEmpty() && changed.isEmpty(), fieldsBefore.isEmpty()
+                    ? "the setup's source notes hold no field dictionary to keep"
+                    : "the field dictionary's fields " + changed + " are no longer as the setup recorded them");
+            check("shared source notes not recorded again", again.isEmpty(), "record_source_notes recorded the "
+                                                                             + "feed's fields " + again
+                                                                             + " again");
+        }
+    }
+
+    // A source type group's catalogue entry in a feed's stored notes, or null.
+    private static Map<String, Object> catalogueEntry(final Map<String, Object> notes, final String group) {
+        return notes == null
+                ? null
+                : GroupCatalogues.entryOf(notes, group).orElse(null);
+    }
+
+    // A catalogue entry's event types, drop rules aside.
+    private static List<Map<String, Object>> catalogueTypes(final Map<String, Object> entry) {
+        if (entry == null || !(entry.get(SourceNotes.EVENT_TYPES) instanceof final List<?> types)) {
+            return List.of();
+        }
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (final Object type : types) {
+            if (type instanceof final Map<?, ?> map && !Boolean.TRUE.equals(map.get("drop"))) {
+                out.add((Map<String, Object>) map);
+            }
+        }
+        return out;
+    }
+
+    // Stored notes' field dictionary, by field name.
+    private static Map<String, Map<String, Object>> dictionary(final Map<String, Object> notes) {
+        final Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        if (notes != null && notes.get("fields") instanceof final List<?> fields) {
+            for (final Object field : fields) {
+                if (field instanceof final Map<?, ?> entry) {
+                    out.put(String.valueOf(entry.get("field")), (Map<String, Object>) entry);
+                }
+            }
+        }
+        return out;
     }
 
     /// Scores the forms the user was shown in the build against the case's `expected.forms`: `asked`, each a form

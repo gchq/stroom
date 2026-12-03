@@ -332,7 +332,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         // The forms of the case's own build only.
         formsAnswered.clear();
         return new Setup(feed, build, built, new EvalScore.Before(built.group(), built.pipeline(),
-                built.indexed().index(), snapshot(built)), List.copyOf(later));
+                built.indexed().index(), snapshot(built)), List.copyOf(later), notesNear(folderOf(built.pipeline())));
     }
 
     /// A case run with its reference solution, on its setup's feed and promoted documents where it has one.
@@ -2216,6 +2216,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                         drafted.getOrDefault("error", drafted.get("notes")))));
             }
         }
+        if (reference.get("source_notes") instanceof final Map<?, ?> notes) {
+            // The source's notes as an agent records them from what the user said (its field dictionary): kept in
+            // the feed's one notes doc, which a later group's build shares.
+            final Map<String, Object> noted = new LinkedHashMap<>((Map<String, Object>) notes);
+            noted.put("build", build);
+            agreed("record_source_notes", noted);
+        }
         if (CATALOGUES) {
             confirmCatalogue(evalCase, score, build, raws, (Map<String, Object>) reference.get("mapping"));
         }
@@ -2297,6 +2304,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final Map<String, Object> written = agreed("write_documentation", args("build", build,
                 "pipeline_uuid", pipeline, "markdown", DOC_SKELETON, "change", "Created", "stream_ids", raws));
         laterStreamsArrive(evalCase, score, feed, "documentation");
+        score.scoreDocumentation(evalCase, written.get("uuid") == null
+                ? null
+                : documentation(uuidOf(written)));
         final String section = String.valueOf(written.getOrDefault("field_mapping", ""));
         if (!section.contains("### Event types") || section.contains("not written by a rule")) {
             score.problem("documentation: field mapping section incomplete ("
@@ -2346,10 +2356,72 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                         ? indexed.index()
                         : null;
                 score.scoreLaterBuild(evalCase, registry, setup.before(), snapshot(setup.built()), build, indexUsed);
+                score.scoreGroupCatalogues(evalCase, setup.before().group(), group, setup.notes(),
+                        notesAfter(evalCase, build, registry, group), recordedNotes(client.called().subList(firstCall,
+                                client.called().size())));
             }
         }
         score.scoreForms(evalCase, formsAnswered());
+        score.scoreSurveyKinds(evalCase, replies(client.called().subList(firstCall, client.called().size()),
+                "survey_feed"));
         return built;
+    }
+
+    /// The feed's source notes once a later build is done, for [EvalScore#scoreGroupCatalogues]: those promotion
+    /// wrote back beside the group's pipeline for a case that promotes, else the build's own.
+    ///
+    /// @param evalCase The case.
+    /// @param build    The build.
+    /// @param registry The registry scored, or null.
+    /// @param group    The build's source type group.
+    /// @return The notes' JSON block, or null when none is found.
+    Map<String, Object> notesAfter(final Map<String, Object> evalCase,
+                                   final String build,
+                                   final Map<String, Object> registry,
+                                   final String group) {
+        try {
+            if (promotes(evalCase)) {
+                final String folder = groupPipelineFolder(registry, group);
+                return folder == null
+                        ? null
+                        : notesNear(folder);
+            }
+            return notesOf(build);
+        } catch (final AssertionError | RuntimeException e) {
+            // No notes doc (a build that never recorded any): scored as none.
+            return null;
+        }
+    }
+
+    /// @param calls A build's calls.
+    /// @param tool  A tool.
+    /// @return The JSON reply of each call of the tool among them that answered in JSON.
+    static List<Map<String, Object>> replies(final List<McpTestClient.Called> calls, final String tool) {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (final McpTestClient.Called call : calls) {
+            if (!tool.equals(call.tool()) || call.result() == null) {
+                continue;
+            }
+            if (call.result().structuredContent() instanceof final Map<?, ?> json) {
+                out.add((Map<String, Object>) json);
+            } else {
+                try {
+                    out.add(JsonUtil.readValue(McpTestClient.text(call.result()), Map.class));
+                } catch (final RuntimeException e) {
+                    // Not JSON (a refusal's text): no reply to read.
+                }
+            }
+        }
+        return out;
+    }
+
+    /// @param calls A build's calls.
+    /// @return The arguments of each record_source_notes call among them, for [EvalScore#scoreGroupCatalogues].
+    static List<Map<String, Object>> recordedNotes(final List<McpTestClient.Called> calls) {
+        return calls.stream()
+                .filter(call -> "record_source_notes".equals(call.tool()) && call.arguments() != null)
+                .map(McpTestClient.Called::arguments)
+                .toList();
     }
 
     /// The names the mapping an XSLT keeps (in its description) gives its `events` rules, for
@@ -3229,7 +3301,14 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @param before Its group's pipeline, XSLT and index as it left them, for the case's score.
     /// @param later  The case's later data's raw streams ([EvalCases#later]), which the case's build processes in
     ///               place of the setup's; none if it has none.
-    record Setup(String feed, String build, Built built, EvalScore.Before before, List<Long> later) {
+    /// @param notes  The feed's source notes as the setup's promotion left them (their JSON block: every group's
+    ///               catalogue and the notes they share), or null for none.
+    record Setup(String feed,
+                 String build,
+                 Built built,
+                 EvalScore.Before before,
+                 List<Long> later,
+                 Map<String, Object> notes) {
 
     }
 

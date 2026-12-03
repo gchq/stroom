@@ -107,6 +107,16 @@ files:
 reference:
   # The user chose to cut values longer than the JSON parser keeps (user_knows): recorded with the draft.
   long_values: cut
+  # The feed's field dictionary, as an agent records it from what the user says: the notes the feed's source type
+  # groups share (case 60 scores that a later group's build keeps them rather than recording them again).
+  source_notes:
+    source: Microsoft 365 unified audit log
+    summary: Every Microsoft 365 workload's audit records in one feed, a JSON object a line.
+    fields:
+      - {field: Workload, meaning: The Microsoft 365 workload the record came from}
+      - {field: Operation, meaning: What was done, the workload's own name for it}
+      - {field: UserId, meaning: The user who did it, their sign-in name with its domain}
+      - {field: CreationTime, meaning: When it was done, in UTC}
   source_types:
     field: Workload
     system_name: Microsoft 365

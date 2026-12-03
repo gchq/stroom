@@ -857,10 +857,19 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// @param build The build.
     /// @return The catalogue: `event_types`, `catch_all` and `scope`.
     Map<String, Object> catalogueOf(final String build) {
+        // The build's own source type group's catalogue (the feed's one where it has no group).
+        return GroupCatalogues.view(notesOf(build), groupOf(build));
+    }
+
+    /// The build's source notes as their doc stores them: every source type group's catalogue (`catalogues`) and
+    /// the notes the groups share.
+    ///
+    /// @param build The build.
+    /// @return The notes' JSON block.
+    Map<String, Object> notesOf(final String build) {
         final Matcher block = NOTES_BLOCK.matcher(notesDocText(build));
         assertThat(block.find()).as("the source notes' JSON block").isTrue();
-        // The build's own source type group's catalogue (the feed's one where it has no group).
-        return GroupCatalogues.view(JsonUtil.readValue(block.group(1), Map.class), groupOf(build));
+        return JsonUtil.readValue(block.group(1), Map.class);
     }
 
     /// @param build A build.
@@ -952,6 +961,38 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// @param folderPath A promoted pipeline's folder, e.g. `System/Eval Feeds/Messaging/Events/V1.1`.
     /// @return The catalogue (the notes' JSON block), or null when no folder up the path holds source notes.
     Map<String, Object> catalogueNear(final String folderPath) {
+        return catalogueNear(folderPath, null);
+    }
+
+    /// The catalogue of a source type group promotion wrote back, as [#catalogueNear(String)] finds the notes.
+    ///
+    /// @param folderPath A promoted pipeline's folder.
+    /// @param group      The source type group whose catalogue is wanted, or null for the notes' only one (else
+    ///                   the feed's one of no group).
+    /// @return The catalogue (the notes' JSON block as the group's build reads it), or null when no folder up the
+    /// path holds source notes.
+    Map<String, Object> catalogueNear(final String folderPath, final String group) {
+        final Map<String, Object> stored = notesNear(folderPath);
+        if (stored == null) {
+            return null;
+        }
+        if (group != null) {
+            return GroupCatalogues.view(stored, group);
+        }
+        // Promoted notes hold a catalogue a source type group: the only one, else the feed's one.
+        final List<Map<String, Object>> entries = GroupCatalogues.entries(stored);
+        return GroupCatalogues.view(stored, entries.size() == 1
+                ? (String) entries.getFirst().get(GroupCatalogues.GROUP)
+                : null);
+    }
+
+    /// The source notes promotion wrote back, as their doc stores them: those in the folder given or the nearest one
+    /// above it holding some.
+    ///
+    /// @param folderPath A promoted pipeline's folder.
+    /// @return The notes' JSON block (every group's catalogue, and the notes they share), or null when no folder up
+    /// the path holds source notes with one.
+    Map<String, Object> notesNear(final String folderPath) {
         String path = folderPath;
         while (path != null && path.contains("/")) {
             final Optional<ExplorerNode> folder = findFolder(path);
@@ -964,15 +1005,9 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                         .findFirst();
                 if (notes.isPresent()) {
                     final Matcher block = NOTES_BLOCK.matcher(documentation(notes.get().getUuid()));
-                    if (!block.find()) {
-                        return null;
-                    }
-                    // Promoted notes hold a catalogue a source type group: the only one, else the feed's one.
-                    final Map<String, Object> stored = JsonUtil.readValue(block.group(1), Map.class);
-                    final List<Map<String, Object>> entries = GroupCatalogues.entries(stored);
-                    return GroupCatalogues.view(stored, entries.size() == 1
-                            ? (String) entries.getFirst().get(GroupCatalogues.GROUP)
-                            : null);
+                    return block.find()
+                            ? JsonUtil.readValue(block.group(1), Map.class)
+                            : null;
                 }
             }
             path = path.substring(0, path.lastIndexOf('/'));

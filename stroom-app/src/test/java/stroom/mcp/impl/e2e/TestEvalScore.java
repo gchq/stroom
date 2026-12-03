@@ -556,6 +556,96 @@ class TestEvalScore {
     }
 
     @Test
+    void aNewGroupsCatalogueIsScoredBesideTheSetupGroupsInTheFeedsNotes() {
+        final Map<String, Object> evalCase = expecting(Map.of("records", 1, "group_catalogues", Map.of(
+                "others_adopted_only", true, "setup_unchanged", true, "shared_notes_kept", true)));
+        final Map<String, Object> messaging = catalogueEntry("Messaging", "Send-Mail", "View-MailItems");
+        final Map<String, Object> before = feedNotes(List.of(messaging));
+        // Identity adopted Messaging's Authenticate-Logon, and its Events hold that TypeId: recognised by its own
+        // records.
+        final Map<String, Object> adopting = catalogueEntry("Messaging", "Send-Mail", "Authenticate-Logon");
+        final Map<String, Object> beforeAdopting = feedNotes(List.of(adopting));
+        final Map<String, Object> nowAdopting = feedNotes(List.of(adopting, catalogueEntry("Identity",
+                "Authenticate-Logon")));
+
+        final EvalScore passing = new EvalScore("c");
+        passing.scoreEvents(evalCase, List.of(LOGON), List.of(true), null);
+        passing.scoreGroupCatalogues(evalCase, "Messaging", "Identity", beforeAdopting, nowAdopting, List.of());
+        assertThat((List<Map<String, Object>>) passing.toMap().get("source_type_checks"))
+                .extracting(check -> check.get("check") + " " + check.get("passed"))
+                .containsExactly("other groups' event types adopted only true",
+                        "setup group's catalogue unchanged true", "shared source notes kept true",
+                        "shared source notes not recorded again true");
+
+        // Messaging's event types copied into Identity's catalogue, none of them what its records are; Messaging's
+        // own catalogue changed; a shared field's meaning changed and recorded again.
+        final Map<String, Object> now = new LinkedHashMap<>(feedNotes(List.of(catalogueEntry("Messaging",
+                "Send-Mail"), catalogueEntry("Identity", "Send-Mail", "View-MailItems", "Authenticate-Logon"))));
+        now.put("fields", List.of(Map.of("field", "Workload", "meaning", "Something else"),
+                Map.of("field", "UserId", "meaning", "The user")));
+        final EvalScore failing = new EvalScore("c");
+        failing.scoreEvents(evalCase, List.of(LOGON), List.of(true), null);
+        failing.scoreGroupCatalogues(evalCase, "Messaging", "Identity", before, now, List.of(Map.of("build", "b",
+                "fields", List.of(Map.of("field", "Workload", "meaning", "Something else")))));
+        assertThat((List<String>) failing.toMap().get("problems")).containsExactly(
+                "group Identity's catalogue holds group Messaging's event types [Send-Mail, View-MailItems], which "
+                + "none of its Events are",
+                "group Messaging's catalogue changed in the build of group Identity",
+                "the field dictionary's fields [Workload] are no longer as the setup recorded them",
+                "record_source_notes recorded the feed's fields [Workload] again");
+    }
+
+    @Test
+    void groupCataloguesMissingFromTheNotesFail() {
+        final Map<String, Object> evalCase = expecting(Map.of("records", 1, "group_catalogues", Map.of(
+                "others_adopted_only", true, "setup_unchanged", true, "shared_notes_kept", true)));
+        final Map<String, Object> before = new LinkedHashMap<>(feedNotes(List.of()));
+        before.remove("fields");
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreEvents(evalCase, List.of(LOGON), List.of(true), null);
+        score.scoreGroupCatalogues(evalCase, "Messaging", "Identity", before, null, List.of());
+
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "the source notes hold no catalogue for group Identity",
+                "the setup left no catalogue for group Messaging",
+                "the setup's source notes hold no field dictionary to keep");
+    }
+
+    @Test
+    void groupCataloguesAreNotScoredForACaseThatExpectsNone() {
+        final EvalScore score = new EvalScore("c");
+
+        score.scoreGroupCatalogues(expecting(Map.of("records", 1)), "Messaging", "Identity", null, null,
+                List.of());
+
+        assertThat(score.toMap().get("source_type_checks")).isNull();
+        assertThat((List<String>) score.toMap().get("problems")).isEmpty();
+    }
+
+    // A source type group's catalogue entry, as the feed's notes store it: its event types (one drop rule beside
+    // them, never scored as a group's event type) and a confirmed catch-all.
+    private static Map<String, Object> catalogueEntry(final String group, final String... typeIds) {
+        final List<Map<String, Object>> types = new ArrayList<>();
+        for (final String typeId : typeIds) {
+            types.add(Map.of("type_id", typeId, "recognised_by", List.of(Map.of("field", "Operation",
+                    "equals", typeId))));
+        }
+        types.add(Map.of("type_id", "Drop-Noise-" + group, "drop", true));
+        return Map.of("group", group, "event_types", types, "catch_all", Map.of("status", "confirmed"));
+    }
+
+    // A feed's notes as their doc stores them: each group's catalogue and the field dictionary they share.
+    private static Map<String, Object> feedNotes(final List<Map<String, Object>> catalogues) {
+        final Map<String, Object> notes = new LinkedHashMap<>();
+        notes.put("source", "Audit log");
+        notes.put("fields", List.of(Map.of("field", "Workload", "meaning", "The service"),
+                Map.of("field", "UserId", "meaning", "The user")));
+        notes.put("catalogues", catalogues);
+        return notes;
+    }
+
+    @Test
     void aJoinedGroupKeepsItsPipelineAndItsIndexGainsTheBuildsFields() {
         final EvalScore.Before before = new EvalScore.Before("Web", "p-web", "i-web", Map.of());
         final Map<String, Object> evalCase = expecting(Map.of("source_types", Map.of(
@@ -806,6 +896,73 @@ class TestEvalScore {
         score.scoreEvents(expecting(Map.of("records", 1)), List.of(bare), List.of(true), null);
 
         assertThat((List<String>) score.toMap().get("problems")).isEmpty();
+    }
+
+    @Test
+    void aCatalogueRecognisesEachValueNamedByAnEventTypeNotDropped() {
+        final Map<String, Object> notes = Map.of("event_types", List.of(
+                Map.of("type_id", "Authenticate-FailedLogon", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "line.logger_name", "equals", "Rule.Login_Failed"))))),
+                Map.of("type_id", "Authorise-RoleGrant", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "line.logger_name", "matches", "^Rule\\.Role_Grant$"))))),
+                Map.of("type_id", "Drop-Routine", "drop", true, "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "line.logger_name", "equals", "Rule.Heartbeat")))))));
+        final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("recognises_values",
+                List.of("Rule.Login_Failed", "Rule.Role_Grant", "Rule.Heartbeat", "Rule.Case_Reassign"))));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreCatalogue(evalCase, notes, null);
+
+        // A value only a drop rule tests, or none, isn't recognised as an event type.
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "no event type of the catalogue is recognised by Rule.Heartbeat",
+                "no event type of the catalogue is recognised by Rule.Case_Reassign");
+    }
+
+    @Test
+    void theSurveysReportTheKindValuesNamedByTheFieldsLastPart() {
+        final Map<String, Object> evalCase = expecting(Map.of("survey_kinds", Map.of("field", "logger_name",
+                "values", List.of("Rule.Login", "Rule.Role_Grant", "Rule.Case_Reassign"))));
+        final List<Map<String, Object>> surveys = List.of(
+                Map.of("kinds", Map.of("line.logger_name", Map.of("distinct", 2, "values", Map.of("Rule.Login", 120,
+                        "Rule.Heartbeat", 300)))),
+                Map.of("kinds", Map.of("logger_name", Map.of("distinct", 1, "values", Map.of("Rule.Role_Grant", 3)),
+                        "level", Map.of("values", Map.of("Rule.Case_Reassign", 1)))),
+                Map.of("status", "refused"));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreSurveyKinds(evalCase, surveys);
+        final EvalScore none = new EvalScore("c");
+        none.scoreSurveyKinds(evalCase, List.of());
+        final EvalScore unasked = new EvalScore("c");
+        unasked.scoreSurveyKinds(expecting(Map.of()), surveys);
+
+        // Another field's value is not logger_name's.
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "no survey reported logger_name values [Rule.Case_Reassign] (reported: [Rule.Heartbeat, Rule.Login, "
+                + "Rule.Role_Grant])");
+        assertThat((List<String>) none.toMap().get("problems")).containsExactly(
+                "no survey_feed reply to read the kinds of logger_name from");
+        assertThat(unasked.toMap().get("source_type_checks")).isNull();
+    }
+
+    @Test
+    void theDocumentationLacksEachPatternNamed() {
+        final Map<String, Object> evalCase = expecting(Map.of("documentation", Map.of("lacks",
+                List.of("\\(no sample record reaches (this rule|these rules)\\)"))));
+        final EvalScore clean = new EvalScore("c");
+        clean.scoreDocumentation(evalCase, "### Authorise-RoleGrant\n\n| Field | Sample |\n| role | AuditViewer |");
+        final EvalScore unreached = new EvalScore("c");
+        unreached.scoreDocumentation(evalCase, "### Authorise-RoleGrant\n\n(no sample record reaches this rule)");
+        final EvalScore unwritten = new EvalScore("c");
+        unwritten.scoreDocumentation(evalCase, null);
+
+        assertThat((List<String>) clean.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) unreached.toMap().get("problems")).containsExactly(
+                "the documentation holds '(no sample record reaches this rule)' (\\(no sample record reaches "
+                + "(this rule|these rules)\\))");
+        assertThat((List<String>) unwritten.toMap().get("problems")).containsExactly(
+                "the build wrote no documentation to score");
     }
 
     @Test
