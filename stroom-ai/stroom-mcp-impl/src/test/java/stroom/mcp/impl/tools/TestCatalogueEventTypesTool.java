@@ -32,6 +32,9 @@ import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
+import stroom.ai.impl.workspace.ChatWorkspace;
+import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.util.json.JsonUtil;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
@@ -62,6 +65,9 @@ class TestCatalogueEventTypesTool {
     // The source notes doc, linked as the chat opens it (no section: the doc opens at its top).
     private static final String NOTES_LINK = "[Source notes](?action=open-doc&docType=Documentation&docUuid=";
     private static final String TABLE_HEADER = "| Event type | Recognised by | Records | Translated as |";
+    // The PEGA chat's sample stream, and its operational records' logger.
+    private static final long PEGA_STREAM = 9L;
+    private static final String OPERATIONAL = "ops.Health";
 
     private final BuildWorld world = new BuildWorld();
     private final HeldSchemas heldSchemas = Mockito.mock(HeldSchemas.class);
@@ -354,13 +360,13 @@ class TestCatalogueEventTypesTool {
                 "purge"), "placements", List.of(Map.of("path", "Document/Title", "field", "objet")))));
 
         assertThat(misspelt).containsEntry("recorded", false);
-        assertThat(String.valueOf(misspelt.get("hint"))).contains("Nothing recorded",
+        assertThat(String.valueOf(misspelt.get("not_recorded"))).contains("Nothing was recorded",
                 "no record has the field objet (the records have object)");
 
         final Map<String, Object> wrongPath = propose(List.of(withKeys(type("Delete-Records", "Delete", "low",
                 "purge"), "placements", List.of(Map.of("path", "Document/Heading", "field", "object")))));
         assertThat(wrongPath).containsEntry("recorded", false);
-        assertThat(String.valueOf(wrongPath.get("hint"))).contains("has no child 'Heading'");
+        assertThat(String.valueOf(wrongPath.get("not_recorded"))).contains("has no child 'Heading'");
 
         final Map<String, Object> placed = propose(List.of(withKeys(type("Delete-Records", "Delete", "low",
                 "purge"), "placements", List.of(Map.of("path", "Document/Title", "field", "object")))));
@@ -576,7 +582,7 @@ class TestCatalogueEventTypesTool {
 
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "reading",
                 Map.of("input", "json"), "proposals", List.of(Map.of("op", "add", "type_id", "Sign-In", "title",
-                        "Sign in", "description", "A user signed in", "event_detail", "Unknown", "basis",
+                        "Sign in", "description", "A user signed in", "event_detail", "Authenticate", "basis",
                         "agent_knowledge", "confidence", "high", "recognised_by", List.of(Map.of("when",
                                 List.of(Map.of("field", "kind", "equals", "signin")), "names", List.of()))))),
                 plain());
@@ -617,13 +623,15 @@ class TestCatalogueEventTypesTool {
                 .satisfiesExactly(
                         why -> assertThat(why).contains("Verb-Object"),
                         why -> assertThat(why).contains("already in the catalogue"),
-                        why -> assertThat(why).contains("no event type 'Update-Nothing'"),
+                        why -> assertThat(why).contains("'Update-Nothing' is NOT in the catalogue", "op: add"),
                         why -> assertThat(why).contains("basis user_confirmed is the user's"),
                         why -> assertThat(why).contains("op is one of add, change, remove"));
         // Refused alone, the catch-all isn't held back (its form shows as it is): the agent isn't told it is.
         assertThat(String.valueOf(refused.get("not_recorded"))).startsWith("Nothing was recorded: the proposals "
                                                                            + "were refused: ")
-                .endsWith("correct the proposals and send them again.")
+                .contains("correct the proposals and send them again.")
+                .endsWith("Not in the catalogue, so NOT recorded: Update-Nothing: send it as op: add with all its "
+                          + "keys.")
                 .doesNotContain("catch-all");
         assertThat(map(map(refused.get("check")).get("counts"))).containsOnlyKeys("Authenticate-Logoff");
 
@@ -1340,7 +1348,7 @@ class TestCatalogueEventTypesTool {
         assertThat(String.valueOf(refused.get("not_recorded"))).startsWith("Nothing was recorded: the proposals "
                                                                            + "bring problems: ")
                 .contains("correct the proposals and send them again")
-                .contains("don't put the catch-all to the user over this catalogue");
+                .contains("Don't put the catch-all to the user over this catalogue");
 
         // confirm=true puts the catch-all to the user as ever; declined, the agent is told the proposals were not
         // recorded, and to correct them rather than ask the user again.
@@ -1533,6 +1541,308 @@ class TestCatalogueEventTypesTool {
                 .map(EventType::readBack)
                 .toList()), null);
         facts.startFrom = startFrom;
+    }
+
+    // Seen in a PEGA chat (2026-12-03): four security event types proposed with a drop rule for the operational
+    // records, the whole batch refused six times over for the drop rule alone; then a lone drop rule with no
+    // conditions recorded, the four sent as changes and lost, and the agent sent on to the translation with no event
+    // type kept, a listing of the refused batch showing them as the catalogue.
+
+    @Test
+    void eachProposalIsRecordedOnItsOwnAndOnlyThoseBringingProblemsAreRefused() {
+        // The drop rule's condition names a field no record has: it alone is refused, the four recorded.
+        final Map<String, Object> checked = proposePega(securityBatch(withKeys(operationalDrop(), "recognised_by",
+                List.of(Map.of("when", List.of(Map.of("field", "event.loger_name", "equals", OPERATIONAL)), "names",
+                        List.of())))), plain());
+
+        assertThat(checked).containsEntry("recorded", true);
+        assertThat(list(checked.get("refused"))).singleElement().satisfies(refused -> assertThat(refused)
+                .containsEntry("type_id", "Operational")
+                .extractingByKey("why").asString().contains("not recorded", "no record has the field "
+                                                                            + "event.loger_name"));
+        assertThat(String.valueOf(checked.get("not_recorded"))).startsWith("Not recorded: Operational (refused says "
+                                                                           + "why for each)")
+                .contains("the rest were recorded");
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).extracting(EventType::typeId)
+                .containsExactlyInAnyOrder("View-Case", "Update-Case", "Authenticate-Logon", "Delete-Case");
+        // Not on to the user while a proposal is refused.
+        assertThat(String.valueOf(checked.get("next"))).contains("proposals=<corrections>").doesNotContain("confirm");
+    }
+
+    @Test
+    void aConditionInsideAHeldFieldTheCutLeavesUnreadableIsRecordedWorthALook() {
+        final Map<String, Object> checked = proposePega(securityBatch(operationalDrop()), plain());
+
+        assertThat(checked).containsEntry("recorded", true).doesNotContainKey("not_recorded")
+                .doesNotContainKey("refused");
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).extracting(EventType::typeId)
+                .contains("View-Case", "Operational");
+        // Said as worth a look, naming the tool that asks the user's choice for long values (catalogue_event_types
+        // takes no long_values).
+        assertThat(String.valueOf(map(checked.get("check")).get("worth_a_look"))).contains("Operational",
+                "couldn't be checked on them", "draft_translation_mapping").doesNotContain("long_values=");
+        assertThat(JsonUtil.writeValueAsString(tool.definition(), false)).doesNotContain("long_values");
+        // Kept for the long values' form.
+        assertThat(CatalogueEventTypesTool.heldCuts(notes())).singleElement().satisfies(cut -> assertThat(cut)
+                .containsEntry("type_id", "Operational").containsEntry("field", "event.logger_name")
+                .containsEntry("held", "event").containsEntry("records", 1L).containsEntry("drop", true));
+    }
+
+    @Test
+    void aLoneDropRuleWithNoConditionsIsRefused() {
+        final Map<String, Object> checked = proposePega(List.of(withKeys(operationalDrop(), "recognised_by",
+                List.of())), plain());
+
+        assertThat(checked).containsEntry("recorded", false);
+        assertThat(String.valueOf(checked.get("not_recorded"))).contains("a drop rule with no conditions drops "
+                                                                         + "every record");
+        assertThat(SourceNotes.catalogue(notes())).satisfiesAnyOf(
+                kept -> assertThat(kept).isNull(),
+                kept -> assertThat(kept.eventTypes()).isEmpty());
+    }
+
+    @Test
+    void changesToEventTypesNeverRecordedSayPlainlyTheyAreNotAndNothingGoesToTheUser() {
+        final List<Map<String, Object>> proposals = new ArrayList<>();
+        for (final Map<String, Object> type : securityBatch(null)) {
+            proposals.add(withKeys(type, "op", "change"));
+        }
+        proposals.add(operationalDrop());
+
+        final Map<String, Object> checked = proposePega(proposals, plain());
+
+        // The drop rule recorded; the four not, said plainly, with how to send them.
+        assertThat(checked).containsEntry("recorded", true);
+        assertThat(String.valueOf(checked.get("not_recorded"))).contains("Not in the catalogue, so NOT recorded: "
+                                                                         + "View-Case, Update-Case, "
+                                                                         + "Authenticate-Logon, Delete-Case: send "
+                                                                         + "each as op: add with all its keys.");
+        assertThat(list(checked.get("refused"))).hasSize(4).allSatisfy(refused -> assertThat(refused.get("why"))
+                .asString().contains("is NOT in the catalogue"));
+        assertThat(String.valueOf(checked.get("next"))).doesNotContain("confirm");
+    }
+
+    @Test
+    void theListingIsOfWhatWasRecordedAndProposalsNotRecordedAreSavedApartMarkedSo() {
+        final Map<String, String> files = new LinkedHashMap<>();
+        final ToolCallContext context = withWorkspace(files);
+        // Every proposal brings a problem: nothing recorded.
+        final List<Map<String, Object>> typos = new ArrayList<>();
+        for (final Map<String, Object> type : securityBatch(null)) {
+            typos.add(withKeys(type, "recognised_by", List.of(Map.of("when", List.of(Map.of("field", "acton",
+                    "equals", "x")), "names", List.of()))));
+        }
+
+        final Map<String, Object> refused = proposePega(typos, context);
+
+        assertThat(refused).containsEntry("recorded", false).doesNotContainKey("listing");
+        assertThat(files).doesNotContainKey("/outputs/catalogue/acme.json");
+        assertThat(refused).containsEntry("proposed_listing", "/outputs/catalogue/acme.proposed.json");
+        final Map<String, Object> proposed = BuildToolCalls.json(files.get("/outputs/catalogue/acme.proposed.json"));
+        assertThat(proposed).containsEntry("recorded", false).containsKey("proposed_catalogue")
+                .doesNotContainKey("catalogue");
+
+        // Recorded, the listing is the catalogue's.
+        final Map<String, Object> recorded = proposePega(securityBatch(null), context);
+        assertThat(recorded).containsEntry("listing", "/outputs/catalogue/acme.json");
+        final Map<String, Object> listing = BuildToolCalls.json(files.get("/outputs/catalogue/acme.json"));
+        assertThat(listing).containsEntry("recorded", true);
+        assertThat(String.valueOf(listing.get("catalogue"))).contains("View-Case");
+    }
+
+    @Test
+    void aCatalogueKeepingNoEventTypeGoesOnToTheTranslationOnlyOnceTheUserSaysDropEveryRecord() {
+        // A drop rule recognising every record by its conditions, recorded alone.
+        final Map<String, Object> all = withKeys(operationalDrop(), "recognised_by", List.of(Map.of("when",
+                List.of(Map.of("field", "action", "one_of", List.of("view_case", "update_case", "login",
+                        "delete_case", "heartbeat"))), "names", List.of())));
+        assertThat(proposePega(List.of(all), plain())).containsEntry("recorded", true);
+
+        // The user wants records kept: not on to the translation; the agent is to propose event types.
+        final BuildToolCalls.FormUser keeping = user(Map.of("value", true, "choice",
+                CatalogueEventTypesTool.KEEP_SOME));
+        final Map<String, Object> kept = confirmUntilDone(keeping);
+        assertThat(kept).containsEntry("status", CatalogueEventTypesTool.NEEDS_EVENT_TYPES);
+        assertThat(String.valueOf(kept.get("hint"))).doesNotContain("draft_translation_mapping")
+                .contains("Propose the event types to keep");
+        assertThat(keeping.shown().getLast()).contains("The catalogue keeps no event type: only the drop rule "
+                                                       + "Operational", CatalogueEventTypesTool.ALL_DROPPED_QUESTION);
+        assertThat(world.records().allDropped(BUILD)).isEmpty();
+        final StroomBuildFacts facts = stroomFacts();
+        assertThat(facts.catalogued(BUILD, notesDocs())).isFalse();
+        assertThat(facts.catalogued(notesDocs())).isTrue();
+
+        // They say every record is to be dropped: on to the translation, their answer kept for this catalogue.
+        final BuildToolCalls.FormUser dropping = user(Map.of("value", true, "choice",
+                CatalogueEventTypesTool.DROP_ALL));
+        final Map<String, Object> done = confirmUntilDone(dropping);
+        assertThat(done).containsEntry("status", "confirmed");
+        assertThat(String.valueOf(done.get("hint"))).contains("draft_translation_mapping");
+        assertThat(world.records().allDropped(BUILD)).contains(CatalogueEventTypesTool.droppedDigest(
+                SourceNotes.catalogue(notes())));
+        assertThat(facts.catalogued(BUILD, notesDocs())).isTrue();
+
+        // A changed catalogue asks again.
+        world.records().rememberAllDropped(BUILD, "another catalogue");
+        assertThat(facts.catalogued(BUILD, notesDocs())).isFalse();
+    }
+
+    @Test
+    void withoutFormsDroppingEveryRecordIsAgreedThroughItsReviewId() {
+        final Map<String, Object> all = withKeys(operationalDrop(), "recognised_by", List.of(Map.of("when",
+                List.of(Map.of("field", "action", "one_of", List.of("view_case", "update_case", "login",
+                        "delete_case", "heartbeat"))), "names", List.of())));
+        proposePega(List.of(all), plain());
+        // Each set agreed through its review id, until the question of dropping every record.
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 10 && !String.valueOf(step.get("hint")).contains("every record is dropped");
+             round++) {
+            final Map<String, Object> arguments = new LinkedHashMap<>();
+            arguments.put("build", BUILD);
+            arguments.put("confirm", true);
+            arguments.put("catch_all", Map.of("allow_unknown", "Kept"));
+            if (step.get("review_id") != null) {
+                arguments.put("reviewed", step.get("review_id"));
+            }
+            step = call(arguments, plain());
+        }
+
+        assertThat(String.valueOf(step.get("hint"))).contains("every record is dropped").doesNotContain(
+                "draft_translation_mapping follows");
+        final Map<String, Object> done = call(Map.of("build", BUILD, "confirm", true, "reviewed",
+                step.get("review_id")), plain());
+        assertThat(done).containsEntry("status", "confirmed");
+        assertThat(world.records().allDropped(BUILD)).isPresent();
+    }
+
+    // --------------------------------------------------------------------------------
+    // The PEGA chat's records (2026-12-03): three records of each security action, and five health checks, one of
+    // whose held event is past the JSON parser's cut.
+
+    private Map<String, Object> proposePega(final List<Map<String, Object>> proposals,
+                                            final ToolCallContext context) {
+        Mockito.when(sampleStreamTexts.read(List.of(PEGA_STREAM))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 9", pegaSample()), List.of()));
+        return call(Map.of("build", BUILD, "stream_ids", List.of(PEGA_STREAM), "proposals", proposals, "reading",
+                Map.of("input", "json", "json_fields", List.of("event"))), context);
+    }
+
+    // confirm=true until the catalogue is confirmed, or the user is asked about a catalogue keeping no event type.
+    private Map<String, Object> confirmUntilDone(final BuildToolCalls.FormUser user) {
+        Map<String, Object> step = Map.of();
+        for (int round = 0; round < 10; round++) {
+            step = call(Map.of("build", BUILD, "confirm", true, "catch_all", Map.of("allow_unknown", "Kept")),
+                    user.context());
+            if ("confirmed".equals(step.get("status"))
+                || CatalogueEventTypesTool.NEEDS_EVENT_TYPES.equals(step.get("status"))) {
+                return step;
+            }
+        }
+        return step;
+    }
+
+    // The build's facts as Stroom reads them, over the source notes written here.
+    private StroomBuildFacts stroomFacts() {
+        return new StroomBuildFacts(null, world.records(), world.documentAccess, null, null, null, null, null, null,
+                null, null, null, null);
+    }
+
+    // The build's source notes doc, as the plan lists the build's docs.
+    private List<Map<String, Object>> notesDocs() {
+        return world.guard().folderContents(BUILD).stream()
+                .filter(doc -> FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES))
+                .map(doc -> Map.<String, Object>of("type", doc.docRef().getType(), "name", doc.name(), "uuid",
+                        doc.docRef().getUuid()))
+                .toList();
+    }
+
+    private ToolCallContext withWorkspace(final Map<String, String> files) {
+        final ChatWorkspace chatWorkspace = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(chatWorkspace.write(Mockito.anyInt(), Mockito.any(WorkspacePath.class), Mockito.anyString(),
+                Mockito.any())).thenAnswer(inv -> {
+                    files.put(inv.getArgument(1).toString(), inv.getArgument(2));
+                    return files.size();
+                });
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .userQuestions(UserQuestions.NONE)
+                .workspace(new SessionWorkspace(chatWorkspace, 1))
+                .build();
+    }
+
+    // The four security event types, and the drop rule given (none: left out).
+    private static List<Map<String, Object>> securityBatch(final Map<String, Object> drop) {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        out.add(securityType("View-Case", "View", "view_case", List.of(Map.of("path", "Object/Id", "field",
+                "user"))));
+        out.add(securityType("Update-Case", "Update", "update_case", List.of(Map.of("path", "After/Object/Id",
+                "field", "user"))));
+        out.add(securityType("Authenticate-Logon", "Authenticate", "login", List.of(Map.of("path", "Action", "value",
+                "Logon"), Map.of("path", "User/Id", "field", "user"))));
+        out.add(securityType("Delete-Case", "Delete", "delete_case", List.of(Map.of("path", "Object/Id", "field",
+                "user"))));
+        if (drop != null) {
+            out.add(drop);
+        }
+        return out;
+    }
+
+    private static Map<String, Object> securityType(final String typeId,
+                                                    final String eventDetail,
+                                                    final String action,
+                                                    final List<Map<String, Object>> placements) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("op", "add");
+        out.put("type_id", typeId);
+        out.put("title", typeId.replace('-', ' '));
+        out.put("description", "Test: " + typeId);
+        out.put("event_detail", eventDetail);
+        out.put("basis", "agent_knowledge");
+        out.put("confidence", "high");
+        out.put("placements", placements);
+        out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals", action)),
+                "names", List.of())));
+        return out;
+    }
+
+    // The drop rule for the operational records, by their logger inside the held event.
+    private static Map<String, Object> operationalDrop() {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("op", "add");
+        out.put("type_id", "Operational");
+        out.put("title", "Operational");
+        out.put("description", "Health checks, not wanted");
+        out.put("confidence", "high");
+        out.put("drop", true);
+        out.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "event.logger_name", "equals",
+                OPERATIONAL)), "names", List.of())));
+        return out;
+    }
+
+    private static String pegaSample() {
+        final List<String> lines = new ArrayList<>();
+        for (final String action : List.of("view_case", "update_case", "login", "delete_case")) {
+            for (int i = 0; i < 3; i++) {
+                lines.add(pegaLine(action, "user" + i, Map.of("logger_name", "audit.Security")));
+            }
+        }
+        for (int i = 0; i < 5; i++) {
+            final Map<String, Object> event = new LinkedHashMap<>();
+            event.put("logger_name", OPERATIONAL);
+            event.put("detail", i == 0
+                    ? "p".repeat(10_050)
+                    : "ok");
+            lines.add(pegaLine("heartbeat", "svc", event));
+        }
+        return String.join("\n", lines) + "\n";
+    }
+
+    private static String pegaLine(final String action, final String user, final Map<String, Object> event) {
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("action", action);
+        record.put("user", user);
+        record.put("event", JsonUtil.writeValueAsString(event, false));
+        return JsonUtil.writeValueAsString(record, false);
     }
 
     // The build's copy of the existing pipeline, its XSLT read back (its mapping kept): nothing waits for it.

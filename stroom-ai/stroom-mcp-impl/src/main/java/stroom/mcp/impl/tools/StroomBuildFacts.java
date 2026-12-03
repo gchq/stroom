@@ -789,6 +789,31 @@ class StroomBuildFacts implements BuildFacts {
 
     @Override
     public boolean catalogued(final List<Map<String, Object>> docs) {
+        return confirmedCatalogue(docs).isPresent();
+    }
+
+    @Override
+    public boolean catalogued(final String build, final List<Map<String, Object>> docs) {
+        final Optional<Catalogue> confirmed = confirmedCatalogue(docs);
+        if (confirmed.isEmpty()) {
+            return false;
+        }
+        if (confirmed.get().eventTypes().stream().anyMatch(type -> !type.drop())) {
+            return true;
+        }
+        // Every entry a drop rule: catalogued only once the user confirmed dropping every record, for this catalogue.
+        try {
+            return buildRecords.allDropped(build)
+                    .filter(CatalogueEventTypesTool.droppedDigest(confirmed.get())::equals)
+                    .isPresent();
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read whether build {}'s user confirmed dropping every record", build, e);
+            return false;
+        }
+    }
+
+    // The build's catalogue, where its every event type and catch-all are confirmed; empty otherwise.
+    private Optional<Catalogue> confirmedCatalogue(final List<Map<String, Object>> docs) {
         for (final Map<String, Object> doc : docs) {
             if (DocumentationDoc.TYPE.equals(doc.get("type"))
                 && FeedDocNames.isNamed(String.valueOf(doc.get("name")), FeedDocNames.SOURCE_NOTES)) {
@@ -798,11 +823,13 @@ class StroomBuildFacts implements BuildFacts {
                 final Catalogue catalogue = notes.map(SourceNotes::catalogue).orElse(null);
                 if (catalogue != null) {
                     return catalogue.catchAll().confirmed()
-                           && catalogue.eventTypes().stream().allMatch(EventType::confirmed);
+                           && catalogue.eventTypes().stream().allMatch(EventType::confirmed)
+                            ? Optional.of(catalogue)
+                            : Optional.empty();
                 }
             }
         }
-        return false;
+        return Optional.empty();
     }
 
     /// @param name A document's name (any value; null is no name).

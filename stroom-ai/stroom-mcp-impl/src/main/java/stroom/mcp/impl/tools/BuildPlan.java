@@ -874,7 +874,7 @@ public class BuildPlan {
             final boolean copy = docs.stream().anyMatch(doc -> XsltDoc.TYPE.equals(doc.get("type"))
                                                                && xslt.equals(uuid(doc))
                                                                && doc.get("version_of") != null);
-            if (!copy || facts.catalogued(docs)) {
+            if (!copy || facts.catalogued(build, docs)) {
                 return Optional.empty();
             }
             return Optional.of("catalogue_event_types build=" + build + " stream_ids=<the sample streams> first: it "
@@ -1271,12 +1271,12 @@ public class BuildPlan {
         // from the promoted notes beside the feed, confirmed) is no reason to skip them.
         final boolean readBack = !translation.isEmpty() && xslts.stream().noneMatch(x -> x.get("mapping") == null);
         done.put(CATALOGUE, inPlace
-                ? Boolean.valueOf(facts.catalogued(docs))
+                ? Boolean.valueOf(facts.catalogued(build, docs))
                 : readBackFailed != null
-                ? Boolean.valueOf(facts.catalogued(docs) || hasMapping(xslts, "translation"))
+                ? Boolean.valueOf(facts.catalogued(build, docs) || hasMapping(xslts, "translation"))
                 : inducting && !readBack
                 ? Boolean.FALSE
-                : facts.catalogued(docs)
+                : facts.catalogued(build, docs)
                         ? Boolean.TRUE
                         : inducting
                                 ? Boolean.FALSE

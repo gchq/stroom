@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /// The agent's proposals to a catalogue of event types (`catalogue_event_types` `proposals=`), applied by TypeId:
 /// `add` a new event type, `change` the keys given of one (the rest kept), `remove` one. The catalogue is never sent
@@ -57,6 +58,13 @@ final class CatalogueProposals {
     /// A proposal's TypeId.
     static final String TYPE_ID = "type_id";
 
+    // Said of a change or remove naming a TypeId the catalogue doesn't hold: plainly not recorded, and how to send it
+    // (seen in a PEGA chat, 2026-12-03: event types never recorded, sent as changes, were lost without the agent
+    // knowing).
+    private static final String NOT_IN_CATALOGUE_START = "'";
+    private static final String NOT_IN_CATALOGUE_END = "' is NOT in the catalogue (it was never recorded, or was "
+                                                       + "removed), so nothing of it is recorded: send it as op: add "
+                                                       + "with all its keys";
     private static final List<String> OPS = List.of(ADD, CHANGE, REMOVE);
     private static final String STATUS = "status";
     private static final String BASIS = "basis";
@@ -69,13 +77,30 @@ final class CatalogueProposals {
     /// @param proposals The proposals, in the order given.
     /// @return The catalogue with every proposal that could be applied, and those refused with why.
     static Applied apply(final Catalogue catalogue, final List<Map<?, ?>> proposals) {
+        return apply(catalogue, proposals, Set.of());
+    }
+
+    /// As [#apply(Catalogue, List)], some of the proposals left out (refused for the problems they bring, say), the
+    /// others keeping their places among the proposals.
+    ///
+    /// @param catalogue The catalogue so far.
+    /// @param proposals The proposals, in the order given.
+    /// @param left      The places (from 0) of the proposals left out.
+    /// @return The catalogue with every other proposal that could be applied, those refused with why, and the TypeId
+    /// each applied proposal is of.
+    static Applied apply(final Catalogue catalogue, final List<Map<?, ?>> proposals, final Set<Integer> left) {
         final List<EventType> types = new ArrayList<>(catalogue.eventTypes());
         final List<Refused> refused = new ArrayList<>();
+        final Map<Integer, String> appliedTypeIds = new LinkedHashMap<>();
         boolean changed = false;
         for (int i = 0; i < proposals.size(); i++) {
+            if (left.contains(i)) {
+                continue;
+            }
             final Map<?, ?> proposal = proposals.get(i);
             final String op = ToolText.str(proposal.get(OP)).strip().toLowerCase(Locale.ROOT);
             final String typeId = text(proposal.get(TYPE_ID));
+            final int count = types.size();
             final String why = switch (op) {
                 case ADD -> added(types, proposal);
                 case CHANGE -> changedIn(types, typeId, proposal);
@@ -85,19 +110,23 @@ final class CatalogueProposals {
             };
             if (why == null) {
                 changed = true;
+                // An add's TypeId as the catalogue holds it (a drop rule given none is named for it).
+                appliedTypeIds.put(i, ADD.equals(op) && types.size() > count
+                        ? types.getLast().typeId()
+                        : typeId);
             } else {
                 refused.add(new Refused(i, typeId, why));
             }
         }
         if (!changed) {
-            return new Applied(catalogue, refused);
+            return new Applied(catalogue, refused, appliedTypeIds);
         }
         final Catalogue.CatchAll catchAll = catalogue.catchAll().confirmed()
                 ? new Catalogue.CatchAll(EventType.PROPOSED, catalogue.catchAll().allowUnknown(),
                 catalogue.catchAll().translation())
                 : catalogue.catchAll();
         return new Applied(new Catalogue(CatalogueOrder.ordered(types), catchAll, catalogue.scope(),
-                catalogue.checkedFeeds()), refused);
+                catalogue.checkedFeeds()), refused, appliedTypeIds);
     }
 
     // An event type added; why not, or null.
@@ -183,7 +212,7 @@ final class CatalogueProposals {
     private static String missing(final String typeId) {
         return typeId == null
                 ? "give type_id: the event type the proposal is of"
-                : "no event type '" + typeId + "' in the catalogue: op: add adds it";
+                : NOT_IN_CATALOGUE_START + typeId + NOT_IN_CATALOGUE_END;
     }
 
     // A timeline role a proposal gives is the user's answer (asked in the set's form): kept as given, never filled in
@@ -263,8 +292,28 @@ final class CatalogueProposals {
     ///
     /// @param catalogue The catalogue with those that could be applied.
     /// @param refused   Those that couldn't, with why.
-    record Applied(Catalogue catalogue, List<Refused> refused) {
+    /// @param typeIds   The TypeId each applied proposal is of, by its place among the proposals.
+    record Applied(Catalogue catalogue, List<Refused> refused, Map<Integer, String> typeIds) {
 
+        /// Checks the parts given.
+        Applied {
+            refused = List.copyOf(refused);
+            typeIds = Map.copyOf(typeIds);
+        }
+
+        /// @param catalogue The catalogue with those that could be applied.
+        /// @param refused   Those that couldn't, with why.
+        Applied(final Catalogue catalogue, final List<Refused> refused) {
+            this(catalogue, refused, Map.of());
+        }
+
+        /// @return The TypeIds of the change and remove proposals refused because the catalogue doesn't hold them.
+        List<String> notInCatalogue() {
+            return refused.stream()
+                    .filter(one -> one.typeId() != null && one.why().endsWith(NOT_IN_CATALOGUE_END))
+                    .map(Refused::typeId)
+                    .toList();
+        }
     }
 
 

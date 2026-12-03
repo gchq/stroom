@@ -60,6 +60,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -79,8 +80,9 @@ import java.util.regex.Pattern;
 ///   examples, the draft's seed) and the catalogue so far, with its check.
 /// * **proposals**: `add`, `change` or `remove` event types by TypeId ([CatalogueProposals]), then the whole
 ///   catalogue checked ([CatalogueCheck]) against the scope's records as processing reads them: compact (counts and
-///   problems), the full listing saved to the workspace. Problems the proposals bring are refused (nothing
-///   recorded); overlaps and event types that may be several are recorded, and refuse confirmation until fixed.
+///   problems), the full listing of what was recorded saved to the workspace. A proposal whose event type the check
+///   finds a problem in is refused by its TypeId, the rest recorded (decided 2026-12-03); overlaps and event types
+///   that may be several are recorded, and refuse confirmation until fixed.
 /// * **confirm**: the next set put to the user, shown in the chat first (`needs_showing`), then a short form
 ///   ("Accept all N event types, or type your amendments, or ask about any of them"): at most three sets, then the
 ///   catch-all for uncatalogued records (decided by the user 2026-11-20: never many forms). The high-confidence, the
@@ -118,6 +120,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String NEEDS_PLACEMENTS = "needs_placements";
     /// A result's status: every event type and the catch-all confirmed.
     static final String CONFIRMED = "confirmed";
+    /// A result's status: the catalogue keeps no event type (only drop rules), and the user wants records kept.
+    static final String NEEDS_EVENT_TYPES = "needs_event_types";
+    /// The question put to the user when the catalogue keeps no event type (decided by the user 2026-12-03).
+    static final String ALL_DROPPED_QUESTION = "Should every record be dropped?";
+    /// The answer that keeps records: event types to propose.
+    static final String KEEP_SOME = "No: catalogue the event types to keep (recommended)";
+    /// The answer that drops every record, nothing translated.
+    static final String DROP_ALL = "Yes: drop every record, nothing translated";
     /// A result's status: event types or groups explained, for the agent to answer the user's question with.
     static final String EXPLAINED = "explained";
     /// The most event types explained in full in one call; a group's members are listed, not explained.
@@ -184,6 +194,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                    + "them. Never put a value in an element that means something "
                                                    + "else (e.g. a setting's value in a Description). ";
     static final String STREAMS = "streams";
+    // The conditions read inside a held field the string cut leaves unreadable (decided 2026-12-03), kept in the
+    // confirmation for the long values' form.
+    private static final String HELD_CUTS = "held_cuts";
     // What the proposals changed since the set was shown (the user's amendments, from the form or the chat), kept
     // until the set is confirmed: the amended event types are worth a look when it is shown again.
     private static final String CHANGES = "changes";
@@ -192,6 +205,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // The most of the build's own sample streams named in the refusal to catalogue before a survey.
     private static final int MOST_SURVEY_STREAMS = 20;
     private static final String LISTING_FOLDER = "/outputs/catalogue/";
+    // A result's key: the proposals of a call that recorded none, saved apart from the catalogue's listing.
+    private static final String PROPOSED_LISTING = "proposed_listing";
     private static final Pattern PLAIN = Pattern.compile("[^A-Za-z0-9._-]");
 
     private final RecordSourceNotesTool notes;
@@ -974,70 +989,67 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     private Map<String, Object> proposed(final Calling calling, final List<Map<?, ?>> proposals) {
         final CatalogueReading.Records read = read(calling);
-        final CatalogueProposals.Applied proposed = CatalogueProposals.apply(calling.catalogue(), proposals);
-        final CatalogueProposals.Applied reopened = new CatalogueProposals.Applied(withLeaves(proposed.catalogue(),
-                notes.schemaOrNull(calling.context(), calling.build())), proposed.refused());
-        final CatalogueCheckResult check = check(calling, reopened.catalogue(), read);
-        // The catch-all the user confirmed stays confirmed where the change leaves no shape uncatalogued that it
-        // wasn't confirmed for (decided by the user 2026-11-27: seen in eval case 112, the form asked at 300, 119 and
-        // 28 records as event types were added); one new uncatalogued shape puts it to them again.
-        final Catalogue.CatchAll was = calling.catalogue().catchAll();
-        final CatalogueProposals.Applied applied = was.confirmed() && !reopened.catalogue().catchAll().confirmed()
-                                                   && was.covers(signatures(check))
-                ? new CatalogueProposals.Applied(reopened.catalogue().withCatchAll(was), reopened.refused())
-                : reopened;
         // Problems the proposals bring are refused, not those the catalogue had already.
         final Set<String> before = new LinkedHashSet<>();
         if (!calling.catalogue().eventTypes().isEmpty()) {
             check(calling, calling.catalogue(), read).problems().forEach(problem -> before.add(said(problem)));
         }
-        final List<String> brought = check.problems().stream()
-                .map(CatalogueEventTypesTool::said)
-                .filter(problem -> !before.contains(problem))
-                .toList();
+        // Each proposal is recorded on its own merits (decided by the user 2026-12-03; seen in a PEGA chat: four event
+        // types refused six times over for the drop rule sent with them): one whose event type the check finds a
+        // problem in is refused by its TypeId, and the rest are checked again without it, until none brings one.
+        final Map<Integer, List<String>> withheld = new LinkedHashMap<>();
+        final Attempt first = attempt(calling, proposals, read, before, Set.of());
+        Attempt attempt = first;
+        for (int round = 0; round < proposals.size() && !attempt.brought().isEmpty(); round++) {
+            final Map<Integer, List<String>> bringing = attempt.byProposal();
+            if (bringing.isEmpty()) {
+                // A problem in an event type no proposal is of: which proposal brought it can't be told, so nothing
+                // is recorded.
+                break;
+            }
+            withheld.putAll(bringing);
+            attempt = attempt(calling, proposals, read, before, Set.copyOf(withheld.keySet()));
+        }
+        final CatalogueProposals.Applied applied = attempt.applied();
+        final CatalogueCheckResult check = attempt.check();
+        final List<String> brought = attempt.brought();
         final boolean changed = !applied.catalogue().equals(calling.catalogue());
         final boolean recorded = changed && brought.isEmpty();
         final Catalogue kept = recorded
                 ? applied.catalogue()
                 : calling.catalogue();
+        final List<CatalogueProposals.Refused> refused = refused(proposals, applied, withheld);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, CHECKED);
         result.put("recorded", recorded);
+        final String notRecordedWhy = notRecordedWhy(brought, withheld, applied.refused());
+        // Kept for the catch-all's turn where the proposals bring problems (a proposal for the uncatalogued records
+        // the check refuses, as seen): one naming no event type of the catalogue is said in refused alone.
+        final boolean marked = !brought.isEmpty() || !withheld.isEmpty();
         // What changed since the set was shown (the user's amendments, from its form or the chat): listed as worth
         // a look when it is shown again.
         final Map<String, Object> confirmingNow = recorded
                 ? withChanges(confirming(calling.notesNow()), calling.catalogue(), kept)
                 : confirming(calling.notesNow());
-        confirmingNow.remove(NOT_RECORDED);
+        final boolean wasMarked = confirmingNow.remove(NOT_RECORDED) != null;
+        if (marked) {
+            // Marked, a decline of the catch-all's form says so too: proposals refused alone leave its form as it is.
+            final Map<String, Object> mark = new LinkedHashMap<>();
+            mark.put(WHY, notRecordedWhy);
+            mark.put(DIGEST, catalogueDigest(kept));
+            confirmingNow.put(NOT_RECORDED, mark);
+        }
         if (recorded) {
             result.put("source_notes", notes.recordCatalogue(calling.context(), calling.build(), calling.source(),
                     kept, withRecords(withStreams(confirmingNow, read), check)));
+        } else if (marked || wasMarked) {
+            notes.recordCatalogue(calling.context(), calling.build(), calling.source(), kept, confirmingNow);
         }
-        final String notRecordedWhy = recorded
-                ? null
-                : notRecordedWhy(brought, applied);
-        // Kept for the catch-all's turn only where the proposals bring problems (a proposal for the uncatalogued
-        // records the check refuses, as seen): one naming no event type of the catalogue is said in refused alone.
-        final boolean marked = !recorded && !brought.isEmpty();
         if (notRecordedWhy != null) {
-            // Marked, a decline of the catch-all's form says so too: proposals refused alone leave its form as it is.
-            result.put("not_recorded", "Nothing was recorded: " + notRecordedWhy + ". The catalogue is as it was: "
-                                       + "correct the proposals and send them again" + (marked
-                    ? "; don't put the catch-all to the user over this catalogue (its records would still be "
-                      + "counted as uncatalogued)."
-                    : "."));
+            result.put("not_recorded", notRecordedSaid(recorded, refused, notRecordedWhy, marked,
+                    applied.notInCatalogue()));
         }
-        final Map<String, Object> refusalMarks = confirming(calling.notesNow());
-        if (marked) {
-            final Map<String, Object> mark = new LinkedHashMap<>();
-            mark.put(WHY, notRecordedWhy);
-            mark.put(DIGEST, catalogueDigest(calling.catalogue()));
-            refusalMarks.put(NOT_RECORDED, mark);
-            notes.recordCatalogue(calling.context(), calling.build(), calling.source(), kept, refusalMarks);
-        } else if (!recorded && refusalMarks.remove(NOT_RECORDED) != null) {
-            notes.recordCatalogue(calling.context(), calling.build(), calling.source(), kept, refusalMarks);
-        }
-        final boolean amendmentSent = !changed && brought.isEmpty() && applied.refused().isEmpty()
+        final boolean amendmentSent = !changed && brought.isEmpty() && refused.isEmpty()
                                       && amendedDigest(confirming(calling.notesNow())) != null;
         if (amendmentSent) {
             // The user's amendments sent, leaving the set as it was (one the check refuses, the user then choosing
@@ -1049,8 +1061,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             marks.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), kept, marks);
         }
-        if (!applied.refused().isEmpty()) {
-            result.put("refused", applied.refused().stream().map(CatalogueProposals.Refused::toJson).toList());
+        if (!refused.isEmpty()) {
+            result.put("refused", refused.stream().map(CatalogueProposals.Refused::toJson).toList());
         }
         result.put("check", check.toJson());
         final List<String> notInSample = CatalogueTables.notInSample(check);
@@ -1065,12 +1077,22 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // agent's to judge the catalogue by.
         final List<EventType> next = nextSet(kept);
         result.put("catalogue", compact(kept));
-        saved(calling, applied.catalogue(), check).ifPresent(path -> result.put("listing", path));
+        // The listing is of what was recorded only; proposals not recorded are saved apart, marked so (seen in a
+        // PEGA chat, 2026-12-03: the listing of a refused batch showed its event types as the catalogue).
+        if (recorded) {
+            saved(calling, kept, check).ifPresent(path -> result.put("listing", path));
+        } else if (!first.applied().catalogue().equals(calling.catalogue())) {
+            // Every proposal as sent, with its check.
+            savedProposed(calling, first.applied().catalogue(), first.check(), refused)
+                    .ifPresent(path -> result.put(PROPOSED_LISTING, path));
+        }
         result.put(HINT, amendmentSent
                 ? "These proposals leave the catalogue as it was. The user's amendments are taken as sent: "
                   + NAME + " confirm=true puts the set to the user again."
-                : proposedHint(recorded, brought, applied, check));
-        result.put("next", (recorded || amendmentSent) && !check.refused()
+                : proposedHint(recorded, brought, refused, check));
+        // Never on to the user while any proposal was refused (seen in a PEGA chat, 2026-12-03: four event types
+        // refused as not in the catalogue, the next call put the drop rule alone to the user).
+        result.put("next", (recorded || amendmentSent) && refused.isEmpty() && !check.refused()
                            && check.unplacedOf(typeIds(next)).isEmpty()
                 ? next(calling.build(), Map.of(CONFIRM_ARG, true), "puts the next set of event types to the user: "
                                                                    + "its table shown in the chat, then a short form")
@@ -1078,21 +1100,99 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return result;
     }
 
-    // Why proposals recorded nothing, in plain words: the problems they bring, or why each was refused; null where
+    // The proposals applied over the catalogue, those left out aside, and checked: the problems they bring.
+    private Attempt attempt(final Calling calling,
+                            final List<Map<?, ?>> proposals,
+                            final CatalogueReading.Records read,
+                            final Set<String> before,
+                            final Set<Integer> left) {
+        final CatalogueProposals.Applied proposed = CatalogueProposals.apply(calling.catalogue(), proposals, left);
+        final CatalogueProposals.Applied reopened = new CatalogueProposals.Applied(withLeaves(proposed.catalogue(),
+                notes.schemaOrNull(calling.context(), calling.build())), proposed.refused(), proposed.typeIds());
+        final CatalogueCheckResult check = check(calling, reopened.catalogue(), read);
+        // The catch-all the user confirmed stays confirmed where the change leaves no shape uncatalogued that it
+        // wasn't confirmed for (decided by the user 2026-11-27: seen in eval case 112, the form asked at 300, 119 and
+        // 28 records as event types were added); one new uncatalogued shape puts it to them again.
+        final Catalogue.CatchAll was = calling.catalogue().catchAll();
+        final CatalogueProposals.Applied applied = was.confirmed() && !reopened.catalogue().catchAll().confirmed()
+                                                   && was.covers(signatures(check))
+                ? new CatalogueProposals.Applied(reopened.catalogue().withCatchAll(was), reopened.refused(),
+                reopened.typeIds())
+                : reopened;
+        final List<CatalogueValidation.Problem> brought = check.problems().stream()
+                .filter(problem -> !before.contains(said(problem)))
+                .toList();
+        return new Attempt(applied, check, brought);
+    }
+
+    // Every proposal not recorded, in the order given: those that couldn't be applied, and those refused for the
+    // problems their event types bring.
+    private static List<CatalogueProposals.Refused> refused(final List<Map<?, ?>> proposals,
+                                                            final CatalogueProposals.Applied applied,
+                                                            final Map<Integer, List<String>> withheld) {
+        final List<CatalogueProposals.Refused> out = new ArrayList<>(applied.refused());
+        withheld.forEach((index, problems) -> out.add(new CatalogueProposals.Refused(index,
+                text(proposals.get(index).get(CatalogueProposals.TYPE_ID)), "not recorded: it brings problems (the "
+                                                                            + "rest of the proposals are checked "
+                                                                            + "without it): " + String.join("; ",
+                problems.subList(0, Math.min(5, problems.size()))))));
+        out.sort(Comparator.comparingInt(CatalogueProposals.Refused::index));
+        return out;
+    }
+
+    // What a call's not_recorded says: what wasn't recorded and why, and what to do.
+    private static String notRecordedSaid(final boolean recorded,
+                                          final List<CatalogueProposals.Refused> refused,
+                                          final String why,
+                                          final boolean marked,
+                                          final List<String> notInCatalogue) {
+        final String absent = notInCatalogue.isEmpty()
+                ? ""
+                : " Not in the catalogue, so NOT recorded: " + String.join(", ", notInCatalogue) + ": send "
+                  + (notInCatalogue.size() == 1
+                        ? "it"
+                        : "each") + " as op: add with all its keys.";
+        final String catchAll = marked
+                ? " Don't put the catch-all to the user over this catalogue (the records of the proposals not "
+                  + "recorded would still be counted as uncatalogued)."
+                : "";
+        if (recorded) {
+            final List<String> names = refused.stream()
+                    .map(one -> NullSafe.nonBlankStringElse(one.typeId(), "proposal " + one.index()))
+                    .toList();
+            return "Not recorded: " + String.join(", ", names) + " (refused says why for each), as " + why
+                   + "; the rest were recorded. Correct those and send them again." + absent + catchAll;
+        }
+        return "Nothing was recorded: " + why + ". The catalogue is as it was: correct the proposals and send them "
+               + "again." + absent + catchAll;
+    }
+
+    // Why proposals weren't recorded, in plain words: the problems they bring, and why any was refused; null where
     // there is nothing to say (proposals that change nothing, with nothing refused).
-    private static String notRecordedWhy(final List<String> brought, final CatalogueProposals.Applied applied) {
-        if (!brought.isEmpty()) {
-            return "the proposals bring problems: " + String.join("; ", brought.subList(0, Math.min(5,
-                    brought.size())));
+    private static String notRecordedWhy(final List<String> brought,
+                                         final Map<Integer, List<String>> withheld,
+                                         final List<CatalogueProposals.Refused> unapplied) {
+        final List<String> problems = new ArrayList<>(brought);
+        withheld.values().forEach(problems::addAll);
+        final List<String> said = new ArrayList<>();
+        if (!problems.isEmpty()) {
+            said.add("the proposals bring problems: " + String.join("; ", problems.subList(0, Math.min(5,
+                    problems.size()))) + (problems.size() > 5
+                    ? "; and " + (problems.size() - 5) + " more (refused)"
+                    : ""));
         }
-        if (!applied.refused().isEmpty()) {
-            return "the proposals were refused: " + String.join("; ", applied.refused().stream()
+        if (!unapplied.isEmpty()) {
+            said.add("the proposals were refused: " + String.join("; ", unapplied.stream()
                     .limit(5)
-                    .map(refused -> NullSafe.nonBlankStringElse(refused.typeId(), "proposal " + refused.index())
-                                    + ": " + refused.why())
-                    .toList());
+                    .map(one -> NullSafe.nonBlankStringElse(one.typeId(), "proposal " + one.index()) + ": "
+                                + one.why())
+                    .toList()) + (unapplied.size() > 5
+                    ? "; and " + (unapplied.size() - 5) + " more (refused)"
+                    : ""));
         }
-        return null;
+        return said.isEmpty()
+                ? null
+                : String.join("; and ", said);
     }
 
     // The catalogue's identity, to tell whether it changed since a mark was made.
@@ -1111,17 +1211,17 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     private static String proposedHint(final boolean recorded,
                                        final List<String> brought,
-                                       final CatalogueProposals.Applied applied,
+                                       final List<CatalogueProposals.Refused> refused,
                                        final CatalogueCheckResult check) {
         final List<String> said = new ArrayList<>();
         if (!brought.isEmpty()) {
             said.add("Nothing recorded: the proposals bring problems (check.problems): " + String.join("; ",
                     brought.subList(0, Math.min(5, brought.size()))) + ". Correct them and send the proposals "
                      + "again (a regex short and anchored; over long values, starts_with or contains).");
-        } else if (!applied.refused().isEmpty()) {
-            said.add(applied.refused().size() + " proposal(s) refused (refused says why)" + (recorded
+        } else if (!refused.isEmpty()) {
+            said.add(refused.size() + " proposal(s) NOT recorded (refused says why for each)" + (recorded
                     ? "; the rest recorded"
-                    : "") + ".");
+                    : "") + ": correct them and send them again before confirm=true.");
         }
         if (!check.overlaps().isEmpty()) {
             said.add(check.overlaps().size() + " overlap(s): a record two event types recognise is refused. "
@@ -1163,7 +1263,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                       + "(check.uncatalogued.dropped_by_mapping)"
                     : "") + "; propose event types for those that are events of their own.");
         }
-        if (said.isEmpty() || recorded && !check.refused()) {
+        if (said.isEmpty() || recorded && refused.isEmpty() && !check.refused()) {
             said.add("When the catalogue is right, " + NAME + " confirm=true puts it to the user a set at a time "
                      + "(the table above is the first set).");
         }
@@ -1220,15 +1320,22 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // The full listing (the catalogue and its check, in full) saved to the session's workspace: its path, or empty
     // without a workspace.
     private Optional<String> saved(final Calling calling, final Catalogue catalogue, final CatalogueCheckResult check) {
+        final Map<String, Object> listing = new LinkedHashMap<>();
+        listing.put("build", calling.build());
+        listing.put("recorded", true);
+        listing.put("catalogue", catalogue.toJson());
+        listing.put("check", check.toFullJson());
+        return written(calling, LISTING_FOLDER + PLAIN.matcher(calling.build()).replaceAll("_") + ".json", listing);
+    }
+
+    // A listing written to the session's workspace: its path, or empty without a workspace (or when it can't be).
+    private static Optional<String> written(final Calling calling,
+                                            final String path,
+                                            final Map<String, Object> listing) {
         final Optional<SessionWorkspace> workspace = calling.context().workspace();
         if (workspace.isEmpty()) {
             return Optional.empty();
         }
-        final String path = LISTING_FOLDER + PLAIN.matcher(calling.build()).replaceAll("_") + ".json";
-        final Map<String, Object> listing = new LinkedHashMap<>();
-        listing.put("build", calling.build());
-        listing.put("catalogue", catalogue.toJson());
-        listing.put("check", check.toFullJson());
         try {
             workspace.get().write(WorkspacePath.parse(path), JsonUtil.writeValueAsString(listing, true), null);
             return Optional.of(path);
@@ -1239,6 +1346,24 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
     }
 
+
+    // The proposals of a call that recorded none, with their check, saved apart from the catalogue's listing and
+    // marked as not recorded: its path, or empty without a workspace.
+    private Optional<String> savedProposed(final Calling calling,
+                                           final Catalogue proposed,
+                                           final CatalogueCheckResult check,
+                                           final List<CatalogueProposals.Refused> refused) {
+        final Map<String, Object> listing = new LinkedHashMap<>();
+        listing.put("build", calling.build());
+        listing.put("recorded", false);
+        listing.put("note", "These proposals were NOT recorded: the catalogue is as it was (" + LISTING_FOLDER
+                            + "<build>.json, and the result's catalogue). Correct them and send them again.");
+        listing.put("proposed_catalogue", proposed.toJson());
+        listing.put("check", check.toFullJson());
+        listing.put("refused", refused.stream().map(CatalogueProposals.Refused::toJson).toList());
+        return written(calling, LISTING_FOLDER + PLAIN.matcher(calling.build()).replaceAll("_") + ".proposed.json",
+                listing);
+    }
 
     // The catch-all confirmed for the shapes uncatalogued now, kept so a later change that leaves only some of them
     // uncatalogued doesn't ask again.
@@ -1451,6 +1576,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                      final CatalogueCheckResult check,
                                      final List<String> confirmedNow,
                                      final boolean catchAllSettled) {
+        final Optional<Map<String, Object>> keepsNone = keepsNoEventType(calling, catalogue, confirmedNow);
+        if (keepsNone.isPresent()) {
+            return keepsNone.get();
+        }
         final Map<String, Object> result = new LinkedHashMap<>();
         if (!confirmedNow.isEmpty()) {
             result.put("confirmed_now", confirmedNow);
@@ -1492,6 +1621,86 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         out.put(STATUS, CONFIRMED);
         out.putAll(withNext);
         return out;
+    }
+
+    // A catalogue whose every entry is a drop rule keeps no event type: every record dropped, nothing translated. It
+    // isn't sent on to the translation unless the user confirms in a form that this is intended (decided by the user
+    // 2026-12-03; seen in a PEGA chat: a lone drop rule recorded, and the agent sent on to the translation with no
+    // event type kept), their answer kept in the build record for this catalogue, so a changed one asks again.
+    // Empty where the catalogue keeps an event type, or the user confirmed dropping every record.
+    private Optional<Map<String, Object>> keepsNoEventType(final Calling calling,
+                                                           final Catalogue catalogue,
+                                                           final List<String> confirmedNow) {
+        if (catalogue.eventTypes().stream().anyMatch(type -> !type.drop())) {
+            return Optional.empty();
+        }
+        final String digest = droppedDigest(catalogue);
+        if (buildRecords.get().allDropped(calling.build()).filter(digest::equals).isPresent()) {
+            return Optional.empty();
+        }
+        final List<String> drops = catalogue.eventTypes().stream().map(EventType::typeId).toList();
+        final String message = "The catalogue keeps no event type: " + (drops.isEmpty()
+                ? "it has none"
+                : "only the drop rule" + (drops.size() == 1
+                        ? " "
+                        : "s ") + String.join(", ", drops)) + ", so every record is dropped and the translation "
+                               + "writes no events. " + ALL_DROPPED_QUESTION;
+        final ToolCallContext context = calling.context();
+        final Optional<String> chosen;
+        if (context.userQuestions().canAsk()) {
+            chosen = consent.choose(calling.call(), context, NAME, message, List.of(KEEP_SOME, DROP_ALL),
+                    ALL_DROPPED_QUESTION);
+        } else if (context.session() != null && context.session().isChat()) {
+            // The user is away from the chat: never answered for them.
+            throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, "dropping every record"));
+        } else {
+            chosen = Consent.wasReviewed(argsMap(calling.call()).get(REVIEWED_ARG), message)
+                    ? Optional.of(DROP_ALL)
+                    : Optional.empty();
+        }
+        if (chosen.isPresent() && DROP_ALL.equals(chosen.get())) {
+            buildRecords.get().rememberAllDropped(calling.build(), digest);
+            return Optional.empty();
+        }
+        final Map<String, Object> result = new LinkedHashMap<>();
+        if (!confirmedNow.isEmpty()) {
+            result.put("confirmed_now", confirmedNow);
+        }
+        result.put("catalogue", compact(catalogue));
+        if (chosen.isEmpty()) {
+            // A client without forms: the user agrees in the chat, the call passing back the review id.
+            final String reviewId = Consent.reviewId(message);
+            result.put(STATUS, NEEDS_REVIEW);
+            result.put("review_id", reviewId);
+            result.put(HINT, message + " Ask the user in the chat. If they want every record dropped, call " + NAME
+                             + " build=" + calling.build() + " confirm=true reviewed='" + reviewId + "'; otherwise "
+                             + "propose the event types to keep (proposals=[{op: add, ...}]), changing or removing "
+                             + "the drop rules that take their records. Nothing goes on to the translation until "
+                             + "then.");
+            result.put("next", next(calling.build(), Map.of(CONFIRM_ARG, true, REVIEWED_ARG, "<the review_id, once "
+                                                                                              + "the user agrees>"),
+                    "goes on with every record dropped"));
+            return Optional.of(result);
+        }
+        result.put(STATUS, NEEDS_EVENT_TYPES);
+        result.put(HINT, "The user wants records kept: the catalogue keeps no event type (only drop rules), so "
+                         + "nothing goes on to the translation. Propose the event types to keep (proposals=[{op: "
+                         + "add, ...}]), changing or removing the drop rules that take their records; then "
+                         + "confirm=true puts them to the user.");
+        result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<the event types to keep>"),
+                "checks them; then confirm=true puts them to the user"));
+        return Optional.of(result);
+    }
+
+    /// The identity of a catalogue's event types and drop rules, which the user's confirmation that a catalogue of
+    /// drop rules alone is to drop every record is kept for ([BuildRecords#rememberAllDropped]).
+    ///
+    /// @param catalogue The catalogue.
+    /// @return Its digest.
+    static String droppedDigest(final Catalogue catalogue) {
+        return Consent.reviewId(ToolJson.dumpsSortedKeys(catalogue.eventTypes().stream()
+                .map(EventType::toJson)
+                .toList()));
     }
 
     // The set's table for the chat to show, as it is, marked as shown now: the form follows on the next call.
@@ -1956,12 +2165,39 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // The confirmation's marks with the records of the sample each event type recognises, for the notes' table.
+    // The confirmation's marks with the records of the sample each event type recognises, for the notes' table, and
+    // the conditions read inside a held field the string cut leaves unreadable, for the long values' form.
     private static Map<String, Object> withRecords(final Map<String, Object> confirming,
                                                    final CatalogueCheckResult check) {
         final Map<String, Object> out = new LinkedHashMap<>(confirming);
         out.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
+        if (check.heldCuts().isEmpty()) {
+            out.remove(HELD_CUTS);
+        } else {
+            out.put(HELD_CUTS, check.heldCuts().stream().map(CatalogueEventTypesTool::heldCutJson).toList());
+        }
         return out;
+    }
+
+    // A condition read inside a held field the string cut leaves unreadable, as the notes keep it.
+    private static Map<String, Object> heldCutJson(final CatalogueCheckResult.HeldCut cut) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put(CatalogueProposals.TYPE_ID, cut.typeId());
+        out.put("field", cut.field());
+        out.put("held", cut.held());
+        out.put(RecordSourceNotesTool.RECORDS, cut.records());
+        out.put("drop", cut.drop());
+        return out;
+    }
+
+    /// The conditions of the build's catalogue read inside a held field that processing's string cut leaves
+    /// unreadable on some sample records, as the latest check recorded them (decided by the user 2026-12-03: worth a
+    /// look, not refused; the long values' form names them).
+    ///
+    /// @param notesNow The build's source notes.
+    /// @return Each one's `type_id`, `field`, `held`, `records` and `drop`; none when none was recorded.
+    static List<Map<String, Object>> heldCuts(final Map<String, Object> notesNow) {
+        return JsonValues.maps(confirming(NullSafe.map(notesNow)).get(HELD_CUTS));
     }
 
     // The confirmation's marks with the streams read, and the reading given (kept for the calls after it).
@@ -2026,5 +2262,38 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                            Map<String, Object> notesNow,
                            Catalogue catalogue) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Proposals applied and checked.
+    ///
+    /// @param applied        The proposals applied (those left out aside).
+    /// @param check          The check of the catalogue they make.
+    /// @param broughtProblems The problems it has that the catalogue didn't have before.
+    private record Attempt(CatalogueProposals.Applied applied,
+                           CatalogueCheckResult check,
+                           List<CatalogueValidation.Problem> broughtProblems) {
+
+        // The problems brought, said.
+        private List<String> brought() {
+            return broughtProblems.stream().map(CatalogueEventTypesTool::said).toList();
+        }
+
+        // The problems brought, by the place of the proposal whose event type has them; a problem in an event type
+        // no applied proposal is of isn't among them.
+        private Map<Integer, List<String>> byProposal() {
+            final Map<Integer, List<String>> out = new LinkedHashMap<>();
+            for (final CatalogueValidation.Problem problem : broughtProblems) {
+                applied.typeIds().forEach((index, typeId) -> {
+                    if (typeId != null && typeId.equalsIgnoreCase(problem.typeId())) {
+                        out.computeIfAbsent(index, key -> new ArrayList<>()).add(said(problem));
+                    }
+                });
+            }
+            return out;
+        }
     }
 }

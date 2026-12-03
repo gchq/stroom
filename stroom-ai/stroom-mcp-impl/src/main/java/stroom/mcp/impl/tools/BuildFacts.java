@@ -62,6 +62,17 @@ interface BuildFacts {
     /// type and catch-all the user confirmed (catalogue_event_types).
     boolean catalogued(List<Map<String, Object>> docs);
 
+    /// As [#catalogued(List)], a catalogue that keeps no event type (only drop rules, every record dropped) counting
+    /// only once the user confirmed in a form that dropping every record is intended, for that catalogue (decided by
+    /// the user 2026-12-03: [CatalogueEventTypesTool#droppedDigest]).
+    ///
+    /// @param build A build's name.
+    /// @param docs  Its documents.
+    /// @return Whether the source is catalogued.
+    default boolean catalogued(final String build, final List<Map<String, Object>> docs) {
+        return catalogued(docs);
+    }
+
     /// @param build A build's name.
     /// @param docs  Its documents.
     /// @return The raw streams on its feeds, by stream type (`Raw Events`, `Raw Reference`): each stream's `id`,

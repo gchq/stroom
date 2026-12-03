@@ -136,6 +136,9 @@ public class BuildRecords {
     /// The build-level key of how the build starts when a pipeline already translates what it is to (decided by the
     /// user, 2026-11-24): `choice` (`existing` or `draft`), `pipeline` (`name`, `uuid`) and `at`.
     public static final String START_FROM = "start_from";
+    /// The record's key for the digest of the catalogue whose dropping of every record the user confirmed (it keeps
+    /// no event type, only drop rules): decided by the user 2026-12-03.
+    public static final String ALL_DROPPED = "catalogue_all_dropped";
     /// The record's key for the feeds whose survey for the build read nothing, each with why
     /// (catalogue_event_types then goes on without the survey, saying so).
     public static final String UNREADABLE_SURVEYS = "unreadable_surveys";
@@ -824,6 +827,27 @@ public class BuildRecords {
             choices.put(argument, value);
             state.put(DRAFT_CHOICES, choices);
         });
+    }
+
+    /// @param build A build's name.
+    /// @return The digest of the catalogue whose dropping of every record the user confirmed
+    /// ([#rememberAllDropped]); empty when they confirmed none.
+    public Optional<String> allDropped(final String build) {
+        return load(build).get(ALL_DROPPED) instanceof final String digest
+                ? Optional.of(digest)
+                : Optional.empty();
+    }
+
+    /// Records that the user confirmed in a form that the build's catalogue, which keeps no event type (only drop
+    /// rules), is to drop every record: the plan then goes on to the translation for that catalogue only, a changed
+    /// one asking again (decided by the user 2026-12-03).
+    ///
+    /// @param build  A build's name.
+    /// @param digest The catalogue's digest ([CatalogueEventTypesTool#droppedDigest]).
+    /// @return The record as saved.
+    public Map<String, Object> rememberAllDropped(final String build, final String digest) {
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> state.put(ALL_DROPPED, digest));
     }
 
     /// @param build A build's name.
