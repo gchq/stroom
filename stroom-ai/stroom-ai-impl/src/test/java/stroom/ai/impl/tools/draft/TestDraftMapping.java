@@ -205,6 +205,30 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aMessageSomeOfWhoseValuesHoldPairsOrJsonIsNotKeptWholeAsTheDescriptionWhereTheirPartsAreRead() {
+        // Eval case 138 (2026-12-03): the note said to keep the message as the Description in every rule, so the rules
+        // reading an audit line's pairs and a request's JSON wrote the message whole beside them. Decided by the user
+        // 2026-12-01: the Description holds the prose the parts leave over, never the whole body.
+        final Map<String, Object> drafted = draft(List.of("""
+                {"time": "2026-10-02T09:00:00Z", "logger": "pay", "message": "Gateway call timed out"}
+                {"time": "2026-10-02T09:01:00Z", "logger": "web", "message": "request completed {\\"path\\": \\"/a\\"}"}
+                {"time": "2026-10-02T09:02:00Z", "logger": "au", "message": "AUDIT action=login result=ok account=a1"}
+                {"time": "2026-10-02T09:03:00Z", "logger": "sync", "message": "Scheduled sync finished"}
+                {"time": "2026-10-02T09:04:00Z", "logger": "pay", "message": "Gateway call refused"}
+                """), "Ledger");
+
+        assertThat(common(drafted).get("EventDetail/Description")).isEqualTo(map("path", "EventDetail/Description",
+                "field", "message"));
+        assertThat(notes(drafted)).noneMatch(note -> note.contains("keep it there in every rule"))
+                .anySatisfy(note -> assertThat(note).isEqualTo("'message' reads as each event's message, so it is "
+                        + "EventDetail/Description, the event's own description, rather than an object's Description "
+                        + "or a Data entry. Some of its values hold key/value pairs or JSON (e.g. 'request completed "
+                        + "{\"path\": \"/a\"}'): where a rule reads those parts, its Description is the prose they "
+                        + "leave over (an extract group), else the event type's description, never the whole "
+                        + "message."));
+    }
+
+    @Test
     void theNotesSayWhereTheEventsMessageGoes() {
         // Seen in eval cases 22, 23 and 42: the message (a CEF msg, a ticket's comment) went into a Document's
         // Description or a Data entry, not the event's own.

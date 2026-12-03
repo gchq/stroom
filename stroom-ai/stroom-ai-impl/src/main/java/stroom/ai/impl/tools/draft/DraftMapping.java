@@ -209,6 +209,8 @@ public final class DraftMapping {
     private static final int MAX_PAIR_KEYS = 60;
     // The most examples of a text's unread part given.
     private static final int LEFTOVER_SHOWN = 5;
+    // The most characters of a message holding parts shown as its example.
+    private static final int PARTS_EXAMPLE = 80;
     // The type of a value ending in XML after words of its own.
     private static final String XML_AFTER_WORDS = SampleProfiler.EMBEDDED_XML + " after prefix";
     // The XML a text ends with, after words of its own: from the first < opening an element (as
@@ -1124,6 +1126,20 @@ public final class DraftMapping {
         } catch (final ToolJson.JsonDecodeException e) {
             return false;
         }
+    }
+
+    // Whether a text holds parts a rule may read out of it: two or more key/value pairs, or a JSON object after its
+    // words.
+    private static boolean holdsParts(final String text) {
+        if (text == null) {
+            return false;
+        }
+        if (PairScanner.scan(text).strongPairs() >= 2) {
+            return true;
+        }
+        final int open = text.indexOf('{');
+        final int close = text.lastIndexOf('}');
+        return open >= 0 && close > open && jsonObject(text.substring(open, close + 1));
     }
 
     private static boolean jsonObject(final String text) {
@@ -2921,6 +2937,21 @@ public final class DraftMapping {
                     .map(e -> e.get(FIELD))
                     .findFirst();
             if (mapped.isPresent()) {
+                // A message some of whose values hold pairs or JSON (fewer than the draft reads for all of them):
+                // where a rule reads their parts, its Description is what they leave over, never the whole body
+                // (decided by the user 2026-12-01; seen in eval case 138, the note said to keep it whole everywhere).
+                final Optional<String> withParts = NullSafe.list(values.get(String.valueOf(mapped.get()))).stream()
+                        .filter(DraftMapping::holdsParts)
+                        .findFirst();
+                if (withParts.isPresent()) {
+                    notes.add("'" + mapped.get() + "' reads as each event's message, so it is " + DESCRIPTION
+                              + ", the event's own description, rather than an object's Description or a Data entry. "
+                              + "Some of its values hold key/value pairs or JSON (e.g. "
+                              + ToolText.repr(ToolText.head(withParts.get(), PARTS_EXAMPLE)) + "): where a rule "
+                              + "reads those parts, its Description is the prose they leave over (an extract group), "
+                              + "else the event type's description, never the whole message.");
+                    return;
+                }
                 notes.add("'" + mapped.get() + "' reads as each event's message, so it is " + DESCRIPTION
                           + ", the event's own description: keep it there in every rule, rather than in an "
                           + "object's Description or a Data entry.");
