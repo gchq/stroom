@@ -4894,7 +4894,9 @@ child task of it (`Survey stream <id>`), shown under it in Server Tasks and stop
 1 MB stream's format took about 215 ms of its read, splitting it by the format known about 30 ms. Where a part is longer than its head and its format is one record a line (delimited, JSON lines, key=value,
 CEF, CRI, unknown text, and mixed lines whose records are each one line), up to 8 windows of 250,000 characters spread to the part's end are read too
 (`StreamReader.readWindows`), their records placed where they are, so a kind of event deep in a big stream can still be
-found. A part in a different format from the first is skipped and said.
+found. The survey's format is decided over its lines together (2026-12-03, `SurveyFormat`): parts too short to tell
+their own (delimited or unknown text, fewer than 10 lines) are read as it (`format_note`), never skipped; a part of
+another format told surely is skipped and said.
 
 **Coverage.** A call is `saturated` when a call with known shapes reads a full `max_streams` with nothing new, when
 fewer streams were left to pick than asked (the feed's last ones), or when the given `stream_ids` were all read. The
@@ -5470,15 +5472,21 @@ streams). A survey refused for nothing readable lets cataloguing go on from the 
 
 **The records.** The build's scope's records (its source type group: `SampleStreamTexts.scoped`, `scope` in the
 result), from `stream_ids`, else the build's recorded sample (`RecordedSample`, which build_translation_xslt reads
-too): the streams the catalogue was last checked against, else the build's newest five raw sample streams, else (a
-build on an existing feed) the fewest of the survey's streams holding every shape it found, up to 20 (`SampleCover`, a
-greedy set cover over each shape's locations and examples, only the scope's examples for a build with a source type
-scope; 2026-12-03, decided by the user: the newest few missed most of a 24-hour sample's kinds), those the plan names
-too; the result's `sample_streams` says which and how many shapes they hold (`streams`, `shapes_held`, `shapes`,
-`said`) when they are the cover; with
-the `splitter` given, else the
-build's saved Data Splitter (`read_with`); at most 20 `stream_ids` a call, the rest said in `stream_ids_cut`
-(2026-12-03). What a call derives from the texts (the draft, the records as processing reads them, those listed
+too): the streams the catalogue was last checked against, else, where the build has a survey, the fewest of the
+survey's streams holding every shape it found within the catalogue's reading budget (`SampleCover.within`, a greedy
+set cover over each shape's locations and examples, only the scope's examples for a build with a source type scope;
+`ai.sampling.catalogueBudgetMb`, default 25 MB of text, each stream costing its Raw Size, else its parts measured, up
+to `maxCharsPerStream`; the first stream read whatever its cost), else the build's newest five raw sample streams
+(2026-12-03, decided by the user: the newest few, and the build's own newest five before the cover, missed a sample's
+rarer kinds). The shapes the streams read don't hold (past the budget, or not in the streams kept) are read from up
+to 3 of their survey locations each (`SampleStreamTexts.readRecords`: each record as the stream holds it, under its
+part's header line; a record of several lines can't be read alone and is said). The result's `sample_streams` says
+what was read (`streams`, `shapes_held`, `shapes`, `shapes_from_examples`, `shapes_unread`, `said`, e.g. "8
+stream(s) read for 31 of the 35 kinds of event the survey found; 4 rarer kind(s) read from their survey examples
+only"); with the `splitter` given, else the build's saved Data Splitter (`read_with`). `stream_ids` given are read
+by the same cover and budget: those holding the survey's shapes first, then the rest as given while they fit; those
+left out are said in `stream_ids_cut`, the kinds only they hold read from their examples in them (2026-12-03,
+replacing a fixed 20). What a call derives from the texts (the draft, the records as processing reads them, those listed
 with their held fields; split once for all of them) is kept for the calls after (`CatalogueReadings`: by the build,
 the texts, the splitter, the source, the column names, the cut length and the reading; at most 12 million characters
 of text, the least recently used dropped first, 15 minutes after last use), so a re-send pays only for its check.
