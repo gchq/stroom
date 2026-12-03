@@ -52,6 +52,19 @@ class TestMarkdownHtml {
     }
 
     @Test
+    void textOutsideCodeIsEscapedAndCodeSpansAreLeftAsTheyAre() {
+        assertThat(MarkdownHtml.textOutsideCode("`message` matches `^<\\d+>` & <b>x</b>"))
+                .isEqualTo("`message` matches `^<\\d+>` &amp; &lt;b&gt;x&lt;/b&gt;");
+        // A longer run of backticks holds a single one.
+        assertThat(MarkdownHtml.textOutsideCode("``a ` <i>`` <i>")).isEqualTo("``a ` <i>`` &lt;i&gt;");
+        // A backtick with no closing one is text, and what follows it escaped.
+        assertThat(MarkdownHtml.textOutsideCode("a ` <b>")).isEqualTo("a ` &lt;b&gt;");
+        assertThat(MarkdownHtml.textOutsideCode("`a` and ``b`")).isEqualTo("`a` and ``b`");
+        assertThat(MarkdownHtml.textOutsideCode(null)).isEmpty();
+        assertThat(MarkdownHtml.textOutsideCode("no code: <x>")).isEqualTo(MarkdownHtml.text("no code: <x>"));
+    }
+
+    @Test
     void tagsOutsideCodeAreEscapedAndCodeIsLeftAsItIs() {
         final String markdown = "## Purpose\n\nMail bodies like " + MAIL_BODY + " and " + SUBJECT + "\n\n"
                                 + "Inline `<b>kept</b>` and ``a ` <i>b</i>``.\n\n"

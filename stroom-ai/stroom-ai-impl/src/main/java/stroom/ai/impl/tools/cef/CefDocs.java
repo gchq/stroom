@@ -115,7 +115,8 @@ public final class CefDocs {
                 "| --- | --- | --- | --- |", "| 1 | Version | the constant 'CEF:0' | CEF:0 |"));
         for (int n = 0; n < CefKeys.HEADER.size(); n++) {
             final CefKeys.HeaderField field = CefKeys.HEADER.get(n);
-            out.add("| " + (n + 2) + " | " + field.said() + " | " + cell(headerFrom(plan.header(field.name())))
+            out.add("| " + (n + 2) + " | " + field.said() + " | "
+                    + codeCell(headerFrom(plan.header(field.name())))
                     + " | " + cell(examples.getOrDefault(new KindKey("header", field.name()), "")) + " |");
         }
         out.add("");
@@ -174,7 +175,8 @@ public final class CefDocs {
         if (!rest.isEmpty()) {
             out.addAll(List.of("### Not sent", "", "Event values the sample holds that no CEF key carries.", "",
                     "| Event path | Event type | Why |", "| --- | --- | --- |"));
-            rest.forEach(n -> out.add("| `" + cell(n.get("path")) + "` | " + cell(n.get("event_type"))
+            rest.forEach(n -> out.add("| " + codeCell("`" + n.get("path") + "`") + " | "
+                                      + cell(n.get("event_type"))
                                       + " | " + cell(n.get("why")) + " |"));
             out.add("");
         }
@@ -264,7 +266,7 @@ public final class CefDocs {
             final String example = said(valuesOf(events, CefDraft.EVERY_EVENT.equals(kind)
                     ? null
                     : List.of(kind), n.get("path")));
-            out.add("| `" + cell(n.get("path")) + "` | " + (several
+            out.add("| " + codeCell("`" + n.get("path") + "`") + " | " + (several
                     ? cell(kind) + " | "
                     : "") + cell(n.get("why")) + " | " + cell(example) + " |");
         }
@@ -289,8 +291,9 @@ public final class CefDocs {
             String line = tables.rows(List.of(f), kind, false).getFirst();
             final List<String> paths = members.stream().map(m -> m.getValue().path()).toList();
             if (new LinkedHashSet<>(paths).size() > 1) {
-                line = line.replaceFirst(Pattern.quote("| " + cell(pathSaid(f.path())) + " |"),
-                        java.util.regex.Matcher.quoteReplacement("| `" + cell(FieldDocs.combinedPath(paths)) + "` |"));
+                line = line.replaceFirst(Pattern.quote("| " + codeCell(pathSaid(f.path())) + " |"),
+                        java.util.regex.Matcher.quoteReplacement("| " + codeCell("`" + FieldDocs.combinedPath(paths)
+                                                                                 + "`") + " |"));
             }
             final Map<String, String> got = new LinkedHashMap<>();
             for (final Map.Entry<String, CefField> member : members) {
@@ -357,6 +360,12 @@ public final class CefDocs {
         return MarkdownHtml.text(text).replace("|", "\\|").replace("\n", " ");
     }
 
+    // A table cell with code spans (an Event path, where a value comes from): escaped outside them only, as showdown
+    // shows a code span's text as it is (an entity in one would show as written).
+    private static String codeCell(final String text) {
+        return MarkdownHtml.textOutsideCode(text).replace("|", "\\|").replace("\n", " ");
+    }
+
     // The line before its second-last pipe.
     private static String rsplitFirst(final String line) {
         final int last = line.lastIndexOf('|');
@@ -419,7 +428,7 @@ public final class CefDocs {
                         ? "common".equals(kind)
                                 ? "| every event "
                                 : "| " + cell(kind) + " "
-                        : "") + "| " + cell(pathSaid(f.path())) + " | " + f.key() + " | " + info.fullName() + " | "
+                        : "") + "| " + codeCell(pathSaid(f.path())) + " | " + f.key() + " | " + info.fullName() + " | "
                          + cell(what) + " | " + cell(examples.getOrDefault(new KindKey(kind, f.key()), "")) + " |");
             }
             return rows;

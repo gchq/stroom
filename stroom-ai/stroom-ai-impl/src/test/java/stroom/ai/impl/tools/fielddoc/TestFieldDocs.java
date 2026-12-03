@@ -208,6 +208,18 @@ class TestFieldDocs {
     }
 
     @Test
+    void aConditionsCodeShowsItsAngleBracketsAsTheyAreAndItsValuesEscaped() {
+        // Testing note (2026-12-03): the whole text was escaped after its field and regex were put in code, so
+        // build_translation_xslt's field_mapping and the documentation showed `^&lt;\d+&gt;`.
+        assertThat(FieldDocs.conditionText(Condition.fromJson(Map.of("field", "message", "matches", "^<\\d+>"))))
+                .isEqualTo("`message` matches `^<\\d+>`");
+        // A value from the data outside code is still never markup.
+        assertThat(FieldDocs.conditionText(Condition.fromJson(Map.of("field", "action", "equals", "<b>a&b</b>"))))
+                .doesNotContain("<b>")
+                .contains("&lt;b&gt;a&amp;b&lt;/b&gt;");
+    }
+
+    @Test
     void aCapIsSaidBesideTheTransform() {
         final FieldMapping capped = FieldMapping.fromJson(FieldDocFixtures.json("""
                 {"path": "EventDetail/Send/Data", "data_name": "body", "field": "body", "transform": "strip_control",

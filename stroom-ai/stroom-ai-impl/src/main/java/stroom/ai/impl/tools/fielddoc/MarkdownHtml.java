@@ -49,6 +49,37 @@ public final class MarkdownHtml {
         return NullSafe.string(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
+    /// [#text] for Markdown with code spans: escapes `&`, `<` and `>` outside its code spans only. Inside a code span
+    /// showdown (and a reader of the Markdown) shows an entity as it is written, so `` `^<\d+>` `` escaped whole
+    /// would show as `^&lt;\d+&gt;`. A backtick run with no closing run of the same length is text.
+    ///
+    /// @param markdown Text with code spans, e.g. a condition `` `message` matches `^<\d+>` ``, or null.
+    /// @return It with `&`, `<` and `>` outside its code spans as entities.
+    public static String textOutsideCode(final String markdown) {
+        final String text = NullSafe.string(markdown);
+        final StringBuilder out = new StringBuilder(text.length());
+        int i = 0;
+        while (i < text.length()) {
+            if (text.charAt(i) == '`') {
+                final int run = run(text, i, text.length());
+                final int close = closing(text, i + run, text.length(), run);
+                final int stop = close >= 0
+                        ? close + run
+                        : i + run;
+                out.append(text, i, stop);
+                i = stop;
+                continue;
+            }
+            final int next = text.indexOf('`', i);
+            final int stop = next < 0
+                    ? text.length()
+                    : next;
+            out.append(text(text.substring(i, stop)));
+            i = stop;
+        }
+        return out.toString();
+    }
+
     /// @param value A value from the data, e.g. a kind's name or a Data element's.
     /// @return It as inline code, on one line, whole: as [FieldDocs#sampleValue], with its backticks as quotes.
     public static String code(final String value) {

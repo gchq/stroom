@@ -115,9 +115,10 @@ public final class FieldDocs {
     /// `condition_text` (the kept mapping's own, [KeptMapping#conditionText(Map)]).
     ///
     /// @param condition A rule's condition.
-    /// @return It for a reader, e.g. `` `action` = login ``, a value from the data escaped (never markup).
+    /// @return It for a reader, e.g. `` `action` = login ``, a value from the data escaped (never markup) outside its
+    /// code spans, which show their text as it is.
     public static String conditionText(final Condition condition) {
-        return MarkdownHtml.text(KeptMapping.conditionText(condition.toJson(DumpMode.ALL)));
+        return MarkdownHtml.textOutsideCode(KeptMapping.conditionText(condition.toJson(DumpMode.ALL)));
     }
 
     /// @param conditions A rule's conditions.
