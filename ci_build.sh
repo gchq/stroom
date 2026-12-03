@@ -444,9 +444,11 @@ releaseToDockerHub() {
   echo "::endgroup::"
 
   echo "::group::Docker release (${dockerRepo})"
-  if [[ -z "${LOCAL_BUILD}" ]]; then
+  # Re-check doDockerBuild as we may be in here due to BUILD_ALL
+  if [[ "${LOCAL_BUILD:-}" != true && "${DRY_RUN:-}" != true ]]; then
     echo -e "Pushing the docker image to ${GREEN}${dockerRepo}${NC} with" \
       "tags: ${GREEN}${allTagArgs[*]}${NC}"
+
     docker \
       push \
       --all-tags \
@@ -633,6 +635,7 @@ echo -e "BUILD_BRANCH:                  [${GREEN}${BUILD_BRANCH}${NC}]"
 echo -e "BUILD_TAG:                     [${GREEN}${BUILD_TAG}${NC}]"
 echo -e "BUILD_IS_PULL_REQUEST:         [${GREEN}${BUILD_IS_PULL_REQUEST}${NC}]"
 echo -e "BUILD_VERSION:                 [${GREEN}${BUILD_VERSION}${NC}]"
+echo -e "DRY_RUN:                       [${GREEN}${DRY_RUN}${NC}]"
 echo -e "STROOM_RESOURCES_GIT_TAG:      [${GREEN}${STROOM_RESOURCES_GIT_TAG}${NC}]"
 echo -e "LOCAL_BUILD:                   [${GREEN}${LOCAL_BUILD}${NC}]"
 echo -e "docker version:                [${GREEN}$(docker --version)${NC}]"
@@ -736,8 +739,7 @@ export BUILD_VERSION
 show_services_start_output
 
 # Don't do a docker build for pull requests
-if [ "$doDockerBuild" = true ]; then
-
+if [[ "$doDockerBuild" = true ]]; then
   install_docker_scout
 
   # build and release stroom image to dockerhub
@@ -755,7 +757,7 @@ fi
 
 # If it is a tagged build copy all the files needed for the github release
 # artefacts
-if [ -n "$BUILD_TAG" ]; then
+if [[ -n "${BUILD_TAG}" ]]; then
   copy_swagger_ui_content
 
   generate_ddl_dump

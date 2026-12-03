@@ -216,53 +216,58 @@ echo -e "${GREEN}User ID ${BLUE}${user_id}${NC}"
 echo -e "${GREEN}Group ID ${BLUE}${group_id}${NC}"
 echo -e "${GREEN}Host repo root dir ${BLUE}${host_abs_repo_dir}${NC}"
 echo -e "${GREEN}Docker group id ${BLUE}${docker_group_id}${NC}"
+echo -e "${GREEN}DOCKER_BUILDX_CACHE_DIR ${BLUE}${DOCKER_BUILDX_CACHE_DIR}${NC}"
 
-# Make a hash of the files that impact the docker build so we can
-# use it as the buildx cache key.
-cache_key=
-cache_key="$( \
-  "${local_repo_root}/container_build/generate_buildx_cache_key.sh"
-)"
-cache_dir_base="${DOCKER_BUILDX_CACHE_DIR:?"DOCKER_BUILDX_CACHE_DIR variable not set"}"
-cache_dir_name="from_${cache_key}"
-cache_dir_from="${cache_dir_base}/${cache_dir_name}"
 
-echo -e "${GREEN}Using cache_key: ${YELLOW}${cache_key}${NC}"
+cache_args=()
+# Release builds won't use caching for a pure build
+if [[ -n "${DOCKER_BUILDX_CACHE_DIR:-}" ]]; then
+  # Make a hash of the files that impact the docker build so we can
+  # use it as the buildx cache key.
+  cache_key=
+  cache_key="$( \
+    "${local_repo_root}/container_build/generate_buildx_cache_key.sh"
+  )"
+  cache_dir_base="${DOCKER_BUILDX_CACHE_DIR}"
+  cache_dir_name="from_${cache_key}"
+  cache_dir_from="${cache_dir_base}/${cache_dir_name}"
 
-mkdir -p "${cache_dir_base}"
-echo -e "${GREEN}Current cache directories${NC}"
-find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
-  -maxdepth 1 \
-  -type d \
-  -name "from_*"
+  echo -e "${GREEN}Using cache_key: ${YELLOW}${cache_key}${NC}"
 
-# Delete old caches
-# shellcheck disable=SC2012
-if compgen -G  "${cache_dir_base}/from_*" > /dev/null; then
-  echo -e "${GREEN}Removing redundant cache directories${NC}"
-  # VERY bad if cache_dir_base is not set, i.e. rm -rf /
-  find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
-    -maxdepth 1 \
-    -type d \
-    -name "from_*" \
-    ! -name "${cache_dir_name}" \
-    -exec rm -rf {} \;
-  echo -e "${GREEN}Remaining cache directories${NC}"
+  mkdir -p "${cache_dir_base}"
+  echo -e "${GREEN}Current cache directories${NC}"
   find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
     -maxdepth 1 \
     -type d \
     -name "from_*"
-fi
 
-# This stops warnings if the cache is not there
-cache_args=()
-if [[ -f "$cache_dir_from/index.json" ]]; then
-  echo -e "${GREEN}Using existing buildx cache ${BLUE}${cache_dir_from}${NC}"
-  cache_args=( "--cache-from=type=local,src=${cache_dir_from}" )
-else
-  echo -e "${GREEN}No buildx cache found at ${BLUE}${cache_dir_from}${NC}"
-  # No existing cache so write out to the cache dir at the end of the build
-  cache_args=( "--cache-to=type=local,dest=${cache_dir_from},mode=max" )
+  # Delete old caches
+  # shellcheck disable=SC2012
+  if compgen -G  "${cache_dir_base}/from_*" > /dev/null; then
+    echo -e "${GREEN}Removing redundant cache directories${NC}"
+    # VERY bad if cache_dir_base is not set, i.e. rm -rf /
+    find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
+      -maxdepth 1 \
+      -type d \
+      -name "from_*" \
+      ! -name "${cache_dir_name}" \
+      -exec rm -rf {} \;
+    echo -e "${GREEN}Remaining cache directories${NC}"
+    find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
+      -maxdepth 1 \
+      -type d \
+      -name "from_*"
+  fi
+
+  # This stops warnings if the cache is not there
+  if [[ -f "$cache_dir_from/index.json" ]]; then
+    echo -e "${GREEN}Using existing buildx cache ${BLUE}${cache_dir_from}${NC}"
+    cache_args=( "--cache-from=type=local,src=${cache_dir_from}" )
+  else
+    echo -e "${GREEN}No buildx cache found at ${BLUE}${cache_dir_from}${NC}"
+    # No existing cache so write out to the cache dir at the end of the build
+    cache_args=( "--cache-to=type=local,dest=${cache_dir_from},mode=max" )
+  fi
 fi
 
 end_log_group
