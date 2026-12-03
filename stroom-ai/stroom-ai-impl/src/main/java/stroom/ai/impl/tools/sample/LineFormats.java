@@ -183,6 +183,19 @@ public final class LineFormats {
         return new Classified(byFormat, unrecognised, dateless);
     }
 
+    // Whether a record is one whole JSON object on one line.
+    private static boolean jsonObjectLine(final String record) {
+        final String text = ToolText.strip(record);
+        if (!text.startsWith("{") || !text.endsWith("}") || text.indexOf('\n') >= 0) {
+            return false;
+        }
+        try {
+            return ToolJson.loads(text) instanceof Map;
+        } catch (final RuntimeException e) {
+            return false;
+        }
+    }
+
     /// The profile of a stream whose records come in several formats: two or more of [#formatOf]'s each the format of
     /// at least [#MIXED_SHARE] of its records.
     ///
@@ -202,7 +215,14 @@ public final class LineFormats {
         // Times with no date: read by their own part (with a header giving the date, whatever the header's share: it
         // is a line or two), so the date can be joined with them; otherwise the text would be no format at all.
         final boolean headed = classified.dateless() && byFormat.containsKey(DATE_HEADER);
-        if (shared.size() < 2 && !classified.dateless()) {
+        // Whole JSON objects a line among them are a format of their own (read by the catch_all, a record a line):
+        // seen in the evals (2026-12-04), log4j text lines and JSON lines alone were read as multi-line text, each
+        // JSON line folded into the text record before it.
+        final long jsonLines = unrecognised.stream().filter(LineFormats::jsonObjectLine).count();
+        final int formatsShared = shared.size() + (jsonLines > 0 && jsonLines >= MIXED_SHARE * records.size()
+                ? 1
+                : 0);
+        if (formatsShared < 2 && !classified.dateless()) {
             return null;
         }
         final List<Map<String, Object>> formats = new ArrayList<>();

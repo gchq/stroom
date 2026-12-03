@@ -49,6 +49,50 @@ class TestRecordSplitter {
     private static final String WINDOWS = "http://schemas.microsoft.com/win/2004/08/events/event";
 
     @Test
+    void timestampedTextLinesAndJsonObjectLinesAreMixedLinesARecordALine() {
+        // Seen in the evals (2026-12-04, a PEGA-like stream of log4j text lines and JSON lines only): read as
+        // multi-line text, each JSON line folded into the text record before it, and only the text heads signed.
+        final String text = """
+                2026-12-02 02:00:54,113 INFO  [exec-13] com.example.workflow.engine.Scheduler - Tick in 14 ms
+                {"@timestamp":"2026-12-02T02:01:03.139Z","level":"DEBUG","logger_name":"Rule.Heartbeat","message":"ok"}
+                {"@timestamp":"2026-12-02T02:01:17.221Z","level":"DEBUG","logger_name":"Rule.Heartbeat","message":"ok"}
+                2026-12-02 02:02:25,215 INFO  [exec-12] com.example.workflow.cache.CacheManager - Evicted 15 entries
+                {"@timestamp":"2026-12-02T02:02:51.842Z","level":"INFO","logger_name":"Rule.Reassign","case":"C-1"}
+                {"@timestamp":"2026-12-02T02:03:10.476Z","level":"DEBUG","logger_name":"Rule.Queue_Poll","n":37}
+                2026-12-02 02:04:21,767 INFO  [exec-6] com.example.workflow.db.ConnectionPool - Pool stats: active=4
+                {"@timestamp":"2026-12-02T02:05:53.692Z","level":"DEBUG","logger_name":"Rule.Cache_Refresh","n":1}
+                """;
+
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text, 100, false);
+
+        assertThat(chunk.format()).isEqualTo(SampleProfiler.MIXED_LINES);
+        assertThat(chunk.records()).hasSize(8);
+        assertThat(chunk.parsedAt(1)).containsEntry("logger_name", "Rule.Heartbeat");
+    }
+
+    @Test
+    void textLinesWithStackTracesAndJsonSpreadOverLinesStayMultiLineRecords() {
+        // Continuation lines that are part of the record (a stack trace, an object written over several lines) are
+        // no JSON line of their own.
+        final String text = """
+                2026-12-02 02:00:54,113 ERROR [exec-13] com.example.Pay - Gateway call failed
+                java.net.SocketTimeoutException: Read timed out
+                    at com.example.Pay.call(Pay.java:42)
+                2026-12-02 02:01:54,113 INFO  [exec-13] com.example.Pay - Request body
+                {
+                  "path": "/a"
+                }
+                2026-12-02 02:02:54,113 INFO  [exec-13] com.example.Pay - Gateway call done
+                """;
+
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text, 100, false);
+
+        assertThat(chunk.format()).isEqualTo(SampleProfiler.MULTI_LINE);
+        assertThat(chunk.records()).hasSize(3);
+    }
+
+
+    @Test
     void linesFromFurtherIntoAMixedPartAreItsRecordsWhateverTheirFormat() {
         // A stretch of one format's lines, from a part read as mixed lines: a record a line, as the part's, the
         // cut-off last line dropped.
