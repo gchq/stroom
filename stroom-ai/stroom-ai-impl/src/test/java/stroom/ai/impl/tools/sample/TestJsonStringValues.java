@@ -43,7 +43,7 @@ class TestJsonStringValues {
 
         assertThat(profile).containsEntry("format", SampleProfiler.JSON_LINES);
         assertThat(profile.get(JsonStringValues.LONG_STRINGS)).isEqualTo(List.of(
-                SampleProfiler.map("field", "body", "length", 12_000, "record", 2)));
+                SampleProfiler.map("field", "body", "length", 12_000, "record", 2, "records", 1)));
         assertThat((String) profile.get(JsonStringValues.LONG_STRINGS_NOTE))
                 .contains("'body', 12000 characters, record 2")
                 .contains("cuts each at 10000 characters (its stringTruncateLength) and logs a Warning")
@@ -138,9 +138,9 @@ class TestJsonStringValues {
 
         // Longest first.
         assertThat(found).containsExactly(
-                SampleProfiler.map("field", "attachments[].text", "length", 15_000, "record", 1),
-                SampleProfiler.map("field", "event.Item.Body.Content", "length", 12_000, "record", 1),
-                SampleProfiler.map("field", "tags[]", "length", 11_000, "record", 1));
+                SampleProfiler.map("field", "attachments[].text", "length", 15_000, "record", 1, "records", 1),
+                SampleProfiler.map("field", "event.Item.Body.Content", "length", 12_000, "record", 1, "records", 1),
+                SampleProfiler.map("field", "tags[]", "length", 11_000, "record", 1, "records", 1));
     }
 
     @Test
@@ -152,7 +152,7 @@ class TestJsonStringValues {
 
         assertThat(profile).containsEntry("format", SampleProfiler.JSON_ARRAY);
         assertThat(profile.get(JsonStringValues.LONG_STRINGS)).isEqualTo(List.of(
-                SampleProfiler.map("field", "msg", "length", 12_000, "record", 2)));
+                SampleProfiler.map("field", "msg", "length", 12_000, "record", 2, "records", 1)));
     }
 
     @Test
@@ -168,7 +168,10 @@ class TestJsonStringValues {
                 JsonStringValues.DEFAULT_TRUNCATE_LENGTH);
 
         assertThat(found).hasSize(JsonStringValues.MOST_REPORTED);
-        assertThat(found.getFirst()).isEqualTo(SampleProfiler.map("field", "body", "length", 10_500, "record", 2));
+        // The longest value's record, and how many records hold one that long (decided 2026-12-03: the long values'
+        // form says how many records cutting touches).
+        assertThat(found.getFirst()).isEqualTo(SampleProfiler.map("field", "body", "length", 10_500, "record", 2,
+                "records", 2));
         assertThat(found).extracting(m -> m.get("field")).doesNotContain("f0");
     }
 

@@ -21,6 +21,12 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.Way;
+import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
 import stroom.ai.impl.tools.sample.JsonStringValues;
@@ -35,10 +41,12 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /// The user's choice for JSON string values longer than Stroom's JSONParser keeps (its `stringTruncateLength`,
 /// 10,000 characters by default; it cuts a longer one there and logs a Warning): kept whole, or cut. A build's
@@ -74,6 +82,9 @@ final class LongValues {
     private static final String FIELDS = "fields";
     private static final String HOW = "how";
     private static final String RECORDED = "recorded";
+    // What fails where the values are cut, kept with a choice to cut them: the conditions and mapped fields read
+    // inside a held field cut (decided by the user 2026-12-03).
+    private static final String CUT_LOSES = "cut_loses";
     private static final String JSON_PARSER = "JSONParser";
 
     private LongValues() {
@@ -99,6 +110,29 @@ final class LongValues {
                       final BuildRecords records,
                       final String build,
                       final Map<String, Object> result) {
+        apply(call, context, consent, records, build, result, Map.of());
+    }
+
+    /// As [#apply(ToolCall, ToolCallContext, Consent, BuildRecords, String, Map)], the build's catalogue read for
+    /// what reads inside each long field: a field holding JSON, XML or pairs that is cut can't be read at all on
+    /// those records, so its form names every condition and mapped field that reads inside it (decided by the user
+    /// 2026-12-03), and after a cut the documentation names what fails.
+    ///
+    /// @param call      The draft's call (its `long_values` and `user_changed`).
+    /// @param context   The call's context.
+    /// @param consent   Asks the user in a form.
+    /// @param records   The build records.
+    /// @param build     The draft's build, or null.
+    /// @param result    The draft's result (its `long_strings`, `mapping` and `notes`), changed in place.
+    /// @param notesNow  The build's source notes (its catalogue, and the conditions its check found read inside a
+    ///                  field the cut leaves unreadable), or empty.
+    static void apply(final ToolCall call,
+                      final ToolCallContext context,
+                      final Consent consent,
+                      final BuildRecords records,
+                      final String build,
+                      final Map<String, Object> result,
+                      final Map<String, Object> notesNow) {
         final String given = given(call);
         final List<Map<String, Object>> longest = JsonStringValues.longStringsOf(result);
         if (given != null && NullSafe.isBlankString(build)) {
@@ -124,8 +158,10 @@ final class LongValues {
         String choice = given != null
                 ? given
                 : recordedChoice;
+        final List<LongField> fields = LongField.of(longest, JsonValues.mapOrEmpty(result.get("mapping")),
+                NullSafe.map(notesNow));
         if (choice == null) {
-            choice = asked(call, context, consent, longest).orElse(null);
+            choice = asked(call, context, consent, longest, fields).orElse(null);
             how = "form";
         }
         if (choice == null) {
@@ -156,6 +192,12 @@ final class LongValues {
             kept.put(HOW, how != null
                     ? how
                     : recorded.getOrDefault(HOW, "form"));
+            final List<String> lost = fields.stream().map(LongField::lostWhenCut).flatMap(Optional::stream).toList();
+            if (CUT.equals(choice) && !lost.isEmpty()) {
+                kept.put(CUT_LOSES, lost);
+            } else if (CUT.equals(choice) && recorded != null && longest.isEmpty()) {
+                kept.put(CUT_LOSES, recorded.getOrDefault(CUT_LOSES, List.of()));
+            }
             kept.put(RECORDED, LocalDate.now(ZoneOffset.UTC).toString());
             try {
                 records.rememberLongValues(build, kept);
@@ -316,8 +358,8 @@ final class LongValues {
         return recorded(records, build).map(kept -> CUT.equals(kept.get(CHOICE))
                 ? "String values longer than the JSON parser keeps" + fieldsSaid(kept) + " are cut at "
                   + JsonStringValues.DEFAULT_TRUNCATE_LENGTH + " characters, by the user's choice (recorded "
-                  + kept.get(RECORDED) + "); the parser's Warning is recorded under Errors as accepted. Say so in "
-                  + "Open items."
+                  + kept.get(RECORDED) + "); the parser's Warning is recorded under Errors as accepted." + lostSaid(
+                        kept) + " Say so in Open items."
                 : "String values longer than the JSON parser's default limit" + fieldsSaid(kept) + " are kept whole, "
                   + "by the user's choice (recorded " + kept.get(RECORDED) + "), its " + PARSER_PROPERTY + " set to "
                   + kept.getOrDefault(LIMIT, "past the longest value") + ".");
@@ -338,27 +380,76 @@ final class LongValues {
     }
 
     // The user's answer in a short form; empty when no form can be shown.
+    // The user's answer in a short form; empty when no form can be shown. Each long field says what cutting does to
+    // it, and the recommended answer is listed first: kept whole where cutting leaves a held field unreadable that
+    // something reads inside, else cut (decided by the user 2026-12-03).
     private static Optional<String> asked(final ToolCall call,
                                           final ToolCallContext context,
                                           final Consent consent,
-                                          final List<Map<String, Object>> longest) {
-        final int length = JsonStringValues.longestLength(longest);
-        final Map<String, String> answers = new LinkedHashMap<>();
-        answers.put("Keep them whole (raise the JSON parser's limit to "
-                    + grouped(JsonStringValues.wholeLimit(length)) + " characters)", WHOLE);
-        answers.put("Cut them at " + grouped(JsonStringValues.DEFAULT_TRUNCATE_LENGTH) + " characters",
-                CUT);
-        final String fields = String.join(", ", longest.stream()
-                .map(entry -> String.valueOf(entry.get("field")))
-                .distinct()
-                .toList());
-        final String question = "Some values are longer than Stroom's JSON parser keeps ("
-                                + grouped(JsonStringValues.DEFAULT_TRUNCATE_LENGTH)
-                                + " characters): " + fields + ", the longest " + grouped(length)
-                                + " characters. Keep them whole, or cut them?";
-        return consent.choose(call, context, DraftTranslationMappingTool.NAME, question,
+                                          final List<Map<String, Object>> longest,
+                                          final List<LongField> fields) {
+        final Map<String, String> answers = answers(longest, fields);
+        return consent.choose(call, context, DraftTranslationMappingTool.NAME, question(longest, fields),
                         List.copyOf(answers.keySet()), "Values longer than the JSON parser keeps")
                 .map(answers::get);
+    }
+
+    /// The form's answers, each to the choice it stands for, the recommended one first: keep them whole where
+    /// cutting leaves a held field unreadable that something reads inside, else cut them. The limit offered is
+    /// [JsonStringValues#wholeLimit] of the longest value.
+    ///
+    /// @param longest The longest values, as [JsonStringValues#longStrings] gives them.
+    /// @param fields  What cutting does to each long field ([LongField#of]).
+    /// @return The answers, in the order shown.
+    static Map<String, String> answers(final List<Map<String, Object>> longest, final List<LongField> fields) {
+        final Map<String, String> byChoice = new LinkedHashMap<>();
+        byChoice.put(WHOLE, "Keep them whole (raise the JSON parser's limit to "
+                            + grouped(JsonStringValues.wholeLimit(JsonStringValues.longestLength(longest)))
+                            + " characters)");
+        byChoice.put(CUT, "Cut them at " + grouped(JsonStringValues.DEFAULT_TRUNCATE_LENGTH) + " characters");
+        final String recommended = recommended(fields);
+        final Map<String, String> answers = new LinkedHashMap<>();
+        answers.put(byChoice.get(recommended), recommended);
+        byChoice.forEach((choice, answer) -> answers.putIfAbsent(answer, choice));
+        return answers;
+    }
+
+    /// The form's question: the long fields, what cutting does to each, and the recommendation.
+    ///
+    /// @param longest The longest values, as [JsonStringValues#longStrings] gives them.
+    /// @param fields  What cutting does to each long field ([LongField#of]).
+    /// @return The question.
+    static String question(final List<Map<String, Object>> longest, final List<LongField> fields) {
+        final String names = String.join(", ", fields.stream().map(LongField::field).toList());
+        final List<String> said = new ArrayList<>();
+        said.add("Some values are longer than Stroom's JSON parser keeps ("
+                 + grouped(JsonStringValues.DEFAULT_TRUNCATE_LENGTH) + " characters): " + names + ", the longest "
+                 + grouped(JsonStringValues.longestLength(longest)) + " characters. Keep them whole, or cut them?");
+        fields.forEach(field -> said.add(field.cutSaid()));
+        final List<String> read = fields.stream()
+                .filter(LongField::hasDependants)
+                .map(field -> "'" + field.field() + "'")
+                .toList();
+        said.add(WHOLE.equals(recommended(fields))
+                ? "Recommended: keep them whole, as what reads inside " + String.join(", ", read) + " fails on the "
+                  + "records where it is cut."
+                : "Recommended: cut them, as nothing reads inside them.");
+        return String.join("\n", said);
+    }
+
+    // Keep whole where cutting leaves a held field unreadable that something reads inside; else cut.
+    private static String recommended(final List<LongField> fields) {
+        return fields.stream().anyMatch(LongField::hasDependants)
+                ? WHOLE
+                : CUT;
+    }
+
+    // What the documentation adds of a cut: what can't be read on the records where values are cut.
+    private static String lostSaid(final Map<String, Object> kept) {
+        final List<String> lost = JsonValues.strings(kept.get(CUT_LOSES));
+        return lost.isEmpty()
+                ? ""
+                : " On the records where they are cut, these can't be read: " + String.join("; ", lost) + ".";
     }
 
     // The draft's note on long values replaced (or added, for an argument given with none in this sample).
@@ -417,5 +508,173 @@ final class LongValues {
         return WHOLE.equals(choice)
                 ? "keep long values whole"
                 : "cut long values";
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A field whose values are longer than the JSON parser keeps, and what cutting them does: a free-text field
+    /// loses only its end; a field holding JSON, XML or pairs (the mapping's or the catalogue's reading says so) can't
+    /// be read at all where it is cut, so every catalogue condition and mapped field read inside it fails there.
+    ///
+    /// @param field      The field (its dotted path in the record).
+    /// @param records    How many sample records hold a value of it that long.
+    /// @param heldAs     What it holds, read field by field (`JSON`, `XML` or `pairs`), or null for free text.
+    /// @param dependants What reads inside it, said: each condition by its event type or drop rule and field, each
+    ///                   mapped field by its rule.
+    record LongField(String field, int records, String heldAs, List<String> dependants) {
+
+        // The most of what reads inside a field said in the form; the rest counted.
+        private static final int MOST_SAID = 10;
+        // What separates a held field's name from the names inside it, in any of their spellings.
+        private static final String INSIDE = "./>@[";
+
+        /// Copies the list.
+        LongField {
+            dependants = List.copyOf(dependants);
+        }
+
+        /// @param longest  The longest values, as [JsonStringValues#longStrings] gives them.
+        /// @param mapping  The draft's mapping (its held fields, pairs and rules).
+        /// @param notesNow The build's source notes (its catalogue, its reading, and the conditions its check found
+        ///                 read inside a field the cut leaves unreadable), or empty.
+        /// @return Each long field once, as first listed.
+        static List<LongField> of(final List<Map<String, Object>> longest,
+                                  final Map<String, Object> mapping,
+                                  final Map<String, Object> notesNow) {
+            final Map<String, String> held = new LinkedHashMap<>();
+            final Map<String, List<String>> pairNames = new LinkedHashMap<>();
+            heldFields(mapping, held, pairNames);
+            final Map<String, Object> reading = JsonValues.mapOrEmpty(CatalogueEventTypesTool.confirming(notesNow)
+                    .get(CatalogueEventTypesTool.READING));
+            heldFields(reading, held, pairNames);
+            CatalogueEventTypesTool.heldCuts(notesNow)
+                    .forEach(cut -> held.putIfAbsent(String.valueOf(cut.get("held")), "JSON"));
+            final Catalogue catalogue = SourceNotes.catalogue(notesNow);
+            final List<LongField> out = new ArrayList<>();
+            final Set<String> seen = new LinkedHashSet<>();
+            for (final Map<String, Object> entry : longest) {
+                final String field = String.valueOf(entry.get("field"));
+                if (!seen.add(field)) {
+                    continue;
+                }
+                final int records = entry.get(JsonStringValues.RECORDS) instanceof final Number number
+                        ? number.intValue()
+                        : 1;
+                final String heldAs = held.get(field);
+                out.add(new LongField(field, records, heldAs, heldAs == null
+                        ? List.of()
+                        : dependants(field, pairNames.getOrDefault(field, List.of()), catalogue, notesNow,
+                                mapping)));
+            }
+            return out;
+        }
+
+        /// @return True when something reads inside the field, so cutting it fails there.
+        boolean hasDependants() {
+            return !dependants.isEmpty();
+        }
+
+        /// @return What cutting does to the field, said for the form.
+        String cutSaid() {
+            final String where = "'" + field + "' (" + records + " sample record" + (records == 1
+                    ? ""
+                    : "s") + ")";
+            if (heldAs == null) {
+                return where + " is free text: cut, only its end is lost.";
+            }
+            return where + " holds " + heldAs + " read field by field: cut, it can't be read at all on those "
+                   + "records" + (dependants.isEmpty()
+                    ? ", though nothing here reads inside it."
+                    : ", so these fail there: " + listed() + ".");
+        }
+
+        /// @return What fails where the field is cut, said for the documentation; empty when nothing reads inside it.
+        Optional<String> lostWhenCut() {
+            return dependants.isEmpty()
+                    ? Optional.empty()
+                    : Optional.of("inside '" + field + "' (" + records + " sample record" + (records == 1
+                    ? ""
+                    : "s") + "): " + listed());
+        }
+
+        private String listed() {
+            final List<String> said = dependants.subList(0, Math.min(MOST_SAID, dependants.size()));
+            return String.join("; ", said) + (dependants.size() > said.size()
+                    ? "; and " + (dependants.size() - said.size()) + " more"
+                    : "");
+        }
+
+        // The held fields a mapping or reading names: JSON, XML, and the fields pairs are read from (with the pairs'
+        // names, which name what is read inside them).
+        private static void heldFields(final Map<String, Object> reading,
+                                       final Map<String, String> held,
+                                       final Map<String, List<String>> pairNames) {
+            JsonValues.strings(reading.get("json_fields")).forEach(name -> held.putIfAbsent(name, "JSON"));
+            JsonValues.strings(reading.get("xml_fields")).forEach(name -> held.putIfAbsent(name, "XML"));
+            for (final Map<String, Object> pairs : JsonValues.maps(reading.get("pairs"))) {
+                final String name = ToolText.str(pairs.get("field"));
+                if (NullSafe.isBlankString(name)) {
+                    continue;
+                }
+                held.putIfAbsent(name, "pairs");
+                final List<String> names = pairNames.computeIfAbsent(name, key -> new ArrayList<>());
+                names.addAll(JsonValues.strings(pairs.get("keys")));
+                JsonValues.mapOrEmpty(pairs.get("names")).values().forEach(value -> names.add(String.valueOf(value)));
+            }
+        }
+
+        // What reads inside a held field: the catalogue's conditions (and those its check found read inside a field
+        // the cut leaves unreadable), and the mapping's fields.
+        private static List<String> dependants(final String field,
+                                               final List<String> pairNames,
+                                               final Catalogue catalogue,
+                                               final Map<String, Object> notesNow,
+                                               final Map<String, Object> mapping) {
+            final Set<String> out = new LinkedHashSet<>();
+            if (catalogue != null) {
+                for (final EventType type : catalogue.eventTypes()) {
+                    for (final Way way : type.recognisedBy()) {
+                        for (final Condition condition : way.when()) {
+                            if (readsInside(field, pairNames, condition.field())) {
+                                out.add(conditionSaid(type.drop(), type.typeId(), condition.field()));
+                            }
+                        }
+                    }
+                }
+            }
+            for (final Map<String, Object> cut : CatalogueEventTypesTool.heldCuts(notesNow)) {
+                if (field.equals(String.valueOf(cut.get("held")))) {
+                    out.add(conditionSaid(Boolean.TRUE.equals(cut.get("drop")), String.valueOf(cut.get(
+                            CatalogueProposals.TYPE_ID)), String.valueOf(cut.get("field"))));
+                }
+            }
+            for (final Map<String, Object> rule : JsonValues.maps(mapping.get("events"))) {
+                for (final Map<String, Object> entry : JsonValues.maps(rule.get("fields"))) {
+                    final String read = ToolText.str(entry.get("field"));
+                    if (readsInside(field, pairNames, read)) {
+                        out.add("the mapped field " + read + " (rule '" + ToolText.str(rule.get("name")) + "')");
+                    }
+                }
+            }
+            return List.copyOf(out);
+        }
+
+        private static String conditionSaid(final boolean drop, final String typeId, final String field) {
+            return (drop
+                    ? "drop rule "
+                    : "event type ") + typeId + "'s condition on " + field;
+        }
+
+        // Whether a field name reads inside a held field: below it in any spelling, or a pair read from it.
+        private static boolean readsInside(final String held, final List<String> pairNames, final String name) {
+            if (NullSafe.isBlankString(name)) {
+                return false;
+            }
+            return name.length() > held.length() && name.startsWith(held)
+                   && INSIDE.indexOf(name.charAt(held.length())) >= 0
+                   || pairNames.contains(name);
+        }
     }
 }

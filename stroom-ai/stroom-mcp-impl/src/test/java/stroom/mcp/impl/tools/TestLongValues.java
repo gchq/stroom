@@ -66,4 +66,96 @@ class TestLongValues {
         assertThat(LongValues.cutLengthOrDefault(null, PipelineWorld.BUILD))
                 .isEqualTo(JsonStringValues.DEFAULT_TRUNCATE_LENGTH);
     }
+
+    @Test
+    void theFormOffersToKeepThemWholeAtTwiceTheLongestRoundedUp() {
+        // The limit kept whole is unchanged (2026-12-03): twice the longest, rounded up to a multiple of 10,000.
+        final List<Map<String, Object>> longest = List.of(Map.of("field", "body", "length", 25_486, "record", 2,
+                "records", 1));
+
+        assertThat(LongValues.answers(longest, LongValues.LongField.of(longest, Map.of(), Map.of())))
+                .containsExactly(Map.entry("Cut them at 10,000 characters", LongValues.CUT),
+                        Map.entry("Keep them whole (raise the JSON parser's limit to 60,000 characters)",
+                                LongValues.WHOLE));
+        assertThat(LongValues.answers(List.of(Map.of("field", "body", "length", 12_000)), List.of()))
+                .containsKey("Keep them whole (raise the JSON parser's limit to 30,000 characters)");
+    }
+
+    @Test
+    void aFreeTextFieldLosesOnlyItsEndAndCuttingIsRecommended() {
+        final List<Map<String, Object>> longest = List.of(Map.of("field", "body", "length", 25_000, "record", 2,
+                "records", 3));
+        final List<LongValues.LongField> fields = LongValues.LongField.of(longest, Map.of("input", "json"),
+                Map.of());
+
+        assertThat(fields).singleElement().satisfies(field -> assertThat(field.hasDependants()).isFalse());
+        assertThat(LongValues.question(longest, fields)).startsWith("Some values are longer than Stroom's JSON "
+                                                                    + "parser keeps (10,000 characters): body, the "
+                                                                    + "longest 25,000 characters.")
+                .contains("'body' (3 sample records) is free text: cut, only its end is lost.",
+                        "Recommended: cut them");
+        assertThat(LongValues.answers(longest, fields).values()).first().isEqualTo(LongValues.CUT);
+    }
+
+    @Test
+    void aHeldFieldReadInsideNamesWhatFailsWhereItIsCutAndKeepingWholeIsRecommended() {
+        // Seen in a PEGA chat (2026-12-03): 'event' held JSON cut on 42 records, a drop rule read inside it.
+        final List<Map<String, Object>> longest = List.of(
+                Map.of("field", "event", "length", 25_000, "record", 7, "records", 42),
+                Map.of("field", "detail", "length", 11_000, "record", 3, "records", 1));
+        final Map<String, Object> mapping = Map.of("input", "json", "json_fields", List.of("event"), "events",
+                List.of(Map.of("name", "security", "fields", List.of(Map.of("path", "User/Id", "field",
+                        "event.user"), Map.of("path", "Action", "field", "action")))));
+        final Map<String, Object> notes = Map.of(RecordSourceNotesTool.CONFIRMING, Map.of("held_cuts", List.of(
+                Map.of("type_id", "Operational", "field", "event.logger_name", "held", "event", "records", 42,
+                        "drop", true))));
+
+        final List<LongValues.LongField> fields = LongValues.LongField.of(longest, mapping, notes);
+
+        assertThat(LongValues.question(longest, fields))
+                .contains("'event' (42 sample records) holds JSON read field by field: cut, it can't be read at all "
+                          + "on those records, so these fail there: drop rule Operational's condition on "
+                          + "event.logger_name; the mapped field event.user (rule 'security').",
+                        "'detail' (1 sample record) is free text: cut, only its end is lost.",
+                        "Recommended: keep them whole, as what reads inside 'event' fails on the records where it is "
+                        + "cut.");
+        assertThat(LongValues.answers(longest, fields)).containsExactly(
+                Map.entry("Keep them whole (raise the JSON parser's limit to 50,000 characters)", LongValues.WHOLE),
+                Map.entry("Cut them at 10,000 characters", LongValues.CUT));
+        assertThat(fields.getFirst().lostWhenCut()).contains("inside 'event' (42 sample records): drop rule "
+                                                             + "Operational's condition on event.logger_name; the "
+                                                             + "mapped field event.user (rule 'security')");
+        assertThat(fields.get(1).lostWhenCut()).isEmpty();
+    }
+
+    @Test
+    void aHeldFieldNothingReadsInsideIsSaidSoAndPairsReadFromAFieldDependOnIt() {
+        final List<Map<String, Object>> longest = List.of(
+                Map.of("field", "payload", "length", 15_000, "records", 2),
+                Map.of("field", "msg", "length", 12_000, "records", 1));
+        final Map<String, Object> mapping = Map.of("input", "json", "xml_fields", List.of("payload"), "pairs",
+                List.of(Map.of("field", "msg", "keys", List.of("usr"), "names", Map.of("usr", "user"))), "events",
+                List.of(Map.of("name", "r", "fields", List.of(Map.of("path", "User/Id", "field", "user")))));
+
+        final List<LongValues.LongField> fields = LongValues.LongField.of(longest, mapping, Map.of());
+
+        assertThat(fields.getFirst().cutSaid()).isEqualTo("'payload' (2 sample records) holds XML read field by "
+                                                          + "field: cut, it can't be read at all on those records, "
+                                                          + "though nothing here reads inside it.");
+        assertThat(fields.get(1).cutSaid()).contains("holds pairs", "the mapped field user (rule 'r')");
+    }
+
+    @Test
+    void afterACutTheDocumentationNamesWhatFails() {
+        pipelines.world.records().rememberLongValues(PipelineWorld.BUILD, Map.of("choice", "cut", "longest", 25_000,
+                "fields", List.of("event"), "recorded", "2026-12-03", "cut_loses", List.of("inside 'event' (42 sample "
+                                                                                         + "records): drop rule "
+                                                                                         + "Operational's condition on "
+                                                                                         + "event.logger_name")));
+
+        assertThat(LongValues.documented(pipelines.world.records(), PipelineWorld.BUILD)).hasValueSatisfying(said ->
+                assertThat(said).contains("On the records where they are cut, these can't be read: inside 'event' "
+                                          + "(42 sample records): drop rule Operational's condition on "
+                                          + "event.logger_name.", "Open items"));
+    }
 }

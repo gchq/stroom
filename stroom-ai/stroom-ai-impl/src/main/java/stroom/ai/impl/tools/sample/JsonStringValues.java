@@ -43,6 +43,8 @@ public final class JsonStringValues {
     public static final String LONG_STRINGS = "long_strings";
     /// What to do about them.
     public static final String LONG_STRINGS_NOTE = "long_strings_note";
+    /// The key of a long value's entry ([#longStrings]) saying how many records hold a value of its field that long.
+    public static final String RECORDS = "records";
     /// The profile's list of fields whose values hold a NUL character.
     public static final String NUL_STRINGS = "nul_strings";
     /// What to do about them.
@@ -83,14 +85,18 @@ public final class JsonStringValues {
     ///
     /// @param records The records, as read from JSON (maps, lists and plain values).
     /// @param limit   The length a value may be without being cut.
-    /// @return Up to [#MOST_REPORTED] of `{field, length, record}` (`record` counts from 1; `field` is the dotted
-    /// path, `[]` for an array's items); empty when none is longer than the limit.
+    /// @return Up to [#MOST_REPORTED] of `{field, length, record, records}` (`record` counts from 1, the longest
+    /// value's; `records` how many records hold a value of the field that long; `field` is the dotted path, `[]` for
+    /// an array's items); empty when none is longer than the limit.
     public static List<Map<String, Object>> longStrings(final List<?> records, final int limit) {
         final Map<String, Map<String, Object>> longestByField = new LinkedHashMap<>();
+        final Map<String, Integer> recordsByField = new LinkedHashMap<>();
         for (int i = 0; i < records.size(); i++) {
             final int recordNo = i + 1;
+            final Set<String> longInRecord = new LinkedHashSet<>();
             walk(records.get(i), "", 0, (field, text) -> {
                 if (text.length() > limit) {
+                    longInRecord.add(field);
                     final Map<String, Object> kept = longestByField.get(field);
                     if (kept == null || (int) kept.get("length") < text.length()) {
                         longestByField.put(field, SampleProfiler.map("field", field, "length", text.length(),
@@ -98,7 +104,9 @@ public final class JsonStringValues {
                     }
                 }
             });
+            longInRecord.forEach(field -> recordsByField.merge(field, 1, Integer::sum));
         }
+        longestByField.forEach((field, kept) -> kept.put(RECORDS, recordsByField.getOrDefault(field, 1)));
         final List<Map<String, Object>> found = new ArrayList<>(longestByField.values());
         found.sort(Comparator.<Map<String, Object>>comparingInt(m -> (int) m.get("length")).reversed());
         return found.subList(0, Math.min(MOST_REPORTED, found.size()));

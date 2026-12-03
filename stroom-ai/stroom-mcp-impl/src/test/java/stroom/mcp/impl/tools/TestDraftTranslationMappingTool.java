@@ -25,6 +25,7 @@ import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
 import stroom.pipeline.shared.XsltDoc;
+import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -1061,6 +1062,38 @@ class TestDraftTranslationMappingTool {
         assertThat(world.world.records().longValues("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)
                 .containsEntry("choice", "whole").containsEntry("limit", 50_000).containsEntry("how", "given"));
         assertThat(world.asked).noneMatch(asked -> asked.startsWith(LONG_VALUES_QUESTION));
+    }
+
+    @Test
+    void theLongValuesFormSaysWhatCuttingAHeldFieldLosesAndRecommendsKeepingItWhole() {
+        // Decided by the user 2026-12-03 (a PEGA chat: 'event' held JSON, cut on some records, so the fields read
+        // inside it couldn't be read there, which the form never said).
+        final String lines = heldEvent("alice", "login", "ok") + "\n" + heldEvent("bob", "logout", "ok") + "\n"
+                             + heldEvent("carol", "login", "p".repeat(12_000)) + "\n";
+        Mockito.when(world.sampleStreamTexts.read(List.of(24L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 24", lines), List.of()));
+        world.forms = true;
+        world.answers.put(LONG_VALUES_QUESTION, "Cut them at 10,000 characters");
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(24), "build", "acme-v1"));
+
+        assertThat(draft).as("draft: %s", draft).doesNotContainKey("error");
+        assertThat(world.asked).filteredOn(asked -> asked.startsWith(LONG_VALUES_QUESTION)).singleElement()
+                .asString().contains("'event' (1 sample record) holds JSON read field by field: cut, it can't be "
+                                     + "read at all on those records, so these fail there: the mapped field "
+                                     + "event.", "Recommended: keep them whole");
+        final String form = String.valueOf(world.formsShown.getLast());
+        assertThat(form.indexOf("Keep them whole")).isLessThan(form.indexOf("Cut them at"));
+        // Cut, as the user chose: what fails is kept for the documentation.
+        assertThat(world.world.records().longValues("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "cut")
+                .extractingByKey("cut_loses").asString().contains("inside 'event' (1 sample record)"));
+    }
+
+    // A JSON line whose event field holds JSON text, as a logger writes it.
+    private static String heldEvent(final String user, final String action, final String detail) {
+        return JsonUtil.writeValueAsString(Map.of("time", "2026-10-01T10:00:00.000Z", "event",
+                JsonUtil.writeValueAsString(Map.of("user", user, "action", action, "detail", detail), false)), false);
     }
 
     @Test

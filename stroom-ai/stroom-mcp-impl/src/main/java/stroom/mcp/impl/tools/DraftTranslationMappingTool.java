@@ -385,7 +385,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         // Values longer than the JSON parser keeps: kept whole or cut, as the user chooses, recorded for the build
         // (seen in user test chat 182: "Cut them", said in the chat, kept nowhere).
         if ("json".equals(mapping.get("input")) || ToolArgs.raw(call, LongValues.ARG) != null) {
-            LongValues.apply(call, context, consent, buildRecords.get(), build, result);
+            LongValues.apply(call, context, consent, buildRecords.get(), build, result, build == null
+                    ? Map.of()
+                    : builds.catalogueNotes(build));
         }
         // Records with no time, or times with no date: where they come from is the user's to say.
         final List<Map<String, String>> headers = streamIds.stream().map(sampleStreamTexts::receiptHeaders).toList();
