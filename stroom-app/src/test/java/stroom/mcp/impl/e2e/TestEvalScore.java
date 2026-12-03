@@ -261,6 +261,59 @@ class TestEvalScore {
     }
 
     @Test
+    void aProseBodyHoldsNoPairsWhateverItsWordsHappenToMatchButAPairsBodyDoes() {
+        // Cases 56 and 143 (Haiku eval 2026-12-04): a mail's prose body, and a subject, quoting a JSON snippet and an
+        // XPath, written whole as Content. Their `"n": 1e3` and `@id='1'` read as pairs whose value '1' some other
+        // element happens to hold: prose, not pairs left unread or a body written beside its parts.
+        final String paragraphs = "G'day Sam,\n\nCAB approved the change for Saturday 22:00–02:00 AEDT. Rollback plan "
+                                  + "is in section 4.\n\nJSON inside text: {&quot;user&quot;: &quot;omar&quot;, "
+                                  + "&quot;roles&quot;: [&quot;admin&quot;, null], &quot;n&quot;: 1e3}\n\n"
+                                  + "Variables: $user, $(whoami), ${HOME}, %USERPROFILE%, and an XPath "
+                                  + "//Event[@id='1' or 1=1].\n\n";
+        final String prose = event(TIME, "<TypeId>Send-Email</TypeId><Send><Source><User><Id>sam.taylor@contoso"
+                                         + ".example</Id></User></Source><Payload><Email><Subject>JSON inside text: "
+                                         + "{\"user\": \"omar\", \"roles\": [\"admin\", null], \"n\": 1e3}"
+                                         + "</Subject></Email></Payload>"
+                                         + "<Data Name=\"RecordType\" Value=\"1\"/>"
+                                         + "<Data Name=\"Content\" Value=\"" + paragraphs.repeat(3)
+                                         + "Cheers,\nKate Jones\"/></Send>");
+        // A body of pairs: one read by name and one typed, the third left unread; and the body written whole.
+        final String pairs = event(TIME, "<TypeId>Send-Email</TypeId><Send><Source><Device><IPAddress>198.51.100.7"
+                                         + "</IPAddress></Device></Source><Data Name=\"user\" Value=\"omar\"/>"
+                                         + "<Data Name=\"body\" Value=\"mail sent user=omar src=198.51.100.7 "
+                                         + "ticket=4711\"/></Send>");
+
+        assertThat(EvalGenericChecks.unreadPairs(EvalScore.parsedEvents(List.of(prose)))).isEmpty();
+        assertThat(EvalGenericChecks.bodiesWrittenWhole(EvalScore.parsedEvents(List.of(prose)))).isEmpty();
+        assertThat(EvalGenericChecks.unreadPairs(EvalScore.parsedEvents(List.of(pairs)))).containsExactly(
+                "Send-Email: ticket=4711 in \"mail sent user=omar src=198.51.100.7 ticket=4711\"");
+        assertThat(EvalGenericChecks.bodiesWrittenWhole(EvalScore.parsedEvents(List.of(pairs)))).containsExactly(
+                "Send-Email: Data 'body' \"mail sent user=omar src=198.51.100.7 ticket=4711\"");
+    }
+
+    @Test
+    void aJsonBodyHoldsItsMembersAsPairsWhateverItsLayout() {
+        // A JSON object held as text: structure by its shape, however few of its characters plain members cover.
+        final String json = event(TIME, "<TypeId>Send-Email</TypeId><Send><Data Name=\"user\" Value=\"omar\"/>"
+                                        + "<Data Name=\"payload\" Value=\"{&quot;user&quot;: &quot;omar&quot;, "
+                                        + "&quot;roles&quot;: [&quot;admin&quot;, &quot;auditor&quot;, "
+                                        + "&quot;operator&quot;], &quot;meta&quot;: {&quot;tags&quot;: "
+                                        + "[&quot;a&quot;, &quot;b&quot;]}, &quot;ticket&quot;: &quot;4711&quot;}\"/>"
+                                        + "</Send>");
+
+        // Case 138: a log message of words then a JSON object, written whole beside the members read from it.
+        final String prefixed = event(TIME, "<TypeId>Request-Complete</TypeId><Description>request completed "
+                                            + "{\"status\":403,\"method\":\"GET\",\"path\":\"/api/accounts/1931\"}"
+                                            + "</Description><Process><Data Name=\"status\" Value=\"403\"/>"
+                                            + "<Data Name=\"method\" Value=\"GET\"/></Process>");
+
+        assertThat(EvalGenericChecks.unreadPairs(EvalScore.parsedEvents(List.of(json)))).singleElement().asString()
+                .startsWith("Send-Email: ticket=4711 in ");
+        assertThat(EvalGenericChecks.unreadPairs(EvalScore.parsedEvents(List.of(prefixed)))).singleElement()
+                .asString().startsWith("Request-Complete: path=/api/accounts/1931 in ");
+    }
+
+    @Test
     void everyValueOfARepeatedItemMustBeHeldByTheEventsSelected() {
         final String first = event(TIME, "<TypeId>Authorise-AddMember</TypeId><Authorise><Action>Modify</Action>"
                                          + "<Data Name=\"Operation\" Value=\"Add member to group\"/>"

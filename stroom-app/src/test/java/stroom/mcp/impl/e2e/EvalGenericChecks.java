@@ -16,11 +16,14 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.sample.SourceTypeFields;
+
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,7 +42,7 @@ import java.util.regex.Pattern;
 /// - [#valuesWrittenTwice]: one source node's value written as Data under two Names in one event (a field read
 ///   twice).
 /// - [#unreadPairs]: `k=v` pairs, `[k = v]` brackets or `{k=v,...}` braces left unread in a text some of whose pairs
-///   were read (markup's attributes not pairs).
+///   were read (markup's attributes not pairs; a text holding pairs by its shape, not prose quoting one).
 /// - [#bodiesWrittenWhole]: a text whose pairs were read into the event written whole as well.
 /// - [#repeatedValues]: the values of a repeated item, each in the events the case says.
 final class EvalGenericChecks {
@@ -80,6 +83,10 @@ final class EvalGenericChecks {
     private static final Pattern ADDRESS = Pattern.compile("\\S*\\?\\S*");
     // The shortest text a body may be.
     private static final int SHORTEST_BODY = 20;
+    // The least share of a text's characters (outside its markup, whitespace aside) its pairs cover for the text to
+    // hold pairs by its shape: prose quoting a snippet holds a pair or two among its words (seen in cases 56 and 143:
+    // a mail body's `"n": 1e3` and `@id='1'`, their '1' some other element's text).
+    private static final double PAIRS_SHARE = 0.5;
 
     private EvalGenericChecks() {
         // Static only.
@@ -139,7 +146,8 @@ final class EvalGenericChecks {
     }
 
     /// Pairs left unread in a body some of whose pairs were read: in a text of the event (an element's own text or
-    /// a Data Value) with `k=v` pairs (quoted, bracketed `[k = v]` or in braces `{k=v,...}`) or JSON members, at
+    /// a Data Value) holding `k=v` pairs (quoted, bracketed `[k = v]` or in braces `{k=v,...}`) or JSON members by
+    /// its shape ([#shapedPairs]: a JSON object, or pairs covering at least half of it, not prose quoting one), at
     /// least one of which was read, those that weren't. A pair is read when its key is the Name of a Data of the
     /// event (compared without case or punctuation) or its value is some other element's text or Data Value.
     ///
@@ -150,7 +158,7 @@ final class EvalGenericChecks {
         for (final Element event : events) {
             final Facts facts = facts(event);
             for (final Text text : facts.texts()) {
-                final List<Pair> pairs = pairs(text.value());
+                final List<Pair> pairs = shapedPairs(text.value());
                 final List<Pair> read = pairs.stream().filter(pair -> facts.reads(pair, text)).toList();
                 if (read.isEmpty()) {
                     continue;
@@ -167,7 +175,8 @@ final class EvalGenericChecks {
     }
 
     /// Bodies written whole beside their parts: a text of the event (an element's own text or a Data Value, 20
-    /// characters or more) two or more of whose pairs ([#unreadPairs]) were read into the event elsewhere.
+    /// characters or more) holding pairs by its shape ([#shapedPairs]), two or more of which were read into the
+    /// event elsewhere.
     ///
     /// @param events The events.
     /// @return Each fault, `<TypeId>: <where> "<text>"`, each once, in the order found.
@@ -179,7 +188,7 @@ final class EvalGenericChecks {
                 if (text.value().length() < SHORTEST_BODY) {
                     continue;
                 }
-                final long read = pairs(text.value()).stream()
+                final long read = shapedPairs(text.value()).stream()
                         .filter(pair -> facts.readElsewhere(pair, text))
                         .count();
                 if (read >= 2) {
@@ -338,6 +347,54 @@ final class EvalGenericChecks {
 
     private static String normalised(final String name) {
         return name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    // The pairs a text holds by its shape: a JSON object's members, as the tools read a message held as JSON
+    // ([SourceTypeFields#format], from its start); else its pairs where they cover at least half of the text, so
+    // that the text is pairs (a k=v body, a trace's bracketed pairs); none in prose that merely quotes a pair or two,
+    // whatever other elements its values happen to match.
+    private static List<Pair> shapedPairs(final String text) {
+        final List<Pair> pairs = pairs(text);
+        if (pairs.isEmpty() || isJsonObject(text)) {
+            return pairs;
+        }
+        return pairsShare(text) >= PAIRS_SHARE
+                ? pairs
+                : List.of();
+    }
+
+    // Whether the text is a JSON object from its start, as the tools read a message held as JSON.
+    private static boolean isJsonObject(final String text) {
+        if (!text.strip().startsWith("{")) {
+            return false;
+        }
+        final SourceTypeFields.Held held = SourceTypeFields.format(text);
+        return SourceTypeFields.JSON.equals(held.format()) && !held.failed();
+    }
+
+    // The share of the text's characters, outside its markup and whitespace aside, its pairs cover.
+    private static double pairsShare(final String given) {
+        final String text = MARKUP.matcher(given).replaceAll(" ");
+        final BitSet covered = new BitSet(text.length());
+        for (final Pattern pattern : List.of(EQUALS_PAIR, JSON_MEMBER)) {
+            final Matcher matcher = pattern.matcher(text);
+            while (matcher.find()) {
+                covered.set(matcher.start(), matcher.end());
+            }
+        }
+        int characters = 0;
+        int inPairs = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (!Character.isWhitespace(text.charAt(i))) {
+                characters++;
+                if (covered.get(i)) {
+                    inPairs++;
+                }
+            }
+        }
+        return characters == 0
+                ? 0
+                : (double) inPairs / characters;
     }
 
     // The pairs a text holds: key=value pairs, then JSON members, outside its markup (a tag's attributes are the
