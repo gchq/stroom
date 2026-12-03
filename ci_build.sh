@@ -643,6 +643,15 @@ echo -e "docker-compose version:        [${GREEN}$(docker compose version)${NC}]
 echo -e "git version:                   [${GREEN}$(git --version)${NC}]"
 echo -e "Total memory:                  [${GREEN}$(grep -oP '^MemTotal:\s+\K.*' /proc/meminfo)${NC}]"
 
+if [[ "${DRY_RUN}" == true ]]; then
+  echo
+  echo -e "${YELLOW}------------------------------------------------------${NC}"
+  echo -e "${YELLOW}  Dry Run using fake build version ${BUILD_VERSION}${NC}"
+  echo -e "${YELLOW}  Nothing will be published${NC}"
+  echo -e "${YELLOW}------------------------------------------------------${NC}"
+  echo
+fi
+
 # Normal commit/PR/tag build
 extraBuildArgs=()
 allDockerTags=()
