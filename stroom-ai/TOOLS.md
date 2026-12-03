@@ -5535,7 +5535,9 @@ the mapping's `transform`, `time_format`, `timezone`, `map`, `default`, `repeat`
 a `for_each` group with `fields` (refused over a name/value list, 2026-11-23: each setting would be one element, its
 value in an element meaning something else, as chat 187 wrote View/Object Name=MailAccessType, Description=Bind;
 the pair form is suggested; over an old/new list, the change form); `also_data: true` keeps the field (a pair: as a Data of its name) as Data too; a `change`
-giving `placements` replaces the list), `recognised_by` (`[{when: [conditions], names: []}]`, each way an AND of conditions; a second way
+giving `placements` replaces the list; one giving `recognised_by` replaces the list too, and the result's
+`ways_dropped` says per event type how many of its ways the change dropped, with them, to send again to keep them:
+2026-12-03, eval case 140), `recognised_by` (`[{when: [conditions], names: []}]`, each way an AND of conditions; a second way
 when the type is written two ways), `drop`, `basis` (`draft`, `agent_knowledge`, `documentation`), `confidence`
 (high, medium, low), `one_type_because` and, optionally, `doubt` (why the agent is unsure of it: said to the user
 among those worth a look; 2026-11-20). A proposal with no TypeId gets the default (`TypeIds.defaultTypeId`: the
@@ -5872,8 +5874,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `listing`; proposals: `recorded`, `source_notes`, `refused`, `check`, `not_in_sample`, `listing` (no `table`:
   only confirm=true's result carries the set the user is shown, decided by the user 2026-11-23 after chats 187 to
   189, where qwen showed the check's table restyled and the confirmation's was shown after it); confirmation: `table` (and `review_id`), `confirmed_now`, `amendments` and `amended`, `check`; `read_with`,
-  `scope`, `survey`, `since_promoted`, `carried`, `other_groups`, `across_groups`, `placed_before`; `hint`; `next`
-  (`step: catalogue`, the call, then).
+  `scope`, `survey`, `since_promoted`, `carried`, `other_groups`, `across_groups`, `ways_dropped`, `placed_before`;
+  `hint`; `next` (`step: catalogue`, the call, then).
 * **Large, outside Stroom** (`CatalogueOutline`, 2026-11-20; case 68: 61k–93k): `not_in_sample` and `catalogue`
   counted (by status, TypeIds listed as they fit), the check's counts summed and `order` left out (problems, overlaps,
   uncatalogued, several kept whole); the set's `table` (its summary, `CatalogueSummary`) cut last, by lines, its first
@@ -8762,8 +8764,10 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
   * **Field descriptions**: each field is described by what it means for this source (`Descriptions`): a
     `needs_descriptions` round asks for those not yet described. A Data name read from the same source under
     several elements is asked once (seen: 224 asked for one feed, its 18 Data names once per action element); a
-    full path still overrides it. Descriptions are kept with the doc with where each field came from, and one is
-    asked for again when its source changes (seen: a description outlived the values it described).
+    full path still overrides it. Descriptions are kept with the doc with where each field came from (every row's
+    source, a list for a field shown in several rows, as TypeId is in each event type's section: 2026-12-03, eval
+    case 140, where only the last row's was kept and a rewrite asked for 27 again), and one is asked for again when
+    a row's source is none of them (seen: a description outlived the values it described).
   * The build's source notes add a "Source fields" table (`sourceFieldsMarkdown`).
   * `accept_errors` are recorded only after the user confirms in a form. One the doc records already (the same
     element and kind of message) is not put to the user again, and is said in `accept_errors_already_recorded` (seen
@@ -10505,7 +10509,7 @@ translation generator (its mapping records, `XsltComments`, `StyledXslt`, `Mappi
     roughly the same fields (`similarGroups`), `dataKey` (a Data name asked once under every element), and the kept
     descriptions blocks (`readDescriptions`, `descriptionsBlock`, `descriptionSourcesBlock`).
   * `Descriptions`: the agent's descriptions, where each field came from when described, and those to ask for
-    (`wanted`). A description is asked for again when its field's source changes.
+    (`wanted`). A description is asked for again when a row's source is none of those it was given for.
   * `EventFieldDocs`: the translation's tables (`fieldMappingMarkdown`), both halves of each mapping (where a value
     comes from, and what the sample's events got). Events are matched to rules by the generator's processing
     instruction (`ruleOf`); events no rule wrote are reported rather than dropped. `sampledEvents` reads Events
