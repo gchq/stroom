@@ -73,6 +73,36 @@ class TestCatalogueValidation {
                         + "recognised by every record");
     }
 
+    @Test
+    void aDropRuleNeedsConditionsEvenAlone() {
+        // Seen in a PEGA chat (2026-12-03): a lone drop rule with no conditions was recorded, dropping every record.
+        final EventType none = EventType.builder()
+                .typeId("Operational")
+                .title("Operational")
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+        final EventType emptyWay = EventType.builder()
+                .typeId("Heartbeats")
+                .title("Heartbeats")
+                .recognisedBy(List.of(new Way(List.of(), List.of())))
+                .drop(true)
+                .basis(EventType.USER_CONFIRMED)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .build();
+
+        assertThat(said(catalogue(null, none))).containsExactly("Operational: recognised_by is empty: a drop rule "
+                                                                + "with no conditions drops every record, so nothing "
+                                                                + "would be translated; give the conditions its "
+                                                                + "records meet");
+        assertThat(said(catalogue(null, emptyWay))).containsExactly("Heartbeats#0: this way of recognising it has no "
+                                                                    + "conditions: a drop rule with none drops every "
+                                                                    + "record");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"event.log_type", "event/log_type", "event//log_type", "event/Log/log_type",
             "event>log_type", "system"})

@@ -34,12 +34,12 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /// The checks of a catalogue that need no records: each event type's TypeId (Verb-Object, unique; a drop rule's a
-/// plain short label, [TypeIds#dropProblem]) and title
-/// (unique), its ways of being recognised (each with conditions, but for a sole event type; none on the build's
-/// source type field; capture names unique and as many as the regex's groups; XPath's regex dialect, at most
-/// [#MAX_REGEX_LENGTH] long), what it means (the event-logging schema's checks, [EventMeaning]), and its provenance
-/// (dropped only on the user's word; the draft's seed never confirmed but in the user's form). The checks against
-/// the records (overlaps, counts, uncatalogued records) are the check engine's.
+/// plain short label, [TypeIds#dropProblem]) and title (unique), its ways of being recognised (each with conditions,
+/// but for a sole event type that is not a drop rule; none on the build's source type field; capture names unique
+/// and as many as the regex's groups; XPath's regex dialect, at most [#MAX_REGEX_LENGTH] long), what it means (the
+/// event-logging schema's checks, [EventMeaning]), and its provenance (dropped only on the user's word; the draft's
+/// seed never confirmed but in the user's form). The checks against the records (overlaps, counts, uncatalogued
+/// records) are the check engine's.
 public final class CatalogueValidation {
 
     /// The longest a condition's regex may be: a way of recognising an event type tells records by a short pattern;
@@ -94,25 +94,32 @@ public final class CatalogueValidation {
         return problems;
     }
 
-    // Its ways of being recognised: conditions in each (none only for a sole event type), none on the source type
-    // field, regexes XPath runs and short, capture names unique and one a group.
+    // Its ways of being recognised: conditions in each (none only for a sole event type, never a drop rule), none on
+    // the source type field, regexes XPath runs and short, capture names unique and one a group.
     private static void ways(final Catalogue catalogue,
                              final EventType type,
                              final boolean sole,
                              final Map<String, String> names,
                              final List<Problem> problems) {
         final String id = type.typeId();
-        if (type.recognisedBy().isEmpty() && !sole) {
-            problems.add(new Problem(id, -1, "recognised_by is empty: only an event type that is its source's only "
-                                             + "one is recognised by every record; give the conditions its records "
-                                             + "meet"));
+        // A drop rule always needs conditions, even alone: one recognised by every record drops every record, and
+        // nothing is translated (seen in a PEGA chat, 2026-12-03: a lone drop rule with no conditions recorded).
+        final boolean everyRecordAllowed = sole && !type.drop();
+        if (type.recognisedBy().isEmpty() && !everyRecordAllowed) {
+            problems.add(new Problem(id, -1, type.drop()
+                    ? "recognised_by is empty: a drop rule with no conditions drops every record, so nothing would "
+                      + "be translated; give the conditions its records meet"
+                    : "recognised_by is empty: only an event type that is its source's only one is recognised by "
+                      + "every record; give the conditions its records meet"));
         }
         for (int at = 0; at < type.recognisedBy().size(); at++) {
             final int n = at;
             final Way way = type.recognisedBy().get(n);
-            if (way.when().isEmpty() && !sole) {
-                problems.add(new Problem(id, n, "this way of recognising it has no conditions: only a sole event type "
-                                                + "is recognised by every record"));
+            if (way.when().isEmpty() && !everyRecordAllowed) {
+                problems.add(new Problem(id, n, type.drop()
+                        ? "this way of recognising it has no conditions: a drop rule with none drops every record"
+                        : "this way of recognising it has no conditions: only a sole event type is recognised by "
+                          + "every record"));
             }
             final List<Condition> regexes = new ArrayList<>();
             for (final Condition condition : way.when()) {
