@@ -55,10 +55,27 @@ public final class CatalogueSteps {
     /// @param build   The build.
     /// @param streams The sample streams.
     /// @return The last catalogue_event_types answer (its `next` the plan's following step).
-    @SuppressWarnings("unchecked")
     public static Map<String, Object> cataloguedAsSeeded(final McpTestClient mcp,
                                                          final String build,
                                                          final List<?> streams) {
+        return cataloguedAsSeeded(mcp, build, streams, null);
+    }
+
+    /// As [#cataloguedAsSeeded(McpTestClient, String, List)], answering the check's `unplaced` as an agent would:
+    /// an event type whose action element needs a User (an Authenticate, say) is given the records' user field at
+    /// `User/Id` (since 2026-12-03 the seed's event types are recorded one by one, and the seed places nothing
+    /// there).
+    ///
+    /// @param mcp       The client.
+    /// @param build     The build.
+    /// @param streams   The sample streams.
+    /// @param userField The records' field holding the user, or null to place nothing.
+    /// @return The last catalogue_event_types answer (its `next` the plan's following step).
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> cataloguedAsSeeded(final McpTestClient mcp,
+                                                         final String build,
+                                                         final List<?> streams,
+                                                         final String userField) {
         final Map<String, Object> listed = mcp.json(CATALOGUE, args("build", build, "stream_ids", streams));
         dump("listed", listed);
         assertThat(listed.get("evidence")).as("the evidence of %s", listed).isInstanceOf(Map.class);
@@ -79,8 +96,14 @@ public final class CatalogueSteps {
                 saidToBeOne.add(args("op", "change", "type_id", several.get("type_id"), "one_type_because",
                         "E2E: taken as the draft seeded it"));
             }
+            Map<String, Object> last = checked;
             if (!saidToBeOne.isEmpty()) {
-                mcp.json(CATALOGUE, args("build", build, "stream_ids", streams, "proposals", saidToBeOne));
+                last = mcp.json(CATALOGUE, args("build", build, "stream_ids", streams, "proposals", saidToBeOne));
+            }
+            final List<Map<String, Object>> placed = userPlaced(last, proposals, userField);
+            if (!placed.isEmpty()) {
+                dump("placed", mcp.json(CATALOGUE, args("build", build, "stream_ids", streams, "proposals",
+                        placed)));
             }
         }
         return confirmedCatalogue(mcp, build);
@@ -123,6 +146,39 @@ public final class CatalogueSteps {
         return ((List<Map<String, Object>>) several).stream()
                 .filter(each -> Boolean.TRUE.equals(each.get("blocking")))
                 .toList();
+    }
+
+    // The changes placing the user at User/Id in each event type the check says needs a User: its seeded placements
+    // kept (a change's placements replace the list); none without a user field.
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> userPlaced(final Map<String, Object> result,
+                                                        final List<Map<String, Object>> proposals,
+                                                        final String userField) {
+        if (userField == null || !(result.get("check") instanceof final Map<?, ?> check)
+            || !(check.get("unplaced") instanceof final List<?> unplaced)) {
+            return List.of();
+        }
+        final List<Map<String, Object>> out = new ArrayList<>();
+        final List<Object> done = new ArrayList<>();
+        for (final Map<String, Object> problem : (List<Map<String, Object>>) unplaced) {
+            final Object typeId = problem.get("type_id");
+            if (done.contains(typeId) || !String.valueOf(problem.get("problem")).contains("needs one of User")) {
+                continue;
+            }
+            done.add(typeId);
+            final List<Object> placements = new ArrayList<>();
+            proposals.stream()
+                    .filter(proposal -> typeId != null && typeId.equals(proposal.get("type_id")))
+                    .findFirst()
+                    .ifPresent(proposal -> {
+                        if (proposal.get("placements") instanceof final List<?> seeded) {
+                            placements.addAll(seeded);
+                        }
+                    });
+            placements.add(Map.of("path", "User/Id", "field", userField));
+            out.add(args("op", "change", "type_id", typeId, "placements", placements));
+        }
+        return out;
     }
 
     // Whether an answer's next is to confirm the build's catalogue again (its next set, or the catch-all).

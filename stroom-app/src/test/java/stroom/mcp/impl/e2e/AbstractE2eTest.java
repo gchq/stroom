@@ -625,6 +625,17 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         return CatalogueSteps.cataloguedAsSeeded(client, build, streams);
     }
 
+    /// As [#cataloguedAsSeeded(String, List)], the records' user field placed at User/Id where the check says an
+    /// event type needs one ([CatalogueSteps#cataloguedAsSeeded(McpTestClient, String, List, String)]).
+    ///
+    /// @param build     The build.
+    /// @param streams   The sample streams.
+    /// @param userField The records' field holding the user.
+    /// @return The last catalogue_event_types answer.
+    Map<String, Object> cataloguedAsSeeded(final String build, final List<?> streams, final String userField) {
+        return CatalogueSteps.cataloguedAsSeeded(client, build, streams, userField);
+    }
+
     /// The build's survey and catalogue, where its plan has them to do, before a translation is saved into it: a
     /// translation is saved only into a build whose catalogue is confirmed (decided by the user, 2026-12-01). The
     /// build's own feed is surveyed over its raw sample streams, else as the plan's next call says; then the

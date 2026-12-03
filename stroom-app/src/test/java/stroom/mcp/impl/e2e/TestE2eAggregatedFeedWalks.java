@@ -474,7 +474,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         assertThat(strings(written, "scope")).containsExactly(firstType);
         assertThat(written).containsEntry("group", firstName);
 
-        cataloguedAsSeeded(first, List.of(stream));
+        cataloguedAsSeeded(first, List.of(stream), userField(family.firstRules()));
         final int placedBefore = client.forms().size();
         final Saved firstSaved = group(first, feed, firstName, List.of(firstType), family.firstRules(), stream);
         assertThat(formsSince(placedBefore)).anySatisfy(form -> assertThat(form.message())
@@ -540,7 +540,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> secondScoped = json("record_source_types", args("build", second, "feed", feed,
                 "reviewed", shownAgain.get("review_id"), "rows", shownAgain.get("rows"), "group", secondName));
         assertThat(strings(secondScoped, "scope")).containsExactlyElementsOf(secondTypes);
-        cataloguedAsSeeded(second, List.of(stream));
+        cataloguedAsSeeded(second, List.of(stream), userField(family.secondRules()));
         final int formsBefore = client.forms().size();
         final Saved secondSaved = group(second, feed, secondName, secondTypes, family.secondRules(), stream);
         assertThat(formsSince(formsBefore)).anySatisfy(form -> assertThat(form.message())
@@ -1042,6 +1042,23 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
             });
             return new ElicitResult(ElicitResult.Action.ACCEPT, content, null);
         };
+    }
+
+
+    // The field a group's rules write at an action element's User/Id, the records' user (as an agent would place it
+    // where the catalogue's check says an event type needs a User); null where they write none.
+    @SuppressWarnings("unchecked")
+    private static String userField(final Map<String, Object> rules) {
+        for (final Object rule : (List<Object>) rules.getOrDefault("events", List.of())) {
+            for (final Object entry : (List<Object>) ((Map<String, Object>) rule).getOrDefault("fields",
+                    List.of())) {
+                final Map<String, Object> field = (Map<String, Object>) entry;
+                if (String.valueOf(field.get("path")).endsWith("/User/Id") && field.get("field") != null) {
+                    return String.valueOf(field.get("field"));
+                }
+            }
+        }
+        return null;
     }
 
 
