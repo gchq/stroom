@@ -232,7 +232,8 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         dump("catalogue_event_types through the scope", listed);
         assertThat(jsonOf(map(listed, "evidence"))).doesNotContain(OUT_OF_SCOPE.toArray(String[]::new))
                 .doesNotContain("Executing query");
-        cataloguedAsSeeded(build, streams);
+        // The seed's Authenticate types need their user (since 2026-12-03 the seed is recorded type by type).
+        cataloguedAsSeeded(build, streams, "message.operatorId");
         assertThat(strings(map(catalogueOf(build), "scope"), "source_types"))
                 .containsExactlyInAnyOrderElementsOf(scope);
 

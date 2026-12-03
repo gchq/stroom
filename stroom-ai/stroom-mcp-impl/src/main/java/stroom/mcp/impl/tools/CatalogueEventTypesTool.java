@@ -1311,7 +1311,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         } else if (!refused.isEmpty()) {
             said.add(refused.size() + " proposal(s) NOT recorded (refused says why for each)" + (recorded
                     ? "; the rest recorded"
-                    : "") + ": correct them and send them again before confirm=true.");
+                    : "") + ": correct them and send them again before confirm=true (a regex short and anchored; "
+                     + "over long values, starts_with or contains).");
         }
         if (!check.overlaps().isEmpty()) {
             said.add(check.overlaps().size() + " overlap(s): a record two event types recognise is refused. "
