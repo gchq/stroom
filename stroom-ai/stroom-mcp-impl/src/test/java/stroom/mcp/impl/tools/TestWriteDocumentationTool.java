@@ -157,6 +157,31 @@ class TestWriteDocumentationTool {
     }
 
     @Test
+    void recordsTheCallsTimeDidntReachAreSaidInTheResult() {
+        // Decided by the user (2026-12-03): records the call's time didn't reach are said in the result, not
+        // silently missing from the documentation.
+        world.pipeline(BUILD, "Acme", "p");
+        Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("translation",
+                Map.of("mapping", Map.of()))));
+        Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
+                .thenReturn("The generated section.");
+        final List<Map<String, Object>> notReached = List.of(Map.of("stream", 7, "part", 29, "record", 4));
+        Mockito.when(world.sections.takeCut(any())).thenReturn(Optional.of(new SteppedSamples.Sample(
+                new PipelineStepping.Outputs(Map.of("7:1", "<Events/>"), Map.of(), true), "Stepped ...", notReached,
+                5, true, true, 7)));
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
+                "markdown", "# Acme\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
+
+        final Map<String, Object> result = world.call(tool, context, DocumentationWorld.args(args));
+
+        assertThat(result).containsEntry("written", "created")
+                .containsEntry("records_not_reached", notReached)
+                .containsEntry("records_not_tried", 5);
+        assertThat(String.valueOf(result.get("stepping_stopped"))).contains("6 of the 7 records chosen")
+                .contains("Call write_documentation again with the same arguments to carry on");
+    }
+
+    @Test
     void descriptionsSentWithoutThePipelineAreRefusedPlainly() {
         // Seen in testing: field_descriptions sent alone (no pipeline_uuid, no markdown) failed with a
         // NullPointerException.

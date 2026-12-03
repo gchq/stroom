@@ -77,6 +77,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -106,6 +107,8 @@ class FieldMappingSections {
     private final ReferenceEvaluation referenceEvaluation;
     private final Provider<DocumentAccess> documentAccessProvider;
     private final SteppedSamples steppedSamples;
+    // The survey's records a call's time cut short, by the session, for the call's result to say.
+    private final Map<String, SteppedSamples.Sample> cuts = new ConcurrentHashMap<>();
     // Gives the feeds a build is for; none in tests that make this themselves.
     private Provider<BuildPlan> planProvider;
     // Tells each XSLT's stage; none in tests that make this themselves.
@@ -182,10 +185,12 @@ class FieldMappingSections {
     /// the agent: the Field mapping documents the translation's Events only.
     ///
     /// @param context   The call's context.
+    /// @param build     The build, whose survey chooses the records stepped ([SteppedSamples]).
     /// @param pipeline  The pipeline documented.
     /// @param streamIds The sample raw streams.
     /// @return The section; empty where the pipeline inherits no XSLT after its translation.
     Optional<String> decorationSection(final ToolCallContext context,
+                                       final String build,
                                        final PipelineDoc pipeline,
                                        final List<Long> streamIds) {
         final SteppedPipeline loaded = load(pipeline.getUuid());
@@ -205,7 +210,7 @@ class FieldMappingSections {
                     .append(templateNamed(loaded, doc.setBy()).map(this::linked).orElse("'" + doc.setBy() + "'"))
                     .append(": the template's, so a change to it is made there.\n\n")
                     .append("- Lookups: ").append(lookupsOf(context, doc, loaded)).append('\n')
-                    .append("- Events paths it adds: ").append(pathsAdded(context, loaded, doc, streamIds))
+                    .append("- Events paths it adds: ").append(pathsAdded(context, build, loaded, doc, streamIds))
                     .append('\n');
         }
         return Optional.of(section.toString());
@@ -246,10 +251,12 @@ class FieldMappingSections {
     // The Events paths an XSLT after the translation adds: in the Events it writes for the records stepped, not in
     // those it reads, at most MAX_PATHS named.
     private String pathsAdded(final ToolCallContext context,
+                              final String build,
                               final SteppedPipeline pipeline,
                               final TranslationDoc doc,
                               final List<Long> streamIds) {
-        final PipelineStepping.Outputs stepped = steppedOutputs(context, pipeline, streamIds, doc.element(), null);
+        final PipelineStepping.Outputs stepped = steppedOutputs(context, pipeline, streamIds, doc.element(), null,
+                build);
         final Set<String> read = eventPaths(stepped.inputs().values());
         final Set<String> written = eventPaths(stepped.outputs().values());
         written.removeAll(read);
@@ -361,13 +368,15 @@ class FieldMappingSections {
                 .orElseThrow(() -> new ToolRefusal("The pipeline's XSLT '" + own.doc().getName() + "' can't be "
                                                    + "read"));
         final SteppedPipeline loaded = load(pipelineUuid);
-        final Map<String, String> outputs = outputMap(context, loaded, streamIds, own.element(), null);
+        final SteppedSamples.Sample sampled = sampled(context, loaded, streamIds, own.element(), null, build);
+        final Map<String, String> outputs = sampled.outputs().outputs();
         final List<XmlElement> events = EventFieldDocs.sampledEvents(new ArrayList<>(outputs.values()));
         if (events.isEmpty()) {
             throw new ToolRefusal(noEvents(context, loaded, streamIds, own.element(), code, outputs.size()));
         }
-        return countsLine(outputs) + WrittenEventDocs.writtenEventsMarkdown(codeSchema(context, build, code), events,
-                layout, described);
+        return withCut(NullSafe.string(sampled.said()) + countsLine(outputs)
+                       + WrittenEventDocs.writtenEventsMarkdown(codeSchema(context, build, code), events, layout,
+                described), sampled, context);
     }
 
     /// The Field mapping section of a CEF pipeline whose XSLT keeps no plan: what its lines carry, from the Events they
@@ -631,11 +640,11 @@ class FieldMappingSections {
         }
         final SteppedPipeline loaded = load(pipeline.getUuid());
         final Map<String, String> markedCode = Map.of(kept.element(), marked.xslt());
-        // The streams' first records and the build's survey examples beyond them (asked for by the user: seen in
-        // chat 173, a stream's rarer kinds documented "(not in the sample)" from its first 200 records alone); a
-        // group's own records, those it passes over stepped past.
-        final PipelineStepping.Outputs sampled = steppedOutputs(context, loaded, streamIds, kept.element(),
-                markedCode, build);
+        // The records the build's survey chooses, one or two of each kind of event it found (decided by the user,
+        // 2026-12-03); the streams' first records without one; a group's own records, those it passes over stepped
+        // past.
+        final SteppedSamples.Sample sample = sampled(context, loaded, streamIds, kept.element(), markedCode, build);
+        final PipelineStepping.Outputs sampled = sample.outputs();
         final Map<String, String> outputs = sampled.outputs();
         final Optional<String> drift = mappingDrift.drift(kept);
         // An XSLT that isn't what its mapping generates (edited by hand) is documented as it runs: its own events,
@@ -655,7 +664,7 @@ class FieldMappingSections {
         final long unmarked = events.stream().filter(event -> EventFieldDocs.ruleOf(event) == null).count();
         String section = (group
                 ? groupLine(module)
-                : "") + countsLine(outputs, group
+                : "") + NullSafe.string(sample.said()) + countsLine(outputs, group
                 ? mapping
                 : null, sampled.passedOver()) + feedsLine(build, outputs)
                          + (drift.isPresent() && unmarked * 2 > events.size()
@@ -673,7 +682,24 @@ class FieldMappingSections {
                        + " The values and counts above are of the XSLT as it runs; where it reads them from is the "
                        + "mapping's.\n";
         }
-        return section;
+        return withCut(section, sample, context);
+    }
+
+    // The section with what the call's time cut short of the records chosen, remembered for the call's result.
+    private String withCut(final String section, final SteppedSamples.Sample sample, final ToolCallContext context) {
+        if (!sample.outputs().stopped()) {
+            cuts.remove(context.session().id());
+            return section;
+        }
+        cuts.put(context.session().id(), sample);
+        return section.stripTrailing() + "\n\n" + sample.cutNote();
+    }
+
+    /// @param context The call's context.
+    /// @return The records chosen that the session's last Field mapping section was cut short of by the call's time,
+    /// taken (said once); empty where it stepped them all.
+    Optional<SteppedSamples.Sample> takeCut(final ToolCallContext context) {
+        return Optional.ofNullable(cuts.remove(context.session().id()));
     }
 
     // The plan's tables, with the values the pipeline writes for the sample Events (stepping sends nothing).
@@ -1019,15 +1045,25 @@ class FieldMappingSections {
         return steppedOutputs(context, pipeline, streamIds, element, code, null);
     }
 
-    // Each record's output and input at the element, up to RECORDS spread over the streams and the build's survey
-    // examples beyond them, within the call's time limit, and whether that ran out first: as stepped earlier in the
-    // session where nothing they depend on has changed.
+    // Each record's output and input at the element, the records the build's survey chooses ([SteppedSamples]) or,
+    // without one, up to RECORDS spread over the streams, within the call's time limit, and whether that ran out
+    // first: as stepped earlier in the session where nothing they depend on has changed.
     private PipelineStepping.Outputs steppedOutputs(final ToolCallContext context,
                                                     final SteppedPipeline pipeline,
                                                     final List<Long> streamIds,
                                                     final String element,
                                                     final Map<String, String> code,
                                                     final String build) {
+        return sampled(context, pipeline, streamIds, element, code, build).outputs();
+    }
+
+    // As steppedOutputs, with which records were stepped and where the call's time ran out.
+    private SteppedSamples.Sample sampled(final ToolCallContext context,
+                                          final SteppedPipeline pipeline,
+                                          final List<Long> streamIds,
+                                          final String element,
+                                          final Map<String, String> code,
+                                          final String build) {
         try {
             return PipelineStepping.withinTimeLimit(context, () -> steppedSamples.stepped(context, pipeline,
                     streamIds, element, code, RECORDS, build));

@@ -45,9 +45,10 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// The records the documentation is written from: the streams' first records and the build's survey examples beyond
-/// them, kept for the session while nothing they depend on changes. Seen in chat 173: a stream of 10,000 records
-/// documented from its first 200, and the same 200 stepped again in each of some 20 rounds of field descriptions.
+/// The records the documentation is written from: those the build's survey chooses (one or two of each shape), or the
+/// streams' first records without one, kept for the session while nothing they depend on changes. Seen in chat 173:
+/// a stream of 10,000 records documented from its first 200, and the same 200 stepped again in each of some 20 rounds
+/// of field descriptions.
 class TestSteppedSamples {
 
     private static final DocRef XSLT = new DocRef(XsltDoc.TYPE, "x1");
@@ -108,21 +109,104 @@ class TestSteppedSamples {
 
     @Test
     @SuppressWarnings("unchecked")
-    void theSurveysExamplesBeyondTheFirstRecordsAreSteppedToo() {
+    void theSurveysRecordsAreSteppedInPlaceOfTheStreamsFirstRecords() {
+        // Decided by the user (2026-12-03): with a survey, the records stepped are chosen for coverage, not the
+        // streams' first records.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         shapes.put("row:a", shape("row:a", "a", 1));
         shapes.put("row:b", shape("row:b", "b", 4500));
         keepsASurvey(shapes);
-        Mockito.when(stepping.outputsAt(any(), any(), anyString(), any())).thenReturn(outputs(false, "7:4500"));
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any()))
+                .thenReturn(located(false, 2, "7:1", "7:4500"));
 
-        final PipelineStepping.Outputs stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
+        final SteppedSamples.Sample stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
                 200, BUILD);
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping).outputsAt(any(), located.capture(), anyString(), any());
-        // The example among the first records isn't stepped again.
-        assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(4500L);
-        assertThat(stepped.outputs()).containsOnlyKeys("7:0", "7:1", "7:4500");
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any());
+        assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(1L, 4500L);
+        Mockito.verify(stepping, Mockito.never()).outputs(any(), any(), any(), anyString(), any(), anyInt());
+        assertThat(stepped.outputs().outputs()).containsOnlyKeys("7:1", "7:4500");
+        assertThat(stepped.said()).contains("2 records, one or two of each of the 2 kinds of event (shapes)")
+                .contains("(1 streams surveyed)");
+    }
+
+    @Test
+    void theStreamsFirstRecordsAreSteppedWhereTheSurveyKeptNoLocations() {
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        // A survey kept before shapes kept locations, with no examples.
+        shapes.put("row:a", new LinkedHashMap<>(Map.of("signature", "row:a", "count", 1, "streams", List.of(7L),
+                "examples", List.of())));
+        keepsASurvey(shapes);
+
+        final SteppedSamples.Sample stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
+                200, BUILD);
+
+        Mockito.verify(stepping).outputs(any(), any(), any(), anyString(), any(), anyInt());
+        Mockito.verify(stepping, Mockito.never()).outputsAt(any(), any(), any(), anyString(), any());
+        assertThat(stepped.said()).isNull();
+        assertThat(stepped.outputs().outputs()).containsOnlyKeys("7:0", "7:1");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSurveysRecordsTheCallsTimeCutShortAreCarriedOnFromWhereTheyStopped() {
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("row:a", shape("row:a", "a", 1));
+        shapes.put("row:b", shape("row:b", "b", 2));
+        shapes.put("row:c", shape("row:c", "c", 900_000));
+        keepsASurvey(shapes);
+        final PipelineStepping.Located cut = new PipelineStepping.Located(new PipelineStepping.Outputs(
+                new LinkedHashMap<>(Map.of("7:1", "<Events/>", "7:2", "<Events/>")), Map.of(), true), 2,
+                List.of(Map.of("stream", 7L, "part", 0L, "record", 900_000L, "capture_reached",
+                        Map.of("part", 0L, "record", 500_000L))), true);
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any()))
+                .thenReturn(cut, located(false, 1, "7:900000"));
+
+        final SteppedSamples.Sample first = samples.stepped(context, pipeline, List.of(7L), "translation", null,
+                200, BUILD);
+        assertThat(first.outputs().stopped()).isTrue();
+        assertThat(first.carriesOn()).isTrue();
+        assertThat(first.cutNote())
+                .contains("1 of the 3 records chosen were not stepped")
+                .contains("had not reached part 0 record 900000 (it had got to part 0 record 500000)")
+                .contains("Call write_documentation again with the same arguments to carry on")
+                .contains("Stroom's capture of it carries on");
+
+        final SteppedSamples.Sample second = samples.stepped(context, pipeline, List.of(7L), "translation", null,
+                200, BUILD);
+
+        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), located.capture(), anyString(), any());
+        // Only the record not reached is stepped again.
+        assertThat(located.getAllValues().get(1)).extracting(StepLocation::getRecordIndex)
+                .containsExactly(900_000L);
+        assertThat(second.outputs().stopped()).isFalse();
+        assertThat(second.outputs().outputs()).containsOnlyKeys("7:1", "7:2", "7:900000");
+        assertThat(second.cutNote()).isEmpty();
+
+        // All stepped: kept, not stepped again.
+        samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
+        Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), any(), anyString(), any());
+    }
+
+    @Test
+    void aCutNoteSaysACallMadeAgainCarriesOnOnlyWhereItDoes() {
+        final PipelineStepping.Outputs stopped = new PipelineStepping.Outputs(Map.of("7:1", "<Events/>"), Map.of(),
+                true);
+        final SteppedSamples.Sample notKept = new SteppedSamples.Sample(stopped, "Stepped ...", List.of(), 4, false,
+                false, 5);
+        assertThat(notKept.cutNote()).contains("4 of the 5 records chosen were not stepped")
+                .contains("A call made again steps the records from the start again.")
+                .doesNotContain("carry on");
+        final SteppedSamples.Sample sessionNotKept = new SteppedSamples.Sample(stopped, "Stepped ...", List.of(), 4,
+                true, false, 5);
+        assertThat(sessionNotKept.cutNote()).contains("to carry on: the records stepped are kept for this session.")
+                .doesNotContain("capture of it carries on");
+        final SteppedSamples.Sample head = new SteppedSamples.Sample(stopped, null, List.of(), 0, false);
+        assertThat(head.cutNote()).contains("the values above come from 1 records");
+        assertThat(new SteppedSamples.Sample(new PipelineStepping.Outputs(Map.of(), Map.of(), false), null,
+                List.of(), 0, false).cutNote()).isEmpty();
     }
 
     @Test
@@ -138,24 +222,23 @@ class TestSteppedSamples {
                 List.of(new SourceTypeRows.Row("SecurityEvent", SourceTypeRows.VALUE, "SecurityEvent"),
                         new SourceTypeRows.Row("AuditLogs", SourceTypeRows.VALUE, "AuditLogs")),
                 List.of("AuditLogs"))));
-        Mockito.when(stepping.outputsAt(any(), any(), anyString(), any())).thenReturn(new PipelineStepping.Outputs(
-                Map.of("7:4500", "<Events/>"), Map.of(), false, 0));
-        Mockito.when(stepping.outputs(any(), any(), any(), anyString(), any(), anyInt()))
-                .thenReturn(new PipelineStepping.Outputs(Map.of("7:9", "<Events/>"), Map.of(), false, 9));
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any())).thenReturn(
+                new PipelineStepping.Located(new PipelineStepping.Outputs(Map.of("7:4500", "<Events/>"), Map.of(),
+                        false, 9), 1, List.of(), false));
 
-        final PipelineStepping.Outputs stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
+        final SteppedSamples.Sample stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
                 200, BUILD);
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping).outputsAt(any(), located.capture(), anyString(), any());
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any());
         assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(4500L);
         // The records passed over while stepping are counted, for the section to say.
-        assertThat(stepped.passedOver()).isEqualTo(9);
+        assertThat(stepped.outputs().passedOver()).isEqualTo(9);
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void everySurveyShapeHasAnExampleSteppedBeforeASecondOfAny() {
+    void everySurveyShapeHasARecordSteppedBeforeASecondOfAny() {
         // Seen 2026-12-03: 40 shapes, 2 examples each (the default examples_per_shape), 80 locations; the most
         // stepped were taken in the survey's shape order, so the last 10 shapes' records were never stepped.
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
@@ -167,14 +250,15 @@ class TestSteppedSamples {
                             Map.of("text", "{}", "location", Map.of("stream", 100 + i, "part", 0, "record", 1))))));
         }
         keepsASurvey(shapes);
-        Mockito.when(stepping.outputsAt(any(), any(), anyString(), any())).thenReturn(outputs(false));
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any())).thenReturn(located(false, 80));
 
         samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping).outputsAt(any(), located.capture(), anyString(), any());
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any());
         assertThat(located.getValue().stream().map(StepLocation::getMetaId).distinct().toList())
                 .as("streams of the shapes stepped").hasSize(40);
+        assertThat(located.getValue()).hasSize(80);
     }
 
     // Keeps the build's survey of the feed, with its shapes.
@@ -202,6 +286,10 @@ class TestSteppedSamples {
         return new LinkedHashMap<>(Map.of("signature", signature, "count", 1, "streams", List.of(7L),
                 "examples", List.of(Map.of("text", text, "location", Map.of("stream", 7, "part", 0,
                         "record", record)))));
+    }
+
+    private static PipelineStepping.Located located(final boolean stopped, final int stepped, final String... keys) {
+        return new PipelineStepping.Located(outputs(stopped, keys), stepped, List.of(), false);
     }
 
     private static PipelineStepping.Outputs outputs(final boolean stopped, final String... keys) {

@@ -44,7 +44,15 @@ final class SampleCover {
     /// @return The streams, in the order picked (each holding the most shapes not yet held), and how many shapes
     /// they hold of how many.
     static Cover of(final List<Map<String, Object>> states, final int most) {
-        final Map<String, Set<Long>> shapes = shapeStreams(states);
+        return ofShapes(shapeStreams(states), most);
+    }
+
+    /// As [#of], over shapes' streams already read from the survey states.
+    ///
+    /// @param shapes Each shape's streams, by the shape.
+    /// @param most   The most streams.
+    /// @return The streams, in the order picked, and how many shapes they hold of how many.
+    static Cover ofShapes(final Map<String, Set<Long>> shapes, final int most) {
         final Set<String> left = new LinkedHashSet<>(shapes.keySet());
         left.removeIf(shape -> shapes.get(shape).isEmpty());
         final List<Long> picked = new ArrayList<>();

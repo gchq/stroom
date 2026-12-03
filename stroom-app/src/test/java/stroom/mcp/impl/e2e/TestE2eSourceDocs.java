@@ -208,8 +208,11 @@ class TestE2eSourceDocs extends AbstractE2eTest {
         final String section = String.valueOf(written.getOrDefault("field_mapping", ""));
         assertThat(section).as("the field mapping lists each source field with what the documentation says")
                 .contains("### Source fields", "`0xC000006A`: failed: bad password");
-        assertThat(section.lines().findFirst().orElse("")).as("the section says which records its counts are of")
-                .startsWith("Counts are of ").contains("of stream " + raw);
+        // The records stepped are chosen from the build's survey (decided by the user, 2026-12-03), said first.
+        assertThat(section.lines().findFirst().orElse("")).as("the section says which records were stepped")
+                .startsWith("Stepped records chosen from the build's survey: ");
+        assertThat(section).as("the section says which records its counts are of")
+                .containsPattern("Counts are of \\d+ sample records \\([^)]*of stream " + raw);
         final String folder = "System/E2E Feeds/srcdocs";
         final Map<String, Object> result = agreed("promote_build", args("build", build, "destinations", Map.of(
                 "Feed", folder, "Pipeline", folder, "XSLT", folder, "TextConverter", folder)));

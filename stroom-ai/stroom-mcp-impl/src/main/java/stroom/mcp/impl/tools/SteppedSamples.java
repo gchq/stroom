@@ -16,12 +16,9 @@
 
 package stroom.mcp.impl.tools;
 
-import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.documents.DocumentAccess;
-import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
-import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.docref.DocRef;
 import stroom.docstore.shared.AbstractDoc;
 import stroom.documentation.shared.DocumentationDoc;
@@ -39,30 +36,30 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.LongSupplier;
 
-/// The records the documentation's Field mapping is written from, stepped through the pipeline: the sample streams'
-/// first records, and the build's survey examples beyond them, so each kind of event the survey found has its own
-/// values (asked for by the user: seen in chat 173, a NetScaler stream of 10,000 records documented from its first
-/// 200, its rarer kinds' fields all "(not in the sample)").
+/// The records the documentation's Field mapping is written from, stepped through the pipeline. Where the build has a
+/// survey that kept where its kinds of event (shapes) are, they are the records [SurveySteps] chooses for coverage:
+/// one or two of each shape, from the survey's streams that hold them, each stream captured once (decided by the user,
+/// 2026-12-03: seen in user testing, a 24-hour sample of 1,000 streams surveyed, and the documentation stepped the
+/// first 200 records of 10 streams and 60 survey examples, most rules then "(no sample record reaches this rule)").
+/// Without one, the sample streams' first records ([PipelineStepping#outputs]).
 ///
 /// What was stepped is kept for the session, so the documentation's later rounds (a call a round of field
-/// descriptions) don't step the same records again (seen there: some 20 rounds, each stepping the same 200 records).
-/// Kept by everything the steps depend on: the pipeline and every document it runs, by version, the code stepped in
-/// place of an element's own, the streams, the element and the survey's records; a run the call's time cut short is
-/// not kept.
+/// descriptions) don't step the same records again (seen in chat 173: some 20 rounds, each stepping the same 200
+/// records). Kept by everything the steps depend on: the pipeline and every document it runs, by version, the code
+/// stepped in place of an element's own, the streams, the element and the records chosen. The survey's records a call's
+/// time cut short are kept as far as they got, with the stepping session of the stream it stopped in, so a call made
+/// again carries on from there; the streams' first records cut short are not kept.
 @Singleton
 class SteppedSamples {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SteppedSamples.class);
 
-    /// The most survey examples stepped besides the streams' first records.
-    static final int MAX_SURVEY_RECORDS = 60;
     /// How long a session's stepped records are kept.
     static final Duration TTL = Duration.ofHours(4);
     // The most steppings kept for a session, and the most sessions kept: the oldest forgotten first.
@@ -112,118 +109,86 @@ class SteppedSamples {
     /// @param streamIds The sample streams.
     /// @param element   The element whose output and input are read.
     /// @param code      Code to step in place of an element's own, by element, or null.
-    /// @param cap       The most of the streams' first records stepped.
-    /// @param build     The build whose survey examples are stepped too, or null for none.
-    /// @return The records' outputs and inputs by record key, and whether the call's time ran out first: as kept
-    /// earlier in the session where nothing they depend on has changed.
-    PipelineStepping.Outputs stepped(final ToolCallContext context,
-                                     final SteppedPipeline pipeline,
-                                     final List<Long> streamIds,
-                                     final String element,
-                                     final Map<String, String> code,
-                                     final int cap,
-                                     final String build) {
-        final List<StepLocation> surveyed = surveyLocations(build, stepping.groupScope(pipeline).orElse(null));
-        final String key = key(pipeline, streamIds, element, code, cap, surveyed);
+    /// @param cap       The most of the streams' first records stepped, where the build's survey gives no records.
+    /// @param build     The build whose survey chooses the records, or null for the streams' first records.
+    /// @return The records' outputs and inputs by record key, whether the call's time ran out first, which records
+    /// they are and where the time ran out: as kept earlier in the session where nothing they depend on has changed,
+    /// a survey's records cut short carried on from where they got to.
+    Sample stepped(final ToolCallContext context,
+                   final SteppedPipeline pipeline,
+                   final List<Long> streamIds,
+                   final String element,
+                   final Map<String, String> code,
+                   final int cap,
+                   final String build) {
+        final SurveySteps.Plan plan = SurveySteps.of(surveyStates(build),
+                stepping.groupScope(pipeline).orElse(null), SurveySteps.MOST_RECORDS);
+        final List<StepLocation> chosen = plan.locations();
+        final String key = key(pipeline, streamIds, element, code, cap, chosen);
         final String session = context.session().id();
         final Kept earlier = key == null
                 ? null
                 : NullSafe.map(kept.get(session)).get(key);
-        if (earlier != null && clock.getAsLong() - earlier.atMs() < TTL.toMillis()) {
+        final boolean fresh = earlier != null && clock.getAsLong() - earlier.atMs() < TTL.toMillis();
+        if (fresh && !earlier.sample().outputs().stopped()) {
             LOGGER.debug("Stepped records for {} reused", pipeline.name());
-            return earlier.outputs();
+            return earlier.sample();
         }
-        final PipelineStepping.Outputs first = stepping.outputs(context, pipeline, streamIds, element, code, cap);
-        PipelineStepping.Outputs all = first;
-        if (!first.stopped() && !surveyed.isEmpty()) {
-            final List<StepLocation> beyond = surveyed.stream()
-                    .filter(location -> !first.outputs().containsKey(SteppingWalks.recordKey(location.getMetaId(),
-                            location)))
-                    .toList();
-            final PipelineStepping.Outputs more = stepping.outputsAt(pipeline, beyond, element, code);
-            all = merged(first, more);
+        if (chosen.isEmpty()) {
+            final PipelineStepping.Outputs first = stepping.outputs(context, pipeline, streamIds, element, code, cap);
+            if (key != null && !first.stopped()) {
+                keep(session, key, new Kept(new Sample(first, null, List.of(), 0, false), 0, clock.getAsLong()));
+            }
+            return new Sample(first, null, List.of(), 0, false);
         }
-        if (key != null && !all.stopped()) {
-            kept.computeIfAbsent(session, k -> Collections.synchronizedMap(new LinkedHashMap<>(4, 0.75F, true) {
-                @Override
-                protected boolean removeEldestEntry(final Map.Entry<String, Kept> eldest) {
-                    return size() > PER_SESSION;
-                }
-            })).put(key, new Kept(all, clock.getAsLong()));
+        // A survey's records cut short in an earlier call: carried on from the first not stepped.
+        final int from = fresh
+                ? earlier.stepped()
+                : 0;
+        final PipelineStepping.Located more = stepping.outputsAt(context, pipeline, chosen.subList(from,
+                chosen.size()), element, code);
+        final PipelineStepping.Outputs all = fresh
+                ? merged(earlier.sample().outputs(), more.outputs())
+                : more.outputs();
+        final int stepped = from + more.stepped();
+        final boolean cut = all.stopped();
+        final Sample sample = new Sample(all, plan.said(), more.notReached(), cut
+                ? chosen.size() - stepped - more.notReached().size()
+                : 0, cut && key != null, more.sessionKept(), chosen.size());
+        if (key != null) {
+            keep(session, key, new Kept(sample, stepped, clock.getAsLong()));
         }
-        return all;
+        return sample;
     }
 
-    // The build's survey examples' locations (survey_feed's `location`s), in stream and record order, at most
-    // MAX_SURVEY_RECORDS, one of each shape before a second of any (seen 2026-12-03: the limit taken in shape order
-    // left the last 10 of 40 shapes with none); none without a build or a survey. A source type group's pipeline's are those of its own
-    // source types (seen in eval case 134, 2026-12-01: 4 of 32 survey examples stepped for an aggregated feed's group
-    // were its own, the others' left out only after the limit was taken).
-    private List<StepLocation> surveyLocations(final String build, final SourceTypeScope scope) {
+    private void keep(final String session, final String key, final Kept stepped) {
+        kept.computeIfAbsent(session, k -> Collections.synchronizedMap(new LinkedHashMap<>(4, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(final Map.Entry<String, Kept> eldest) {
+                return size() > PER_SESSION;
+            }
+        })).put(key, stepped);
+    }
+
+    // The build's survey states, one a feed; none without a build or a survey, or where they can't be read.
+    private List<Map<String, Object>> surveyStates(final String build) {
         if (NullSafe.isBlankString(build)) {
             return List.of();
         }
-        final List<Set<List<Long>>> found = new ArrayList<>();
+        final List<Map<String, Object>> states = new ArrayList<>();
         try {
             for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
                 if (DocumentationDoc.TYPE.equals(doc.type()) && StroomBuildFacts.isSurvey(doc.name())) {
                     documentAccessProvider.get().read(doc.docRef(), DocumentationDoc.class)
                             .map(read -> SurveyDoc.readState(BuildRecords.bodyText(read)))
-                            .ifPresent(state -> JsonValues.mapOrEmpty(state.get("shapes")).values()
-                                    .forEach(shape -> found.add(examples(shape, scope))));
+                            .ifPresent(states::add);
                 }
             }
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("No survey examples read for build {}: {}", build, e.getMessage()));
+            LOGGER.debug(() -> LogUtil.message("No survey read for build {}: {}", build, e.getMessage()));
             return List.of();
         }
-        final Map<List<Long>, StepLocation> sorted = new TreeMap<>((a, b) -> {
-            for (int i = 0; i < a.size(); i++) {
-                final int compared = Long.compare(a.get(i), b.get(i));
-                if (compared != 0) {
-                    return compared;
-                }
-            }
-            return 0;
-        });
-        firstOfEachShape(found).stream().limit(MAX_SURVEY_RECORDS).forEach(location -> sorted.put(location,
-                new StepLocation(location.get(0), location.get(1), location.get(2))));
-        return new ArrayList<>(sorted.values());
-    }
-
-    // Each shape's first location, then each shape's second, and so on: the same location once.
-    private static List<List<Long>> firstOfEachShape(final List<Set<List<Long>>> shapes) {
-        final Set<List<Long>> ordered = new LinkedHashSet<>();
-        final List<List<List<Long>>> lists = shapes.stream().map(List::copyOf).toList();
-        final int most = lists.stream().mapToInt(List::size).max().orElse(0);
-        for (int round = 0; round < most; round++) {
-            for (final List<List<Long>> locations : lists) {
-                if (round < locations.size()) {
-                    ordered.add(locations.get(round));
-                }
-            }
-        }
-        return new ArrayList<>(ordered);
-    }
-
-    // A shape's examples' locations, those of the scope's source types where a scope is given.
-    private static Set<List<Long>> examples(final Object shape, final SourceTypeScope scope) {
-        final Set<List<Long>> found = new LinkedHashSet<>();
-        if (!(shape instanceof final Map<?, ?> map) || scope != null && !scope.shapeInScope(map)) {
-            return found;
-        }
-        for (final Map<String, Object> example : JsonValues.maps(map.get("examples"))) {
-            if ((scope == null || scope.exampleInScope(example))
-                && example.get("location") instanceof final Map<?, ?> location
-                && location.get("stream") instanceof final Number stream
-                && location.get("record") instanceof final Number record) {
-                final long part = location.get("part") instanceof final Number number
-                        ? number.longValue()
-                        : 0L;
-                found.add(List.of(stream.longValue(), part, record.longValue()));
-            }
-        }
-        return found;
+        return states;
     }
 
     // What the steps depend on, as one key; null when a document's version can't be read (then nothing is kept).
@@ -232,7 +197,7 @@ class SteppedSamples {
                        final String element,
                        final Map<String, String> code,
                        final int cap,
-                       final List<StepLocation> surveyed) {
+                       final List<StepLocation> chosen) {
         try {
             final List<Object> parts = new ArrayList<>();
             parts.add(pipeline.ref().getUuid());
@@ -249,7 +214,7 @@ class SteppedSamples {
             parts.add(List.copyOf(streamIds));
             parts.add(element);
             parts.add(cap);
-            parts.add(surveyed.stream()
+            parts.add(chosen.stream()
                     .map(location -> location.getMetaId() + ":" + location.getPartIndex() + ":"
                                      + location.getRecordIndex())
                     .toList());
@@ -282,7 +247,83 @@ class SteppedSamples {
     // --------------------------------------------------------------------------------
 
 
-    private record Kept(PipelineStepping.Outputs outputs, long atMs) {
+    /// Records stepped for the documentation.
+    ///
+    /// @param outputs     Their outputs and inputs by record key, and whether the call's time ran out first.
+    /// @param said        The line saying which records they are ([SurveySteps.Plan#said()]), or null for the
+    ///                    streams' first records.
+    /// @param notReached  The record whose step the call's time ran out in, with how far Stroom's capture had got.
+    /// @param notTried    How many of the records chosen weren't stepped for the call's time, besides those.
+    /// @param carriesOn   True if a call made again carries on from where this one stopped (the records stepped
+    ///                    are kept for the session).
+    /// @param sessionKept True if the stepping session of the stream it stopped in is kept too, so Stroom's capture
+    ///                    of it carries on.
+    /// @param chosen      How many records were chosen to step.
+    record Sample(PipelineStepping.Outputs outputs,
+                  String said,
+                  List<Map<String, Object>> notReached,
+                  int notTried,
+                  boolean carriesOn,
+                  boolean sessionKept,
+                  int chosen) {
+
+        /// Records stepped that aren't a survey's.
+        ///
+        /// @param outputs    Their outputs and inputs by record key, and whether the call's time ran out first.
+        /// @param said       Null.
+        /// @param notReached None.
+        /// @param notTried   0.
+        /// @param carriesOn  False.
+        Sample(final PipelineStepping.Outputs outputs,
+               final String said,
+               final List<Map<String, Object>> notReached,
+               final int notTried,
+               final boolean carriesOn) {
+            this(outputs, said, notReached, notTried, carriesOn, false, outputs.outputs().size());
+        }
+
+        /// @return What a section says of records the call's time cut short, ending with a blank line; empty for
+        /// records all stepped.
+        String cutNote() {
+            if (!outputs.stopped()) {
+                return "";
+            }
+            final StringBuilder note = new StringBuilder("Note: Stepping stopped at this session's time limit for a "
+                                                         + "call");
+            if (said != null) {
+                note.append(String.format(Locale.ROOT, ": %,d of the %,d records chosen were not stepped, so a "
+                                                       + "rule only they reach shows no sample record here",
+                        notTried + notReached.size(), chosen));
+            } else {
+                note.append(String.format(Locale.ROOT, ", so the values above come from %,d records",
+                        outputs.outputs().size()));
+            }
+            if (!notReached.isEmpty()) {
+                final Map<String, Object> at = notReached.getFirst();
+                note.append(". Stroom's capture of stream ").append(at.get("stream")).append(" had not reached part ")
+                        .append(at.get("part")).append(" record ").append(at.get("record"));
+                if (at.get("capture_reached") instanceof final Map<?, ?> reached) {
+                    note.append(" (it had got to part ").append(reached.get("part")).append(" record ")
+                            .append(reached.get("record")).append(')');
+                }
+            }
+            note.append(". ");
+            if (carriesOn) {
+                note.append("Call ").append(WriteDocumentationTool.NAME).append(" again with the same arguments to "
+                                                                              + "carry on: the records stepped are "
+                                                                              + "kept for this session");
+                note.append(sessionKept
+                        ? ", and the stepping session of the stream it stopped in is kept, so Stroom's capture of "
+                          + "it carries on from where it got to."
+                        : ".");
+            } else {
+                note.append("A call made again steps the records from the start again.");
+            }
+            return note.append("\n\n").toString();
+        }
+    }
+
+    private record Kept(Sample sample, int stepped, long atMs) {
 
     }
 }

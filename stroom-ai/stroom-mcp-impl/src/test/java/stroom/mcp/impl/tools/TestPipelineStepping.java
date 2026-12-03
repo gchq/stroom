@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.processing.MergedPipeline;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.stepping.StepLocation;
 
@@ -97,6 +98,53 @@ class TestPipelineStepping {
 
         assertThat(outputs.outputs()).containsOnlyKeys("7:7");
         assertThat(outputs.passedOver()).isEqualTo(1);
+    }
+
+    @Test
+    void locationsTheCallsTimeRunsOutBeforeAreSaidAndTheStreamsSessionKept() {
+        // For write_documentation's survey records (decided by the user, 2026-12-03): a record deep in a stream the
+        // call's time runs out before is said, with how far Stroom's capture had got, and the stream's stepping
+        // session kept, so a call made again carries on in it.
+        world.stepper = (stream, at) -> {
+            if (at.getRecordIndex() > 0) {
+                throw new ToolTimeoutException();
+            }
+            return SteppingWorld.step(stream, 0, 0, AN_EVENT);
+        };
+        world.keepsSessions = true;
+        world.captureProgress = new StepLocation(7L, 0L, 3L);
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Located located = stepping.outputsAt(world.context(),
+                stepping.load(SteppingWorld.UUID), List.of(new StepLocation(7L, 0L, 0L), new StepLocation(7L, 0L,
+                        5L), new StepLocation(8L, 0L, 0L)), "translationFilter", null);
+
+        assertThat(located.outputs().outputs()).containsOnlyKeys("7:0");
+        assertThat(located.outputs().stopped()).isTrue();
+        assertThat(located.stepped()).isEqualTo(1);
+        assertThat(located.notReached()).containsExactly(Map.of("stream", 7L, "part", 0L, "record", 5L,
+                "capture_reached", Map.of("part", 0L, "record", 3L)));
+        assertThat(located.sessionKept()).isTrue();
+        assertThat(world.keptFor).containsExactly(world.context().session());
+    }
+
+    @Test
+    void locationsAllSteppedKeepNoSession() {
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, 0, at.getRecordIndex(), AN_EVENT);
+        world.keepsSessions = true;
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Located located = stepping.outputsAt(world.context(),
+                stepping.load(SteppingWorld.UUID), List.of(new StepLocation(7L, 0L, 0L), new StepLocation(8L, 0L,
+                        2L)), "translationFilter", null);
+
+        assertThat(located.outputs().outputs()).containsOnlyKeys("7:0", "8:2");
+        assertThat(located.outputs().stopped()).isFalse();
+        assertThat(located.stepped()).isEqualTo(2);
+        assertThat(located.notReached()).isEmpty();
+        assertThat(located.sessionKept()).isFalse();
+        // Each stream walked in a session the call's session can carry on in.
+        assertThat(world.keptFor).hasSize(2);
     }
 
     // Records of another source type, passed over, then the group's own from `from` up to `end`.

@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
@@ -127,7 +128,7 @@ class TestFieldMappingSections {
                 "'USER_TO_PERSON' (resolved), written by feed 'HR-REF' via 'Reference Loader'"));
         sections.setXsltLookups(lookups);
 
-        final Optional<String> section = sections.decorationSection(BuildToolCalls.context(), pipeline,
+        final Optional<String> section = sections.decorationSection(BuildToolCalls.context(), "b", pipeline,
                 List.of(5L));
 
         assertThat(section).hasValueSatisfying(text -> assertThat(text)
@@ -152,7 +153,7 @@ class TestFieldMappingSections {
                 .thenReturn(new PipelineStepping.Outputs(Map.of("5:0", read), Map.of("5:0", read), false));
 
         // Documents the user can't find are named, not linked; with no lookups analysis, the lookups go unread.
-        assertThat(sections.decorationSection(BuildToolCalls.context(), pipeline, List.of(5L)))
+        assertThat(sections.decorationSection(BuildToolCalls.context(), "b", pipeline, List.of(5L)))
                 .hasValueSatisfying(text -> assertThat(text)
                         .contains("'Site Decoration' (element `decorationFilter`), inherited from template "
                                   + "'Event Data (Decorated)'")
@@ -162,9 +163,9 @@ class TestFieldMappingSections {
         // The pipeline's own step after its translation is its own to document, and no step at all is no section.
         decorated(new MergedPipeline.TranslationDoc("decorationFilter", "XSLTFilter", decorator, "ACME-Events",
                 false), template);
-        assertThat(sections.decorationSection(BuildToolCalls.context(), pipeline, List.of(5L))).isEmpty();
+        assertThat(sections.decorationSection(BuildToolCalls.context(), "b", pipeline, List.of(5L))).isEmpty();
         Mockito.when(stepping.load("p").xsltsAfterOutput()).thenReturn(List.of());
-        assertThat(sections.decorationSection(BuildToolCalls.context(), pipeline, List.of(5L))).isEmpty();
+        assertThat(sections.decorationSection(BuildToolCalls.context(), "b", pipeline, List.of(5L))).isEmpty();
     }
 
     @Test
@@ -262,6 +263,36 @@ class TestFieldMappingSections {
         assertThat(section).contains("The XSLT was written by hand", "#### logon, logoff",
                         "`Logon`", "`Logoff`")
                 .contains("Note: Its XSLT was saved as written by hand.");
+    }
+
+    @Test
+    void aTranslationSectionSaysWhichRecordsWereSteppedAndWhatTheCallsTimeCutShort() {
+        // Decided by the user (2026-12-03): the section says what was stepped, and records the call's time didn't
+        // reach are said, not silently missing.
+        final SteppedSamples samples = Mockito.mock(SteppedSamples.class);
+        final FieldMappingSections surveyed = new FieldMappingSections(stepping,
+                Mockito.mock(DraftCefMappingTool.class), pipelineShapes, world.eventVersions, drift,
+                world.streamReader, streamSummaries, indexValues, Mockito.mock(ReferenceEvaluation.class),
+                () -> documentAccess, samples);
+        Mockito.when(stepping.load("p")).thenReturn(Mockito.mock(SteppedPipeline.class));
+        final String marked = "<Events xmlns=\"event-logging:3\"><Event><?stroom-mcp-rule login?><EventTime>"
+                              + "<TimeCreated>2026-11-04T01:00:00.000Z</TimeCreated></EventTime></Event></Events>";
+        final SteppedSamples.Sample cut = new SteppedSamples.Sample(new PipelineStepping.Outputs(Map.of("5:0",
+                marked), Map.of(), true), "Stepped records chosen from the build's survey: 4 records.\n\n", List.of(),
+                3, true, false, 4);
+        Mockito.when(samples.stepped(any(), any(), any(), anyString(), any(), anyInt(), any())).thenReturn(cut);
+        final KeptMappings.KeptXslt kept = kept("translation", Map.of("mapping", TranslationWorld.mapping()));
+        final ToolCallContext context = BuildToolCalls.context();
+
+        final String section = surveyed.fieldMappingSection(context, "b", pipeline, kept, List.of(5L),
+                FieldDocs.BY_EVENT_TYPE, new Descriptions());
+
+        assertThat(section).startsWith("Stepped records chosen from the build's survey: 4 records.\n\nCounts are of")
+                .contains("Note: Stepping stopped at this session's time limit for a call: 3 of the 4 records "
+                          + "chosen were not stepped");
+        // Said once in the call's result.
+        assertThat(surveyed.takeCut(context)).contains(cut);
+        assertThat(surveyed.takeCut(context)).isEmpty();
     }
 
     @Test

@@ -485,6 +485,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         }
         String body = request.body();
         String generated = null;
+        // What the call's time cut short of the records the Field mapping stepped, said in the result.
+        Map<String, Object> steppingCut = Map.of();
         // The key the generated section is given as.
         String generatedAs = "field_mapping";
         // An XSLT edited since its mapping was kept is documented as it runs (its own events, by the mapping's rules,
@@ -506,6 +508,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                     laid.layout(), described)
                     : sections.writtenEventsSection(context, request.build(), pipelineUuid, streamIds,
                             laid.layout(), described);
+            steppingCut = sections.takeCut(context).map(WriteDocumentationTool::cutSaid).orElse(Map.of());
             if (!described.wanted().isEmpty()) {
                 final Map<String, String> sofar = new LinkedHashMap<>(pendingDocs.of(context.session(), pipelineUuid)
                         .map(PendingDocumentation.Pending::descriptions)
@@ -515,7 +518,10 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                 final List<String> unmatched = request.descriptions().keySet().stream()
                         .filter(key -> !described.matched().contains(key))
                         .toList();
-                return BuildDocumentation.needsDescriptions(described, unmatched);
+                final Map<String, Object> needs = new LinkedHashMap<>(BuildDocumentation.needsDescriptions(
+                        described, unmatched));
+                needs.putAll(steppingCut);
+                return needs;
             }
             if (!described.given().isEmpty()) {
                 generated = generated.stripTrailing() + "\n\n" + FieldDocs.descriptionsBlock(described.given());
@@ -539,7 +545,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
             if (translation) {
                 // A template's decoration step after the translation: its Events are what the pipeline writes, which
                 // the Field mapping (the translation's) doesn't show.
-                final Optional<String> decoration = sections.decorationSection(context, pipeline, streamIds);
+                final Optional<String> decoration = sections.decorationSection(context, request.build(), pipeline,
+                        streamIds);
                 if (decoration.isPresent()) {
                     body = KeptMapping.replaceSection(body, DECORATION, decoration.get(), true);
                 }
@@ -648,6 +655,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         result.put("uuid", doc.getUuid());
         result.put("name", doc.getName());
         result.put("written", BuildDocumentation.written(existing, beside));
+        result.putAll(steppingCut);
         if (!alreadyRecorded.isEmpty()) {
             result.put("accept_errors_already_recorded", "Already recorded as benign in the documentation, so not "
                                                          + "put to the user again: " + alreadyRecorded
@@ -680,6 +688,20 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
             result.put("note", String.join("; ", noted));
         }
         return plan.withNext(context, request.build(), result);
+    }
+
+    // What a Field mapping section cut short by the call's time says in the result: the section's note, the record
+    // Stroom's capture had not reached, and how many records chosen weren't tried.
+    private static Map<String, Object> cutSaid(final SteppedSamples.Sample sample) {
+        final Map<String, Object> said = new LinkedHashMap<>();
+        said.put("stepping_stopped", sample.cutNote().strip());
+        if (!sample.notReached().isEmpty()) {
+            said.put("records_not_reached", sample.notReached());
+        }
+        if (sample.notTried() > 0) {
+            said.put("records_not_tried", sample.notTried());
+        }
+        return said;
     }
 
     // An evaluation report, its own doc beside the pipeline (asked for by the user): saved as the pipeline's

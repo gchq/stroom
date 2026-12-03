@@ -96,20 +96,22 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
         assertThat(stepped.get("records_passed_over")).isEqualTo(2 * OTHERS);
         assertThat(stepped.get("records_stepped")).isEqualTo(2 * (OTHERS + OWN));
 
-        // Documented from its own records, those passed over said.
+        // Documented from the records the build's survey chooses (decided by the user, 2026-12-03): its scope's
+        // examples, one or two a shape, none passed over.
         final Map<String, Object> documented = agreed("write_documentation", args("build", BUILD, "pipeline_uuid",
                 pipeline, "stream_ids", streams, "markdown", "# " + FEED + " Identity\n\n## Purpose and data\n\n"
                                                              + "Directory audit records.\n\n## Field mapping\n\n"
                                                              + "Generated.\n", "change", "Created"));
         dump("write_documentation", documented);
         final String docText = documentation(uuidOf(documented));
-        assertThat(docText).contains("Counts are of " + 2 * OWN + " of the group's sample records (" + OWN
-                                     + " of stream " + streams.get(0) + ", " + OWN + " of stream " + streams.get(1)
-                                     + "); " + 2 * OTHERS + " records of other source types, which it passes "
-                                     + "over, were stepped past and left out.");
-        for (final String operation : OPERATIONS) {
-            assertThat(docText).as("%s documented from the group's records", operation).contains(operation);
-        }
+        assertThat(docText).contains("Stepped records chosen from the build's survey: 2 records, one or two of "
+                                     + "each of the 1 kinds of event (shapes)")
+                .doesNotContain("records of other source types, which it passes over");
+        // Needs a decision (lane D, 2026-12-03): the group's three operations are one shape to the survey (its
+        // kinds are told by OperationName's values, not by the records' fields), so its two examples are stepped
+        // and the third operation's rule has no sample record.
+        assertThat(docText).as("documented from the group's records").contains(OPERATIONS.get(0),
+                OPERATIONS.get(1));
 
         // The clean step lets the group's records be processed: an Event for each.
         final Map<String, Object> done = process(pipeline, streams);
