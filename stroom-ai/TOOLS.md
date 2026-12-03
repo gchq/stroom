@@ -8536,15 +8536,26 @@ tool generates two sections in it and keeps the version control:
 
 * **Field mapping** is never taken from the markdown when the XSLT keeps a mapping or plan: it is generated
   (`FieldMappingSections.fieldMappingSection`) from the mapping (or index or CEF plan) kept with the pipeline's
-  XSLT, stepped over the sample (at most 200 records, `RECORDS`), and put in place of whatever the markdown has
-  there, so it always agrees with the XSLT. A translation's section is stepped over the build survey's examples
-  beyond those records too (`SteppedSamples`: at most 60, by their survey locations; a group's pipeline's of its own
-  source types, by the shapes' source values or examples, before the 60 are taken), so each kind the survey
-  found has values of its own (asked for by the user: a 10,000-record stream's rarer kinds documented "(not in the
-  sample)" from its first 200). What is stepped is kept for the session (`SteppedSamples`, four hours, by the
-  versions of the pipeline and every document it runs, the code stepped in an element's place, the streams and the
-  survey's records; never a run the call's time cut short), so the rounds of field descriptions don't step the same
-  records again. An empty Sample values cell says why: "(no sample record reaches this rule)" (or "these rules"),
+  XSLT, stepped over the sample, and put in place of whatever the markdown has there, so it always agrees with the
+  XSLT. Where the build has a survey that kept where its shapes are, a translation's section (and a hand-written
+  translation's, and the Decoration section's paths) steps the records the survey chooses for coverage, not the
+  streams' first records (`SurveySteps`, decided by the user 2026-12-03): the survey's streams that hold its shapes,
+  picked as the catalogue picks them (`SampleCover`), one record of each shape first, then a second of each where
+  one is in a stream already taken, at most 300 records (`SurveySteps.MOST_RECORDS`), stream by stream so each
+  stream is captured once; a group's pipeline's of its own source types (its shapes' examples of them). The section
+  starts by saying so: "Stepped records chosen from the build's survey: N records, one or two of each of the S kinds
+  of event (shapes) the survey found in the build's sample (the sample as survey_feed kept it, e.g. `the 24 hours
+  to ..., 1,000 streams`; else the streams surveyed), from K of its streams." Without survey locations it steps
+  the sample streams' first records as before (at most 200, `RECORDS`, spread over the streams); the indexing,
+  CEF and reference sections always do (they read Events or reference streams, which the survey's locations are
+  not of), as does the discovery section (unchanged). What is stepped is kept for the session (`SteppedSamples`, four hours, by the versions of the pipeline and
+  every document it runs, the code stepped in an element's place, the streams and the records chosen), so the
+  rounds of field descriptions don't step the same records again. Survey records the call's time cut short are
+  kept as far as they got, with the stepping session of the stream it stopped in (`PipelineStepping.outputsAt` with
+  the call's context, kept stepping sessions), and the section ends with a note of how many of the records chosen
+  were not stepped, where Stroom's capture had got, and, only where true, that the call made again with the same
+  arguments carries on; the result says it too (`stepping_stopped`, `records_not_reached`, `records_not_tried`).
+  The streams' first records cut short are not kept. An empty Sample values cell says why: "(no sample record reaches this rule)" (or "these rules"),
   or "(no value in the N sampled events)" (`EventFieldDocs.orWhyNone`). A catch-all rule (`catch_all`, or one
   without conditions kept as Unknown) that no sample record reaches, writing only Data below `EventDetail/Unknown`,
   is summarised in a line (it writes Unknown, holding each of its N fields as Data) with no table, and fields only
