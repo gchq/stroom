@@ -179,9 +179,10 @@ class TestE2eUsersAggregate extends AbstractE2eTest {
         assertThat(agreedTemplate).containsEntry("agreed", true);
         final Map<String, Object> properties = map(map(map(map(agreedTemplate, "template"), "template"),
                 "mappings"), "properties");
+        // Each a planned keyword, so ignore_above 8191 (decided by the user 2026-12-03).
+        final Map<String, Object> keyword = obj("type", "keyword", "ignore_above", 8191);
         assertThat(map(properties, "users")).as("users mapped as an object of its items")
-                .isEqualTo(obj("properties", obj("login", obj("type", "keyword"), "email", obj("type", "keyword"),
-                        "organisation", obj("type", "keyword"))));
+                .isEqualTo(obj("properties", obj("login", keyword, "email", keyword, "organisation", keyword)));
         apply((String) agreedTemplate.get("dev_tools"));
 
         // Indexed, and searched in Elasticsearch: each event once per user it names.
