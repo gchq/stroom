@@ -646,8 +646,10 @@ echo -e "Total memory:                  [${GREEN}$(grep -oP '^MemTotal:\s+\K.*' 
 if [[ "${DRY_RUN}" == true ]]; then
   echo
   echo -e "${YELLOW}------------------------------------------------------${NC}"
-  echo -e "${YELLOW}  Dry Run using fake build version ${BUILD_VERSION}${NC}"
-  echo -e "${YELLOW}  Nothing will be published${NC}"
+  echo -e "${YELLOW}  Dry Run a release build using fake build version:${NC}"
+  echo -e "${YELLOW}    ${BUILD_VERSION}${NC}"
+  echo -e "${YELLOW}  Nothing will be published.${NC}"
+  echo -e "${YELLOW}  Build caching won't be used so the build is slower.${NC}"
   echo -e "${YELLOW}------------------------------------------------------${NC}"
   echo
 fi
