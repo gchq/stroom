@@ -319,12 +319,13 @@ class TestBuildTranslationXsltTool {
 
     @Test
     void aSaveGivenNoSampleIsCheckedAgainstTheSurveysExampleStreams() {
-        // A build on an existing feed has no sample stream of its own: the streams its survey's examples are from,
-        // which the plan names for the catalogue, not the newest it read.
+        // A build on an existing feed has no sample stream of its own: the fewest of the streams its survey's
+        // examples are from that hold every kind of event it found (decided by the user 2026-12-03; the catalogue
+        // reads the same), not the newest it read.
         world.facts.ownRaw = List.of();
         surveyed(List.of(3, 4, 5));
-        Mockito.when(world.sampleStreamTexts.read(List.of(3L, 4L, 5L))).thenReturn(new SampleStreamTexts.Texts(
-                Map.of("stream 4", LOGONS), List.of()));
+        Mockito.when(world.sampleStreamTexts.read(List.of(3L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 3", LOGONS), List.of()));
 
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", TranslationWorld.mapping(),
                 "splitter", Map.of("kind", "delimited", "header", true), "build", "acme-v1", "name",
@@ -332,7 +333,7 @@ class TestBuildTranslationXsltTool {
 
         assertThat(saved).containsKey("saved");
         assertThat(map(saved.get("sample_check")).get("records")).isEqualTo(2);
-        Mockito.verify(world.sampleStreamTexts).read(List.of(3L, 4L, 5L));
+        Mockito.verify(world.sampleStreamTexts).read(List.of(3L));
     }
 
     @Test

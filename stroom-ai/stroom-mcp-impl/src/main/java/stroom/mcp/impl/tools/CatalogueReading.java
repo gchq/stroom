@@ -123,9 +123,19 @@ class CatalogueReading {
                          + MOST_STREAM_IDS + ".";
             streams = List.copyOf(streams.subList(0, MOST_STREAM_IDS));
         }
+        Map<String, Object> sampleSaid = null;
+        if (!streams.isEmpty() && calling.build() != null) {
+            // The streams the plan names for the catalogue: the survey's fewest holding its every kind, said so.
+            sampleSaid = SampleCover.ifCover(builds.surveyStatesInBuild(calling.build()), streams,
+                    RecordedSample.MOST_COVER).map(SampleCover.Cover::said).orElse(null);
+        }
         if (streams.isEmpty()) {
-            // The build's recorded sample, which the translation is checked on too.
-            streams = RecordedSample.streams(calling.notesNow(), plan, builds, calling.build(), MAX_SAMPLE_STREAMS);
+            // The build's recorded sample, which the translation is checked on too: for a survey of the feed, the
+            // fewest of its streams holding every kind of event it found, said.
+            final RecordedSample.Picked picked = RecordedSample.picked(calling.notesNow(), plan, builds,
+                    calling.build(), MAX_SAMPLE_STREAMS);
+            streams = picked.streams();
+            sampleSaid = picked.said();
         }
         if (streams.isEmpty()) {
             throw new ToolRefusal("No sample streams: upload the samples first, or give stream_ids");
@@ -182,7 +192,8 @@ class CatalogueReading {
                         : "the build's Data Splitter '" + readWith + "'", derived.draft(),
                 derived.sample().withFreshMatches(), scoped == null
                 ? null
-                : scoped.said(), derived.evidenceRecords(), derived.given(), streamsCut, derived.checks());
+                : scoped.said(), derived.evidenceRecords(), derived.given(), streamsCut, derived.checks(),
+                sampleSaid);
     }
 
     // The scope's records derived from its texts: the draft, the records as processing reads them, and those listed
@@ -410,6 +421,8 @@ class CatalogueReading {
     /// @param streamsCut      The stream_ids given past [#MOST_STREAM_IDS], said; or null.
     /// @param checks          The checks made over these records, by what each was of ([CatalogueEventTypesTool]),
     ///                        kept with the reading for the calls after.
+    /// @param sampleSaid      The survey's streams read and the kinds of event they hold
+    ///                        ([SampleCover.Cover#said()]), or null for streams given or kept.
     record Records(List<Long> streams,
                    String readWith,
                    Map<String, Object> draft,
@@ -418,7 +431,8 @@ class CatalogueReading {
                    List<Map<String, Object>> evidenceRecords,
                    Map<String, Object> given,
                    String streamsCut,
-                   Map<String, CatalogueCheckResult> checks) {
+                   Map<String, CatalogueCheckResult> checks,
+                   Map<String, Object> sampleSaid) {
 
         /// What was read, said in a result.
         ///
@@ -432,6 +446,9 @@ class CatalogueReading {
             }
             if (streamsCut != null) {
                 result.put("stream_ids_cut", streamsCut);
+            }
+            if (sampleSaid != null) {
+                result.put("sample_streams", sampleSaid);
             }
         }
     }

@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.sample.Shapes;
@@ -89,6 +90,26 @@ class TestStroomBuildFacts {
         assertThat(StroomBuildFacts.combine(List.of(state(true, null, 5, 61))).orElseThrow().get("locations"))
                 .isNull();
         assertThat(StroomBuildFacts.combine(List.of())).isEmpty();
+    }
+
+    @Test
+    void theBuildsSurveySampleIsSaidWithItsFeedWhereOneFeedsSurveyHasOne() {
+        final Map<String, Object> one = state(true, "json lines", 5, 3);
+        one.put("feed", "ACME");
+        one.put(SurveyDoc.SAMPLE, Map.of("chosen", "25 streams spread over the feed's life"));
+        final Map<String, Object> two = state(true, "json lines", 6, 2);
+
+        final Map<String, Object> survey = StroomBuildFacts.combine(List.of(one, two)).orElseThrow();
+
+        assertThat(JsonValues.mapOrEmpty(survey.get(StroomBuildFacts.SURVEY_SAMPLE)))
+                .containsEntry("feed", "ACME")
+                .containsEntry("chosen", "25 streams spread over the feed's life");
+        // The examples' text stays the format's sample.
+        assertThat(survey.get("sample")).isInstanceOf(String.class);
+        final Map<String, Object> other = state(true, "json lines", 7, 1);
+        other.put(SurveyDoc.SAMPLE, Map.of("chosen", "the latest 24 hours"));
+        assertThat(StroomBuildFacts.combine(List.of(one, other)).orElseThrow())
+                .doesNotContainKey(StroomBuildFacts.SURVEY_SAMPLE);
     }
 
     @Test

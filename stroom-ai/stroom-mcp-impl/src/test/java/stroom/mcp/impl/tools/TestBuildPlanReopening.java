@@ -138,7 +138,7 @@ class TestBuildPlanReopening {
         // Its call, once it is next: the plan drafted again over the current Events, the XSLT saved from it.
         final BuildPlan.NextCall call = BuildPlan.nextCall("indexing_pipeline", new BuildPlan.CallArgs("b",
                 List.of(), List.of(7L), List.of(9L), "ev", "ix", "stale_plan", null, List.of(), false, null, null,
-                "ixx", null, null, null));
+                "ixx", null, null, null, null));
         assertThat(String.valueOf(call.call())).contains("draft_index_mapping");
         assertThat(call.then()).contains("save_xslt uuid=ixx index_plan=");
     }

@@ -144,6 +144,77 @@ class TestCreateProcessorFilterTool {
     }
 
     @Test
+    void theBuildsSampleOfStreamsIsProcessedWhenNoScopeIsGiven() {
+        // Decided by the user (2026-12-03): processing defaults to the build's whole survey sample, not a few
+        // streams the agent picks.
+        translationInBuild(true);
+        w.stream(6, "ACME", "Raw Events", null, null);
+        w.stream(7, "ACME", "Raw Events", null, null);
+        final Map<String, Object> sample = new LinkedHashMap<>();
+        sample.put(SurveySamples.KIND, SurveySamples.STREAMS);
+        sample.put(SurveySamples.COUNT, 2);
+        sample.put(SurveySamples.SAID, "2 streams spread over the feed's life");
+        sample.put(SurveySamples.IDS, List.of(6, 7));
+        w.world.records().rememberSurveySample(ProcessingWorld.BUILD, "ACME", sample);
+
+        final Gated gated = gatedThrough(Map.of());
+
+        assertThat(details(gated.gates().getFirst()).get("scope")).isEqualTo("streams [6, 7]");
+        assertThat(details(gated.gates().getFirst()).get("sample")).isEqualTo("the build's survey sample of feed "
+                                                                              + "ACME: 2 streams spread over the "
+                                                                              + "feed's life");
+        assertThat(gated.result().get("enabled")).isEqualTo(true);
+    }
+
+    @Test
+    void theBuildsSampleOfAPeriodIsProcessedAsTheFeedOverItsEnds() {
+        translationInBuild(true);
+        final long from = ProcessingWorld.FEED_MADE + 20L * DAY;
+        w.stream(Meta.builder().id(13).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(from + DAY / 2).build());
+        final Map<String, Object> sample = new LinkedHashMap<>();
+        sample.put(SurveySamples.KIND, SurveySamples.PERIOD);
+        sample.put(SurveySamples.HOURS, 24);
+        sample.put(SurveySamples.COUNT, 1);
+        sample.put(SurveySamples.SAID, "the 24 hours to the newest stream");
+        sample.put(SurveySamples.ENDS, Map.of("from", Instant.ofEpochMilli(from).toString(), "from_exclusive", true,
+                "to", Instant.ofEpochMilli(from + DAY).toString(), "said", "the 24 hours to the newest stream"));
+        w.world.records().rememberSurveySample(ProcessingWorld.BUILD, "ACME", sample);
+
+        final Gated gated = gatedThrough(Map.of());
+
+        // From the millisecond after its start (left out of the latest hours) to its end.
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isEqualTo(from + 1);
+        assertThat(w.created.getLast().getMaxMetaCreateTimeMs()).isEqualTo(from + DAY);
+        assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope"))).startsWith("feed ACME");
+    }
+
+    @Test
+    void samplesOfSeveralFeedsAreNamedAndTheScopeAskedFor() {
+        translationInBuild(true);
+        for (final String feed : List.of("ACME", "OTHER")) {
+            w.world.records().rememberSurveySample(ProcessingWorld.BUILD, feed, Map.of(SurveySamples.KIND,
+                    SurveySamples.STREAMS, SurveySamples.IDS, List.of(6)));
+        }
+
+        final ToolResult result = call(Map.of());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("survey samples of several feeds (ACME, OTHER)");
+        assertThat(w.created).isEmpty();
+    }
+
+    @Test
+    void noScopeAndNoSampleIsRefusedAsBefore() {
+        translationInBuild(true);
+
+        final ToolResult result = call(Map.of());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("Give either stream_ids (the sample) or feed");
+    }
+
+    @Test
     void theSampleRunsApprovalIsInPlainWords() {
         // Seen in chat 163: the form told the user to "have the agent create_feed test_feed=true".
         translationInBuild(true);

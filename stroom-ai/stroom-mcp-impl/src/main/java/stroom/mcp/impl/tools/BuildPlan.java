@@ -1628,7 +1628,10 @@ public class BuildPlan {
                         : "<every location survey_feed gave>",
                 forwarding.isEmpty()
                         ? null
-                        : uuid(forwarding.getFirst()), edited, version, referenceArgs, scopeOf(surveyState));
+                        : uuid(forwarding.getFirst()), edited, version, referenceArgs, scopeOf(surveyState),
+                survey == null || !(survey.get(StroomBuildFacts.SURVEY_SAMPLE) instanceof Map<?, ?>)
+                        ? null
+                        : JsonValues.mapOrEmpty(survey.get(StroomBuildFacts.SURVEY_SAMPLE)));
         final NextCall call = nextCall(nextStep == null
                 ? "promoted"
                 : nextStep, args);
@@ -1950,7 +1953,18 @@ public class BuildPlan {
                     + "changes=), then step_records over every location so far; again until its coverage says "
                     + "covered. Kinds not worth translating: ask the user (set_shape_handling, a drop rule)"
                     + scopeSaid(args.scope()));
-            case "processed" -> call("create_processor_filter", args("pipeline_uuid", tr, "stream_ids", raw),
+            // The build's survey sample, where it has one (decided by the user, 2026-12-03): the tool takes it.
+            case "processed" -> args.sample() != null
+                    ? call("create_processor_filter", args("pipeline_uuid", tr), "it processes the build's whole "
+                                                                                + "survey sample of "
+                                                                                + ToolText.str(args.sample()
+                                                                                        .get("feed")) + " ("
+                                                                                + ToolText.str(args.sample()
+                                                                                        .get("chosen")) + "); "
+                                                                                + APPROVE + "; then "
+                                                                                + "wait_for_processing with its "
+                                                                                + "filter_id, and check_events")
+                    : call("create_processor_filter", args("pipeline_uuid", tr, "stream_ids", raw),
                     APPROVE + "; then wait_for_processing with its filter_id, and check_events");
             case "processed:stale" -> call(ReprocessStreamsTool.NAME, args("pipeline_uuid", tr, "stream_ids", raw),
                     "its Events were made before the translation's code last changed: " + APPROVE + "; then "
@@ -2840,6 +2854,8 @@ public class BuildPlan {
     ///                    no Reference stream yet); null for a build without.
     /// @param scope       For an aggregated feed's build with a scope: its group, its source types and their share
     ///                    of the records the survey read ([StroomBuildFacts#SCOPE_SHARE]); null for a build without.
+    /// @param sample      The build's survey sample (`feed`, `chosen`, ...), which processing defaults to; null for a
+    ///                    build without one.
     public record CallArgs(String build,
                            List<String> feeds,
                            Object raw,
@@ -2855,7 +2871,8 @@ public class BuildPlan {
                            String editedXslt,
                            Map<String, Object> version,
                            Map<String, Object> reference,
-                           Map<String, Object> scope) {
+                           Map<String, Object> scope,
+                           Map<String, Object> sample) {
 
         /// @param build       The build.
         /// @param feeds       Its feeds' names.
@@ -2871,7 +2888,7 @@ public class BuildPlan {
                                   final String translation,
                                   final String indexing) {
             return new CallArgs(build, feeds, raw, events, translation, indexing, null, null, List.of(), false,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
     }
 

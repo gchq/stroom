@@ -92,6 +92,9 @@ class StroomBuildFacts implements BuildFacts {
     static final String ALL_FEEDS = "reads_feeds";
     /// The survey state's key for the streams it read whole (or the user stopped at): see [#combine].
     static final String READ_WHOLE = "read_whole";
+    /// The combined survey's key for the build's survey sample ([SurveyDoc#SAMPLE], with its `feed`), where one
+    /// feed's survey has one: processing defaults to it.
+    static final String SURVEY_SAMPLE = "survey_sample";
     /// The combined survey's `source_types` key for its scope's share of the records read ([SourceTypeScope#share]).
     static final String SCOPE_SHARE = "scope_share";
     /// The most characters of an example a survey doc keeps: one this long was cut short.
@@ -955,7 +958,22 @@ class StroomBuildFacts implements BuildFacts {
         survey.put("locations", !locations.isEmpty() && locations.size() <= 60
                 ? locations
                 : null);
-        survey.put("streams", streamList.subList(Math.max(0, streamList.size() - 10), streamList.size()));
+        // The fewest of the survey's streams holding every kind of event it found (decided by the user, 2026-12-03:
+        // the newest 10 missed most of a 24-hour sample's kinds), the streams the catalogue and translation read.
+        final List<Long> covering = SampleCover.of(states, RecordedSample.MOST_COVER).streams();
+        survey.put("streams", covering.isEmpty()
+                ? streamList.subList(Math.max(0, streamList.size() - 10), streamList.size())
+                : covering);
+        // The build's survey sample (SurveySamples), where one feed's survey has one: processing defaults to it.
+        final List<Map<String, Object>> samples = states.stream()
+                .filter(state -> state.get(SurveyDoc.SAMPLE) instanceof Map<?, ?>)
+                .toList();
+        if (samples.size() == 1) {
+            final Map<String, Object> sample = new LinkedHashMap<>(JsonValues.mapOrEmpty(samples.getFirst()
+                    .get(SurveyDoc.SAMPLE)));
+            sample.put("feed", samples.getFirst().get("feed"));
+            survey.put(SURVEY_SAMPLE, sample);
+        }
         final String sample = String.join("\n", whole);
         survey.put("sample", sample.isEmpty()
                 ? null

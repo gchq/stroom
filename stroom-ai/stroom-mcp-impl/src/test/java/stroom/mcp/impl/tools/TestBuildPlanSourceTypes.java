@@ -108,7 +108,7 @@ class TestBuildPlanSourceTypes {
         final Map<String, Object> scope = Map.of("build", "b", "source_types", List.of("PegaDB"), "share_percent",
                 40.0);
         final BuildPlan.CallArgs args = new BuildPlan.CallArgs("b", List.of(), List.of(1L), List.of(), null, null,
-                null, null, List.of("ACME"), false, null, null, null, null, null, scope);
+                null, null, List.of("ACME"), false, null, null, null, null, null, scope, null);
 
         // The draft is given the build, so it reads the sample through the scope.
         assertThat(BuildPlan.nextCall("translation", args).call().get("arguments"))
@@ -127,7 +127,7 @@ class TestBuildPlanSourceTypes {
         final Map<String, Object> scope = Map.of("build", "b", "group", "PEGA back end", "source_types",
                 List.of("PegaDB", "PegaIntegration"), "share_percent", 50.0);
         final BuildPlan.CallArgs args = new BuildPlan.CallArgs("b", List.of(), List.of(1L), List.of(), null, null,
-                null, null, List.of("ACME"), false, null, null, null, null, null, scope);
+                null, null, List.of("ACME"), false, null, null, null, null, null, scope, null);
 
         assertThat(BuildPlan.nextCall("translation", args).then()).contains("source type group 'PEGA back end'",
                 "default to the scope's");

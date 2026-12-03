@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
@@ -247,8 +248,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, "A pipeline the agent created.")
                         .addProperty(STREAM_IDS_ARG, stringArraySchema("Process exactly these streams (the "
-                                                                       + "sample). The default and safest "
-                                                                       + "scope."))
+                                                                       + "sample). Left out with feed: the "
+                                                                       + "build's survey sample (its streams, or "
+                                                                       + "its period as a feed scope)."))
                         .addStringProperty(FEED_ARG, "Or process a whole feed's streams of stream_type.")
                         .addStringProperty(STREAM_TYPE_ARG, "Stream type to process with a feed scope. Left out: "
                                                             + "Events for a pipeline that indexes Events, else the "
@@ -319,8 +321,22 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         }
         PipelineDoc pipeline = filterWrites.managedPipeline(context.session(), pipelineUuid);
         final DocRef ref = ProcessorFilterWrites.ref(pipeline);
-        final List<Long> streamIds = StartOnboardingTool.streamIds(call, STREAM_IDS_ARG);
-        final String feed = stringArg(call, FEED_ARG);
+        final List<Long> givenIds = StartOnboardingTool.streamIds(call, STREAM_IDS_ARG);
+        final String givenFeed = stringArg(call, FEED_ARG);
+        // Neither given: the build's whole survey sample (decided by the user, 2026-12-03), where it has one.
+        final Optional<BuildSample> sample = givenIds.isEmpty() && givenFeed == null && !indexesEvents(pipelineUuid)
+                ? buildSample(ref)
+                : Optional.empty();
+        final List<Long> streamIds = sample.map(BuildSample::streamIds).orElse(givenIds);
+        final String feed = sample.isPresent()
+                ? sample.get().feed()
+                : givenFeed;
+        final String createdAfter = sample.isPresent()
+                ? sample.get().createdAfter()
+                : stringArg(call, CREATED_AFTER_ARG);
+        final String createdBefore = sample.isPresent()
+                ? sample.get().createdBefore()
+                : stringArg(call, CREATED_BEFORE_ARG);
         if (streamIds.isEmpty() == (feed == null)) {
             throw new ToolRefusal("Give either stream_ids (the sample) or feed, not both");
         }
@@ -367,12 +383,10 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final Optional<OutputFeeds.OutputFeed> output = sources.buildFeedsOnly(ref, streamIds, feed);
         // A build's indexing pipeline indexes into the build's test index, never a production one.
         final List<BuildTestIndexes.TestIndex> testIndexes = sources.buildIndexesOnly(ref);
-        final String createdAfter = stringArg(call, CREATED_AFTER_ARG);
         if (feed != null && createdAfter == null) {
             throw new ToolRefusal("A feed-wide filter needs created_after, so it does not reprocess the feed's "
                                   + "history");
         }
-        final String createdBefore = stringArg(call, CREATED_BEFORE_ARG);
         if (feed == null && createdBefore != null) {
             throw new ToolRefusal("created_before bounds a feed scope's window: stream_ids select their streams "
                                   + "already");
@@ -403,6 +417,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final Map<String, Object> details = new LinkedHashMap<>();
         details.put("pipeline", pipeline.getName());
         details.put("scope", said);
+        sample.ifPresent(found -> details.put("sample", found.said()));
         if (scope.maxMs() != null) {
             details.put("window", FEED_WINDOW);
         }
@@ -461,6 +476,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final Map<String, Object> common = new LinkedHashMap<>();
         common.put("pipeline", pipeline.getName());
         common.put("scope", said);
+        sample.ifPresent(found -> common.put("sample", found.said()));
         if (scope.maxMs() != null) {
             common.put("window", FEED_WINDOW);
         }
@@ -695,6 +711,41 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     }
 
     // Whether a feed scope's default stream type is Events: the pipeline indexes them.
+    // The build's survey sample as a filter's scope: a number of streams, by their ids; a period, as a feed scope over
+    // its ends (no earlier than the window the survey read). Empty for a pipeline in no build, or a build with no
+    // sample; refused for a build with samples of several feeds, which are named.
+    private Optional<BuildSample> buildSample(final DocRef ref) {
+        final String build = plan.buildOf(ref).orElse(null);
+        final Map<String, Map<String, Object>> samples = buildRecords.surveySamples(build);
+        if (samples.isEmpty()) {
+            return Optional.empty();
+        }
+        if (samples.size() > 1) {
+            throw new ToolRefusal("Build '" + build + "' has survey samples of several feeds (" + String.join(", ",
+                    samples.keySet()) + "): give stream_ids, or feed with created_after, for the one to process");
+        }
+        final Map.Entry<String, Map<String, Object>> only = samples.entrySet().iterator().next();
+        final SurveySamples.Kept kept = SurveySamples.Kept.of(only.getValue());
+        final String said = "the build's survey sample of feed " + only.getKey() + ": " + kept.said();
+        if (SurveySamples.STREAMS.equals(kept.kind())) {
+            if (kept.ids().isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new BuildSample(kept.ids(), null, null, null, said));
+        }
+        final SurveyWindow window = kept.window();
+        if (window == null || window.fromMs() == null) {
+            return Optional.empty();
+        }
+        // A window's start left out of it (the latest hours) is the millisecond after.
+        final long from = window.fromExclusive()
+                ? window.fromMs() + 1
+                : window.fromMs();
+        return Optional.of(new BuildSample(List.of(), only.getKey(), FeedSampling.iso(from), window.toMs() == null
+                ? null
+                : FeedSampling.iso(window.toMs()), said));
+    }
+
     private boolean indexesEvents(final String pipelineUuid) {
         try {
             return "indexing".equals(pipelineShapes.shape(pipelineUuid).stage());
@@ -765,6 +816,21 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                        Map<String, Object> common,
                        boolean clear,
                        List<Long> streamIds) {
+
+    }
+
+    /// The build's survey sample as a filter's scope: its stream ids, or a feed and window.
+    ///
+    /// @param streamIds     The sample's streams, for a number of them; none for a period.
+    /// @param feed          The feed, for a period; null for stream ids.
+    /// @param createdAfter  The period's start, an ISO time; null for stream ids.
+    /// @param createdBefore The period's end, an ISO time, or null.
+    /// @param said          The sample in words.
+    private record BuildSample(List<Long> streamIds,
+                               String feed,
+                               String createdAfter,
+                               String createdBefore,
+                               String said) {
 
     }
 }

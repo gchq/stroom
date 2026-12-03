@@ -116,23 +116,36 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void withNoStreamsNamedTheRecordsAreTheSurveysExampleStreamsAsTheTranslationsAre() {
+    void withNoStreamsNamedTheRecordsAreTheFewestSurveyedStreamsHoldingEveryShapeAsTheTranslationsAre() {
         // Seen in the live-data review (2026-12-02): on an existing feed the catalogue read the survey's oldest 5
-        // streams and the translation its newest 5; both read the one recorded sample (RecordedSample).
+        // streams and the translation its newest 5; both read the one recorded sample (RecordedSample). Seen in user
+        // testing (2026-12-03): a 24-hour sample of 1,000 streams, of which the catalogue read the newest 5; now
+        // the fewest streams that hold every kind of event the survey found (decided by the user).
         final List<Object> examples = new ArrayList<>();
         for (final int stream : List.of(3, 9)) {
             examples.add(Map.of("text", "x", "location", Map.of("stream", stream, "part", 0, "record", 0)));
         }
         Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("streams_read",
-                List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "shapes", Map.of("kv:action=login", Map.of("count", 2,
-                        "examples", examples)))));
-        Mockito.when(sampleStreamTexts.read(List.of(3L, 9L))).thenReturn(new SampleStreamTexts.Texts(
-                Map.of("stream 3", sample()), List.of()));
+                List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "shapes", Map.of(
+                        "kv:action=login", Map.of("count", 2, "examples", examples),
+                        "kv:action=logout", Map.of("count", 1, "locations", List.of(Map.of("stream", 9, "part", 0,
+                                "record", 4), Map.of("stream", 6, "part", 0, "record", 1))),
+                        "kv:action=lock", Map.of("count", 1, "locations", List.of(Map.of("stream", 9, "part", 0,
+                                "record", 5))),
+                        "kv:action=reset", Map.of("count", 1, "locations", List.of(Map.of("stream", 6, "part", 0,
+                                "record", 7)))))));
+        Mockito.when(sampleStreamTexts.read(List.of(9L, 6L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 9", sample()), List.of()));
 
         final Map<String, Object> listed = call(Map.of("build", BUILD), plain());
 
         assertThat(listed).containsEntry("status", "listed");
-        Mockito.verify(sampleStreamTexts).read(List.of(3L, 9L));
+        // 9 holds login, logout and lock, 6 reset: two streams, not the survey's ten.
+        Mockito.verify(sampleStreamTexts).read(List.of(9L, 6L));
+        assertThat(map(listed.get("sample_streams"))).containsEntry("streams", List.of(9, 6))
+                .containsEntry("shapes_held", 4)
+                .containsEntry("said", "2 stream(s) of the survey's sample, the fewest holding every one of the 4 "
+                                       + "kinds of event it found");
     }
 
     @Test

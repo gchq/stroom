@@ -183,7 +183,7 @@ class TestBuildPlan {
             final String processing = (String) each[1];
             final BuildPlan.NextCall call = BuildPlan.nextCall(step, new BuildPlan.CallArgs("b", List.of("F"),
                     List.of(1L), List.of(2L), "p", "q", processing, Map.of("uuid", "i", "backend", "lucene"),
-                    List.of(), false, null, null, null, null, null, null));
+                    List.of(), false, null, null, null, null, null, null, null));
             // The sample's filter is created once the user approves it (asked for by the user); one left disabled is
             // waited on only once the user enables it.
             if (processing == null) {
@@ -633,5 +633,21 @@ class TestBuildPlan {
                 assertThat(reader).containsEntry("replacement", "\\u2400"));
         assertThat(inTheBuild).singleElement().satisfies(reader ->
                 assertThat(reader).containsEntry("replacement", "\\u2401"));
+    }
+
+    @Test
+    void processingTheBuildsSurveySampleIsProposedWithNoStreamsNamed() {
+        // Decided by the user (2026-12-03): processing defaults to the whole sample, which the tool takes itself.
+        final BuildPlan.NextCall call = BuildPlan.nextCall("processed", new BuildPlan.CallArgs("b", List.of("F"),
+                List.of(1L), List.of(2L), "p", "q", null, null, List.of(), false, null, null, null, null, null, null,
+                Map.of("feed", "F", "chosen", "500 streams spread over the feed's life")));
+
+        assertThat(call.call().get("arguments")).isEqualTo(Map.of("pipeline_uuid", "p"));
+        assertThat(call.then()).contains("the build's whole survey sample of F (500 streams spread over the "
+                                         + "feed's life)");
+        // Without a sample, the sample streams.
+        assertThat(BuildPlan.nextCall("processed", BuildPlan.CallArgs.of("b", List.of("F"), List.of(1L),
+                List.of(2L), "p", "q")).call().get("arguments")).isEqualTo(Map.of("pipeline_uuid", "p",
+                "stream_ids", List.of(1L)));
     }
 }
