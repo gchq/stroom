@@ -53,6 +53,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -1688,6 +1689,22 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void onlyACatalogueOfDropRulesAloneKeepsNoEventType() {
+        final EventType drop = EventType.builder().typeId("Noise").title("Noise").drop(true)
+                .basis(EventType.USER_CONFIRMED).confidence("high").status(EventType.CONFIRMED).build();
+        final EventType kept = EventType.builder().typeId("View-Case").title("View case")
+                .basis(EventType.AGENT_KNOWLEDGE).confidence("high").status(EventType.CONFIRMED).build();
+
+        // No entries: every record the catch-all's, written as Unknown: not asked.
+        assertThat(CatalogueEventTypesTool.keepsNoEventType(new Catalogue(List.of(), Catalogue.CatchAll.PROPOSED,
+                Catalogue.Scope.NONE))).isFalse();
+        assertThat(CatalogueEventTypesTool.keepsNoEventType(new Catalogue(List.of(drop), Catalogue.CatchAll.PROPOSED,
+                Catalogue.Scope.NONE))).isTrue();
+        assertThat(CatalogueEventTypesTool.keepsNoEventType(new Catalogue(List.of(drop, kept),
+                Catalogue.CatchAll.PROPOSED, Catalogue.Scope.NONE))).isFalse();
+    }
+
+    @Test
     void withoutFormsDroppingEveryRecordIsAgreedThroughItsReviewId() {
         final Map<String, Object> all = withKeys(operationalDrop(), "recognised_by", List.of(Map.of("when",
                 List.of(Map.of("field", "action", "one_of", List.of("view_case", "update_case", "login",
@@ -1713,6 +1730,45 @@ class TestCatalogueEventTypesTool {
                 step.get("review_id")), plain());
         assertThat(done).containsEntry("status", "confirmed");
         assertThat(world.records().allDropped(BUILD)).isPresent();
+    }
+
+    @Test
+    void atMostTwentyStreamsAreReadAndTheRestAreSaid() {
+        // Decided by the user 2026-12-03: a call's reading is bounded.
+        final List<Long> ids = LongStream.rangeClosed(100, 121).boxed().toList();
+        Mockito.when(sampleStreamTexts.read(ids.subList(0, CatalogueReading.MOST_STREAM_IDS))).thenReturn(
+                new SampleStreamTexts.Texts(Map.of("stream 100", sample()), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", ids), plain());
+
+        assertThat(listed).containsEntry("status", "listed");
+        assertThat(String.valueOf(listed.get("stream_ids_cut"))).startsWith("22 stream_ids given: the first 20 were "
+                                                                            + "read, the rest ([120, 121]) not.");
+        Mockito.verify(sampleStreamTexts).read(ids.subList(0, CatalogueReading.MOST_STREAM_IDS));
+    }
+
+    @Test
+    void callsOverTheSameTextsShareTheirReadingAndChangedTextsAreReadAfresh() {
+        // Decided by the user 2026-12-03 (a PEGA chat: each re-send of the same proposals read the same records
+        // again, some 9 seconds a call).
+        final CatalogueReadings readings = new CatalogueReadings();
+        tool.setCatalogueReadings(readings);
+
+        final Map<String, Object> first = call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
+        final Map<String, Object> again = call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
+
+        assertThat(readings.size()).isEqualTo(1);
+        assertThat(again.get("evidence")).isEqualTo(first.get("evidence"));
+        // A proposal checked, then sent again: the same result over the reading kept.
+        final Map<String, Object> proposed = propose(List.of(type("Authenticate-Logon", "Authenticate", "high",
+                "login")));
+        assertThat(propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Logon", "title",
+                "Authenticate Logon")))).containsEntry("check", proposed.get("check"));
+        assertThat(readings.size()).isEqualTo(1);
+
+        withAnUncataloguedRecord();
+        call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
+        assertThat(readings.size()).isEqualTo(2);
     }
 
     // --------------------------------------------------------------------------------

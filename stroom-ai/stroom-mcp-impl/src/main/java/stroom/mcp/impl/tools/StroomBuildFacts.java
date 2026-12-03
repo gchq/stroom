@@ -798,7 +798,7 @@ class StroomBuildFacts implements BuildFacts {
         if (confirmed.isEmpty()) {
             return false;
         }
-        if (confirmed.get().eventTypes().stream().anyMatch(type -> !type.drop())) {
+        if (!CatalogueEventTypesTool.keepsNoEventType(confirmed.get())) {
             return true;
         }
         // Every entry a drop rule: catalogued only once the user confirmed dropping every record, for this catalogue.

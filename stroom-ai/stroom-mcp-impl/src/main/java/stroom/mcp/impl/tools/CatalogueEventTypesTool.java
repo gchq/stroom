@@ -60,6 +60,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -123,11 +124,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     /// A result's status: the catalogue keeps no event type (only drop rules), and the user wants records kept.
     static final String NEEDS_EVENT_TYPES = "needs_event_types";
     /// The question put to the user when the catalogue keeps no event type (decided by the user 2026-12-03).
-    static final String ALL_DROPPED_QUESTION = "Should every record be dropped?";
+    static final String ALL_DROPPED_QUESTION = "Should the catalogue keep no event type, as its drop rules say?";
     /// The answer that keeps records: event types to propose.
     static final String KEEP_SOME = "No: catalogue the event types to keep (recommended)";
     /// The answer that drops every record, nothing translated.
-    static final String DROP_ALL = "Yes: drop every record, nothing translated";
+    static final String DROP_ALL = "Yes: keep no event type, the records dropped as the drop rules say";
     /// A result's status: event types or groups explained, for the agent to answer the user's question with.
     static final String EXPLAINED = "explained";
     /// The most event types explained in full in one call; a group's members are listed, not explained.
@@ -296,6 +297,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     @Inject
     void setInputDigests(final Provider<InputDigests> inputDigests) {
         this.inputDigests = inputDigests;
+    }
+
+    /// The scope's readings kept for the calls after, shared by every call (set by injection; tests that make the
+    /// tool themselves keep the tool's own).
+    ///
+    /// @param readings The readings kept.
+    @Inject
+    void setCatalogueReadings(final CatalogueReadings readings) {
+        recordReading.setReadings(readings);
     }
 
     /// Where a build's records are read at its translation's input (set by injection; none in tests that make the
@@ -902,7 +912,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private Map<String, Object> listed(final Calling calling) {
         final CatalogueReading.Records read = read(calling);
         final Catalogue none = new Catalogue(List.of(), Catalogue.CatchAll.PROPOSED, calling.catalogue().scope());
-        final CatalogueCheckResult asIs = CatalogueCheck.check(none, read.sample(), null);
+        // The records as no event type recognises them, checked once over the reading kept.
+        final CatalogueCheckResult asIs = read.checks().computeIfAbsent("as is " + catalogueDigest(none),
+                unused -> CatalogueCheck.check(none, read.sample(), null));
         final List<EventType> seed = seed(read, calling.catalogue().scope().sourceTypeField());
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, LISTED);
@@ -1313,8 +1325,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> judged = CatalogueCheck.Drafted.writesFields(latest)
                 ? latest
                 : JsonValues.mapOrEmpty(read.draft().get("mapping"));
-        return CatalogueCheck.check(catalogue, read.sample(), schema, CatalogueCheck.Drafted.of(judged)
-                .withChangeSides(ChangeSides.kept(buildRecords.get(), calling.build())).withDropsOf(latest));
+        final Map<String, String> sides = ChangeSides.kept(buildRecords.get(), calling.build());
+        // The same catalogue checked over the same records as before (the catalogue as it was, a proposal sent
+        // again) is checked once (decided by the user 2026-12-03): kept with the reading, by all it is checked with.
+        final String key = Consent.reviewId(ToolJson.dumpsSortedKeys(Arrays.asList(catalogue.toJson(), judged,
+                latest, sides, schema == null
+                        ? null
+                        : schema.version())));
+        return read.checks().computeIfAbsent(key, unused -> CatalogueCheck.check(catalogue, read.sample(), schema,
+                CatalogueCheck.Drafted.of(judged).withChangeSides(sides).withDropsOf(latest)));
     }
 
     // The full listing (the catalogue and its check, in full) saved to the session's workspace: its path, or empty
@@ -1576,7 +1595,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                      final CatalogueCheckResult check,
                                      final List<String> confirmedNow,
                                      final boolean catchAllSettled) {
-        final Optional<Map<String, Object>> keepsNone = keepsNoEventType(calling, catalogue, confirmedNow);
+        final Optional<Map<String, Object>> keepsNone = keepsNoEventType(calling, catalogue, check, confirmedNow);
         if (keepsNone.isPresent()) {
             return keepsNone.get();
         }
@@ -1630,8 +1649,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // Empty where the catalogue keeps an event type, or the user confirmed dropping every record.
     private Optional<Map<String, Object>> keepsNoEventType(final Calling calling,
                                                            final Catalogue catalogue,
+                                                           final CatalogueCheckResult check,
                                                            final List<String> confirmedNow) {
-        if (catalogue.eventTypes().stream().anyMatch(type -> !type.drop())) {
+        if (!keepsNoEventType(catalogue)) {
             return Optional.empty();
         }
         final String digest = droppedDigest(catalogue);
@@ -1639,12 +1659,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return Optional.empty();
         }
         final List<String> drops = catalogue.eventTypes().stream().map(EventType::typeId).toList();
-        final String message = "The catalogue keeps no event type: " + (drops.isEmpty()
-                ? "it has none"
-                : "only the drop rule" + (drops.size() == 1
-                        ? " "
-                        : "s ") + String.join(", ", drops)) + ", so every record is dropped and the translation "
-                               + "writes no events. " + ALL_DROPPED_QUESTION;
+        final int uncatalogued = check.uncatalogued().records();
+        final String message = "The catalogue keeps no event type: only the drop rule" + (drops.size() == 1
+                ? " "
+                : "s ") + String.join(", ", drops) + (uncatalogued == 0
+                ? ", so every record is dropped and the translation writes no events. "
+                : ", so every record is dropped but the " + uncatalogued + " of the sample no drop rule takes, "
+                  + "written as " + CatalogueCatchAll.translatedAs(catalogue.catchAll().translation()) + ". ")
+                               + ALL_DROPPED_QUESTION;
         final ToolCallContext context = calling.context();
         final Optional<String> chosen;
         if (context.userQuestions().canAsk()) {
@@ -1690,6 +1712,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<the event types to keep>"),
                 "checks them; then confirm=true puts them to the user"));
         return Optional.of(result);
+    }
+
+    /// @param catalogue A catalogue.
+    /// @return True when it keeps no event type: it has entries, every one a drop rule.
+    static boolean keepsNoEventType(final Catalogue catalogue) {
+        return !catalogue.eventTypes().isEmpty() && catalogue.eventTypes().stream().allMatch(EventType::drop);
     }
 
     /// The identity of a catalogue's event types and drop rules, which the user's confirmation that a catalogue of

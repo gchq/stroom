@@ -392,7 +392,39 @@ public final class DraftMapping {
                                             final PairMatches matches,
                                             final Map<Integer, String> columnNames) {
         final Map<String, String> named = SampleTexts.asNamedSamples(samples, null);
-        final Records read = withColumnsNamed(records(named, splitter, forEach), columnNames);
+        return draft(named, records(named, splitter, forEach), sourceName, systemName, environment, sourceNotes,
+                detailCheck, matches, columnNames);
+    }
+
+    /// [#draft(Object, String, String, String, Map, Function, SplitterSpec, String, PairMatches, Map)] of records
+    /// read already ([#records(Map, SplitterSpec, String)]): a call that reads the same texts for more than the draft
+    /// (`catalogue_event_types`'s evidence) splits them once. The records are copied first, as the draft adds the
+    /// fields their pairs give to them.
+    ///
+    /// @param named       The samples by name, as the records were read from.
+    /// @param split       The records, as [#records(Map, SplitterSpec, String)] read them from those samples.
+    /// @param sourceName  The source's name ("" for none).
+    /// @param systemName  EventSource/System/Name, or null.
+    /// @param environment EventSource/System/Environment, or null.
+    /// @param sourceNotes The source notes, or null.
+    /// @param detailCheck Why a catalogued event's `event_detail` can't be an action element, or null.
+    /// @param matches     The call's regex matches.
+    /// @param columnNames The names of columns read by position, by position from 1.
+    /// @return What [#draft(Object, String, String, String, Map, Function, SplitterSpec)] returns.
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    public static Map<String, Object> draft(final Map<String, String> named,
+                                            final Records split,
+                                            final String sourceName,
+                                            final String systemName,
+                                            final String environment,
+                                            final Map<String, Object> sourceNotes,
+                                            final Function<String, String> detailCheck,
+                                            final PairMatches matches,
+                                            final Map<Integer, String> columnNames) {
+        final List<Map<String, Object>> copies = new ArrayList<>(split.records().size());
+        split.records().forEach(record -> copies.add(new LinkedHashMap<>(record)));
+        final Records read = withColumnsNamed(new Records(new LinkedHashMap<>(split.info()), copies, split.spec()),
+                columnNames);
         final String source = sourceName == null
                 ? ""
                 : sourceName;

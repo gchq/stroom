@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueSample;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.PairMatches;
@@ -38,6 +39,8 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +54,10 @@ class CatalogueReading {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CatalogueReading.class);
 
     private static final int MAX_SAMPLE_STREAMS = 5;
+    /// The most stream_ids a call reads (decided by the user 2026-12-03); more are said, not read.
+    static final int MOST_STREAM_IDS = 20;
+    // The most checks kept with a reading: the catalogue as it was, as proposed, and a few re-sends.
+    private static final int MOST_CHECKS_KEPT = 8;
     // The keys of a translation mapping that say how a record is read (not how it is translated): what the conditions
     // are evaluated over.
     static final List<String> READING_KEYS = List.of("input", "root", "record", "xml_namespace", "json_layout",
@@ -69,6 +76,8 @@ class CatalogueReading {
     private final Provider<BuildRecords> buildRecords;
     // Reads a build's records at its translation's input; none in tests that make the tool themselves.
     private Provider<TranslationInputs> inputs;
+    // The readings kept for the calls after: the tool's own, unless the shared ones are set.
+    private CatalogueReadings readings = new CatalogueReadings();
 
     /// @param sampleStreamTexts Reads the sample streams.
     /// @param plan              The build's plan: its sample streams.
@@ -92,6 +101,11 @@ class CatalogueReading {
         this.inputs = inputs;
     }
 
+    /// @param readings The readings kept for the calls after, shared by every call.
+    void setReadings(final CatalogueReadings readings) {
+        this.readings = readings;
+    }
+
     /// The scope's records, read as processing will: the build's sample streams (or those given, or those the
     /// catalogue was last checked against), only the scope's source types, with the build's saved Data Splitter
     /// unless one is given, and as the build's latest mapping reads them ([#readingOf]).
@@ -101,6 +115,14 @@ class CatalogueReading {
     /// @return The records.
     Records read(final CatalogueEventTypesTool.Calling calling, final String splitterArg) {
         List<Long> streams = StartOnboardingTool.streamIds(calling.call(), CatalogueEventTypesTool.STREAM_IDS_ARG);
+        String streamsCut = null;
+        if (streams.size() > MOST_STREAM_IDS) {
+            // A call reads at most so many streams (decided by the user 2026-12-03): the rest said, not read.
+            streamsCut = streams.size() + " stream_ids given: the first " + MOST_STREAM_IDS + " were read, the rest ("
+                         + streams.subList(MOST_STREAM_IDS, streams.size()) + ") not. Give at most "
+                         + MOST_STREAM_IDS + ".";
+            streams = List.copyOf(streams.subList(0, MOST_STREAM_IDS));
+        }
         if (streams.isEmpty()) {
             // The build's recorded sample, which the translation is checked on too.
             streams = RecordedSample.streams(calling.notesNow(), plan, builds, calling.build(), MAX_SAMPLE_STREAMS);
@@ -124,6 +146,7 @@ class CatalogueReading {
                 : scoped.texts().texts();
         SplitterSpec splitter = BuildTranslationXsltTool.Request.splitter(splitterArg);
         String readWith = null;
+        String savedSplitter = null;
         if (splitter == null && at.isEmpty()) {
             // The build's saved Data Splitter, where it has one (seen in chat 163: called without splitter, the
             // records read with a spec inferred afresh each time).
@@ -131,8 +154,44 @@ class CatalogueReading {
             if (saved.isPresent()) {
                 splitter = SplitterSpec.ofConverter(saved.get().getValue());
                 readWith = saved.get().getKey();
+                savedSplitter = saved.get().getValue();
             }
         }
+        final Object givenReading = AbstractBuiltInTool.argsMap(calling.call())
+                .get(CatalogueEventTypesTool.READING_ARG);
+        final Map<String, Object> keptReading = JsonValues.map(CatalogueEventTypesTool.confirming(calling.notesNow())
+                .get(CatalogueEventTypesTool.READING));
+        // The latest mapping's reading too where none is given: a kept one that can't be read falls back to it.
+        final Optional<Map<String, Object>> latest = givenReading == null
+                ? builds.latestMapping(calling.context(), calling.build()).map(CatalogueReading::readingKeys)
+                : Optional.empty();
+        final Map<Integer, String> columnNames = SourceNotes.columnNames(calling.notesNow());
+        final int cutLength = cutLength(calling.build());
+        // Everything the reading is derived from: the same, the reading kept from an earlier call is used.
+        final List<Object> key = new ArrayList<>(Arrays.asList(calling.build(), samples, splitterArg, savedSplitter,
+                calling.source(), columnNames, cutLength, givenReading, keptReading, latest.orElse(null),
+                at.isPresent()));
+        final long characters = samples.values().stream().mapToLong(String::length).sum();
+        final SplitterSpec readBy = splitter;
+        final Derived derived = readings.reading(key, characters, () -> derive(calling, samples, readBy, cutLength,
+                columnNames));
+        return new Records(streams, at.isPresent()
+                ? READ_AT_INPUT
+                : readWith == null
+                        ? null
+                        : "the build's Data Splitter '" + readWith + "'", derived.draft(),
+                derived.sample().withFreshMatches(), scoped == null
+                ? null
+                : scoped.said(), derived.evidenceRecords(), derived.given(), streamsCut, derived.checks());
+    }
+
+    // The scope's records derived from its texts: the draft, the records as processing reads them, and those listed
+    // with their held fields. The texts are split once, for the draft and the evidence both.
+    private Derived derive(final CatalogueEventTypesTool.Calling calling,
+                           final Map<String, String> samples,
+                           final SplitterSpec splitter,
+                           final int cutLength,
+                           final Map<Integer, String> columnNames) {
         final List<Object> sampleTexts = List.copyOf(samples.values());
         // The pair regexes run once a text for the whole call: the draft's pairs, the check's records and those
         // listed with their held fields are each read from the same texts (seen in eval case 36 on Haiku: 60 pair
@@ -140,29 +199,30 @@ class CatalogueReading {
         final PairMatches matches = PairMatches.create();
         // The streams' texts as they are, by name (seen in user testing, 2026-11-30: taken for a model's, a JSON
         // line holding an escaped stack trace was unescaped and refused as not JSON, naming no stream).
+        final DraftMapping.Records split = DraftMapping.records(samples, splitter);
         // Columns read by position named as the translation's draft names them: from the notes' column list.
-        final Map<String, Object> draft = DraftMapping.draft(SampleTexts.asRead(samples), calling.source(), null, null,
-                null, null, splitter, null, matches, SourceNotes.columnNames(calling.notesNow()));
+        final Map<String, Object> draft = DraftMapping.draft(SampleTexts.asNamedSamples(SampleTexts.asRead(samples),
+                null), split, calling.source(), null, null, null, null, matches, columnNames);
         final Map<String, Object> mapping = NullSafe.map(JsonValues.map(draft.get("mapping")));
         final Optional<Map<String, Object>> reading = readingOf(calling, mapping);
-        final List<Map<String, Object>> raw = DraftMapping.records(samples, splitter).records();
+        final List<Map<String, Object>> raw = split.records();
         final String variantField = variantField(draft, raw);
         final CatalogueSample sample = CatalogueSample.read(reading
                 .map(CatalogueReading::parsedReading)
                 .orElseGet(() -> reading(mapping)), sampleTexts, splitter == null
                 ? inferred(draft)
-                : splitter, cutLength(calling.build()), variantField, matches);
+                : splitter, cutLength, variantField, matches);
         final Map<String, Object> given = AbstractBuiltInTool.argsMap(calling.call())
                 .get(CatalogueEventTypesTool.READING_ARG) == null
                 ? null
                 : reading.orElse(null);
-        return new Records(streams, at.isPresent()
-                ? READ_AT_INPUT
-                : readWith == null
-                        ? null
-                        : "the build's Data Splitter '" + readWith + "'", draft, sample, scoped == null
-                ? null
-                : scoped.said(), HeldKindRecords.unpacked(raw, reading.orElse(mapping), matches), given);
+        return new Derived(draft, sample, HeldKindRecords.unpacked(raw, reading.orElse(mapping), matches), given,
+                Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+                    @Override
+                    protected boolean removeEldestEntry(final Map.Entry<String, CatalogueCheckResult> eldest) {
+                        return size() > MOST_CHECKS_KEPT;
+                    }
+                }));
     }
 
     // Where processing cuts the build's JSON strings: past the longest where the user chose to keep them whole (the
@@ -347,13 +407,18 @@ class CatalogueReading {
     /// @param scopeSaid       What the scope left out, or null without one.
     /// @param evidenceRecords The records as the draft reads them, the fields inside held values among them.
     /// @param given           The reading the call gave, or null.
+    /// @param streamsCut      The stream_ids given past [#MOST_STREAM_IDS], said; or null.
+    /// @param checks          The checks made over these records, by what each was of ([CatalogueEventTypesTool]),
+    ///                        kept with the reading for the calls after.
     record Records(List<Long> streams,
                    String readWith,
                    Map<String, Object> draft,
                    CatalogueSample sample,
                    Map<String, Object> scopeSaid,
                    List<Map<String, Object>> evidenceRecords,
-                   Map<String, Object> given) {
+                   Map<String, Object> given,
+                   String streamsCut,
+                   Map<String, CatalogueCheckResult> checks) {
 
         /// What was read, said in a result.
         ///
@@ -365,6 +430,22 @@ class CatalogueReading {
             if (scopeSaid != null) {
                 result.put("scope", scopeSaid);
             }
+            if (streamsCut != null) {
+                result.put("stream_ids_cut", streamsCut);
+            }
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // What a reading derives from the scope's texts, kept for the calls after ([CatalogueReadings]).
+    private record Derived(Map<String, Object> draft,
+                           CatalogueSample sample,
+                           List<Map<String, Object>> evidenceRecords,
+                           Map<String, Object> given,
+                           Map<String, CatalogueCheckResult> checks) {
+
     }
 }

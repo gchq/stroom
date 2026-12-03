@@ -189,6 +189,13 @@ public record CatalogueSample(TranslationMapping reading,
                 matches, unread);
     }
 
+    /// @return It with regex matches of its own, none found yet: a sample kept for later calls is shared, and the
+    /// matches its call finds aren't to be shared between threads ([PairMatches]).
+    public CatalogueSample withFreshMatches() {
+        return new CatalogueSample(reading, records, whole, texts, variantField, stringTruncateLength, regexBudget,
+                PairMatches.create(), unread);
+    }
+
     /// @param texts Each record's text, one for one.
     /// @return It with those texts for excerpts.
     public CatalogueSample withTexts(final List<String> texts) {
