@@ -102,8 +102,10 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
         dump("listed", listed);
         final List<Map<String, Object>> seed = list(map(listed, "evidence"), "seed");
         assertThat(jsonOf(seed)).contains(SECURITY, SOAP);
+        // Each given the action element the seed leaves out, as the agent must: since 2026-12-03 each proposal is
+        // recorded on its own merits, and one without (its records Unknown) is refused, unchecked for several.
         final List<Map<String, Object>> adding = new ArrayList<>();
-        seed.forEach(seeded -> adding.add(withKeys(seeded, "op", "add")));
+        seed.forEach(seeded -> adding.add(processPlaced(withKeys(seeded, "op", "add", "event_detail", "Process"))));
         final Map<String, Object> seeded = proposed(BUILD, raw, adding);
         final List<Map<String, Object>> several = severalOf(seeded);
         assertThat(several).as("the security logger's seeded type may be several, told by its eventType")
