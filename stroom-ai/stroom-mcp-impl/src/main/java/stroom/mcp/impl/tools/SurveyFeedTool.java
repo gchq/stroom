@@ -2917,6 +2917,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 ? "s"
                 : "") + " of " + feed);
         int n = 0;
+        final SurveyFormat format = new SurveyFormat();
+        final List<Map.Entry<Meta, StreamFetch>> held = new ArrayList<>();
         // Streams read and split by workers, a few ahead, and merged into the shapes here in stream order, so the
         // survey is the same however many workers read (asked for by the user, 2026-12-03: a 24-hour window of 1,000
         // streams read one at a time).
@@ -2936,17 +2938,92 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 scopes.prepare(meta.getId());
                 progress.nowAndThen("Reading stream " + meta.getId() + " (" + n + " of " + streams.size() + "): "
                                     + reading.recordsRead + " records read so far");
-                mergeStream(reading, meta, shapes, limits, fetches.next());
+                final StreamFetch fetch = fetches.next();
+                if (!format.settled()) {
+                    // Held until the survey's format is decided over its lines together (SurveyFormat).
+                    held.add(Map.entry(meta, fetch));
+                    final RecordSplitter.Chunk sure = surelyFormatted(fetch);
+                    if (sure != null) {
+                        format.settleBy(sure, fetch.detected());
+                    } else {
+                        withRecords(fetch).forEach(format::hold);
+                        if (!format.enoughLines() && !fetch.timedOut()) {
+                            continue;
+                        }
+                        format.settleOverLines();
+                    }
+                    if (mergeHeld(reading, held, shapes, limits, format, enough)) {
+                        break;
+                    }
+                    continue;
+                }
+                mergeStream(reading, meta, shapes, limits, asSurvey(fetch, format));
                 if (reading.stopped() || enough.test(reading)) {
                     break;
                 }
             }
+            if (!held.isEmpty()) {
+                // Fewer lines than decide a format in all the streams read: decided over those there are.
+                format.settleOverLines();
+                mergeHeld(reading, held, shapes, limits, format, enough);
+            }
+            reading.readAsSurvey = format.readAs();
         } finally {
             auditLog.streamsViewed(context.session(), reading.streamsRead(), "Surveyed the kinds of event in "
                                                                 + reading.streamsRead().size() + " stream(s) of "
                                                                 + feed + " with the " + NAME + " tool");
         }
         return reading;
+    }
+
+    // The streams held until the survey's format was decided, merged in order as it reads them (every one: each was
+    // read already); true if the reading is to end (stopped, or it has enough).
+    private boolean mergeHeld(final Reading reading,
+                              final List<Map.Entry<Meta, StreamFetch>> held,
+                              final Shapes shapes,
+                              final Limits limits,
+                              final SurveyFormat format,
+                              final Predicate<Reading> enough) {
+        if (reading.firstChunk() == null && reading.format == null) {
+            reading.format = format.format();
+        }
+        try {
+            for (final Map.Entry<Meta, StreamFetch> entry : held) {
+                mergeStream(reading, entry.getKey(), shapes, limits, asSurvey(entry.getValue(), format));
+                if (enough.test(reading)) {
+                    return true;
+                }
+            }
+            return reading.stopped();
+        } finally {
+            held.clear();
+        }
+    }
+
+    // A stream's first part with records whose format is told surely (SurveyFormat.weak), or null.
+    private static RecordSplitter.Chunk surelyFormatted(final StreamFetch fetch) {
+        return withRecords(fetch).stream()
+                .filter(chunk -> !SurveyFormat.weak(chunk))
+                .findFirst()
+                .orElse(null);
+    }
+
+    // A stream's parts that gave records.
+    private static List<RecordSplitter.Chunk> withRecords(final StreamFetch fetch) {
+        return fetch.fetched().stream()
+                .map(PartFetch::chunk)
+                .filter(chunk -> chunk != null && !chunk.records().isEmpty())
+                .toList();
+    }
+
+    // A stream's parts, each too short to tell its own format read as the survey's (SurveyFormat.asSurvey).
+    private static StreamFetch asSurvey(final StreamFetch fetch, final SurveyFormat format) {
+        final List<PartFetch> parts = fetch.fetched().stream()
+                .map(part -> part.chunk() == null
+                        ? part
+                        : part.withChunk(format.asSurvey(part.chunk())))
+                .toList();
+        return new StreamFetch(fetch.parts(), fetch.chosen(), parts, fetch.timedOut(), fetch.detected());
     }
 
     // One stream's parts read and split into records (StreamFetch), on the caller's thread or a worker's: nothing
@@ -3095,7 +3172,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                         "reads as " + chunk.format() + ", not " + reading.format + "; skipped"));
                 continue;
             }
-            if (reading.format == null && !noFormat) {
+            if (reading.firstChunk == null && !noFormat) {
+                // The format decided over the survey's lines together (SurveyFormat), its first part read as it.
                 reading.format = chunk.format();
                 reading.firstChunk = chunk;
             }
@@ -3629,6 +3707,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             result.put(SurveyDoc.STREAMS_IN_PART, partly);
         }
         result.put("records_read", reading.recordsRead);
+        if (reading.readAsSurvey > 0) {
+            result.put("format_note", reading.readAsSurvey + " part(s) of fewer than " + SurveyFormat.FORMAT_LINES
+                                      + " lines, too few to tell their own format, read as " + reading.format
+                                      + ", the format of the survey's lines together");
+        }
         if (RecordSplitter.XML.equals(reading.format) && NullSafe.isNonEmptyString(reading.firstChunk.root())) {
             // An XML document's root, with its namespace, which its records (the examples) inherit.
             result.put("records_in", reading.firstChunk.root().lines().findFirst().orElse(""));
@@ -4310,6 +4393,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
         private final List<Map<String, Object>> perStream = new ArrayList<>();
         private long recordsRead;
+        // The parts read as the survey's format, too short to tell their own (SurveyFormat).
+        private int readAsSurvey;
         // The bytes of the parts' heads read.
         private long bytesRead;
         private String format;
@@ -4576,6 +4661,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                              String splitError,
                              String unreadable,
                              List<String> sentinels) {
+
+        private PartFetch withChunk(final RecordSplitter.Chunk read) {
+            return read == chunk
+                    ? this
+                    : new PartFetch(part, truncated, headBytes, headRecords, leftOut, notes, read, splitError,
+                            unreadable, sentinels);
+        }
 
         private static PartFetch unreadable(final int part, final String why) {
             return new PartFetch(part, false, 0, 0, List.of(), List.of(), null, null, why, List.of());

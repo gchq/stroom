@@ -178,6 +178,18 @@ public final class RecordSplitter {
                 new Detected((String) info.get("format"), info));
     }
 
+    /// Splits lines by a line format detected elsewhere (over more lines than these), whether or not they read as it
+    /// on their own: a part too short to tell its format read as the format decided over a survey's lines together.
+    ///
+    /// @param lines      The lines, a record each.
+    /// @param detected   The line format and its profile.
+    /// @param maxRecords The most records to return.
+    /// @return Their records.
+    /// @throws RuntimeException if the lines can't be split so (a line that isn't JSON among JSON lines).
+    public static Chunk splitLinesAs(final List<String> lines, final Detected detected, final int maxRecords) {
+        return splitLines(lines, detected.info(), maxRecords, false);
+    }
+
     // Whether lines read as an earlier part's did: their first PROBE_LINES profile as the same format, with the same
     // settings the split goes by.
     private static boolean fits(final List<String> lines, final Detected known) {

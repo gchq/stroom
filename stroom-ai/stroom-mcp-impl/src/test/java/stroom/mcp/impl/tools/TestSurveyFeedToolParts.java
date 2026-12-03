@@ -130,6 +130,40 @@ class TestSurveyFeedToolParts {
                 .boxed().toList());
     }
 
+    @Test
+    void aSurveyOfTwoLinePartsFollowedByOneLinePartsReadsEveryPart() {
+        // Seen in eval case 142 (2026-12-03): a first part of two lines, each with " - " as often, read as
+        // delimited; every later part of one line read as unknown text, "not delimited; skipped", so the rarer kinds
+        // of event in them were never seen. The survey's format is decided over its lines together.
+        final List<String> parts = List.of(
+                netScaler("SSLVPN LOGIN", "Context a@192.0.2.1 - User a - Client_ip 192.0.2.1 - Nat_ip 10.0.0.1")
+                + netScaler("SSLVPN LOGIN", "Context b@192.0.2.2 - User b - Client_ip 192.0.2.2 - Nat_ip 10.0.0.2"),
+                netScaler("SSLVPN TCPCONNSTAT", "Context c@192.0.2.3 - Source 10.0.0.3:5000 - Destination "
+                                                + "10.0.0.9:443 - Start_time 1 - End_time 2 - Total_bytes_send 9"),
+                netScaler("SSLVPN UDPFLOWSTAT", "Context d@192.0.2.4 - Source 10.0.0.4:5000 - Access Denied"),
+                netScaler("AAA LOGIN_FAILED", "User e - Client_ip 192.0.2.5 - Failure_reason \"No such user\""),
+                netScaler("SSLVPN LOGOUT", "Context f@192.0.2.6 - User f - Duration 00:01:00 - Total_bytes_recv 7 "
+                                           + "- LogoutMethod \"Explicit\""),
+                netScaler("SSLVPN LOGIN", "Context g@192.0.2.7 - User g - Client_ip 192.0.2.7 - Nat_ip 10.0.0.7"));
+        Mockito.when(streamReader.partCount(STREAM)).thenReturn(parts.size());
+        Mockito.when(streamReader.readHead(eq(STREAM), anyInt(), anyInt())).thenAnswer(invocation ->
+                new StreamReader.RawHead(parts.get(invocation.getArgument(1)), false, parts.size()));
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [9]}"));
+
+        assertThat(String.valueOf(result.get("per_stream"))).doesNotContain("skipped");
+        assertThat(result.get("records_read")).isEqualTo(7);
+        assertThat(result.get("format")).isEqualTo("unknown text");
+        assertThat(String.valueOf(result.get("shapes"))).contains("LOGIN_FAILED").contains("UDPFLOWSTAT")
+                .contains("TCPCONNSTAT").contains("LOGOUT");
+    }
+
+    // One NetScaler syslog line (not RFC 3164), its body "Key value" parts separated by " - ".
+    private static String netScaler(final String moduleAndEvent, final String body) {
+        return "<134> 11/22/2026:07:37:20 GMT ns01 0-PPE-2 : default " + moduleAndEvent + " 58735 0 : " + body
+               + "\n";
+    }
+
     // A part's records: key=value logins, one a line; each part from LATE_FROM on of its own kind.
     private static String events(final int part) {
         final String kind = part >= LATE_FROM
