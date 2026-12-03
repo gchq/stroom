@@ -16,8 +16,12 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.validation.XsltVersionHistory;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
@@ -80,8 +84,12 @@ class PromotionWrites {
     ///
     /// @param step    The step of the approved layout.
     /// @param folders The folders the layout's documents go in, by path.
+    /// @param group   The build's source type group, or null for a build of none: a working copy of the feed's
+    ///                source notes writes back only that group's catalogue ([GroupCatalogues#writtenBack]).
     /// @return What was done, for the user.
-    String carryOut(final PromotionLayout.Step step, final Map<String, WriteGuard.Folder> folders) {
+    String carryOut(final PromotionLayout.Step step,
+                    final Map<String, WriteGuard.Folder> folders,
+                    final String group) {
         final DocRef ref = PromoteBuildTool.ref(step.doc());
         return switch (step.action()) {
             case PromotionLayout.KEEP -> leftInTheWorkspace(ref);
@@ -105,7 +113,7 @@ class PromotionWrites {
                 guard.untag(List.of(ref), Set.of(WriteGuard.MANAGED));
                 yield "moved " + ref.getType() + " '" + ref.getName() + "' to " + step.target() + renamed;
             }
-            default -> writeBack(ref, step.target());
+            default -> writeBack(ref, step.target(), group);
         };
     }
 
@@ -130,11 +138,12 @@ class PromotionWrites {
 
     // A working copy written back over its original, after the original is backed up: never without the backup,
     // since a production change made since the copy was taken survives only there.
-    private String writeBack(final DocRef copy, final String originalUuid) {
+    private String writeBack(final DocRef copy, final String originalUuid, final String group) {
         final DocRef original = places.find(originalUuid)
                 .map(found -> new DocRef(copy.getType(), found.getUuid(), found.getName()))
                 .orElseThrow(() -> new ToolRefusal(copy.getType() + " " + originalUuid + " can't be read: it doesn't "
                                                    + "exist, or you don't have permission to view it"));
+        groupNotesOnly(copy, original, group);
         if (DocumentWrites.same(writes.fields(copy), writes.fields(original), PromoteBuildTool.WRITTEN_BACK)) {
             guard.delete(copy);
             return "discarded unchanged working copy " + copy.getType() + " '" + copy.getName() + "'";
@@ -155,6 +164,27 @@ class PromotionWrites {
         guard.delete(copy);
         return "wrote " + copy.getType() + " '" + copy.getName() + "' back over '" + original.getName()
                + "' (backup kept)";
+    }
+
+    // A working copy of a feed's source notes: written back with only the build's group's catalogue its own, every
+    // other group's as the original holds it (decided by the user 2026-12-03), so the copy is rewritten so first.
+    private void groupNotesOnly(final DocRef copy, final DocRef original, final String group) {
+        if (!DocumentationDoc.TYPE.equals(copy.getType())
+            || !FeedDocNames.isNamed(copy.getName(), FeedDocNames.SOURCE_NOTES)) {
+            return;
+        }
+        final Map<String, Object> copied = SourceNotes.readNotes(writes.text(copy));
+        if (copied == null) {
+            return;
+        }
+        final Map<String, Object> merged = GroupCatalogues.writtenBack(SourceNotes.readNotes(writes.text(original)),
+                copied, group);
+        if (merged.equals(copied)) {
+            return;
+        }
+        final Map<String, Object> view = GroupCatalogues.view(merged, group);
+        writes.writeText(copy, RecordSourceNotesTool.textWithCatalogue(JsonValues.text(merged.get("source")), view,
+                Map.of()));
     }
 
     /// A build's pending changes, as one new line of each XSLT's version history and one new row of each doc's version

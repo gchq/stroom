@@ -474,6 +474,37 @@ public final class SourceNotes {
             }
             appliedFields.add(name + " -> " + path);
         });
+        // Where another source type group of the feed placed a field the dictionary doesn't: offered first
+        // ([FieldPlacements], decided by the user 2026-12-03).
+        FieldPlacements.offered(notes, names).forEach((name, paths) -> {
+            if (byField.containsKey(name)
+                && !ToolText.strip(text(byField.get(name).get("event_logging_path")).strip(), "/").isEmpty()) {
+                return;
+            }
+            final String path = paths.getFirst();
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("path", path);
+            entry.put("field", name);
+            if (path.startsWith(EVENT_DETAIL)) {
+                entry.put(FieldPlacements.OFFERED, true);
+                detailFields.add(entry);
+            } else if (common.stream().noneMatch(existing -> path.equals(existing.get("path"))
+                                                             && !name.equals(existing.get("field")))) {
+                common.stream()
+                        .filter(existing -> name.equals(existing.get("field")))
+                        .findFirst()
+                        .ifPresent(existing -> KEPT_FROM_VALUES.forEach(key -> {
+                            if (existing.get(key) != null) {
+                                entry.put(key, existing.get(key));
+                            }
+                        }));
+                common.removeIf(existing -> name.equals(existing.get("field")));
+                common.add(entry);
+            } else {
+                return;
+            }
+            appliedFields.add(name + " -> " + path + " (as another source type group placed it)");
+        });
 
         final Catalogue catalogue = catalogue(notes);
         if (catalogue == null) {
@@ -599,14 +630,21 @@ public final class SourceNotes {
     }
 
     /// Several notes docs read as one: fields by name (the first of each), and the build's catalogue (the first
-    /// doc holding one).
+    /// doc holding one), with where other source type groups placed fields ([FieldPlacements]) and the group the
+    /// notes were read for ([GroupCatalogues#VIEW_GROUP]).
     ///
     /// @param notes The notes of each doc.
     /// @return `fields`, and the catalogue's keys ([#CATALOGUE_KEYS]) when a doc holds one.
     public static Map<String, Object> merged(final List<Map<String, Object>> notes) {
         final Map<String, Map<String, Object>> fields = new LinkedHashMap<>();
         Map<String, Object> catalogue = null;
+        final Map<String, Object> shared = new LinkedHashMap<>();
         for (final Map<String, Object> note : NullSafe.list(notes)) {
+            for (final String key : List.of(FieldPlacements.KEY, GroupCatalogues.VIEW_GROUP)) {
+                if (note.get(key) != null) {
+                    shared.putIfAbsent(key, note.get(key));
+                }
+            }
             if (catalogue == null && note.get(EVENT_TYPES) instanceof List) {
                 // A build's catalogue is one: the first doc holding one.
                 catalogue = new LinkedHashMap<>();
@@ -623,6 +661,7 @@ public final class SourceNotes {
         if (catalogue != null) {
             out.putAll(catalogue);
         }
+        out.putAll(shared);
         return out;
     }
 

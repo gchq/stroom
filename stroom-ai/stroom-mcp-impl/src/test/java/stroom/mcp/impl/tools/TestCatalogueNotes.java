@@ -20,7 +20,10 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueDiff;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.generation.ModelReader;
+import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
 import stroom.documentation.shared.DocumentationDoc;
@@ -169,6 +172,58 @@ class TestCatalogueNotes {
     }
 
     @Test
+    void aLaterSourceTypeGroupsBuildStartsWithAnEmptyCatalogueOfItsOwnTheSharedNotesCarried() {
+        final DocRef feed = groupedFeed();
+        Mockito.when(docFinder.findByName(FeedDoc.TYPE, "*", true)).thenReturn(List.of(feed));
+        scoped("Integration");
+
+        final String said = notes.carryBesideFeeds(BUILD, List.of("ACME")).orElseThrow();
+
+        // Seen in the PEGA walk (2026-12-03): the second group's build started with the first group's event types.
+        assertThat(said).contains("source type group 'Integration' starts with a catalogue of its own, empty",
+                "'Security'");
+        assertThat(notes.catalogue(BUILD)).isEmpty();
+        assertThat(notes.promoted(BUILD)).isEmpty();
+        assertThat(notes.otherGroups(BUILD)).singleElement().satisfies(other -> {
+            assertThat(other.group()).isEqualTo("Security");
+            assertThat(other.catalogue().eventTypes()).extracting(EventType::typeId)
+                    .containsExactly("Authenticate-Logon", "Authenticate-Logoff");
+        });
+
+        final EventType send = EventType.read(new ModelReader(), type("Send-Message", "send"), List.of());
+        notes.write(null, BUILD, "ACME", new Catalogue(List.of(send), Catalogue.CatchAll.CONFIRMED, null));
+
+        final Map<String, Object> stored = SourceNotes.readNotes(world.body(notes.notesDocRef(BUILD).orElseThrow()
+                .getUuid()));
+        // Each group's catalogue in its own entry; the shared notes kept as carried.
+        assertThat(GroupCatalogues.entries(stored)).extracting(entry -> entry.get(GroupCatalogues.GROUP))
+                .containsExactly("Security", "Integration");
+        assertThat(SourceNotes.catalogue(GroupCatalogues.view(stored, "Security")).eventTypes())
+                .extracting(EventType::typeId).containsExactly("Authenticate-Logon", "Authenticate-Logoff");
+        assertThat(notes.catalogue(BUILD).orElseThrow().eventTypes()).extracting(EventType::typeId)
+                .containsExactly("Send-Message");
+        assertThat(stored).containsEntry("summary", "Acme's VPN.").containsKey("fields");
+        assertThat(world.body(notes.notesDocRef(BUILD).orElseThrow().getUuid()))
+                .contains("## Event types: source type group 'Security'",
+                        "## Event types: source type group 'Integration'");
+    }
+
+    @Test
+    void aGroupsNextBuildStartsFromItsOwnPromotedCatalogue() {
+        final DocRef feed = groupedFeed();
+        Mockito.when(docFinder.findByName(FeedDoc.TYPE, "*", true)).thenReturn(List.of(feed));
+        scoped("Security");
+
+        final String said = notes.carryBesideFeeds(BUILD, List.of("ACME")).orElseThrow();
+
+        assertThat(said).contains("the catalogue of source type group 'Security' starts from the promoted one: 2 "
+                                  + "event type(s)");
+        assertThat(notes.catalogue(BUILD).orElseThrow().eventTypes()).hasSize(2);
+        assertThat(notes.otherGroups(BUILD)).isEmpty();
+        assertThat(notes.changedSincePromoted(BUILD).orElseThrow().none()).isTrue();
+    }
+
+    @Test
     void theBlockIsReplacedInPlaceOrAddedAfterTheText() {
         assertThat(CatalogueNotes.withBlock("# A\n\ntext\n\n<!-- stroom-mcp source notes\n{}\n-->\n\nafter\n",
                 "<!-- stroom-mcp source notes\n{\"a\": 1}\n-->"))
@@ -191,10 +246,44 @@ class TestCatalogueNotes {
                 "logout")));
         block.put("catch_all", Map.of("status", "confirmed"));
         world.docs.put("promoted-notes", DocumentationDoc.builder().uuid("promoted-notes").name("Acme - Source notes")
-                .version("v0").data("# Acme source notes\n\nAcme's VPN.\n\n" + SourceNotes.block(block) + "\n")
+                .version("v0").data("# Acme source notes\n\nAcme's VPN.\n\n"
+                                    + SourceNotes.block(GroupCatalogues.stored(block)) + "\n")
                 .build());
         world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD);
         return pipeline;
+    }
+
+    // A promoted aggregated feed whose notes hold its Security group's catalogue, the field dictionary shared.
+    private DocRef groupedFeed() {
+        final BuildWorld.Node source = world.folder("System/Feeds/Acme");
+        final DocRef feed = world.add(FeedDoc.TYPE, "ACME", source.uuid, "promoted-feed").docRef();
+        world.add(DocumentationDoc.TYPE, "ACME - Source notes", source.uuid, "promoted-notes");
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put(GroupCatalogues.GROUP, "Security");
+        entry.put("event_types", List.of(type("Authenticate-Logon", "login"), type("Authenticate-Logoff",
+                "logout")));
+        entry.put("catch_all", Map.of("status", "confirmed"));
+        final Map<String, Object> block = new LinkedHashMap<>();
+        block.put("source", "ACME");
+        block.put("summary", "Acme's VPN.");
+        block.put("fields", List.of(Map.of("field", "action", "meaning", "What happened")));
+        block.put(GroupCatalogues.CATALOGUES, List.of(entry));
+        world.docs.put("promoted-notes", DocumentationDoc.builder().uuid("promoted-notes").name("ACME - Source notes")
+                .version("v0").data("# ACME source notes\n\nAcme's VPN.\n\n" + SourceNotes.block(block) + "\n")
+                .build());
+        world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD);
+        return feed;
+    }
+
+    // The build's registry, its scope naming the group: the build is that source type group's.
+    private void scoped(final String group) {
+        final Map<String, Object> registry = new LinkedHashMap<>();
+        registry.put("feed", "ACME");
+        registry.put("field", "kind");
+        registry.put("scope", Map.of("build", BUILD, "group", group, "source_types", List.of(group)));
+        world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source types", "build-registry");
+        world.docs.put("build-registry", DocumentationDoc.builder().uuid("build-registry").name("ACME - Source types")
+                .version("v0").data(SourceTypeRegistry.render(registry)).build());
     }
 
     private static Map<String, Object> type(final String typeId, final String value) {

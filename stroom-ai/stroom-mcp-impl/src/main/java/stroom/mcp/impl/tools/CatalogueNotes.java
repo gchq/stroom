@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueDiff;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
@@ -49,6 +50,10 @@ import java.util.regex.Pattern;
 /// which promotion writes back over it), what changed since is read against that promoted doc, and a hand edit read
 /// back from the XSLT (rebuild_mapping) is written into the catalogue. Only the notes' catalogue keys (`event_types`,
 /// `catch_all`, `scope`) are written; the rest of the notes, and their storage, are record_source_notes'.
+///
+/// An aggregated feed's notes hold one catalogue a source type group ([GroupCatalogues], decided by the user
+/// 2026-12-03): a build reads and writes only its own group's ([BuildCatalogueGroup]), a new group's starting empty,
+/// the source-wide notes shared, and the other groups' catalogues there to compare with ([#otherGroups]).
 class CatalogueNotes {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CatalogueNotes.class);
@@ -82,7 +87,17 @@ class CatalogueNotes {
     /// @param build A build.
     /// @return Its catalogue (its source notes doc's), or empty when it has none.
     Optional<Catalogue> catalogue(final String build) {
-        return notesDoc(build).map(this::notesOf).map(SourceNotes::catalogue);
+        return notesDoc(build).map(doc -> notesOf(build, doc.docRef())).map(SourceNotes::catalogue);
+    }
+
+    /// The other source type groups' catalogues in the build's notes (a feed's notes keep one a group,
+    /// [GroupCatalogues]), as carried in from the feed's notes.
+    ///
+    /// @param build A build.
+    /// @return Each other group's catalogue; none for a build without notes, or a feed of no other group.
+    List<GroupCatalogues.Other> otherGroups(final String build) {
+        return notesDoc(build).map(doc -> GroupCatalogues.others(notesOf(build, doc.docRef())))
+                .orElse(List.of());
     }
 
     /// The catalogue the build's notes were carried from: the promoted notes doc its notes are a working copy of.
@@ -94,7 +109,7 @@ class CatalogueNotes {
         return notesDoc(build)
                 .flatMap(doc -> guard.copyOf(doc.docRef()))
                 .flatMap(documentAccess::findDocRef)
-                .map(this::notesOf)
+                .map(ref -> notesOf(build, ref))
                 .map(SourceNotes::catalogue);
     }
 
@@ -172,12 +187,24 @@ class CatalogueNotes {
         documentWrites.copyFields(promoted, copy, BuildDocumentation.DOC_FIELDS);
         // A translation already copied into the build links to the promoted notes.
         SourceNotesLinks.linkTranslations(guard, documentAccess, build);
-        final Catalogue catalogue = SourceNotes.catalogue(notesOf(copy));
+        final Map<String, Object> view = notesOf(build, copy);
+        final Catalogue catalogue = SourceNotes.catalogue(view);
+        final String group = JsonValues.text(view.get(GroupCatalogues.VIEW_GROUP));
+        final List<GroupCatalogues.Other> others = GroupCatalogues.others(view);
         return "the source notes '" + promoted.getName() + "' carried into the build (a working copy, written back "
                + "at promotion)" + (catalogue == null
+                ? group.isEmpty()
+                        ? ""
+                        : ", its source-wide notes shared; source type group '" + group + "' starts with a "
+                          + "catalogue of its own, empty"
+                : ", so " + (group.isEmpty()
+                        ? "its catalogue"
+                        : "the catalogue of source type group '" + group + "'") + " starts from the promoted one: "
+                  + catalogue.eventTypes().size() + " event type(s)") + (others.isEmpty()
                 ? ""
-                : ", so its catalogue starts from the promoted one: " + catalogue.eventTypes().size()
-                  + " event type(s)");
+                : "; the other groups' catalogues (" + String.join(", ", others.stream()
+                        .map(other -> "'" + NullSafe.nonBlankStringElse(other.group(), "the feed's") + "'")
+                        .toList()) + ") stay as they are, for comparison only");
     }
 
     /// Writes the catalogue into the build's source notes, its other notes kept: the doc the build has, else a new
@@ -209,7 +236,8 @@ class CatalogueNotes {
         final String name = there.map(WriteGuard.BuildDoc::name)
                 .orElse(FeedDocNames.name(feed, FeedDocNames.SOURCE_NOTES));
         final String text = there.map(doc -> documentWrites.text(doc.docRef())).orElse("");
-        final Map<String, Object> notes = new LinkedHashMap<>(NullSafe.map(SourceNotes.readNotes(text)));
+        final Map<String, Object> notes = new LinkedHashMap<>(NullSafe.map(BuildCatalogueGroup.view(guard,
+                documentAccess, build, SourceNotes.readNotes(text))));
         if (NullSafe.isBlankString(ToolText.str(notes.getOrDefault("summary", "")))) {
             // A doc written by hand: its prose under the heading kept as the summary.
             prose(text).ifPresent(summary -> notes.put("summary", summary));
@@ -297,12 +325,10 @@ class CatalogueNotes {
                 .findFirst();
     }
 
-    private Map<String, Object> notesOf(final WriteGuard.BuildDoc doc) {
-        return notesOf(doc.docRef());
-    }
-
-    private Map<String, Object> notesOf(final DocRef ref) {
-        return NullSafe.map(SourceNotes.readNotes(documentWrites.text(ref)));
+    // A notes doc's notes as the build reads them: its source type group's catalogue ([BuildCatalogueGroup]).
+    private Map<String, Object> notesOf(final String build, final DocRef ref) {
+        return NullSafe.map(BuildCatalogueGroup.view(guard, documentAccess, build,
+                SourceNotes.readNotes(documentWrites.text(ref))));
     }
 
     // The source notes doc beside a promoted pipeline (or feed): in its folder, or one of the folders above it.

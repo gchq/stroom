@@ -834,7 +834,7 @@ class TestDraftTranslationMappingTool {
         final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
         world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", \"fields\": [], "
-                      + "\"event_types\": [], \"catch_all\": {\"status\": \"proposed\"}}\n-->\n")
+                      + "\"catalogues\": [{\"event_types\": [], \"catch_all\": {\"status\": \"proposed\"}}]}\n-->\n")
                 .build());
 
         final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("acme.csv", CSV),
@@ -881,9 +881,9 @@ class TestDraftTranslationMappingTool {
         final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
         world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", "
-                      + "\"fields\": [], \"event_types\": [" + types + "], \"catch_all\": {\"status\": "
-                      + "\"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
-                      + "\"json_layout\": \"array\", \"for_each\": \"alerts\"}}}\n-->\n")
+                      + "\"fields\": [], \"catalogues\": [{\"event_types\": [" + types + "], \"catch_all\": "
+                      + "{\"status\": \"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
+                      + "\"json_layout\": \"array\", \"for_each\": \"alerts\"}}}]}\n-->\n")
                 .build());
 
         final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("alerts.json", batches),
@@ -923,9 +923,9 @@ class TestDraftTranslationMappingTool {
         final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
         world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", "
-                      + "\"fields\": [], \"event_types\": [" + types + "], \"catch_all\": {\"status\": "
-                      + "\"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
-                      + "\"json_layout\": \"lines\"}}}\n-->\n")
+                      + "\"fields\": [], \"catalogues\": [{\"event_types\": [" + types + "], \"catch_all\": "
+                      + "{\"status\": \"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
+                      + "\"json_layout\": \"lines\"}}}]}\n-->\n")
                 .build());
         world.forms = true;
         world.answers.put(ChangeSides.QUESTION, "OldValue holds the value before, NewValue the value after");
@@ -994,8 +994,8 @@ class TestDraftTranslationMappingTool {
         final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
         world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
                 .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", \"fields\": [], "
-                      + "\"event_types\": [" + types + "], \"catch_all\": {\"status\": \"" + catchAll
-                      + "\"}}\n-->\n")
+                      + "\"catalogues\": [{\"event_types\": [" + types + "], \"catch_all\": {\"status\": \""
+                      + catchAll + "\"}}]}\n-->\n")
                 .build());
     }
 

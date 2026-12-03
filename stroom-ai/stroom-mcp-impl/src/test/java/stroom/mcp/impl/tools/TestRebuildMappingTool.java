@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.processing.XsltStages;
@@ -209,7 +210,9 @@ class TestRebuildMappingTool {
         block.put("catch_all", Map.of("status", "confirmed"));
         final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
         world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
-                .data("# Acme source notes\n\nAcme's VPN.\n\n" + SourceNotes.block(block) + "\n").build());
+                .data("# Acme source notes\n\nAcme's VPN.\n\n"
+                      + SourceNotes.block(GroupCatalogues.stored(block))
+                      + "\n").build());
         world.editByHand(uuid, code -> code.replace("'login'", "'signin'"));
         world.forms = true;
         world.answers.put("Save the mapping rebuilt", "yes");
@@ -223,7 +226,7 @@ class TestRebuildMappingTool {
                 .startsWith("changed: event type Logon (recognised by action = signin, was action = login)");
         final String text = ((DocumentationDoc) world.world.docs.get(notes)).getData();
         assertThat(text).startsWith("# Acme source notes\n\nAcme's VPN.\n");
-        final Catalogue catalogue = SourceNotes.catalogue(SourceNotes.readNotes(text));
+        final Catalogue catalogue = SourceNotes.catalogue(GroupCatalogues.view(SourceNotes.readNotes(text), null));
         assertThat(catalogue.eventType("Logon").recognisedBy().getFirst().when().getFirst().equalTo())
                 .isEqualTo("signin");
         assertThat(SourceNotes.readNotes(text)).containsEntry("source", "Acme");
@@ -241,7 +244,8 @@ class TestRebuildMappingTool {
 
         readBackWithAHandEdit();
 
-        assertThat(SourceNotes.readNotes(((DocumentationDoc) world.world.docs.get(notes)).getData()))
+        assertThat(GroupCatalogues.view(SourceNotes.readNotes(((DocumentationDoc) world.world.docs.get(notes))
+                .getData()), null))
                 .containsEntry(RecordSourceNotesTool.MADE_BY, RecordSourceNotesTool.MADE_BY_TOOL);
         assertThat(world.builds.catalogueConfirmedThroughTool(BUILD)).isTrue();
     }
@@ -262,7 +266,8 @@ class TestRebuildMappingTool {
 
         readBackWithAHandEdit();
 
-        assertThat(SourceNotes.readNotes(((DocumentationDoc) world.world.docs.get(notes)).getData()))
+        assertThat(GroupCatalogues.view(SourceNotes.readNotes(((DocumentationDoc) world.world.docs.get(notes))
+                .getData()), null))
                 .containsEntry(RecordSourceNotesTool.MADE_BY, RecordSourceNotesTool.MADE_BY_READ_BACK);
         assertThat(world.builds.catalogueConfirmedThroughTool(BUILD)).isFalse();
     }
@@ -278,7 +283,8 @@ class TestRebuildMappingTool {
         block.put("fields", List.of());
         block.put(RecordSourceNotesTool.CONFIRMING, Map.of(RecordSourceNotesTool.RECORDS, Map.of("Logon", 1)));
         world.world.docs.put(other, DocumentationDoc.builder().uuid(other).name("Other - Source notes").version("v0")
-                .data("# Other source notes\n\n" + SourceNotes.block(block) + "\n").build());
+                .data("# Other source notes\n\n" + SourceNotes.block(GroupCatalogues.stored(block))
+                      + "\n").build());
 
         assertThat(world.builds.catalogueConfirmedThroughTool(BUILD)).isFalse();
     }
@@ -302,7 +308,9 @@ class TestRebuildMappingTool {
         block.putAll(more);
         final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, name).getUuid();
         world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name(name).version("v0")
-                .data("# Acme source notes\n\nAcme's VPN.\n\n" + SourceNotes.block(block) + "\n").build());
+                .data("# Acme source notes\n\nAcme's VPN.\n\n"
+                      + SourceNotes.block(GroupCatalogues.stored(block))
+                      + "\n").build());
         return notes;
     }
 

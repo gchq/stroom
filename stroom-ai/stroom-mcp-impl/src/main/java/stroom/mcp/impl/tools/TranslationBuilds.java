@@ -665,7 +665,7 @@ class TranslationBuilds {
                 if (DocumentationDoc.TYPE.equals(doc.type())
                     && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES)) {
                     documentAccess.read(doc.docRef(), DocumentationDoc.class)
-                            .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)))
+                            .map(read -> notesOf(guard, documentAccess, build, read))
                             .ifPresent(found::add);
                 }
             }
@@ -674,6 +674,16 @@ class TranslationBuilds {
             found.clear();
         }
         return SourceNotes.merged(found);
+    }
+
+    // A source notes doc of the build, as the build reads it: its source type group's catalogue
+    // ([BuildCatalogueGroup]).
+    private static Map<String, Object> notesOf(final WriteGuard guard,
+                                               final DocumentAccess documentAccess,
+                                               final String build,
+                                               final DocumentationDoc read) {
+        return BuildCatalogueGroup.view(guard, documentAccess, build, SourceNotes.readNotes(BuildRecords.bodyText(
+                read)));
     }
 
     /// @param build A build, or null.
@@ -690,7 +700,7 @@ class TranslationBuilds {
                     && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES)) {
                     final Optional<Map<String, Object>> notes = documentAccess.read(doc.docRef(),
                                     DocumentationDoc.class)
-                            .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)))
+                            .map(read -> notesOf(guard, documentAccess, build, read))
                             .filter(read -> read.get(SourceNotes.EVENT_TYPES) instanceof List);
                     if (notes.isPresent()) {
                         return notes.get();
@@ -720,7 +730,7 @@ class TranslationBuilds {
                     && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES)) {
                     final Optional<Map<String, Object>> notes = documentAccess.read(doc.docRef(),
                                     DocumentationDoc.class)
-                            .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)))
+                            .map(read -> notesOf(guard, documentAccess, build, read))
                             .filter(read -> read.get(SourceNotes.EVENT_TYPES) instanceof List);
                     if (notes.isPresent()) {
                         // The doc the catalogue is read from, as SourceNotes.merged picks it.
@@ -832,7 +842,7 @@ class TranslationBuilds {
                 if (kept == null && DocumentationDoc.TYPE.equals(doc.type())
                     && FeedDocNames.isNamed(doc.name(), FeedDocNames.SOURCE_NOTES)) {
                     kept = documentAccess.read(doc.docRef(), DocumentationDoc.class)
-                            .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)))
+                            .map(read -> notesOf(guard, documentAccess, build, read))
                             .map(notes -> JsonValues.map(notes.get(RecordSourceNotesTool.CONFIRMING)))
                             .map(confirming -> JsonValues.map(confirming.get(CatalogueEventTypesTool.READING)))
                             .orElse(null);

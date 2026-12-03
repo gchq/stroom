@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.processing.MergedPipeline;
@@ -792,12 +793,12 @@ class StroomBuildFacts implements BuildFacts {
 
     @Override
     public boolean catalogued(final List<Map<String, Object>> docs) {
-        return confirmedCatalogue(docs).isPresent();
+        return confirmedCatalogue(null, docs).isPresent();
     }
 
     @Override
     public boolean catalogued(final String build, final List<Map<String, Object>> docs) {
-        final Optional<Catalogue> confirmed = confirmedCatalogue(docs);
+        final Optional<Catalogue> confirmed = confirmedCatalogue(build, docs);
         if (confirmed.isEmpty()) {
             return false;
         }
@@ -815,14 +816,17 @@ class StroomBuildFacts implements BuildFacts {
         }
     }
 
-    // The build's catalogue, where its every event type and catch-all are confirmed; empty otherwise.
-    private Optional<Catalogue> confirmedCatalogue(final List<Map<String, Object>> docs) {
+    // The build's catalogue (its source type group's, [BuildCatalogueGroup]), where its every event type and
+    // catch-all are confirmed; empty otherwise.
+    private Optional<Catalogue> confirmedCatalogue(final String build, final List<Map<String, Object>> docs) {
+        final String group = BuildCatalogueGroup.ofDocs(documentAccess, docs, build).orElse(null);
         for (final Map<String, Object> doc : docs) {
             if (DocumentationDoc.TYPE.equals(doc.get("type"))
                 && FeedDocNames.isNamed(String.valueOf(doc.get("name")), FeedDocNames.SOURCE_NOTES)) {
                 final Optional<Map<String, Object>> notes = documentAccess.read(new DocRef(DocumentationDoc.TYPE,
                                 String.valueOf(doc.get("uuid"))), DocumentationDoc.class)
-                        .map(read -> SourceNotes.readNotes(BuildRecords.bodyText(read)));
+                        .map(read -> GroupCatalogues.view(SourceNotes.readNotes(BuildRecords.bodyText(read)),
+                                group));
                 final Catalogue catalogue = notes.map(SourceNotes::catalogue).orElse(null);
                 if (catalogue != null) {
                     return catalogue.catchAll().confirmed()

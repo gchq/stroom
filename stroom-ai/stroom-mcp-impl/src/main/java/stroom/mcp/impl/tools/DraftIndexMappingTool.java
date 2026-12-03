@@ -705,7 +705,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final Map<String, Object> feedIndex;
         if (feedIndexes != null) {
             final FeedIndexDecisions.ForPlan forFeed = feedIndexes.get().forPlan(call, context, build, streamIds,
-                    plan, NAME);
+                    plan, NAME, true);
             plan = forFeed.plan();
             feedIndex = forFeed.said();
         } else {

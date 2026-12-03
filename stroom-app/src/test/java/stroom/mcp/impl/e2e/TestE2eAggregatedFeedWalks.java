@@ -16,6 +16,11 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.draft.FieldPlacements;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
@@ -525,6 +530,10 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         assertThat(documentsIn("System/MCP Workspace/" + first, "Documentation", feed + " - Survey")).hasSize(1);
         assertThat(formMessages()).noneMatch(message -> message.contains("survey doc")
                                                   || message.contains("survey's findings"));
+        // The feed's one source notes doc beside it, holding the first group's catalogue.
+        final Map<String, Object> firstNotes = notesBesideFeed(folder, feed);
+        final List<String> firstTypeIds = typeIds(firstNotes, firstName);
+        assertThat(firstTypeIds).isNotEmpty();
 
         // --- The second build: another group, of one or more source types, with its own pipeline. ---
         final String second = "walk-" + family.name() + "-2";
@@ -540,6 +549,20 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> secondScoped = json("record_source_types", args("build", second, "feed", feed,
                 "reviewed", shownAgain.get("review_id"), "rows", shownAgain.get("rows"), "group", secondName));
         assertThat(strings(secondScoped, "scope")).containsExactlyElementsOf(secondTypes);
+        // The second group's build starts with a catalogue of its own, empty: the first group's event types (whose
+        // conditions read the first group's records) are not its own (seen in the PEGA walk, 2026-12-03). The
+        // feed's notes are carried in, the shared notes and the first group's catalogue as promoted.
+        final Map<String, Object> secondListed = json("catalogue_event_types", args("build", second, "stream_ids",
+                List.of(stream)));
+        assertThat(list(map(secondListed, "catalogue"), "event_types")).isEmpty();
+        assertThat(String.valueOf(secondListed.get("carried"))).contains("source type group '" + secondName
+                                                                         + "' starts with a catalogue of its own");
+        final Map<String, Object> carried = SourceNotes.readNotes(documentation(documentsIn(
+                "System/MCP Workspace/" + second, "Documentation", feed + " - Source notes").getFirst().getUuid()));
+        assertThat(typeIds(carried, firstName)).containsExactlyElementsOf(firstTypeIds);
+        assertThat(typeIds(carried, secondName)).isEmpty();
+        assertThat(carried.get("summary")).isEqualTo(firstNotes.get("summary"));
+        assertThat(carried.get(FieldPlacements.KEY)).isEqualTo(firstNotes.get(FieldPlacements.KEY));
         cataloguedAsSeeded(second, List.of(stream), userField(family.secondRules()));
         final int formsBefore = client.forms().size();
         final Saved secondSaved = group(second, feed, secondName, secondTypes, family.secondRules(), stream);
@@ -673,6 +696,10 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
             }
         }
         assertThat(rows).doesNotContainKey(family.newValue());
+        // The feed's notes: the second group's catalogue added beside the first's, which is as it was.
+        final Map<String, Object> bothNotes = notesBesideFeed(folder, feed);
+        assertThat(typeIds(bothNotes, firstName)).containsExactlyElementsOf(firstTypeIds);
+        assertThat(typeIds(bothNotes, secondName)).isNotEmpty();
         // An index each: the first group's and the second's, wherever their Events go.
         assertThat(FeedIndexes.groupsOf(FeedIndexes.indexNamed(registry, index))).containsExactly(firstName);
         assertThat(FeedIndexes.groupsOf(FeedIndexes.indexNamed(registry, secondIndex))).containsExactly(secondName);
@@ -908,6 +935,21 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
 
     // No kind the rules missed: only the kinds the group keeps as Unknown (logged once a stream), all of its own
     // source types, none of another's.
+    // The feed's one source notes doc beside it, as stored.
+    private Map<String, Object> notesBesideFeed(final String folder, final String feed) {
+        final List<ExplorerNode> found = documentsIn("System/" + folder, "Documentation", feed + " - Source notes");
+        assertThat(found).hasSize(1);
+        return SourceNotes.readNotes(documentation(found.getFirst().getUuid()));
+    }
+
+    // The TypeIds of a source type group's catalogue in a feed's notes; none without one.
+    private static List<String> typeIds(final Map<String, Object> notes, final String group) {
+        final Catalogue catalogue = SourceNotes.catalogue(GroupCatalogues.view(notes, group));
+        return catalogue == null
+                ? List.of()
+                : catalogue.eventTypes().stream().map(EventType::typeId).toList();
+    }
+
     private static void noKindMissed(final Map<String, Object> review, final List<String> sourceTypes) {
         assertThat(list(review, "missed")).allSatisfy(kind -> assertThat(kind)
                 .hasEntrySatisfying("source_type", type -> assertThat(sourceTypes).contains((String) type))

@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.docref.DocRef;
@@ -187,7 +188,7 @@ class TestE2eTimelineManyFeeds extends AbstractE2eTest {
                 type("vpn-logout", "Authenticate", "Logoff"),
                 type("vpn-config-change", "Unknown", null).withTimelineRole("action", TimelineRoles.FROM_GIVEN)),
                 null, null));
-        final String block = SourceNotes.block(new LinkedHashMap<>(catalogue.toJson()));
+        final String block = SourceNotes.block(GroupCatalogues.stored(new LinkedHashMap<>(catalogue.toJson())));
         final String notes = documentationDoc(folderPath, "TLVPN - Source notes", "# TLVPN - Source notes\n\n" + block
                                                                                  + "\n");
         editXslt(vpn.xslt(), doc -> doc.copy().description(KeptMapping.withSourceNotes("Hand-written.",

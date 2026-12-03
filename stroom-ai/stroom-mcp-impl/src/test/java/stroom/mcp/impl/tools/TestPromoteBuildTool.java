@@ -23,8 +23,12 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
+import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
@@ -1099,6 +1103,52 @@ class TestPromoteBuildTool {
         assertThat(promoted.get("promoted")).asList().contains("discarded unchanged working copy XSLT 'ACME-XSLT'");
         assertThat(((XsltDoc) world.docs.get("x-prod")).getData()).isEqualTo(PLAIN_XSLT);
         assertThat(world.nodes).doesNotContainKey("x-copy");
+    }
+
+    @Test
+    void aSourceTypeGroupsWorkingCopyOfTheFeedsNotesWritesBackOnlyItsOwnCatalogueAndTheSharedNotes() {
+        exists("System/Feeds/Acme");
+        final String prodFolder = world.folder("System/Feeds/Acme").uuid;
+        world.add(DocumentationDoc.TYPE, "ACME - Source notes", prodFolder, "x-prod");
+        world.docs.put("x-prod", DocumentationDoc.builder().uuid("x-prod").name("ACME - Source notes").version("v0")
+                .data(groupNotes("Doors.", Map.of("Security", "Authenticate-Logon"))).build());
+        world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Events", "p");
+        // The working copy: the Security group's entry as carried in but changed since (it must not be written
+        // back), the build's own Integration group's catalogue, and the shared notes written further.
+        final Map<String, String> copied = new LinkedHashMap<>();
+        copied.put("Security", "Stale-Type");
+        copied.put("Integration", "Send-Message");
+        final DocRef copy = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source notes", "x-copy");
+        world.docs.put("x-copy", DocumentationDoc.builder().uuid("x-copy").name("ACME - Source notes").version("v0")
+                .data(groupNotes("Doors, documented further.", copied)).build());
+        world.records().update(BUILD, copy, entry -> entry.put("copy_of", "x-prod"));
+        final Map<String, Object> registry = new LinkedHashMap<>();
+        registry.put("feed", "ACME");
+        registry.put("scope", Map.of("build", BUILD, "group", "Integration", "source_types", List.of("Mail")));
+        world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source types", "registry");
+        world.docs.put("registry", DocumentationDoc.builder().uuid("registry").name("ACME - Source types")
+                .version("v0").data(SourceTypeRegistry.render(registry)).build());
+        listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
+        docs.facts.docs.add(FakeBuildFacts.doc(DocumentationDoc.TYPE, "x-copy", "ACME - Source notes",
+                "working_copy_of", "x-prod"));
+        final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
+        final Map<String, Object> shown = call(destinations, null);
+
+        final Map<String, Object> promoted = docs.call(tool, BuildToolCalls.answering(Map.of("value", true)),
+                DocumentationWorld.args(args(destinations, shown.get("review_id"))));
+
+        assertThat(promoted.get("promoted")).asList().anySatisfy(done -> assertThat(String.valueOf(done))
+                .startsWith("wrote Documentation 'ACME - Source notes' back over"));
+        final Map<String, Object> back = SourceNotes.readNotes(((DocumentationDoc) world.docs.get("x-prod"))
+                .getData());
+        assertThat(back).containsEntry("summary", "Doors, documented further.");
+        assertThat(SourceNotes.catalogue(GroupCatalogues.view(back, "Security")).eventTypes())
+                .extracting(EventType::typeId).containsExactly("Authenticate-Logon");
+        assertThat(SourceNotes.catalogue(GroupCatalogues.view(back, "Integration")).eventTypes())
+                .extracting(EventType::typeId).containsExactly("Send-Message");
+        assertThat(((DocumentationDoc) world.docs.get("x-prod")).getData()).contains(
+                "## Event types: source type group 'Security'", "Authenticate-Logon")
+                .doesNotContain("Stale-Type");
     }
 
     @Test
@@ -2362,6 +2412,30 @@ class TestPromoteBuildTool {
     }
 
     // The folders, made.
+    // A feed's source notes: the summary, and each group's catalogue of one confirmed event type.
+    private static String groupNotes(final String summary, final Map<String, String> typeIdByGroup) {
+        final List<Map<String, Object>> entries = new ArrayList<>();
+        typeIdByGroup.forEach((group, typeId) -> {
+            final Map<String, Object> type = new LinkedHashMap<>();
+            type.put("type_id", typeId);
+            type.put("event_detail", "Authenticate");
+            type.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals",
+                    typeId)))));
+            type.put("status", "confirmed");
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put(GroupCatalogues.GROUP, group);
+            entry.put(SourceNotes.EVENT_TYPES, List.of(type));
+            entry.put(SourceNotes.CATCH_ALL, Map.of("status", "confirmed"));
+            entries.add(entry);
+        });
+        final Map<String, Object> block = new LinkedHashMap<>();
+        block.put("source", "ACME");
+        block.put("summary", summary);
+        block.put("fields", List.of());
+        block.put(GroupCatalogues.CATALOGUES, entries);
+        return "# ACME source notes\n\n" + summary + "\n\n" + SourceNotes.block(block) + "\n";
+    }
+
     private void exists(final String... folders) {
         for (final String folder : folders) {
             world.folder(folder);

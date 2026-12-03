@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -245,8 +246,8 @@ class TestInPlaceInduction {
         assertThat(catalogue.checkedFeeds()).containsExactly("VPN-A", "VPN-B");
         assertThat(catalogue.eventType("vpn-login").timelineRole()).isEqualTo("active");
         // How the catalogue reads the records: as the translation does.
-        final Map<String, Object> confirming = JsonValues.mapOrEmpty(SourceNotes.readNotes(world.body(
-                copy.getUuid())).get(RecordSourceNotesTool.CONFIRMING));
+        final Map<String, Object> confirming = JsonValues.mapOrEmpty(GroupCatalogues.view(SourceNotes.readNotes(
+                world.body(copy.getUuid())), null).get(RecordSourceNotesTool.CONFIRMING));
         assertThat(JsonValues.mapOrEmpty(confirming.get(CatalogueEventTypesTool.READING))).containsEntry("input",
                 "json");
         // The build record: what was described.
@@ -344,7 +345,8 @@ class TestInPlaceInduction {
         final DocRef notes = KeptMapping.readSourceNotes(after.getDescription()).orElseThrow();
         assertThat(world.documentAccess.parent(notes).orElseThrow().getUuid()).isEqualTo(world.folder(FOLDER).uuid);
         assertThat(world.guard().buildOf(notes)).isEmpty();
-        assertThat(SourceNotes.catalogue(SourceNotes.readNotes(world.body(notes.getUuid()))).eventTypes())
+        assertThat(SourceNotes.catalogue(GroupCatalogues.view(SourceNotes.readNotes(
+                world.body(notes.getUuid())), null)).eventTypes())
                 .extracting(EventType::typeId).containsExactly("vpn-login");
         assertThat(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(world.records().startFrom(BUILD).orElseThrow()
                 .get(InPlaceInduction.IN_PLACE)).get("notes"))).containsEntry("uuid", notes.getUuid());
@@ -428,7 +430,8 @@ class TestInPlaceInduction {
         assertThat(String.valueOf(said.get("notes"))).contains("written back");
         final DocRef notes = KeptMapping.readSourceNotes(((XsltDoc) world.docs.get("hand-xslt")).getDescription())
                 .orElseThrow();
-        final Catalogue beside = SourceNotes.catalogue(SourceNotes.readNotes(world.body(notes.getUuid())));
+        final Catalogue beside = SourceNotes.catalogue(GroupCatalogues.view(SourceNotes.readNotes(
+                world.body(notes.getUuid())), null));
         assertThat(beside.eventTypes()).allSatisfy(type -> assertThat(type.confirmed()).isTrue());
         assertThat(beside.checkedFeeds()).containsExactly("VPN-A", "VPN-B");
         // A build that describes nothing in place writes nothing back.

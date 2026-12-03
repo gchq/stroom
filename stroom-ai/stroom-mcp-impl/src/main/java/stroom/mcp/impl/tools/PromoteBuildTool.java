@@ -1771,9 +1771,11 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             final List<PromotionLayout.Step> ordered = plan.stream()
                     .sorted(Comparator.comparingInt(step -> order.indexOf(step.action())))
                     .toList();
+            // A working copy of the feed's source notes writes back only the build's group's catalogue.
+            final String group = BuildCatalogueGroup.of(guard, documentAccess, build).orElse(null);
             for (final PromotionLayout.Step step : ordered) {
                 doing = step.action() + " " + step.doc().get("type") + " '" + step.doc().get("name") + "'";
-                done.add(stepWrites.carryOut(step, folders));
+                done.add(stepWrites.carryOut(step, folders, group));
             }
         } catch (final RuntimeException e) {
             final String reason = e instanceof ToolRefusal

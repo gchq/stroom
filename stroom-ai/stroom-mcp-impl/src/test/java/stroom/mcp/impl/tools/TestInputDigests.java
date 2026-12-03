@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.documentation.shared.DocumentationDoc;
@@ -222,7 +223,7 @@ class TestInputDigests {
             block.put("checked_feeds", checkedFeeds);
         }
         world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("ACME - Source notes").version("v0")
-                .data("# ACME source notes\n\n" + SourceNotes.block(block) + "\n").build());
+                .data("# ACME source notes\n\n" + SourceNotes.block(GroupCatalogues.stored(block)) + "\n").build());
     }
 
     // The XSLT, keeping this translation mapping.

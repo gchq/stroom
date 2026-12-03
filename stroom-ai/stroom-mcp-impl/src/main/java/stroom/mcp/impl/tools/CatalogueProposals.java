@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueOrder;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.catalogue.TypeIds;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.generation.MappingError;
 import stroom.ai.impl.tools.generation.ModelReader;
 
@@ -67,7 +68,7 @@ final class CatalogueProposals {
     private static final String NOT_IN_CATALOGUE_END = "' is NOT in the catalogue (it was never recorded, or was "
                                                        + "removed), so nothing of it is recorded: send it as op: add "
                                                        + "with all its keys";
-    private static final List<String> OPS = List.of(ADD, CHANGE, REMOVE);
+    private static final List<String> OPS = List.of(ADD, CHANGE, REMOVE, CatalogueAcrossGroups.ADOPT);
     private static final String STATUS = "status";
     private static final String BASIS = "basis";
 
@@ -91,6 +92,22 @@ final class CatalogueProposals {
     /// @return The catalogue with every other proposal that could be applied, those refused with why, and the TypeId
     /// each applied proposal is of.
     static Applied apply(final Catalogue catalogue, final List<Map<?, ?>> proposals, final Set<Integer> left) {
+        return apply(catalogue, proposals, left, List.of());
+    }
+
+    /// As [#apply(Catalogue, List, Set)], an `op: adopt` taking another source type group's event type of the feed
+    /// ([CatalogueAcrossGroups#adopted]) as the add it stands for.
+    ///
+    /// @param catalogue The catalogue so far.
+    /// @param proposals The proposals, in the order given.
+    /// @param left      The places (from 0) of the proposals left out.
+    /// @param others    The other source type groups' catalogues of the feed, for an adopt.
+    /// @return The catalogue with every other proposal that could be applied, those refused with why, and the TypeId
+    /// each applied proposal is of.
+    static Applied apply(final Catalogue catalogue,
+                         final List<Map<?, ?>> proposals,
+                         final Set<Integer> left,
+                         final List<GroupCatalogues.Other> others) {
         final List<EventType> types = new ArrayList<>(catalogue.eventTypes());
         final List<Refused> refused = new ArrayList<>();
         final Map<Integer, String> appliedTypeIds = new LinkedHashMap<>();
@@ -107,13 +124,15 @@ final class CatalogueProposals {
                 case ADD -> added(types, proposal);
                 case CHANGE -> changedIn(types, typeId, proposal);
                 case REMOVE -> removed(types, typeId);
+                case CatalogueAcrossGroups.ADOPT -> adoptedInto(types, proposal, others);
                 default -> "op is one of " + String.join(", ", OPS) + ", not '" + ToolText.str(proposal.get(OP))
                            + "'";
             };
             if (why == null) {
                 changed = true;
                 // An add's TypeId as the catalogue holds it (a drop rule given none is named for it).
-                appliedTypeIds.put(i, ADD.equals(op) && types.size() > count
+                appliedTypeIds.put(i, (ADD.equals(op) || CatalogueAcrossGroups.ADOPT.equals(op))
+                                      && types.size() > count
                         ? types.getLast().typeId()
                         : typeId);
             } else {
@@ -163,6 +182,17 @@ final class CatalogueProposals {
         }
         types.add(type);
         return null;
+    }
+
+    // Another group's event type adopted, with the proposal's own keys over it; why not, or null.
+    private static String adoptedInto(final List<EventType> types,
+                                      final Map<?, ?> proposal,
+                                      final List<GroupCatalogues.Other> others) {
+        try {
+            return added(types, CatalogueAcrossGroups.adopted(proposal, others));
+        } catch (final IllegalArgumentException e) {
+            return e.getMessage();
+        }
     }
 
     // An event type's keys changed, those not given kept; why not, or null.

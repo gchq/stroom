@@ -88,6 +88,17 @@ class TestRecordSourceNotesTool {
     }
 
     @Test
+    void theFeedsPromotedNotesAreCarriedInBeforeTheBuildsFirstNotesAreRecorded() {
+        // A later source type group's build adds to the feed's one notes doc, its source-wide notes shared.
+        final CatalogueNotes catalogueNotes = Mockito.mock(CatalogueNotes.class);
+        tool.setCatalogueNotes(() -> catalogueNotes);
+
+        json(call("{\"build\": \"acme\", \"source\": \"Acme\", \"fields\": " + FIELDS + "}"));
+
+        Mockito.verify(catalogueNotes).carryBesideFeeds("acme", plan.worksFrom("acme"));
+    }
+
+    @Test
     void theDocumentationAndTheNotesFromItAreKeptInTheBuild() {
         final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"Acme directory\", "
                                                     + "\"summary\": \"The directory audit log.\", \"fields\": "

@@ -816,6 +816,8 @@ class TestDraftIndexMappingTool {
         Mockito.when(feeds.currentBuild(any())).thenReturn(IndexingWorld.BUILD);
         Mockito.when(feeds.forPlan(any(), any(), any(), any(), any(), any())).thenAnswer(inv ->
                 new FeedIndexDecisions.ForPlan(inv.getArgument(4), Map.of()));
+        Mockito.when(feeds.forPlan(any(), any(), any(), any(), any(), any(), Mockito.anyBoolean())).thenAnswer(inv ->
+                new FeedIndexDecisions.ForPlan(inv.getArgument(4), Map.of()));
         world.plans.setBuilds(world.world::records, world.world::guard);
         world.plans.setInputDigests(() -> new InputDigests(world.world::records, world.world::guard,
                 world.world.documentAccess, () -> Mockito.mock(EventsFreshness.class)));

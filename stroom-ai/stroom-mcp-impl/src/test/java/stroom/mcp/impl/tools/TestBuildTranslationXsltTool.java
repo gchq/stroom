@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.DraftMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -408,7 +409,7 @@ class TestBuildTranslationXsltTool {
         block.put("confirming", Map.of("streams", streams));
         final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
         world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
-                .data("# Acme source notes\n\n" + SourceNotes.block(block) + "\n")
+                .data("# Acme source notes\n\n" + SourceNotes.block(GroupCatalogues.stored(block)) + "\n")
                 .build());
     }
 
@@ -982,7 +983,7 @@ class TestBuildTranslationXsltTool {
         block.put("catch_all", Map.of("status", "confirmed", "allow_unknown", "status lines carry no activity"));
         final String notes = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
         world.world.docs.put(notes, DocumentationDoc.builder().uuid(notes).name("Acme - Source notes").version("v0")
-                .data("# Acme source notes\n\n" + SourceNotes.block(block) + "\n")
+                .data("# Acme source notes\n\n" + SourceNotes.block(GroupCatalogues.stored(block)) + "\n")
                 .build());
 
         final Map<String, Object> saved = world.call(tool, Map.of("mapping", caughtAll("status lines carry no "
@@ -2122,7 +2123,7 @@ class TestBuildTranslationXsltTool {
         }
         world.world.docs.put(notesUuid, DocumentationDoc.builder().uuid(notesUuid).name("Acme - Source notes")
                 .version("v0")
-                .data("# Acme source notes\n\n" + SourceNotes.block(block) + "\n")
+                .data("# Acme source notes\n\n" + SourceNotes.block(GroupCatalogues.stored(block)) + "\n")
                 .build());
     }
 

@@ -38,6 +38,8 @@ import stroom.ai.impl.tools.catalogue.CatalogueValidation;
 import stroom.ai.impl.tools.catalogue.EventMeaning;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
+import stroom.ai.impl.tools.draft.FieldPlacements;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.KindFields;
@@ -381,9 +383,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                              + "EventSource/), field or value, "
                                              + "transform, time_format, map, for_each...}: the mapping's fields "
                                              + "entries], basis, confidence, one_type_because}. change gives only "
-                                             + "the keys that change.")
+                                             + "the keys that change; adopt takes another source type group's "
+                                             + "event type (other_groups), with this group's recognised_by.")
                                 .items(ObjectSchema.builder()
-                                        .addStringProperty(CatalogueProposals.OP, "add, change or remove.")
+                                        .addStringProperty(CatalogueProposals.OP, "add, change, remove or adopt.")
                                         .addStringProperty(CatalogueProposals.TYPE_ID, "Verb-Object, e.g. "
                                                                                        + "Update-Password; a drop "
                                                                                        + "rule's (drop: true) a "
@@ -934,6 +937,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             saved(calling, calling.catalogue(), check).ifPresent(path -> result.put("listing", path));
         }
         result.put("catalogue", compact(calling.catalogue()));
+        acrossGroups(calling, calling.catalogue(), read, result);
         origin(calling).ifPresent(said -> result.put("origin", said));
         if (readBack(calling)) {
             // The catalogue read back from the existing pipeline is the proposal: put to the user next. Seen in eval
@@ -954,12 +958,48 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                          + "conditions on the records' fields; its placements type its fields below the action "
                          + "element (or in EventSource/), whatever is left being Data (stroom://guide/mapping). "
                          + "The seed is the draft's own rules, for you to correct: add only what you keep. A Data "
-                         + "Splitter part is a line format, not an event type.");
+                         + "Splitter part is a line format, not an event type." + otherGroupsHint(result));
         result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<the event types>"),
                 "checks them against every record; then confirm=true puts them to the user"));
         return result;
     }
 
+
+    // The feed's other source type groups' catalogues beside this group's (decided by the user 2026-12-03: offered and
+    // said, never refused): their event types as candidates to adopt (op: adopt), where the same field or TypeId is
+    // placed otherwise, and where each field of these records was placed by another group (offered first).
+    private static void acrossGroups(final Calling calling,
+                                     final Catalogue catalogue,
+                                     final CatalogueReading.Records read,
+                                     final Map<String, Object> result) {
+        final List<GroupCatalogues.Other> others = GroupCatalogues.others(calling.notesNow());
+        if (!others.isEmpty()) {
+            final List<Map<String, Object>> candidates = CatalogueAcrossGroups.candidates(catalogue, others);
+            if (!candidates.isEmpty()) {
+                result.put("other_groups", candidates);
+            }
+            final List<String> notes = CatalogueAcrossGroups.notes(catalogue, others);
+            if (!notes.isEmpty()) {
+                result.put("across_groups", notes);
+            }
+        }
+        if (read != null) {
+            final Set<String> fields = new LinkedHashSet<>();
+            read.evidenceRecords().forEach(record -> fields.addAll(record.keySet()));
+            final Map<String, List<String>> placed = FieldPlacements.offered(calling.notesNow(), fields);
+            if (!placed.isEmpty()) {
+                result.put("placed_before", placed);
+            }
+        }
+    }
+
+    // What the listing says of the feed's other source type groups, where it shows them.
+    private static String otherGroupsHint(final Map<String, Object> result) {
+        return result.containsKey("other_groups") || result.containsKey("placed_before")
+                ? " The feed's other source type groups (other_groups, placed_before): adopt their event type where "
+                  + "it is the same event, and place a field where they placed it, unless it means otherwise here."
+                : "";
+    }
 
     // The seed: the draft's own rules as event types. Within a source type group the draft may tell its records
     // apart by the build's source type field, which no event type is recognised by (the group's module passes other
@@ -1061,6 +1101,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (recorded) {
             result.put("source_notes", notes.recordCatalogue(calling.context(), calling.build(), calling.source(),
                     kept, withRecords(withStreams(confirmingNow, read), check)));
+            // Beside the feed's other source type groups: worth a look, never refused.
+            final List<String> across = CatalogueAcrossGroups.notes(kept, GroupCatalogues.others(calling.notesNow()));
+            if (!across.isEmpty()) {
+                result.put("across_groups", across);
+            }
         } else if (marked || wasMarked) {
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), kept, confirmingNow);
         }
@@ -1128,7 +1173,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final CatalogueReading.Records read,
                             final Set<String> before,
                             final Set<Integer> left) {
-        final CatalogueProposals.Applied proposed = CatalogueProposals.apply(calling.catalogue(), proposals, left);
+        final CatalogueProposals.Applied proposed = CatalogueProposals.apply(calling.catalogue(), proposals, left,
+                GroupCatalogues.others(calling.notesNow()));
         final CatalogueProposals.Applied reopened = new CatalogueProposals.Applied(withLeaves(proposed.catalogue(),
                 notes.schemaOrNull(calling.context(), calling.build())), proposed.refused(), proposed.typeIds());
         final CatalogueCheckResult check = check(calling, reopened.catalogue(), read);

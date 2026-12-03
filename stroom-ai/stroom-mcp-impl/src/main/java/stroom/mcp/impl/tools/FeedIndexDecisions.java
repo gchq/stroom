@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.indexing.FeedIndexes.Clash;
 import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.IndexConsistency;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.SurveyDoc;
@@ -279,6 +280,28 @@ class FeedIndexDecisions {
                     final List<Long> streamIds,
                     final FieldPlan plan,
                     final String tool) {
+        return forPlan(call, context, build, streamIds, plan, tool, false);
+    }
+
+    /// As [#forPlan(ToolCall, ToolCallContext, String, List, FieldPlan, String)], a drafted plan offered the names
+    /// the other groups' indexes give its Events paths.
+    ///
+    /// @param call      The call.
+    /// @param context   Its context.
+    /// @param build     The build the Events are from, or null.
+    /// @param streamIds The Events streams the plan is for.
+    /// @param plan      The plan.
+    /// @param tool      The tool asking.
+    /// @param drafted   True where the plan is drafted (a field takes the name another group's index gives its
+    ///                  Events path, [IndexConsistency]); false where it is amended, the names given kept.
+    /// @return The plan as the index has it, and what was done, said.
+    ForPlan forPlan(final ToolCall call,
+                    final ToolCallContext context,
+                    final String build,
+                    final List<Long> streamIds,
+                    final FieldPlan plan,
+                    final String tool,
+                    final boolean drafted) {
         if (plan.discovery() != null || NullSafe.isEmptyCollection(streamIds)) {
             return new ForPlan(plan, Map.of());
         }
@@ -337,6 +360,13 @@ class FeedIndexDecisions {
                                                                               + "' into a new index '"
                                                                               + plan.indexName() + "'", details));
             said.put("new_version_of", index);
+        }
+        // The other groups' indexes: one name and type across the feed's groups is worth a look (decided by the
+        // user 2026-12-03: notes, never refusals).
+        final IndexConsistency.Compared across = IndexConsistency.compare(out, state, group, drafted);
+        out = across.plan();
+        if (!across.notes().isEmpty()) {
+            said.put("across_groups", across.notes());
         }
         out = FeedIndexes.withInherited(out, entry);
         if (!entry.isEmpty()) {

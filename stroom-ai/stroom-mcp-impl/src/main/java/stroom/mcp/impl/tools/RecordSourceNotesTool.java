@@ -32,6 +32,8 @@ import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.draft.FieldPlacements;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
@@ -45,6 +47,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -89,25 +92,27 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     private static final List<String> CONFIDENCES = List.of("high", "medium", "low");
     /// The notes block's key for the catalogue's confirmation in progress (`catalogue_event_types`): the set last
     /// shown the user and when, and a set the user amended, until the agent sends the amendments.
-    static final String CONFIRMING = "confirming";
+    static final String CONFIRMING = GroupCatalogues.CONFIRMING;
     /// The confirmation's key for the records of the sample each event type recognises, as last checked (by TypeId),
     /// which the notes' "Event types" table shows.
     static final String RECORDS = "records";
     /// The notes block's key for where the catalogue came from: [#MADE_BY_TOOL] or [#MADE_BY_READ_BACK].
-    static final String MADE_BY = "made_by";
+    static final String MADE_BY = GroupCatalogues.MADE_BY;
     /// A catalogue made by catalogue_event_types, which takes the user through it (its catch-all among it): kept
     /// so when a hand edit is read back into it.
     static final String MADE_BY_TOOL = "catalogue_event_types";
     /// A catalogue read back from a hand-written translation (rebuild_mapping), never one the tool made.
     static final String MADE_BY_READ_BACK = "read back from a hand-written translation";
-    // The block keys the catalogue_event_types tool keeps, carried from one write of the notes to the next.
-    private static final List<String> CATALOGUE_KEYS = List.of(SourceNotes.EVENT_TYPES, SourceNotes.CATCH_ALL,
-            "scope", Catalogue.CHECKED_FEEDS, CONFIRMING, MADE_BY);
+    // The block keys the catalogue_event_types tool keeps, carried from one write of the notes to the next: the
+    // build's group's catalogue entry, with the other groups' entries kept as they are.
+    private static final List<String> CATALOGUE_KEYS = GroupCatalogues.ENTRY_KEYS;
     private final WriteGuard guard;
     private final DocumentAccess documentAccess;
     private final DocumentWrites documentWrites;
     private final EventVersions eventVersions;
     private final BuildPlan plan;
+    // Carries the feed's promoted notes into a build that has none yet; none in tests that make the tool themselves.
+    private Provider<CatalogueNotes> catalogueNotes;
 
     @Inject
     RecordSourceNotesTool(final WriteGuard guard,
@@ -120,6 +125,15 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         this.documentWrites = documentWrites;
         this.eventVersions = eventVersions;
         this.plan = plan;
+    }
+
+    /// The feed's promoted notes carried into a build before its first notes are recorded (set by injection), so a
+    /// later source type group's build adds to the feed's one notes doc, its source-wide notes shared.
+    ///
+    /// @param catalogueNotes The build's catalogue and notes.
+    @Inject
+    void setCatalogueNotes(final Provider<CatalogueNotes> catalogueNotes) {
+        this.catalogueNotes = catalogueNotes;
     }
 
     @Override
@@ -211,6 +225,9 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> givenFields = notes(call, FIELDS_ARG, FIELD_KEYS, FIELD_REQUIRED);
         final List<Map<String, Object>> pathProblems = unknownPaths(context, build, givenFields);
         final List<Map<String, Object>> documents = documents(call);
+        // A build working from a feed with notes beside it adds to them: carried in first, as catalogue_event_types
+        // carries them.
+        carryBesideFeeds(build);
         // Called again for the same source (a long manual sent a part at a time), the build's docs are updated, not
         // made twice: the build refuses a second doc of one name.
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
@@ -219,7 +236,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         final List<Map<String, Object>> keptDocs = keep(context.session(), contents, build, feed, documents);
 
         final String notesName = notesName(contents, feed);
-        final Map<String, Object> earlier = earlierNotes(contents, notesName);
+        final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
         final String summary = NullSafe.isBlankString(givenSummary)
                 ? text(earlier.get("summary"))
                 : givenSummary;
@@ -257,6 +274,18 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                            + "documentation describes go through " + CatalogueEventTypesTool.NAME + " (basis "
                            + "documentation): checked against the records and confirmed by the user.");
         return plan.withNext(context, build, result);
+    }
+
+    // The notes beside the feeds the build works from carried in, where the build has none yet.
+    private void carryBesideFeeds(final String build) {
+        if (catalogueNotes == null) {
+            return;
+        }
+        try {
+            catalogueNotes.get().carryBesideFeeds(build, plan.worksFrom(build));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No promoted notes carried into {}: {}", build, e.getMessage()), e);
+        }
     }
 
     // The user's documents: those already in Stroom named, the others kept verbatim in the build.
@@ -324,7 +353,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                         final Map<String, Object> confirming) {
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
         final String notesName = notesName(contents, BuildDocFeed.of(plan, build));
-        final Map<String, Object> earlier = earlierNotes(contents, notesName);
+        final Map<String, Object> earlier = earlierNotes(contents, notesName, build);
         // Each event type's timeline role settled as it is written: the schema's filled in (again, should its element
         // or Action have changed), a given one kept (decided 2026-11-25).
         final Map<String, Object> kept = new LinkedHashMap<>(TimelineRoles.filled(catalogue).toJson());
@@ -379,14 +408,30 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                 FIELD_REQUIRED);
         final String summary = NullSafe.nonBlankStringElse(text(earlier.get("summary")),
                 "The source's event types, as the agent proposed them and the user confirmed them.");
+        final Map<String, Object> written = new LinkedHashMap<>(given);
+        if (given.get(SourceNotes.EVENT_TYPES) instanceof List<?>) {
+            // Where the group's confirmed event types place each field, kept for later groups to offer first.
+            written.put(FieldPlacements.KEY, FieldPlacements.updated(earlier.get(FieldPlacements.KEY),
+                    JsonValues.text(earlier.get(GroupCatalogues.VIEW_GROUP)), SourceNotes.catalogue(given)));
+        }
         return notesText(source, summary, fields, JsonValues.strings(earlier.get("references")),
-                JsonValues.strings(earlier.get("documents")), catalogueKept(earlier, given));
+                JsonValues.strings(earlier.get("documents")), catalogueKept(earlier, written));
     }
 
     // The catalogue's keys of the earlier notes, with those given in their place; an empty value removes one.
     private static Map<String, Object> catalogueKept(final Map<String, Object> earlier,
                                                      final Map<String, Object> given) {
         final Map<String, Object> out = new LinkedHashMap<>();
+        // The other groups' entries, and the group the build's is for.
+        for (final String key : List.of(GroupCatalogues.CATALOGUES, GroupCatalogues.VIEW_GROUP,
+                FieldPlacements.KEY)) {
+            final Object value = given.containsKey(key)
+                    ? given.get(key)
+                    : earlier.get(key);
+            if (value != null && !(value instanceof final List<?> list && list.isEmpty())) {
+                out.put(key, value);
+            }
+        }
         for (final String key : CATALOGUE_KEYS) {
             final Object value = given.containsKey(key)
                     ? given.get(key)
@@ -411,7 +456,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
     /// @return The build's source notes (the doc [#notesName] picks), or empty without any.
     Map<String, Object> notesOf(final String build) {
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
-        return earlierNotes(contents, notesName(contents, BuildDocFeed.of(plan, build)));
+        return earlierNotes(contents, notesName(contents, BuildDocFeed.of(plan, build)), build);
     }
 
     /// The name of the build's source notes doc: `<feed> - Source notes` ([FeedDocNames]); else the notes doc the
@@ -480,15 +525,18 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         return made;
     }
 
-    private Map<String, Object> earlierNotes(final Map<String, WriteGuard.BuildDoc> contents, final String name) {
+    // The build's notes as it reads them: its source type group's catalogue lifted to the top ([GroupCatalogues]);
+    // a new doc's notes name the group, so the catalogue is written to its entry.
+    private Map<String, Object> earlierNotes(final Map<String, WriteGuard.BuildDoc> contents,
+                                             final String name,
+                                             final String build) {
         final WriteGuard.BuildDoc there = contents.get(DocumentationDoc.TYPE + "\n" + name);
-        if (there == null) {
-            return Map.of();
-        }
-        final Map<String, Object> notes = documentAccess.read(there.docRef(), DocumentationDoc.class)
-                .map(doc -> SourceNotes.readNotes(BuildRecords.bodyText(doc)))
-                .orElse(null);
-        return NullSafe.map(notes);
+        final Map<String, Object> stored = there == null
+                ? Map.of()
+                : NullSafe.map(documentAccess.read(there.docRef(), DocumentationDoc.class)
+                        .map(doc -> SourceNotes.readNotes(BuildRecords.bodyText(doc)))
+                        .orElse(null));
+        return BuildCatalogueGroup.view(guard, documentAccess, build, stored);
     }
 
     /// The text of a source notes document: a markdown field dictionary, the catalogue's "Event types" table (the
@@ -519,10 +567,16 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                               + basisText(field) + " |"));
             lines.add("");
         }
-        final Catalogue read = SourceNotes.catalogue(catalogue);
-        if (read != null) {
-            final Map<String, Object> confirming = NullSafe.map(JsonValues.map(catalogue.get(CONFIRMING)));
-            lines.addAll(CatalogueTables.notesTable(read, NullSafe.map(JsonValues.map(confirming.get(RECORDS)))));
+        lines.addAll(FieldPlacements.table(catalogue));
+        // Each group's catalogue (a feed's one catalogue names none), as the doc keeps them.
+        final Map<String, Object> stored = GroupCatalogues.stored(catalogue);
+        for (final Map<String, Object> entry : GroupCatalogues.entries(stored)) {
+            final Catalogue read = SourceNotes.catalogue(entry);
+            if (read != null) {
+                final Map<String, Object> confirming = NullSafe.map(JsonValues.map(entry.get(CONFIRMING)));
+                lines.addAll(CatalogueTables.notesTable(read, NullSafe.map(JsonValues.map(confirming.get(RECORDS))),
+                        JsonValues.text(entry.get(GroupCatalogues.GROUP))));
+            }
         }
         if (!references.isEmpty() || !keptNames.isEmpty()) {
             lines.addAll(List.of("## Sources", ""));
@@ -534,7 +588,7 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         if (!summary.isBlank()) {
             block.put("summary", summary.strip());
         }
-        block.putAll(catalogue);
+        block.putAll(stored);
         block.put("fields", fields);
         block.put("documents", keptNames);
         if (!references.isEmpty()) {

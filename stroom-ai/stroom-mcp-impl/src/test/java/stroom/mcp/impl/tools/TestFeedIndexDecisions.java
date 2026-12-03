@@ -111,6 +111,25 @@ class TestFeedIndexDecisions {
     }
 
     @Test
+    void aDraftedPlanTakesTheNameAnotherGroupsIndexGivesTheSameEventsPathAndSaysSo() {
+        final FieldPlan mine = plan("pega-mail-events", PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("Direction", "keyword", "EventDetail/TypeId"));
+
+        final FeedIndexDecisions.ForPlan drafted = decisions.forPlan(call("{}"), null, BUILD, List.of(MAIL_EVENTS),
+                mine, "draft_index_mapping", true);
+        final FeedIndexDecisions.ForPlan amended = decisions.forPlan(call("{}"), null, BUILD, List.of(MAIL_EVENTS),
+                mine, "draft_index_mapping");
+
+        assertThat(drafted.plan().fields()).extracting(PlannedField::name).containsExactly("StreamId", "TypeId");
+        assertThat(String.valueOf(drafted.said().get("across_groups"))).contains("Field TypeId (was Direction)",
+                SECURITY_INDEX);
+        // Amended, the names given are kept: the difference said only.
+        assertThat(amended.plan()).isEqualTo(mine);
+        assertThat(String.valueOf(amended.said().get("across_groups"))).contains("Field Direction reads Events "
+                                                                                 + "path EventDetail/TypeId");
+    }
+
+    @Test
     void anotherGroupsIndexIsRefusedUnlessTheUserAskedToShareIt() {
         assertThatThrownBy(() -> decisions.forPlan(call("{}"), null, BUILD, List.of(MAIL_EVENTS),
                 plan(SECURITY_INDEX, PlannedField.of("StreamId", "id", "@StreamId")), "draft_index_mapping"))

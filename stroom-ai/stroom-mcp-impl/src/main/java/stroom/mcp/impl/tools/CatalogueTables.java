@@ -85,7 +85,20 @@ final class CatalogueTables {
     ///                  when unknown: a hand edit read back).
     /// @return The part's lines.
     static List<String> notesTable(final Catalogue catalogue, final Map<String, ?> records) {
-        final List<String> lines = new ArrayList<>(List.of("## Event types", ""));
+        return notesTable(catalogue, records, null);
+    }
+
+    /// As [#notesTable(Catalogue, Map)], for a source type group's catalogue of a feed's notes, which holds one a
+    /// group: its heading names the group.
+    ///
+    /// @param catalogue A catalogue.
+    /// @param records   The records of the sample each event type recognises, by TypeId, as last checked.
+    /// @param forGroup  The source type group the catalogue is for; null or blank for a feed's one catalogue.
+    /// @return The part's lines.
+    static List<String> notesTable(final Catalogue catalogue, final Map<String, ?> records, final String forGroup) {
+        final List<String> lines = new ArrayList<>(List.of(NullSafe.isBlankString(forGroup)
+                ? "## Event types"
+                : "## Event types: source type group '" + forGroup + "'", ""));
         for (final CatalogueSummary.Group group : CatalogueSummary.groups(catalogue.eventTypes(), null)) {
             lines.addAll(List.of("### " + heading(group.whatHappened()), "", NOTES_HEADER, NOTES_SEPARATOR));
             for (final EventType type : group.types()) {

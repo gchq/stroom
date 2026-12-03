@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.DumpMode;
@@ -1381,9 +1382,14 @@ class TestSourceTypeGroups {
         block.put("fields", List.of());
         block.put("event_types", List.of(type));
         block.put("catch_all", Map.of("status", "confirmed"));
+        // The catalogue of the build's source type group: its scope's, as the build's registry records it.
+        block.put(GroupCatalogues.VIEW_GROUP, "PEGA security");
+        final String registry = world.inBuild(BUILD, DocumentationDoc.TYPE, "PEGA - Source types").getUuid();
+        world.world.docs.put(registry, DocumentationDoc.builder().uuid(registry).name("PEGA - Source types")
+                .version("v0").data(written.getLast()).build());
         final String uuid = world.inBuild(BUILD, DocumentationDoc.TYPE, "PEGA - Source notes").getUuid();
         world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("PEGA - Source notes").version("v0")
-                .data("# PEGA source notes\n\n" + SourceNotes.block(block) + "\n")
+                .data("# PEGA source notes\n\n" + SourceNotes.block(GroupCatalogues.stored(block)) + "\n")
                 .build());
     }
 

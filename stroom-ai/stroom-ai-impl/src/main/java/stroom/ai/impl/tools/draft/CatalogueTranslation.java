@@ -619,9 +619,14 @@ final class CatalogueTranslation {
             // The schema wants the user authenticating: the one the event is about.
             fields.add(entry(PATH, "EventDetail/Authenticate/User/Id", FIELD, user));
         }
+        final Set<String> readHere = readBy(fields);
         fields.addAll(detailFields.stream()
                 .filter(field -> ToolText.str(field.get(PATH)).startsWith(prefix)
                                  && !hasPath(fields, ToolText.str(field.get(PATH))))
+                // Where another source type group placed the field: only where the event type doesn't read it.
+                .filter(field -> !JsonValues.truthy(field.get(FieldPlacements.OFFERED))
+                                 || !readHere.contains(ToolText.str(field.get(FIELD))))
+                .map(CatalogueTranslation::withoutOffered)
                 .toList());
         // The vendor's code, as Data named after its field, so searching by it still works.
         final Set<String> read = readBy(fields);
@@ -1040,7 +1045,10 @@ final class CatalogueTranslation {
     // are written as the vendor's code, and not again).
     private List<String> rest(final List<Map<String, Object>> common) {
         final Set<String> taken = readBy(common);
-        detailFields.forEach(entry -> taken.add(ToolText.str(entry.get(FIELD))));
+        // A placement offered from another source type group is taken only by the rules that write it.
+        detailFields.stream()
+                .filter(entry -> !JsonValues.truthy(entry.get(FieldPlacements.OFFERED)))
+                .forEach(entry -> taken.add(ToolText.str(entry.get(FIELD))));
         return names.stream()
                 .filter(name -> !taken.contains(name) && !notMapped.contains(name)
                                 && !NullSafe.isEmptyCollection(values.get(name)))
@@ -1211,6 +1219,16 @@ final class CatalogueTranslation {
 
     // The fields entries read, as a placement of the same form reads them ([Placement#reads(Collection)]: a field,
     // any_of's, join's, a lookup's key, a group's array and an xpath's), or as Data under that name.
+    // A detail entry as the mapping takes it: without the mark of a placement offered from another group.
+    private static Map<String, Object> withoutOffered(final Map<String, Object> entry) {
+        if (!entry.containsKey(FieldPlacements.OFFERED)) {
+            return entry;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>(entry);
+        out.remove(FieldPlacements.OFFERED);
+        return out;
+    }
+
     private Set<String> readBy(final List<Map<String, Object>> entries) {
         final Set<String> read = new LinkedHashSet<>();
         for (final Map<String, Object> entry : entries) {
