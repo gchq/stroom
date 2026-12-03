@@ -839,7 +839,10 @@ public final class CatalogueCheck {
                     : parts[parts.length - 1];
         }
 
-        // A regex or contains over long values where starts_with or contains recognises the same records.
+        // A regex or contains over long values where starts_with or contains recognises the same records: refused for
+        // its cost (the regex guard: no regex over whole long values, 2026-11-12), not for the cut, so suggested only
+        // where the cheaper test recognises the same records and at least one of them (one recognising none, as a
+        // tail past the cut does, would agree with any test that recognises none).
         private Optional<String> longValues(final Condition c) {
             if (c.matches() == null && c.contains() == null) {
                 return Optional.empty();
@@ -871,7 +874,8 @@ public final class CatalogueCheck {
                 if (c.not()) {
                     json.put("not", true);
                 }
-                if (index.verdicts(Condition.fromJson(json)).holds().equals(index.verdicts(c).holds())) {
+                final BitSet holds = index.verdicts(c).holds();
+                if (!holds.isEmpty() && index.verdicts(Condition.fromJson(json)).holds().equals(holds)) {
                     return Optional.of(what + " reads values longer than " + String.format("%,d",
                             LONG_VALUE) + " characters (" + longRecords + " record(s)), and " + test.getKey() + " '"
                                                  + test.getValue() + "' recognises the same records: use "

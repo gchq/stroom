@@ -1728,8 +1728,8 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> kept = confirmUntilDone(keeping);
         assertThat(kept).as("kept: %s", kept).containsEntry("status", CatalogueEventTypesTool.NEEDS_EVENT_TYPES);
         assertThat(keeping.shown().getLast()).contains("No event types are catalogued: every record would be "
-                                                       + "translated as Unknown events.",
-                CatalogueEventTypesTool.NONE_CATALOGUED_QUESTION);
+                                                       + "translated as Unknown events. Go on?")
+                .containsOnlyOnce("No event types are catalogued");
         assertThat(stroomFacts().catalogued(BUILD, notesDocs())).isFalse();
 
         final BuildToolCalls.FormUser going = user(Map.of("value", true, "choice",

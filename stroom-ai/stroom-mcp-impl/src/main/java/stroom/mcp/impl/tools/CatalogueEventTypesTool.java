@@ -1754,8 +1754,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? ALL_TO_CATCH_ALL
                 : DROP_ALL;
         final String message = empty
-                ? "No event types are catalogued: every record would be translated as " + translatedAs + ". "
-                  + question
+                ? "No event types are catalogued: every record would be translated as " + translatedAs + ". Go on?"
                 : "The catalogue keeps no event type: only the drop rule" + (drops.size() == 1
                         ? " "
                         : "s ") + String.join(", ", drops) + (uncatalogued == 0

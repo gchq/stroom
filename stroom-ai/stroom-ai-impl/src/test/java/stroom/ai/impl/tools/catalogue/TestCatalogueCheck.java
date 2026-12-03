@@ -510,8 +510,9 @@ class TestCatalogueCheck {
         final CatalogueCheckResult check = CatalogueCheck.check(catalogue(tail), CatalogueSample.read(JSON_READING,
                 ToolJson.dumps(record), null, LocalCheck.JSON_PARSER_CUT, null), null);
 
-        // Not refused for the cut (a contains over long values is its own matter).
-        assertThat(said(check)).noneMatch(said -> said.contains("cut"));
+        // Not refused: not for the cut, and the regex guard's starts_with 'TAIL' isn't suggested for a tail no
+        // record holds as processing reads it (it agreed only in recognising nothing).
+        assertThat(said(check)).isEmpty();
         assertThat(check.worthALookOf("Process-Tail")).singleElement().asString().isEqualTo(
                 "'body' is longer than stringTruncateLength (10,000 characters) on 1 sample record(s), so the "
                 + "condition on it couldn't be checked on them as written: on 1 of them it goes otherwise as "
