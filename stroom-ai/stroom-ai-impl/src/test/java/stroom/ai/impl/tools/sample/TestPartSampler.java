@@ -21,7 +21,9 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
+import java.util.Base64;
 import java.util.List;
+import java.util.Random;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -133,6 +135,58 @@ class TestPartSampler {
         assertThat(sample.skipped().largest()).isEqualTo(149_998);
         assertThat(sample.skipped().path()).isEqualTo("message");
         assertThat(sample.skipped().longestText()).isGreaterThan(140_000);
+    }
+
+    @Test
+    void recordsHoldingBinaryDataAreSampledWithItShortenedTheirOtherFieldsSeen() {
+        // Repro 2026-12-03 note 6: chat audit JSON lines, every 5th record a multi-megabyte image's data URI; the
+        // records holding one were left out whole, their other fields never seen.
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 20; i++) {
+            text.append("{\"chat_id\":\"c-").append(i).append("\",\"user\":{\"email\":\"u").append(i)
+                    .append("@example.org\"}");
+            if (i % 5 == 1) {
+                text.append(",\"files\":[{\"name\":\"shot.png\",\"url\":\"data:image/png;base64,iVBORw0KGgo")
+                        .append(base64Chars(1_500_000 + i * 100_000)).append("\"}]");
+            }
+            text.append("}\n");
+        }
+
+        final PartSampler.Sample sample = sample(text.toString(), LIMITS);
+
+        assertThat(sample.skipped().count()).isZero();
+        assertThat(sample.events()).isEqualTo(20);
+        assertThat(sample.text()).contains("\"chat_id\":\"c-1\",\"user\":{\"email\":\"u1@example.org\"},\"files\":"
+                                           + "[{\"name\":\"shot.png\",\"url\":\"data:image/png;base64,«binary:base64:"
+                                           + "image/png:")
+                .hasSizeLessThan(5_000);
+        // The part's own text read a line at a time is where it was: the bytes the lines read through.
+        assertThat(sample.bytesThrough()).isEqualTo(text.length());
+    }
+
+    @Test
+    void anArraysOrXmlsEventsHoldingBinaryDataAreSampledWithItShortened() {
+        final String image = "data:image/png;base64,iVBORw0KGgo" + base64Chars(400_000);
+        final PartSampler.Sample array = sample("[{\"a\":1,\"img\":\"" + image + "\"},{\"a\":2}]", LIMITS);
+        assertThat(array.mode()).isEqualTo(PartSampler.Mode.JSON_ARRAY);
+        assertThat(array.events()).isEqualTo(2);
+        assertThat(array.text()).startsWith("[{\"a\":1,\"img\":\"data:image/png;base64,«binary:base64:image/png:");
+
+        final PartSampler.Sample xml = sample("<Records><Record><Id>1</Id><Blob>" + base64Chars(400_000)
+                                              + "</Blob></Record><Record><Id>2</Id></Record></Records>", LIMITS);
+        assertThat(xml.mode()).isEqualTo(PartSampler.Mode.XML);
+        assertThat(xml.events()).isEqualTo(2);
+        assertThat(xml.text()).contains("<Id>1</Id><Blob>«binary:base64:").contains("<Id>2</Id>");
+    }
+
+    @Test
+    void aRecordStillTooLongOnceShortenedIsLeftOut() {
+        final String prose = "word ".repeat(30_000);
+        final PartSampler.Sample sample = sample("{\"a\":1}\n{\"text\":\"" + prose + "\",\"img\":\"data:image/png;"
+                                                 + "base64," + base64Chars(500_000) + "\"}\n{\"a\":3}\n", LIMITS);
+        assertThat(sample.events()).isEqualTo(2);
+        assertThat(sample.skipped().count()).isEqualTo(1);
+        assertThat(sample.text()).doesNotContain("word");
     }
 
     @Test
@@ -320,6 +374,13 @@ class TestPartSampler {
                         ? "{\"n\":" + i + ",\"message\":\"" + "m".repeat(150_000) + "\"}"
                         : "{\"n\":" + i + ",\"message\":\"short\"}")
                 .collect(Collectors.joining(",", "[", "]"));
+    }
+
+    // So many characters of base64 of random bytes.
+    private static String base64Chars(final int chars) {
+        final byte[] bytes = new byte[chars / 4 * 3];
+        new Random(1203).nextBytes(bytes);
+        return Base64.getEncoder().encodeToString(bytes);
     }
 
     private static PartSampler.Sample sample(final String text, final PartSampler.Limits limits) {

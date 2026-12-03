@@ -25,8 +25,9 @@ import java.util.function.BooleanSupplier;
 /// The records of an XML part read through from its start a character at a time, tracking only markup (tags,
 /// comments, CDATA, processing instructions and declarations) and nesting, nothing parsed, so a document of any size
 /// can be sampled. The records are as [SampleProfiler] and [XmlTree] take them: the children of a document's root,
-/// or, for XML fragments (several top-level elements), the top-level elements. A record longer than the most kept
-/// is read through to its end without being held, and left out; no record kept is ever cut. The records kept are
+/// or, for XML fragments (several top-level elements), the top-level elements. A record's binary data is shortened,
+/// each run replaced by its placeholder ([BinaryText], 2026-12-03); a record still longer than the most kept is read
+/// through to its end without being held, and left out; no record kept is ever cut. The records kept are
 /// written back as the same document: its prolog and root start tag (namespace declarations and attributes as they
 /// are), the records, and the root's end tag.
 public final class XmlRecordStream {
@@ -118,6 +119,7 @@ public final class XmlRecordStream {
         private final int recordDepth;
         private final List<String> records = new ArrayList<>();
         private final StringBuilder record = new StringBuilder();
+        private final BinaryText.Runs runs = new BinaryText.Runs(record);
         private final StringBuilder prolog = new StringBuilder();
         private final StringBuilder rootTag = new StringBuilder();
         private final StringBuilder head = new StringBuilder();
@@ -362,13 +364,18 @@ public final class XmlRecordStream {
             if (skipping) {
                 return;
             }
-            record.append(c);
-            if (record.length() > maxRecordChars) {
-                // Too long to keep: read through to its end, only its length and longest text measured.
-                skipping = true;
-                record.setLength(0);
-                record.trimToSize();
+            runs.accept(c);
+            if (record.length() > Math.max(maxRecordChars, BinaryText.HELD_MOST)) {
+                skip();
             }
+        }
+
+        // Too long to keep: read through to its end, only its length and longest text measured.
+        private void skip() {
+            skipping = true;
+            record.setLength(0);
+            record.trimToSize();
+            runs.reset();
         }
 
         private void startRecord() {
@@ -378,12 +385,14 @@ public final class XmlRecordStream {
             longestText = 0;
             textRun = 0;
             record.setLength(0);
+            runs.reset();
         }
 
         private void dropRecord() {
             inRecord = false;
             skipping = false;
             record.setLength(0);
+            runs.reset();
         }
 
         private void endText() {
@@ -395,6 +404,18 @@ public final class XmlRecordStream {
         private boolean endRecord() {
             inRecord = false;
             endText();
+            if (!skipping) {
+                // Its binary data shortened (BinaryText): left out where it is still longer than the most kept.
+                runs.end();
+                final String read = record.toString();
+                final String shortened = BinaryText.shorten(read);
+                if (shortened.length() > maxRecordChars) {
+                    skip();
+                } else if (!shortened.equals(read)) {
+                    record.setLength(0);
+                    record.append(shortened);
+                }
+            }
             if (skipping) {
                 skipped++;
                 largestSkipped = Math.max(largestSkipped, recordChars);

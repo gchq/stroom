@@ -21,8 +21,10 @@ import stroom.ai.impl.tools.draft.DraftMapping;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +34,29 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestJsonStringValues {
 
     private static final String LONG = "x".repeat(12_000);
+
+    @Test
+    void aValueHeldShortenedIsAsLongAsItWasWrittenAndSaidToBeBinary() {
+        // Binary data the sample holds shortened (BinaryText): its value is still long, and binary.
+        final byte[] bytes = new byte[600_000];
+        new Random(1203).nextBytes(bytes);
+        bytes[0] = (byte) 0x89;
+        bytes[1] = 0x50;
+        bytes[2] = 0x4E;
+        bytes[3] = 0x47;
+        final String uri = "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes);
+        final String shortened = BinaryText.shorten(uri);
+        assertThat(shortened).hasSizeLessThan(100);
+
+        final List<Map<String, Object>> longest = JsonStringValues.longStrings(List.of(
+                Map.of("url", shortened, "note", "x".repeat(20_000)), Map.of("url", "https://example.org/a.png")),
+                JsonStringValues.DEFAULT_TRUNCATE_LENGTH);
+
+        assertThat(longest).hasSize(2);
+        assertThat(longest.getFirst()).containsEntry("field", "url").containsEntry("length", uri.length())
+                .containsEntry(JsonStringValues.BINARY, "image/png, 600.0 KB").containsEntry("records", 1);
+        assertThat(longest.get(1)).containsEntry("field", "note").doesNotContainKey(JsonStringValues.BINARY);
+    }
 
     @Test
     void aJsonLineWithAValueOverTheLimitIsReportedWithItsPathAndLength() {

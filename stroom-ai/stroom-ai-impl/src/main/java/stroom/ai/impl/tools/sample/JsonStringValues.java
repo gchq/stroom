@@ -45,6 +45,9 @@ public final class JsonStringValues {
     public static final String LONG_STRINGS_NOTE = "long_strings_note";
     /// The key of a long value's entry ([#longStrings]) saying how many records hold a value of its field that long.
     public static final String RECORDS = "records";
+    /// The key of a long value's entry ([#longStrings]) saying its values are binary data, and what: `image/png,
+    /// 4.6 MB` ([BinaryText#binarySaid]); absent where the longest is not.
+    public static final String BINARY = "binary";
     /// The profile's list of fields whose values hold a NUL character.
     public static final String NUL_STRINGS = "nul_strings";
     /// What to do about them.
@@ -81,13 +84,15 @@ public final class JsonStringValues {
         // Static only.
     }
 
-    /// The longest string values over the limit, longest first, each once a field (its longest).
+    /// The longest string values over the limit, longest first, each once a field (its longest). A value whose binary
+    /// data the sample holds shortened ([BinaryText]) is as long as it was written.
     ///
     /// @param records The records, as read from JSON (maps, lists and plain values).
     /// @param limit   The length a value may be without being cut.
-    /// @return Up to [#MOST_REPORTED] of `{field, length, record, records}` (`record` counts from 1, the longest
-    /// value's; `records` how many records hold a value of the field that long; `field` is the dotted path, `[]` for
-    /// an array's items); empty when none is longer than the limit.
+    /// @return Up to [#MOST_REPORTED] of `{field, length, record, records}`, and [#BINARY] where the longest value
+    /// is binary data (`record` counts from 1, the longest value's; `records` how many records hold a value of the
+    /// field that long; `field` is the dotted path, `[]` for an array's items); empty when none is longer than the
+    /// limit.
     public static List<Map<String, Object>> longStrings(final List<?> records, final int limit) {
         final Map<String, Map<String, Object>> longestByField = new LinkedHashMap<>();
         final Map<String, Integer> recordsByField = new LinkedHashMap<>();
@@ -95,12 +100,15 @@ public final class JsonStringValues {
             final int recordNo = i + 1;
             final Set<String> longInRecord = new LinkedHashSet<>();
             walk(records.get(i), "", 0, (field, text) -> {
-                if (text.length() > limit) {
+                final int length = (int) Math.min(Integer.MAX_VALUE, BinaryText.originalLength(text));
+                if (length > limit) {
                     longInRecord.add(field);
                     final Map<String, Object> kept = longestByField.get(field);
-                    if (kept == null || (int) kept.get("length") < text.length()) {
-                        longestByField.put(field, SampleProfiler.map("field", field, "length", text.length(),
-                                "record", recordNo));
+                    if (kept == null || (int) kept.get("length") < length) {
+                        final Map<String, Object> entry = SampleProfiler.map("field", field, "length", length,
+                                "record", recordNo);
+                        BinaryText.binarySaid(text).ifPresent(said -> entry.put(BINARY, said));
+                        longestByField.put(field, entry);
                     }
                 }
             });

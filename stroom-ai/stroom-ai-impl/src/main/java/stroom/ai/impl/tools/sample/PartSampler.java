@@ -26,7 +26,9 @@ import java.util.function.BooleanSupplier;
 
 /// A stream part's sample: read as a stream of whole events up to the part's share of characters, not its first so
 /// many characters, so no event in it is ever cut, and an event too long to sample is left out (said, with its
-/// length and its longest string value) rather than kept cut. Characters decide how much is read, whatever the
+/// length and its longest string value) rather than kept cut. Binary data written in an event (a data URI, a base64
+/// run...) is read as its placeholder ([BinaryText], decided by the user 2026-12-03), so the event is sampled, its
+/// other fields seen; the part itself is never changed. Characters decide how much is read, whatever the
 /// format. How the part is read is told by its first character:
 ///
 /// * `[`: one JSON array ([JsonArrayStream]), its items the events (an array followed by more text, JSON lines of
@@ -188,10 +190,12 @@ public final class PartSampler {
 
     // A part read from its start up to the most characters, cut back to its last line end (as a part's head was
     // always read).
-    private static Sample head(final Reader reader,
+    private static Sample head(final Reader given,
                                final int maxChars,
                                final BooleanSupplier timeIsUp,
                                final String fellBack) throws IOException {
+        // Its binary data's runs shortened as they go by, the rest once read (BinaryText).
+        final Reader reader = BinaryText.shortenRuns(given);
         final StringBuilder text = new StringBuilder();
         final char[] chunk = new char[CHUNK];
         boolean more = false;
@@ -209,7 +213,7 @@ public final class PartSampler {
                 break;
             }
         }
-        String said = text.toString();
+        String said = BinaryText.shorten(text.toString());
         if (more) {
             said = said.substring(0, Math.min(said.length(), maxChars));
             final int lineEnd = said.lastIndexOf('\n');

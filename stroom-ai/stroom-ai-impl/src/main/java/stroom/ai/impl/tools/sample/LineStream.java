@@ -23,9 +23,11 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /// The lines of a text read through from its start for a sample, as [RecordStream] reads one-record-a-line text but
-/// keeping each line exactly as it is (its line end, blank lines between records): a line longer than the most kept
-/// is read through to its end without being held, and left out, and reading goes on. No line kept is cut: one that
-/// doesn't fit the budget is left for a later read, and reading stops there.
+/// keeping each line as it is (its line end, blank lines between records), but for the binary data written in it,
+/// each run replaced by its placeholder ([BinaryText], decided by the user 2026-12-03: a record holding an image is
+/// read, its other fields seen): a line longer than the most kept so shortened is read through to its end without
+/// being held, and left out, and reading goes on. No line kept is cut: one that doesn't fit the budget is left for a
+/// later read, and reading stops there.
 public final class LineStream {
 
     private static final int CHUNK = 64 * 1024;
@@ -105,6 +107,7 @@ public final class LineStream {
         private final int budget;
         private final StringBuilder kept = new StringBuilder();
         private final StringBuilder line = new StringBuilder();
+        private final BinaryText.Runs runs = new BinaryText.Runs(line);
         private final LongestJsonString strings = new LongestJsonString();
         private long length;
         private boolean blank = true;
@@ -131,7 +134,7 @@ public final class LineStream {
             lineBytes += utf8Bytes(c);
             if (c == '\n') {
                 if (!skipping) {
-                    line.append(c);
+                    runs.accept(c);
                 }
                 return endLine();
             }
@@ -143,22 +146,55 @@ public final class LineStream {
                 strings.accept(c);
                 return false;
             }
-            line.append(c);
-            if (length > maxLineChars) {
-                // Too long to keep: read through to its end, only its longest string measured.
-                skipping = true;
-                strings.reset();
-                strings.accept(line);
-                line.setLength(0);
-                line.trimToSize();
+            runs.accept(c);
+            if (line.length() > Math.max(maxLineChars, BinaryText.HELD_MOST)) {
+                skip();
             }
             return false;
         }
 
+        // Too long to keep: read through to its end, only its longest string measured.
+        private void skip() {
+            skipping = true;
+            strings.reset();
+            strings.accept(line);
+            line.setLength(0);
+            line.trimToSize();
+            runs.reset();
+        }
+
+        // The line read, its binary data shortened: left out where it is still longer than the most kept.
+        private void shortenLine() {
+            runs.end();
+            final String read = line.toString();
+            final String shortened = BinaryText.shorten(read);
+            if (lineChars(shortened) > maxLineChars) {
+                skip();
+            } else if (!shortened.equals(read)) {
+                line.setLength(0);
+                line.append(shortened);
+            }
+        }
+
+        // A line's characters, its line end not counted.
+        private static int lineChars(final String text) {
+            int chars = text.length();
+            if (chars > 0 && text.charAt(chars - 1) == '\n') {
+                chars--;
+            }
+            return chars - (int) text.chars().filter(c -> c == '\r').count();
+        }
+
         // True once reading is to stop.
         private boolean endLine() {
+            if (!skipping) {
+                runs.end();
+            }
             if (line.isEmpty() && !skipping) {
                 return false;
+            }
+            if (!skipping) {
+                shortenLine();
             }
             if (!blank) {
                 seen++;

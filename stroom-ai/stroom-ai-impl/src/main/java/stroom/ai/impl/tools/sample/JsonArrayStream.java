@@ -24,8 +24,9 @@ import java.util.function.BooleanSupplier;
 
 /// The events (top-level items) of a text that is one JSON array, read through from its start a character at a
 /// time, tracking only nesting and string and escape state (nothing is parsed), so an array of any size, on one line
-/// or many, can be sampled. An event longer than the most kept is read through to its end without being held, and
-/// left out: no event kept is ever cut. Seen in user testing: an OpenWebUI audit stream whose every part was one
+/// or many, can be sampled. An event's binary data is shortened, each run replaced by its placeholder ([BinaryText],
+/// 2026-12-03); an event still longer than the most kept is read through to its end without being held, and left
+/// out: no event kept is ever cut. Seen in user testing: an OpenWebUI audit stream whose every part was one
 /// newline-free JSON array, a read of a part's first 100,000 characters cut inside a `\\u` escape, and the sampling
 /// tools refused the cut text as "isn't valid JSON".
 public final class JsonArrayStream {
@@ -121,6 +122,7 @@ public final class JsonArrayStream {
         private final int budget;
         private final List<String> events = new ArrayList<>();
         private final StringBuilder event = new StringBuilder();
+        private final BinaryText.Runs runs = new BinaryText.Runs(event);
         private final LongestJsonString strings = new LongestJsonString();
         private State state = State.START;
         private boolean first = true;
@@ -183,6 +185,7 @@ public final class JsonArrayStream {
             }
             state = State.EVENT;
             event.setLength(0);
+            runs.reset();
             eventChars = 0;
             skipping = false;
             depth = 0;
@@ -241,21 +244,38 @@ public final class JsonArrayStream {
                 strings.accept(c);
                 return;
             }
-            event.append(c);
-            if (event.length() > maxEventChars) {
-                // Too long to keep: read through to its end, only its longest string measured.
-                skipping = true;
-                strings.reset();
-                strings.accept(event);
-                event.setLength(0);
-                event.trimToSize();
+            runs.accept(c);
+            if (event.length() > Math.max(maxEventChars, BinaryText.HELD_MOST)) {
+                skip();
             }
+        }
+
+        // Too long to keep: read through to its end, only its longest string measured.
+        private void skip() {
+            skipping = true;
+            strings.reset();
+            strings.accept(event);
+            event.setLength(0);
+            event.trimToSize();
+            runs.reset();
         }
 
         // True once reading is to stop.
         private boolean endEvent() {
             state = State.BETWEEN;
             seen++;
+            if (!skipping) {
+                // Its binary data shortened (BinaryText): left out where it is still longer than the most kept.
+                runs.end();
+                final String read = event.toString();
+                final String shortened = BinaryText.shorten(read);
+                if (shortened.length() > maxEventChars) {
+                    skip();
+                } else if (!shortened.equals(read)) {
+                    event.setLength(0);
+                    event.append(shortened);
+                }
+            }
             if (skipping) {
                 skipped++;
                 largestSkipped = Math.max(largestSkipped, eventChars);

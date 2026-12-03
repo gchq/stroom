@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.streams;
 
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.RecordLengths;
 import stroom.ai.impl.tools.sample.RecordSplitter;
@@ -66,6 +67,7 @@ import jakarta.inject.Singleton;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -123,6 +125,10 @@ public class StreamReader {
     private static final Pattern PREFIXED_ROOT = Pattern.compile(
             "^\\s*(?:<\\?xml[^>]*\\?>\\s*)?<([\\w.-]+):([\\w.-]+)[\\s/>]");
     private static final int MAX_BYTES_PER_CHAR = 4;
+    /// How many times a head's characters, as stored, are read at most to give its characters with its binary data
+    /// shortened ([#readHead]).
+    static final int HEAD_READ_FACTOR = 16;
+    private static final int CHUNK_CHARS = 64 * 1024;
 
     private final Provider<MetaService> metaServiceProvider;
     private final Provider<DataService> dataServiceProvider;
@@ -445,7 +451,10 @@ public class StreamReader {
     /// survey reads it: up to `maxChars` and then cut at a line end, decoded with its feed's encoding as a pipeline
     /// decodes it (each byte the encoding can't decode replaced, and what was replaced remembered for the stream:
     /// see [#charsetReport(long)]). Read through the stream store, the text is the stream as stored, emoji and all,
-    /// however big the part.
+    /// however big the part, but for its binary data (a data URI, a base64 run...), each read as its placeholder
+    /// ([BinaryText], decided by the user 2026-12-03): a record holding an image is read whole within the budget,
+    /// its other fields seen. As much of the part is read as gives `maxChars` so shortened, up to
+    /// [#HEAD_READ_FACTOR] times as many characters as stored.
     ///
     /// @param streamId The stream.
     /// @param part     The zero-based index of the part.
@@ -454,36 +463,37 @@ public class StreamReader {
     /// @throws StreamReadException if the stream can't be read, or the user doesn't have the View Data permission.
     public RawHead readHead(final long streamId, final int part, final int maxChars) {
         requireViewData(streamId);
-        final int maxBytes = (int) Math.min(Integer.MAX_VALUE - 8L, (long) maxChars * MAX_BYTES_PER_CHAR);
-        final byte[] bytes;
-        final boolean moreBytes;
-        final String encoding;
+        final StringBuilder read = new StringBuilder();
+        final boolean more;
         final long parts;
         try (final Source source = storeProvider.get().openSource(streamId)) {
             final Meta meta = source.getMeta();
-            encoding = encoding(meta);
             parts = Math.max(1, source.count());
             try (final InputStreamProvider provider = source.get(part);
                     final SegmentInputStream in = provider.get()) {
                 in.includeAll();
-                final byte[] read = in.readNBytes(maxBytes + 1);
-                moreBytes = read.length > maxBytes;
-                bytes = moreBytes
-                        ? Arrays.copyOf(read, maxBytes)
-                        : read;
+                final StreamCharsets.ReportingReader decoded = StreamCharsets.reader(in, encoding(meta));
+                final LimitedReader limited = new LimitedReader(decoded, (long) maxChars * HEAD_READ_FACTOR);
+                final Reader reader = BinaryText.shortenRuns(limited);
+                final char[] chunk = new char[CHUNK_CHARS];
+                int count;
+                while (read.length() <= maxChars && (count = reader.read(chunk, 0, (int) Math.min(chunk.length,
+                        maxChars + 1L - read.length()))) > 0) {
+                    read.append(chunk, 0, count);
+                }
+                more = read.length() > maxChars || limited.cut();
+                remember(streamId, decoded.report());
             }
         } catch (final IOException | RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("Unable to read stream {}: {}", streamId, e.getMessage()), e);
             throw couldNotRead(streamId, e.getMessage());
         }
-        final StreamCharsets.Decoded decoded = StreamCharsets.decode(bytes, encoding, !moreBytes);
-        remember(streamId, decoded.report());
-        String text = decoded.text();
-        if (!text.isEmpty() && text.charAt(0) == '﻿') {
+        String text = BinaryText.shorten(read.toString());
+        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
             // A byte order mark, which a pipeline doesn't read as text either.
             text = text.substring(1);
         }
-        final boolean truncated = moreBytes || text.length() > maxChars;
+        final boolean truncated = more || text.length() > maxChars;
         if (truncated) {
             text = text.substring(0, Math.min(text.length(), maxChars));
             final int lineEnd = text.lastIndexOf('\n');
@@ -1342,6 +1352,44 @@ public class StreamReader {
         /// @param message Why, for the agent.
         public StreamReadException(final String message) {
             super(message);
+        }
+    }
+
+
+    // A text read to so many characters at most, saying whether it held more.
+    private static final class LimitedReader extends Reader {
+
+        private final Reader in;
+        private final long most;
+        private long read;
+        private boolean cut;
+
+        private LimitedReader(final Reader in, final long most) {
+            this.in = in;
+            this.most = most;
+        }
+
+        @Override
+        public int read(final char[] buffer, final int offset, final int length) throws IOException {
+            if (read >= most) {
+                cut = cut || in.read() >= 0;
+                return -1;
+            }
+            final int count = in.read(buffer, offset, (int) Math.min(length, most - read));
+            if (count > 0) {
+                read += count;
+            }
+            return count;
+        }
+
+        // True if the text held more than was read.
+        private boolean cut() {
+            return cut;
+        }
+
+        @Override
+        public void close() throws IOException {
+            in.close();
         }
     }
 }

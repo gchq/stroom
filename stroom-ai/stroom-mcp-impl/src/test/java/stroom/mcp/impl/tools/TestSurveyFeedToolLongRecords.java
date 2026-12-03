@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -48,7 +49,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
 /// survey_feed over JSON lines some of whose records are longer than a stream's sample takes (chat audit records
-/// holding a multi-megabyte base64 image, seen in testing 2026-12-03), and over a head of no whole record.
+/// holding a multi-megabyte base64 image, seen in testing 2026-12-03), and over a head of no whole record. Since
+/// 2026-12-03 an image is read as its placeholder ([BinaryText]), so its record is read, its other fields seen.
 class TestSurveyFeedToolLongRecords {
 
     private static final Random RANDOM = new Random(1203);
@@ -78,26 +80,31 @@ class TestSurveyFeedToolLongRecords {
     }
 
     @Test
-    void jsonLinesWhoseFirstRecordIsLongerThanTheReadAreReadALineAtATime() {
-        // The first record holds a 4 MB image: past the survey's 2,000,000-character read, so the head holds no line
-        // end. Seen: no record read, and the head called CEF.
+    @SuppressWarnings("unchecked")
+    void jsonLinesWhoseFirstRecordHoldsAnImageAreReadEveryRecordTheImageShortened() {
+        // The first record holds a 4 MB image: past the survey's 2,000,000-character read. Seen: no record read, and
+        // the head called CEF; then (2026-12-03) the image records left out of the sample, their other fields with
+        // them.
         final Map<String, Object> result = survey(jsonLines(30, 0));
 
         assertThat(result.get("format")).isEqualTo(RecordSplitter.JSON_LINES);
-        assertThat(result.get("records_read")).isEqualTo(24);
-        assertThat(notes(result)).anySatisfy(note -> assertThat(note).startsWith(
-                "6 events over 100,000 characters left out of the sample (largest 4,000,2").contains(
-                "longest string value 4,000,022, in 'messages[].files[].url'", "24 lines sampled"));
+        assertThat(result.get("records_read")).isEqualTo(30);
+        assertThat(notes(result)).noneMatch(note -> note.contains("left out"));
+        final List<Map<String, Object>> shapes = (List<Map<String, Object>>) result.get("shapes");
+        assertThat(shapes).anySatisfy(shape -> assertThat(String.valueOf(shape.get("example")))
+                .contains("\"chat_id\":\"c-0000\"",
+                        "data:image/png;base64,«binary:base64:image/png:3.0MB:4000000chars»"));
+        // No image's bytes in what the model is shown.
+        assertThat(String.valueOf(result)).hasSizeLessThan(100_000);
     }
 
     @Test
-    void jsonLinesWithLongRecordsAfterSomeShortOnesAreReadPastThem() {
+    void jsonLinesWithImagesAfterSomeShortRecordsAreReadEveryRecord() {
         // Seen: only the three records before the first image read, with no word why.
         final Map<String, Object> result = survey(jsonLines(30, 3));
 
-        assertThat(result.get("records_read")).isEqualTo(24);
-        assertThat(notes(result)).anySatisfy(note -> assertThat(note).startsWith("6 events over 100,000 characters "
-                                                                                 + "left out of the sample"));
+        assertThat(result.get("records_read")).isEqualTo(30);
+        assertThat(notes(result)).noneMatch(note -> note.contains("left out"));
     }
 
     @Test
@@ -161,13 +168,15 @@ class TestSurveyFeedToolLongRecords {
         final Meta meta = Meta.builder().id(STREAM).feedName("CHAT-AUDIT").typeName("Raw Events")
                 .status(Status.UNLOCKED).createMs(1_760_000_000_000L).build();
         Mockito.when(streamReader.meta(STREAM)).thenReturn(meta);
-        // As StreamReader.readHead cuts a part: at the most characters, back to a line end.
+        // As StreamReader.readHead reads a part: its binary data shortened (BinaryText), cut at the most characters,
+        // back to a line end.
+        final String shortened = BinaryText.shorten(text);
         Mockito.when(streamReader.readHead(eq(STREAM), anyInt(), anyInt())).thenAnswer(invocation -> {
             final int maxChars = invocation.getArgument(2);
-            if (text.length() <= maxChars) {
-                return new StreamReader.RawHead(text, false, 1);
+            if (shortened.length() <= maxChars) {
+                return new StreamReader.RawHead(shortened, false, 1);
             }
-            String head = text.substring(0, maxChars);
+            String head = shortened.substring(0, maxChars);
             final int lineEnd = head.lastIndexOf('\n');
             if (lineEnd >= 0) {
                 head = head.substring(0, lineEnd + 1);

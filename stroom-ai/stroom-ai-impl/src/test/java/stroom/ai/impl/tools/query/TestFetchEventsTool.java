@@ -42,10 +42,12 @@ import org.mockito.Mockito;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -307,6 +309,30 @@ class TestFetchEventsTool {
                 .containsEntry("stream_id", 7)
                 .containsEntry("records", List.of("<Events/>"));
         assertThat(fixture.logged(ViewEventAction.class)).hasSize(1);
+    }
+
+    @Test
+    void binaryDataInTheRecordsIsShownShortenedAndSaidSo() {
+        // Repro 2026-12-03 note 6: some 60,000 characters of an image's base64 were put into the conversation.
+        final byte[] bytes = new byte[45_000];
+        new Random(1203).nextBytes(bytes);
+        final String event = "<Event><Data Name=\"url\" Value=\"data:image/png;base64,"
+                             + Base64.getEncoder().encodeToString(bytes) + "\"/></Event>";
+        world.addSegmented(7, StreamTypeNames.EVENTS, null, null, List.of(event, "<Event/>"));
+
+        final Map<String, Object> read = runJson("{\"streamId\":7,\"recordCount\":2,\"maxChars\":200000}");
+
+        assertThat(records(read)).hasSize(2).first().asString()
+                .startsWith("<Event><Data Name=\"url\" Value=\"data:image/png;base64,«binary:base64:image/png:45.0KB:60000chars»")
+                .hasSizeLessThan(200);
+        assertThat(records(read).get(1)).isEqualTo("<Event/>");
+        assertThat((String) read.get(FetchEventsTool.BINARY_SHORTENED_KEY)).contains("placeholder")
+                .contains("stream itself is unchanged");
+
+        // Nothing binary: nothing said.
+        final Map<String, Object> plain = new LinkedHashMap<>(Map.of("records", List.of("<Event/>")));
+        FetchEventsTool.shortenBinary(plain);
+        assertThat(plain).doesNotContainKey(FetchEventsTool.BINARY_SHORTENED_KEY);
     }
 
     @Test

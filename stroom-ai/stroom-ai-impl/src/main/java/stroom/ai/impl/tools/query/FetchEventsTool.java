@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema;
 import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.streams.EventSegments;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.workspace.ChatWorkspace;
@@ -110,6 +111,13 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
     // Set in a stream's records while they are read: true when they are a segmented stream's own records (e.g.
     // Events), each a document. Taken out before the result is returned.
     private static final String SEGMENTED_KEY = "_segmented";
+    /// The result's key saying the records' binary data is shown shortened.
+    static final String BINARY_SHORTENED_KEY = "binary_shortened";
+    private static final String BINARY_SHORTENED_NOTE = "Binary data in the records (a data URI, a base64 or hex "
+                                                        + "run, a byte array, a PEM block) is shown as a placeholder, "
+                                                        + "«binary:<encoding>:<media type>:<size>:<characters>chars», "
+                                                        + "a private key as «private-key:PEM»; the stream itself is "
+                                                        + "unchanged.";
 
     private final Provider<Store> storeProvider;
     private final Provider<SecurityContext> securityContextProvider;
@@ -316,6 +324,7 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
             auditLog.streamsViewed(context.session(), List.of(streamId), "Read records of stream " + streamId
                                                                          + " with the " + NAME + " tool");
         }
+        shortenBinary(result);
         final boolean segmented = Boolean.TRUE.equals(result.remove(SEGMENTED_KEY));
         if (askedFor > maxRecords) {
             sayCapped(result, firstRecord, askedFor, maxRecords, out != null);
@@ -423,6 +432,30 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
     // True if the record is XML (after any byte order mark and white space), not text.
     private static boolean isXml(final String record) {
         return record.replace("\uFEFF", "").stripLeading().startsWith("<");
+    }
+
+    /// The records' binary data (a data URI, a base64 run...) each shown as its placeholder ([BinaryText], decided by
+    /// the user 2026-12-03: seen, some 60,000 characters of an image's base64 put into the conversation), said in
+    /// the result; the stream itself is unchanged.
+    ///
+    /// @param result The records read, changed in place.
+    static void shortenBinary(final Map<String, Object> result) {
+        if (!(result.get("records") instanceof final List<?> records)) {
+            return;
+        }
+        final List<Object> shortened = new ArrayList<>(records.size());
+        boolean changed = false;
+        for (final Object record : records) {
+            final Object kept = record instanceof final String text
+                    ? BinaryText.shorten(text)
+                    : record;
+            changed = changed || kept != record;
+            shortened.add(kept);
+        }
+        if (changed) {
+            result.put("records", shortened);
+            result.put(BINARY_SHORTENED_KEY, BINARY_SHORTENED_NOTE);
+        }
     }
 
     /// @return The records of the stream's first part, with where to read on.

@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.streams;
 
+import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.sample.OpenWebUiParts;
 import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -32,8 +33,10 @@ import java.io.StringReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -328,6 +331,40 @@ public class TestStreamReader {
     }
 
     @Test
+    void aHeadReadsRecordsHoldingBinaryDataWholeWithItShortened() {
+        // Repro 2026-12-03 note 6: the first record held a 3 MB image, past a survey's 2,000,000-character read, so
+        // the head held no line end and no record was read.
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            text.append("{\"chat_id\":\"c-").append(i).append("\",\"url\":\"")
+                    .append(i % 2 == 0
+                            ? "data:image/png;base64,iVBORw0KGgo" + base64Chars(3_000_000)
+                            : "https://example.org/" + i)
+                    .append("\"}\n");
+        }
+        world.addRaw(9, text.toString());
+
+        final StreamReader.RawHead head = reader.readHead(9, 0, 2_000_000);
+
+        assertThat(head.truncated()).isFalse();
+        assertThat(head.text().lines().toList()).hasSize(6).first().asString()
+                .startsWith("{\"chat_id\":\"c-0\",\"url\":\"data:image/png;base64,«binary:base64:image/png:2.3MB:");
+        assertThat(BinaryText.originalLength(head.text())).isEqualTo(text.length());
+    }
+
+    @Test
+    void aHeadOfBinaryDataPastItsReadingIsSaidToBeCut() {
+        // Read no further than HEAD_READ_FACTOR times the characters asked for.
+        world.addRaw(9, "{\"a\":\"" + base64Chars(200_000) + "\"}\n{\"b\":1}\n");
+
+        final StreamReader.RawHead head = reader.readHead(9, 0, 10_000);
+
+        // Cut as a newline-free head always was: said to be, its readers keeping only whole records.
+        assertThat(head.truncated()).isTrue();
+        assertThat(head.text()).startsWith("{\"a\":\"«binary:base64:").doesNotContain("\"b\"");
+    }
+
+    @Test
     void aSampleReadThroughItsBytesSaysWhatWasReplaced() {
         world.addRaw(7, "");
         world.bytes.put(7L, TestStreamCharsets.MIXED);
@@ -530,5 +567,12 @@ public class TestStreamReader {
         } catch (final Exception e) {
             return false;
         }
+    }
+
+    // So many characters of base64 of random bytes.
+    private static String base64Chars(final int chars) {
+        final byte[] bytes = new byte[chars / 4 * 3];
+        new Random(1203).nextBytes(bytes);
+        return Base64.getEncoder().encodeToString(bytes);
     }
 }
