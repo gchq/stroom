@@ -798,27 +798,44 @@ class StroomBuildFacts implements BuildFacts {
 
     @Override
     public boolean catalogued(final String build, final List<Map<String, Object>> docs) {
-        final Optional<Catalogue> confirmed = confirmedCatalogue(build, docs);
-        if (confirmed.isEmpty()) {
+        final Optional<Map<String, Object>> confirmed = confirmedNotes(build, docs);
+        return confirmed.isPresent() && !awaitingGoOn(build, confirmed.get());
+    }
+
+    @Override
+    public boolean awaitingGoOn(final String build, final List<Map<String, Object>> docs) {
+        return confirmedNotes(build, docs).filter(notes -> awaitingGoOn(build, notes)).isPresent();
+    }
+
+    // Whether a confirmed catalogue keeps no event type (every entry a drop rule, or none) and the user hasn't agreed
+    // to go on with it: in this build (its record), or in the build its notes were copied from (the notes carry the
+    // answer, for that catalogue only: decided by the user 2026-12-03).
+    private boolean awaitingGoOn(final String build, final Map<String, Object> notes) {
+        final Catalogue catalogue = SourceNotes.catalogue(notes);
+        if (!CatalogueEventTypesTool.keepsNoEventType(catalogue)) {
             return false;
         }
-        if (!CatalogueEventTypesTool.keepsNoEventType(confirmed.get())) {
-            return true;
+        final String digest = CatalogueEventTypesTool.droppedDigest(catalogue);
+        if (digest.equals(CatalogueEventTypesTool.goOnAgreed(notes))) {
+            return false;
         }
-        // Every entry a drop rule: catalogued only once the user confirmed dropping every record, for this catalogue.
         try {
-            return buildRecords.allDropped(build)
-                    .filter(CatalogueEventTypesTool.droppedDigest(confirmed.get())::equals)
-                    .isPresent();
+            return buildRecords.allDropped(build).filter(digest::equals).isEmpty();
         } catch (final RuntimeException e) {
             LOGGER.debug("Unable to read whether build {}'s user confirmed dropping every record", build, e);
-            return false;
+            return true;
         }
     }
 
     // The build's catalogue (its source type group's, [BuildCatalogueGroup]), where its every event type and
     // catch-all are confirmed; empty otherwise.
     private Optional<Catalogue> confirmedCatalogue(final String build, final List<Map<String, Object>> docs) {
+        return confirmedNotes(build, docs).map(SourceNotes::catalogue);
+    }
+
+    // The source notes (its source type group's view, [BuildCatalogueGroup]) of the build's catalogue, where its every
+    // event type and catch-all are confirmed; empty otherwise.
+    private Optional<Map<String, Object>> confirmedNotes(final String build, final List<Map<String, Object>> docs) {
         final String group = BuildCatalogueGroup.ofDocs(documentAccess, docs, build).orElse(null);
         for (final Map<String, Object> doc : docs) {
             if (DocumentationDoc.TYPE.equals(doc.get("type"))
@@ -831,7 +848,7 @@ class StroomBuildFacts implements BuildFacts {
                 if (catalogue != null) {
                     return catalogue.catchAll().confirmed()
                            && catalogue.eventTypes().stream().allMatch(EventType::confirmed)
-                            ? Optional.of(catalogue)
+                            ? notes
                             : Optional.empty();
                 }
             }

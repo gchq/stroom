@@ -73,6 +73,17 @@ interface BuildFacts {
         return catalogued(docs);
     }
 
+    /// Whether the build's confirmed catalogue keeps no event type (none, or only drop rules) and the user hasn't
+    /// agreed to go on with it ([CatalogueEventTypesTool#goOnAgreed]): the one thing [#catalogued(String, List)]
+    /// still waits for.
+    ///
+    /// @param build A build's name.
+    /// @param docs  Its documents.
+    /// @return True while it waits for the user's answer.
+    default boolean awaitingGoOn(final String build, final List<Map<String, Object>> docs) {
+        return false;
+    }
+
     /// @param build A build's name.
     /// @param docs  Its documents.
     /// @return The raw streams on its feeds, by stream type (`Raw Events`, `Raw Reference`): each stream's `id`,

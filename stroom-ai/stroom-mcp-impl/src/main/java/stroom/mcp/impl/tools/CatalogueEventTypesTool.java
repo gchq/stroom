@@ -202,6 +202,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                    + "them. Never put a value in an element that means something "
                                                    + "else (e.g. a setting's value in a Description). ";
     static final String STREAMS = "streams";
+    // The confirmation's mark that the user agreed to go on with a catalogue keeping no event type: its digest
+    // ([#droppedDigest]), carried with the notes (to a new version's build, say) and so never asked again for it.
+    static final String GO_ON = "go_on_agreed";
     // The conditions read inside a held field the string cut leaves unreadable (decided 2026-12-03), kept in the
     // confirmation for the long values' form.
     private static final String HELD_CUTS = "held_cuts";
@@ -1558,11 +1561,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final Catalogue settled = caught(catalogue.withCatchAllConfirmedByUser(), check);
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), settled,
                     withoutMarks(confirming));
-            return done(calling, settled, check, List.of(), true);
+            return done(calling, settled, check, List.of(), true, withoutMarks(confirming));
         }
         final List<EventType> set = nextSet(catalogue);
         if (set.isEmpty() && catalogue.catchAll().confirmed()) {
-            return done(calling, catalogue, check, List.of(), false);
+            return done(calling, catalogue, check, List.of(), false, confirming);
         }
         final List<CatalogueValidation.Problem> unplaced = check.unplacedOf(typeIds(set));
         if (!unplaced.isEmpty()) {
@@ -1674,12 +1677,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (catchAllSettles(now, check)) {
             final Catalogue settled = caught(now.withCatchAllConfirmedByUser(), check);
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), settled, confirming);
-            return done(calling, settled, check, confirmedNow, true);
+            return done(calling, settled, check, confirmedNow, true, confirming);
         }
         final List<EventType> next = nextSet(now);
         if (next.isEmpty() && now.catchAll().confirmed()) {
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), now, confirming);
-            return done(calling, now, check, confirmedNow, false);
+            return done(calling, now, check, confirmedNow, false, confirming);
         }
         final List<CatalogueValidation.Problem> unplaced = check.unplacedOf(typeIds(next));
         if (!unplaced.isEmpty()) {
@@ -1725,13 +1728,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                && check.uncatalogued().records() == 0;
     }
 
-    // Every event type and the catch-all confirmed: the catalogue done, the plan's next step.
+    // Every event type and the catch-all confirmed: the catalogue done, the plan's next step. The confirmation's
+    // marks are those the notes hold with it.
     private Map<String, Object> done(final Calling calling,
                                      final Catalogue catalogue,
                                      final CatalogueCheckResult check,
                                      final List<String> confirmedNow,
-                                     final boolean catchAllSettled) {
-        final Optional<Map<String, Object>> keepsNone = keepsNoEventType(calling, catalogue, check, confirmedNow);
+                                     final boolean catchAllSettled,
+                                     final Map<String, Object> confirming) {
+        final Optional<Map<String, Object>> keepsNone = keepsNoEventType(calling, catalogue, check, confirmedNow,
+                confirming);
         if (keepsNone.isPresent()) {
             return keepsNone.get();
         }
@@ -1781,17 +1787,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // A catalogue whose every entry is a drop rule keeps no event type: every record dropped, nothing translated. It
     // isn't sent on to the translation unless the user confirms in a form that this is intended (decided by the user
     // 2026-12-03; seen in a PEGA chat: a lone drop rule recorded, and the agent sent on to the translation with no
-    // event type kept), their answer kept in the build record for this catalogue, so a changed one asks again.
-    // Empty where the catalogue keeps an event type, or the user confirmed dropping every record.
+    // event type kept), their answer kept in the build record and in the notes' confirmation for this catalogue, so
+    // a changed one asks again, and a new version's build that copied it unchanged doesn't (decided by the user
+    // 2026-12-03). Empty where the catalogue keeps an event type, or the user confirmed dropping every record.
     private Optional<Map<String, Object>> keepsNoEventType(final Calling calling,
                                                            final Catalogue catalogue,
                                                            final CatalogueCheckResult check,
-                                                           final List<String> confirmedNow) {
+                                                           final List<String> confirmedNow,
+                                                           final Map<String, Object> confirming) {
         if (!keepsNoEventType(catalogue)) {
             return Optional.empty();
         }
         final String digest = droppedDigest(catalogue);
-        if (buildRecords.get().allDropped(calling.build()).filter(digest::equals).isPresent()) {
+        if (digest.equals(confirming.get(GO_ON))
+            || buildRecords.get().allDropped(calling.build()).filter(digest::equals).isPresent()) {
             return Optional.empty();
         }
         final List<String> drops = catalogue.eventTypes().stream().map(EventType::typeId).toList();
@@ -1829,6 +1838,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         if (chosen.isPresent() && goOn.equals(chosen.get())) {
             buildRecords.get().rememberAllDropped(calling.build(), digest);
+            final Map<String, Object> agreed = new LinkedHashMap<>(confirming);
+            agreed.put(GO_ON, digest);
+            notes.recordCatalogue(context, calling.build(), calling.source(), catalogue, agreed);
             return Optional.empty();
         }
         final Map<String, Object> result = new LinkedHashMap<>();
@@ -1865,7 +1877,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     /// @return True when it keeps no event type: it has none, or every entry is a drop rule (an empty one sends every
     /// record to the catch-all; decided by the user 2026-12-03, both asked before the translation).
     static boolean keepsNoEventType(final Catalogue catalogue) {
-        return catalogue.eventTypes().stream().allMatch(EventType::drop);
+        return catalogue != null && catalogue.eventTypes().stream().allMatch(EventType::drop);
+    }
+
+    /// @param notes A build's source notes (its source type group's view).
+    /// @return The digest ([#droppedDigest]) of the catalogue keeping no event type that the user agreed to go on
+    /// with, carried with the notes; null when none was.
+    static String goOnAgreed(final Map<String, Object> notes) {
+        return confirming(NullSafe.map(notes)).get(GO_ON) instanceof final String digest
+                ? digest
+                : null;
     }
 
     /// The identity of a catalogue's event types and drop rules, which the user's confirmation that a catalogue of

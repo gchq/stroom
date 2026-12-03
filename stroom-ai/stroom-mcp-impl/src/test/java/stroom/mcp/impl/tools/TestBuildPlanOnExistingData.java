@@ -187,6 +187,21 @@ class TestBuildPlanOnExistingData {
     }
 
     @Test
+    void aConfirmedCatalogueKeepingNoEventTypeIsRefusedForTheUsersAnswerNotAsNoCatalogue() {
+        // A new version's build copied a confirmed catalogue of no event type: the refusal said it had none the user
+        // had confirmed (2026-12-03); the one thing missing is their answer to going on with it.
+        facts.sources = List.of("ACME");
+        facts.catalogued = false;
+        facts.awaitingGoOn = true;
+
+        assertThat(plan.uncatalogued("b")).hasValueSatisfying(said -> assertThat(said)
+                .startsWith("Nothing saved: build 'b''s catalogue is confirmed but keeps no event type (every record "
+                            + "is dropped or becomes the catch-all), and the user hasn't agreed to go on with it. "
+                            + "Call catalogue_event_types build=b confirm=true: a short form asks them.")
+                .doesNotContain("has no catalogue"));
+    }
+
+    @Test
     void aStageTheUserSaidNotToDoIsSkipped() {
         // Seen in testing (chat 144): told "no indexing at this stage", the plan's next still said to go straight on
         // to indexing.

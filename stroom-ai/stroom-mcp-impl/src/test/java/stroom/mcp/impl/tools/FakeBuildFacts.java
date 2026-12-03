@@ -69,6 +69,8 @@ final class FakeBuildFacts implements BuildFacts {
     Map<String, List<Long>> unmapped = new LinkedHashMap<>();
     // Whether the source is catalogued (catalogued unless a test says not).
     boolean catalogued = true;
+    // Whether its confirmed catalogue keeps no event type and waits for the user to agree to go on with it.
+    boolean awaitingGoOn;
     Map<String, Object> survey;
     // Each feed's own survey state, by the feed's name, for a build of several feeds (none: `survey` for every doc).
     Map<String, Map<String, Object>> surveysByFeed = new LinkedHashMap<>();
@@ -136,6 +138,11 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public boolean catalogued(final List<Map<String, Object>> docs) {
         return catalogued;
+    }
+
+    @Override
+    public boolean awaitingGoOn(final String build, final List<Map<String, Object>> docs) {
+        return awaitingGoOn;
     }
 
     @Override

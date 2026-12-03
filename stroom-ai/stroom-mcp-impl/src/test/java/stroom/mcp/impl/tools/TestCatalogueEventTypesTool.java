@@ -1760,9 +1760,21 @@ class TestCatalogueEventTypesTool {
                 SourceNotes.catalogue(notes())));
         assertThat(facts.catalogued(BUILD, notesDocs())).isTrue();
 
-        // A changed catalogue asks again.
+        // The answer is carried with the notes (decided by the user 2026-12-03): a build whose record doesn't hold it
+        // (a new version's, whose notes were copied) goes on, and isn't asked again.
+        final String digest = CatalogueEventTypesTool.droppedDigest(SourceNotes.catalogue(notes()));
+        assertThat(CatalogueEventTypesTool.goOnAgreed(notes())).isEqualTo(digest);
         world.records().rememberAllDropped(BUILD, "another catalogue");
+        assertThat(facts.catalogued(BUILD, notesDocs())).isTrue();
+        assertThat(facts.awaitingGoOn(BUILD, notesDocs())).isFalse();
+        assertThat(call(Map.of("build", BUILD, "confirm", true), plain())).containsEntry("status", "confirmed");
+
+        // A changed catalogue asks again: the answer kept is for another.
+        final Map<String, Object> confirming = new LinkedHashMap<>(CatalogueEventTypesTool.confirming(notes()));
+        confirming.put(CatalogueEventTypesTool.GO_ON, "another catalogue");
+        notesTool.recordCatalogue(plain(), BUILD, null, SourceNotes.catalogue(notes()), confirming);
         assertThat(facts.catalogued(BUILD, notesDocs())).isFalse();
+        assertThat(facts.awaitingGoOn(BUILD, notesDocs())).isTrue();
     }
 
     @Test

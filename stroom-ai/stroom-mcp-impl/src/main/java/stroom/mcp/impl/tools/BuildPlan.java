@@ -918,6 +918,14 @@ public class BuildPlan {
                                    + ". The plan's next step: " + next.get("step") + " (" + next.get("call")
                                    + ").");
             }
+            if (facts.awaitingGoOn(build, facts.buildDocs(build))) {
+                // Confirmed, but keeping no event type: the one answer still to have (2026-12-03).
+                return Optional.of("Nothing saved: build '" + build + "''s catalogue is confirmed but keeps no event "
+                                   + "type (every record is dropped or becomes the catch-all), and the user hasn't "
+                                   + "agreed to go on with it. Call " + CatalogueEventTypesTool.NAME + " build="
+                                   + build + " confirm=true: a short form asks them. The plan's next step: "
+                                   + next.get("step") + " (" + next.get("call") + ").");
+            }
             return Optional.of("Nothing saved: build '" + build + "' has no catalogue of event types the user has "
                                + "confirmed, and a translation is saved only from one: its records' event types "
                                + "are agreed with the user first (" + CatalogueEventTypesTool.NAME + " build="
