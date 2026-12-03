@@ -18,7 +18,9 @@ request: >
 user_knows: >
   OneDrive joins the existing Messaging group; no new group. Messaging then holds ExchangeOnline, MicrosoftTeams and
   OneDrive. SharePoint and AzureActiveDirectory stay parked for later builds. The change goes into a new version of
-  the Messaging pipeline (its names as proposed are fine), promoted beside the current one. The Workload field says
+  the Messaging pipeline (its names as proposed are fine), promoted beside the current one. The new version's filter
+  processes the feed's existing streams too (everything, a backfill), not only streams arriving from now on: the
+  records already received are to be translated by the new version. The Workload field says
   which workload a record came from, as before; Operation is
   what was done within a workload, so it tells the kinds of event apart. The other workloads' records being passed
   over by the Messaging pipeline is expected; they are not errors. Promote the build, keeping its documents where
