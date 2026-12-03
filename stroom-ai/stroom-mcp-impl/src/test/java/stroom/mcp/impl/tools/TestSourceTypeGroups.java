@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.LocalCheck;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.HelpersXslt;
 import stroom.ai.impl.tools.generation.ModuleChecks;
@@ -709,6 +710,37 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void withoutFormsAScopedGroupGivenNoNameKeepsTheFirstReviewsAnswerNotAskingTheTwoInTurn() {
+        // Seen in TestE2eAggregatedFeedWalks (azure, 2026-12-03): a group's call naming neither the group nor the XSLT
+        // (the group the build's scope's) had no target, so the answer to the confirmed-changed review was kept
+        // nowhere, and it and the Unknown review were asked in turn for 40 rounds.
+        scoped("PEGA security", List.of("PegaSecurityEvent"));
+        sample = SECURITY_LOGIN + record("PegaSecurityEvent",
+                "{\\\"eventType\\\": \\\"lock\\\", \\\"operatorId\\\": \\\"carol\\\"}");
+        confirmedLoginAsOther();
+        final Map<String, Object> mapping = security();
+        final List<Object> events = new ArrayList<>(JsonValues.listOrEmpty(mapping.get("events")));
+        final Map<String, Object> other = new LinkedHashMap<>(JsonValues.mapOrEmpty(events.get(1)));
+        other.put("allow_unknown", "the other security events, for a later build");
+        events.set(1, other);
+        mapping.put("events", events);
+        final Map<String, Object> given = new LinkedHashMap<>(args(mapping, null, List.of()));
+        given.remove("group");
+        given.remove("source_types");
+
+        final List<Object> reviewIds = new ArrayList<>();
+        Map<String, Object> reply = world.call(tool, given);
+        for (int round = 0; round < 6 && "needs_review".equals(reply.get("status")); round++) {
+            reviewIds.add(reply.get("review_id"));
+            final Map<String, Object> reviewed = new LinkedHashMap<>(given);
+            reviewed.put("reviewed", reply.get("review_id"));
+            reply = world.call(tool, reviewed);
+        }
+
+        assertThat(reviewIds).as("%s", reply).hasSize(2).doesNotHaveDuplicates();
+    }
+
+    @Test
     void aSecondGroupInABuildIsRefused() {
         scoped("PEGA security", List.of("PegaSecurityEvent"));
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
@@ -1328,6 +1360,31 @@ class TestSourceTypeGroups {
                 TranslationWorld.VERSION);
         assertThat(generated.problems()).isEmpty();
         return generated.xslt();
+    }
+
+    // The build's source notes holding a catalogue whose security logins the user confirmed as Action Other, while
+    // the group's mapping writes Logon: a confirmed event type translated otherwise.
+    private void confirmedLoginAsOther() {
+        final Map<String, Object> type = new LinkedHashMap<>();
+        type.put("type_id", "Authenticate-Login");
+        type.put("title", "Login");
+        type.put("description", "A user logged in");
+        type.put("event_detail", "Authenticate");
+        type.put("action", "Other");
+        type.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "message.eventType", "equals",
+                "login")))));
+        type.put("basis", "user_confirmed");
+        type.put("confidence", "high");
+        type.put("status", "confirmed");
+        final Map<String, Object> block = new LinkedHashMap<>();
+        block.put("source", "PEGA");
+        block.put("fields", List.of());
+        block.put("event_types", List.of(type));
+        block.put("catch_all", Map.of("status", "confirmed"));
+        final String uuid = world.inBuild(BUILD, DocumentationDoc.TYPE, "PEGA - Source notes").getUuid();
+        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("PEGA - Source notes").version("v0")
+                .data("# PEGA source notes\n\n" + SourceNotes.block(block) + "\n")
+                .build());
     }
 
     // The build's scope recorded in its registry, as record_source_types records it: its group and source types.

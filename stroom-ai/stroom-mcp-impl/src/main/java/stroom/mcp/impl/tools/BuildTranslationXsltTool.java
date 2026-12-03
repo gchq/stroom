@@ -544,9 +544,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             if (b.sent != null && b.mapping != null) {
                 if (b.saved == null) {
                     // Nothing saved: its changes are what a call naming the XSLT alone starts from next.
-                    SentMappings.rememberUnsaved(context, request.target(), b.sent);
+                    SentMappings.rememberUnsaved(context, b.choicesTarget(), b.sent);
                 } else {
-                    SentMappings.remember(context, request.target(), b.sent);
+                    SentMappings.remember(context, b.choicesTarget(), b.sent);
                 }
             }
         }
@@ -1805,7 +1805,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (b.lost.isEmpty()) {
             return Optional.empty();
         }
-        final Map<String, String> before = agreedSoFar(context, request, TranslationBuilds.CONFIRMED_CHANGED);
+        final Map<String, String> before = agreedSoFar(context, b, TranslationBuilds.CONFIRMED_CHANGED);
         final List<ConfirmedEventTypes.Lost> asking = new ArrayList<>();
         for (final ConfirmedEventTypes.Lost one : b.lost) {
             if (one.writes().equals(before.get(one.key()))) {
@@ -1823,7 +1823,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                 : "?";
         final String shown = ConfirmedEventTypes.markdown(asking, records);
         final String formId = Consent.reviewId(shown);
-        final String earlier = UnsavedChoices.recalled(context, request.target(), CONFIRMED_ANSWERED).get(formId);
+        final String earlier = UnsavedChoices.recalled(context, b.choicesTarget(), CONFIRMED_ANSWERED).get(formId);
         final Optional<String> answer;
         if (earlier != null) {
             answer = answeredBefore(call, context, asking, earlier);
@@ -1852,12 +1852,12 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (startsWith(given, KEEP_CHANGE)) {
             final Map<String, String> kept = ConfirmedEventTypes.keys(asking);
             b.confirmedChanges.putAll(kept);
-            UnsavedChoices.remember(context, request.target(), TranslationBuilds.CONFIRMED_CHANGED,
+            UnsavedChoices.remember(context, b.choicesTarget(), TranslationBuilds.CONFIRMED_CHANGED,
                     b.confirmedChanges);
             dropAgreedLost(b);
             return Optional.empty();
         }
-        UnsavedChoices.remember(context, request.target(), CONFIRMED_ANSWERED, Map.of(formId, given));
+        UnsavedChoices.remember(context, b.choicesTarget(), CONFIRMED_ANSWERED, Map.of(formId, given));
         return Optional.of(followOrTheirWords(asking, given));
     }
 
@@ -2065,7 +2065,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (b.qualified == null || b.qualified.isEmpty()) {
             return false;
         }
-        final Map<String, String> before = new LinkedHashMap<>(agreedSoFar(context, request,
+        final Map<String, String> before = new LinkedHashMap<>(agreedSoFar(context, b,
                 TranslationBuilds.DOMAIN_CHOSEN));
         // The latest word wins: the user's answer as the call gives it, or the call's changes undoing a split (seen
         // in an eval: the user said in the chat to keep the Ids whole, and the "Split" kept with the XSLT split them
@@ -2138,7 +2138,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                                                   + line));
         }
         // Kept now, as this call may yet fail before the XSLT is saved with them.
-        UnsavedChoices.remember(context, request.target(), TranslationBuilds.DOMAIN_CHOSEN, b.domainChoices);
+        UnsavedChoices.remember(context, b.choicesTarget(), TranslationBuilds.DOMAIN_CHOSEN, b.domainChoices);
         if (done.isEmpty()) {
             return false;
         }
@@ -2200,7 +2200,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         if (b.placeholders == null || b.placeholders.isEmpty()) {
             return false;
         }
-        final Map<String, String> before = agreedSoFar(context, request, TranslationBuilds.PLACEHOLDERS_CHOSEN);
+        final Map<String, String> before = agreedSoFar(context, b, TranslationBuilds.PLACEHOLDERS_CHOSEN);
         if (!ok(b) || (request.build() == null && request.uuid() == null)) {
             // Not asked now, but what the user answered before still answers the warning (seen in testing: asked
             // again on each round of fixing other problems).
@@ -2262,7 +2262,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             }
         }
         // Kept now, as this call may yet fail before the XSLT is saved with them.
-        UnsavedChoices.remember(context, request.target(), TranslationBuilds.PLACEHOLDERS_CHOSEN,
+        UnsavedChoices.remember(context, b.choicesTarget(), TranslationBuilds.PLACEHOLDERS_CHOSEN,
                 b.placeholderChoices);
         b.applied = applied;
         if (leaveOut.isEmpty()) {
@@ -2282,10 +2282,11 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
 
     // What the user has chosen for the XSLT: what was saved with it, and what they chose since in this session, which
     // the XSLT may not have been saved with yet (see UnsavedChoices).
-    private Map<String, String> agreedSoFar(final ToolCallContext context, final Request request, final String block) {
+    private Map<String, String> agreedSoFar(final ToolCallContext context, final Build b, final String block) {
+        final Request request = b.request;
         final Map<String, String> agreed = new LinkedHashMap<>(builds.agreed(block, request.uuid(), request.build(),
                 savedName(request)));
-        agreed.putAll(UnsavedChoices.recalled(context, request.target(), block));
+        agreed.putAll(UnsavedChoices.recalled(context, b.choicesTarget(), block));
         return agreed;
     }
 
@@ -2608,6 +2609,18 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         private Build(final Request request) {
             this.request = request;
             this.change = request.change();
+        }
+
+        // Where the user's answers in this call are kept until the XSLT is saved: the call's own target, else, for a
+        // source type group the build's scope names (no name or group given), the build and the group planned (seen
+        // in TestE2eAggregatedFeedWalks: kept nowhere, two reviews were asked in turn for 40 rounds).
+        private String choicesTarget() {
+            final String target = request.target();
+            if (NullSafe.isNonBlankString(target) || build == null || group == null
+                || NullSafe.isBlankString(group.group())) {
+                return target;
+            }
+            return build + "/" + group.group();
         }
     }
 }
