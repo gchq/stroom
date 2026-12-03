@@ -460,7 +460,10 @@ class TestCatalogueCheck {
     }
 
     @Test
-    void aConditionThatDependsOnProcessingsStringCutIsRefusedNamingTheSetting() {
+    void aConditionInsideAHeldFieldTheCutLeavesUnreadableIsWorthALookNotRefused() {
+        // Decided by the user 2026-12-03 (seen in a PEGA chat: a drop rule on event.logger_name refused six times over
+        // for the records whose event was cut, the refusal naming an argument only draft_translation_mapping takes):
+        // recorded, worth a look, the user's choice for long values deciding those records.
         final Map<String, Object> held = new LinkedHashMap<>();
         held.put("padding", "p".repeat(10_050));
         held.put("logger_name", SECURITY);
@@ -471,16 +474,41 @@ class TestCatalogueCheck {
 
         final CatalogueCheckResult check = check(catalogue(security), lines);
 
-        // The held field itself is cut, so none of its keys are there: said so (seen in testing: refused only as
-        // "depends on processing's string cut", the agent left to guess why).
-        assertThat(said(check)).singleElement().asString().isEqualTo(
-                "Process-SecurityEventLogger#0: 'event' is longer than stringTruncateLength (10,000 characters) on 1 "
-                + "record(s), so in processing none of its keys (logger_name among them) can be read there: the cut "
-                + "text isn't JSON, and the condition on event.logger_name never holds on them; raise the pipeline's "
-                + "stringTruncateLength (long_values=whole), or test a field outside 'event'");
+        assertThat(said(check)).isEmpty();
+        assertThat(check.worthALookOf("Process-SecurityEventLogger")).singleElement().asString().isEqualTo(
+                "'event' is longer than stringTruncateLength (10,000 characters) on 1 sample record(s), so in "
+                + "processing none of its keys (logger_name among them) can be read there: the condition on "
+                + "event.logger_name couldn't be checked on them, and in processing it never holds on them (on 1 of "
+                + "them otherwise than read whole). Recorded, worth a look: the user's choice for long values, asked "
+                + "by draft_translation_mapping, decides those records (kept whole, the condition reads them; cut, it "
+                + "can't)");
+        assertThat(check.heldCuts()).singleElement().isEqualTo(new CatalogueCheckResult.HeldCut(
+                "Process-SecurityEventLogger", 0, "event.logger_name", "event", 1, 1, false, false));
         // Cut short, its held JSON doesn't parse: counted as such.
         assertThat(check.unparsed().records()).isEqualTo(1);
         assertThat(check.counts().get("Process-SecurityEventLogger").records()).isEqualTo(25);
+    }
+
+    @Test
+    void aConditionOnAValueTheCutShortensIsStillRefused() {
+        // Outside a held field, the cut keeps the value's start: a condition that holds on it only read whole is a
+        // problem the agent fixes (test what comes before the cut).
+        final List<String> lines = new ArrayList<>();
+        lines.add("{\"action\": \"login\", \"note\": \"" + "p".repeat(10_050) + "END\"}");
+        lines.add("{\"action\": \"logout\", \"note\": \"short\"}");
+        final TranslationMapping reading = TranslationMapping.parse(Map.of("input", "json", "events",
+                List.of(Map.of("name", "r", "fields", List.of()))));
+        final EventType ended = type("Process-Ended", "Ended", EventType.AGENT_KNOWLEDGE,
+                way(contains("note", "END")));
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(ended), CatalogueSample.read(reading,
+                String.join("\n", lines), null, LocalCheck.JSON_PARSER_CUT, null), null);
+
+        assertThat(said(check)).anySatisfy(problem -> assertThat(problem).startsWith("Process-Ended#0: whether the "
+                                                                                   + "condition on note holds "
+                                                                                   + "depends on processing's "
+                                                                                   + "string cut: on 1 record(s)"));
+        assertThat(check.heldCuts()).isEmpty();
     }
 
     @Test
@@ -502,16 +530,17 @@ class TestCatalogueCheck {
                 way(Condition.fromJson(notSecurity))).droppedByUser();
 
         // A positive condition never holds where the held field is cut: the drop rule never drops those records.
-        assertThat(said(check(catalogue(positive), lines))).singleElement().asString()
-                .startsWith("Security events#0: 'event' is longer than stringTruncateLength (10,000 characters) on 1 "
-                            + "record(s)")
-                .contains("the condition on event.logger_name never holds on them, so this drop rule never drops "
-                          + "them;");
+        final CatalogueCheckResult onPositive = check(catalogue(positive), lines);
+        assertThat(said(onPositive)).isEmpty();
+        assertThat(onPositive.worthALookOf("Security events")).singleElement().asString()
+                .startsWith("'event' is longer than stringTruncateLength (10,000 characters) on 1 sample record(s)")
+                .contains("in processing it never holds on them, so this drop rule never drops them (on 1");
         // A negated one always holds there: the drop rule drops them whatever they hold.
-        assertThat(said(check(catalogue(kept, negated), lines))).filteredOn(said -> said.startsWith("Other"))
-                .singleElement().asString()
-                .contains("the condition on event.logger_name holds on them whatever they hold, so this drop rule "
-                          + "drops them whatever they hold;");
+        final CatalogueCheckResult onNegated = check(catalogue(kept, negated), lines);
+        assertThat(said(onNegated)).isEmpty();
+        assertThat(onNegated.worthALookOf("Other loggers")).singleElement().asString()
+                .contains("in processing it holds on them whatever they hold, so this drop rule drops them whatever "
+                          + "they hold (on 1");
     }
 
     @Test

@@ -47,6 +47,8 @@ import java.util.Set;
 ///                     sample only).
 /// @param worthALook   `worth_a_look`: what the check finds worth the user's look in an event type and never refuses,
 ///                     e.g. a TypeId whose verb is an action element other than the one its records are written as.
+/// @param heldCuts     The conditions read inside a held field that processing's string cut leaves unreadable on
+///                     some records (each also said in `worth_a_look`): the user's choice for long values decides them.
 public record CatalogueCheckResult(Map<String, Count> counts,
                                    List<Overlap> overlaps,
                                    Uncatalogued uncatalogued,
@@ -57,7 +59,8 @@ public record CatalogueCheckResult(Map<String, Count> counts,
                                    List<String> order,
                                    List<Problem> unplaced,
                                    Map<String, Typing> typing,
-                                   List<Problem> worthALook) {
+                                   List<Problem> worthALook,
+                                   List<HeldCut> heldCuts) {
 
     /// The most overlaps the compact form lists.
     public static final int OVERLAPS_SHOWN = 10;
@@ -92,6 +95,35 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         unplaced = List.copyOf(Objects.requireNonNullElse(unplaced, List.of()));
         typing = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(typing, Map.of())));
         worthALook = List.copyOf(Objects.requireNonNullElse(worthALook, List.of()));
+        heldCuts = List.copyOf(Objects.requireNonNullElse(heldCuts, List.of()));
+    }
+
+    /// A check with no condition read inside a held field the string cut leaves unreadable.
+    ///
+    /// @param counts       The records each event type recognises.
+    /// @param overlaps     Records two event types recognise.
+    /// @param uncatalogued The records no event type recognises.
+    /// @param unparsed     The records whose held values don't parse.
+    /// @param several      Event types whose records may be several.
+    /// @param problems     What is refused.
+    /// @param notChecked   Conditions not checked.
+    /// @param order        The TypeIds in the catalogue's order.
+    /// @param unplaced     The elements the schema requires that nothing writes.
+    /// @param typing       How many of each event type's fields are typed and kept as Data.
+    /// @param worthALook   What is worth the user's look.
+    public CatalogueCheckResult(final Map<String, Count> counts,
+                                final List<Overlap> overlaps,
+                                final Uncatalogued uncatalogued,
+                                final Unparsed unparsed,
+                                final List<Several> several,
+                                final List<Problem> problems,
+                                final List<Problem> notChecked,
+                                final List<String> order,
+                                final List<Problem> unplaced,
+                                final Map<String, Typing> typing,
+                                final List<Problem> worthALook) {
+        this(counts, overlaps, uncatalogued, unparsed, several, problems, notChecked, order, unplaced, typing,
+                worthALook, List.of());
     }
 
     /// A check with nothing found worth a look beyond its typing.
@@ -706,5 +738,25 @@ public record CatalogueCheckResult(Map<String, Count> counts,
             }
             return out;
         }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A condition read inside a held field that processing's string cut leaves unreadable on some sample records
+    /// (decided by the user 2026-12-03): recorded, worth a look, the user's choice for long values deciding them.
+    ///
+    /// @param typeId     The event type's (or drop rule's) TypeId.
+    /// @param way        The way of recognising it, from 0.
+    /// @param field      The condition's field.
+    /// @param held       The held field it is read inside.
+    /// @param records    The sample records the held field is cut on, where the condition can't be read.
+    /// @param decided    Of those, the records the condition goes otherwise on than read whole.
+    /// @param holdsOnCut Whether the condition holds on them as processing reads them (a negated one does).
+    /// @param drop       True for a drop rule's condition.
+    public record HeldCut(String typeId, int way, String field, String held, int records, int decided,
+                          boolean holdsOnCut, boolean drop) {
+
     }
 }
