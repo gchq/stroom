@@ -155,21 +155,22 @@ class SteppedSamples {
     }
 
     // The build's survey examples' locations (survey_feed's `location`s), in stream and record order, at most
-    // MAX_SURVEY_RECORDS; none without a build or a survey. A source type group's pipeline's are those of its own
+    // MAX_SURVEY_RECORDS, one of each shape before a second of any (seen 2026-12-03: the limit taken in shape order
+    // left the last 10 of 40 shapes with none); none without a build or a survey. A source type group's pipeline's are those of its own
     // source types (seen in eval case 134, 2026-12-01: 4 of 32 survey examples stepped for an aggregated feed's group
     // were its own, the others' left out only after the limit was taken).
     private List<StepLocation> surveyLocations(final String build, final SourceTypeScope scope) {
         if (NullSafe.isBlankString(build)) {
             return List.of();
         }
-        final Set<List<Long>> found = new LinkedHashSet<>();
+        final List<Set<List<Long>>> found = new ArrayList<>();
         try {
             for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
                 if (DocumentationDoc.TYPE.equals(doc.type()) && StroomBuildFacts.isSurvey(doc.name())) {
                     documentAccessProvider.get().read(doc.docRef(), DocumentationDoc.class)
                             .map(read -> SurveyDoc.readState(BuildRecords.bodyText(read)))
                             .ifPresent(state -> JsonValues.mapOrEmpty(state.get("shapes")).values()
-                                    .forEach(shape -> examples(shape, scope, found)));
+                                    .forEach(shape -> found.add(examples(shape, scope))));
                 }
             }
         } catch (final RuntimeException e) {
@@ -185,15 +186,31 @@ class SteppedSamples {
             }
             return 0;
         });
-        found.stream().limit(MAX_SURVEY_RECORDS).forEach(location -> sorted.put(location,
+        firstOfEachShape(found).stream().limit(MAX_SURVEY_RECORDS).forEach(location -> sorted.put(location,
                 new StepLocation(location.get(0), location.get(1), location.get(2))));
         return new ArrayList<>(sorted.values());
     }
 
+    // Each shape's first location, then each shape's second, and so on: the same location once.
+    private static List<List<Long>> firstOfEachShape(final List<Set<List<Long>>> shapes) {
+        final Set<List<Long>> ordered = new LinkedHashSet<>();
+        final List<List<List<Long>>> lists = shapes.stream().map(List::copyOf).toList();
+        final int most = lists.stream().mapToInt(List::size).max().orElse(0);
+        for (int round = 0; round < most; round++) {
+            for (final List<List<Long>> locations : lists) {
+                if (round < locations.size()) {
+                    ordered.add(locations.get(round));
+                }
+            }
+        }
+        return new ArrayList<>(ordered);
+    }
+
     // A shape's examples' locations, those of the scope's source types where a scope is given.
-    private static void examples(final Object shape, final SourceTypeScope scope, final Set<List<Long>> found) {
+    private static Set<List<Long>> examples(final Object shape, final SourceTypeScope scope) {
+        final Set<List<Long>> found = new LinkedHashSet<>();
         if (!(shape instanceof final Map<?, ?> map) || scope != null && !scope.shapeInScope(map)) {
-            return;
+            return found;
         }
         for (final Map<String, Object> example : JsonValues.maps(map.get("examples"))) {
             if ((scope == null || scope.exampleInScope(example))
@@ -206,6 +223,7 @@ class SteppedSamples {
                 found.add(List.of(stream.longValue(), part, record.longValue()));
             }
         }
+        return found;
     }
 
     // What the steps depend on, as one key; null when a document's version can't be read (then nothing is kept).

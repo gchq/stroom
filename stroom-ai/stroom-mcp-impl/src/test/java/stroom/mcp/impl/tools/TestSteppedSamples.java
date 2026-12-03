@@ -153,6 +153,30 @@ class TestSteppedSamples {
         assertThat(stepped.passedOver()).isEqualTo(9);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void everySurveyShapeHasAnExampleSteppedBeforeASecondOfAny() {
+        // Seen 2026-12-03: 40 shapes, 2 examples each (the default examples_per_shape), 80 locations; the most
+        // stepped were taken in the survey's shape order, so the last 10 shapes' records were never stepped.
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 40; i++) {
+            final String signature = "json:kind" + i;
+            shapes.put(signature, new LinkedHashMap<>(Map.of("signature", signature, "count", 1,
+                    "streams", List.of(100L + i), "examples", List.of(
+                            Map.of("text", "{}", "location", Map.of("stream", 100 + i, "part", 0, "record", 0)),
+                            Map.of("text", "{}", "location", Map.of("stream", 100 + i, "part", 0, "record", 1))))));
+        }
+        keepsASurvey(shapes);
+        Mockito.when(stepping.outputsAt(any(), any(), anyString(), any())).thenReturn(outputs(false));
+
+        samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
+
+        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(stepping).outputsAt(any(), located.capture(), anyString(), any());
+        assertThat(located.getValue().stream().map(StepLocation::getMetaId).distinct().toList())
+                .as("streams of the shapes stepped").hasSize(40);
+    }
+
     // Keeps the build's survey of the feed, with its shapes.
     private void keepsASurvey(final Map<String, Map<String, Object>> shapes) {
         final WriteGuard.BuildDoc survey = new WriteGuard.BuildDoc(DocumentationDoc.TYPE, "s1",
