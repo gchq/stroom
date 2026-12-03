@@ -399,4 +399,28 @@ class TestRecordSplitter {
         assertThat(chunk.records()).as(name).isNotEmpty();
         assertThat(chunk.parsed()).as(name).hasSameSizeAs(chunk.records());
     }
+
+    @Test
+    void aWholeJsonObjectAmongMixedLinesHasItsFieldsAsItsView() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(TestShapes.mixedWithJson(3));
+
+        assertThat(chunk.format()).isEqualTo(SampleProfiler.MIXED_LINES);
+        for (int i = 0; i < chunk.records().size(); i++) {
+            if (chunk.records().get(i).startsWith("{")) {
+                assertThat(chunk.parsedAt(i)).containsKeys("logger_name", "level", "message");
+            } else {
+                assertThat(chunk.parsedAt(i)).as(chunk.records().get(i)).isNull();
+            }
+        }
+    }
+
+    @Test
+    void aWholeJsonObjectAmongLinesSplitFurtherInAsMixedLinesHasItsView() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.splitAs(SampleProfiler.MIXED_LINES,
+                "plain text line\n{\"logger_name\": \"a.B\"}\n{\"cut\": \n", 10, false);
+
+        assertThat(chunk.parsedAt(0)).isNull();
+        assertThat(chunk.parsedAt(1)).containsEntry("logger_name", "a.B");
+        assertThat(chunk.parsedAt(2)).isNull();
+    }
 }

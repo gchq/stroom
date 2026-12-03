@@ -47,6 +47,9 @@ import java.util.regex.Pattern;
 ///   of free text by another name (a Windows event's Data) is read for naming pairs too, never masked.
 /// - Delimited: the values of those naming columns, or of the low-variety columns when none is named that way.
 /// - CEF: the header's vendor, product, signature id and name.
+/// - Lines of no one format (mixed, or unknown text): a line that is a whole JSON object by its fields, as a JSON
+///   line; one that ends in a JSON object after a text prefix (a time and level) by that object's fields, the prefix
+///   left out, as a message field's JSON is.
 /// - Syslog and other text: the message with its variable parts masked (numbers, addresses, quoted strings),
 ///   merged with other messages that differ only in a few words (user names, hosts), in the style of Drain.
 ///
@@ -269,7 +272,33 @@ public final class Shapes {
             }
         }
         final String[] parts = syslogParts(record);
+        if (SampleProfiler.MIXED_LINES.equals(chunk.format()) || RecordSplitter.UNKNOWN_TEXT.equals(chunk.format())) {
+            // Lines of no one format: JSON after a text prefix (a time and level, a syslog header) signed by its
+            // fields, as a message field's is, not masked as text, which made every such line with as many keys one
+            // shape (seen in testing, 2026-12-03).
+            final Map<String, Object> json = prefixedJson(parts[1]);
+            if (json != null) {
+                return "json:" + fields(json, 0);
+            }
+        }
         return text(parts[0], parts[1]);
+    }
+
+    // The fields of the JSON object a message ends with, after a text prefix; null when it doesn't end with one.
+    private static Map<String, Object> prefixedJson(final String message) {
+        final String text = ToolText.rstrip(message);
+        final int start = text.indexOf('{');
+        if (start < 0 || !text.endsWith("}")) {
+            return null;
+        }
+        try {
+            final Object json = ToolJson.loads(text.substring(start));
+            return json instanceof Map
+                    ? SampleProfiler.flatten(json)
+                    : null;
+        } catch (final ToolJson.JsonDecodeException e) {
+            return null;
+        }
     }
 
     private static String lastPart(final String key) {

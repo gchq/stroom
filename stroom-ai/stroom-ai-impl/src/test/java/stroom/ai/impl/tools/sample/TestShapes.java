@@ -514,4 +514,78 @@ class TestShapes {
         assertThat(Shapes.exampleKey("user=bob")).isEqualTo("user=bob");
         assertThat(Shapes.exampleKey("{cut")).isEqualTo("{cut");
     }
+
+    @Test
+    void jsonLinesAmongMixedLinesAreSignedByTheirKindValues() {
+        // Seen in testing (2026-12-03): a feed of log text and JSON lines, its JSON lines with as many keys signed
+        // as one masked text, so records of different loggers made one shape.
+        final Shapes shapes = new Shapes();
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(mixedWithJson(8));
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1);
+        }
+        final List<String> jsonSignatures = IntStream.range(0, chunk.records().size())
+                .filter(i -> chunk.records().get(i).startsWith("{"))
+                .mapToObj(i -> shapes.signature(chunk, i))
+                .distinct()
+                .toList();
+
+        assertThat(chunk.format()).isEqualTo(SampleProfiler.MIXED_LINES);
+        assertThat(jsonSignatures).hasSize(8).allMatch(signature -> signature.startsWith("fields:")
+                                                                     && signature.contains("logger_name=com.example"));
+    }
+
+    @Test
+    void jsonAfterATextPrefixAmongMixedLinesIsSignedByItsFields() {
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            lines.add("<13>Oct 11 22:14:" + (10 + i) + " host1 app[42]: user=alice action=login");
+            lines.add("2026-12-01 10:00:" + (10 + i) + ",123 INFO Something happened number " + i);
+            lines.add("2026-12-01 10:00:" + (10 + i) + ",123 INFO {\"event_type\":\"" + (i % 2 == 0
+                    ? "create"
+                    : "delete") + "\",\"id\":" + i + "}");
+        }
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(String.join("\n", lines) + "\n");
+        final Shapes shapes = new Shapes();
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1);
+        }
+
+        assertThat(chunk.records().stream().filter(record -> record.endsWith("}")).toList()).hasSize(20);
+        assertThat(shapes.shapes().keySet())
+                .contains("json:event_type,id | event_type=create", "json:event_type,id | event_type=delete");
+    }
+
+    @Test
+    void aBraceInTextThatIsNotJsonIsMaskedAsText() {
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            lines.add("<13>Oct 11 22:14:" + (10 + i) + " host1 app[42]: user=alice action=login");
+            lines.add("2026-12-01 10:00:" + (10 + i) + ",123 INFO Template {name} not found");
+            lines.add("{\"broken\": " + i);
+        }
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(String.join("\n", lines) + "\n");
+        final Shapes shapes = new Shapes();
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1);
+        }
+
+        assertThat(shapes.shapes().keySet()).noneMatch(signature -> signature.startsWith("json:")
+                                                                    || signature.startsWith("fields:"));
+    }
+
+    // Lines of syslog, log text and JSON objects, the JSON lines' logger_name one of `loggers` values.
+    static String mixedWithJson(final int loggers) {
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            lines.add("<13>Oct 11 22:14:" + (10 + i) + " host1 app[42]: user=alice action=login");
+            lines.add("2026-12-01 10:00:" + (10 + i) + ",123 INFO Something happened number " + i);
+        }
+        for (int i = 0; i < 40; i++) {
+            lines.add("{\"timestamp\":\"2026-12-01T10:00:" + (10 + i % 50) + "Z\",\"level\":\"INFO\","
+                      + "\"logger_name\":\"com.example.app.Component" + (i % loggers) + ".Worker\","
+                      + "\"thread\":\"t-" + i + "\",\"message\":\"step " + i + " done\"}");
+        }
+        return String.join("\n", lines) + "\n";
+    }
 }

@@ -30,8 +30,8 @@ import java.util.regex.Pattern;
 
 /// Splits the start of one stream part into records, using the same detection as the profile of a sample
 /// ([SampleProfiler]). Each record comes with its structured view where the format has one (a JSON record's flattened
-/// fields, an XML record's leaf texts and attributes, a delimited row's columns, a key=value line's pairs), which
-/// [Shapes] signs it by.
+/// fields, an XML record's leaf texts and attributes, a delimited row's columns, a key=value line's pairs, and, among
+/// lines of no one format, a line that is one whole JSON object's fields), which [Shapes] signs it by.
 ///
 /// The records are the items of a JSON array (or of the array one JSON object wraps them in), XML fragments
 /// (several root elements, one `<Event>` a line, each keeping its namespace), the children of an XML document's
@@ -153,7 +153,7 @@ public final class RecordSplitter {
             lines = lines.subList(0, lines.size() - 1);
         }
         final List<String> records = new ArrayList<>(lines.subList(0, Math.min(maxRecords, lines.size())));
-        return new Chunk(format, records, nulls(records.size()), null, null, List.of());
+        return new Chunk(format, records, jsonViews(records), null, null, List.of());
     }
 
     private static Chunk splitLines(final List<String> lines,
@@ -212,6 +212,9 @@ public final class RecordSplitter {
         if (DELIMITED.equals(format)) {
             return delimited(format, lines, info, maxRecords);
         }
+        if (SampleProfiler.MIXED_LINES.equals(format) || UNKNOWN_TEXT.equals(format)) {
+            return new Chunk(format, first, jsonViews(first), null, null, List.of());
+        }
         return new Chunk(format, first, nulls(first.size()), null, null, List.of());
     }
 
@@ -222,7 +225,9 @@ public final class RecordSplitter {
             records = records.subList(0, records.size() - 1);
         }
         final List<String> kept = records.subList(0, Math.min(maxRecords, records.size()));
-        return new Chunk(format, kept, nulls(kept.size()), null, null, List.of());
+        return new Chunk(format, kept, SampleProfiler.MIXED_LINES.equals(format)
+                ? jsonViews(kept)
+                : nulls(kept.size()), null, null, List.of());
     }
 
     // A delimited body after the syslog header (Palo Alto's CSV): read by its columns, the kinds of event by their
@@ -285,6 +290,34 @@ public final class RecordSplitter {
 
     private static List<Map<String, Object>> nulls(final int size) {
         return new ArrayList<>(Collections.nCopies(size, null));
+    }
+
+    // Lines of no one format: a record that is one whole JSON object gets its fields as its view, as a JSON line's,
+    // so it is signed by them and a kind field in it (a logger's name, say) tells its kinds apart; any other record
+    // has none. Seen in testing (2026-12-03): a feed of log4j text and JSON lines, every JSON line with as many keys
+    // signed as one masked text, its logger_name never a kind field.
+    private static List<Map<String, Object>> jsonViews(final List<String> records) {
+        final List<Map<String, Object>> parsed = new ArrayList<>(records.size());
+        for (final String record : records) {
+            parsed.add(jsonObject(record));
+        }
+        return parsed;
+    }
+
+    // A record's fields if it is one whole JSON object on one line; else null.
+    private static Map<String, Object> jsonObject(final String record) {
+        final String text = ToolText.strip(record);
+        if (!text.startsWith("{") || !text.endsWith("}") || text.indexOf('\n') >= 0) {
+            return null;
+        }
+        try {
+            final Object value = ToolJson.loads(text);
+            return value instanceof Map
+                    ? SampleProfiler.flatten(value)
+                    : null;
+        } catch (final ToolJson.JsonDecodeException e) {
+            return null;
+        }
     }
 
     // Elements of a JSON array one at a time, stopping at the first that does not parse: said in the chunk's note,
