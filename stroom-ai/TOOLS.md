@@ -5581,7 +5581,8 @@ again) is checked once, kept with the reading:
   element of its own (EventDetail/Create): worth a look`, 2026-12-02, eval cases 133 and 135; its outcome); a drop not the user's; and what the records show: a field no record has (with the
   nearest names); the **regex guard**, a regex over its time budget (timed in Saxon's engine, as processing runs it),
   and a regex or `contains` over values past 10,000 characters where `starts_with` or `contains` recognises the same
-  records (refused with that suggestion); a condition that depends on processing's **string cut**, naming the setting
+  records, at least one of them (refused with that suggestion, for its cost, not for the cut; 2026-12-03: a test
+  recognising no record, as a tail past the cut, is never suggested); a condition that depends on processing's **string cut**, naming the setting
 (2026-11-26: where the cut leaves a held JSON field it reads unparsable, so none of its keys are there, that is said,
 with whether a drop rule's records are then dropped or kept; `build_translation_xslt`'s sample check warns the same of
 the mapping's drop rules, `CutHeldDrops`; decided by the user 2026-12-03, a PEGA chat: that held-field case is no
