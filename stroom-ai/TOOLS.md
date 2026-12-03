@@ -10120,7 +10120,8 @@ already writes the field or a Data of that name (`MappedCodes`, decided by the u
 LogonType 5 written as Other, the 5 lost). A code mapped inside EventDetail is Data of its rule's action element; one
 mapped elsewhere is Data of the nearest ancestor of its element the schema gives a Data (2026-12-03: a code mapped at
 EventSource/System/Environment is `EventSource/System/Data` in 4.1.0, `EventSource/Data` in 3.5.2), written once in
-the common entries for a common entry; where no ancestor takes a Data, the rule's action element. `build_translation_xslt`'s sample check and
+the common entries for a common entry (in each other rule instead where some rule writes the code itself, so no
+event carries it twice); where no ancestor below Event takes a Data, it is not kept. `build_translation_xslt`'s sample check and
 the documentation (`EventFieldDocs`, its From cell "`<field>` as read (the code mapped at `<path>`)") read the mapping
 the same way, so they agree. Shared XSLTs are imported for their named templates (`shared`: called in the
 element's place, with the parameters siblings pass; anything also mapped below that element is a problem, as it
