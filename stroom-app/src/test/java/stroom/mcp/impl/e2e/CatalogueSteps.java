@@ -125,19 +125,6 @@ public final class CatalogueSteps {
     /// @param build The build.
     /// @return The last answer.
     public static Map<String, Object> confirmedCatalogue(final McpTestClient mcp, final String build) {
-        return confirmedCatalogue(mcp, build, null);
-    }
-
-    /// As [#confirmedCatalogue(McpTestClient, String)], each call given the sample streams: for a build with no raw
-    /// streams of its own (a new version of a promoted pipeline, say), as the agent gives them.
-    ///
-    /// @param mcp     The client.
-    /// @param build   The build.
-    /// @param streams The sample streams, or null for the build's own.
-    /// @return The last answer.
-    public static Map<String, Object> confirmedCatalogue(final McpTestClient mcp,
-                                                         final String build,
-                                                         final List<?> streams) {
         // A catalogue of no event types (every record the catch-all's) goes on as the test means it: the form asking
         // whether it should (decided by the user 2026-12-03) is answered so; every other form as the client would.
         final Function<ElicitFormRequest, ElicitResult> was = mcp.answering();
@@ -145,20 +132,18 @@ public final class CatalogueSteps {
                 ? AbstractE2eTest.choosing(ALL_TO_CATCH_ALL).apply(form)
                 : was.apply(form));
         try {
-            return confirmedInRounds(mcp, build, streams);
+            return confirmedInRounds(mcp, build);
         } finally {
             mcp.answeringWith(was);
         }
     }
 
     // Every set confirmed in turn, then the catch-all.
-    private static Map<String, Object> confirmedInRounds(final McpTestClient mcp,
-                                                         final String build,
-                                                         final List<?> streams) {
+    private static Map<String, Object> confirmedInRounds(final McpTestClient mcp, final String build) {
         Object reviewed = null;
         for (int round = 0; round < MAX_ROUNDS; round++) {
-            final Map<String, Object> result = mcp.json(CATALOGUE, args("build", build, "stream_ids", streams,
-                    "confirm", true, "reviewed", reviewed, "catch_all", Map.of("allow_unknown",
+            final Map<String, Object> result = mcp.json(CATALOGUE, args("build", build, "confirm", true,
+                    "reviewed", reviewed, "catch_all", Map.of("allow_unknown",
                             "E2E: records no event type recognises are kept as Unknown")));
             final String status = String.valueOf(result.get("status"));
             reviewed = null;
