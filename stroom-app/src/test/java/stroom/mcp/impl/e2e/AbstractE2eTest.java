@@ -684,7 +684,8 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
             } finally {
                 client.answeringWith(answering);
             }
-            confirmedCatalogue(build);
+            // Left with no event types on purpose, so the user says to go on so when asked (since 2026-12-03).
+            CatalogueSteps.confirmedWithNoEventTypes(client, build);
             return;
         }
         throw new AssertionError("Build " + build + "'s catalogue still to do after its survey and catalogue");
