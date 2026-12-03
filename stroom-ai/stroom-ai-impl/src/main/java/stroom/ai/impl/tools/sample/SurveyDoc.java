@@ -58,6 +58,8 @@ public final class SurveyDoc {
     public static final Pattern STATE_FENCE = ToolText.re("```json survey-state\\n(.*?)\\n```", Pattern.DOTALL);
     /// The most characters of an example record kept.
     public static final int MAX_EXAMPLE_CHARS = 4000;
+    /// The most shape locations a survey state keeps ([Shapes#LOCATIONS]): past them, a shape keeps one.
+    public static final int MOST_LOCATIONS = 1_500;
     /// The streams read only in part, in a survey's result and its state: a survey with no streams left to pick
     /// isn't complete while one of them is unsettled.
     public static final String STREAMS_IN_PART = "streams_in_part";
@@ -100,6 +102,9 @@ public final class SurveyDoc {
     /// state keeps its windows' earliest start and latest end, and only for a survey that read by windows from its
     /// first call: one that read a spread over the feed's life first has none.
     public static final String WINDOW = "window";
+    /// The state's key for the build's survey sample as survey_feed's reply says it (what was chosen, how, its cap
+    /// and coverage; no stream ids): the plan says it where processing defaults to it.
+    public static final String SAMPLE = "sample";
 
     /// The survey doc's section listing every value of each kind field.
     public static final String KIND_VALUES_HEADING = "## Kind values";
@@ -201,6 +206,13 @@ public final class SurveyDoc {
             }
             final Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) map);
             copy.put("examples", new ArrayList<>(examples));
+            if (map.get(Shapes.LOCATIONS) != null) {
+                copy.put(Shapes.LOCATIONS, new ArrayList<>(JsonValues.listOrEmpty(map.get(Shapes.LOCATIONS)).stream()
+                        .filter(location -> !gone.contains(idOf(location instanceof final Map<?, ?> at
+                                ? at.get("stream")
+                                : null)))
+                        .toList()));
+            }
             copy.put("streams", new ArrayList<>(JsonValues.listOrEmpty(map.get("streams")).stream()
                     .filter(id -> !gone.contains(idOf(id)))
                     .toList()));
@@ -355,6 +367,9 @@ public final class SurveyDoc {
         if (result.get(READ_AT) != null) {
             merged.put(READ_AT, result.get(READ_AT));
         }
+        if (result.get(SAMPLE) instanceof final Map<?, ?> sample) {
+            merged.put(SAMPLE, sample);
+        }
         // An aggregated feed's source type field and what each source type's records showed (SourceTypeProfiles):
         // counts add up call by call.
         if (result.get(SourceTypeProfiles.STATE_KEY) instanceof final Map<?, ?> sources) {
@@ -393,6 +408,9 @@ public final class SurveyDoc {
                 "records", result.getOrDefault("records_read", 0),
                 "new_shapes", result.getOrDefault("new_shapes", 0)));
         final Map<String, Object> keptShapes = (Map<String, Object>) merged.get("shapes");
+        int locations = keptShapes.values().stream()
+                .mapToInt(shape -> JsonValues.listOrEmpty(((Map<String, Object>) shape).get(Shapes.LOCATIONS)).size())
+                .sum();
         for (final Map.Entry<String, Map<String, Object>> entry : shapes.entrySet()) {
             final Map<String, Object> shape = entry.getValue();
             final long count = ((Number) shape.get("count")).longValue();
@@ -413,6 +431,7 @@ public final class SurveyDoc {
             final List<Object> streams = sortedUnion((Collection<Object>) kept.get("streams"),
                     (Collection<Object>) shape.get("streams"));
             kept.put("streams", new ArrayList<>(streams.subList(0, Math.min(50, streams.size()))));
+            locations += mergeLocations(kept, shape, locations);
             final List<Map<String, Object>> examples = (List<Map<String, Object>>) kept.get("examples");
             final Set<Object> texts = new LinkedHashSet<>();
             examples.forEach(example -> texts.add(Shapes.exampleKey(example.get("text"))));
@@ -432,6 +451,35 @@ public final class SurveyDoc {
             }
         }
         return merged;
+    }
+
+    // A shape's locations kept with the call's, each in another stream, up to a few a shape (one once the state
+    // keeps the most): returns how many were added.
+    @SuppressWarnings("unchecked")
+    private static int mergeLocations(final Map<String, Object> kept,
+                                      final Map<String, Object> shape,
+                                      final int keptSoFar) {
+        final List<Object> locations = new ArrayList<>(JsonValues.listOrEmpty(kept.get(Shapes.LOCATIONS)));
+        final int before = locations.size();
+        final int most = keptSoFar >= MOST_LOCATIONS
+                ? 1
+                : Shapes.LOCATIONS_A_SHAPE;
+        final Set<Object> streams = new LinkedHashSet<>();
+        locations.forEach(location -> streams.add(idOf(location instanceof final Map<?, ?> map
+                ? map.get("stream")
+                : null)));
+        for (final Object location : JsonValues.listOrEmpty(shape.get(Shapes.LOCATIONS))) {
+            if (locations.size() >= most) {
+                break;
+            }
+            if (location instanceof final Map<?, ?> map && streams.add(idOf(map.get("stream")))) {
+                locations.add(new LinkedHashMap<>((Map<String, Object>) map));
+            }
+        }
+        if (!locations.isEmpty()) {
+            kept.put(Shapes.LOCATIONS, locations);
+        }
+        return locations.size() - before;
     }
 
     /// @param state A survey state, or null.

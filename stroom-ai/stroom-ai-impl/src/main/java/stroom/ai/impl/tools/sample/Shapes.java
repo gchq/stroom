@@ -64,6 +64,11 @@ public final class Shapes {
 
     /// A shape's key for the source type field's values its records had.
     public static final String SOURCE_VALUES = "source_values";
+    /// A shape's key for where its records are, a record in each of a few streams (`stream`, `part`, `record`): the
+    /// streams the catalogue reads are the fewest that hold every shape (decided by the user, 2026-12-03).
+    public static final String LOCATIONS = "locations";
+    /// The most locations a shape keeps, each in another stream.
+    public static final int LOCATIONS_A_SHAPE = 3;
 
     /// A field or column that usually names the kind of event.
     public static final Pattern NAMING = ToolText.re(
@@ -234,7 +239,8 @@ public final class Shapes {
 
     private Map<String, Object> addShape(final String signature, final boolean known) {
         return shapes.computeIfAbsent(signature, k -> SampleProfiler.map("signature", signature, "known", known,
-                "count", 0, "examples", new ArrayList<Map<String, Object>>(), "streams", new ArrayList<Long>()));
+                "count", 0, "examples", new ArrayList<Map<String, Object>>(), "streams", new ArrayList<Long>(),
+                LOCATIONS, new ArrayList<Map<String, Object>>()));
     }
 
     /// @param chunk A part's records.
@@ -528,6 +534,11 @@ public final class Shapes {
         final List<Long> streams = (List<Long>) shape.get("streams");
         if (!streams.contains(streamId)) {
             streams.add(streamId);
+            final List<Map<String, Object>> locations = (List<Map<String, Object>>) shape.get(LOCATIONS);
+            if (locations.size() < LOCATIONS_A_SHAPE) {
+                locations.add(SampleProfiler.map("stream", streamId, "part", part, "record",
+                        recordNumber(firstRecord + index)));
+            }
         }
         final String text = chunk.records().get(index);
         final List<Map<String, Object>> kept = (List<Map<String, Object>>) shape.get("examples");

@@ -73,4 +73,25 @@ class TestAiSamplingConfig {
         assertThat(new AiSamplingConfig(null, null, -3).getSurveyWorkers()).isEqualTo(1);
         assertThat(new AiSamplingConfig(null, null, 1000).getSurveyWorkers()).isEqualTo(32);
     }
+
+    @Test
+    void aSurveysSampleIsSizedToAThousandMegabytesAndAThousandStreamsAtMostByDefault() {
+        final AiSamplingConfig config = new AiSamplingConfig();
+
+        assertThat(config.getSurveyBudgetMb()).isEqualTo(1_000);
+        assertThat(config.getSurveyMaxStreams()).isEqualTo(1_000);
+        assertThat(JsonUtil.readValue("{}", AiSamplingConfig.class).getSurveyMaxStreams()).isEqualTo(1_000);
+    }
+
+    @Test
+    void theSurveyBudgetAndMostStreamsAreReadAndKeptAboveTheirLeast() {
+        final AiSamplingConfig read = JsonUtil.readValue("{\"surveyBudgetMb\": 250, \"surveyMaxStreams\": 400}",
+                AiSamplingConfig.class);
+
+        assertThat(read.getSurveyBudgetMb()).isEqualTo(250);
+        assertThat(read.getSurveyMaxStreams()).isEqualTo(400);
+        final AiSamplingConfig low = new AiSamplingConfig(null, null, null, 0, 3);
+        assertThat(low.getSurveyBudgetMb()).isEqualTo(1);
+        assertThat(low.getSurveyMaxStreams()).isEqualTo(20);
+    }
 }

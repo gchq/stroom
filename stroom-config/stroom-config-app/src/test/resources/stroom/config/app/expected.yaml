@@ -122,6 +122,8 @@ appConfig:
     sampling:
       maxCharsPerStream: 2000000
       maxEventChars: 100000
+      surveyBudgetMb: 1000
+      surveyMaxStreams: 1000
       surveyWorkers: 4
     shareActiveTab: true
     sideCalls:

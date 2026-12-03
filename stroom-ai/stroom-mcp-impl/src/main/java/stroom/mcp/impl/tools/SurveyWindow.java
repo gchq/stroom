@@ -56,8 +56,6 @@ record SurveyWindow(Long fromMs, boolean fromExclusive, Long toMs, String said, 
     /// The most of a window's streams read without asking: a window of more is put to the user first, as reading it
     /// may take several calls.
     static final int ASKED_ABOVE = 100;
-    /// The most streams a window may hold: more is a narrower window's.
-    static final int MOST_STREAMS = 5_000;
     /// The most hours `latest_hours` takes: ten years.
     static final int MOST_HOURS = 24 * 366 * 10;
     // The keys of a window's kept ends besides from and to.

@@ -851,7 +851,7 @@ class TestSurveyFeedTool {
     void badArgumentsAreRefusedSayingWhy() {
         assertThat(call("{}").text()).isEqualTo("Give feed, or stream_ids");
         assertThat(call("{\"feed\": \"ACME\", \"max_streams\": 0}").text())
-                .isEqualTo("max_streams must be a whole number from 1 to 100, not '0'");
+                .isEqualTo("max_streams must be a whole number of 1 or more, not '0'");
         Mockito.when(world.documentAccess.canViewData()).thenReturn(false);
         assertThat(call("{\"feed\": \"ACME\"}").text()).contains("permission to view data");
     }

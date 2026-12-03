@@ -401,4 +401,74 @@ class TestSurveyDoc {
         assertThat(SurveyDoc.render(SurveyDoc.merge(null, result(List.of(4L), 3, false), shapes, 2, "now")))
                 .doesNotContain(SurveyDoc.KIND_VALUES_HEADING);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aShapesLocationsAreKeptCallByCallEachInAnotherStreamUpToAFew() {
+        final Map<String, Object> first = shape(2, 1, "x", 0);
+        first.put(Shapes.LOCATIONS, List.of(location(1, 0), location(2, 4)));
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L, 2L), 2, false),
+                Map.of("s", first), 2, "now");
+        final Map<String, Object> second = shape(3, 2, "y", 1);
+        second.put(Shapes.LOCATIONS, List.of(location(2, 9), location(3, 1), location(4, 2)));
+
+        SurveyDoc.merge(state, result(List.of(3L, 4L), 3, false), Map.of("s", second), 2, "now");
+
+        final Map<String, Object> kept = (Map<String, Object>) JsonValues.mapOrEmpty(state.get("shapes")).get("s");
+        // The first call's two, then the second's in a stream not held yet (2 is): 3.
+        assertThat((List<Object>) kept.get(Shapes.LOCATIONS)).containsExactly(location(1, 0), location(2, 4),
+                location(3, 1));
+        // Round trip through the doc.
+        final Map<String, Object> read = SurveyDoc.readState(SurveyDoc.render(state));
+        assertThat((List<?>) ((Map<?, ?>) JsonValues.mapOrEmpty(read.get("shapes")).get("s"))
+                .get(Shapes.LOCATIONS)).hasSize(3);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pastTheMostLocationsAStateKeepsAShapeKeepsOne() {
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < SurveyDoc.MOST_LOCATIONS / 3 + 1; i++) {
+            final Map<String, Object> shape = shape(1, 1, "t" + i, i);
+            shape.put(Shapes.LOCATIONS, List.of(location(1, i), location(2, i), location(3, i)));
+            shapes.put("s" + i, shape);
+        }
+
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L, 2L, 3L), 1, false), shapes, 2,
+                "now");
+
+        final Map<String, Object> kept = JsonValues.mapOrEmpty(state.get("shapes"));
+        final int last = SurveyDoc.MOST_LOCATIONS / 3;
+        assertThat((List<?>) ((Map<String, Object>) kept.get("s0")).get(Shapes.LOCATIONS)).hasSize(3);
+        assertThat((List<?>) ((Map<String, Object>) kept.get("s" + last)).get(Shapes.LOCATIONS)).hasSize(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aStreamGoneSinceLeavesItsShapesLocations() {
+        final Map<String, Object> shape = shape(2, 2, "x", 0);
+        shape.put(Shapes.LOCATIONS, List.of(location(1, 0), location(2, 4)));
+        final Map<String, Object> state = new LinkedHashMap<>();
+        state.put("streams_read", List.of(1L, 2L));
+        state.put("shapes", new LinkedHashMap<>(Map.of("s", shape)));
+
+        final Map<String, Object> kept = SurveyDoc.withoutStreams(state, Set.of(1L));
+
+        assertThat((List<Object>) ((Map<String, Object>) JsonValues.mapOrEmpty(kept.get("shapes")).get("s"))
+                .get(Shapes.LOCATIONS)).containsExactly(location(2, 4));
+    }
+
+    @Test
+    void theBuildsSampleIsKeptInTheState() {
+        final Map<String, Object> result = result(List.of(1L), 1, false);
+        result.put(SurveyDoc.SAMPLE, Map.of("chosen", "25 streams spread over the feed's life", "reading", 25));
+
+        final Map<String, Object> state = SurveyDoc.merge(null, result, Map.of(), 2, "now");
+
+        assertThat(JsonValues.mapOrEmpty(state.get(SurveyDoc.SAMPLE))).containsEntry("reading", 25);
+    }
+
+    private static Map<String, Object> location(final long stream, final int record) {
+        return SampleProfiler.map("stream", stream, "part", 0, "record", record);
+    }
 }

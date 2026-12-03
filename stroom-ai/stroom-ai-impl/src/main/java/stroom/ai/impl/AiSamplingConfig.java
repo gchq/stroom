@@ -46,15 +46,26 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
     public static final int DEFAULT_SURVEY_WORKERS = 4;
     /// The most streams survey_feed may be set to read at once.
     static final int MAX_SURVEY_WORKERS = 32;
+    /// The megabytes of text a survey's recommended sample is sized to read unless configured.
+    public static final int DEFAULT_SURVEY_BUDGET_MB = 1_000;
+    /// The most streams a survey's sample reads unless configured.
+    public static final int DEFAULT_SURVEY_MAX_STREAMS = 1_000;
+    // The fewest megabytes and streams those may be set to.
+    static final int MIN_SURVEY_BUDGET_MB = 1;
+    static final int MIN_SURVEY_MAX_STREAMS = 20;
 
     private final int maxCharsPerStream;
     private final int maxEventChars;
     private final int surveyWorkers;
+    private final int surveyBudgetMb;
+    private final int surveyMaxStreams;
 
     public AiSamplingConfig() {
         maxCharsPerStream = DEFAULT_MAX_CHARS_PER_STREAM;
         maxEventChars = DEFAULT_MAX_EVENT_CHARS;
         surveyWorkers = DEFAULT_SURVEY_WORKERS;
+        surveyBudgetMb = DEFAULT_SURVEY_BUDGET_MB;
+        surveyMaxStreams = DEFAULT_SURVEY_MAX_STREAMS;
     }
 
     /// @param maxCharsPerStream The most characters of a stream's sample, or null for the default.
@@ -66,10 +77,24 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
     /// @param maxCharsPerStream The most characters of a stream's sample, or null for the default.
     /// @param maxEventChars     The longest event sampled, or null for the default.
     /// @param surveyWorkers     The streams survey_feed reads at once, or null for the default.
+    public AiSamplingConfig(final Integer maxCharsPerStream,
+                            final Integer maxEventChars,
+                            final Integer surveyWorkers) {
+        this(maxCharsPerStream, maxEventChars, surveyWorkers, null, null);
+    }
+
+    /// @param maxCharsPerStream The most characters of a stream's sample, or null for the default.
+    /// @param maxEventChars     The longest event sampled, or null for the default.
+    /// @param surveyWorkers     The streams survey_feed reads at once, or null for the default.
+    /// @param surveyBudgetMb    The megabytes of text a survey's recommended sample is sized to, or null for the
+    ///                          default.
+    /// @param surveyMaxStreams  The most streams a survey's sample reads, or null for the default.
     @JsonCreator
     public AiSamplingConfig(@JsonProperty("maxCharsPerStream") final Integer maxCharsPerStream,
                             @JsonProperty("maxEventChars") final Integer maxEventChars,
-                            @JsonProperty("surveyWorkers") final Integer surveyWorkers) {
+                            @JsonProperty("surveyWorkers") final Integer surveyWorkers,
+                            @JsonProperty("surveyBudgetMb") final Integer surveyBudgetMb,
+                            @JsonProperty("surveyMaxStreams") final Integer surveyMaxStreams) {
         // Never below the least that still samples something: sampling can't be turned off.
         this.maxCharsPerStream = Math.max(MIN_MAX_CHARS_PER_STREAM,
                 Objects.requireNonNullElse(maxCharsPerStream, DEFAULT_MAX_CHARS_PER_STREAM));
@@ -77,6 +102,10 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
                 Objects.requireNonNullElse(maxEventChars, DEFAULT_MAX_EVENT_CHARS));
         this.surveyWorkers = Math.clamp(Objects.requireNonNullElse(surveyWorkers, DEFAULT_SURVEY_WORKERS), 1,
                 MAX_SURVEY_WORKERS);
+        this.surveyBudgetMb = Math.max(MIN_SURVEY_BUDGET_MB,
+                Objects.requireNonNullElse(surveyBudgetMb, DEFAULT_SURVEY_BUDGET_MB));
+        this.surveyMaxStreams = Math.max(MIN_SURVEY_MAX_STREAMS,
+                Objects.requireNonNullElse(surveyMaxStreams, DEFAULT_SURVEY_MAX_STREAMS));
     }
 
     /// @return The most characters of whole events read from one stream in a call, shared by the parts read.
@@ -117,12 +146,39 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
         return surveyWorkers;
     }
 
+    /// @return The megabytes of text (a million characters each) the sample survey_feed recommends is sized to
+    /// read: the streams it recommends are this over the cost of a stream (its average size, up to
+    /// maxCharsPerStream).
+    @Min(MIN_SURVEY_BUDGET_MB)
+    @JsonPropertyDescription("The megabytes of text (a million characters each) that the sample survey_feed "
+                             + "recommends for a build is sized to read: as many streams as this holds at their "
+                             + "average size (their Raw Size, up to maxCharsPerStream each), at least 20, and no "
+                             + "more than the period or feed holds. The user may choose more, up to "
+                             + "surveyMaxStreams. At least 1.")
+    @JsonProperty("surveyBudgetMb")
+    public int getSurveyBudgetMb() {
+        return surveyBudgetMb;
+    }
+
+    /// @return The most streams a survey's sample reads: a period holding more has this many read, spread over
+    /// it; a larger count is cut to it.
+    @Min(MIN_SURVEY_MAX_STREAMS)
+    @JsonPropertyDescription("The most streams survey_feed reads as a build's sample, however many the user asks "
+                             + "for: a period holding more has this many read, spread evenly over it, and a larger "
+                             + "number of streams is cut to it. At least 20.")
+    @JsonProperty("surveyMaxStreams")
+    public int getSurveyMaxStreams() {
+        return surveyMaxStreams;
+    }
+
     @Override
     public String toString() {
         return "AiSamplingConfig{" +
                "maxCharsPerStream=" + maxCharsPerStream +
                ", maxEventChars=" + maxEventChars +
                ", surveyWorkers=" + surveyWorkers +
+               ", surveyBudgetMb=" + surveyBudgetMb +
+               ", surveyMaxStreams=" + surveyMaxStreams +
                '}';
     }
 }

@@ -150,6 +150,9 @@ public class BuildRecords {
     public static final String SURVEY_WINDOW_GO_AHEADS = "survey_window_go_aheads";
     // A window go-ahead's ends, as measured when the user agreed.
     private static final String ENDS = "ends";
+    /// The record's key for each feed's survey sample for the build ([SurveySamples]): what was chosen (a number of
+    /// streams, with their ids, or a period, with its ends), how, its cap and cost ([#rememberSurveySample]).
+    public static final String SURVEY_SAMPLES = "survey_samples";
     /// The record's key of a copied translation XSLT rebuild_mapping couldn't read back ([#rememberReadBackFailed]).
     public static final String READ_BACK_FAILED = "read_back_failed";
     // The EventSource/System/Name and Environment the user gave for the build's translation.
@@ -1078,6 +1081,57 @@ public class BuildRecords {
             } else {
                 state.put(SURVEY_WINDOW_GO_AHEADS, kept);
             }
+        });
+    }
+
+    /// @param build A build's name, or null.
+    /// @param feed  A feed.
+    /// @return The build's survey sample of the feed ([SurveySamples.Kept]); empty when none was chosen (or `build`
+    /// is null).
+    public Optional<Map<String, Object>> surveySample(final String build, final String feed) {
+        if (NullSafe.isBlankString(feed)) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(surveySamples(build).get(feed));
+    }
+
+    /// @param build A build's name, or null.
+    /// @return The build's survey samples, by feed; none when none was chosen (or `build` is null).
+    public Map<String, Map<String, Object>> surveySamples(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        final Map<String, Map<String, Object>> samples = new LinkedHashMap<>();
+        if (load(build).get(SURVEY_SAMPLES) instanceof final Map<?, ?> kept) {
+            kept.forEach((feed, sample) -> {
+                if (sample instanceof final Map<?, ?> map) {
+                    samples.put(String.valueOf(feed), asMap(map));
+                }
+            });
+        }
+        return samples;
+    }
+
+    /// Keeps the build's survey sample of a feed as soon as it is chosen (decided by the user, 2026-12-03): the
+    /// survey's later calls read it, and the catalogue and processing work from it. One sample a feed: another takes
+    /// its place.
+    ///
+    /// @param build  A build's name, or null (nothing is recorded).
+    /// @param feed   The feed surveyed.
+    /// @param sample The sample ([SurveySamples.Kept]).
+    public void rememberSurveySample(final String build, final String feed, final Map<String, Object> sample) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(feed)) {
+            return;
+        }
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        save(build, found.orElse(null), state -> {
+            final Map<String, Object> kept = state.get(SURVEY_SAMPLES) instanceof final Map<?, ?> earlier
+                    ? new LinkedHashMap<>(asMap(earlier))
+                    : new LinkedHashMap<>();
+            final Map<String, Object> chosen = new LinkedHashMap<>(sample);
+            chosen.put("at", Instant.now().toString());
+            kept.put(feed, chosen);
+            state.put(SURVEY_SAMPLES, kept);
         });
     }
 

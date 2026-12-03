@@ -588,4 +588,25 @@ class TestShapes {
         }
         return String.join("\n", lines) + "\n";
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aShapeKeepsARecordInEachOfAFewStreamsAsItsLocations() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split("{\"action\": \"login\", \"user\": \"a\"}\n"
+                                                                + "{\"action\": \"login\", \"user\": \"b\"}\n");
+        final Shapes shapes = new Shapes(List.of(), 2);
+        for (long stream = 1; stream <= 5; stream++) {
+            for (int i = 0; i < chunk.records().size(); i++) {
+                shapes.add(chunk, i, stream, 0, 10);
+            }
+        }
+
+        final Map<String, Object> shape = shapes.shapes().values().iterator().next();
+
+        // One a stream (its first record there), up to the most.
+        assertThat((List<Map<String, Object>>) shape.get(Shapes.LOCATIONS)).hasSize(Shapes.LOCATIONS_A_SHAPE)
+                .containsExactly(Map.of("stream", 1L, "part", 0, "record", 10),
+                        Map.of("stream", 2L, "part", 0, "record", 10),
+                        Map.of("stream", 3L, "part", 0, "record", 10));
+    }
 }
