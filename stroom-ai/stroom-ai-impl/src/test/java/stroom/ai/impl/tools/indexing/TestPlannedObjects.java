@@ -95,8 +95,9 @@ class TestPlannedObjects {
                     assertThat(login.multiple()).isTrue();
                 });
         final String template = ToolJson.dumps(plan.elasticTemplate("acme-v1", null, false, null));
-        assertThat(template).contains("\"users\": {\"properties\": {\"login\": {\"type\": \"keyword\"}, \"email\": "
-                                      + "{\"type\": \"keyword\"}, \"organisation\": {\"type\": \"keyword\"}}}");
+        assertThat(template).contains("\"users\": {\"properties\": {\"login\": {\"type\": \"keyword\", "
+                                      + "\"ignore_above\": 8191}, \"email\": {\"type\": \"keyword\", \"ignore_above\": "
+                                      + "8191}, \"organisation\": {\"type\": \"keyword\", \"ignore_above\": 8191}}}");
         // Its paths count as mapped.
         assertThat(IndexingHelpers.populatedNotMapped(plan, Map.of("EventDetail/Send/Destination/User/Id", 50,
                 "EventSource/User/EmailAddress", 100))).isEmpty();

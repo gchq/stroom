@@ -169,7 +169,9 @@ public final class EcsSchema {
     }
 
     /// Whether a template's explicit mapping of a field is just what ecs@mappings would give it (its type, and for
-    /// a keyword at most ignore_above 1024, the component's own), so the template can leave it to the component.
+    /// a keyword at most ignore_above 1024, the component's own, or the plan's own
+    /// [PlanTemplates#KEYWORD_IGNORE_ABOVE]: either keeps a document whose value is longer), so the template can
+    /// leave it to the component.
     ///
     /// @param name A field's path.
     /// @param spec The template's mapping of it.
@@ -179,7 +181,8 @@ public final class EcsSchema {
         final String plan = planTypeOf(kind);
         return JsonValues.truthy(kind) && kind.equals(componentType(name))
                && Set.of("type", "ignore_above").containsAll(spec.keySet())
-               && JsonValues.equalsNumber(spec.getOrDefault("ignore_above", 1024L), 1024)
+               && (JsonValues.equalsNumber(spec.getOrDefault("ignore_above", 1024L), 1024)
+                   || JsonValues.equalsNumber(spec.get("ignore_above"), PlanTemplates.KEYWORD_IGNORE_ABOVE))
                && plan != null && leftToComponent(name, plan);
     }
 

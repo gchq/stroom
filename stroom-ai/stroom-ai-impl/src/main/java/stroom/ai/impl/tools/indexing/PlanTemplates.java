@@ -23,6 +23,11 @@ import java.util.Map;
 /// A field plan's Elasticsearch index template ([FieldPlan#elasticTemplate]).
 final class PlanTemplates {
 
+    /// A planned keyword field's `ignore_above` (decided by the user 2026-12-03): Elasticsearch refuses a document
+    /// whose keyword term is over 32,766 UTF-8 bytes, which 8,191 characters can't be (four bytes a character at
+    /// most); a longer value (a data URI, a form body) is kept in `_source`, unindexed, rather than the document
+    /// refused.
+    public static final int KEYWORD_IGNORE_ABOVE = 8191;
     // A dynamic field's strings' ignore_above: as ecs@mappings' keywords.
     private static final int DYNAMIC_IGNORE_ABOVE = 1024;
     // The name of a dynamic field's template for its strings, before the field's name.
@@ -160,7 +165,11 @@ final class PlanTemplates {
 
     private static Map<String, Object> typed(final PlannedField field) {
         final Map<String, Object> spec = new LinkedHashMap<>();
-        spec.put("type", FieldPlans.ELASTIC.get(field.type()));
+        final String type = FieldPlans.ELASTIC.get(field.type());
+        spec.put("type", type);
+        if ("keyword".equals(type)) {
+            spec.put("ignore_above", KEYWORD_IGNORE_ABOVE);
+        }
         if (field.isConstant()) {
             // Elasticsearch gives every document the value: the indexing XSLT doesn't write it.
             spec.put("value", field.constant());

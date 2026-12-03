@@ -126,6 +126,29 @@ class TestFieldPlan {
     }
 
     @Test
+    void aPlannedKeywordFieldIsGivenIgnoreAbove() {
+        // Repro 2026-12-03 note 6: a planned keyword that may hold a long value (a data URI, a form body) had no
+        // ignore_above, so Elasticsearch refused a document whose term was over 32,766 bytes.
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "stroom-chat-v1", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("chat.attachment_url", "keyword", "EventDetail/*/Resource/Data[@Name='url']/@Value"),
+                PlannedField.of("chat.note", "text", "EventDetail/*/Data[@Name='note']/@Value")));
+
+        final Map<String, Object> body = JsonValues.map(plan.elasticTemplate("stroom-chat-v1", ECS).get("body"));
+        final Map<String, Map<String, Object>> fields = TemplateMappings.readMappingFields(body);
+
+        assertThat(fields.get("chat.attachment_url")).containsEntry("type", "keyword")
+                .containsEntry("ignore_above", PlanTemplates.KEYWORD_IGNORE_ABOVE);
+        assertThat(PlanTemplates.KEYWORD_IGNORE_ABOVE).isEqualTo(8191);
+        // Only keywords: a number, a date or text has none.
+        assertThat(fields.get("StreamId")).doesNotContainKey("ignore_above");
+        assertThat(fields.get("@timestamp")).doesNotContainKey("ignore_above");
+        assertThat(fields.get("chat.note")).doesNotContainKey("ignore_above");
+    }
+
+    @Test
     void aPlanForEventsInAForkedNamespaceReadsThemInIt() {
         // Seen in testing: Events in an environment's fork of the schema; an XSLT reading event-logging:3 matched
         // none of them.
