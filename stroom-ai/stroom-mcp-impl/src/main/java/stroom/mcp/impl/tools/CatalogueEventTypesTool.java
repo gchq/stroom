@@ -39,6 +39,7 @@ import stroom.ai.impl.tools.catalogue.EventMeaning;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.KindFields;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -127,6 +128,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String ALL_DROPPED_QUESTION = "Should the catalogue keep no event type, as its drop rules say?";
     /// The answer that keeps records: event types to propose.
     static final String KEEP_SOME = "No: catalogue the event types to keep (recommended)";
+    /// The question put to the user when no event type is catalogued (decided by the user 2026-12-03).
+    static final String NONE_CATALOGUED_QUESTION = "No event types are catalogued. Go on?";
+    /// The answer that goes on with every record translated as the catch-all says.
+    static final String ALL_TO_CATCH_ALL = "Yes: go on, every record translated as the catch-all says";
     /// The answer that drops every record, nothing translated.
     static final String DROP_ALL = "Yes: keep no event type, the records dropped as the drop rules say";
     /// A result's status: event types or groups explained, for the agent to answer the user's question with.
@@ -208,6 +213,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String LISTING_FOLDER = "/outputs/catalogue/";
     // A result's key: the proposals of a call that recorded none, saved apart from the catalogue's listing.
     private static final String PROPOSED_LISTING = "proposed_listing";
+    // The most proposals each checked alone for the likely culprits of a problem none can be pinned on.
+    private static final int MOST_ALONE = 10;
     private static final Pattern PLAIN = Pattern.compile("[^A-Za-z0-9._-]");
 
     private final RecordSourceNotesTool notes;
@@ -1058,8 +1065,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), kept, confirmingNow);
         }
         if (notRecordedWhy != null) {
+            final String culprits = brought.isEmpty()
+                    ? ""
+                    : culprits(calling, proposals, read, before, attempt);
             result.put("not_recorded", notRecordedSaid(recorded, refused, notRecordedWhy, marked,
-                    applied.notInCatalogue()));
+                    applied.notInCatalogue()) + culprits);
         }
         final boolean amendmentSent = !changed && brought.isEmpty() && refused.isEmpty()
                                       && amendedDigest(confirming(calling.notesNow())) != null;
@@ -1135,6 +1145,74 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .filter(problem -> !before.contains(said(problem)))
                 .toList();
         return new Attempt(applied, check, brought);
+    }
+
+    // The likely culprits of problems in event types no proposal is of (decided by the user 2026-12-03): each proposal
+    // that brings one of them applied alone, and how many sample records each proposal shares with the event types
+    // that have them, so the agent can send the proposals again without them, or narrow them.
+    private String culprits(final Calling calling,
+                            final List<Map<?, ?>> proposals,
+                            final CatalogueReading.Records read,
+                            final Set<String> before,
+                            final Attempt attempt) {
+        final Set<String> problemTypes = new LinkedHashSet<>();
+        attempt.broughtProblems().forEach(problem -> problemTypes.add(problem.typeId()));
+        final Set<String> brought = new LinkedHashSet<>(attempt.brought());
+        final Map<Integer, String> applied = attempt.applied().typeIds();
+        final List<String> said = new ArrayList<>();
+        final Set<String> named = new LinkedHashSet<>();
+        if (applied.size() <= MOST_ALONE) {
+            for (final Map.Entry<Integer, String> one : applied.entrySet()) {
+                final Set<Integer> others = new LinkedHashSet<>();
+                for (int i = 0; i < proposals.size(); i++) {
+                    if (i != one.getKey()) {
+                        others.add(i);
+                    }
+                }
+                final Attempt alone = attempt(calling, proposals, read, before, others);
+                if (alone.brought().stream().anyMatch(brought::contains)) {
+                    named.add(one.getValue());
+                    said.add(one.getValue() + " (alone it brings them" + sharing(one.getValue(), problemTypes,
+                            attempt.check()) + ")");
+                }
+            }
+        }
+        if (said.isEmpty()) {
+            // No one alone: those sharing records with the event types that have them.
+            applied.values().forEach(typeId -> {
+                final String shares = sharing(typeId, problemTypes, attempt.check());
+                if (!shares.isEmpty() && named.add(typeId)) {
+                    said.add(typeId + " (" + shares.substring(2) + ")");
+                }
+            });
+        }
+        if (said.isEmpty()) {
+            return "";
+        }
+        return " The problems are in event types already recorded (" + String.join(", ", problemTypes) + "), so which "
+               + "proposal brought them can't be told; likely: " + String.join("; ", said) + ". Send the proposals "
+               + "again without them, or narrow them.";
+    }
+
+    // How many sample records an event type shares with each of others, said ("", or "; it overlaps A on N sample
+    // records and B on M").
+    private static String sharing(final String typeId,
+                                  final Set<String> others,
+                                  final CatalogueCheckResult check) {
+        final List<String> said = new ArrayList<>();
+        for (final CatalogueCheckResult.Overlap overlap : check.overlaps()) {
+            final List<String> pair = overlap.typeIds();
+            if (pair.stream().anyMatch(typeId::equalsIgnoreCase)) {
+                pair.stream()
+                        .filter(other -> !other.equalsIgnoreCase(typeId) && others.contains(other))
+                        .forEach(other -> said.add(other + " on " + overlap.records() + (said.isEmpty()
+                                ? " sample records"
+                                : "")));
+            }
+        }
+        return said.isEmpty()
+                ? ""
+                : "; it overlaps " + String.join(" and ", said);
     }
 
     // Every proposal not recorded, in the order given: those that couldn't be applied, and those refused for the
@@ -1326,14 +1404,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? latest
                 : JsonValues.mapOrEmpty(read.draft().get("mapping"));
         final Map<String, String> sides = ChangeSides.kept(buildRecords.get(), calling.build());
+        // The fields seen holding values past the cut: in the draft's profile of these records, and those the user's
+        // long values choice was made over (a condition there that can read past the cut is worth a look).
+        final Set<String> longFields = new LinkedHashSet<>();
+        JsonStringValues.longStringsOf(read.draft()).forEach(entry -> longFields.add(String.valueOf(entry.get(
+                "field"))));
+        longFields.addAll(LongValues.longFields(buildRecords, calling.build()));
         // The same catalogue checked over the same records as before (the catalogue as it was, a proposal sent
         // again) is checked once (decided by the user 2026-12-03): kept with the reading, by all it is checked with.
         final String key = Consent.reviewId(ToolJson.dumpsSortedKeys(Arrays.asList(catalogue.toJson(), judged,
                 latest, sides, schema == null
                         ? null
-                        : schema.version())));
+                        : schema.version(), List.copyOf(longFields))));
         return read.checks().computeIfAbsent(key, unused -> CatalogueCheck.check(catalogue, read.sample(), schema,
-                CatalogueCheck.Drafted.of(judged).withChangeSides(sides).withDropsOf(latest)));
+                CatalogueCheck.Drafted.of(judged).withChangeSides(sides).withDropsOf(latest), longFields));
     }
 
     // The full listing (the catalogue and its check, in full) saved to the session's workspace: its path, or empty
@@ -1660,27 +1744,39 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final List<String> drops = catalogue.eventTypes().stream().map(EventType::typeId).toList();
         final int uncatalogued = check.uncatalogued().records();
-        final String message = "The catalogue keeps no event type: only the drop rule" + (drops.size() == 1
-                ? " "
-                : "s ") + String.join(", ", drops) + (uncatalogued == 0
-                ? ", so every record is dropped and the translation writes no events. "
-                : ", so every record is dropped but the " + uncatalogued + " of the sample no drop rule takes, "
-                  + "written as " + CatalogueCatchAll.translatedAs(catalogue.catchAll().translation()) + ". ")
-                               + ALL_DROPPED_QUESTION;
+        final String translatedAs = CatalogueCatchAll.translatedAs(catalogue.catchAll().translation());
+        // An empty catalogue (decided by the user 2026-12-03): every record to the catch-all, asked the same way.
+        final boolean empty = drops.isEmpty();
+        final String question = empty
+                ? NONE_CATALOGUED_QUESTION
+                : ALL_DROPPED_QUESTION;
+        final String goOn = empty
+                ? ALL_TO_CATCH_ALL
+                : DROP_ALL;
+        final String message = empty
+                ? "No event types are catalogued: every record would be translated as " + translatedAs + ". "
+                  + question
+                : "The catalogue keeps no event type: only the drop rule" + (drops.size() == 1
+                        ? " "
+                        : "s ") + String.join(", ", drops) + (uncatalogued == 0
+                        ? ", so every record is dropped and the translation writes no events. "
+                        : ", so every record is dropped but the " + uncatalogued + " of the sample no drop rule "
+                          + "takes, written as " + translatedAs + ". ") + question;
         final ToolCallContext context = calling.context();
         final Optional<String> chosen;
         if (context.userQuestions().canAsk()) {
-            chosen = consent.choose(calling.call(), context, NAME, message, List.of(KEEP_SOME, DROP_ALL),
-                    ALL_DROPPED_QUESTION);
+            chosen = consent.choose(calling.call(), context, NAME, message, List.of(KEEP_SOME, goOn), question);
         } else if (context.session() != null && context.session().isChat()) {
             // The user is away from the chat: never answered for them.
-            throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, "dropping every record"));
+            throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, empty
+                    ? "translating every record as the catch-all says"
+                    : "dropping every record"));
         } else {
             chosen = Consent.wasReviewed(argsMap(calling.call()).get(REVIEWED_ARG), message)
-                    ? Optional.of(DROP_ALL)
+                    ? Optional.of(goOn)
                     : Optional.empty();
         }
-        if (chosen.isPresent() && DROP_ALL.equals(chosen.get())) {
+        if (chosen.isPresent() && goOn.equals(chosen.get())) {
             buildRecords.get().rememberAllDropped(calling.build(), digest);
             return Optional.empty();
         }
@@ -1694,7 +1790,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             final String reviewId = Consent.reviewId(message);
             result.put(STATUS, NEEDS_REVIEW);
             result.put("review_id", reviewId);
-            result.put(HINT, message + " Ask the user in the chat. If they want every record dropped, call " + NAME
+            result.put(HINT, message + " Ask the user in the chat. If they want to go on so, call " + NAME
                              + " build=" + calling.build() + " confirm=true reviewed='" + reviewId + "'; otherwise "
                              + "propose the event types to keep (proposals=[{op: add, ...}]), changing or removing "
                              + "the drop rules that take their records. Nothing goes on to the translation until "
@@ -1705,8 +1801,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return Optional.of(result);
         }
         result.put(STATUS, NEEDS_EVENT_TYPES);
-        result.put(HINT, "The user wants records kept: the catalogue keeps no event type (only drop rules), so "
-                         + "nothing goes on to the translation. Propose the event types to keep (proposals=[{op: "
+        result.put(HINT, "The user wants records kept: the catalogue keeps no event type (none, or only drop rules), "
+                         + "so nothing goes on to the translation. Propose the event types to keep (proposals=[{op: "
                          + "add, ...}]), changing or removing the drop rules that take their records; then "
                          + "confirm=true puts them to the user.");
         result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<the event types to keep>"),
@@ -1715,9 +1811,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     /// @param catalogue A catalogue.
-    /// @return True when it keeps no event type: it has entries, every one a drop rule.
+    /// @return True when it keeps no event type: it has none, or every entry is a drop rule (an empty one sends every
+    /// record to the catch-all; decided by the user 2026-12-03, both asked before the translation).
     static boolean keepsNoEventType(final Catalogue catalogue) {
-        return !catalogue.eventTypes().isEmpty() && catalogue.eventTypes().stream().allMatch(EventType::drop);
+        return catalogue.eventTypes().stream().allMatch(EventType::drop);
     }
 
     /// The identity of a catalogue's event types and drop rules, which the user's confirmation that a catalogue of
@@ -1726,9 +1823,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     /// @param catalogue The catalogue.
     /// @return Its digest.
     static String droppedDigest(final Catalogue catalogue) {
-        return Consent.reviewId(ToolJson.dumpsSortedKeys(catalogue.eventTypes().stream()
-                .map(EventType::toJson)
-                .toList()));
+        final Map<String, Object> kept = new LinkedHashMap<>();
+        kept.put(SourceNotes.EVENT_TYPES, catalogue.eventTypes().stream().map(EventType::toJson).toList());
+        kept.put(SourceNotes.CATCH_ALL, CatalogueCatchAll.translatedAs(catalogue.catchAll().translation()));
+        return Consent.reviewId(ToolJson.dumpsSortedKeys(kept));
     }
 
     // The set's table for the chat to show, as it is, marked as shown now: the form follows on the next call.
@@ -2207,23 +2305,27 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // A condition read inside a held field the string cut leaves unreadable, as the notes keep it.
+    // A condition the string cut may decide otherwise than read whole, as the notes keep it.
     private static Map<String, Object> heldCutJson(final CatalogueCheckResult.HeldCut cut) {
         final Map<String, Object> out = new LinkedHashMap<>();
         out.put(CatalogueProposals.TYPE_ID, cut.typeId());
         out.put("field", cut.field());
         out.put("held", cut.held());
         out.put(RecordSourceNotesTool.RECORDS, cut.records());
+        out.put("decided", cut.decided());
         out.put("drop", cut.drop());
+        out.put("kind", cut.kind());
         return out;
     }
 
-    /// The conditions of the build's catalogue read inside a held field that processing's string cut leaves
-    /// unreadable on some sample records, as the latest check recorded them (decided by the user 2026-12-03: worth a
-    /// look, not refused; the long values' form names them).
+    /// The conditions of the build's catalogue that processing's string cut may decide otherwise than read whole,
+    /// as the latest check recorded them (decided by the user 2026-12-03: worth a look, never refused; the long
+    /// values' form names them): read inside a held field it leaves unreadable, on a value it shortens, or able to
+    /// read past it on a field that may hold such values ([CatalogueCheckResult.HeldCut]'s kinds).
     ///
     /// @param notesNow The build's source notes.
-    /// @return Each one's `type_id`, `field`, `held`, `records` and `drop`; none when none was recorded.
+    /// @return Each one's `type_id`, `field`, `held` (the field cut), `records`, `decided`, `drop` and `kind`; none
+    /// when none was recorded.
     static List<Map<String, Object>> heldCuts(final Map<String, Object> notesNow) {
         return JsonValues.maps(confirming(NullSafe.map(notesNow)).get(HELD_CUTS));
     }

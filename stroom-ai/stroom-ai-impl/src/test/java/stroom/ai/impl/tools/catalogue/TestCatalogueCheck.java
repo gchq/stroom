@@ -28,12 +28,15 @@ import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.ToolJson;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -45,6 +48,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// in `event.logger_name`; SecurityEventLogger writes several event types told apart by `eventType`, SOAPService
 /// requests, responses and faults told apart only by their message.
 class TestCatalogueCheck {
+
+    // A JSON input read as it is, its strings cut as processing cuts them.
+    private static final TranslationMapping JSON_READING = TranslationMapping.parse(Map.of("input", "json", "events",
+            List.of(Map.of("name", "r", "fields", List.of()))));
 
     private static final String SECURITY = "com.pega.pegarules.web.security.SecurityEventLogger";
     private static final String SOAP = "com.pega.pegarules.integration.engine.internal.services.soap.SOAPService";
@@ -490,25 +497,87 @@ class TestCatalogueCheck {
     }
 
     @Test
-    void aConditionOnAValueTheCutShortensIsStillRefused() {
-        // Outside a held field, the cut keeps the value's start: a condition that holds on it only read whole is a
-        // problem the agent fixes (test what comes before the cut).
-        final List<String> lines = new ArrayList<>();
-        lines.add("{\"action\": \"login\", \"note\": \"" + "p".repeat(10_050) + "END\"}");
-        lines.add("{\"action\": \"logout\", \"note\": \"short\"}");
-        final TranslationMapping reading = TranslationMapping.parse(Map.of("input", "json", "events",
-                List.of(Map.of("name", "r", "fields", List.of()))));
-        final EventType ended = type("Process-Ended", "Ended", EventType.AGENT_KNOWLEDGE,
-                way(contains("note", "END")));
+    void aConditionOnAValueTheCutShortensIsWorthALookNotRefused() {
+        // Decided by the user 2026-12-03: outside a held field too, the user's choice for long values decides.
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("body", "p".repeat(10_050) + "TAIL");
+        final Map<String, Object> contains = new LinkedHashMap<>();
+        contains.put("field", "body");
+        contains.put("contains", "TAIL");
+        final EventType tail = type("Process-Tail", "Tail", EventType.USER_CONFIRMED,
+                way(Condition.fromJson(contains))).droppedByUser();
 
-        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(ended), CatalogueSample.read(reading,
-                String.join("\n", lines), null, LocalCheck.JSON_PARSER_CUT, null), null);
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(tail), CatalogueSample.read(JSON_READING,
+                ToolJson.dumps(record), null, LocalCheck.JSON_PARSER_CUT, null), null);
 
-        assertThat(said(check)).anySatisfy(problem -> assertThat(problem).startsWith("Process-Ended#0: whether the "
-                                                                                   + "condition on note holds "
-                                                                                   + "depends on processing's "
-                                                                                   + "string cut: on 1 record(s)"));
-        assertThat(check.heldCuts()).isEmpty();
+        // Not refused for the cut (a contains over long values is its own matter).
+        assertThat(said(check)).noneMatch(said -> said.contains("cut"));
+        assertThat(check.worthALookOf("Process-Tail")).singleElement().asString().isEqualTo(
+                "'body' is longer than stringTruncateLength (10,000 characters) on 1 sample record(s), so the "
+                + "condition on it couldn't be checked on them as written: on 1 of them it goes otherwise as "
+                + "processing cuts the value, which doesn't hold on them, so this drop rule keeps them. Recorded, "
+                + "worth a look: the user's choice for long values, asked by draft_translation_mapping, decides "
+                + "those records (kept whole, the condition reads them whole; cut, it reads their first 10,000 "
+                + "characters)");
+        assertThat(check.heldCuts()).singleElement().satisfies(cut -> assertThat(cut).extracting(
+                CatalogueCheckResult.HeldCut::kind, CatalogueCheckResult.HeldCut::held,
+                CatalogueCheckResult.HeldCut::decided).containsExactly(CatalogueCheckResult.HeldCut.CUT, "body", 1));
+    }
+
+    @Test
+    void aConditionThatCanReadPastTheCutOnAFieldNearItMayDependOnTheCut() {
+        // Decided by the user 2026-12-03: the sample may hold no record whose verdict goes otherwise.
+        final String lines = ToolJson.dumps(Map.of("action", "x", "body", "p".repeat(9_500))) + "\n"
+                             + ToolJson.dumps(Map.of("action", "y", "body", "short TAIL")) + "\n";
+        final EventType tail = type("Process-Tail", "Tail", EventType.AGENT_KNOWLEDGE, way(contains("body",
+                "TAIL")));
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(tail), CatalogueSample.read(JSON_READING,
+                lines, null, LocalCheck.JSON_PARSER_CUT, null), null);
+
+        assertThat(said(check)).isEmpty();
+        assertThat(check.worthALookOf("Process-Tail")).singleElement().asString().startsWith(
+                "the condition on body may depend on what lies past the cut: it can read a value's end, and body is "
+                + "at or near stringTruncateLength (10,000 characters) on 1 sample record(s)");
+        assertThat(check.heldCuts()).singleElement().extracting(CatalogueCheckResult.HeldCut::kind)
+                .isEqualTo(CatalogueCheckResult.HeldCut.MAY);
+        // A field whose values are all short gets nothing; a field seen long elsewhere does.
+        final String shortLines = ToolJson.dumps(Map.of("action", "x", "body", "short")) + "\n";
+        final CatalogueSample shortSample = CatalogueSample.read(JSON_READING, shortLines, null,
+                LocalCheck.JSON_PARSER_CUT, null);
+        assertThat(CatalogueCheck.check(catalogue(tail), shortSample, null).heldCuts()).isEmpty();
+        assertThat(CatalogueCheck.check(catalogue(tail), shortSample, null, CatalogueCheck.Drafted.NONE,
+                Set.of("body")).worthALookOf("Process-Tail")).singleElement().asString()
+                .contains("was seen longer than stringTruncateLength (10,000 characters) outside this sample");
+        // A condition that can't read past the cut gets nothing, even on a field near it.
+        final EventType start = type("Process-Start", "Start", EventType.AGENT_KNOWLEDGE, way(startsWith("body",
+                "ppp")));
+        assertThat(CatalogueCheck.check(catalogue(start), CatalogueSample.read(JSON_READING, lines, null,
+                LocalCheck.JSON_PARSER_CUT, null), null).heldCuts()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "{\"contains\": \"x\"}|true",
+            "{\"matches\": \"x\"}|true",
+            "{\"matches\": \"^a.*b\"}|true",
+            "{\"matches\": \"^ab{1,3}$\"}|true",
+            "{\"matches\": \"^ab{1,3}\"}|false",
+            "{\"matches\": \"^[a-z]{2}\\\\*\"}|false",
+            "{\"matches\": \"^a{2,}\"}|true",
+            "{\"equals\": \"x\", \"not\": true}|true",
+            "{\"starts_with\": \"x\", \"not\": true}|true",
+            "{\"starts_with\": \"x\"}|false",
+            "{\"equals\": \"x\"}|false",
+            "{\"one_of\": [\"x\", \"y\"]}|false",
+            "{\"present\": true}|false"})
+    void whetherAConditionCanReadPastTheCutIsWorkedOutFromItsTest(final String test, final boolean reads) {
+        @SuppressWarnings("unchecked") final Map<String, Object> json = new LinkedHashMap<>(
+                (Map<String, Object>) ToolJson.loads(test));
+        json.put("field", "body");
+
+        assertThat(CatalogueCheck.readsPastCut(Condition.fromJson(json), LocalCheck.JSON_PARSER_CUT))
+                .isEqualTo(reads);
     }
 
     @Test
@@ -577,28 +646,6 @@ class TestCatalogueCheck {
         held.put("eventType", "Login");
         held.put("message", "Login failed" + padding);
         return held;
-    }
-
-    @Test
-    void aConditionOnALongPlainFieldThatDependsOnTheCutIsSaidAsBefore() {
-        final Map<String, Object> record = new LinkedHashMap<>();
-        record.put("body", "p".repeat(10_050) + "TAIL");
-        final Map<String, Object> contains = new LinkedHashMap<>();
-        contains.put("field", "body");
-        contains.put("contains", "TAIL");
-        final EventType tail = type("Process-Tail", "Tail", EventType.USER_CONFIRMED,
-                way(Condition.fromJson(contains))).droppedByUser();
-        final TranslationMapping reading = TranslationMapping.parse(Map.of("input", "json", "events",
-                List.of(Map.of("name", "r", "fields", List.of()))));
-
-        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(tail), CatalogueSample.read(reading,
-                ToolJson.dumps(record), null, LocalCheck.JSON_PARSER_CUT, null), null);
-
-        assertThat(said(check)).anySatisfy(said -> assertThat(said).isEqualTo(
-                "Process-Tail#0: whether the condition on body holds depends on processing's string cut: on 1 "
-                + "record(s) it holds read whole but not as processing reads them, its strings cut at "
-                + "stringTruncateLength (10,000 characters), so in processing this drop rule doesn't drop them: "
-                + "test what comes before the cut, or raise the pipeline's stringTruncateLength"));
     }
 
     @Test

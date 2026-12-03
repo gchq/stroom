@@ -117,8 +117,8 @@ class TestLongValues {
                           + "on those records, so these fail there: drop rule Operational's condition on "
                           + "event.logger_name; the mapped field event.user (rule 'security').",
                         "'detail' (1 sample record) is free text: cut, only its end is lost.",
-                        "Recommended: keep them whole, as what reads inside 'event' fails on the records where it is "
-                        + "cut.");
+                        "Recommended: keep them whole, as what reads 'event' goes otherwise on the records where it "
+                        + "is cut.");
         assertThat(LongValues.answers(longest, fields)).containsExactly(
                 Map.entry("Keep them whole (raise the JSON parser's limit to 50,000 characters)", LongValues.WHOLE),
                 Map.entry("Cut them at 10,000 characters", LongValues.CUT));
@@ -157,5 +157,36 @@ class TestLongValues {
                 assertThat(said).contains("On the records where they are cut, these can't be read: inside 'event' "
                                           + "(42 sample records): drop rule Operational's condition on "
                                           + "event.logger_name.", "Open items"));
+    }
+
+    @Test
+    void aFreeTextFieldNamesTheConditionsThatReadPastItsCut() {
+        // Decided by the user 2026-12-03: a condition on a plain field the cut decides, and one that may depend on
+        // what lies past the cut, are named; only the first makes keeping the values whole the recommendation.
+        final List<Map<String, Object>> longest = List.of(Map.of("field", "body", "length", 25_000, "records", 4));
+        final Map<String, Object> mayOnly = Map.of(RecordSourceNotesTool.CONFIRMING, Map.of("held_cuts", List.of(
+                Map.of("type_id", "Error-Report", "field", "body", "held", "body", "records", 4, "decided", 0,
+                        "drop", false, "kind", "may"))));
+
+        final List<LongValues.LongField> may = LongValues.LongField.of(longest, Map.of("input", "json"), mayOnly);
+
+        assertThat(may.getFirst().cutSaid()).isEqualTo("'body' (4 sample records) is free text: cut, only its end is "
+                                                       + "lost, which these read: event type Error-Report's condition "
+                                                       + "on body (may depend on what lies past the cut).");
+        assertThat(LongValues.question(longest, may)).contains("Recommended: cut them, as no sampled record goes "
+                                                               + "otherwise as cut");
+        assertThat(LongValues.answers(longest, may).values()).first().isEqualTo(LongValues.CUT);
+
+        final Map<String, Object> decided = Map.of(RecordSourceNotesTool.CONFIRMING, Map.of("held_cuts", List.of(
+                Map.of("type_id", "Noise", "field", "body", "held", "body", "records", 4, "decided", 2, "drop", true,
+                        "kind", "cut"))));
+        final List<LongValues.LongField> cut = LongValues.LongField.of(longest, Map.of("input", "json"), decided);
+
+        assertThat(cut.getFirst().cutSaid()).contains("drop rule Noise's condition on body (goes otherwise as cut on "
+                                                      + "2 sample record(s))");
+        assertThat(cut.getFirst().heldAs()).isNull();
+        assertThat(LongValues.answers(longest, cut).values()).first().isEqualTo(LongValues.WHOLE);
+        assertThat(cut.getFirst().lostWhenCut()).contains("'body' (4 sample records): drop rule Noise's condition "
+                                                          + "on body (goes otherwise as cut on 2 sample record(s))");
     }
 }

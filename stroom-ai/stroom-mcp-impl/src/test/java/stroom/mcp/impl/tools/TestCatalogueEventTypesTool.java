@@ -1702,19 +1702,59 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void onlyACatalogueOfDropRulesAloneKeepsNoEventType() {
+    void aCatalogueOfNothingOrOfDropRulesAloneKeepsNoEventType() {
         final EventType drop = EventType.builder().typeId("Noise").title("Noise").drop(true)
                 .basis(EventType.USER_CONFIRMED).confidence("high").status(EventType.CONFIRMED).build();
         final EventType kept = EventType.builder().typeId("View-Case").title("View case")
                 .basis(EventType.AGENT_KNOWLEDGE).confidence("high").status(EventType.CONFIRMED).build();
 
-        // No entries: every record the catch-all's, written as Unknown: not asked.
+        // No entries: every record the catch-all's, written as Unknown: asked too (decided by the user 2026-12-03).
         assertThat(CatalogueEventTypesTool.keepsNoEventType(new Catalogue(List.of(), Catalogue.CatchAll.PROPOSED,
-                Catalogue.Scope.NONE))).isFalse();
+                Catalogue.Scope.NONE))).isTrue();
         assertThat(CatalogueEventTypesTool.keepsNoEventType(new Catalogue(List.of(drop), Catalogue.CatchAll.PROPOSED,
                 Catalogue.Scope.NONE))).isTrue();
         assertThat(CatalogueEventTypesTool.keepsNoEventType(new Catalogue(List.of(drop, kept),
                 Catalogue.CatchAll.PROPOSED, Catalogue.Scope.NONE))).isFalse();
+    }
+
+    @Test
+    void anEmptyCatalogueGoesOnToTheTranslationOnlyOnceTheUserSaysEveryRecordIsTheCatchAlls() {
+        // Decided by the user 2026-12-03: no event types catalogued, every record written as Unknown, asked first.
+        propose(List.of(type("Export-Report", "Export", "high", "export")));
+        assertThat(propose(List.of(Map.of("op", "remove", "type_id", "Export-Report")))).containsEntry("recorded",
+                true);
+        final BuildToolCalls.FormUser keeping = user(Map.of("value", true, "choice",
+                CatalogueEventTypesTool.KEEP_SOME));
+        final Map<String, Object> kept = confirmUntilDone(keeping);
+        assertThat(kept).as("kept: %s", kept).containsEntry("status", CatalogueEventTypesTool.NEEDS_EVENT_TYPES);
+        assertThat(keeping.shown().getLast()).contains("No event types are catalogued: every record would be "
+                                                       + "translated as Unknown events.",
+                CatalogueEventTypesTool.NONE_CATALOGUED_QUESTION);
+        assertThat(stroomFacts().catalogued(BUILD, notesDocs())).isFalse();
+
+        final BuildToolCalls.FormUser going = user(Map.of("value", true, "choice",
+                CatalogueEventTypesTool.ALL_TO_CATCH_ALL));
+        final Map<String, Object> done = confirmUntilDone(going);
+        assertThat(done).containsEntry("status", "confirmed");
+        assertThat(String.valueOf(done.get("hint"))).contains("draft_translation_mapping");
+        assertThat(stroomFacts().catalogued(BUILD, notesDocs())).isTrue();
+    }
+
+    @Test
+    void aProblemInARecordedEventTypeNamesTheProposalsLikelyToHaveBroughtIt() {
+        // Decided by the user 2026-12-03: nothing recorded, but the agent told which proposals to send again without
+        // or narrow.
+        propose(List.of(soleType()));
+
+        final Map<String, Object> refused = propose(List.of(type("Authenticate-Logoff", "Authenticate", "high",
+                "logout"), type("Export-Report", "Export", "high", "export")));
+
+        assertThat(refused).containsEntry("recorded", false);
+        assertThat(String.valueOf(refused.get("not_recorded"))).contains("The problems are in event types already "
+                                                                         + "recorded (Authenticate-Logon)",
+                "likely: Authenticate-Logoff (alone it brings them; it overlaps Authenticate-Logon on 8 sample "
+                + "records); Export-Report (alone it brings them; it overlaps Authenticate-Logon on 8 sample "
+                + "records)", "Send the proposals again without them, or narrow them.");
     }
 
     @Test

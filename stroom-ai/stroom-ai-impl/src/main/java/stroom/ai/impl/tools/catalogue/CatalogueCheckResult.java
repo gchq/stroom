@@ -47,8 +47,8 @@ import java.util.Set;
 ///                     sample only).
 /// @param worthALook   `worth_a_look`: what the check finds worth the user's look in an event type and never refuses,
 ///                     e.g. a TypeId whose verb is an action element other than the one its records are written as.
-/// @param heldCuts     The conditions read inside a held field that processing's string cut leaves unreadable on
-///                     some records (each also said in `worth_a_look`): the user's choice for long values decides them.
+/// @param heldCuts     The conditions processing's string cut may decide otherwise than read whole ([HeldCut]'s
+///                     kinds; each also said in `worth_a_look`): the user's choice for long values decides them.
 public record CatalogueCheckResult(Map<String, Count> counts,
                                    List<Overlap> overlaps,
                                    Uncatalogued uncatalogued,
@@ -744,8 +744,8 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     // --------------------------------------------------------------------------------
 
 
-    /// A condition read inside a held field that processing's string cut leaves unreadable on some sample records
-    /// (decided by the user 2026-12-03): recorded, worth a look, the user's choice for long values deciding them.
+    /// A condition processing's string cut may decide otherwise than read whole (decided by the user 2026-12-03):
+    /// recorded, worth a look, never refused, the user's choice for long values deciding it.
     ///
     /// @param typeId     The event type's (or drop rule's) TypeId.
     /// @param way        The way of recognising it, from 0.
@@ -755,8 +755,33 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     /// @param decided    Of those, the records the condition goes otherwise on than read whole.
     /// @param holdsOnCut Whether the condition holds on them as processing reads them (a negated one does).
     /// @param drop       True for a drop rule's condition.
+    /// @param kind       What the cut does: [#HELD] (inside a held field it leaves unreadable), [#CUT] (a value it
+    ///                   shortens, the verdict going otherwise) or [#MAY] (it can read past the cut on a field that
+    ///                   may hold such values, though no sampled verdict changes).
     public record HeldCut(String typeId, int way, String field, String held, int records, int decided,
-                          boolean holdsOnCut, boolean drop) {
+                          boolean holdsOnCut, boolean drop, String kind) {
+
+        /// Read inside a held field the cut leaves unreadable.
+        public static final String HELD = "held";
+        /// On a value the cut shortens, the verdict on some record going otherwise.
+        public static final String CUT = "cut";
+        /// May depend on what lies past the cut, no sampled verdict going otherwise.
+        public static final String MAY = "may";
+
+        /// A condition read inside a held field.
+        ///
+        /// @param typeId     The event type's (or drop rule's) TypeId.
+        /// @param way        The way of recognising it, from 0.
+        /// @param field      The condition's field.
+        /// @param held       The held field it is read inside.
+        /// @param records    The sample records the held field is cut on.
+        /// @param decided    Of those, the records the condition goes otherwise on.
+        /// @param holdsOnCut Whether the condition holds on them as processing reads them.
+        /// @param drop       True for a drop rule's condition.
+        public HeldCut(final String typeId, final int way, final String field, final String held, final int records,
+                       final int decided, final boolean holdsOnCut, final boolean drop) {
+            this(typeId, way, field, held, records, decided, holdsOnCut, drop, HELD);
+        }
 
     }
 }

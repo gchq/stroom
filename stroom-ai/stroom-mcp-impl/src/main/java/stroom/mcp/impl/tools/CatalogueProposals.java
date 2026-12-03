@@ -26,12 +26,14 @@ import stroom.ai.impl.tools.generation.MappingError;
 import stroom.ai.impl.tools.generation.ModelReader;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 /// The agent's proposals to a catalogue of event types (`catalogue_event_types` `proposals=`), applied by TypeId:
 /// `add` a new event type, `change` the keys given of one (the rest kept), `remove` one. The catalogue is never sent
@@ -298,7 +300,7 @@ final class CatalogueProposals {
         /// Checks the parts given.
         Applied {
             refused = List.copyOf(refused);
-            typeIds = Map.copyOf(typeIds);
+            typeIds = Collections.unmodifiableMap(new TreeMap<>(typeIds));
         }
 
         /// @param catalogue The catalogue with those that could be applied.

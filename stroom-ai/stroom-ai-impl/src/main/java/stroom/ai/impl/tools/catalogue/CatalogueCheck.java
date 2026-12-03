@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.draft.CutSourceTypes;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.Condition;
+import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.XPathText;
 import stroom.ai.impl.tools.query.FieldMatches;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
@@ -81,14 +82,16 @@ import java.util.regex.Pattern;
 ///   it says why it is one.
 /// * **Problems**: the catalogue's own ([CatalogueValidation]), and what its records show: a field no record has; a
 ///   regex over its time budget (timed in Saxon's engine, as processing runs it); a regex or `contains` over values
-///   longer than [#LONG_VALUE] where `starts_with` or `contains` recognises the same records; a condition that
-///   depends on processing's string cut, but for one read inside a held field the cut leaves unreadable (worth a
-///   look, not refused: the user's choice for long values decides those records); an event type recognised by
-///   every record of a line format that shares it;
+///   longer than [#LONG_VALUE] where `starts_with` or `contains` recognises the same records; an event type
+///   recognised by every record of a line format that shares it;
 ///   an `equals` or `one_of` naming a value that differs from at least [#UNIQUE_WRITTEN_VALUES] of the field's
 ///   values only in a part that varies (an id, a number, an address, a quoted string: [Shapes#mask]), with
 ///   `starts_with` or a `matches` with a named group suggested; a description naming the event type's record count
 ///   or the scope's (a note about the build, written into every event's Description: seen in chat 192).
+/// * **Worth a look, never refused** (decided by the user 2026-12-03; the user's choice for long values decides):
+///   a condition processing's string cut decides otherwise than read whole on a sampled record, read inside a held
+///   field it leaves unreadable or on a value it shortens; and one that can read past the cut ([#readsPastCut]) on
+///   a field that may hold values past it, though no sampled record goes otherwise.
 /// * **Order**: the catalogue's ([CatalogueOrder]).
 ///
 /// Each tested field is read once a record and each condition tested once a distinct value ([RecordIndex]), so
@@ -126,6 +129,11 @@ public final class CatalogueCheck {
     // The smallest record count a description is checked for: a smaller number is as likely the event's own.
     private static final int MIN_COUNT_SAID = 10;
     private static final String ESCAPABLE = ".\\?*+{}()[]|^$-";
+    // An escaped character of a regex, and a repetition with no upper bound.
+    private static final Pattern ESCAPED = Pattern.compile("\\\\.");
+    private static final Pattern UNBOUNDED = Pattern.compile("[*+]|\\{\\d*,\\}");
+    // A value at least this share of the cut long is near it: the field may hold values past it.
+    private static final double NEAR_CUT = 0.9;
 
     private CatalogueCheck() {
         // Static only.
@@ -156,7 +164,63 @@ public final class CatalogueCheck {
                                              final CatalogueSample sample,
                                              final EventSchema schema,
                                              final Drafted drafted) {
-        return new Run(catalogue, new RecordIndex(sample), schema, drafted).result();
+        return check(catalogue, sample, schema, drafted, Set.of());
+    }
+
+    /// As [#check(Catalogue, CatalogueSample, EventSchema, Drafted)], knowing the fields whose values may be long
+    /// though none sampled here is (the long values the draft's profile or the user's choice saw): a condition there
+    /// that can read past the cut is worth a look ([#readsPastCut]).
+    ///
+    /// @param catalogue  The catalogue.
+    /// @param sample     The scope's records, as processing reads them.
+    /// @param schema     The event-logging schema, or null to skip the schema's checks.
+    /// @param drafted    What the draft writes: in common, and its own rules.
+    /// @param longFields The fields whose values were seen longer than processing's cut elsewhere.
+    /// @return What the check found.
+    public static CatalogueCheckResult check(final Catalogue catalogue,
+                                             final CatalogueSample sample,
+                                             final EventSchema schema,
+                                             final Drafted drafted,
+                                             final Set<String> longFields) {
+        return new Run(catalogue, new RecordIndex(sample), schema, drafted, longFields).result();
+    }
+
+    /// Whether a condition's verdict on a value can depend on what lies past processing's string cut (decided by
+    /// the user 2026-12-03): one that can read a value's end. A negated condition, a `contains`, and a `matches`
+    /// (XPath's matches() finds the pattern anywhere) do, unless the regex is anchored at the start and reads at
+    /// most a bounded length without `$`; an `equals`, `one_of`, `starts_with` or `in_dictionary` naming values
+    /// shorter than the cut, and `present`, don't. Worked out from the condition's test alone.
+    ///
+    /// @param c   The condition.
+    /// @param cut The length processing cuts strings at.
+    /// @return True when its verdict can depend on what lies past the cut.
+    public static boolean readsPastCut(final Condition c, final int cut) {
+        if (c.not()) {
+            return true;
+        }
+        if (c.contains() != null) {
+            return true;
+        }
+        if (c.matches() != null) {
+            return !boundedFromStart(c.matches());
+        }
+        if (c.equalTo() != null && c.equalTo().length() >= cut) {
+            return true;
+        }
+        if (c.startsWith() != null && c.startsWith().length() >= cut) {
+            return true;
+        }
+        return c.oneOf() != null && c.oneOf().stream().anyMatch(value -> value != null && value.length() >= cut);
+    }
+
+    // A regex anchored at the start that reads at most a bounded length: no repetition without a bound, no
+    // back-reference, and no end anchor. Escaped characters are passed over.
+    private static boolean boundedFromStart(final String regex) {
+        if (!regex.startsWith("^")) {
+            return false;
+        }
+        final String plain = ESCAPED.matcher(regex).replaceAll("x");
+        return !UNBOUNDED.matcher(plain).find() && !plain.contains("$");
     }
 
     /// A few records of each event type given, from the scope's records as processing reads them, for the user who
@@ -414,8 +478,10 @@ public final class CatalogueCheck {
         private final List<String> keys = new ArrayList<>();
         // By condition, and whether it is a drop rule's (a cut is said of a drop rule's records as dropped or not).
         private final Map<Map.Entry<Condition, Boolean>, List<String>> conditionProblems = new HashMap<>();
-        // By condition: the held field processing's cut leaves unreadable on some records it decides, if any.
-        private final Map<Condition, Optional<HeldCutFound>> heldCutsFound = new HashMap<>();
+        // By condition: what processing's cut does to it, if anything (CutFound).
+        private final Map<Condition, Optional<CutFound>> cutsFound = new HashMap<>();
+        // The fields whose values were seen longer than the cut outside this sample.
+        private final Set<String> longFields;
         // The conditions read inside a held field the cut leaves unreadable, each once a way.
         private final List<CatalogueCheckResult.HeldCut> heldCuts = new ArrayList<>();
         // By field: how many of its values are written each way, their variable parts masked (uniqueValues).
@@ -427,8 +493,17 @@ public final class CatalogueCheck {
                     final RecordIndex index,
                     final EventSchema schema,
                     final Drafted drafted) {
+            this(catalogue, index, schema, drafted, Set.of());
+        }
+
+        private Run(final Catalogue catalogue,
+                    final RecordIndex index,
+                    final EventSchema schema,
+                    final Drafted drafted,
+                    final Set<String> longFields) {
             this.catalogue = catalogue;
             this.drafted = drafted;
+            this.longFields = Set.copyOf(longFields);
             this.index = index;
             this.schema = schema;
             this.types = catalogue.eventTypes();
@@ -467,9 +542,9 @@ public final class CatalogueCheck {
                         }
                         if (unchecked.isEmpty() && !index.overBudget(c)) {
                             final int at = w;
-                            heldCut(c).ifPresent(found -> heldCuts.add(new CatalogueCheckResult.HeldCut(
+                            cutFound(c).ifPresent(found -> heldCuts.add(new CatalogueCheckResult.HeldCut(
                                     type.typeId(), at, c.field(), found.held(), found.records(), found.decided(),
-                                    found.holdsOnCut(), type.drop())));
+                                    found.holdsOnCut(), type.drop(), found.kind())));
                         }
                     }
                 }
@@ -486,7 +561,7 @@ public final class CatalogueCheck {
             final List<Problem> unplaced = new ArrayList<>();
             final Map<String, CatalogueCheckResult.Typing> typing = new LinkedHashMap<>();
             final List<Problem> worthALook = new ArrayList<>();
-            heldCuts.forEach(cut -> worthALook.add(new Problem(cut.typeId(), cut.way(), heldCutSaid(cut))));
+            heldCuts.forEach(cut -> worthALook.add(new Problem(cut.typeId(), cut.way(), cutSaid(cut))));
             if (schema != null) {
                 placements(problems, unplaced, notChecked, typing, worthALook);
                 worthALook.addAll(verbsOtherThanWritten(types, schema));
@@ -714,7 +789,6 @@ public final class CatalogueCheck {
                     out.add(missing(field));
                 }
                 longValues(c).ifPresent(out::add);
-                cutProblem(c, drop).ifPresent(out::add);
                 uniqueValues(c).ifPresent(out::add);
             }
             conditionProblems.put(key, out);
@@ -860,80 +934,140 @@ public final class CatalogueCheck {
             return Optional.empty();
         }
 
-        // A condition whose verdict on some record read whole differs from processing's, which cuts strings first: a
-        // value the cut shortens. One read inside a held JSON field (json_fields) the cut leaves unreadable is said
-        // apart ([#heldCut]): worth a look, not a refusal (decided by the user 2026-12-03; seen in a PEGA chat: a
-        // drop rule on event.logger_name refused six times over for 42 records whose event was cut, the agent sent to
-        // an argument only draft_translation_mapping takes).
-        private Optional<String> cutProblem(final Condition c, final boolean drop) {
-            final BitSet differing = index.differing();
-            int changed = 0;
-            Boolean wholeHolds = null;
-            for (int n = differing.nextSetBit(0); n >= 0; n = differing.nextSetBit(n + 1)) {
-                final Boolean cut = index.holdsAt(c, n);
-                final Boolean whole = cut == null
-                        ? null
-                        : index.holdsWhole(c, n);
-                if (whole == null || whole.equals(cut) || index.cutHeld(c.field(), n) != null) {
-                    continue;
+        // What processing's string cut does to a condition, if anything; never a refusal (decided by the user
+        // 2026-12-03; seen in a PEGA chat: a drop rule on event.logger_name refused six times over for 42 records
+        // whose event was cut, the agent sent to an argument only draft_translation_mapping takes): read inside a held
+        // JSON field the cut leaves unreadable ([#heldCut]); on a value the cut shortens, where its verdict on some
+        // record goes otherwise ([#plainCut]); else on a field that may hold values past the cut, a condition that
+        // can read past it ([#mayCut]). Empty when there is none.
+        private Optional<CutFound> cutFound(final Condition c) {
+            return cutsFound.computeIfAbsent(c, condition -> {
+                final Optional<CutFound> held = heldCut(condition);
+                if (held.isPresent()) {
+                    return held;
                 }
-                changed++;
-                if (wholeHolds == null) {
-                    wholeHolds = whole;
-                }
-            }
-            if (changed == 0) {
-                return Optional.empty();
-            }
-            return Optional.of("whether the condition on " + c.field() + " holds depends on processing's string "
-                               + "cut: on " + changed + " record(s) it " + (wholeHolds
-                    ? "holds read whole but not"
-                    : "doesn't hold read whole but does") + " as processing reads them, its strings cut at "
-                               + truncateLength() + (drop
-                    ? wholeHolds
-                            ? ", so in processing this drop rule doesn't drop them"
-                            : ", so in processing this drop rule drops them"
-                    : "") + ": test what comes before the cut, or raise the pipeline's stringTruncateLength");
+                final Optional<CutFound> plain = plainCut(condition);
+                return plain.isPresent()
+                        ? plain
+                        : mayCut(condition);
+            });
         }
 
         // A condition read inside a held JSON field (json_fields) that processing's cut leaves unreadable on some
         // records, where that decides it on at least one of them: none of the field's keys are there, so a condition
-        // on one never holds (a negated one always does), as mcp:json-to-xml of the cut text gives nothing. Empty
-        // when there is none.
-        private Optional<HeldCutFound> heldCut(final Condition c) {
-            return heldCutsFound.computeIfAbsent(c, condition -> {
-                final BitSet differing = index.differing();
-                int unreadable = 0;
-                int decided = 0;
-                String held = null;
-                boolean holdsOnCut = false;
-                for (int n = differing.nextSetBit(0); n >= 0; n = differing.nextSetBit(n + 1)) {
-                    final String cutHeld = index.cutHeld(condition.field(), n);
-                    if (cutHeld == null) {
-                        continue;
-                    }
-                    unreadable++;
-                    if (held == null) {
-                        held = cutHeld;
-                    }
-                    final Boolean cut = index.holdsAt(condition, n);
-                    final Boolean whole = cut == null
-                            ? null
-                            : index.holdsWhole(condition, n);
-                    if (whole != null && !whole.equals(cut)) {
-                        decided++;
-                        holdsOnCut = cut;
-                    }
+        // on one never holds (a negated one always does), as mcp:json-to-xml of the cut text gives nothing.
+        private Optional<CutFound> heldCut(final Condition condition) {
+            final BitSet differing = index.differing();
+            int unreadable = 0;
+            int decided = 0;
+            String held = null;
+            boolean holdsOnCut = false;
+            for (int n = differing.nextSetBit(0); n >= 0; n = differing.nextSetBit(n + 1)) {
+                final String cutHeld = index.cutHeld(condition.field(), n);
+                if (cutHeld == null) {
+                    continue;
                 }
-                return decided == 0
-                        ? Optional.empty()
-                        : Optional.of(new HeldCutFound(held, unreadable, decided, holdsOnCut));
-            });
+                unreadable++;
+                if (held == null) {
+                    held = cutHeld;
+                }
+                final Boolean cut = index.holdsAt(condition, n);
+                final Boolean whole = cut == null
+                        ? null
+                        : index.holdsWhole(condition, n);
+                if (whole != null && !whole.equals(cut)) {
+                    decided++;
+                    holdsOnCut = cut;
+                }
+            }
+            return decided == 0
+                    ? Optional.empty()
+                    : Optional.of(new CutFound(CatalogueCheckResult.HeldCut.HELD, held, unreadable, decided,
+                            holdsOnCut));
         }
 
-        // A condition read inside a held field the cut leaves unreadable, said: the records it couldn't be checked
-        // on, and that the user's choice for long values decides them.
-        private String heldCutSaid(final CatalogueCheckResult.HeldCut cut) {
+        // A condition on a value the cut shortens whose verdict on some record read whole differs from processing's.
+        private Optional<CutFound> plainCut(final Condition condition) {
+            final BitSet differing = index.differing();
+            int shortened = 0;
+            int decided = 0;
+            boolean holdsOnCut = false;
+            final int length = index.sample().stringTruncateLength();
+            for (int n = differing.nextSetBit(0); n >= 0; n = differing.nextSetBit(n + 1)) {
+                if (index.cutHeld(condition.field(), n) != null) {
+                    continue;
+                }
+                final String whole = LocalCheck.valueOf(index.sample().whole().get(n), condition.field());
+                if (whole != null && whole.length() > length) {
+                    shortened++;
+                }
+                final Boolean cut = index.holdsAt(condition, n);
+                final Boolean read = cut == null
+                        ? null
+                        : index.holdsWhole(condition, n);
+                if (read != null && !read.equals(cut)) {
+                    decided++;
+                    holdsOnCut = cut;
+                }
+            }
+            return decided == 0
+                    ? Optional.empty()
+                    : Optional.of(new CutFound(CatalogueCheckResult.HeldCut.CUT, condition.field(),
+                            Math.max(shortened, decided), decided, holdsOnCut));
+        }
+
+        // A condition that can read past the cut ([CatalogueCheck#readsPastCut]) on a field that may hold values past
+        // it (one sampled at or near the cut, or seen longer than it elsewhere), though no sampled record's verdict
+        // goes otherwise: the sample may not hold the records that would (decided by the user 2026-12-03). A field
+        // inside a held field is the held field's to say ([#heldCut]); only a JSON input's strings are cut.
+        private Optional<CutFound> mayCut(final Condition condition) {
+            final CatalogueSample sample = index.sample();
+            final int length = sample.stringTruncateLength();
+            if (sample.whole() == null || length <= 0 || condition.field() == null
+                || !MappingFacts.heldJsonFields(sample.reading().jsonFields(), condition.field()).isEmpty()
+                || !readsPastCut(condition, length)) {
+                return Optional.empty();
+            }
+            int near = 0;
+            for (final Object record : sample.whole()) {
+                final String value = LocalCheck.valueOf(record, condition.field());
+                if (value != null && value.length() >= length * NEAR_CUT) {
+                    near++;
+                }
+            }
+            return near == 0 && !longFields.contains(condition.field())
+                    ? Optional.empty()
+                    : Optional.of(new CutFound(CatalogueCheckResult.HeldCut.MAY, condition.field(), near, 0, false));
+        }
+
+        // What the cut does to a condition, said: the records it couldn't be checked on, which way processing decides
+        // them, and that the user's choice for long values decides them.
+        private String cutSaid(final CatalogueCheckResult.HeldCut cut) {
+            final String choice = "Recorded, worth a look: the user's choice for long values, asked by "
+                                  + "draft_translation_mapping, decides ";
+            if (CatalogueCheckResult.HeldCut.MAY.equals(cut.kind())) {
+                return "the condition on " + cut.field() + " may depend on what lies past the cut: it can read a "
+                       + "value's end, and " + cut.field() + (cut.records() > 0
+                        ? " is at or near " + truncateLength() + " on " + cut.records() + " sample record(s)"
+                        : " was seen longer than " + truncateLength() + " outside this sample") + ", though no "
+                       + "sampled record goes otherwise as processing cuts it. " + choice + "it (kept whole, the "
+                       + "condition reads every value whole)";
+            }
+            final String decided = cut.holdsOnCut()
+                    ? "holds on them" + (cut.drop()
+                    ? ", so this drop rule drops them"
+                    : "")
+                    : "doesn't hold on them" + (cut.drop()
+                            ? ", so this drop rule keeps them"
+                            : "");
+            if (CatalogueCheckResult.HeldCut.CUT.equals(cut.kind())) {
+                return "'" + cut.field() + "' is longer than " + truncateLength() + " on " + cut.records() + " sample "
+                       + "record(s), so the condition on it couldn't be checked on them as written: on "
+                       + cut.decided() + " of them it goes otherwise as processing cuts the value, which " + decided
+                       + ". " + choice + "those records (kept whole, the condition reads them whole; cut, it reads "
+                       + "their first " + String.format("%,d", index.sample().stringTruncateLength())
+                       + " characters)";
+            }
             return "'" + cut.held() + "' is longer than " + truncateLength() + " on " + cut.records() + " sample "
                    + "record(s), so in processing none of its keys (" + NullSafe.nonBlankStringElse(
                     JsonFieldNames.below(cut.held(), cut.field()), cut.field()) + " among them) can be read there: the "
@@ -944,9 +1078,8 @@ public final class CatalogueCheck {
                     ? cut.holdsOnCut()
                             ? ", so this drop rule drops them whatever they hold"
                             : ", so this drop rule never drops them"
-                    : "") + " (on " + cut.decided() + " of them otherwise than read whole). Recorded, worth a look: "
-                   + "the user's choice for long values, asked by draft_translation_mapping, decides those records "
-                   + "(kept whole, the condition reads them; cut, it can't)";
+                    : "") + " (on " + cut.decided() + " of them otherwise than read whole). " + choice + "those "
+                   + "records (kept whole, the condition reads them; cut, it can't)";
         }
 
         private String truncateLength() {
@@ -1590,9 +1723,10 @@ public final class CatalogueCheck {
     // --------------------------------------------------------------------------------
 
 
-    // A held field processing's cut leaves unreadable, as a condition finds it: the records it is cut on, of them those
-    // where the condition goes otherwise than read whole, and whether it holds on them as cut.
-    private record HeldCutFound(String held, int records, int decided, boolean holdsOnCut) {
+    // What processing's cut does to a condition (HeldCut's kinds): the field cut (the held one, or its own), the
+    // records it is cut or near the cut on, of them those where the condition goes otherwise than read whole, and
+    // whether it holds on them as cut.
+    private record CutFound(String kind, String held, int records, int decided, boolean holdsOnCut) {
 
     }
 }
