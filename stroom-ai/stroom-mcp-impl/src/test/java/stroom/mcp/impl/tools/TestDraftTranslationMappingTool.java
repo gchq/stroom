@@ -30,10 +30,12 @@ import stroom.util.json.JsonUtil;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -1090,6 +1092,44 @@ class TestDraftTranslationMappingTool {
                 .extractingByKey("cut_loses").asString().contains("inside 'event' (1 sample record)"));
     }
 
+    @Test
+    void binaryDataIsRecommendedLeftOutAndLeftOutItsEntriesWritingItsMediaTypeAndLength() {
+        // Decided by the user 2026-12-03: a long value of binary data (an image's data URI) may be left out, each
+        // written as its media type and length; recommended where a long field's values are binary.
+        final byte[] bytes = new byte[30_000];
+        new Random(1203).nextBytes(bytes);
+        final String image = "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes);
+        final String lines = "{\"time\": \"2026-10-01T10:00:00.000Z\", \"user\": \"bob\", \"url\": \"https://x/a\"}\n"
+                             + "{\"time\": \"2026-10-01T10:01:00.000Z\", \"user\": \"carol\", \"url\": \""
+                             + image + "\"}\n";
+        Mockito.when(world.sampleStreamTexts.read(List.of(25L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 25", lines), List.of()));
+        world.forms = true;
+        world.answers.put(LONG_VALUES_QUESTION, "Leave the binary data out (write each value's media type and length)");
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(25), "build", "acme-v1"));
+
+        assertThat(draft).as("draft: %s", draft).doesNotContainKey("error");
+        assertThat(world.asked).filteredOn(asked -> asked.startsWith(LONG_VALUES_QUESTION)).singleElement()
+                .asString().contains("or leave the binary data out?", "'url' (1 sample record) holds binary data "
+                                                                      + "(image/png, 30.0 KB): leave out recommended.",
+                        "Recommended: leave the binary data out");
+        final String form = String.valueOf(world.formsShown.getLast());
+        assertThat(form.indexOf("Leave the binary data out")).isLessThan(form.indexOf("Keep them whole"));
+        assertThat(world.world.records().longValues("acme-v1")).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "leave_out").containsEntry("limit", 90_000)
+                .containsEntry("left_out", List.of("url")));
+        // The entry reading it writes its media type and length.
+        assertThat(String.valueOf(draft.get("mapping"))).contains("field=url, transform=leave_out");
+        assertThat(String.valueOf(draft.get("notes"))).contains("The user chose to leave the binary data out",
+                "jsonParser.stringTruncateLength to 90000");
+        assertThat(LongValues.cutLength(world.world.records(), "acme-v1")).isEqualTo(90_000);
+        assertThat(LongValues.accepted(world.world.records(), "acme-v1")).isEmpty();
+        assertThat(LongValues.documented(world.world.records(), "acme-v1")).hasValueSatisfying(said ->
+                assertThat(said).contains("Binary data longer than the JSON parser's default limit (url) is left out",
+                        "[left out: image/png, 6370070 characters]", "Open items"));
+    }
+
     // A JSON line whose event field holds JSON text, as a logger writes it.
     private static String heldEvent(final String user, final String action, final String detail) {
         return JsonUtil.writeValueAsString(Map.of("time", "2026-10-01T10:00:00.000Z", "event",
@@ -1117,7 +1157,7 @@ class TestDraftTranslationMappingTool {
         assertThat(world.call(tool, Map.of("stream_ids", List.of(22), "long_values", "cut")))
                 .extractingByKey("error").asString().contains("give build=");
         assertThat(world.call(tool, Map.of("stream_ids", List.of(22), "build", "acme-v1", "long_values", "trim")))
-                .extractingByKey("error").asString().contains("long_values is whole", "or cut");
+                .extractingByKey("error").asString().contains("long_values is whole", "or leave_out");
     }
 
     @Test

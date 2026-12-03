@@ -128,7 +128,10 @@ public record FieldMapping(String path,
     /// The transforms an input may be given.
     public static final List<String> TRANSFORMS = List.of("lower", "upper", "trim", "strip_domain", "domain",
             "digits", "unescape_quotes", "unescape_backslashes", "strip_control", "clean", Pairs.URL_DECODE,
-            FieldMapping.NO_TRANSFORM);
+            FieldMapping.LEAVE_OUT, FieldMapping.NO_TRANSFORM);
+    /// The transform writing a long value of binary data as its media type and length, not the value
+    /// (`BinaryText.leftOut`, the user's `long_values` choice to leave binary data out, 2026-12-03).
+    public static final String LEAVE_OUT = "leave_out";
     /// The transform saying none is wanted where the draft would give one by default ([Pairs#URL_DECODE] for pairs
     /// joined by `&`): the value as written.
     public static final String NO_TRANSFORM = "none";

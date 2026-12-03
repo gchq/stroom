@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.MappingValidationException;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.TranslationMapping;
+import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.NameValueLists;
@@ -1118,6 +1119,7 @@ final class PlacementCheck {
             case "unescape_quotes" -> value.replace("\"\"", "\"");
             case "unescape_backslashes" -> ESCAPED.matcher(value).replaceAll("$1");
             case Pairs.URL_DECODE -> Pairs.urlDecoded(value);
+            case FieldMapping.LEAVE_OUT -> BinaryText.leftOut(value);
             default -> value;
         };
     }

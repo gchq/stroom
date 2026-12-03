@@ -228,13 +228,13 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                                      + "meta:NAME for each record's own (|ZONE the "
                                                                      + "default); asked in a form when left out, "
                                                                      + "once a build (a redraft reuses it).")
-                        .addEnumProperty(LongValues.ARG, List.of(LongValues.WHOLE, LongValues.CUT), "JSON "
-                                                                  + "string values longer than Stroom's JSON "
-                                                                  + "parser keeps (10,000 characters): whole (its "
-                                                                  + "stringTruncateLength raised past them) or cut, "
-                                                                  + "as the user chose; recorded for the build "
-                                                                  + "(stepping and processing follow it); asked in a "
-                                                                  + "form when left out.")
+                        .addEnumProperty(LongValues.ARG, LongValues.CHOICES, "JSON string values longer than "
+                                                             + "Stroom's JSON parser keeps (10,000 characters): "
+                                                             + "whole (its stringTruncateLength raised past them), "
+                                                             + "cut, or leave_out (binary data written as its media "
+                                                             + "type and length), as the user chose; recorded for "
+                                                             + "the build (stepping and processing follow it); "
+                                                             + "asked in a form when left out.")
                         .addIntegerProperty(CONTINUATION_LINES_ARG, "Records with stack traces: the most lines of "
                                                                     + "each its Event keeps, as the user chose (0: "
                                                                     + "all of it); asked in a form when left out.")

@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 
@@ -387,6 +388,9 @@ public final class XPathText {
             // A form's or query string's encoding read (Stroom's decode-url: %XX as its byte, + as a space), a value
             // decode-url can't read (a % not before two hexadecimal digits) left as written; each value of a
             // sequence, so an empty one gives none.
+            // A long value of binary data as its media type and length (the user's long_values choice to leave it
+            // out).
+            case FieldMapping.LEAVE_OUT -> BinaryText.leftOutExpression(one);
             case Pairs.URL_DECODE -> "(for $v in " + one + " return if (matches($v, " + literal(Pairs.NOT_URL_ENCODED)
                                      + ")) then string($v) else stroom:decode-url(string($v)))";
             default -> one;

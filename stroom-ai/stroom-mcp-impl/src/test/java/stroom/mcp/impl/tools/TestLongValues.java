@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.sample.JsonStringValues;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -188,5 +189,66 @@ class TestLongValues {
         assertThat(LongValues.answers(longest, cut).values()).first().isEqualTo(LongValues.WHOLE);
         assertThat(cut.getFirst().lostWhenCut()).contains("'body' (4 sample records): drop rule Noise's condition "
                                                           + "on body (goes otherwise as cut on 2 sample record(s))");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void leavingOutGivesEachEntryReadingABinaryFieldTheTransformInGroupsTooAndSaysWhatIsUnmapped() {
+        final Map<String, Object> url = new LinkedHashMap<>(Map.of("path", "Data", "data_name", "url", "field",
+                "url"));
+        final Map<String, Object> other = new LinkedHashMap<>(Map.of("path", "Data", "data_name", "n", "field",
+                "name", "transform", "lower"));
+        final Map<String, Object> files = new LinkedHashMap<>(Map.of("path", "Data", "for_each", Map.of("array",
+                "files"), "fields", List.of(url, other)));
+        final Map<String, Object> messages = new LinkedHashMap<>(Map.of("path", "EventDetail/Unknown/Data",
+                "for_each", Map.of("array", "messages"), "fields", List.of(files)));
+        final Map<String, Object> body = new LinkedHashMap<>(Map.of("path", "Data", "field", "request.body",
+                "transform", "trim"));
+        final Map<String, Object> mapping = Map.of("events", List.of(Map.of("name", "r", "fields",
+                List.of(messages, body))));
+        final Map<String, Object> result = new LinkedHashMap<>(Map.of("notes", List.of()));
+
+        LongValues.leaveOut(mapping, List.of("messages[].files[].url", "request.body", "avatar"), result);
+
+        assertThat(url).containsEntry("transform", "leave_out");
+        assertThat(other).containsEntry("transform", "lower");
+        assertThat(body).containsEntry("transform", "trim");
+        assertThat((List<String>) result.get("notes")).anySatisfy(note -> assertThat(note)
+                        .contains("'messages[].files[].url' have transform leave_out"))
+                .anySatisfy(note -> assertThat(note).startsWith("'request.body' read with another transform"))
+                .anySatisfy(note -> assertThat(note).startsWith("'avatar' (binary data the user chose to leave out) "
+                                                                + "is read by no entry"));
+    }
+
+    @Test
+    void aBinaryFieldIsSaidSoAndLeavingItOutIsOfferedFirst() {
+        final List<Map<String, Object>> longest = List.of(Map.of("field", "url", "length", 40_000, "records", 2,
+                JsonStringValues.BINARY, "image/png, 30.0 KB"), Map.of("field", "body", "length", 12_000));
+        final List<LongValues.LongField> fields = LongValues.LongField.of(longest, Map.of("input", "json"),
+                Map.of());
+
+        assertThat(fields.getFirst().isBinary()).isTrue();
+        assertThat(fields.get(1).isBinary()).isFalse();
+        assertThat(LongValues.question(longest, fields)).contains("or leave the binary data out?",
+                "'url' (2 sample records) holds binary data (image/png, 30.0 KB): leave out recommended.",
+                "'body' (1 sample record) is free text");
+        assertThat(LongValues.answers(longest, fields)).hasSize(3).containsValues(LongValues.WHOLE, LongValues.CUT)
+                .values().first().isEqualTo(LongValues.LEAVE_OUT);
+        // With no binary field, leaving out isn't offered.
+        assertThat(LongValues.answers(longest.subList(1, 2), LongValues.LongField.of(longest.subList(1, 2),
+                Map.of(), Map.of())).values()).containsExactly(LongValues.CUT, LongValues.WHOLE);
+    }
+
+    @Test
+    void leftOutValuesAreReadWholeByTheCheckAndThePipeline() {
+        pipelines.world.records().rememberLongValues(PipelineWorld.BUILD, Map.of("choice", "leave_out", "limit",
+                90_000, "longest", 40_000, "fields", List.of("url"), "left_out", List.of("url"), "recorded",
+                "2026-12-03"));
+
+        assertThat(LongValues.cutLength(pipelines.world.records(), PipelineWorld.BUILD)).isEqualTo(90_000);
+        assertThat(LongValues.accepted(pipelines.world.records(), PipelineWorld.BUILD)).isEmpty();
+        assertThat(LongValues.stillCut(pipelines.world.records(), PipelineWorld.BUILD)).isPresent();
+        assertThat(LongValues.parserLimit(pipelines.world.records(), PipelineWorld.BUILD, Map.of("p", "JSONParser"),
+                Map.of())).isPresent();
     }
 }

@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.AwkwardValues;
+import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.validation.XmlTrees;
 
 import net.sf.saxon.expr.XPathContext;
@@ -131,6 +132,27 @@ class TestXPathText {
         // none is no transform at all.
         assertThat(XPathText.transformExpression(FieldMapping.NO_TRANSFORM, "$v")).isEqualTo("$v");
         assertThat(FieldMapping.TRANSFORMS).contains(Pairs.URL_DECODE, FieldMapping.NO_TRANSFORM);
+    }
+
+    @Test
+    void leaveOutWritesWhatBinaryTextLeftOutGives() throws SaxonApiException {
+        // Decided by the user 2026-12-03: a long value of binary data written as its media type and length, the
+        // XSLT and the tools' checks alike.
+        final String expression = XPathText.transformExpression(FieldMapping.LEAVE_OUT, "$v");
+        final String png = "iVBORw0KGgo" + "AbCd".repeat(3000);
+        for (final String value : List.of("data:image/png;base64," + png, "data:,hello", "data:text/plain;charset="
+                                                                                         + "utf-8,hi", png,
+                "x".repeat(10_001), "x".repeat(10_000), "https://example.org/a.png", "")) {
+            assertThat(evaluateDecoding(expression, value)).as(value.substring(0, Math.min(40, value.length())))
+                    .isEqualTo(BinaryText.leftOut(value));
+        }
+        assertThat(BinaryText.leftOut("data:image/png;base64," + png)).isEqualTo("[left out: image/png, "
+                                                                                  + (22 + png.length())
+                                                                                  + " characters]");
+        assertThat(BinaryText.leftOut(png)).isEqualTo("[left out: image/png, " + png.length() + " characters]");
+        assertThat(BinaryText.leftOut("data:,hello")).isEqualTo("[left out: text/plain, 11 characters]");
+        assertThat(BinaryText.leftOut("short")).isEqualTo("short");
+        assertThat(FieldMapping.TRANSFORMS).contains(FieldMapping.LEAVE_OUT);
     }
 
     // The expression's value for $v, with stroom:decode-url as Stroom's DecodeUrl gives it; null for none.

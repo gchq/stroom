@@ -199,9 +199,15 @@ public final class JsonStringValues {
     /// @param longest The longest values, as [#longStrings] gives them.
     /// @return What the parser does with them, and how to record the user's choice.
     public static String askNote(final List<Map<String, Object>> longest) {
+        final boolean binary = longest.stream().anyMatch(entry -> entry.get(BINARY) != null);
         return longStringsHead(longest, DEFAULT_TRUNCATE_LENGTH) + " Ask the user whether to keep them whole or "
-               + "cut them, and draft again with build= and long_values=whole or long_values=cut, which records "
-               + "the choice for the build's stepping and processing. " + MAX_LENGTH + " " + MAX_STRING_LENGTH;
+               + "cut them" + (binary
+                ? " (or, as recommended for the binary data, leave it out: each value written as its media type "
+                  + "and length)"
+                : "") + ", and draft again with build= and long_values=whole or long_values=cut" + (binary
+                ? " or long_values=leave_out"
+                : "") + ", which records the choice for the build's stepping and processing. " + MAX_LENGTH + " "
+               + MAX_STRING_LENGTH;
     }
 
     /// The note once the user chose to keep the values whole.
@@ -219,6 +225,20 @@ public final class JsonStringValues {
                   + parserLimit + ").";
         return longStringsHead(longest, DEFAULT_TRUNCATE_LENGTH) + " The user chose to keep them whole: " + set
                + " " + MAX_STRING_LENGTH;
+    }
+
+    /// The note once the user chose to leave binary data out.
+    ///
+    /// @param longest     The longest values, as [#longStrings] gives them.
+    /// @param parserLimit The `stringTruncateLength` the build's pipelines get, or null when none is known.
+    /// @return What the parser does with them, and what the mapping and the tools do.
+    public static String leaveOutNote(final List<Map<String, Object>> longest, final Integer parserLimit) {
+        return longStringsHead(longest, DEFAULT_TRUNCATE_LENGTH) + " The user chose to leave the binary data out: "
+               + "each entry reading it has transform leave_out (its media type and length written, not the value), "
+               + "and " + (parserLimit == null
+                ? "the pipeline's jsonParser.stringTruncateLength is to be set past the longest value"
+                : "create_pipeline sets the build's jsonParser.stringTruncateLength to " + parserLimit) + ", so the "
+               + "lengths are true and the rest is read whole. " + MAX_STRING_LENGTH;
     }
 
     /// The note once the user chose to cut the values.
