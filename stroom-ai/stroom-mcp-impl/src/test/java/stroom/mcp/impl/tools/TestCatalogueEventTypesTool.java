@@ -525,6 +525,35 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aChangeDroppingWaysAnEventTypeWasRecognisedBySaysSo() {
+        // Eval case 140 (2026-12-03): a change's recognised_by replaces the list (by design), and an agent sending
+        // one new way dropped the others without knowing it.
+        final Map<String, Object> sessions = withKeys(type("Authenticate-Session", "Authenticate", "high", null),
+                "recognised_by", List.of(way("login"), way("logout"), way("export")));
+        propose(List.of(sessions));
+
+        final Map<String, Object> changed = propose(List.of(Map.of("op", "change", "type_id",
+                "Authenticate-Session", "recognised_by", List.of(way("login")))));
+        final Map<String, Object> kept = propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Session",
+                "recognised_by", List.of(way("login"), way("logout")), "description", "Sessions")));
+
+        assertThat(changed).containsEntry("recorded", true);
+        assertThat((List<?>) changed.get("ways_dropped")).singleElement().asString()
+                .startsWith("Authenticate-Session: 2 of its 3 ways dropped by this change (send them in "
+                            + "recognised_by to keep them): ")
+                .contains("logout", "export");
+        // Ways only added, and a change not giving recognised_by: nothing said.
+        assertThat(kept).doesNotContainKey("ways_dropped");
+        assertThat(propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Session", "description",
+                "Logons")))).doesNotContainKey("ways_dropped");
+    }
+
+    // A way recognising records by their action's value.
+    private static Map<String, Object> way(final String action) {
+        return Map.of("when", List.of(Map.of("field", "action", "equals", action)), "names", List.of());
+    }
+
+    @Test
     void timelineRolesAreFilledFromTheSchemaAndTheRestAskedInTheSetsForm() {
         // Logon and Export are settled by the schema's table; an Authenticate Action it doesn't name isn't.
         propose(List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"),

@@ -88,4 +88,38 @@ class TestCatalogueProposals {
         assertThat(applied.refused()).singleElement().satisfies(refused -> assertThat(refused.why())
                 .contains("isn't Verb-Object"));
     }
+
+    // Eval case 140 (2026-12-03): a change's recognised_by replaces the list, by design; the ways it drops are said.
+    @Test
+    void theWaysAChangeDropsAreSaidPerEventType() {
+        final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
+        final Map<String, Object> add = Map.of(
+                "op", "add",
+                "type_id", "Authenticate-Logon",
+                "title", "Logon",
+                "event_detail", "Authenticate",
+                "recognised_by", List.of(way("a"), way("b"), way("c"), way("d"), way("e"), way("f"), way("g")),
+                "basis", "documentation");
+        final Catalogue before = CatalogueProposals.apply(empty, List.of(add)).catalogue();
+        final List<Map<?, ?>> change = List.of(Map.of("op", "change", "type_id", "authenticate-logon",
+                "recognised_by", List.of(way("a"), way("z"))));
+        final Catalogue after = CatalogueProposals.apply(before, change).catalogue();
+
+        assertThat(CatalogueProposals.droppedWays(before, after, change)).singleElement().asString()
+                .startsWith("Authenticate-Logon: 6 of its 7 ways dropped by this change (send them in recognised_by "
+                            + "to keep them): [")
+                .contains("\"b\"", "\"f\"").doesNotContain("\"g\"").endsWith(" and 1 more");
+        // Nothing dropped; no recognised_by given; an add or remove; an event type not in the catalogue.
+        assertThat(CatalogueProposals.droppedWays(before, before, change)).isEmpty();
+        assertThat(CatalogueProposals.droppedWays(before, after, List.of(Map.of("op", "change", "type_id",
+                "Authenticate-Logon", "title", "x")))).isEmpty();
+        assertThat(CatalogueProposals.droppedWays(before, empty, List.of(Map.of("op", "remove", "type_id",
+                "Authenticate-Logon")))).isEmpty();
+        assertThat(CatalogueProposals.droppedWays(before, after, List.of(Map.of("op", "change", "type_id",
+                "Other-Thing", "recognised_by", List.of())))).isEmpty();
+    }
+
+    private static Map<String, Object> way(final String action) {
+        return Map.of("when", List.of(Map.of("field", "action", "equals", action)), "names", List.of());
+    }
 }

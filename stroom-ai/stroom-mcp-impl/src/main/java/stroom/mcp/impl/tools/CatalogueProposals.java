@@ -22,9 +22,11 @@ import stroom.ai.impl.tools.catalogue.CatalogueOrder;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.catalogue.TypeIds;
+import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.generation.MappingError;
 import stroom.ai.impl.tools.generation.ModelReader;
+import stroom.ai.impl.tools.sample.ToolJson;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -70,6 +72,9 @@ final class CatalogueProposals {
                                                        + "with all its keys";
     private static final List<String> OPS = List.of(ADD, CHANGE, REMOVE, CatalogueAcrossGroups.ADOPT);
     private static final String STATUS = "status";
+    private static final String RECOGNISED_BY = "recognised_by";
+    // The most dropped ways a note shows of one event type.
+    private static final int MAX_DROPPED_SHOWN = 5;
     private static final String BASIS = "basis";
 
     private CatalogueProposals() {
@@ -148,6 +153,49 @@ final class CatalogueProposals {
                 : catalogue.catchAll();
         return new Applied(new Catalogue(CatalogueOrder.ordered(types), catchAll, catalogue.scope(),
                 catalogue.checkedFeeds()), refused, appliedTypeIds);
+    }
+
+    /// The ways of recognising its records that a change's recognised_by dropped from each event type (decided by the
+    /// user 2026-12-03, eval case 140): a change replaces each key it gives, recognised_by the whole list, by design;
+    /// an agent sending only a new way loses the others without knowing it.
+    ///
+    /// @param before    The catalogue before the proposals.
+    /// @param after     The catalogue they made.
+    /// @param proposals The proposals.
+    /// @return A note per event type whose change dropped ways (none where none did), in the proposals' order.
+    static List<String> droppedWays(final Catalogue before, final Catalogue after, final List<Map<?, ?>> proposals) {
+        final List<String> out = new ArrayList<>();
+        final List<String> seen = new ArrayList<>();
+        for (final Map<?, ?> proposal : proposals) {
+            final String typeId = text(proposal.get(TYPE_ID));
+            if (!CHANGE.equalsIgnoreCase(ToolText.str(proposal.get(OP)).strip()) || typeId == null
+                || !proposal.containsKey(RECOGNISED_BY) || seen.contains(typeId.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            seen.add(typeId.toLowerCase(Locale.ROOT));
+            final int was = at(before.eventTypes(), typeId);
+            final int is = at(after.eventTypes(), typeId);
+            if (was < 0 || is < 0) {
+                continue;
+            }
+            final List<Way> had = before.eventTypes().get(was).recognisedBy();
+            final List<Map<String, Object>> has = after.eventTypes().get(is).recognisedBy().stream()
+                    .map(Way::toJson)
+                    .toList();
+            final List<Map<String, Object>> dropped = had.stream()
+                    .map(Way::toJson)
+                    .filter(way -> !has.contains(way))
+                    .toList();
+            if (!dropped.isEmpty()) {
+                out.add(after.eventTypes().get(is).typeId() + ": " + dropped.size() + " of its " + had.size()
+                        + " ways dropped by this change (send them in recognised_by to keep them): "
+                        + ToolJson.dumpsCompact(dropped.stream().limit(MAX_DROPPED_SHOWN).toList())
+                        + (dropped.size() > MAX_DROPPED_SHOWN
+                        ? " and " + (dropped.size() - MAX_DROPPED_SHOWN) + " more"
+                        : ""));
+            }
+        }
+        return out;
     }
 
     // An event type added; why not, or null.

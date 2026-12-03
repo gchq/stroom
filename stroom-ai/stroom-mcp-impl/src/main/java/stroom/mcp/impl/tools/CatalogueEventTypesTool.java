@@ -1106,6 +1106,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (!across.isEmpty()) {
                 result.put("across_groups", across);
             }
+            // A change's recognised_by replaces the list: the ways it dropped said (eval case 140, 2026-12-03).
+            final List<String> dropped = CatalogueProposals.droppedWays(calling.catalogue(), kept, proposals);
+            if (!dropped.isEmpty()) {
+                result.put("ways_dropped", dropped);
+            }
         } else if (marked || wasMarked) {
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), kept, confirmingNow);
         }
