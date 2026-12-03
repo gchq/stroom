@@ -4909,7 +4909,44 @@ failed read never counts towards covered, in a window or a spread: a spread's `c
 been read whole but the 1 unreadable (Stroom couldn't read them)`, and its saturation counts only the streams read.
 Refused: `latest_hours` with `from`/`to`; `from` not before `to` (an empty window, or one ending before it
 starts); a time that isn't ISO; a window with `stream_ids`, `find` or `max_streams`; no streams created in the
-window; more than 5,000 streams in it (a narrower window).
+window. A window holding more than the most a sample reads (`ai.sampling.surveyMaxStreams`, default 1,000; it was
+refused past 5,000) has that many read, spread evenly over its time (`SurveySamples.spread`: the first stream of each
+of that many equal slices of it, the newest in place of the last slice's first, then, where slices held none, the rest
+spread through those left; past 10,000 streams, one found in each slice by its own search), and says so (`window`'s
+`streams_in_window`; `coverage`: `every one of the 1,000 stream(s) spread over the 2,345 created in ...`).
+
+**The build's sample** (decided by the user, 2026-12-03; seen in user testing: a 24-hour window of about 1,000
+streams surveyed, and the catalogue then read its newest 5 and processing 10 streams the agent picked). A build's
+first survey call of an existing feed (no `stream_ids`, `find`, `max_streams` or window; the feed not one the build
+made; more than 20 streams; no survey begun before samples were chosen) asks the user which sample to read
+(`SurveySamples`, `Consent.chooseOrTypeEach`): "Streams spread over the feed's life (recommended)" (the default) or
+"The latest 24 hours" (ending at the feed's newest stream), or their own number of streams or hours ("800 streams",
+"48 hours", "2 days"). The message gives each option's numbers, so the form stays the same one while streams arrive:
+the streams it reads of the feed's (or the period's), their average size (their `Raw Size`; where none has one, the
+first three streams measured through their parts, said `measured`), about how much text that is and, once this node
+has surveyed something, an estimated time from how fast its surveys have read (an estimate, said so). The cap
+recommended is as many streams as the reading budget holds (`ai.sampling.surveyBudgetMb`, default 1,000 MB of text) at
+the cost of a stream (its average size, up to `maxCharsPerStream`), at least 20, no more than the scope holds or the
+ceiling (`ai.sampling.surveyMaxStreams`, default 1,000). More than recommended is read as asked (the cost said); more
+than the ceiling is cut to it (`cut`). An answer naming no number is refused, nothing read. Without forms the call
+reads nothing and says the options; the agent asks in the chat and calls with `max_streams` or `latest_hours`. A
+call that names the sample (`max_streams`, or a window) skips the form. The sample is kept in the build record at
+once (`survey_samples`, by feed: `kind` (`streams` or `period`), `how`, `streams`, `streams_in_scope`,
+`recommended`, `said`, `cost`, `cut`; a number's `stream_ids`, picked once spread over the feed's life; a period's
+`hours` and `ends`), and the survey's later calls read it, as many streams a call as the time allows (up to 1,000),
+read whole as a window's are, until every one is read (`coverage`: `covered: every one of the 25 stream(s) of the
+build's sample (25 streams spread over the feed's life) read`). A `max_streams` other than the kept number picks a new
+sample of that many. Each call says `sample` (`chosen`, `how`, `streams_in_scope`, `recommended`, `reading`, `cost`,
+`from`/`to` for a period, `note`: `2,345 streams in the period; 1,000 read, spread over them`; for a number, its
+`read` and `left` too), which the survey state keeps (`SurveyDoc.SAMPLE`, without stream ids). Without a build, or for
+a survey begun before samples were chosen, the survey reads as before; `max_streams` above 100 is then spread in
+memory over the feed's listed streams.
+
+**Shape locations.** Each shape keeps a record in each of up to 3 streams (`Shapes.LOCATIONS`: `stream`, `part`,
+`record`, the first of its records seen in each), merged call by call in the survey state, each in another stream, at
+most 1,500 in all (past that, one a new shape); a stream gone since drops its locations. The plan's streams for the
+build (`StroomBuildFacts.combine`'s `streams`), and the catalogue's and translation's recorded sample, are the fewest
+streams holding every shape (`SampleCover`), not the newest 10.
 
 **What the streams read cover** (2026-12-02, asked for by the user: a spread over a feed's life can land mostly on
 off-peak streams with little user activity, and nothing said so). Every call reading a feed's streams (not a build's
@@ -4959,8 +4996,8 @@ streams and couldn't be stepped. Kinds the user chose to leave untranslated (`se
 locations carry `expect: none`. The doc's format is stored data, so it changes only in ways a survey doc already
 kept still reads (see `SurveyDoc` under "Sample analysis").
 
-* **Arguments**: `feed` (or `stream_ids`), `stream_type` (default Raw Events), `stream_ids`, `max_streams` (1 to 100,
-  default 10), `skip_stream_ids`, `known_signatures`, `max_chars_per_stream` (1,000 to 5,000,000; each part's
+* **Arguments**: `feed` (or `stream_ids`), `stream_type` (default Raw Events), `stream_ids`, `max_streams` (1 or more,
+  cut to `ai.sampling.surveyMaxStreams`; default 10 a call, or a build's sample), `skip_stream_ids`, `known_signatures`, `max_chars_per_stream` (1,000 to 5,000,000; each part's
   head, its own), `max_parts_per_stream` (1 to 20; default every part, up to 20 spread through the stream, for
   `stream_ids` and a feed's last streams, which are read whole, else 3: seen in testing, a feed's latest streams
   uploaded again as one stream of five parts was surveyed through three), `max_records_per_stream` (10 to 10,000), `examples_per_shape` (1 to 10,
@@ -5405,7 +5442,11 @@ streams). A survey refused for nothing readable lets cataloguing go on from the 
 **The records.** The build's scope's records (its source type group: `SampleStreamTexts.scoped`, `scope` in the
 result), from `stream_ids`, else the build's recorded sample (`RecordedSample`, which build_translation_xslt reads
 too): the streams the catalogue was last checked against, else the build's newest five raw sample streams, else (a
-build on an existing feed) the survey's example streams, those the plan names (was: the oldest five it read); with
+build on an existing feed) the fewest of the survey's streams holding every shape it found, up to 20 (`SampleCover`, a
+greedy set cover over each shape's locations and examples, only the scope's examples for a build with a source type
+scope; 2026-12-03, decided by the user: the newest few missed most of a 24-hour sample's kinds), those the plan names
+too; the result's `sample_streams` says which and how many shapes they hold (`streams`, `shapes_held`, `shapes`,
+`said`) when they are the cover; with
 the `splitter` given, else the
 build's saved Data Splitter (`read_with`); at most 20 `stream_ids` a call, the rest said in `stream_ids_cut`
 (2026-12-03). What a call derives from the texts (the draft, the records as processing reads them, those listed
@@ -5914,7 +5955,15 @@ Creates a processor filter on a pipeline in a build (`ProcessorFilterWrites.mana
 by reference (`IS_DOC_REF`), so Stroom keeps the dependency and a renamed feed is still the one selected. A build on
 an existing feed whose survey isn't covered yet is refused (`BuildPlan.uncovered`: the plan's `covered` step to do),
 saying to survey on, the user asked whether to read deeper or choosing to stop (asked for by the user: seen in chat
-163, a feed processed and called complete while its survey said NOT COVERED). Two scopes:
+163, a feed processed and called complete while its survey said NOT COVERED). Two scopes. Given neither, a
+translation pipeline (not an indexing one) processes the build's whole survey sample (decided by the user,
+2026-12-03; `survey_feed`'s "The build's sample"): a number of streams as their `stream_ids`, a period as a feed scope
+over its ends (`created_after` the millisecond after the latest hours' start, which they leave out; `created_before`
+its end), allowed by the survey-window rule below as it starts with the survey's; the form and reply say `sample`
+(`the build's survey sample of feed ACME: 25 streams spread over the feed's life`). A build with samples of several
+feeds is refused, naming them; one with none is refused as before. The plan's `processed` step proposes the call with
+`pipeline_uuid` alone where the build has a sample (`BuildPlan.CallArgs.sample`, from the combined survey's
+`survey_sample`), else the sample streams:
 
 * **Sample** (`stream_ids`): exactly those streams, up to `stroom.ai.builds.maxProcessingTasks` tasks at once (4 by
   default, `ProcessorFilterWrites.buildMaxTasks`). Streams the pipeline already processed (it
@@ -5984,7 +6033,8 @@ data stream, index or alias made by something else; `ExistingIndexes` over `Elas
 an existing empty index, or one that can't be looked up, is indexed into with a line in the approval.
 `index_dropped=true` is checked again: an index still holding documents gets `index_exists`.
 
-* **Arguments**: `pipeline_uuid` (required), `stream_ids` or `feed` (exactly one), `stream_type`, `created_after`
+* **Arguments**: `pipeline_uuid` (required), `stream_ids` or `feed` (exactly one; neither: the build's survey
+  sample), `stream_type`, `created_after`
   and `created_before` (ISO; without an offset taken as UTC; a feed scope's only), `priority` (1 to 100, default
   10), `source_pipeline_uuid`, `index_dropped`, `template_committed_by_user`.
 * **Returns**: `filter_id`, `pipeline`, `scope` (a feed's `streams created from <start> to <end>`), `window` (a feed
@@ -7661,8 +7711,8 @@ through the model. A call runs in this order:
    the agent read them through raw XPath to get past the check, which then checked none of them. `sample: []` is
    no sample. A save (`build`, or `uuid`) given neither `sample` nor `stream_ids` is checked against the build's
    recorded sample (`RecordedSample`, as catalogue_event_types reads it): the streams the catalogue was checked
-   against, else the build's own sample streams (the newest five), else the survey's example streams (those the plan
-   names for the catalogue), a warning naming them; a build with none is refused, asking for `stream_ids` or
+   against, else the build's own sample streams (the newest five), else the fewest of the survey's streams holding
+   every shape it found (those the plan names for the catalogue), a warning naming them; a build with none is refused, asking for `stream_ids` or
    `sample`. A save checked on other streams, or on sample text, than the catalogue's says so in a warning (its event
    types were judged on the catalogue's; 2026-12-02, live-data review: once the survey read on, the save was checked
    on the newest streams it named, which the catalogue never judged). A save whose check read no record is a problem (`no sample record was checked`, with the reader's
