@@ -8446,6 +8446,9 @@ Stroom renders a Documentation doc's Markdown with showdown, unsanitised (a sand
 images and links render), so no markup from the data or the agent reaches it (`MarkdownHtml`). In the generated
 sections each value from the data (sample values, examples, kind and rule names, source type groups, conditions'
 values) is inline code (`FieldDocs.sampleValue`, its backticks shown as quotes) or escaped (`&lt;` `&gt;` `&amp;`).
+Text holding code spans of its own (a condition's field and regex, a CEF Event path) is escaped outside them only
+(`MarkdownHtml.textOutsideCode`, 2026-12-03): showdown shows a code span's text as written, so `^<\d+>` escaped
+inside one read `^&lt;\d+&gt;`.
 And the whole doc as written (the agent's markdown with the generated sections and the change line) has every tag
 outside code spans and fenced code blocks escaped (`MarkdownHtml.escapeTags`): `<` starting a tag, comment,
 processing instruction or CDATA section becomes `&lt;`. The tools' own `<br>` line breaks, their hidden
@@ -10112,10 +10115,14 @@ element above them allowed to differ), as is a run of Data entries (`style.data_
 elements use is the XSLT's own `xsl:function` (`style.function_min_uses`, 2); a field read several times is a
 variable of its non-blank values declared just before its first use (`style.variables`); value maps shared or long
 are `xsl:map` variables read with `?`. An entry reading one field through a `map` with a `default` has the field's
-raw value written beside it as Data of its rule's action element, named after the field (`LogonType`), in every
-event of the rule, unless the rule already writes the field or a Data of that name (`MappedCodes`, decided by the
-user 2026-12-02, eval case 137: LogonType 5 written as Other, the 5 lost); `build_translation_xslt`'s sample check
-reads the mapping the same way, so it agrees. Shared XSLTs are imported for their named templates (`shared`: called in the
+raw value written beside it as Data, named after the field (`LogonType`), in every event, unless the mapping
+already writes the field or a Data of that name (`MappedCodes`, decided by the user 2026-12-02, eval case 137:
+LogonType 5 written as Other, the 5 lost). A code mapped inside EventDetail is Data of its rule's action element; one
+mapped elsewhere is Data of the nearest ancestor of its element the schema gives a Data (2026-12-03: a code mapped at
+EventSource/System/Environment is `EventSource/System/Data` in 4.1.0, `EventSource/Data` in 3.5.2), written once in
+the common entries for a common entry; where no ancestor takes a Data, the rule's action element. `build_translation_xslt`'s sample check and
+the documentation (`EventFieldDocs`, its From cell "`<field>` as read (the code mapped at `<path>`)") read the mapping
+the same way, so they agree. Shared XSLTs are imported for their named templates (`shared`: called in the
 element's place, with the parameters siblings pass; anything also mapped below that element is a problem, as it
 would be written twice) and functions (`functions`: the prefix bound). It is built in a small XML tree (`XmlElement`,
 `XmlComment`, `XmlInstruction`, `XmlNamespace`) and written by `XmlSerialiser`; `XmlParser` reads XML back.
