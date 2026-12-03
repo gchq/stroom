@@ -384,6 +384,11 @@ public final class XPathText {
             // A quote or a backslash escaped with a backslash, as one: key=value values quoted so keep the escape in
             // Stroom (a backslash before anything else is the source's own, kept).
             case "unescape_backslashes" -> "replace(" + one + ", '\\\\([\"\\\\])', '$1')";
+            // A form's or query string's encoding read (Stroom's decode-url: %XX as its byte, + as a space), a value
+            // decode-url can't read (a % not before two hexadecimal digits) left as written; each value of a
+            // sequence, so an empty one gives none.
+            case Pairs.URL_DECODE -> "(for $v in " + one + " return if (matches($v, " + literal(Pairs.NOT_URL_ENCODED)
+                                     + ")) then string($v) else stroom:decode-url(string($v)))";
             default -> one;
         };
     }

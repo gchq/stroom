@@ -33,8 +33,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// group's and each whole translation's XSLT is compared, byte for byte, with the one generated before (kept as test
 /// resources, written by the generator as it was at 6ecac82594, but for a held value's XML test, which since
 /// 2026-11-18 takes a text holding a document type declaration as no XML, as the tools do; and for the value read,
-/// which since 2026-11-18 is stripped of control characters before white space, as the tools strip it; and for held
-/// pairs, which since 2026-12-02 are told and read by the pair scanner's regexes, as the tools read them).
+/// which since 2026-11-18 is stripped of control characters before white space, as the tools strip it; for held
+/// pairs, which since 2026-12-02 are told and read by the pair scanner's regexes, as the tools read them; and for
+/// held pairs joined by `&`, whose values since 2026-12-03 stop at the next `&key=`, as the scanner reads them).
 class TestSingleReadingXsltUnchanged extends XsltRuns {
 
     private static final String COMMON_HREF = "uuid='c0000000-0000-0000-0000-000000000001', name='Held common'";

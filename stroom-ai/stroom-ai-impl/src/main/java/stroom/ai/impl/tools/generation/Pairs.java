@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.generation;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +72,13 @@ public final class Pairs {
     /// The styles of key=value pairs joined by `&` or `|` with no white space (a query string, `q=a+b&page=2`),
     /// each value read to the next of them or white space, by the separator.
     public static final Map<Character, String> JOINED = Map.of('&', "ampersands", '|', "pipes");
+    /// The transform reading a value of pairs joined by `&` as a form or query string encodes it: `%XX` as its byte,
+    /// `+` as a space (decided by the user 2026-12-03: the draft gives each such pair's entries it by default).
+    public static final String URL_DECODE = "url_decode";
+    /// A value [#URL_DECODE] leaves as written: a `%` not followed by two hexadecimal digits, which Stroom's
+    /// `decode-url` (Java's URLDecoder) can't read. XPath's dialect too, with no repetition of a group (Java's and
+    /// Saxon's regexes recurse a repetition, overflowing on a long value).
+    public static final String NOT_URL_ENCODED = "%([^0-9A-Fa-f]|[0-9A-Fa-f]([^0-9A-Fa-f]|$)|$)";
     /// Each style's regex, with `{key}` where the key goes: [#KEY_START] or the style's own start, then the body
     /// ([#BODIES]).
     public static final Map<String, String> PAIR_REGEX;
@@ -95,6 +104,7 @@ public final class Pairs {
     // A regex's special characters, escaped in a key (Group(s)) so it is read as written.
     private static final Pattern SPECIAL = Pattern.compile("([\\\\^$.|?*+()\\[\\]{}])");
     private static final Pattern ESCAPED = Pattern.compile("\\\\([\\\\^$.|?*+()\\[\\]{}])");
+    private static final Pattern NOT_URL_ENCODED_PATTERN = Pattern.compile(NOT_URL_ENCODED);
 
     static {
         final Map<String, String> starts = new LinkedHashMap<>();
@@ -254,6 +264,51 @@ public final class Pairs {
     /// @return The regex reading the key's value from where the key starts, its first group the value.
     public static String bodyRegex(final String style, final String key) {
         return BODIES.get(style).replace("{key}", SPECIAL.matcher(key).replaceAll("\\\\$1"));
+    }
+
+    /// @param value A value, or null.
+    /// @return It as [#URL_DECODE] reads it, as the XSLT reads it with Stroom's `decode-url`: `%XX` as its byte (as
+    /// UTF-8), `+` as a space; as written where a `%` isn't followed by two hexadecimal digits ([#NOT_URL_ENCODED]);
+    /// null for null.
+    public static String urlDecoded(final String value) {
+        if (value == null || NOT_URL_ENCODED_PATTERN.matcher(value).find()) {
+            return value;
+        }
+        // As Java's URL decoder decodes (which Stroom's decode-url calls): each run of %XX the bytes of UTF-8 text,
+        // each + a space, anything else as it is.
+        final StringBuilder out = new StringBuilder(value.length());
+        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int i = 0;
+        while (i < value.length()) {
+            final char c = value.charAt(i);
+            if (c == '%') {
+                bytes.reset();
+                while (i + 2 < value.length() && value.charAt(i) == '%') {
+                    bytes.write(Integer.parseInt(value.substring(i + 1, i + 3), 16));
+                    i += 3;
+                }
+                out.append(bytes.toString(StandardCharsets.UTF_8));
+            } else {
+                out.append(c == '+'
+                        ? ' '
+                        : c);
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    /// @param regex An extract entry's regex.
+    /// @return True if it reads a key's value of pairs joined by `&` ([#JOINED]), the first time it is given or a
+    /// later time.
+    public static boolean readsAmpersands(final String regex) {
+        if (regex == null) {
+            return false;
+        }
+        final String style = pairOf(regex).map(StyleAndKey::style)
+                .or(() -> occurrenceOf(regex).map(Occurrence::style))
+                .orElse(null);
+        return JOINED.get('&').equals(style);
     }
 
     /// @param regex An extract entry's regex.

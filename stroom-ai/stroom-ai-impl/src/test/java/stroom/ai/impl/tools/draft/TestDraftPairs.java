@@ -143,6 +143,50 @@ class TestDraftPairs extends DraftFixtures {
     }
 
     @Test
+    void pairsJoinedByAmpersandsAreReadUrlDecodedAndSaidSo() {
+        // Decided by the user 2026-12-03: a form body's or query string's pairs are URL-encoded, so each is read
+        // decoded by default (found: alice%40example.org written as it is).
+        final String text = IntStream.range(0, 6).mapToObj(n -> {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("time", "2026-11-20T10:0" + n + ":00Z");
+            record.put("host", "gw01");
+            record.put(BODY, "name=Alice+Smith&email=alice" + n + "%40example.org&comment=see+a%3Db+%26+c");
+            return ToolJson.dumps(record);
+        }).collect(Collectors.joining("\n"));
+        final Map<String, Object> draft = DraftMapping.draft(List.of(text), "Gateway", "Gateway", "Test", null, null,
+                null);
+
+        final Map<String, String> transforms = new LinkedHashMap<>();
+        rules(draft).values().forEach(rule -> JsonValues.maps(rule.get("fields")).forEach(entry -> {
+            if (entry.get("field") != null) {
+                transforms.put(String.valueOf(entry.get("field")), (String) entry.get("transform"));
+            }
+        }));
+        assertThat(transforms).containsEntry("name", "url_decode").containsEntry("email", "url_decode")
+                .containsEntry("comment", "url_decode");
+        assertThat(JsonValues.strings(draft.get("notes"))).anyMatch(note -> note.contains("joined by '&'")
+                                                                             && note.contains("url_decode")
+                                                                             && note.contains("transform none"));
+    }
+
+    @Test
+    void pairsJoinedOtherwiseAreReadAsWritten() {
+        final String text = IntStream.range(0, 6).mapToObj(n -> {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("time", "2026-11-20T10:0" + n + ":00Z");
+            record.put("host", "gw01");
+            record.put(BODY, "user=alice" + n + " url=/p?a=1&b=2 action=allow");
+            return ToolJson.dumps(record);
+        }).collect(Collectors.joining("\n"));
+        final Map<String, Object> draft = DraftMapping.draft(List.of(text), "Gateway", "Gateway", "Test", null, null,
+                null);
+
+        rules(draft).values().forEach(rule -> JsonValues.maps(rule.get("fields"))
+                .forEach(entry -> assertThat(entry.get("transform")).isNotEqualTo("url_decode")));
+        assertThat(JsonValues.strings(draft.get("notes"))).noneMatch(note -> note.contains("url_decode"));
+    }
+
+    @Test
     void keysAndFieldsStartingWithAnUnderscoreAreDataNamedWithoutIt() {
         // Decided by the user 2026-12-02: Stroom's Elasticsearch indexing drops any key starting with _.
         final String text = IntStream.range(0, 6).mapToObj(n -> {

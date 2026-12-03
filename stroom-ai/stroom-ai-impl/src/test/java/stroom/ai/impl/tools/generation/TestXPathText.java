@@ -19,14 +19,26 @@ package stroom.ai.impl.tools.generation;
 import stroom.ai.impl.tools.AwkwardValues;
 import stroom.ai.impl.tools.validation.XmlTrees;
 
+import net.sf.saxon.expr.XPathContext;
+import net.sf.saxon.lib.ExtensionFunctionCall;
+import net.sf.saxon.lib.ExtensionFunctionDefinition;
+import net.sf.saxon.om.Sequence;
+import net.sf.saxon.om.StructuredQName;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.QName;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XPathCompiler;
 import net.sf.saxon.s9api.XPathSelector;
 import net.sf.saxon.s9api.XdmAtomicValue;
+import net.sf.saxon.s9api.XdmItem;
+import net.sf.saxon.trans.XPathException;
+import net.sf.saxon.value.EmptySequence;
+import net.sf.saxon.value.SequenceType;
+import net.sf.saxon.value.StringValue;
 import org.junit.jupiter.api.Test;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,6 +114,40 @@ class TestXPathText {
         assertThat(FieldMapping.TRANSFORMS).contains("unescape_backslashes");
     }
 
+    @Test
+    void urlDecodeReadsAsPairsUrlDecodedReadsInJava() throws SaxonApiException {
+        // Decided by the user 2026-12-03: pairs joined by '&' read decoded, as Stroom's decode-url decodes (Java's
+        // URLDecoder: %XX as its byte, + as a space). The tools' reading (Pairs.urlDecoded) gives the same.
+        final String expression = XPathText.transformExpression(Pairs.URL_DECODE, "$v");
+        assertThat(expression).contains("stroom:decode-url(");
+        for (final String value : List.of("Alice+Smith", "alice%40example.org", "see+a%3Db+%26+c", "caf%C3%A9",
+                "plain", "100%", "100%+off", "a%4", "a%zz")) {
+            assertThat(evaluateDecoding(expression, value)).as(value).isEqualTo(Pairs.urlDecoded(value));
+        }
+        assertThat(evaluateDecoding(expression, "alice%40example.org")).isEqualTo("alice@example.org");
+        assertThat(evaluateDecoding(expression, "100%")).isEqualTo("100%");
+        // An empty sequence gives none, not an error.
+        assertThat(evaluateDecoding(XPathText.transformExpression(Pairs.URL_DECODE, "()"), "x")).isNull();
+        // none is no transform at all.
+        assertThat(XPathText.transformExpression(FieldMapping.NO_TRANSFORM, "$v")).isEqualTo("$v");
+        assertThat(FieldMapping.TRANSFORMS).contains(Pairs.URL_DECODE, FieldMapping.NO_TRANSFORM);
+    }
+
+    // The expression's value for $v, with stroom:decode-url as Stroom's DecodeUrl gives it; null for none.
+    private static String evaluateDecoding(final String expression, final String value) throws SaxonApiException {
+        final Processor processor = new Processor(false);
+        processor.registerExtensionFunction(new DecodeUrlStub());
+        final XPathCompiler compiler = processor.newXPathCompiler();
+        compiler.declareNamespace("stroom", "stroom");
+        compiler.declareVariable(new QName("v"));
+        final XPathSelector selector = compiler.compile(expression).load();
+        selector.setVariable(new QName("v"), new XdmAtomicValue(value));
+        final XdmItem item = selector.evaluateSingle();
+        return item == null
+                ? null
+                : item.getStringValue();
+    }
+
     private static String evaluate(final String expression, final String value) throws SaxonApiException {
         final Processor processor = new Processor(false);
         final XPathCompiler compiler = processor.newXPathCompiler();
@@ -109,5 +155,41 @@ class TestXPathText {
         final XPathSelector selector = compiler.compile(expression).load();
         selector.setVariable(new QName("v"), new XdmAtomicValue(value));
         return selector.evaluateSingle().getStringValue();
+    }
+
+
+    // Stroom's decode-url (DecodeUrl), as the pipeline registers it: one string, decoded by Java's URLDecoder; none
+    // where it can't be.
+    private static final class DecodeUrlStub extends ExtensionFunctionDefinition {
+
+        @Override
+        public StructuredQName getFunctionQName() {
+            return new StructuredQName("stroom", "stroom", "decode-url");
+        }
+
+        @Override
+        public SequenceType[] getArgumentTypes() {
+            return new SequenceType[]{SequenceType.SINGLE_STRING};
+        }
+
+        @Override
+        public SequenceType getResultType(final SequenceType[] suppliedArgumentTypes) {
+            return SequenceType.OPTIONAL_STRING;
+        }
+
+        @Override
+        public ExtensionFunctionCall makeCallExpression() {
+            return new ExtensionFunctionCall() {
+                @Override
+                public Sequence call(final XPathContext context, final Sequence[] arguments) throws XPathException {
+                    try {
+                        return new StringValue(URLDecoder.decode(arguments[0].head().getStringValue(),
+                                StandardCharsets.UTF_8));
+                    } catch (final IllegalArgumentException e) {
+                        return EmptySequence.getInstance();
+                    }
+                }
+            };
+        }
     }
 }

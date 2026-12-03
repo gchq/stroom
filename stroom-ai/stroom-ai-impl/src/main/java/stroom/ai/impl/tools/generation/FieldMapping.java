@@ -127,7 +127,11 @@ public record FieldMapping(String path,
 
     /// The transforms an input may be given.
     public static final List<String> TRANSFORMS = List.of("lower", "upper", "trim", "strip_domain", "domain",
-            "digits", "unescape_quotes", "unescape_backslashes", "strip_control", "clean");
+            "digits", "unescape_quotes", "unescape_backslashes", "strip_control", "clean", Pairs.URL_DECODE,
+            FieldMapping.NO_TRANSFORM);
+    /// The transform saying none is wanted where the draft would give one by default ([Pairs#URL_DECODE] for pairs
+    /// joined by `&`): the value as written.
+    public static final String NO_TRANSFORM = "none";
 
     // What a group entry can't have: an input or conversion of its own.
     private static final List<String> GROUP_REFUSES = List.of("field", "any_of", "join", "value", "xpath", "meta",

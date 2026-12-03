@@ -1367,6 +1367,8 @@ public final class DraftMapping {
             // the spec nests the delimited spec (a syslog body, an alternatives part).
             EscapedQuotes.undouble(spec, records, mapping, notes);
             EscapedQuotes.unescape(spec, records, mapping, notes);
+            // Pairs joined by '&' (a form body, a query string) are URL-encoded: read decoded by default.
+            UrlEncodedPairs.decode(mapping, notes);
             repeatedKeys();
             // Fields holding lists (a comma list, a JSON array of objects): a Data per item, not the whole list.
             // An old/new list's old key as the user said for the build (put in the notes by the draft's tool), else

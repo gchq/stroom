@@ -62,6 +62,32 @@ class TestPairs extends GenerationFixtures {
     }
 
     @Test
+    void aValueOfPairsJoinedByAmpersandsIsUrlDecodedAsStroomsDecodeUrlReadsIt() {
+        assertThat(Pairs.urlDecoded("Alice+Smith")).isEqualTo("Alice Smith");
+        assertThat(Pairs.urlDecoded("alice%40example.org")).isEqualTo("alice@example.org");
+        assertThat(Pairs.urlDecoded("see+a%3Db+%26+c")).isEqualTo("see a=b & c");
+        assertThat(Pairs.urlDecoded("caf%C3%A9")).isEqualTo("café");
+        assertThat(Pairs.urlDecoded("plain")).isEqualTo("plain");
+        assertThat(Pairs.urlDecoded("")).isEmpty();
+        assertThat(Pairs.urlDecoded(null)).isNull();
+        // A % decode-url can't read is left as written, + and all.
+        assertThat(Pairs.urlDecoded("100%")).isEqualTo("100%");
+        assertThat(Pairs.urlDecoded("100%+off")).isEqualTo("100%+off");
+        assertThat(Pairs.urlDecoded("a%4")).isEqualTo("a%4");
+        assertThat(Pairs.urlDecoded("a%zz")).isEqualTo("a%zz");
+    }
+
+    @Test
+    void aRegexReadingPairsJoinedByAmpersandsIsKnown() {
+        assertThat(Pairs.readsAmpersands(Pairs.pairRegex("ampersands", "email"))).isTrue();
+        assertThat(Pairs.readsAmpersands(Pairs.occurrenceRegex("ampersands", "email", 2))).isTrue();
+        assertThat(Pairs.readsAmpersands(Pairs.pairRegex("equals", "email"))).isFalse();
+        assertThat(Pairs.readsAmpersands(Pairs.pairRegex("pipes", "email"))).isFalse();
+        assertThat(Pairs.readsAmpersands("^(\\S+)$")).isFalse();
+        assertThat(Pairs.readsAmpersands(null)).isFalse();
+    }
+
+    @Test
     void aKeysNameHasNoUnderscoreAtEitherEnd() {
         assertThat(Pairs.keyName("_type")).isEqualTo("type");
         assertThat(Pairs.keyName("__src ip_")).isEqualTo("src_ip");

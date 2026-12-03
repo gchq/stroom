@@ -149,7 +149,8 @@ class TestHeldText {
     void theRegularExpressionsAreOnesXPathReadsToo() {
         for (final String regex : List.of(HeldText.AROUND, HeldText.SPACE_AROUND, HeldText.CONTROL, HeldText.PAIR,
                 HeldText.SYSLOG_5424, HeldText.SYSLOG_3164, HeldText.keyRegex("logger_name"),
-                HeldText.keyRegex("Remote ip"), HeldText.keyRegex("a.b-c"))) {
+                HeldText.keyRegex("Remote ip"), HeldText.keyRegex("a.b-c"),
+                HeldText.JOINED_BODY.replace("{key}", "k"))) {
             assertThat(XPathRegex.problem(regex)).as(regex).isEmpty();
         }
         // A key of one to four words (as `Remote ip = x` writes it); five words, or other characters, are none.
@@ -247,6 +248,43 @@ class TestHeldText {
                 .containsEntry("audit>detail", "password expires in 5 days")
                 .containsEntry("audit>user", "gus.pereira");
         // Each name offered reads, through a reading (as the group's XSLT reads it), what the scanner read.
+        expansion.values().forEach((path, value) -> assertThat(SourceTypeFields.valueOf(record, path)).as(path)
+                .isEqualTo(value));
+    }
+
+    @Test
+    void aDiscoveryOffersEachKeyOfPairsJoinedByAmpersands() {
+        // Repro 2026-12-03 note 6: a form body's values were read on past each '&', so only its last key, file, was
+        // offered.
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("body", "name=Alice+Smith&email=alice%40example.org&comment=see+a%3Db+%26+c&file=QUJD%3D");
+        record.put("query", "user=bob&role=admin");
+
+        final HeldText.Expansion expansion = HeldText.expand(record);
+
+        assertThat(expansion.values()).containsEntry("body>name", "Alice+Smith")
+                .containsEntry("body>email", "alice%40example.org")
+                .containsEntry("body>comment", "see+a%3Db+%26+c")
+                .containsEntry("body>file", "QUJD%3D")
+                .containsEntry("query>user", "bob")
+                .containsEntry("query>role", "admin");
+        expansion.values().forEach((path, value) -> assertThat(SourceTypeFields.valueOf(record, path)).as(path)
+                .isEqualTo(value));
+    }
+
+    @Test
+    void anUnquotedValueHoldingAnAmpersandAmongOtherPairsIsReadWhole() {
+        // A URL's query string inside a value of pairs parted by spaces: read whole, as the scanner reads it.
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("body", "src=192.0.2.4 url=http://h/p?a=1&b=2 act=allow");
+        record.put("msg", "q=tom&jerry x=1");
+
+        final HeldText.Expansion expansion = HeldText.expand(record);
+
+        assertThat(expansion.values()).containsEntry("body>url", "http://h/p?a=1&b=2")
+                .containsEntry("body>act", "allow")
+                .containsEntry("msg>q", "tom&jerry")
+                .containsEntry("msg>x", "1");
         expansion.values().forEach((path, value) -> assertThat(SourceTypeFields.valueOf(record, path)).as(path)
                 .isEqualTo(value));
     }

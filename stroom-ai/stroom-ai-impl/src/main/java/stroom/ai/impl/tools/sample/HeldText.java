@@ -93,6 +93,13 @@ public final class HeldText {
     /// The styles a key's value is read in ([Pairs]), in the order tried where the key is first written.
     public static final List<String> PAIR_STYLES = List.of(Pairs.QUOTED, Pairs.SINGLE_QUOTED, Pairs.BRACKETED,
             Pairs.SPACED_EQUALS, Pairs.COLON, Pairs.EQUALS);
+    /// A key's value of pairs joined by `&` (a form body or query string, `name=Alice+Smith&email=a%40b.org`), read
+    /// before [Pairs#EQUALS] where the key is written: to the next `&`, `=` or white space, only where the next pair
+    /// (`&key=`) follows it, as [PairScanner] reads such pairs (the last pair's value `equals` reads to the text's
+    /// end). Elsewhere (`url=/p?a=1&b=2 x=1`) the value is read as `equals` reads it, to white space. Found
+    /// 2026-12-03: read as `equals`, a form body's values ran on past each `&`, so only its last key was offered.
+    /// `{key}` where the key goes.
+    public static final String JOINED_BODY = "{key}=([^&= \\t\\n\\r]*)&[A-Za-z_][A-Za-z0-9_.\\-]*=";
     /// The replacement giving a key's value from [#keyRegex(String)]: its styles' groups, only one of which is read.
     public static final String KEY_VALUE_GROUPS;
     /// The fewest pairs a key=value text holds.
@@ -138,8 +145,8 @@ public final class HeldText {
     static {
         final StringBuilder groups = new StringBuilder();
         int group = 2;
-        for (final String style : PAIR_STYLES) {
-            final int count = Pattern.compile(Pairs.bodyRegex(style, "k")).matcher("").groupCount();
+        for (final String body : bodies("k")) {
+            final int count = Pattern.compile(body).matcher("").groupCount();
             for (int i = 0; i < count; i++) {
                 groups.append('$').append(group++);
             }
@@ -203,8 +210,20 @@ public final class HeldText {
         }
         // The empty branch first, then the shortest run before a key's start: where the key is first written
         // (Saxon's `??` doesn't match where Java's does, so it isn't used).
-        final List<String> bodies = PAIR_STYLES.stream().map(style -> Pairs.bodyRegex(style, key)).toList();
-        return "^(|.*?" + PAIR_START + ")(?:" + String.join("|", bodies) + ").*$";
+        return "^(|.*?" + PAIR_START + ")(?:" + String.join("|", bodies(key)) + ").*$";
+    }
+
+    // The regexes reading a key's value where it is written, in the order tried: [#PAIR_STYLES]' bodies, with
+    // [#JOINED_BODY] before equals.
+    private static List<String> bodies(final String key) {
+        final List<String> out = new ArrayList<>();
+        for (final String style : PAIR_STYLES) {
+            if (Pairs.EQUALS.equals(style)) {
+                out.add(JOINED_BODY.replace("{key}", Pairs.literal(key)));
+            }
+            out.add(Pairs.bodyRegex(style, key));
+        }
+        return out;
     }
 
     /// @param value A value, or null.
