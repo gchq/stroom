@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.FieldGroup;
 import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.generation.MappedCodes;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.SharedTemplate;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -174,17 +175,20 @@ public final class EventFieldDocs {
     /// sample the values written). Compact: the EventSource table and an event types table, one row per rule with
     /// every EventDetail element in a cell.
     ///
-    /// @param mapping   The translation mapping.
+    /// @param given     The translation mapping (read with the codes [MappedCodes] keeps, as the XSLT is written).
     /// @param schema    The event-logging schema.
     /// @param observed  The sample's events ([#sampledEvents(List)]), or null for no sample.
     /// @param layout    [FieldDocs#BY_EVENT_TYPE] or [FieldDocs#COMPACT].
     /// @param described The field descriptions, or null for none.
     /// @return The section's text, ending with a new line.
-    public static String fieldMappingMarkdown(final TranslationMapping mapping,
+    public static String fieldMappingMarkdown(final TranslationMapping given,
                                               final EventSchema schema,
                                               final List<XmlElement> observed,
                                               final String layout,
                                               final Descriptions described) {
+        // The codes the generator keeps beside what a map with a default writes, as the XSLT has them.
+        final MappedCodes.Kept keptCodes = MappedCodes.keep(given, schema);
+        final TranslationMapping mapping = keptCodes.mapping();
         final Comparator<FieldMapping> order = order(schema);
         final List<EventRule> rules = mapping.events().stream().filter(r -> !r.drop()).toList();
         final Map<String, Map<FieldKey, FieldMapping>> effective = new LinkedHashMap<>();
@@ -233,7 +237,7 @@ public final class EventFieldDocs {
                 ? new Descriptions()
                 : described;
         final Context context = new Context(mapping, schema, rules, effective, sample, order, descriptions,
-                groups);
+                groups, keptCodes.mappedAt());
         if (!FieldDocs.COMPACT.equals(layout)) {
             lines.addAll(byEventType(context));
             return String.join("\n", lines) + "\n";
@@ -1230,10 +1234,15 @@ public final class EventFieldDocs {
     private record Context(TranslationMapping mapping, EventSchema schema, List<EventRule> rules,
                            Map<String, Map<FieldKey, FieldMapping>> effective, Sample sample,
                            Comparator<FieldMapping> order, Descriptions described,
-                           Map<FieldMapping, List<FieldMapping>> groups) {
+                           Map<FieldMapping, List<FieldMapping>> groups,
+                           Map<FieldMapping, String> mappedAt) {
 
-        // An entry's source: a group's field's names its items.
+        // An entry's source: a group's field's names its items; a kept code says what it was mapped to.
         String source(final FieldMapping entry) {
+            final String keptAt = mappedAt.get(entry);
+            if (keptAt != null) {
+                return FieldDocs.sourceText(entry) + " as read (the code mapped at `" + keptAt + "`)";
+            }
             return FieldDocs.sourceText(entry, groups.getOrDefault(entry, List.of()));
         }
     }

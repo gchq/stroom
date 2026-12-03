@@ -31,6 +31,6 @@ One row per rule: its conditions and what it writes, each EventDetail element as
 
 | Rule | TypeId | Description | EventDetail |
 | --- | --- | --- | --- |
-| **logon**<br>`what` in dictionary `Logons` and `ok` present | "Logon" |  | `Authenticate/Action` <- "Logon"<br>`Authenticate/User/Id` <- lookup `USERS` by `user` -> `name`<br>`Authenticate/Outcome/Success` <- `ok`: yes -> true, no -> false; otherwise false<br>`Authenticate/Outcome/Description` <- `why` via dictionary `Reasons`<br>`Authenticate/Data[@Name='roles']/@Value` <- `roles`, one per value |
+| **logon**<br>`what` in dictionary `Logons` and `ok` present | "Logon" |  | `Authenticate/Action` <- "Logon"<br>`Authenticate/User/Id` <- lookup `USERS` by `user` -> `name`<br>`Authenticate/Outcome/Success` <- `ok`: yes -> true, no -> false; otherwise false<br>`Authenticate/Outcome/Description` <- `why` via dictionary `Reasons`<br>`Authenticate/Data[@Name='ok']/@Value` <- `ok` as read (the code mapped at `EventDetail/Authenticate/Outcome/Success`)<br>`Authenticate/Data[@Name='roles']/@Value` <- `roles`, one per value |
 | **nothing**<br>`what` empty |  | Left untranslated on purpose |  |
 | **rest**<br>any other record | lookup `TYPES` by `t` |  | `Unknown/Data[@Name='what']/@Value` <- `what` |

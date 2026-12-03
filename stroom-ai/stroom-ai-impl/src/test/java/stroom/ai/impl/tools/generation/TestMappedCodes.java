@@ -16,15 +16,22 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.fielddoc.EventFieldDocs;
+import stroom.ai.impl.tools.fielddoc.FieldDocs;
+import stroom.ai.impl.tools.validation.EventSchema;
+
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The source's code kept as Data where a map sends values to its default (decided by the user 2026-12-02).
+/// The source's code kept as Data where a map sends values to its default (decided by the user 2026-12-02), beside
+/// the element it was mapped to outside EventDetail (decided by the user 2026-12-03).
 class TestMappedCodes extends XsltRuns {
 
     // A logon's type mapped with a default, as in eval case 137 (Windows' LogonType 5 written as Other).
@@ -38,6 +45,15 @@ class TestMappedCodes extends XsltRuns {
             </record>
             <record><data name="time" value="2026-09-28T10:01:00.000Z"/><data name="action" value="login"/>\
             <data name="user" value="bob"/><data name="result" value="ok"/><data name="LogonType" value="2"/>\
+            </record>
+            </records>""";
+    private static final String ENVIRONMENT_RECORDS = """
+            <records xmlns="records:2">
+            <record><data name="time" value="2026-09-28T10:00:00.000Z"/><data name="action" value="login"/>\
+            <data name="user" value="alice"/><data name="result" value="ok"/><data name="env_code" value="prd"/>\
+            </record>
+            <record><data name="time" value="2026-09-28T10:01:00.000Z"/><data name="action" value="keepalive"/>\
+            <data name="user" value="bob"/><data name="env_code" value="xyz"/>\
             </record>
             </records>""";
 
@@ -73,7 +89,7 @@ class TestMappedCodes extends XsltRuns {
     }
 
     @Test
-    void theCodeIsDataOfTheRulesActionElementOnly() {
+    void aCodeMappedInEventDetailIsDataOfTheRulesActionElementOnly() {
         final TranslationMapping mapping = MappedCodes.kept(typed(TYPED), SCHEMA);
 
         assertThat(mapping.events().getFirst().fields())
@@ -85,6 +101,85 @@ class TestMappedCodes extends XsltRuns {
                 });
         // The rule for the rest writes no Authenticate: nothing is added there.
         assertThat(mapping.events().get(1).fields()).noneMatch(entry -> "LogonType".equals(entry.dataName()));
+        assertThat(mapping.common()).noneMatch(entry -> "LogonType".equals(entry.dataName()));
+    }
+
+    @Test
+    void theCodeOfACommonEventSourceElementIsKeptOnceBesideIt() {
+        // Testing note 4 (2026-12-03): kept as EventDetail/Authenticate/Data, in the logon rule only.
+        final MappedCodes.Kept kept = MappedCodes.keep(environmentMapped(), SCHEMA);
+
+        assertThat(kept.mapping().common())
+                .filteredOn(entry -> "env_code".equals(entry.dataName()))
+                .singleElement()
+                .satisfies(entry -> assertThat(entry.path()).isEqualTo("EventSource/System/Data"));
+        // Once, in common, not per rule.
+        kept.mapping().events().forEach(rule -> assertThat(rule.fields())
+                .noneMatch(entry -> "env_code".equals(entry.dataName())));
+        assertThat(kept.mappedAt().values()).containsExactly("EventSource/System/Environment");
+    }
+
+    @Test
+    void theCodeGoesToTheNearestAncestorTheSchemaGivesAData() {
+        // 3.5.2's System has no Data; its EventSource has.
+        final TranslationMapping kept = MappedCodes.kept(environmentMapped(), SCHEMA_352);
+
+        assertThat(kept.common())
+                .filteredOn(entry -> "env_code".equals(entry.dataName()))
+                .extracting(FieldMapping::path)
+                .containsExactly("EventSource/Data");
+    }
+
+    @Test
+    void aRulesOwnEventSourceCodeIsKeptBesideItInThatRule() {
+        final TranslationMapping kept = MappedCodes.kept(typed(plus(LOGON, json("""
+                {"path": "EventSource/Device/HostName", "field": "host_code",
+                 "map": {"a": "alpha"}, "default": "other"}"""))), SCHEMA);
+
+        assertThat(kept.events().getFirst().fields())
+                .filteredOn(entry -> "host_code".equals(entry.dataName()))
+                .extracting(FieldMapping::path)
+                .containsExactly("EventSource/Device/Data");
+        assertThat(kept.common()).noneMatch(entry -> "host_code".equals(entry.dataName()));
+    }
+
+    @Test
+    void everyEventCarriesTheCommonCodeAndTheEventsAreValid() {
+        for (final Version version : List.of(new Version("4.1.0", SCHEMA, XSD),
+                new Version("3.5.2", SCHEMA_352, XSD_352))) {
+            final XsltGenerator.Generated generated = XsltGenerator.generate(environmentMapped(), version.schema(),
+                    version.name());
+            assertThat(generated.problems()).isEmpty();
+            final XmlElement output = transform(generated.xslt(), ENVIRONMENT_RECORDS);
+            final List<XmlElement> events = children(output, "Event");
+
+            assertThat(events).hasSize(2);
+            final String parent = "4.1.0".equals(version.name())
+                    ? "System"
+                    : "EventSource";
+            assertThat(events).allSatisfy(event -> assertThat(dataOf(descendant(event, parent)))
+                    .containsKey("env_code"));
+            assertThat(dataOf(descendant(events.get(1), parent))).containsEntry("env_code", "xyz");
+            assertThat(invalid(output, version.xsd())).isEmpty();
+        }
+    }
+
+    @Test
+    void theDocumentationSaysTheKeptCodeComesFromTheMapping() {
+        // Testing note 4 (2026-12-03): the documentation read the mapping without the kept codes, so the Data's From
+        // said "not in the mapping (added by hand, or by a later step)".
+        final TranslationMapping mapping = environmentMapped();
+        final XsltGenerator.Generated generated = XsltGenerator.generate(mapping, SCHEMA, "4.1.0", true);
+        assertThat(generated.problems()).isEmpty();
+        final List<XmlElement> events = children(transform(generated.xslt(), ENVIRONMENT_RECORDS), "Event");
+
+        for (final List<XmlElement> observed : Arrays.asList(events, null)) {
+            final String markdown = EventFieldDocs.fieldMappingMarkdown(mapping, SCHEMA, observed,
+                    FieldDocs.BY_EVENT_TYPE, null);
+
+            assertThat(markdown).doesNotContain("not in the mapping");
+            assertThat(markdown).contains("`env_code` as read (the code mapped at `EventSource/System/Environment`)");
+        }
     }
 
     private static TranslationMapping typed(final List<Map<String, Object>> fields) {
@@ -92,9 +187,26 @@ class TestMappedCodes extends XsltRuns {
                 otherRule())));
     }
 
+    // The base mapping with System/Environment read from env_code through a map with a default.
+    private static TranslationMapping environmentMapped() {
+        final List<Map<String, Object>> common = new ArrayList<>();
+        for (final Map<String, Object> entry : BASE) {
+            if (!"EventSource/System/Environment".equals(entry.get("path"))) {
+                common.add(entry);
+            }
+        }
+        common.add(json("""
+                {"path": "EventSource/System/Environment", "field": "env_code",
+                 "map": {"prd": "Production", "tst": "Test"}, "default": "Unknown"}"""));
+        return mapping(with("common", common));
+    }
+
     private static Map<String, String> dataOf(final XmlElement element) {
         final Map<String, String> out = new LinkedHashMap<>();
         children(element, "Data").forEach(data -> out.put(data.get("Name"), data.get("Value")));
         return out;
+    }
+
+    private record Version(String name, EventSchema schema, String xsd) {
     }
 }

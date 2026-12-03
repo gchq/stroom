@@ -31,7 +31,7 @@ Left untranslated on purpose: `nothing` (`what` empty).
 
 #### Logon
 
-When `what` in dictionary `Logons` and `ok` present. Below the action element: 4 typed, 1 kept as Data.
+When `what` in dictionary `Logons` and `ok` present. Below the action element: 4 typed, 2 kept as Data.
 
 | XPath | Description | From |
 | --- | --- | --- |
@@ -40,6 +40,7 @@ When `what` in dictionary `Logons` and `ok` present. Below the action element: 4
 | `EventDetail/Authenticate/User/Id` | An identifier for the user. | lookup `USERS` by `user` -> `name` |
 | `EventDetail/Authenticate/Outcome/Success` | If the outcome of an event was successful then 'true', 'false' otherwise. | `ok`: yes -> true, no -> false; otherwise false |
 | `EventDetail/Authenticate/Outcome/Description` | Human readable text that describes the outcome. | `why` via dictionary `Reasons` |
+| `EventDetail/Authenticate/Data[@Name='ok']/@Value` | The `ok` value recorded in a Data element of Authenticate. | `ok` as read (the code mapped at `EventDetail/Authenticate/Outcome/Success`) |
 | `EventDetail/Authenticate/Data[@Name='roles']/@Value` | The `roles` value recorded in a Data element of Authenticate. | `roles`, one per value |
 
 #### rest
