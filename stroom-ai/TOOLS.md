@@ -5401,7 +5401,12 @@ result), from `stream_ids`, else the build's recorded sample (`RecordedSample`, 
 too): the streams the catalogue was last checked against, else the build's newest five raw sample streams, else (a
 build on an existing feed) the survey's example streams, those the plan names (was: the oldest five it read); with
 the `splitter` given, else the
-build's saved Data Splitter (`read_with`). They are read as the build's latest mapping reads them (the draft last sent,
+build's saved Data Splitter (`read_with`); at most 20 `stream_ids` a call, the rest said in `stream_ids_cut`
+(2026-12-03). What a call derives from the texts (the draft, the records as processing reads them, those listed
+with their held fields; split once for all of them) is kept for the calls after (`CatalogueReadings`: by the build,
+the texts, the splitter, the source, the column names, the cut length and the reading; at most 12 million characters
+of text, the least recently used dropped first, 15 minutes after last use), so a re-send pays only for its check.
+They are read as the build's latest mapping reads them (the draft last sent,
 else the mapping kept with the XSLT: its input, held fields, nil values and extractions), and as processing will read
 them: strings cut at the JSONParser's `stringTruncateLength` (10,000 by default; the raised limit where the user chose
 `long_values=whole`, `LongValues.cutLength`), and read whole too, so a condition that depends on the cut is found. The reading, in order: the `reading` given; else a `reading` an earlier call gave (kept in the notes' confirming block, so confirm calls read the same records); else the build's latest mapping; else the draft's own (2026-11-20: an earlier draft reading whole batches no longer overrides a `for_each` given). draft_translation_mapping reads the records the same way. A source with no mapping yet is read as the draft reads it, or as `reading` says
@@ -5466,17 +5471,28 @@ first words) where none is given, never a made-up Verb-Object (2026-11-26, seen 
 confirms it; a change of any event type puts a confirmed catch-all back to the user. `basis: user_confirmed` is
 refused (only the user's form gives it), but for `drop: true`, the user's word relayed by the agent, which is still
 put to them in the form. Each proposal that can't be applied is in `refused` (its place, TypeId and why: not
-Verb-Object, an add of a TypeId there already, a change or remove of one not there); the rest are applied. A condition
+Verb-Object, an add of a TypeId there already, a change or remove of one not there, said plainly as NOT in the
+catalogue, never recorded, to send as `op: add` with all its keys, and listed so in `not_recorded`; 2026-12-03, a
+PEGA chat: four event types never recorded were sent as changes and lost); the rest are applied. A condition
 written as text is refused saying what a condition is, and, for text reading as `name=value` or `name!=value`, the
 condition it would be (`"evt=logon" is {"field": "evt", "equals": "logon"}`; chat 194: all 11 proposals refused on
 `when: ["evt=logon"]`, and the agent read the mapping guide to find the form). The text isn't taken as the condition:
 the mapping's other readers of `when` take only objects (`Condition.textHint`). The event
 types are kept more specific first (more conditions before fewer, `CatalogueOrder`), the catch-all last. Then the
-whole catalogue is checked; problems the proposals bring (not those it had already) record nothing
-(`recorded: false`), and the hint says to correct and send again.
+whole catalogue is checked, and each proposal is recorded on its own merits (decided by the user 2026-12-03; a PEGA
+chat: four event types refused six times over for the drop rule sent with them): a proposal whose event type has a
+problem the catalogue didn't have before is refused by its TypeId (in `refused`, with the problems), and the rest are
+checked again without it until none brings one; `recorded` says whether anything was, `not_recorded` names what
+wasn't and why. Only a problem in an event type no proposal is of (one a proposal caused elsewhere, e.g. a second
+event type beside a sole one with no conditions) records nothing. While any proposal is refused, `next` is a call
+with corrections, never `confirm=true`.
 
-**The check** (`CatalogueCheck`, `check` in the result, compact; the full listing, the catalogue and its whole check,
-saved to the workspace as `/outputs/catalogue/<build>.json`, `listing`):
+**The check** (`CatalogueCheck`, `check` in the result, compact; the full listing, the catalogue as recorded and its
+whole check, `recorded: true`, saved to the workspace as `/outputs/catalogue/<build>.json`, `listing`; a call that
+recorded nothing never writes it (2026-12-03, a PEGA chat: the listing of a refused batch showed its event types as
+the catalogue): its proposals and their check go to `/outputs/catalogue/<build>.proposed.json`, `recorded: false`,
+`proposed_listing`). The same catalogue checked over the same records again (the catalogue as it was, a proposal sent
+again) is checked once, kept with the reading:
 
 * `counts`: records per event type and per way of recognising it (`by_way`); `not_in_sample` names a type no sampled
   record has, nor may have (one from documentation, kept and said in the review). Every count reads a condition
@@ -5505,7 +5521,8 @@ saved to the workspace as `/outputs/catalogue/<build>.json`, `listing`):
 * `problems`: the catalogue's own (`CatalogueValidation`): a TypeId not Verb-Object
   (`^[A-Z][A-Za-z0-9]*-[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*)*$`, at most 100 characters; a drop rule's not a short
   label) or given twice; a title
-  given twice, ignoring case; a way with no conditions, but for a sole event type of its source type or line format; a
+  given twice, ignoring case; a way with no conditions, but for a sole event type of its source type or line format,
+  never a drop rule (2026-12-03: a lone drop rule with no conditions drops every record); a
   condition on the build's source type field, in any spelling (naming the field the survey recorded, and
   `survey_feed source_type_field=` to change it); capture `names` not unique in the build or not as many
   as the regex's groups; a regex not in XPath's dialect (`XPathRegex.problem`: no lookaround) or over 500 characters;
@@ -5517,7 +5534,11 @@ saved to the workspace as `/outputs/catalogue/<build>.json`, `listing`):
   records (refused with that suggestion); a condition that depends on processing's **string cut**, naming the setting
 (2026-11-26: where the cut leaves a held JSON field it reads unparsable, so none of its keys are there, that is said,
 with whether a drop rule's records are then dropped or kept; `build_translation_xslt`'s sample check warns the same of
-the mapping's drop rules, `CutHeldDrops`; 2026-11-27, eval case 112: an event type some of whose records have a
+the mapping's drop rules, `CutHeldDrops`; decided by the user 2026-12-03, a PEGA chat: that held-field case is no
+longer a problem but `worth_a_look`, the proposal recorded, saying on how many sample records the condition couldn't
+be checked, whether it holds there, and that the user's choice for long values, asked by `draft_translation_mapping`,
+decides them; the conditions are kept in the confirmation, `held_cuts`, for that form; a value the cut shortens
+outside a held field is still refused; 2026-11-27, eval case 112: an event type some of whose records have a
 source type field read inside a value the cut leaves unreadable is refused, as the group's pipeline passes those
 records over untranslated, and `build_translation_xslt` refuses a group's save on such sample records the same way,
 `CutSourceTypes`: keep long values whole, or read the source type from a field outside the long value);
@@ -5688,7 +5709,14 @@ something else for those records: the agent asks them in the chat, then proposes
 event_detail, action, description}}`), and the catch-all is put to them again in its form; build_translation_xslt
 refuses to save while it is unconfirmed (2026-11-20). Once every event type and the catch-all
 are confirmed, `status: confirmed` with the plan's next step: the build plan's `catalogue` step is done, and
-`draft_translation_mapping` follows the catalogue.
+`draft_translation_mapping` follows the catalogue. A catalogue that keeps no event type (its entries all drop rules:
+every record dropped, but any the catch-all takes) goes on only once the user says so in a form (decided by the user
+2026-12-03): "Should the catalogue keep no event type, as its drop rules say?", the message saying what happens to the
+records, `No: catalogue the event types to keep` first; No gives `status: needs_event_types`, the agent to propose
+event types to keep; Yes is kept in the build record for that catalogue (`BuildRecords.rememberAllDropped`, its
+digest, `CatalogueEventTypesTool.droppedDigest`), so a changed catalogue asks again, and the plan counts the catalogue
+done only then (`BuildFacts.catalogued(build, docs)`). Without forms: `needs_review` with a `review_id`, agreed with
+`confirm=true reviewed=`.
 
 **Explain** (`explain=`, alone: with proposals or confirm it is refused; `status: explained`): TypeIds (ignoring
 case), action elements (a group of the summary: the set put to the user's, else the catalogue's) or `Unknown` (the
@@ -7392,7 +7420,14 @@ changed (`DataNames.renamedNote`).
     than the JSON parser's `stringTruncateLength` (10,000), a draft with `build` asks the user in a short form
     ("Some values are longer than Stroom's JSON parser keeps (10,000 characters): <fields>, the longest N
     characters. Keep them whole, or cut them?", answered "Keep them whole (raise the JSON parser's limit to L
-    characters)" or "Cut them at 10,000 characters"; L is twice the longest, rounded up to a multiple of 10,000),
+    characters)" or "Cut them at 10,000 characters"; L is twice the longest, rounded up to a multiple of 10,000;
+    2026-12-03, decided by the user: each long field said with how many sample records hold one that long and what
+    cutting does, a free-text field "cut, only its end is lost", a field holding JSON, XML or pairs (the mapping's or
+    the catalogue's reading says so) "it can't be read at all on those records, so these fail there", naming every
+    catalogue condition by its event type or drop rule and field, and every mapped field by its rule, read inside it
+    (`LongValues.LongField`); the recommended answer listed first and said, keeping them whole where something reads
+    inside a held field, else cutting them; after a cut the record keeps `cut_loses` and the documentation's Open
+    items note names what fails),
     or takes `long_values`, and keeps the answer in the build's record (`BuildRecords.rememberLongValues`:
     `choice`, `limit`, `longest`, `fields`, `how`, `recorded`); a later draft follows it without asking, a longer
     value raising a kept-whole limit. Whole: `create_pipeline` sets the build's JSON parser's
