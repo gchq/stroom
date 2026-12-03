@@ -58,13 +58,12 @@ class TestE2eSurveySample extends AbstractE2eTest {
         assertThat(ids(survey, "streams_read")).hasSize(STREAMS);
         assertThat(survey).containsEntry("saturated", true);
 
-        // The plan's catalogue call names the fewest streams holding every kind (logins, and the five rare ones:
-        // five streams), and the catalogue says so.
+        // The plan's next call (the converter's, then the catalogue's) names the fewest streams holding every kind
+        // (logins, and the five rare ones: five streams), and the catalogue says so.
         final Map<String, Object> status = json("build_status", args("build", "smp"));
         final Map<String, Object> call = map(map(status, "next"), "call");
-        assertThat(call).as("next: %s", status).containsEntry("tool", "catalogue_event_types");
         final List<Object> streamIds = (List<Object>) map(call, "arguments").get("stream_ids");
-        assertThat(streamIds).hasSize(RARE.size());
+        assertThat(streamIds).as("next: %s", status).hasSize(RARE.size());
         final Map<String, Object> listed = json("catalogue_event_types", args("build", "smp", "stream_ids",
                 streamIds));
         assertThat(map(listed, "sample_streams")).as("catalogue: %s", listed)

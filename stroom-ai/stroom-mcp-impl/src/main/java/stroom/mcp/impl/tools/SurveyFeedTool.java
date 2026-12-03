@@ -1091,7 +1091,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             // A survey begun before samples were chosen goes on as it was.
             return null;
         }
-        if (inABuild(feed)) {
+        if (madeBy(build, feed)) {
+            // The build's own feed: its uploaded samples are read as they are.
             return null;
         }
         final ExpressionOperator live = liveTerms(feed, request.streamType());
@@ -1428,6 +1429,16 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         kept.put(SurveySamples.COST, samples.cost(read, scope, sampling));
         kept.put(SurveySamples.ENDS, window.ends());
         return kept;
+    }
+
+    // Whether a feed is one this build made (its uploaded samples, a test feed). True when it can't be told.
+    private boolean madeBy(final String build, final String feed) {
+        try {
+            return feedNames.feedsNamed(feed).stream()
+                    .anyMatch(ref -> guard.buildOf(ref).filter(build::equals).isPresent());
+        } catch (final RuntimeException e) {
+            return true;
+        }
     }
 
     private static int intOf(final Object value) {

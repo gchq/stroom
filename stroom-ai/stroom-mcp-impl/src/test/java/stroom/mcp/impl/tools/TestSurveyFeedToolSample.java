@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.feed.shared.FeedDoc;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.FindMetaCriteria;
 import stroom.meta.shared.Meta;
@@ -292,6 +293,26 @@ class TestSurveyFeedToolSample {
         assertThat(ids(result.get("streams_read"))).hasSize(10);
         assertThat(result).doesNotContainKey(SurveyFeedTool.SAMPLE);
         assertThat(world.records().surveySample(BUILD, FEED)).isEmpty();
+    }
+
+    @Test
+    void theBuildsOwnFeedIsReadAsItIsButAnotherBuildsFeedHasItsSampleChosen() {
+        hourly(50);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", SurveySamples.STREAMS_OPTION));
+        Mockito.when(feedNames.feedsNamed(FEED)).thenReturn(List.of(world.inBuild(BUILD, FeedDoc.TYPE, FEED,
+                "feed-1")));
+
+        final Map<String, Object> own = json(call(build(""), user.context()));
+
+        assertThat(user.shown()).isEmpty();
+        assertThat(own).doesNotContainKey(SurveyFeedTool.SAMPLE);
+
+        // The same feed made by an earlier build, surveyed by a later one: an existing feed to it.
+        final Map<String, Object> later = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v2\"}",
+                user.context()));
+
+        assertThat(user.shown()).hasSize(1);
+        assertThat(map(later.get(SurveyFeedTool.SAMPLE))).containsEntry("reading", 25);
     }
 
     @Test
