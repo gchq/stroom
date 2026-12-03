@@ -287,6 +287,14 @@ class TestE2eProductionHandEdits extends AbstractE2eTest {
         assertThat(readXslt(xsltUuid).getData()).as("the new version holds the production edit")
                 .isEqualTo(readXslt(production.xslt()).getData());
         client.answeringWith(McpTestClient::agree);
+        // The copied catalogue, confirmed, keeps no event type, which the user is asked about again in the new build
+        // (the answer is kept per build since 2026-12-03) before a translation is saved into it: listed over the
+        // sample (the translation drafted anew where asked how the build starts, so the hand edit stays to carry),
+        // then confirmed.
+        client.answeringWith(choosing("Draft a new translation"));
+        json(CATALOGUE, args("build", build, "stream_ids", List.of(production.raw())));
+        client.answeringWith(McpTestClient::agree);
+        CatalogueSteps.confirmedCatalogue(client, build, List.of(production.raw()));
         return new Version(uuidOf(copy), xsltUuid);
     }
 
