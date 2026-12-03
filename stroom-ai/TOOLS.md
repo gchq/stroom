@@ -2823,7 +2823,10 @@ large. When the table is a `current_results` snapshot it also says how much of t
 **From a stream.** Given `streamId`, it reads records of that one stream through `StreamReader.readRecords`: the
 raw input, Events XML, or a child part (`childType`, e.g. `Meta Data` for the receipt headers, or `Context`). It
 reads whole records within a budget of characters, not of records. When fewer records fit than were asked for,
-`next_first_record` says where to read on. When record data reaches the budget, `truncated` is set.
+`next_first_record` says where to read on. When record data reaches the budget, `truncated` is set. Binary data in
+the records (a data URI, a base64 or hex run, escaped bytes, a byte array, a PEM block, a multipart body's file) is
+shown as its placeholder (`BinaryText`, 2026-12-03; see survey_feed), saying so in `binary_shortened`; the stream is
+unchanged (seen: some 60,000 characters of an image's base64 put into the conversation).
 
 A raw stream Stroom holds as one record is split into its records from its text, as a survey splits them
 (`StreamReader.splitRaw`). Without this, reads at different offsets of a one-record stream all returned its first
@@ -4798,6 +4801,29 @@ slot · chat group build · Classes: `SurveyFeedTool`, `FeedSampling`, `RecordSp
 Samples an existing feed's streams spread over its lifetime and groups their records into shapes (kinds of event),
 saying plainly whether the feed is covered yet.
 
+**Binary data read as placeholders** (`BinaryText`, 2026-12-03, decided by the user). Wherever the tools read
+records for analysis (a survey's heads, `StreamReader.readHead`; the samples of the draft, the catalogue and the
+sample check, `PartSampler` through `LineStream`, `JsonArrayStream` and `XmlRecordStream`; `fetch_events`), binary
+data written as text is replaced by a placeholder keeping what it was and its length:
+`«binary:<encoding>:<media type>:<decoded size>:<characters>chars»` (`«binary:base64:image/png:4.6MB:6370048chars»`),
+`«pem:<label>:<characters>chars»`, and always `«private-key:PEM»` for a PEM private key; no white space, separator,
+quote or backslash, so a JSON string, XML text, CSV field or key=value value reads as one value. Detected by format,
+never by source: data URIs of any length (payload replaced, header kept); base64, base64url and URL-encoded base64
+runs of 1,024 characters or more (capitals, small letters and digits, 24 distinct characters, valid length and
+padding; one starting `eyJ`, JSON or a JWT, left alone); MIME-wrapped base64 (equal 64 or 76-character lines, real
+or escaped line ends); hex runs (plain or `0x`, one case, 10 distinct digits) and byte pairs with one repeated
+separator; escaped bytes (`\xNN`, a u escape up to 0xFF, octal), 1,024 characters or more; JSON byte arrays of 0-255
+(64 numbers and 1,024 characters or more; replaced by a string, its quotes escaped inside a JSON string); PEM blocks
+of any length; a multipart/form-data body's binary parts (by Content-Type, Content-Transfer-Encoding or characters),
+its headers kept. The media type is a data URI's own, else the decoded start's file signature (PNG, JPEG, GIF, PDF,
+zip/Office, gzip, zlib, Windows executable), else `unknown`. Long runs are replaced as the characters go by
+(`BinaryText.Runs`), so a record of megabytes is held at most to 8,000,000 characters (`HELD_MOST`) and read
+whole; one still longer than the most kept once shortened is left out as before. A head is read up to 16 times its
+characters as stored (`StreamReader.HEAD_READ_FACTOR`). Lengths stay as written: `long_strings` counts a
+placeholder as the characters it stands for (`BinaryText.originalLength`) and says `binary`. Seen (2026-12-03): chat
+audit lines with multi-megabyte image data URIs were left out of samples whole, their other fields never mapped,
+and a survey whose first record was an image read none.
+
 **Kind fields.** A hint for the survey's own coverage only (its shapes, saturation and depth): the source's event
 types are catalogued by `catalogue_event_types`, which never takes them as its conditions, and the draft no longer
 makes its rules by them. For structured records (delimited, JSON, key=value) the fields that tell the shapes apart are
@@ -5003,7 +5029,8 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   uploaded again as one stream of five parts was surveyed through three), `max_records_per_stream` (10 to 10,000), `examples_per_shape` (1 to 10,
   default 2), `build`; as the user said: `kind_field`, `read_deeper` (no forms), `accept_as_is`,
   `source_type_field` (`none` for one source; `meta:<Attribute>` for a stream meta attribute, below; a reading into
-  held values, below), `aggregated`
+  held values, below: its step `>` written `&gt;` or `&#62;` is read as `>`, the only entities so read
+  (`SourceTypeReading.plain`), and `source_type_field_note` says to write `>` plainly), `aggregated`
   (below); `find` (a registry row's name, below); `from`, `to` or `latest_hours` (a window of time, above).
 * **Returns**: `feed`, `format`, `time_range`, `streams_read`, `records_read`, `records_in` (an XML document's root
   with its namespace, which the examples inherit), `saturated`, `coverage`, `per_stream` (each stream's records,
@@ -7482,8 +7509,8 @@ shallowest path the schema has for it outside EventDetail where no other is as s
   `splitter` (a build_data_splitter spec, else inferred);
   `build` (for source notes, the chosen version, the current translation); `schema_version` (a version, or where
   this Stroom holds the version in more than one XML schema document, the UUID of the one the user chose);
-  `long_values` (`whole` or `cut`: the user's choice for JSON string values longer than the JSON parser keeps; with
-  `build` only; given otherwise than recorded, refused unless `user_changed=true`).
+  `long_values` (`whole`, `cut` or `leave_out`: the user's choice for JSON string values longer than the JSON parser
+  keeps; with `build` only; given otherwise than recorded, refused unless `user_changed=true`).
 Data Names never start with `_` (2026-12-02): Stroom's Elasticsearch indexing drops any key starting with one, so a
 Data named from a source key such as `_index` is named `index` (`DataNames.dataName`; underscores only: `unnamed`; one
 made the same as another Data's of its element numbered `_2`, `_3`: `DataNames.inElement`), and a note lists the names
@@ -7492,8 +7519,9 @@ changed (`DataNames.renamedNote`).
 * **Returns** (`schema_check.unfilled` says when rules' action elements need parts the draft couldn't fill):
   `mapping`, `source_notes`, `splitter`, `format`, `records`, `kinds`, `notes`, `unmapped_fields`,
   `fields_seen`; `long_strings` (JSON values longer than the JSON parser keeps, with those of events too long to
-  sample) and `long_values` (the user's choice: `choice`, `json_parser_stringTruncateLength` when kept whole, and
-  where it is kept); `time_candidates` (when two times could each be the event's); `schema_check` (`ok`, each problem's first sentence cut near 220 characters, at most 6 warnings;
+  sample, each with `binary` (`image/png, 4.6 MB`) where its longest value is binary data) and `long_values` (the
+  user's choice: `choice`, `json_parser_stringTruncateLength` when kept whole or left out, `left_out` (the binary
+  fields) when left out, and where it is kept); `time_candidates` (when two times could each be the event's); `schema_check` (`ok`, each problem's first sentence cut near 220 characters, at most 6 warnings;
   `ok: null` and `note` when the schema can't be read); `schema_version` and `schema_version_settled`;
   `current_translation` when the build's feed is already translated by a pipeline whose XSLT looks values up; for
   XML fragments, `xml_namespace` set to the namespace of the environment's wrapper; `hint`. Or the version question
@@ -7539,6 +7567,20 @@ changed (`DataNames.renamedNote`).
     without a build, nothing is asked or kept. Seen in user test chat 182: the user said "Cut them" in the chat,
     nothing kept it, and `create_processor_filter` was refused for want of a clean step; hidden until `step_sample`
     stepped past each stream's head (eval cases 56, 60, 61: a 25,486-character value at record 85).
+    **Leave binary data out** (2026-12-03, decided by the user): where a long field's values are binary data
+    (`long_strings[].binary`, told by `BinaryText.binarySaid` from the sample's placeholders), the form offers a third
+    answer, listed first and recommended: "Leave the binary data out (write each value's media type and length)"; the
+    question asks "Keep them whole, cut them, or leave the binary data out?" and the field's line reads "'url' (8
+    sample records) holds binary data (image/png, 4.6 MB): leave out recommended." Chosen (`long_values=leave_out`):
+    the record keeps `choice: leave_out`, `limit` as for whole, and `left_out` (the binary fields); each mapping entry
+    reading a binary field (inside groups too, by the group's array: `messages[].files[].url`) is given
+    `transform: leave_out` unless it has another (a note names those, those with another transform, and binary
+    fields no entry reads, to give it where one is mapped). The transform writes a data URI, or any value longer than
+    10,000 characters, as `[left out: <media type>, <characters> characters]` (the data URI's own media type, else
+    the value's base64 file signature, else `binary`), other values as they are, in the XSLT
+    (`BinaryText.leftOutExpression`) and the checks (`BinaryText.leftOut`) alike. The parser's limit is raised as for
+    whole (`create_pipeline`, `update_pipeline`, `LongValues.cutLength` for the sample check), so lengths are true;
+    triage's still-cut reason covers it; `write_documentation`'s Open items say the binary data is left out.
   * **One record-structure model** (`XmlFields`, `XmlPaths`, `LocalCheck.withHeldFields`, 2026-12-01, replacing
     `HeldXmlPaths`): XML is flattened one way for a record's own XML, XML held in a field and the profile alike, a
     held value's paths those of the same XML standalone with its field (and root) before them
@@ -7622,7 +7664,14 @@ changed (`DataNames.renamedNote`).
     `[bracketed]`, or to its style's end. Items are parted by white space, `,` `;` `|` `&`, a tab, ` - ` or ` : `;
     `[..]` `(..)` `{..}` `<..>` enclose pairs (`[Remote ip = ..]`, `{a=1,b=2}`), one holding none is a tag. A list of
     `key=` pairs parted by `;`, `,` or a tab has each value read to it, spaces and all (`semicolons`, `commas`,
-    `tabs`); pairs joined by `&` or `|` with no white space (a query string) are `ampersands` and `pipes`. A text of
+    `tabs`); pairs joined by `&` or `|` with no white space (a query string) are `ampersands` and `pipes`. Pairs
+    joined by `&` are URL-encoded, so the draft reads each entry reading one with `transform: url_decode` by default
+    (2026-12-03, decided by the user; `UrlEncodedPairs`, unless the entry has a transform or a time format; a note
+    says so): Stroom's `decode-url` (`%XX` as its UTF-8 byte, `+` as a space), a value with a `%` not before two
+    hexadecimal digits left as written; `transform: none` keeps one as written. The survey's discovery reads a key's
+    value of `&`-joined pairs to the next `&key=` (`HeldText.JOINED_BODY`, before `equals`), so each form key is
+    offered, not only the last; an unquoted value holding `&` among pairs parted by spaces (`url=/p?a=1&b=2 x=1`)
+    is still read whole. A text of
     `Key value` parts between spaced dashes (more of them than `Key: value` parts) is `dashed`/`dashed_quoted`, a
     dash with no space before it (`SessionId: 8- User x`) parts them too and what comes before a spaced colon is a
     header. Markup (HTML attributes, XML in text) and JSON objects are no pairs. A field is read for pairs where
@@ -10532,7 +10581,10 @@ them in.
   the golden discovery plans pin it to the byte. 103 golden plan/XSLT pairs
   (`stroom-ai-impl` test resources `golden/indexing`) must be written to the byte (`TestFieldPlanGolden`).
 * **`PlanTemplates`**: a plan's Elasticsearch index template (`FieldPlan.elasticTemplate`), mapping a field of
-  objects as its items.
+  objects as its items. A planned keyword field has `ignore_above: 8191` (`PlanTemplates.KEYWORD_IGNORE_ABOVE`,
+  2026-12-03, decided by the user): Elasticsearch refuses a document whose keyword term is over 32,766 bytes, so a
+  longer value (a data URI, a form body) is kept in `_source` unindexed; dynamic and discovery strings keep 1024. An
+  ECS field mapped so is still left to `ecs@mappings` (`EcsSchema.mappedAsComponent` takes either).
 * **`EcsSchema`**: the Elastic Common Schema as Elastic publishes it (`conventions/ecs_fields.json`) and what
   `ecs@mappings` maps otherwise (`ecs_component.json`, measured against a real Elasticsearch), bundled with the agent
   knowledge in `stroom-mcp-impl` and given to `stroom-ai-impl` through `AgentKnowledge.conventionsFile`
