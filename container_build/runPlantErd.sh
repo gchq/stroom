@@ -29,6 +29,19 @@ IFS=$'\n\t'
   NC='\033[0m' # No Colour
 }
 
+# Only use Github action log grouping when in CI
+if [[ -n "${CI}" ]]; then
+  GRP_START="::group::"
+else
+  GRP_START=""
+fi
+export GRP_START
+export GRP_ERD
+
+end_log_group() {
+  [[ -z "${CI}" ]] || echo "::endgroup::"
+}
+
 run_java_build() {
 
   echo -e "${GREEN}Running java build to create app jar file${NC}"
@@ -44,10 +57,11 @@ run_java_build() {
 }
 
 run_db_migration() {
-  echo -e "${GREEN}Running database migration${NC}"
+  local db_name="${MYSQL_DB:-stroom}"
+  echo -e "${GREEN}Running database migration on DB ${BLUE}${db_name}${NC} on host ${BLUE}${host_ip}${NC}"
 
   # DB is in a sibling container so need to force it to use the IP instead of localhost
-  export STROOM_JDBC_DRIVER_URL="jdbc:mysql://${host_ip}:3307/${MYSQL_DB:-stroom}?useUnicode=yes&characterEncoding=UTF-8"
+  export STROOM_JDBC_DRIVER_URL="jdbc:mysql://${host_ip}:3307/${db_name}?useUnicode=yes&characterEncoding=UTF-8"
   java \
     -jar \
     ./stroom-app/build/libs/stroom-app-all.jar \
@@ -57,9 +71,8 @@ run_db_migration() {
 }
 
 main() {
-  local image_tag="erd-builder"
-
   #pushd "${SCRIPT_DIR}" > /dev/null
+  echo "${GRP_START}${GREEN}Running ERD generation${NC}"
 
   local host_ip
   #host_ip="${DOCKER_HOST_IP:-$(determine_host_address)}"
@@ -93,40 +106,26 @@ main() {
   local builder_dir="/builder"
   local puml_output_file="${build_dir}/entity-relationships-${BUILD_VERSION:-SNAPSHOT}.puml"
   # The app-all jar is not versioned even if you pass -Pversion to gradle
-  local app_jar_file="stroom-app/build/libs/stroom-app-all.jar"
 
   mkdir -p "${build_dir}"
 
-  if [ -f "${app_jar_file}" ]; then
-    echo -e "${GREEN}Found stroom app jar file ${BLUE}${app_jar_file}${GREEN}" \
-      "so won't run java build${NC}"
-  else
-    echo -e "${GREEN}Could not find stroom app jar file" \
-      "${BLUE}${app_jar_file}${GREEN} so run java build${NC}"
-    run_java_build
-  fi
+  run_java_build
 
   run_db_migration
-
-  # Pass in the host ip so the container can see my
-  echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
-  docker build \
-    --tag "${image_tag}" \
-    --build-arg "DOCKER_HOST=${host_ip}" \
-    "${local_repo_root}/container_build/docker_puml_erd"
-
-  echo -e "${GREEN}Running image ${BLUE}${image_tag}${NC}"
 
   # For this to work stroom-all-dbs must be running in docker and
   # the migration must have been run to populate it with the tables
 
-  # The image will dump the puml to stdout
+  # This will dump the puml to stdout
   # Use sed to add the puml header/footer and strip unwanted table blocks
-  docker run \
-    --rm \
-    --tmpfs /tmp \
-    --name "erd-builder" \
-    "${image_tag}:latest" \
+  echo -e "${GREEN}Running Plant ERD${NC}"
+  /builder/plant_erd_linux_amd64 \
+    mysql \
+      --host \
+      "${host_ip:?}" \
+      --port 3307 \
+      --database "${MYSQL_DB:-stroom}" \
+      --password "${MYSQL_ROOT_PASSWORD:-my-secret-pw}" \
     | sed \
       -r \
       -e $'1i\\\n@startuml' \
@@ -159,9 +158,10 @@ main() {
       "-t${output_format}"
   done
 
-  echo -e "${GREEN}Generated files:${NC}"
+  echo -e "${GREEN}Contents of ${BLUE}${build_dir}/${NC}"
   ls -l "${build_dir}/"
   echo -e "${GREEN}Generation complete${NC}"
+  end_log_group
 }
 
 main "$@"
