@@ -100,32 +100,15 @@ final class LongValues {
     /// @param consent Asks the user in a form.
     /// @param records The build records.
     /// @param build   The draft's build, or null.
-    /// @param result  The draft's result (its `long_strings` and `notes`), changed in place: `long_values` says the
-    ///                choice.
+    /// @param result  The draft's result (its `long_strings`, `mapping` and `notes`), changed in place: `long_values`
+    ///                says the choice.
+    /// @param notesNow The build's source notes (its catalogue, its reading, and the conditions its check found read
+    ///                 inside a field the cut leaves unreadable), or empty: a field holding JSON, XML or pairs that is
+    ///                 cut can't be read at all on those records, so the form names every condition and mapped field
+    ///                 read inside it (decided by the user 2026-12-03), and after a cut the documentation names what
+    ///                 fails.
     /// @throws ToolRefusal if `long_values` isn't one of the choices, is given without a build, or differs from the
     ///                     choice recorded without `user_changed`.
-    static void apply(final ToolCall call,
-                      final ToolCallContext context,
-                      final Consent consent,
-                      final BuildRecords records,
-                      final String build,
-                      final Map<String, Object> result) {
-        apply(call, context, consent, records, build, result, Map.of());
-    }
-
-    /// As [#apply(ToolCall, ToolCallContext, Consent, BuildRecords, String, Map)], the build's catalogue read for
-    /// what reads inside each long field: a field holding JSON, XML or pairs that is cut can't be read at all on
-    /// those records, so its form names every condition and mapped field that reads inside it (decided by the user
-    /// 2026-12-03), and after a cut the documentation names what fails.
-    ///
-    /// @param call      The draft's call (its `long_values` and `user_changed`).
-    /// @param context   The call's context.
-    /// @param consent   Asks the user in a form.
-    /// @param records   The build records.
-    /// @param build     The draft's build, or null.
-    /// @param result    The draft's result (its `long_strings`, `mapping` and `notes`), changed in place.
-    /// @param notesNow  The build's source notes (its catalogue, and the conditions its check found read inside a
-    ///                  field the cut leaves unreadable), or empty.
     static void apply(final ToolCall call,
                       final ToolCallContext context,
                       final Consent consent,
