@@ -288,12 +288,12 @@ class TestE2eSourceDocs extends AbstractE2eTest {
         final long raw = upload(feed, FIREWALL);
         surveyed(build, feed, List.of(raw));
         saveTextConverter(build, feed, CSV_SPLITTER);
-        // The guessed event types refused, naming the action elements the schema has; nothing recorded until
-        // corrected.
+        // The guessed event types refused, naming the action elements the schema has; they are not recorded until
+        // corrected (each proposal recorded or refused on its own: the others are recorded).
         final String refused = jsonOf(proposed(build, List.of(raw), GUESSED));
         assertThat(refused).as("the guessed event types are sent back to correct, naming Network")
-                .contains("Nothing recorded", "'Allow' is not an EventDetail action element", "Network",
-                        "Deny-Traffic");
+                .contains("Not recorded: Permit-Traffic, Deny-Traffic", "'Allow' is not an EventDetail action "
+                                                                        + "element", "Network");
         final List<Map<String, Object>> fixed = new ArrayList<>();
         fixed.add(withKeys(GUESSED.get(0), "event_detail", "Network/Permit"));
         fixed.add(withKeys(GUESSED.get(1), "event_detail", "Network/Deny"));
