@@ -121,7 +121,7 @@ class TestEvalSamples {
 
     @Test
     void theCasesAreAllThere() {
-        assertThat(EvalCases.IDS).hasSize(144).doesNotHaveDuplicates();
+        assertThat(EvalCases.IDS).hasSize(145).doesNotHaveDuplicates();
         assertThat(EvalCases.load("35_xml_fragments_secretserver_messages"))
                 .containsEntry("id", "35_xml_fragments_secretserver_messages")
                 .containsKeys("request", "expected", "reference", "sample");
