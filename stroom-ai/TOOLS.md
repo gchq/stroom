@@ -4855,7 +4855,13 @@ called CEF). Each part is split into records by `RecordSplitter` (same detection
 (`ai.sampling.surveyWorkers`, 4 by default; 1 reads one at a time), as the user, within the call's time and stop, up to
 as many streams ahead as there are workers, and their records are added to the shapes in stream order on the call's
 thread, so the survey is the same however many read (2026-12-03: a 24-hour window of 1,000 streams read one at a
-time). The first stream with records tells the line format; later streams' lines are split by it where their first
+time). The chat's Stop, an MCP client's cancel or the call's task terminated ends the wait for a worker at once (it
+looks every 100 ms) and the workers with it: they are interrupted and waited for, none left reading once the call
+ends. A worker reads with the separator sentinels in force when it was given its stream; a stream is read again on
+the call's thread when an earlier one chose a sentinel since, so the sentinels chosen never depend on which worker
+finished first. Where the call runs as a Stroom task (a chat run's built-in tool calls do), each worker's stream is a
+child task of it (`Survey stream <id>`), shown under it in Server Tasks and stopped when it is terminated; calls over
+`/mcp` run under no Stroom task, and their workers are none. The first stream with records tells the line format; later streams' lines are split by it where their first
 200 lines profile the same way, with the same settings (`RecordSplitter.splitFor`), else detected afresh: detecting a
 1 MB stream's format took about 215 ms of its read, splitting it by the format known about 30 ms. Where a part is longer than its head and its format is one record a line (delimited, JSON lines, key=value,
 CEF, CRI, unknown text, and mixed lines whose records are each one line), up to 8 windows of 250,000 characters spread to the part's end are read too
