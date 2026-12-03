@@ -16,8 +16,12 @@
 
 package stroom.ai.impl.tools.streams;
 
+import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.processing.ErrorTriage;
+import stroom.ai.impl.tools.streams.KeptSteppingSessions.Kept;
+import stroom.ai.impl.tools.streams.KeptSteppingSessions.Place;
 import stroom.ai.impl.workspace.ToolDeadline;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.meta.shared.FindMetaCriteria;
 import stroom.meta.shared.MetaExpressionUtil;
 import stroom.pipeline.shared.PipelineDoc;
@@ -27,6 +31,8 @@ import stroom.pipeline.shared.stepping.StepLocation;
 import stroom.pipeline.shared.stepping.StepType;
 import stroom.pipeline.shared.stepping.SteppingResult;
 import stroom.pipeline.stepping.SteppingService;
+import stroom.security.api.SecurityContext;
+import stroom.security.api.UserIdentity;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
@@ -39,6 +45,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /// Walks of one stream through a pipeline, record by record, with Stroom's stepping, as the user (which needs the
 /// Stepping permission).
@@ -47,7 +54,11 @@ import java.util.Map;
 /// it is ended or has been idle for a while; a step with no session starts another capture of the whole stream.
 /// Seen: 500 records stepped with a fresh session a step ran 500 captures of the same stream at once and held
 /// Stroom's CPU at 100%. So every step of a walk is in one session, and the session is ended when the walk ends,
-/// however it ends.
+/// however it ends; except that a walk of a chat or MCP session ([#open(PipelineDoc, long, Map, Duration, String,
+/// ToolSession)]) cut by its call's time keeps its session ([KeptSteppingSessions]) for the session's next walk of the
+/// same stream, whose steps then wait on the capture already made and still going rather than start another from the
+/// stream's first part (seen 2026-12-03: a record in part 29 of a large stream was never reached, each call's
+/// capture starting again from part 0 and cut at the same place).
 public class SteppingWalks {
 
     /// How long each step request waits for the step before answering, so it can be asked for again.
@@ -56,11 +67,27 @@ public class SteppingWalks {
     public static final String PIPELINE = "pipeline";
 
     private final Provider<SteppingService> steppingServiceProvider;
+    private final KeptSteppingSessions keptSessions;
+    // Ends a kept session as the user whose it is; null to end it as whoever ends it (tests).
+    private final Provider<SecurityContext> securityContextProvider;
+
+    /// Keeping no session between walks but those of its own, and ending them as the user ending them.
+    ///
+    /// @param steppingServiceProvider Steps the pipelines, as the user.
+    public SteppingWalks(final Provider<SteppingService> steppingServiceProvider) {
+        this(steppingServiceProvider, new KeptSteppingSessions(), null);
+    }
 
     /// @param steppingServiceProvider Steps the pipelines, as the user.
+    /// @param keptSessions            The sessions kept between the calls of a chat or MCP session.
+    /// @param securityContextProvider Ends a kept session as the user whose it is, whoever's call ends it.
     @Inject
-    public SteppingWalks(final Provider<SteppingService> steppingServiceProvider) {
+    public SteppingWalks(final Provider<SteppingService> steppingServiceProvider,
+                         final KeptSteppingSessions keptSessions,
+                         final Provider<SecurityContext> securityContextProvider) {
         this.steppingServiceProvider = steppingServiceProvider;
+        this.keptSessions = keptSessions;
+        this.securityContextProvider = securityContextProvider;
     }
 
     /// @param pipeline  The pipeline, as saved.
@@ -90,7 +117,33 @@ public class SteppingWalks {
                      final Map<String, String> code,
                      final Duration timeLimit,
                      final String childStreamType) {
-        return new Walk(steppingServiceProvider.get(), pipeline, streamId, code, timeLimit, childStreamType);
+        return new Walk(steppingServiceProvider.get(), pipeline, streamId, code, timeLimit, childStreamType, null,
+                null, null);
+    }
+
+    /// As [#open(PipelineDoc, long, Map, Duration, String)], for a call of a chat or MCP session: the walk carries on
+    /// in the session kept by the session's last walk of the same stream through the same pipeline with the same code,
+    /// if one was kept ([Walk#resumed()]), and keeps its own when cut by the call's time or asked to
+    /// ([Walk#keepSession()]), for the next.
+    ///
+    /// @param pipeline        The pipeline, as saved.
+    /// @param streamId        The stream to walk.
+    /// @param code            Code to step with in place of some elements' saved code, by element id, or null.
+    /// @param timeLimit       The longest one step may take.
+    /// @param childStreamType The child stream to step (e.g. `Context`), or null for the stream's data.
+    /// @param toolSession     The chat or MCP session making the call, or null to keep nothing.
+    /// @return A walk, to close when done.
+    public Walk open(final PipelineDoc pipeline,
+                     final long streamId,
+                     final Map<String, String> code,
+                     final Duration timeLimit,
+                     final String childStreamType,
+                     final ToolSession toolSession) {
+        final Place place = toolSession == null
+                ? null
+                : new Place(toolSession, pipeline.getUuid(), streamId, childStreamType);
+        return new Walk(steppingServiceProvider.get(), pipeline, streamId, code, timeLimit, childStreamType,
+                keptSessions, place, NullSafe.get(securityContextProvider, Provider::get));
     }
 
     /// The errors one step met, each element's and the pipeline's own, as triage markers.
@@ -158,20 +211,64 @@ public class SteppingWalks {
         private final Duration timeLimit;
         // The child stream stepped in place of the stream's data, or null.
         private final String childStreamType;
+        // Where sessions are kept between calls, and the walk's place there; both null to keep none.
+        private final KeptSteppingSessions keptSessions;
+        private final Place place;
+        // Ends a kept session as the user whose it is, or null.
+        private final SecurityContext securityContext;
+        // The session kept by an earlier call that the walk carries on in, or null.
+        private final Kept taken;
         private String sessionUuid;
+        // True to keep the session when the walk ends, rather than end it.
+        private boolean keep;
+        // How far Stroom's capture had got, as the last unfinished step said, or null.
+        private StepLocation progress;
 
         private Walk(final SteppingService steppingService,
                      final PipelineDoc pipeline,
                      final long streamId,
                      final Map<String, String> code,
                      final Duration timeLimit,
-                     final String childStreamType) {
+                     final String childStreamType,
+                     final KeptSteppingSessions keptSessions,
+                     final Place place,
+                     final SecurityContext securityContext) {
             this.steppingService = steppingService;
             this.pipeline = pipeline;
             this.streamId = streamId;
             this.code = NullSafe.map(code);
             this.timeLimit = timeLimit;
             this.childStreamType = childStreamType;
+            this.keptSessions = keptSessions;
+            this.place = place;
+            this.securityContext = securityContext;
+            this.taken = place == null
+                    ? null
+                    : keptSessions.take(place, code).orElse(null);
+            this.sessionUuid = NullSafe.get(taken, Kept::sessionUuid);
+        }
+
+        /// @return True if the walk carries on in a session kept by an earlier call of its chat or MCP session, so
+        /// its steps wait on the capture already made rather than start another.
+        public boolean resumed() {
+            return taken != null;
+        }
+
+        /// @return True if the walk's session is kept when it ends, for the next call to carry on in.
+        public boolean keepsSession() {
+            return keep && place != null && sessionUuid != null;
+        }
+
+        /// Keeps the walk's session when it ends, for the next call of its chat or MCP session to carry on in (a
+        /// call that stopped for its time between steps). Does nothing for a walk opened without a session to keep
+        /// it for. A step cut by the call's time keeps it without being asked.
+        public void keepSession() {
+            keep = true;
+        }
+
+        /// @return How far Stroom's capture of the stream had got when a step was last unfinished, if it said.
+        public Optional<StepLocation> progress() {
+            return Optional.ofNullable(progress);
         }
 
         /// @return The stream's first record, stepped.
@@ -218,18 +315,37 @@ public class SteppingWalks {
                                     final Map<String, String> stepCode) {
             final long stopAtMs = System.currentTimeMillis() + timeLimit.toMillis();
             SteppingResult result = steppingService.step(request(stepType, location, stepCode));
-            sessionUuid = NullSafe.getOrElse(result, SteppingResult::getSessionUuid, sessionUuid);
+            noteSession(result);
             while (result != null && !result.isComplete()) {
                 // Stops at once when the call is cancelled (its thread interrupted) or past its time limit.
-                ToolDeadline.check();
+                try {
+                    ToolDeadline.check();
+                } catch (final ToolTimeoutException e) {
+                    if (!Thread.currentThread().isInterrupted()) {
+                        // Out of the call's time: the capture goes on, for the next call to carry on from.
+                        keep = true;
+                    }
+                    throw e;
+                }
                 if (System.currentTimeMillis() > stopAtMs) {
-                    throw new IllegalStateException("Stepping did not finish in time; try fewer records or a "
-                                                    + "smaller stream");
+                    keep = true;
+                    throw new IllegalStateException(place == null
+                            ? "Stepping did not finish in time; try fewer records or a smaller stream"
+                            : "Stepping did not finish in time; the stepping session is kept, so a call made again "
+                              + "with the same code carries on from where Stroom's capture of the stream got to");
                 }
                 result = steppingService.step(request(stepType, location, stepCode));
-                sessionUuid = NullSafe.getOrElse(result, SteppingResult::getSessionUuid, sessionUuid);
+                noteSession(result);
             }
             return result;
+        }
+
+        // The session a step was made in, and how far an unfinished one said the capture had got.
+        private void noteSession(final SteppingResult result) {
+            sessionUuid = NullSafe.getOrElse(result, SteppingResult::getSessionUuid, sessionUuid);
+            if (result != null && !result.isComplete() && result.getProgressLocation() != null) {
+                progress = result.getProgressLocation();
+            }
         }
 
         private PipelineStepRequest request(final StepType stepType,
@@ -248,16 +364,41 @@ public class SteppingWalks {
                     .build();
         }
 
-        /// Ends the session, so its capture of the stream isn't kept until it goes idle.
+        /// Ends the session, so its capture of the stream isn't kept until it goes idle; or keeps it for the next
+        /// call of the walk's chat or MCP session ([#keepsSession()]).
         @Override
         public void close() {
+            if (taken != null && !taken.sessionUuid().equals(sessionUuid)) {
+                // Stroom started another session in place of the one kept (one it had reaped, or one it keeps for
+                // another identity of the user): the kept one is ended as its own user.
+                taken.endSession();
+            }
             if (sessionUuid == null) {
                 return;
             }
+            if (keepsSession()) {
+                keptSessions.keep(place, code, sessionUuid, ender(sessionUuid));
+                return;
+            }
+            terminate(sessionUuid);
+        }
+
+        // Ends the session later, whoever's call it is then, as the user ending this walk: Stroom ends a stepping
+        // session only for the identity that made it.
+        private Runnable ender(final String uuid) {
+            if (securityContext == null) {
+                return () -> terminate(uuid);
+            }
+            final UserIdentity user = securityContext.getUserIdentity();
+            return () -> securityContext.asUser(user, () -> terminate(uuid));
+        }
+
+        // Ends a stepping session of the user's.
+        private void terminate(final String uuid) {
             try {
-                steppingService.terminateStepping(request(StepType.REFRESH, null, code));
+                steppingService.terminateStepping(PipelineStepRequest.builder().sessionUuid(uuid).build());
             } catch (final RuntimeException e) {
-                LOGGER.debug("Unable to end stepping session {}", sessionUuid, e);
+                LOGGER.debug("Unable to end stepping session {}", uuid, e);
             }
         }
     }
