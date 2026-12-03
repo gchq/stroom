@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,7 +48,10 @@ import java.util.stream.Collectors;
 ///
 /// Each description is kept with where its field came from when it was given ([#sources()]), and asked for again
 /// when that changes. Seen in testing, without that: a description outlived its field's source (TWITTER's
-/// Description, "the tweet's text, including mentions and links", kept once both were taken out of it).
+/// Description, "the tweet's text, including mentions and links", kept once both were taken out of it). A field
+/// shown in several rows (TypeId, in each event type's section) is kept with every row's source, and asked for again
+/// only for a row whose source is none of them (eval case 140, 2026-12-03: only the last row's was kept, so each
+/// rewrite asked again for 27 fields whose sources were unchanged).
 public final class Descriptions {
 
     /// What a field description's fallback is said to come from first: the vendor's documentation.
@@ -71,9 +75,9 @@ public final class Descriptions {
 
     private final Map<String, String> given;
     // Where each given description's field came from when it was given, for those it was recorded of.
-    private final Map<String, String> givenFrom;
-    // Where each description used here was of, by its key.
-    private final Map<String, String> used = new LinkedHashMap<>();
+    private final Map<String, List<String>> givenFrom;
+    // Where each description used here was of (each row's source), by its key.
+    private final Map<String, Set<String>> used = new LinkedHashMap<>();
     private final boolean ask;
     private final List<Map<String, Object>> notes;
     private final Map<String, Map<String, Object>> asked = new LinkedHashMap<>();
@@ -91,13 +95,13 @@ public final class Descriptions {
     }
 
     /// @param given     The descriptions given (field to description); blank ones are left out.
-    /// @param givenFrom Where each given description's field came from when it was given (field to source), for
-    ///                  those recorded; one whose field comes from elsewhere now is asked for again.
+    /// @param givenFrom Where each given description's field came from when it was given (field to its rows'
+    ///                  sources), for those recorded; one whose field comes from elsewhere now is asked for again.
     /// @param ask       True to collect the fields not yet described.
     /// @param notes     The vendor documentation's field dictionary (`record_source_notes`): maps with `field`,
     ///                  `meaning`, `event_logging_path` and `values`.
     public Descriptions(final Map<String, ?> given,
-                        final Map<String, String> givenFrom,
+                        final Map<String, List<String>> givenFrom,
                         final boolean ask,
                         final List<Map<String, Object>> notes) {
         this.givenFrom = Map.copyOf(Objects.requireNonNullElse(givenFrom, Map.of()));
@@ -138,11 +142,14 @@ public final class Descriptions {
         return given;
     }
 
-    /// @return Where the field of each description given came from: as it was used here, else as it was given.
-    public Map<String, String> sources() {
-        final Map<String, String> out = new LinkedHashMap<>();
+    /// @return Where the field of each description given came from (each of its rows' sources): as it was used
+    /// here, else as it was given.
+    public Map<String, List<String>> sources() {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
         given.keySet().forEach(key -> {
-            final String from = used.getOrDefault(key, givenFrom.get(key));
+            final List<String> from = used.containsKey(key)
+                    ? List.copyOf(used.get(key))
+                    : givenFrom.get(key);
             if (from != null) {
                 out.put(key, from);
             }
@@ -334,20 +341,23 @@ public final class Descriptions {
                                 ? reads
                                 : List.of(source)))
                         : source;
-                if (key.equals(anyAction) && used.containsKey(key) && differ(used.get(key), from)) {
+                if (key.equals(anyAction) && used.containsKey(key) && differsFromAll(used.get(key), from)) {
                     // Already said of an element read from elsewhere: not this one's meaning.
                     continue;
                 }
-                if (givenFrom.containsKey(key) && differ(givenFrom.get(key), from)) {
+                if (givenFrom.containsKey(key) && differsFromAll(givenFrom.get(key), from)) {
                     // Given of a field that came from elsewhere: asked again, with what it said.
                     was = given.get(key);
                     continue;
                 }
                 // Documented from the XSLT as it runs, a field's source is unknown: the one it was given with is
                 // kept.
-                used.put(key, WrittenEventDocs.WRITTEN.equals(from) && givenFrom.containsKey(key)
-                        ? givenFrom.get(key)
-                        : from);
+                final Set<String> sources = used.computeIfAbsent(key, ignored -> new LinkedHashSet<>());
+                if (WrittenEventDocs.WRITTEN.equals(from) && givenFrom.containsKey(key)) {
+                    sources.addAll(givenFrom.get(key));
+                } else {
+                    sources.add(from);
+                }
                 return given.get(key);
             }
         }
@@ -377,6 +387,11 @@ public final class Descriptions {
             }
         }
         return said.values().stream().findFirst().orElse("");
+    }
+
+    // Whether a row's source differs from every source its field's description was of.
+    private static boolean differsFromAll(final Collection<String> sources, final String other) {
+        return sources.stream().allMatch(source -> differ(source, other));
     }
 
     // Whether two sources of a field differ. "Written by the XSLT" (documented from an XSLT edited by hand, as it runs)

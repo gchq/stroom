@@ -289,4 +289,23 @@ class TestFieldDocs {
     private static String compared(final String path) {
         return FieldDocs.comparedPath(path, FieldDocFixtures.SCHEMA);
     }
+
+    @Test
+    void descriptionSourcesKeepOneSourceAsTextAndSeveralAsAList() {
+        final String block = FieldDocs.descriptionSourcesBlock(Map.of("Id", List.of("id"), "EventDetail/TypeId",
+                List.of("\"Logon\" (a)", "x -- y")));
+
+        assertThat(block).contains("\"Id\": \"id\"").doesNotContain("x -- y");
+        assertThat(FieldDocs.readDescriptionSources("text\n\n" + block))
+                .containsEntry("Id", List.of("id"))
+                .containsEntry("EventDetail/TypeId", List.of("\"Logon\" (a)", "x -- y"));
+        // A doc written before several were kept, and a block that doesn't read.
+        assertThat(FieldDocs.readDescriptionSources("<!-- stroom-mcp field description sources\n{\"Id\": \"id\", "
+                                                    + "\"Bad\": [1], \"Empty\": []}\n-->"))
+                .containsOnlyKeys("Id");
+        assertThat(FieldDocs.readDescriptionSources("<!-- stroom-mcp field description sources\n{oops\n-->"))
+                .isEmpty();
+        assertThat(FieldDocs.readDescriptionSources(null)).isEmpty();
+        assertThat(FieldDocs.descriptionSourcesBlock(Map.of())).isEmpty();
+    }
 }

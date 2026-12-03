@@ -42,24 +42,43 @@ class TestDescriptions {
         // Seen in testing (2026-11-12): the translation edited by hand (documented as it runs, every field "written
         // by the XSLT") and rebuilt from its mapping by turns; each turn asked for all ~150 descriptions again.
         final Descriptions asRuns = new Descriptions(Map.of("subject", "Subject line."), Map.of("subject",
-                "`subject`"), true, List.of());
+                List.of("`subject`")), true, List.of());
         assertThat(asRuns.of("subject", WrittenEventDocs.WRITTEN, List.of("Hello"), "schema words"))
                 .isEqualTo("Subject line.");
         assertThat(asRuns.wanted()).isEmpty();
         // Kept with where it was known to come from.
-        assertThat(asRuns.sources()).containsEntry("subject", "`subject`");
+        assertThat(asRuns.sources()).containsEntry("subject", List.of("`subject`"));
 
         // Given while documented as it runs, then rebuilt from the mapping: kept too.
         final Descriptions rebuilt = new Descriptions(Map.of("subject", "Subject line."), Map.of("subject",
-                WrittenEventDocs.WRITTEN), true, List.of());
+                List.of(WrittenEventDocs.WRITTEN)), true, List.of());
         assertThat(rebuilt.of("subject", "`subject`", List.of("Hello"), "schema words")).isEqualTo("Subject line.");
         assertThat(rebuilt.wanted()).isEmpty();
-        assertThat(rebuilt.sources()).containsEntry("subject", "`subject`");
+        assertThat(rebuilt.sources()).containsEntry("subject", List.of("`subject`"));
 
         // A field that really comes from elsewhere now is still asked for again.
         final Descriptions moved = new Descriptions(Map.of("subject", "Subject line."), Map.of("subject",
-                "`subject`"), true, List.of());
+                List.of("`subject`")), true, List.of());
         moved.of("subject", "`title`", List.of("Hello"), "schema words");
         assertThat(moved.wanted()).containsKey("subject");
+    }
+
+    @Test
+    void aFieldOfRowsOfSeveralSourcesIsKeptWithEachAndAskedAgainOnlyForANewOne() {
+        // Eval case 140 (2026-12-03): TypeId described once, its rows (one an event type section) of several
+        // sources; only the last row's was kept, so every rewrite asked for it again.
+        final Descriptions first = new Descriptions(Map.of("EventDetail/TypeId", "The event type."), true);
+        first.of("EventDetail/TypeId", "\"Logon\" (a)", List.of("v"), "schema words");
+        first.of("EventDetail/TypeId", "\"View\" (b)", List.of("v"), "schema words");
+        assertThat(first.sources()).containsEntry("EventDetail/TypeId", List.of("\"Logon\" (a)", "\"View\" (b)"));
+
+        final Descriptions again = new Descriptions(first.given(), first.sources(), true, List.of());
+        again.of("EventDetail/TypeId", "\"Logon\" (a)", List.of("v"), "schema words");
+        again.of("EventDetail/TypeId", "\"View\" (b)", List.of("v"), "schema words");
+        assertThat(again.wanted()).isEmpty();
+
+        final Descriptions moved = new Descriptions(first.given(), first.sources(), true, List.of());
+        moved.of("EventDetail/TypeId", "\"Logon\" (a2)", List.of("v"), "schema words");
+        assertThat(moved.wanted()).containsKey("EventDetail/TypeId");
     }
 }

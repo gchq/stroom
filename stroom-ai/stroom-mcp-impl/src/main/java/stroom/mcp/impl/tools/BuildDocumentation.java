@@ -306,7 +306,7 @@ class BuildDocumentation {
     /// @param previous The doc the documentation was written in before, or null.
     /// @return Where each kept description's field came from when it was described; none for a doc written before
     /// they were kept.
-    Map<String, String> keptDescriptionSources(final DocRef previous) {
+    Map<String, List<String>> keptDescriptionSources(final DocRef previous) {
         return previous == null
                 ? Map.of()
                 : FieldDocs.readDescriptionSources(writes.text(previous));

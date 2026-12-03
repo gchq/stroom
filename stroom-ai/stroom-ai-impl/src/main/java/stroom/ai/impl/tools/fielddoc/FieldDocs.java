@@ -364,23 +364,51 @@ public final class FieldDocs {
     }
 
     /// Where each kept field description's field came from when it was described (a description is asked for
-    /// again once its field comes from elsewhere).
+    /// again once its field comes from elsewhere): each of its rows' sources.
     ///
     /// @param markdown The doc's text, or null.
-    /// @return Field to source; none if there is no block (one written before they were kept) or it doesn't read.
-    public static Map<String, String> readDescriptionSources(final String markdown) {
-        return readBlock(DESCRIPTION_SOURCES, markdown);
+    /// @return Field to its sources (one, kept as a string; several, as a list); none if there is no block (one
+    /// written before they were kept) or it doesn't read.
+    public static Map<String, List<String>> readDescriptionSources(final String markdown) {
+        final Matcher matcher = DESCRIPTION_SOURCES.matcher(markdown == null
+                ? ""
+                : markdown);
+        final Object found;
+        try {
+            found = matcher.find()
+                    ? ToolJson.loads(matcher.group(1))
+                    : Map.of();
+        } catch (final RuntimeException e) {
+            return Map.of();
+        }
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        if (found instanceof final Map<?, ?> map) {
+            map.forEach((k, v) -> {
+                if (k instanceof final String key && v instanceof final String value) {
+                    out.put(key, List.of(value));
+                } else if (k instanceof final String key && v instanceof final List<?> values
+                           && !values.isEmpty() && values.stream().allMatch(String.class::isInstance)) {
+                    out.put(key, values.stream().map(String.class::cast).toList());
+                }
+            });
+        }
+        return out;
     }
 
-    /// The sources of the field descriptions as the hidden block they are kept in, after the descriptions' own.
+    /// The sources of the field descriptions as the hidden block they are kept in, after the descriptions' own: a
+    /// field of one source by it, one of several (rows of several sources) by the list of them.
     ///
-    /// @param sources Field to where it came from when described.
+    /// @param sources Field to where its rows came from when described.
     /// @return The block, or "" for none.
-    public static String descriptionSourcesBlock(final Map<String, String> sources) {
+    public static String descriptionSourcesBlock(final Map<String, List<String>> sources) {
         if (sources.isEmpty()) {
             return "";
         }
-        final String body = ToolJson.dumps(sources, 1, false).replace("--", "-\\u002d");
+        final Map<String, Object> kept = new LinkedHashMap<>();
+        sources.forEach((field, from) -> kept.put(field, from.size() == 1
+                ? from.getFirst()
+                : from));
+        final String body = ToolJson.dumps(kept, 1, false).replace("--", "-\\u002d");
         return "<!-- stroom-mcp field description sources\n" + body + "\n-->";
     }
 

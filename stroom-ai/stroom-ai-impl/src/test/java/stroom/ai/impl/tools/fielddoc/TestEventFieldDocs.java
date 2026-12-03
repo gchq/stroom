@@ -561,7 +561,7 @@ class TestEventFieldDocs {
                                   + "requested. |");
         assertThat(given.wanted()).containsKey("EventDetail/Alert/Network/Destination/Device/IPAddress");
         // Kept with what it reads, so an update with the rows shown another way doesn't ask again.
-        assertThat(given.sources()).containsEntry("EventDetail/*/Payload/Resource/URL", "`url`");
+        assertThat(given.sources()).containsEntry("EventDetail/*/Payload/Resource/URL", List.of("`url`"));
     }
 
     @Test

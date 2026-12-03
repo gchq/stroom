@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -631,6 +632,42 @@ class TestWriteDocumentationTool {
         final Map<String, Object> third = world.call(tool, context, call + ", \"field_descriptions\": {\"B\": "
                                                                     + "\"New b.\"}}");
         assertThat(asked(third)).containsExactly("C");
+    }
+
+    @Test
+    void aFieldDescribedOnceInRowsOfSeveralSourcesIsNotAskedForAgainOnARewrite() {
+        // Eval case 140 (2026-12-03): EventDetail/TypeId, EventTime/TimeCreated, EventSource/User/Id... are rows of
+        // each event type section, each with its own source; described once, only the last row's source was kept,
+        // so every rewrite asked again for each of them (27 fields), their sources unchanged.
+        world.pipeline(BUILD, "Acme", "p");
+        Mockito.when(world.keptMappings.keptXslt("p")).thenReturn(Optional.of(kept("index", Map.of())));
+        final List<String> sources = new ArrayList<>(List.of("\"Authenticate-Logon\" (logon)", "\"View-Page\" (view)"));
+        Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
+                .thenAnswer(inv -> {
+                    final Descriptions described = inv.getArgument(6);
+                    sources.forEach(source -> described.of("EventDetail/TypeId", source, List.of("v"),
+                            "schema words"));
+                    described.of("Id", "id", List.of("1"), "schema words");
+                    return "section";
+                });
+        final String call = "{\"build\": \"bb\", \"pipeline_uuid\": \"p\", \"markdown\": \"## Purpose and data\\n"
+                            + "\\nx\\n\", \"change\": \"Created\", \"stream_ids\": [5]";
+        assertThat(asked(world.call(tool, context, call + "}"))).containsExactly("EventDetail/TypeId", "Id");
+        final Map<String, Object> written = world.call(tool, context, call + ", \"field_descriptions\": "
+                                                                      + "{\"EventDetail/TypeId\": \"The event type.\", "
+                                                                      + "\"Id\": \"Its id.\"}}");
+        assertThat(written).containsEntry("written", "created");
+        // The doc as written, listed in the build as the next call finds it.
+        world.documentation(BUILD, "Acme", "d", world.world.body(String.valueOf(written.get("uuid"))));
+
+        // Rewritten with the rows as they were: nothing asked.
+        final Map<String, Object> rewritten = world.call(tool, context, call.replace("Created", "Changed") + "}");
+
+        assertThat(rewritten).doesNotContainEntry("status", "needs_descriptions");
+        // One row's source changed: that field asked again, with what it said.
+        sources.set(0, "\"Authenticate-Logon\" (logon_2)");
+        final Map<String, Object> changed = world.call(tool, context, call.replace("Created", "Changed") + "}");
+        assertThat(asked(changed)).containsExactly("EventDetail/TypeId");
     }
 
     private static List<String> asked(final Map<String, Object> result) {

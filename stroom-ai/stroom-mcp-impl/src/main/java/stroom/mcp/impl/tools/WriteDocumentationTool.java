@@ -447,7 +447,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         // given in this call, or in an earlier one of this doc not yet written, are of the fields as they are (seen
         // in testing: given ten at a time, each batch's call asked for the earlier batches' fields again, against
         // their old sources, and the list never shortened).
-        final Map<String, String> givenFrom = new LinkedHashMap<>(docs.keptDescriptionSources(previous));
+        final Map<String, List<String>> givenFrom = new LinkedHashMap<>(docs.keptDescriptionSources(previous));
         givenFrom.keySet().removeAll(pending.keySet());
         givenFrom.keySet().removeAll(request.descriptions().keySet());
         final Descriptions described = new Descriptions(given, givenFrom, true, docs.vendorNotes(request.build()));

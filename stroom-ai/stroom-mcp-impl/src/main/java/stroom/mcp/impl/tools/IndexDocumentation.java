@@ -217,7 +217,7 @@ class IndexDocumentation {
         descriptions.putAll(request.fieldDescriptions());
         // As for an events pipeline's: one whose field comes from elsewhere now is asked for again; those given in
         // this call or an earlier one are of the fields as they are.
-        final Map<String, String> givenFrom = new LinkedHashMap<>(docs.keptDescriptionSources(previous));
+        final Map<String, List<String>> givenFrom = new LinkedHashMap<>(docs.keptDescriptionSources(previous));
         givenFrom.keySet().removeAll(pending.keySet());
         givenFrom.keySet().removeAll(request.fieldDescriptions().keySet());
         final Descriptions described = new Descriptions(descriptions, givenFrom, true,
