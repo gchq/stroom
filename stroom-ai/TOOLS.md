@@ -5531,7 +5531,10 @@ chat: four event types refused six times over for the drop rule sent with them):
 problem the catalogue didn't have before is refused by its TypeId (in `refused`, with the problems), and the rest are
 checked again without it until none brings one; `recorded` says whether anything was, `not_recorded` names what
 wasn't and why. Only a problem in an event type no proposal is of (one a proposal caused elsewhere, e.g. a second
-event type beside a sole one with no conditions) records nothing. While any proposal is refused, `next` is a call
+event type beside a sole one with no conditions) records nothing; then `not_recorded` names the likely culprits
+(2026-12-03, decided by the user): each proposal that brings the problem applied alone (at most 10 tried), else those
+sharing records with the event types that have it, each with the records it shares (`Logon (alone it brings them;
+it overlaps Logon-Failed on 12 sample records and Session-Start on 40)`), to send again without them or narrow. While any proposal is refused, `next` is a call
 with corrections, never `confirm=true`.
 
 **The check** (`CatalogueCheck`, `check` in the result, compact; the full listing, the catalogue as recorded and its
@@ -5584,8 +5587,14 @@ with whether a drop rule's records are then dropped or kept; `build_translation_
 the mapping's drop rules, `CutHeldDrops`; decided by the user 2026-12-03, a PEGA chat: that held-field case is no
 longer a problem but `worth_a_look`, the proposal recorded, saying on how many sample records the condition couldn't
 be checked, whether it holds there, and that the user's choice for long values, asked by `draft_translation_mapping`,
-decides them; the conditions are kept in the confirmation, `held_cuts`, for that form; a value the cut shortens
-outside a held field is still refused; 2026-11-27, eval case 112: an event type some of whose records have a
+decides them; the conditions are kept in the confirmation, `held_cuts`, for that form; a condition on a value the
+cut shortens outside a held field whose verdict goes otherwise as cut is worth a look the same way, no longer refused
+(`held_cuts` kind `cut`: the records it couldn't be checked on and which way processing decides them); and one that
+can read past the cut (`CatalogueCheck.readsPastCut`, from its test alone: negated, `contains`, a `matches` unless
+anchored at `^` reading a bounded length without `$`; never `starts_with`, `present`, or `equals`/`one_of` naming
+values shorter than the cut) on a field sampled at or near the cut (90%) or seen longer than it in the draft's profile
+or the user's long values choice is said to "may depend on what lies past the cut", kind `may`, though no sampled
+record goes otherwise; 2026-11-27, eval case 112: an event type some of whose records have a
 source type field read inside a value the cut leaves unreadable is refused, as the group's pipeline passes those
 records over untranslated, and `build_translation_xslt` refuses a group's save on such sample records the same way,
 `CutSourceTypes`: keep long values whole, or read the source type from a field outside the long value);
@@ -5757,7 +5766,9 @@ event_detail, action, description}}`), and the catch-all is put to them again in
 refuses to save while it is unconfirmed (2026-11-20). Once every event type and the catch-all
 are confirmed, `status: confirmed` with the plan's next step: the build plan's `catalogue` step is done, and
 `draft_translation_mapping` follows the catalogue. A catalogue that keeps no event type (its entries all drop rules:
-every record dropped, but any the catch-all takes) goes on only once the user says so in a form (decided by the user
+every record dropped, but any the catch-all takes; or no entries at all, every record the catch-all's, asked "No
+event types are catalogued. Go on?" with `Yes: go on, every record translated as the catch-all says`, 2026-12-03)
+goes on only once the user says so in a form (decided by the user
 2026-12-03): "Should the catalogue keep no event type, as its drop rules say?", the message saying what happens to the
 records, `No: catalogue the event types to keep` first; No gives `status: needs_event_types`, the agent to propose
 event types to keep; Yes is kept in the build record for that catalogue (`BuildRecords.rememberAllDropped`, its
@@ -7510,8 +7521,10 @@ changed (`DataNames.renamedNote`).
     cutting does, a free-text field "cut, only its end is lost", a field holding JSON, XML or pairs (the mapping's or
     the catalogue's reading says so) "it can't be read at all on those records, so these fail there", naming every
     catalogue condition by its event type or drop rule and field, and every mapped field by its rule, read inside it
-    (`LongValues.LongField`); the recommended answer listed first and said, keeping them whole where something reads
-    inside a held field, else cutting them; after a cut the record keeps `cut_loses` and the documentation's Open
+    (`LongValues.LongField`); a free-text field names the conditions on it that read past the cut, those the check
+    found go otherwise as cut, and those that "may depend on what lies past the cut"; the recommended answer listed
+    first and said, keeping them whole where something reads inside a held field or a condition went otherwise as
+    cut, else cutting them; after a cut the record keeps `cut_loses` and the documentation's Open
     items note names what fails),
     or takes `long_values`, and keeps the answer in the build's record (`BuildRecords.rememberLongValues`:
     `choice`, `limit`, `longest`, `fields`, `how`, `recorded`); a later draft follows it without asking, a longer
