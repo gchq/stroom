@@ -50,14 +50,18 @@ expected:
   # The search's text in the Search element's Query, not kept as Data too.
   not_repeated_as_data: [Search/Query/Raw]
   # Each operation's action element (action_by_event_type), with what it acts on: an event selected by its Operation
-  # must hold a value in that element; one written under the element a decoy names holds none there.
+  # must hold a value in that element; one written under the element a decoy names holds none there. A report or
+  # printed file is a Document too: its Id and Name (BaseObject's) are as good a home as its Title (decided after
+  # Haiku eval 2026-12-04, where the agent typed them there).
   typed:
     - select: {text: SearchQueryPerformed}
       paths: ["Search/Query/Raw|Search/Query/Simple/Include|Search/Query/Advanced/Term/Value"]
     - select: {text: ExportReport}
-      paths: ["Export/Source/Object/Name|Export/Source/Object/Id|Export/Source/Document/Title|Export/Source/Resource/URL"]
+      paths: ["Export/Source/Object/Name|Export/Source/Object/Id|Export/Source/Document/Title\
+          |Export/Source/Document/Id|Export/Source/Document/Name|Export/Source/Resource/URL"]
     - select: {text: FilePrinted}
-      paths: ["Print/PrintJob/Document/Title|Print/PrintJob/Document/Path"]
+      paths: ["Print/PrintJob/Document/Title|Print/PrintJob/Document/Path|Print/PrintJob/Document/Id\
+          |Print/PrintJob/Document/Name"]
     - select: {text: FileCopiedToRemovableMedia}
       paths: ["Copy/Source/File/Path|Copy/Source/File/Name", "Copy/Destination/File/Path|Copy/Destination/File/Name"]
     - select: {text: FileCopied}
@@ -81,7 +85,7 @@ expected:
       # Its OperationProperties, a name/value list: a Data per pair, never typed (MailAccessType Bind is no action).
       not_typed: [MailAccessType, Bind]
     - select: {text: ViewReport}
-      paths: ["View/Object/Name|View/Object/Id|View/Document/Title"]
+      paths: ["View/Object/Name|View/Object/Id|View/Document/Title|View/Document/Id|View/Document/Name"]
 files:
   - {name: m365-audit-actions.json, resource: eval-1201/action-words/action-words.json}
 reference:
