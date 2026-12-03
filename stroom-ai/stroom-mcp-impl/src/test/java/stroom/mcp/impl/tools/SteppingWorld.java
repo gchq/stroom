@@ -117,6 +117,12 @@ final class SteppingWorld {
     /// Each walk's steps, in the order made: `FIRST`, `LAST`, `FORWARD <record>` or `REFRESH <part>:<record>`.
     final List<String> steps = new ArrayList<>();
     final List<SteppingWalks.Walk> walks = new ArrayList<>();
+    /// The chat or MCP session each walk opened to keep its stepping session for was opened for, in order.
+    final List<ToolSession> keptFor = new ArrayList<>();
+    /// Whether each walk keeps its stepping session when it ends ([SteppingWalks.Walk#keepsSession()]).
+    boolean keepsSessions;
+    /// How far each walk says Stroom's capture had got ([SteppingWalks.Walk#progress()]), or null.
+    StepLocation captureProgress;
     final Map<String, PipelineDoc> pipelines = new HashMap<>();
 
     /// What a step gives: of the stream, for the step type and the record index it steps to; null for no record.
@@ -157,6 +163,14 @@ final class SteppingWorld {
             openedChildTypes.add(childType == null
                     ? "data"
                     : childType);
+            return walk(inv.getArgument(1), inv.getArgument(2));
+        });
+        Mockito.when(steppingWalks.open(any(), anyLong(), any(), any(), any(), any())).thenAnswer(inv -> {
+            final String childType = inv.getArgument(4);
+            openedChildTypes.add(childType == null
+                    ? "data"
+                    : childType);
+            keptFor.add(inv.getArgument(5));
             return walk(inv.getArgument(1), inv.getArgument(2));
         });
     }
@@ -300,6 +314,8 @@ final class SteppingWorld {
                 ? Map.of()
                 : code));
         final SteppingWalks.Walk walk = Mockito.mock(SteppingWalks.Walk.class);
+        Mockito.when(walk.keepsSession()).thenAnswer(inv -> keepsSessions);
+        Mockito.when(walk.progress()).thenAnswer(inv -> Optional.ofNullable(captureProgress));
         Mockito.when(walk.first()).thenAnswer(inv -> {
             steps.add("FIRST");
             return orNone(stepper.apply(streamId, new StepLocation(streamId, 0L, 0L)));

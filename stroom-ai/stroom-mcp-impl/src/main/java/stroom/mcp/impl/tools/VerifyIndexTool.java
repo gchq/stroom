@@ -310,7 +310,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         } catch (final ToolTimeoutException e) {
             return JsonResults.refused(Thread.currentThread().isInterrupted()
                     ? CANCELLED
-                    : PipelineStepping.outOfTime(context, "verifying"));
+                    : PipelineStepping.outOfTime(context, "verifying") + " Call again: each call has its own "
+                      + "time, so there is nothing for the user to do.");
         } catch (final RuntimeException e) {
             return JsonResults.refused(StreamSummaries.reason(e));
         }

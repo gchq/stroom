@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.ElementProperty;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.ai.impl.tools.streams.KeptSteppingSessions;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.streams.SteppingWalks.Walk;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -374,6 +375,25 @@ class PipelineStepping {
               final Map<String, String> code,
               final String childType) {
         return steppingWalks.open(pipeline.doc(), streamId, code, STEP_TIME_LIMIT, childType);
+    }
+
+    /// As [#open(SteppedPipeline, long, Map, String)], for a call that can be made again to carry on: the walk
+    /// carries on in the stepping session the call's chat or MCP session kept from its last walk of the stream with
+    /// the same code, and keeps its own when cut by the call's time ([SteppingWalks.Walk#keepSession()]), for
+    /// [KeptSteppingSessions#IDLE_EXPIRY].
+    ///
+    /// @param context   The call's context.
+    /// @param pipeline  The pipeline.
+    /// @param streamId  The stream.
+    /// @param code      Draft code by element, or null.
+    /// @param childType The child stream to step ([#CHILD_TYPES]), or null for the stream's data.
+    /// @return A walk of the stream, to close when done.
+    Walk open(final ToolCallContext context,
+              final SteppedPipeline pipeline,
+              final long streamId,
+              final Map<String, String> code,
+              final String childType) {
+        return steppingWalks.open(pipeline.doc(), streamId, code, STEP_TIME_LIMIT, childType, context.session());
     }
 
     /// @param call A call.
@@ -889,14 +909,27 @@ class PipelineStepping {
         }
     }
 
+    /// What a call that stopped before the session's time limit ran out says of it; what to do next is the
+    /// caller's to say, as only it knows whether a call made again gets further ([#CARRIES_ON], [#STARTS_AGAIN]).
+    ///
     /// @param context A call's context.
     /// @param what    Where it stopped, e.g. `after 40 records`.
-    /// @return What a call that stopped before the session's time limit ran out tells the agent.
+    /// @return It.
     static String outOfTime(final ToolCallContext context, final String what) {
         return "Stopped " + what + " before this session's time limit for a call ("
-               + timeLimit(context).map(limit -> limit.toSeconds() + " s").orElse("none") + ") ran out. Call "
-               + "again: each call has its own time, so there is nothing for the user to do.";
+               + timeLimit(context).map(limit -> limit.toSeconds() + " s").orElse("none") + ") ran out.";
     }
+
+    /// The advice of a stepping call whose stepping session is kept ([#open(ToolCallContext, SteppedPipeline, long,
+    /// Map, String)]).
+    static final String CARRIES_ON = "Call again with the same pipeline and draft_code within "
+                                     + KeptSteppingSessions.IDLE_EXPIRY.toMinutes() + " minutes: the stepping "
+                                     + "session is kept, so Stroom's capture of the stream carries on from where it "
+                                     + "got to.";
+    /// The advice of a stepping call whose stepping sessions are not kept: made again, it captures each stream again
+    /// from its start and stops at the same place.
+    static final String STARTS_AGAIN = "A call made again steps from each stream's start again, so give it less "
+                                       + "to step.";
 
     /// @param call A call.
     /// @param name The draft code argument's name.

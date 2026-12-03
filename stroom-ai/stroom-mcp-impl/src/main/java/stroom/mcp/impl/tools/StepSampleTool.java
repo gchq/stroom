@@ -363,21 +363,22 @@ class StepSampleTool extends AbstractBuiltInTool {
                             : perStreamLimit);
             final BooleanSupplier more = () -> perStreamLimit == null
                                                || state.judged < perStreamLimit && state.stepped < past;
-            stepOn(progress, pipeline, streamId, "(" + n + " of " + streamIds.size() + ")", limit, draftCode,
+            stepOn(context, progress, pipeline, streamId, "(" + n + " of " + streamIds.size() + ")", limit, draftCode,
                     childType, cap, walked, state, more, false);
             if (walked.cut) {
                 return walked;
             }
         }
         if (search && walked.wroteEvents > 0) {
-            searchOn(progress, pipeline, streamIds, draftCode, childType, cap, walked);
+            searchOn(context, progress, pipeline, streamIds, draftCode, childType, cap, walked);
         }
         return walked;
     }
 
     // The streams not yet ended stepped on, in turn, until every catalogued event type has been stepped, the cap is
     // reached, or the call's time is up (then the search stops: the verdict of the records stepped still holds).
-    private void searchOn(final CallProgress progress,
+    private void searchOn(final ToolCallContext context,
+                          final CallProgress progress,
                           final SteppedPipeline pipeline,
                           final List<Long> streamIds,
                           final Map<String, String> draftCode,
@@ -399,8 +400,8 @@ class StepSampleTool extends AbstractBuiltInTool {
                 walked.searched = true;
                 progress.say("Stepping on in stream " + streamId + " for the event types not stepped yet: "
                              + String.join(", ", eventTypes.notStepped()));
-                stepOn(progress, pipeline, streamId, "(stepping on)", until - state.stepped, draftCode, childType,
-                        cap, walked, state, () -> state.stepped < until && !eventTypes.allStepped(), true);
+                stepOn(context, progress, pipeline, streamId, "(stepping on)", until - state.stepped, draftCode,
+                        childType, cap, walked, state, () -> state.stepped < until && !eventTypes.allStepped(), true);
                 if (walked.searchStopped || eventTypes.allStepped()) {
                     return;
                 }
@@ -410,8 +411,10 @@ class StepSampleTool extends AbstractBuiltInTool {
 
     // One stream stepped on from where it was left (from its first record when not yet stepped), in a session of its
     // own ended with it, while `more` holds, until it ends or the cap is reached. Out of time, a stream's head marks
-    // the walk cut; the search past the heads only stops.
-    private void stepOn(final CallProgress progress,
+    // the walk cut; the search past the heads only stops. The session of the stream it stopped in is kept, for a call
+    // made again to carry on in.
+    private void stepOn(final ToolCallContext context,
+                        final CallProgress progress,
                         final SteppedPipeline pipeline,
                         final long streamId,
                         final String which,
@@ -423,46 +426,65 @@ class StepSampleTool extends AbstractBuiltInTool {
                         final StreamState state,
                         final BooleanSupplier more,
                         final boolean searching) {
-        final String outputElement = pipeline.outputElement();
-        final int start = state.stepped;
-        try (final Walk walk = stepping.open(pipeline, streamId, draftCode, childType)) {
-            SteppingResult result = state.last == null
-                    ? walk.first()
-                    : walk.forward(state.last.getFoundLocation());
-            if (state.last == null && !PipelineStepping.isFound(result)) {
-                // An element that fails before the first record (an XSLT that doesn't compile, say) reports it
-                // here.
-                walked.markers.addAll(SteppingWalks.markers(result, String.valueOf(streamId)));
-            }
-            while (PipelineStepping.isFound(result) && walked.records.size() < cap && more.getAsBoolean()) {
-                walked.perStream.merge(streamId, 1, Integer::sum);
-                final StepLocation location = result.getFoundLocation();
-                final String key = SteppingWalks.recordKey(streamId, location);
-                state.stepped++;
-                if (!record(walked, pipeline, outputElement, result, key, location)) {
-                    state.judged++;
+        try (final Walk walk = stepping.open(context, pipeline, streamId, draftCode, childType)) {
+            try {
+                walkOn(progress, pipeline, streamId, which, limit, cap, walked, state, more, searching, walk);
+            } catch (final ToolTimeoutException e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw e;
                 }
-                state.last = result;
-                progress.nowAndThen("Stepping stream " + streamId + " " + which + ": " + (state.stepped - start)
-                                    + " of up to " + limit + " records stepped");
-                if (PipelineStepping.timeIsUp()) {
-                    stopped(walked, searching);
-                    return;
-                }
-                result = walk.forward(location);
+                // A step outlasted the call's time.
+                stopped(walked, searching, walk);
             }
-            state.ended = !PipelineStepping.isFound(result);
-        } catch (final ToolTimeoutException e) {
-            if (Thread.currentThread().isInterrupted()) {
-                throw e;
-            }
-            // A step outlasted the call's time.
-            stopped(walked, searching);
         }
     }
 
+    // A stream stepped on in its walk, as stepOn says.
+    private void walkOn(final CallProgress progress,
+                        final SteppedPipeline pipeline,
+                        final long streamId,
+                        final String which,
+                        final int limit,
+                        final int cap,
+                        final Walked walked,
+                        final StreamState state,
+                        final BooleanSupplier more,
+                        final boolean searching,
+                        final Walk walk) {
+        final String outputElement = pipeline.outputElement();
+        final int start = state.stepped;
+        SteppingResult result = state.last == null
+                ? walk.first()
+                : walk.forward(state.last.getFoundLocation());
+        if (state.last == null && !PipelineStepping.isFound(result)) {
+            // An element that fails before the first record (an XSLT that doesn't compile, say) reports it
+            // here.
+            walked.markers.addAll(SteppingWalks.markers(result, String.valueOf(streamId)));
+        }
+        while (PipelineStepping.isFound(result) && walked.records.size() < cap && more.getAsBoolean()) {
+            walked.perStream.merge(streamId, 1, Integer::sum);
+            final StepLocation location = result.getFoundLocation();
+            final String key = SteppingWalks.recordKey(streamId, location);
+            state.stepped++;
+            if (!record(walked, pipeline, outputElement, result, key, location)) {
+                state.judged++;
+            }
+            state.last = result;
+            progress.nowAndThen("Stepping stream " + streamId + " " + which + ": " + (state.stepped - start)
+                                + " of up to " + limit + " records stepped");
+            if (PipelineStepping.timeIsUp()) {
+                walk.keepSession();
+                stopped(walked, searching, walk);
+                return;
+            }
+            result = walk.forward(location);
+        }
+        state.ended = !PipelineStepping.isFound(result);
+    }
+
     // The call's time is up: a stream's head cut short, or the search past the heads stopped.
-    private static void stopped(final Walked walked, final boolean searching) {
+    private static void stopped(final Walked walked, final boolean searching, final Walk walk) {
+        walked.kept = walk.keepsSession();
         if (searching) {
             walked.searchStopped = true;
         } else {
@@ -641,8 +663,12 @@ class StepSampleTool extends AbstractBuiltInTool {
         if (walked.cut) {
             // A verdict of fewer records than asked for isn't the clean step promotion relies on: not recorded.
             result.put("stopped_early", true);
-            result.put("hint", PipelineStepping.outOfTime(context, "after " + keys.size() + " records")
-                               + " The verdict is of those records only.");
+            final String stopped = PipelineStepping.outOfTime(context, "after " + keys.size() + " records")
+                                   + " The verdict is of those records only. " + (walked.kept
+                    ? PipelineStepping.CARRIES_ON
+                    : PipelineStepping.STARTS_AGAIN);
+            // Added to, not in place of, a hint of why no record was stepped.
+            addToHint(result, stopped);
             return result;
         }
         final DocRef ref = pipeline.ref();
@@ -789,6 +815,8 @@ class StepSampleTool extends AbstractBuiltInTool {
 
         // Stopped before the call's time ran out.
         private boolean cut;
+        // True if the stepping session of the stream it stopped in is kept, for a call made again to carry on in.
+        private boolean kept;
         // Whether the streams were stepped on past their heads for event types not yet stepped, and whether that
         // stopped before the call's time ran out.
         private boolean searched;

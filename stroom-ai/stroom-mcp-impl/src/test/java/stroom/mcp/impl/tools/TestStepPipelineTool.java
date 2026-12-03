@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.validation.XsltSafety;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.util.json.JsonUtil;
@@ -50,6 +51,8 @@ class TestStepPipelineTool {
     private static final String LOOKUP_STEP = "{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"draft_code\": "
                                               + "{\"translationFilter\": " + JsonUtil.writeValueAsString(LOOKUP_DRAFT)
                                               + "}}";
+
+    private static final String AN_EVENT = "<Events xmlns=\"event-logging:3\"><Event/></Events>";
 
     private final SteppingWorld world = new SteppingWorld();
     // Each form's message, as the user was shown it.
@@ -81,6 +84,74 @@ class TestStepPipelineTool {
                 .isEqualTo(9);
         assertThat(step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7}").get("record")).isEqualTo(0);
         assertThat(world.steps).containsExactly("LAST", "FIRST");
+    }
+
+    @Test
+    void aPartWithARecordNumberStepsThatRecordOfThePart() {
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
+
+        final Map<String, Object> result = step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"part\": 29, "
+                                                + "\"record\": 594}");
+
+        assertThat(world.steps).containsExactly("REFRESH 29:594");
+        assertThat(List.of(result.get("part"), result.get("record"))).containsExactly(29, 594);
+    }
+
+    @Test
+    void aPartWithNoRecordStepsThatPartsFirstRecord() {
+        // Seen 2026-12-03 (SAP SM20 records deep in a large multi-part stream): part 29 asked for, part 0 record 0
+        // stepped.
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
+
+        final Map<String, Object> result = step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"part\": 29}");
+
+        assertThat(world.steps).containsExactly("REFRESH 29:0");
+        assertThat(List.of(result.get("part"), result.get("record"))).containsExactly(29, 0);
+    }
+
+    @Test
+    void aPartWithFirstStepsThatPartsFirstRecord() {
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
+
+        final Map<String, Object> result = step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"part\": 43, "
+                                                + "\"record\": \"first\"}");
+
+        assertThat(world.steps).containsExactly("REFRESH 43:0");
+        assertThat(result.get("part")).isEqualTo(43);
+    }
+
+    @Test
+    void aPartWithLastIsRefused() {
+        // Stroom's stepping finds only the whole stream's last record.
+        world.records(10, "<Events/>");
+
+        assertThat(refused("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"part\": 3, \"record\": \"last\"}",
+                world.context()))
+                .contains("record='last' is the stream's last record", "give a record number or 'first'");
+        assertThat(world.opened).isEmpty();
+    }
+
+    @Test
+    void aPartWithNoSuchFirstRecordIsSaidOfThePart() {
+        assertThat(refused("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"part\": 5}", world.context()))
+                .contains("No record found in stream 7 for 'first' in part 5");
+    }
+
+    @Test
+    void aStepCutByTheCallsTimeSaysTheSessionIsKeptToCarryOn() {
+        // Seen 2026-12-03: "step a smaller stream, or call again" - but every call made again captured the stream
+        // from its first part and was cut at the same place. The walk now keeps its stepping session for the call's
+        // MCP session, and a call made again carries on in it.
+        world.stepper = (stream, at) -> {
+            throw new ToolTimeoutException();
+        };
+
+        final String said = refused("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7, \"part\": 29, "
+                                    + "\"record\": 594}", world.context());
+
+        assertThat(said).contains("time limit for a call", PipelineStepping.CARRIES_ON)
+                .doesNotContain("step a smaller stream");
+        assertThat(world.keptFor).containsExactly(world.context().session());
     }
 
     @Test

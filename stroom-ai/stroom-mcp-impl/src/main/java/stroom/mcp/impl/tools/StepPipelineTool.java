@@ -53,7 +53,7 @@ import java.util.Map;
 /// Stepped as the user, who needs the Stepping permission, in a stepping session of its own on this node, ended
 /// when the step is done. It changes nothing, and takes a run slot over `/mcp`. It stops when its thread is
 /// interrupted (the client gave up on the call, or the run was stopped), and at the session's time limit for a
-/// long call.
+/// long call, keeping its stepping session for a call made again to carry on in ([PipelineStepping#CARRIES_ON]).
 class StepPipelineTool extends AbstractBuiltInTool {
 
     static final String NAME = "step_pipeline";
@@ -83,7 +83,7 @@ class StepPipelineTool extends AbstractBuiltInTool {
                         .addStringProperty(PIPELINE_UUID_ARG, PipelineStepping.PIPELINE_UUID_DESCRIPTION)
                         .addIntegerProperty(STREAM_ID_ARG, "Stream to step through, e.g. a Raw Events sample.")
                         .addStringProperty(RECORD_ARG, "Zero-based record index within the part, or 'first' / "
-                                                       + "'last'.")
+                                                       + "'last' (of the stream; with part, only 'first').")
                         .addIntegerProperty(PART_ARG, "Zero-based part of a multi-part stream (locate_event gives "
                                                       + "it).")
                         .addProperty(DRAFT_CODE_ARG, ObjectSchema.builder()
@@ -134,11 +134,14 @@ class StepPipelineTool extends AbstractBuiltInTool {
                 throw new ToolRefusal("part must be a whole number from 0, not '" + stringArg(call, PART_ARG)
                                       + "'");
             }
+            if (part != null && "last".equals(record.kind())) {
+                // Stroom's stepping finds the last record of the whole stream only.
+                throw new ToolRefusal("record='last' is the stream's last record, not a part's: with part, give a "
+                                      + "record number or 'first'");
+            }
             final Map<String, String> draftCode = PipelineStepping.draftCode(call, DRAFT_CODE_ARG);
             final Map<String, Object> result = PipelineStepping.withinTimeLimit(context, () -> step(call, context,
-                    pipelineUuid, streamId, record, part == null
-                            ? 0
-                            : part, draftCode, stringListArg(call, SHOW_ARG)));
+                    pipelineUuid, streamId, record, part, draftCode, stringListArg(call, SHOW_ARG)));
             return JsonResults.of(result);
         } catch (final ToolRefusal e) {
             return JsonResults.refused(e);
@@ -147,7 +150,7 @@ class StepPipelineTool extends AbstractBuiltInTool {
                     ? PipelineStepping.CANCELLED
                     : "The step ran past this session's time limit for a call ("
                       + PipelineStepping.timeLimit(context).map(limit -> limit.toSeconds() + " s").orElse("none")
-                      + "): step a smaller stream, or call again.");
+                      + "). " + PipelineStepping.CARRIES_ON);
         } catch (final AiChatRunManager.WaitingForUserException e) {
             // A form waits for the user: the call is made again with the answer.
             throw e;
@@ -157,13 +160,17 @@ class StepPipelineTool extends AbstractBuiltInTool {
     }
 
     /// One record stepped: `pipeline`, `stream_id`, `part`, `record`, `draft_code_used`, `elements` (each chosen
-    /// element's `type`, `input` and `output`), and the triage (`verdict`, `groups_by_class`, `groups`).
+    /// element's `type`, `input` and `output`), and the triage (`verdict`, `groups_by_class`, `groups`). With a part,
+    /// `first` is that part's first record (record 0 of it).
+    ///
+    /// @param part The zero-based part, or null for the stream's first part (or, for `first` and `last`, the
+    ///             whole stream).
     Map<String, Object> step(final ToolCall call,
                              final ToolCallContext context,
                              final String pipelineUuid,
                              final long streamId,
                              final Record record,
-                             final int part,
+                             final Integer part,
                              final Map<String, String> draftCode,
                              final List<String> show) {
         stepping.checkCanStep();
@@ -173,18 +180,26 @@ class StepPipelineTool extends AbstractBuiltInTool {
         CallProgress.of(context).say("Stepping record " + record.said() + " of stream " + streamId + " through "
                                      + pipeline.name());
         final SteppingResult result;
-        try (final Walk walk = stepping.open(pipeline, streamId, draftCode)) {
+        try (final Walk walk = stepping.open(context, pipeline, streamId, draftCode, null)) {
             result = switch (record.kind()) {
-                case "first" -> walk.first();
+                // Seen 2026-12-03: part 29 asked for with no record stepped the stream's first record, in part 0.
+                case "first" -> part == null
+                        ? walk.first()
+                        : walk.refresh(new StepLocation(streamId, (long) part, 0L));
                 case "last" -> walk.last();
-                default -> walk.refresh(new StepLocation(streamId, (long) part, record.index()));
+                default -> walk.refresh(new StepLocation(streamId, part == null
+                        ? 0L
+                        : (long) part, record.index()));
             };
         } finally {
             stepping.audit(context, List.of(streamId), "Stepped stream " + streamId + " through "
                                                        + pipeline.name() + " with the " + NAME + " tool");
         }
         if (!PipelineStepping.isFound(result)) {
-            throw new ToolRefusal("No record found in stream " + streamId + " for " + record.said());
+            throw new ToolRefusal("No record found in stream " + streamId + " for " + record.said()
+                                  + (part == null
+                    ? ""
+                    : " in part " + part));
         }
 
         final List<String> wanted = show.isEmpty()

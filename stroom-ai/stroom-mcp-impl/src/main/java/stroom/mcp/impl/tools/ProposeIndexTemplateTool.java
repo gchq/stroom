@@ -462,7 +462,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             result.put("stopped_early", true);
             result.put("stepped", PipelineStepping.outOfTime(context, "stepping after " + documents.records()
                                                                       + " records") + " The check is of the "
-                                  + "documents those records gave only.");
+                                  + "documents those records gave only. " + PipelineStepping.STARTS_AGAIN);
         }
     }
 

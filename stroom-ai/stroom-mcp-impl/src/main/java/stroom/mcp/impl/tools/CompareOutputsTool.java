@@ -244,7 +244,7 @@ class CompareOutputsTool extends AbstractBuiltInTool {
             result.put("stopped_early", true);
             result.put("hint", PipelineStepping.outOfTime(context, "after " + compared.before().size()
                                                                    + " records")
-                               + " The comparison is of those records only.");
+                               + " The comparison is of those records only. " + PipelineStepping.STARTS_AGAIN);
         }
         return result;
     }

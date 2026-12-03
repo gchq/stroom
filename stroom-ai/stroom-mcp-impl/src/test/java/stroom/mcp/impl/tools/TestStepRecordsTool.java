@@ -20,7 +20,9 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.ai.impl.workspace.WorkspacePath;
+import stroom.pipeline.shared.stepping.StepLocation;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,6 +57,89 @@ class TestStepRecordsTool {
         assertThat(List.of(result.get("records_stepped"), result.get("verdict"))).containsExactly(0, "blocking");
         assertThat(TestStepSampleTool.groups(result)).isNotEmpty();
         assertThat(result.get("records_not_found")).isEqualTo(List.of("7:0"));
+    }
+
+    @Test
+    void aLocationTheCallsTimeRunsOutBeforeIsSaidNotReached() {
+        // Seen 2026-12-03 (SAP SM20 records deep in a large gzipped multi-part stream): part 29 record 594 stepped,
+        // Stroom's capture starting from part 0 and cut by the call's time, said as records_stepped 0 with no record
+        // not found, and "Call again ... nothing for the user to do" - each call made again captured from part 0 and
+        // was cut at the same place.
+        world.stepper = (stream, at) -> {
+            throw new ToolTimeoutException();
+        };
+        world.keepsSessions = true;
+        world.captureProgress = new StepLocation(7L, 3L, 120L);
+
+        final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": "
+                                                       + "[{\"stream\": 7, \"part\": 29, \"record\": 594}]}");
+
+        assertThat(world.steps).containsExactly("REFRESH 29:594");
+        assertThat(result.get("verdict")).isEqualTo("blocking");
+        assertThat(result.get("records_not_reached")).isEqualTo(List.of(Map.of("stream", 7, "part", 29, "record", 594,
+                "capture_reached", Map.of("part", 3, "record", 120))));
+        assertThat(result).containsEntry("stopped_early", true).doesNotContainKey("records_not_tried");
+        assertThat(String.valueOf(result.get("hint")))
+                .startsWith("No record was stepped: the call's time ran out before Stroom's capture of stream 7 "
+                            + "reached part 29 record 594 (it had got to part 3 record 120).")
+                .contains(PipelineStepping.CARRIES_ON);
+        assertThat(world.keptFor).containsExactly(world.context().session());
+    }
+
+    @Test
+    void aCallWhoseSessionIsNotKeptIsNotToldToCallAgainToCarryOn() {
+        world.stepper = (stream, at) -> {
+            throw new ToolTimeoutException();
+        };
+
+        final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": "
+                                                       + "[{\"stream\": 7, \"part\": 29, \"record\": 594}]}");
+
+        assertThat(result.get("records_not_reached")).isEqualTo(List.of(Map.of("stream", 7, "part", 29, "record",
+                594)));
+        assertThat(String.valueOf(result.get("hint"))).contains(PipelineStepping.STARTS_AGAIN)
+                .doesNotContain("Call again", "carries on");
+    }
+
+    @Test
+    void recordsSteppedBeforeTheCallsTimeRanOutAreJudgedAndTheRestSaid() {
+        world.stepper = (stream, at) -> {
+            if (at.getRecordIndex() > 0) {
+                throw new ToolTimeoutException();
+            }
+            return SteppingWorld.step(stream, 0, 0, AN_EVENT);
+        };
+        world.keepsSessions = true;
+
+        final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": "
+                                                       + "[{\"stream\": 7, \"record\": 0}, {\"stream\": 7, "
+                                                       + "\"record\": 5}, {\"stream\": 7, \"record\": 9}]}");
+
+        assertThat(world.steps).containsExactly("REFRESH 0:0", "REFRESH 0:5");
+        assertThat(result).containsEntry("records_stepped", 1).containsEntry("records_not_tried", 1)
+                .containsEntry("stopped_early", true);
+        assertThat(result.get("records_not_reached")).isEqualTo(List.of(Map.of("stream", 7, "part", 0, "record", 5)));
+        assertThat(String.valueOf(result.get("hint"))).startsWith("Stopped after 1 records")
+                .contains("The verdict is of those records only.", PipelineStepping.CARRIES_ON);
+    }
+
+    @Test
+    void aHintOfWhyNoRecordWasFoundIsKeptWhenTheCallsTimeRunsOut() {
+        // The verdict of nothing stepped was overwritten by the out-of-time hint.
+        world.stepper = (stream, at) -> {
+            if (at.getRecordIndex() > 0) {
+                throw new ToolTimeoutException();
+            }
+            return null;
+        };
+
+        final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": "
+                                                       + "[{\"stream\": 7, \"record\": 0}, {\"stream\": 7, "
+                                                       + "\"record\": 5}]}");
+
+        assertThat(result.get("verdict")).isEqualTo("blocking");
+        assertThat(String.valueOf(result.get("hint"))).startsWith("No record was stepped: Stroom found none in")
+                .contains("Stopped after 1 records");
     }
 
     @Test

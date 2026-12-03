@@ -68,7 +68,9 @@ import java.util.TreeSet;
 /// Stepped as the user, who needs the Stepping permission; locations in a row from one stream share a stepping
 /// session on this node, ended when they are done. It takes a run slot over `/mcp`, says where it is now and then,
 /// stops at once when its thread is interrupted, and stops before the session's time limit for a long call, with a
-/// verdict of the records stepped so far that is not recorded.
+/// verdict of the records stepped so far that is not recorded, the location Stroom's capture had not reached
+/// (`records_not_reached`), and the stream's stepping session kept for a call made again to carry on in
+/// ([PipelineStepping#CARRIES_ON]).
 class StepRecordsTool extends AbstractBuiltInTool {
 
     static final String NAME = "step_records";
@@ -298,25 +300,33 @@ class StepRecordsTool extends AbstractBuiltInTool {
             while (end < locations.size() && locations.get(end).stream() == streamId) {
                 end++;
             }
-            try (final Walk walk = stepping.open(pipeline, streamId, draftCode, childType)) {
+            try (final Walk walk = stepping.open(context, pipeline, streamId, draftCode, childType)) {
                 for (final Location location : locations.subList(at, end)) {
                     if (PipelineStepping.timeIsUp()) {
-                        walked.cut = true;
+                        // Kept, so a call made again for the records left carries on in it.
+                        walk.keepSession();
+                        walked.cut(walk);
                         break;
                     }
                     final StepLocation where = new StepLocation(location.stream(), location.part(),
                             location.record());
-                    record(walked, pipeline, location, SteppingWalks.recordKey(location.stream(), where),
-                            walk.refresh(where));
+                    final SteppingResult result;
+                    try {
+                        result = walk.refresh(where);
+                    } catch (final ToolTimeoutException e) {
+                        if (Thread.currentThread().isInterrupted()) {
+                            throw e;
+                        }
+                        // The step outlasted the call's time: Stroom's capture had not reached the record (seen
+                        // 2026-12-03, part 29 of a large stream, captured from part 0).
+                        walked.notReached(location, walk.progress().orElse(null));
+                        walked.cut(walk);
+                        break;
+                    }
+                    record(walked, pipeline, location, SteppingWalks.recordKey(location.stream(), where), result);
                     progress.nowAndThen("Stepping records through " + pipeline.name() + ": "
                                         + walked.records.size() + " of " + locations.size() + " stepped");
                 }
-            } catch (final ToolTimeoutException e) {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw e;
-                }
-                // A step outlasted the call's time.
-                walked.cut = true;
             }
             at = end;
         }
@@ -429,6 +439,13 @@ class StepRecordsTool extends AbstractBuiltInTool {
         result.put("records_with_errors", records.stream().filter(r -> errors(r) > 0).count());
         walked.passedOver.addTo(result);
         result.put("records_not_found", missing);
+        if (!walked.notReached.isEmpty()) {
+            result.put("records_not_reached", walked.notReached);
+        }
+        final int notTried = locations.size() - records.size() - walked.notReached.size();
+        if (walked.cut && notTried > 0) {
+            result.put("records_not_tried", notTried);
+        }
         result.put("shapes_not_clean", uncovered);
         if (!shapesPassedOver.isEmpty()) {
             result.put("shapes_passed_over", shapesPassedOver);
@@ -440,6 +457,15 @@ class StepRecordsTool extends AbstractBuiltInTool {
         result.putAll(summary);
         walked.unvalidated.eventsSaid().ifPresent(said -> result.put("events_schema_check", said));
         result.put("records", records.subList(0, Math.min(100, records.size())));
+        if (records.isEmpty() && walked.cut) {
+            // Nothing stepped, not for want of records: the call's time ran out first. Seen 2026-12-03: said as
+            // records_stepped 0 with no record not found, and "call again", which started the capture again.
+            result.put("verdict", ErrorTriage.BLOCKING);
+            result.put("hint", "No record was stepped: " + walked.notReachedSaid(locations.getFirst()) + " "
+                               + walked.advice());
+            result.put("stopped_early", true);
+            return result;
+        }
         if (records.size() == missing.size()) {
             SteppingVerdicts.nothingStepped(result, walked.markers, "the records "
                                                                     + ToolText.list(missing.subList(0,
@@ -447,9 +473,13 @@ class StepRecordsTool extends AbstractBuiltInTool {
         }
         if (walked.cut) {
             // A verdict of fewer records than asked for isn't the clean step promotion relies on: not recorded.
+            // Added to, not in place of, a hint of why none of those stepped was found.
             result.put("stopped_early", true);
-            result.put("hint", PipelineStepping.outOfTime(context, "after " + records.size() + " records")
-                               + " The verdict is of those records only.");
+            final String stopped = PipelineStepping.outOfTime(context, "after " + records.size() + " records")
+                                   + " The verdict is of those records only. " + walked.advice();
+            result.put("hint", result.get("hint") instanceof final String said
+                    ? said + " " + stopped
+                    : stopped);
             return result;
         }
         if (uncovered.isEmpty()) {
@@ -628,12 +658,57 @@ class StepRecordsTool extends AbstractBuiltInTool {
         private final UnvalidatedOutput unvalidated;
         // The records a source type group's pipeline passed over.
         private final PassedOverRecords passedOver;
+        // The record whose step the call's time ran out in, and how far Stroom's capture had got.
+        private final List<Map<String, Object>> notReached = new ArrayList<>();
         // Stopped before the call's time ran out.
         private boolean cut;
+        // True if the stepping session of the stream it stopped in is kept, for a call made again to carry on in.
+        private boolean kept;
 
         private Walked(final UnvalidatedOutput unvalidated, final PassedOverRecords passedOver) {
             this.unvalidated = unvalidated;
             this.passedOver = passedOver;
+        }
+
+        // Stopped for the call's time, in the walk given.
+        private void cut(final Walk walk) {
+            cut = true;
+            kept = walk.keepsSession();
+        }
+
+        // A location the call's time ran out before Stroom's capture reached, with how far it had got, if said.
+        private void notReached(final Location location, final StepLocation captured) {
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("stream", location.stream());
+            entry.put("part", location.part());
+            entry.put("record", location.record());
+            if (captured != null && captured.getMetaId() == location.stream()) {
+                entry.put("capture_reached", Map.of("part", captured.getPartIndex(),
+                        "record", captured.getRecordIndex()));
+            }
+            notReached.add(entry);
+        }
+
+        // Where the call stopped, nothing stepped: the location not reached and how far the capture had got, or the
+        // first location, not stepped for want of time.
+        private String notReachedSaid(final Location first) {
+            if (notReached.isEmpty()) {
+                return "the call's time ran out before stream " + first.stream() + " part " + first.part()
+                       + " record " + first.record() + " was stepped.";
+            }
+            final Map<String, Object> at = notReached.getFirst();
+            final String reached = at.get("capture_reached") instanceof final Map<?, ?> captured
+                    ? " (it had got to part " + captured.get("part") + " record " + captured.get("record") + ")"
+                    : "";
+            return "the call's time ran out before Stroom's capture of stream " + at.get("stream") + " reached part "
+                   + at.get("part") + " record " + at.get("record") + reached + ".";
+        }
+
+        // What to do next: true only of a call made again in the session kept.
+        private String advice() {
+            return kept
+                    ? PipelineStepping.CARRIES_ON + " Give only the locations not stepped yet, in the same order."
+                    : PipelineStepping.STARTS_AGAIN;
         }
     }
 }

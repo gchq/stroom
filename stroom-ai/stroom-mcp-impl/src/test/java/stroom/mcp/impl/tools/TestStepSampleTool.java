@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.validation.OutputSchemas;
 import stroom.ai.impl.tools.validation.SchemaErrors;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.docstore.api.DocFinder;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaRow;
@@ -58,6 +59,42 @@ class TestStepSampleTool {
     private static final String AN_EVENT = "<Events xmlns=\"event-logging:3\"><Event/></Events>";
 
     private final SteppingWorld world = new SteppingWorld();
+
+    @Test
+    void aStreamCutByTheCallsTimeIsSaidToCarryOnInItsKeptSession() {
+        // Seen 2026-12-03: "Call again: each call has its own time, so there is nothing for the user to do", when
+        // a call made again captured the stream from its start. The stream's stepping session is now kept for the
+        // call's session, and the hint says a call made again carries on in it.
+        world.stepper = (stream, at) -> {
+            if (at.getRecordIndex() > 1) {
+                throw new ToolTimeoutException();
+            }
+            return SteppingWorld.step(stream, 0, at.getRecordIndex(), AN_EVENT);
+        };
+        world.keepsSessions = true;
+
+        final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(result).containsEntry("records_stepped", 2).containsEntry("stopped_early", true);
+        assertThat(String.valueOf(result.get("hint"))).contains("Stopped after 2 records", PipelineStepping.CARRIES_ON)
+                .doesNotContain("nothing for the user to do");
+        assertThat(world.keptFor).containsExactly(world.context().session());
+    }
+
+    @Test
+    void aStreamCutByTheCallsTimeWithNoSessionKeptIsNotToldToCallAgain() {
+        world.stepper = (stream, at) -> {
+            if (at.getRecordIndex() > 1) {
+                throw new ToolTimeoutException();
+            }
+            return SteppingWorld.step(stream, 0, at.getRecordIndex(), AN_EVENT);
+        };
+
+        final Map<String, Object> result = stepSample("{\"pipeline_uuid\": \"p-1\", \"stream_ids\": [7]}");
+
+        assertThat(String.valueOf(result.get("hint"))).contains(PipelineStepping.STARTS_AGAIN)
+                .doesNotContain("Call again");
+    }
 
     @Test
     void aStreamIsWalkedInOneSessionWhichIsEnded() {
@@ -460,8 +497,10 @@ class TestStepSampleTool {
         assertThat(result.get("records_stepped")).isEqualTo(1);
         assertThat(result.get("stopped_early")).isEqualTo(true);
         assertThat(String.valueOf(result.get("hint"))).startsWith("Stopped after 1 records before this session's "
-                                                                  + "time limit for a call (10 s) ran out. Call "
-                                                                  + "again");
+                                                                  + "time limit for a call (10 s) ran out. The "
+                                                                  + "verdict is of those records only.");
+        // Stopped between steps: the stream's session is kept for a call made again to carry on in.
+        Mockito.verify(world.walks.getFirst()).keepSession();
         Mockito.verify(world.buildRecords, Mockito.never()).recordPassed(any(), anyString(), any(), any());
     }
 
