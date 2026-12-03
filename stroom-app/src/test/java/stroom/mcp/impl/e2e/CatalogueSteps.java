@@ -22,10 +22,14 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,6 +46,10 @@ public final class CatalogueSteps {
 
     // How many confirmation rounds a catalogue may take (sets of ten, then the catch-all).
     private static final int MAX_ROUNDS = 80;
+    // The form asking whether a catalogue of no event types goes on, and its answer that it does (as
+    // CatalogueEventTypesTool asks it).
+    private static final String NONE_CATALOGUED = "No event types are catalogued";
+    private static final String ALL_TO_CATCH_ALL = "Yes: go on, every record translated as the catch-all says";
 
     private CatalogueSteps() {
         // Static only.
@@ -117,6 +125,21 @@ public final class CatalogueSteps {
     /// @param build The build.
     /// @return The last answer.
     public static Map<String, Object> confirmedCatalogue(final McpTestClient mcp, final String build) {
+        // A catalogue of no event types (every record the catch-all's) goes on as the test means it: the form asking
+        // whether it should (decided by the user 2026-12-03) is answered so; every other form as the client would.
+        final Function<ElicitFormRequest, ElicitResult> was = mcp.answering();
+        mcp.answeringWith(form -> String.valueOf(form.message()).contains(NONE_CATALOGUED)
+                ? AbstractE2eTest.choosing(ALL_TO_CATCH_ALL).apply(form)
+                : was.apply(form));
+        try {
+            return confirmedInRounds(mcp, build);
+        } finally {
+            mcp.answeringWith(was);
+        }
+    }
+
+    // Every set confirmed in turn, then the catch-all.
+    private static Map<String, Object> confirmedInRounds(final McpTestClient mcp, final String build) {
         Object reviewed = null;
         for (int round = 0; round < MAX_ROUNDS; round++) {
             final Map<String, Object> result = mcp.json(CATALOGUE, args("build", build, "confirm", true,

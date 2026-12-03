@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRole;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.processing.XsltStages;
 import stroom.ai.impl.tools.processing.XsltStages.Stage;
@@ -191,15 +192,24 @@ class TestStreamProvenance {
                 type("Logon-User", "Authenticate", "Logon"),
                 type("Focus-Window", "Unknown", null).withTimelineRole("focus", TimelineRoles.FROM_GIVEN),
                 type("Odd-Thing", "Unknown", null)), null, null);
+        // The catalogue of one source type group of the feed, beside another group's, as the feed's notes keep them.
         final Map<String, Object> notes = new LinkedHashMap<>(catalogue.toJson());
+        notes.put(GroupCatalogues.VIEW_GROUP, "Sites");
+        final Map<String, Object> other = new LinkedHashMap<>(new Catalogue(List.of(
+                type("Logoff-User", "Authenticate", "Logoff")), null, null).toJson());
+        other.put(GroupCatalogues.VIEW_GROUP, "Others");
+        final Map<String, Object> stored = new LinkedHashMap<>(GroupCatalogues.stored(notes));
+        stored.put(GroupCatalogues.CATALOGUES, List.of(GroupCatalogues.entries(stored).getFirst(),
+                GroupCatalogues.entries(GroupCatalogues.stored(other)).getFirst()));
         fixture.add(NOTES, DocumentationDoc.builder().uuid(NOTES.getUuid()).name(NOTES.getName())
-                .data("# Acme source notes\n\n" + SourceNotes.block(notes)).build(), true);
+                .data("# Acme source notes\n\n" + SourceNotes.block(stored)).build(), true);
 
         final Provenance found = provenance.of(List.of(11L, 21L));
         final Map<String, TimelineRoles.Role> roles = provenance.timelineRoles(found, 11L);
 
-        // Given, else the schema's; one neither settles is left for the timeline to classify.
-        assertThat(roles.keySet()).containsExactly("Logon-User", "Focus-Window");
+        // Given, else the schema's; one neither settles is left for the timeline to classify. Every source type
+        // group's catalogue in the feed's notes is read.
+        assertThat(roles.keySet()).containsExactly("Logon-User", "Focus-Window", "Logoff-User");
         assertThat(roles.get("Logon-User").role()).isEqualTo(TimelineRole.ACTIVE);
         assertThat(roles.get("Focus-Window").role()).isEqualTo(TimelineRole.FOCUS);
         // The newer version links no notes; a stream not seen has no pipeline.

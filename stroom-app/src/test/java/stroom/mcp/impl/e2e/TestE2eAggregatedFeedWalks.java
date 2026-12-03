@@ -699,7 +699,10 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         // The feed's notes: the second group's catalogue added beside the first's, which is as it was.
         final Map<String, Object> bothNotes = notesBesideFeed(folder, feed);
         assertThat(typeIds(bothNotes, firstName)).containsExactlyElementsOf(firstTypeIds);
-        assertThat(typeIds(bothNotes, secondName)).isNotEmpty();
+        // The second group's own catalogue (in the Azure and collector walks no event type, every record its
+        // catch-all's), confirmed.
+        assertThat(SourceNotes.catalogue(GroupCatalogues.view(bothNotes, secondName))).isNotNull()
+                .satisfies(catalogue -> assertThat(catalogue.catchAll().confirmed()).isTrue());
         // An index each: the first group's and the second's, wherever their Events go.
         assertThat(FeedIndexes.groupsOf(FeedIndexes.indexNamed(registry, index))).containsExactly(firstName);
         assertThat(FeedIndexes.groupsOf(FeedIndexes.indexNamed(registry, secondIndex))).containsExactly(secondName);

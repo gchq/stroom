@@ -18,7 +18,9 @@ package stroom.mcp.impl.e2e;
 
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.processing.MergedPipeline;
+import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.shared.AiToolAccess;
 import stroom.data.shared.StreamTypeNames;
 import stroom.data.store.api.InputStreamProvider;
@@ -108,6 +110,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -856,7 +859,30 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     Map<String, Object> catalogueOf(final String build) {
         final Matcher block = NOTES_BLOCK.matcher(notesDocText(build));
         assertThat(block.find()).as("the source notes' JSON block").isTrue();
-        return JsonUtil.readValue(block.group(1), Map.class);
+        // The build's own source type group's catalogue (the feed's one where it has no group).
+        return GroupCatalogues.view(JsonUtil.readValue(block.group(1), Map.class), groupOf(build));
+    }
+
+    /// @param build A build.
+    /// @return The source type group its own registry's scope names; null for a build of no group.
+    @SuppressWarnings("unchecked")
+    String groupOf(final String build) {
+        final Optional<ExplorerNode> folder = findFolder("System/MCP Workspace/" + build);
+        if (folder.isEmpty()) {
+            return null;
+        }
+        return securityContext.asProcessingUserResult(() -> explorerNodeService.getChildren(folder.get()
+                        .getDocRef()))
+                .stream()
+                .filter(node -> DocumentationDoc.TYPE.equals(node.getType())
+                                && node.getName().endsWith(" - Source types"))
+                .map(node -> SourceTypeRegistry.read(documentation(node.getUuid())))
+                .filter(Objects::nonNull)
+                .map(state -> (Map<String, Object>) state.getOrDefault("scope", Map.of()))
+                .filter(scope -> build.equals(scope.get("build")) && scope.get("group") != null)
+                .map(scope -> String.valueOf(scope.get("group")))
+                .findFirst()
+                .orElse(null);
     }
 
     /// @param build A build.
@@ -938,9 +964,15 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                         .findFirst();
                 if (notes.isPresent()) {
                     final Matcher block = NOTES_BLOCK.matcher(documentation(notes.get().getUuid()));
-                    return block.find()
-                            ? JsonUtil.readValue(block.group(1), Map.class)
-                            : null;
+                    if (!block.find()) {
+                        return null;
+                    }
+                    // Promoted notes hold a catalogue a source type group: the only one, else the feed's one.
+                    final Map<String, Object> stored = JsonUtil.readValue(block.group(1), Map.class);
+                    final List<Map<String, Object>> entries = GroupCatalogues.entries(stored);
+                    return GroupCatalogues.view(stored, entries.size() == 1
+                            ? (String) entries.getFirst().get(GroupCatalogues.GROUP)
+                            : null);
                 }
             }
             path = path.substring(0, path.lastIndexOf('/'));

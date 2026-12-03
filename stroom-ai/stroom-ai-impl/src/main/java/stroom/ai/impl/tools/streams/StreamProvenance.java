@@ -16,9 +16,11 @@
 
 package stroom.ai.impl.tools.streams;
 
+import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.XsltStages;
@@ -179,14 +181,26 @@ public class StreamProvenance {
             return documentAccess.read(facts.sourceNotes(), DocumentationDoc.class)
                     .map(DocumentationDoc::getData)
                     .map(SourceNotes::readNotes)
-                    .map(SourceNotes::catalogue)
-                    .map(TimelineRoles::byTypeId)
+                    .map(StreamProvenance::rolesOfEveryGroup)
                     .orElse(Map.of());
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("The timeline roles of pipeline {} weren't read: {}",
                     facts.pipeline(), e.getMessage()), e);
             return Map.of();
         }
+    }
+
+    // The roles of every source type group's catalogue in a feed's notes ([GroupCatalogues]): a group's pipeline
+    // writes its own group's TypeIds, so the first group giving a TypeId a role is taken.
+    private static Map<String, TimelineRoles.Role> rolesOfEveryGroup(final Map<String, Object> notes) {
+        final Map<String, TimelineRoles.Role> out = new LinkedHashMap<>();
+        for (final Map<String, Object> entry : GroupCatalogues.entries(notes)) {
+            final Catalogue catalogue = SourceNotes.catalogue(entry);
+            if (catalogue != null) {
+                TimelineRoles.byTypeId(catalogue).forEach(out::putIfAbsent);
+            }
+        }
+        return out;
     }
 
     /// @param provenance Where streams came from ([#of]).
