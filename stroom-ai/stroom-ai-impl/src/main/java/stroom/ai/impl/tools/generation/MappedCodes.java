@@ -16,9 +16,8 @@
 
 package stroom.ai.impl.tools.generation;
 
-import stroom.ai.impl.tools.validation.EventSchema;
-
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.validation.EventSchema;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
