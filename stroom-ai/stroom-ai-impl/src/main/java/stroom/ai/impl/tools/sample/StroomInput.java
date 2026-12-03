@@ -539,6 +539,26 @@ public final class StroomInput {
             return new LinkedHashMap<>(chosen);
         }
 
+        /// @return The sentinels in force, recorded and chosen, by separator.
+        public synchronized Map<Integer, Integer> held() {
+            return inForce();
+        }
+
+        /// The sentinels in force now, as recorded ones, for work on another thread that must read texts as they
+        /// would be read here now: what it chooses is in its own [#chosen()], for this work to [#adopt] if it may.
+        ///
+        /// @return A copy holding the sentinels in force, none chosen.
+        public synchronized Sentinels snapshot() {
+            return new Sentinels(inForce());
+        }
+
+        /// Keeps sentinels chosen in other work (a [#snapshot()]'s), each unless one is in force for its separator.
+        ///
+        /// @param chosen The sentinels chosen, by separator, in the order chosen.
+        public synchronized void adopt(final Map<Integer, Integer> chosen) {
+            chosen.forEach(this::choose);
+        }
+
         // Those recorded and those chosen, by separator.
         private synchronized Map<Integer, Integer> inForce() {
             final Map<Integer, Integer> all = new TreeMap<>(recorded);

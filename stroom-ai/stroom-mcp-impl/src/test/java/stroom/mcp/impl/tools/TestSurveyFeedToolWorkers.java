@@ -21,10 +21,16 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.Status;
 import stroom.security.api.SecurityContext;
+import stroom.task.api.TaskContext;
+import stroom.task.api.TaskContextFactory;
+import stroom.task.api.TaskTerminatedException;
+import stroom.task.shared.TaskId;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.UserRef;
@@ -32,15 +38,21 @@ import stroom.util.shared.UserRef;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -128,21 +140,169 @@ class TestSurveyFeedToolWorkers {
         assertThat(readOn.values()).noneMatch(thread -> thread.startsWith("Stroom AI survey reader"));
     }
 
+    @Test
+    void theChatsStopEndsTheWorkersReadsAtOnceAndLeavesNoWorkerRunning() {
+        // Seen as a risk in review (2026-12-03): the call's thread waited on a worker's stream, deaf to the Stop.
+        readsBlockFrom(10);
+        final AtomicBoolean stop = new AtomicBoolean();
+        stopAfter(Duration.ofMillis(500), () -> stop.set(true));
+        final long start = System.nanoTime();
+
+        assertThatThrownBy(() -> ToolDeadline.stoppable(stop::get, () -> survey(4)))
+                .isInstanceOf(TaskTerminatedException.class);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+        assertThat(surveyReaders()).isEmpty();
+    }
+
+    @Test
+    void anInterruptEndsTheWorkersReadsAtOnceAndTheCallSaysItWasStopped() {
+        readsBlockFrom(10);
+        final Thread caller = Thread.currentThread();
+        stopAfter(Duration.ofMillis(500), caller::interrupt);
+        final long start = System.nanoTime();
+        final ToolResult result;
+        try {
+            result = tool(4).execute(call(), BuildToolCalls.context());
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(result.text()).isEqualTo("The survey was stopped: the call was cancelled.");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+        assertThat(surveyReaders()).isEmpty();
+    }
+
+    @Test
+    void separatorSentinelsAreChosenAsTheyWouldBeReadingAStreamAtATime() {
+        // Two streams separating fields by US: the first holds US's own sentinel (␟) in a value, so it takes
+        // another; read in turn, the second reads by the first's. Its worker finishing first must not change that.
+        Mockito.when(streamReader.readHead(anyLong(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            final long id = invocation.getArgument(0);
+            if (id == 11) {
+                Thread.sleep(300);
+            }
+            return new StreamReader.RawHead(id == 11
+                    ? usFields("x\u241Fy") // ␟, the Control Picture for US
+                    : id == 12
+                            ? usFields("plain")
+                            : mixedLines(id), false, 1);
+        });
+        final List<Long> ids = LongStream.rangeClosed(1, 12).boxed().toList();
+        final StroomInput.Sentinels oneAtATime = new StroomInput.Sentinels(Map.of());
+        final StroomInput.Sentinels onWorkers = new StroomInput.Sentinels(Map.of());
+
+        final String sequential = StroomInput.within(oneAtATime, () -> survey(1, ids));
+        final String parallel = StroomInput.within(onWorkers, () -> survey(4, ids));
+
+        assertThat(oneAtATime.chosen()).isNotEmpty();
+        assertThat(onWorkers.chosen()).isEqualTo(oneAtATime.chosen());
+        assertThat(parallel).isEqualTo(sequential);
+    }
+
+    @Test
+    void theWorkersAreChildTasksOfTheCallsStroomTask() {
+        final TaskContextFactory tasks = Mockito.mock(TaskContextFactory.class);
+        final TaskContext callTask = Mockito.mock(TaskContext.class);
+        Mockito.when(callTask.getTaskId()).thenReturn(TaskId.createTestTaskId());
+        Mockito.when(tasks.current()).thenReturn(callTask);
+        final List<String> children = new CopyOnWriteArrayList<>();
+        Mockito.when(tasks.childContextResult(Mockito.eq(callTask), anyString(), any())).thenAnswer(invocation -> {
+            children.add(invocation.getArgument(1));
+            final Function<TaskContext, ?> work = invocation.getArgument(2);
+            return (Supplier<?>) () -> work.apply(Mockito.mock(TaskContext.class));
+        });
+        final SurveyFeedTool tool = tool(4);
+        tool.setTaskContextFactory(tasks);
+
+        assertThat(tool.execute(call(), BuildToolCalls.context()).isError()).isFalse();
+
+        assertThat(children).hasSizeGreaterThan(STREAMS / 2).allMatch(name -> name.startsWith("Survey stream "));
+    }
+
+    @Test
+    void outsideAStroomTaskTheWorkersAreNoTasks() {
+        final TaskContextFactory tasks = Mockito.mock(TaskContextFactory.class);
+        Mockito.when(tasks.current()).thenReturn(Mockito.mock(TaskContext.class));
+        final SurveyFeedTool tool = tool(4);
+        tool.setTaskContextFactory(tasks);
+
+        assertThat(tool.execute(call(), BuildToolCalls.context()).isError()).isFalse();
+
+        Mockito.verify(tasks, Mockito.never()).childContextResult(any(), anyString(),
+                Mockito.<Function<TaskContext, Object>>any());
+    }
+
+    // Reading a stream from the id on blocks until the reading thread is interrupted (or 30 s pass).
+    private void readsBlockFrom(final long id) {
+        Mockito.when(streamReader.readHead(anyLong(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            final long at = invocation.getArgument(0);
+            if (at >= id) {
+                Thread.sleep(30_000);
+            }
+            return new StreamReader.RawHead(mixedLines(at), false, 1);
+        });
+    }
+
+    private static void stopAfter(final Duration delay, final Runnable stop) {
+        final Thread stopper = new Thread(() -> {
+            try {
+                Thread.sleep(delay.toMillis());
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            stop.run();
+        });
+        stopper.setDaemon(true);
+        stopper.start();
+    }
+
+    private static List<Thread> surveyReaders() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(thread -> thread.getName().startsWith("Stroom AI survey reader") && thread.isAlive())
+                .toList();
+    }
+
+    // Lines of three fields separated by US (the unit separator), one of them holding the value.
+    private static String usFields(final String value) {
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 20; i++) {
+            text.append("2026-12-01T10:00:").append(10 + i).append("Z\u001Flogin\u001F").append(value).append('\n');
+        }
+        return text.toString();
+    }
+
     private String survey(final int workers) {
-        final AiConfig config = Mockito.mock(AiConfig.class);
-        Mockito.when(config.getSampling()).thenReturn(new AiSamplingConfig(null, null, workers));
-        final SurveyFeedTool tool = new SurveyFeedTool(streamReader, feedNames, world.guard(),
-                new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
-                new Consent(() -> auditLog), new FewerStreams(securityContext), world.documentAccess, auditLog,
-                registries, world::records, () -> plan, () -> config, securityContext);
         final List<Long> ids = new ArrayList<>();
         for (long id = 1; id <= STREAMS; id++) {
             ids.add(id);
         }
-        final ToolCall call = BuildToolCalls.call(SurveyFeedTool.NAME, "{\"stream_ids\": " + ids + "}");
-        final ToolResult result = tool.execute(call, BuildToolCalls.context());
+        return survey(workers, ids);
+    }
+
+    private String survey(final int workers, final List<Long> ids) {
+        final ToolResult result = tool(workers).execute(BuildToolCalls.call(SurveyFeedTool.NAME,
+                "{\"stream_ids\": " + ids + "}"), BuildToolCalls.context());
         assertThat(result.isError()).as(result.text()).isFalse();
         return result.text();
+    }
+
+    private SurveyFeedTool tool(final int workers) {
+        final AiConfig config = Mockito.mock(AiConfig.class);
+        Mockito.when(config.getSampling()).thenReturn(new AiSamplingConfig(null, null, workers));
+        return new SurveyFeedTool(streamReader, feedNames, world.guard(),
+                new SurveyDocuments(world.guard(), world.documentAccess, new DocumentWrites(world.documentAccess)),
+                new Consent(() -> auditLog), new FewerStreams(securityContext), world.documentAccess, auditLog,
+                registries, world::records, () -> plan, () -> config, securityContext);
+    }
+
+    private static ToolCall call() {
+        final List<Long> ids = new ArrayList<>();
+        for (long id = 1; id <= STREAMS; id++) {
+            ids.add(id);
+        }
+        return BuildToolCalls.call(SurveyFeedTool.NAME, "{\"stream_ids\": " + ids + "}");
     }
 
     // A stream of log text and JSON lines, its kinds of event (the loggers' names, the log's words) varying from

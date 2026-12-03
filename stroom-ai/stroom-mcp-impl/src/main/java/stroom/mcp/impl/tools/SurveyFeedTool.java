@@ -68,7 +68,8 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
-import stroom.task.api.TaskTerminatedException;
+import stroom.task.api.TaskContext;
+import stroom.task.api.TaskContextFactory;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -100,6 +101,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -213,6 +216,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // The most source type values said where a find's streams held none of the row's records.
     private static final int VALUES_SAID = 5;
 
+    // How often a wait for a worker's stream looks at the call's stop, and how long the workers are waited for to
+    // end once the call does.
+    private static final Duration STOP_POLL = Duration.ofMillis(100);
+    private static final Duration WORKERS_END = Duration.ofSeconds(10);
     /// The most characters read of a part, asked for.
     static final int MAX_CHARS = 5_000_000;
     // The most streams (or parts) said in a refusal for nothing readable, and the most characters of each one's
@@ -241,6 +248,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     private final SecurityContext securityContext;
     // Reads a build's records at its translation's input; none in tests that make the tool themselves.
     private Provider<TranslationInputs> translationInputs;
+    // Stroom's tasks, whose child tasks the survey's workers are when the call runs as one; none in tests that make
+    // the tool themselves.
+    private TaskContextFactory taskContextFactory;
 
     @Inject
     SurveyFeedTool(final StreamReader streamReader,
@@ -279,6 +289,16 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     @Inject
     void setTranslationInputs(final Provider<TranslationInputs> inputs) {
         this.translationInputs = inputs;
+    }
+
+    /// Stroom's tasks (set by injection; none in tests that make the tool themselves): where a call runs as a
+    /// Stroom task (a chat run's), the streams its workers read are child tasks of it, shown under it in Server
+    /// Tasks and stopped when it is terminated.
+    ///
+    /// @param taskContextFactory Stroom's task contexts.
+    @Inject
+    void setTaskContextFactory(final TaskContextFactory taskContextFactory) {
+        this.taskContextFactory = taskContextFactory;
     }
 
     @Override
@@ -3929,8 +3949,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
     // The streams of a read, each fetched (fetchStream) in its turn: on the caller's thread until a part with records
     // tells the line format the rest are split by (RecordSplitter.splitFor), then by the call's workers, up to as
-    // many streams ahead as there are workers, each as the user, within the call's time and stop. What each stream
-    // gives doesn't depend on when or where it was fetched, so the survey is the same as one read stream by stream.
+    // many streams ahead as there are workers, each as the user (a child task of the call's Stroom task where it
+    // runs as one), within the call's time and stop. What each stream gives doesn't depend on when or where it was
+    // fetched, so the survey is the same as one read stream by stream: a worker reads with the separator sentinels
+    // in force when it was given the stream, and its stream is read again here when an earlier stream chose one
+    // since (StroomInput.Sentinels).
     private final class StreamFetches implements AutoCloseable {
 
         private final List<Meta> streams;
@@ -3938,9 +3961,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         private final Limits limits;
         private final StreamScopes scopes;
         private final int workers;
-        private final Map<Integer, Future<StreamFetch>> ahead = new HashMap<>();
+        private final Map<Integer, Ahead> ahead = new HashMap<>();
         private final UserRef user;
         private final StroomInput.Sentinels sentinels;
+        private final TaskContext task;
         private ExecutorService pool;
         private int next;
         private int submitted;
@@ -3965,6 +3989,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     ? null
                     : securityContext.getUserRef();
             this.sentinels = StroomInput.inForce();
+            // The call's Stroom task, where it runs as one (a chat run's): its workers are its child tasks.
+            final TaskContext current = taskContextFactory == null
+                    ? null
+                    : taskContextFactory.current();
+            this.task = current != null && current.getTaskId() != null
+                    ? current
+                    : null;
         }
 
         // The next stream, fetched.
@@ -3980,12 +4011,32 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 final int at = submitted++;
                 final RecordSplitter.Detected format = known;
                 final Optional<Duration> left = ToolDeadline.remaining();
-                ahead.put(at, pool().submit(ToolDeadline.carried(() -> asUser(() -> StroomInput.within(sentinels,
-                        () -> left.isPresent()
-                                ? ToolDeadline.run(left.get(), () -> fetch(at, format))
-                                : fetch(at, format))))));
+                final StroomInput.Sentinels own = sentinels == null
+                        ? null
+                        : sentinels.snapshot();
+                final Map<Integer, Integer> given = own == null
+                        ? null
+                        : own.held();
+                final Supplier<StreamFetch> work = () -> StroomInput.within(own, () -> left.isPresent()
+                        ? ToolDeadline.run(left.get(), () -> fetch(at, format))
+                        : fetch(at, format));
+                final String taskName = "Survey stream " + streams.get(at).getId();
+                ahead.put(at, new Ahead(pool().submit(ToolDeadline.carried(() -> task != null
+                        ? taskContextFactory.childContextResult(task, taskName, taskContext -> work.get()).get()
+                        : asUser(work))), own, given));
             }
-            return await(ahead.remove(index));
+            final Ahead fetched = ahead.remove(index);
+            final StreamFetch fetch = await(fetched.future());
+            if (fetched.sentinels() == null) {
+                return fetch;
+            }
+            if (!sentinels.held().equals(fetched.given())) {
+                // A sentinel chosen by an earlier stream since this one was given to its worker: read again here, as
+                // it would have been read in turn, so which worker finished first never matters.
+                return fetch(index, known);
+            }
+            sentinels.adopt(fetched.sentinels().chosen());
+            return fetch;
         }
 
         private StreamFetch fetch(final int index, final RecordSplitter.Detected format) {
@@ -4022,26 +4073,56 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             return pool;
         }
 
+        // A worker's stream, waited for while watching the call's stop: the chat's Stop (its stop flag) or an
+        // interrupt (an MCP client's cancel, or the call's task terminated) ends the wait at once, and the workers
+        // with it (close).
         private static StreamFetch await(final Future<StreamFetch> future) {
-            try {
-                return future.get();
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new TaskTerminatedException();
-            } catch (final ExecutionException e) {
-                if (e.getCause() instanceof final RuntimeException runtime) {
-                    throw runtime;
+            while (true) {
+                try {
+                    return future.get(STOP_POLL.toMillis(), TimeUnit.MILLISECONDS);
+                } catch (final TimeoutException e) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new ToolTimeoutException();
+                    }
+                    ToolDeadline.checkStop();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new ToolTimeoutException();
+                } catch (final ExecutionException e) {
+                    if (e.getCause() instanceof final RuntimeException runtime) {
+                        throw runtime;
+                    }
+                    throw new IllegalStateException("Reading a stream failed: " + e.getCause(), e.getCause());
                 }
-                throw new IllegalStateException("Reading a stream failed: " + e.getCause(), e.getCause());
             }
         }
 
+        // The workers stopped, and waited for a while so none is left reading once the call ends.
         @Override
         public void close() {
-            if (pool != null) {
-                pool.shutdownNow();
+            if (pool == null) {
+                return;
+            }
+            pool.shutdownNow();
+            final boolean interrupted = Thread.interrupted();
+            try {
+                if (!pool.awaitTermination(WORKERS_END.toMillis(), TimeUnit.MILLISECONDS)) {
+                    LOGGER.warn("Survey readers still running {} after the call ended", WORKERS_END);
+                }
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
+    }
+
+    // A stream given to a worker: its fetch, the separator sentinels it was read with (its own, holding any it chose;
+    // null for none in force), and those in force when it was given.
+    private record Ahead(Future<StreamFetch> future, StroomInput.Sentinels sentinels, Map<Integer, Integer> given) {
+
     }
 
     // A part's head read as its whole events: the head, where it ends in the part in bytes and how many records it
