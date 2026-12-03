@@ -2238,7 +2238,7 @@ unnamed, as the timeline's do.
   (`RoleConditions`: EQUALS with wildcards, IN, NOT, regex, comparisons, BETWEEN; values compared exactly unless
   case-insensitive, where Elasticsearch would analyse a text field).
 * Roles once per event type (`TypeRoleLookup`): the call's or skill's `typeRoles` / Event chains; the catalogue of the
-  stream's translation (`StreamProvenance.timelineRoles`); AGENTS `## Event types`; the type's own (the schema table,
+  stream's translation (`StreamProvenance.timelineRoles`, every source type group's in its notes); AGENTS `## Event types`; the type's own (the schema table,
   else codes classified once); codes the model classified come back as `event_types_lines_to_offer` for
   propose_instructions; `roles_from` per source.
 * Events XML: for type only for events nothing settles (no element value, no settled code), capped at
@@ -4459,7 +4459,9 @@ Where each document goes (`plan`):
   version the group imports); an unchanged one is only discarded. A working copy of Documentation (the promoted
   source notes a next version's build carried in, with its catalogue of event types) is **written back**: the original
   is copied into `<workspace>/backups` as `<name> backup <yyyyMMddHHmmss>` (UTC, tagged `mcp-generated`), then the
-  copy's `data`, `converterType`, `documentation` and `description` are written over it, and the copy deleted. No
+  copy's `data`, `converterType`, `documentation` and `description` are written over it, and the copy deleted; a
+  copy of a feed's source notes first takes every other source type group's catalogue from the original, so only the
+  build's group's catalogue and the shared notes are written back (`GroupCatalogues.writtenBack`, 2026-12-03). No
   backup made (the explorer copy gives back no document), nothing is written over the original: the promotion stops there, saying
   what was done before it. An unchanged copy is just deleted. A copy whose original was changed since it was taken is
   written back all the same, the approval saying so (below).
@@ -5826,6 +5828,17 @@ before either, by catalogue_event_types itself from the promoted notes beside th
 `CatalogueNotes.carryBesideFeeds`, said as `carried`), and every result says in words the event types added, changed
 and removed since (`CatalogueDiff`).
 
+**A source type group's catalogue** (2026-12-03, `GroupCatalogues`, `BuildCatalogueGroup`): an aggregated feed's notes
+hold one catalogue a group; a build works on its own group's (its registry's scope names the group), a group new to
+the feed starting empty (`carried` says so), the others there to compare with only. Consistency across groups is
+offered and said, never refused (`CatalogueAcrossGroups`): the listing's `other_groups` lists the other groups' event
+types this group has no TypeId of (group, TypeId, title, action element, `places`), and `op: adopt` takes one
+(`type_id`, `from_group` where several groups describe it otherwise, and this group's own `recognised_by`, required;
+the rest from the other group's, the proposal's keys over them; proposed, the agent's); `across_groups` (listing,
+and proposals recorded) says the same TypeId placed otherwise, a field placed in another element than another group
+placed it (or kept as Data), and an event type like another group's under another TypeId, with the adopt to share
+it; `placed_before` gives, for the records' fields, where other groups placed them, to place first.
+
 **Starting from an existing pipeline** (decided by the user, 2026-11-24; `ExistingTranslations`): when a pipeline
 already translates the build's feed (its processor filter reads the raw data) or the build's source type group (the
 registry's rows of its scope name it, by UUID, else by name; on an aggregated feed only that, never another group's pipeline reading the same streams), whoever wrote it, and the build holds no XSLT or
@@ -5848,7 +5861,7 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `reading` (a mapping's reading keys only: `input`, `root`, `record`, `xml_namespace`, `json_layout`,
   `json_fields`, `xml_fields`, `pairs`, `extract`, `nil_values`, `for_each` (each item a record); any other key, or a
   reading that doesn't parse, refused: how a source with no mapping yet is read);
-  `proposals` (`[{op: add | change | remove, type_id, ...}]`); `confirm`; `catch_all` (`{allow_unknown}` with
+  `proposals` (`[{op: add | change | remove | adopt, type_id, ...}]`, adopt with `from_group`); `confirm`; `catch_all` (`{allow_unknown}` with
   confirm; `{translation: {type_id, event_detail, action, description}}`, what the uncatalogued records become in the
   user's words); `reviewed` (with confirm, for a client without forms).
 * **Returns**: `status` (`listed`, `checked`, `needs_showing`, `needs_confirmation`, `needs_review`,
@@ -5859,7 +5872,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
   `listing`; proposals: `recorded`, `source_notes`, `refused`, `check`, `not_in_sample`, `listing` (no `table`:
   only confirm=true's result carries the set the user is shown, decided by the user 2026-11-23 after chats 187 to
   189, where qwen showed the check's table restyled and the confirmation's was shown after it); confirmation: `table` (and `review_id`), `confirmed_now`, `amendments` and `amended`, `check`; `read_with`,
-  `scope`, `survey`, `since_promoted`, `carried`; `hint`; `next` (`step: catalogue`, the call, then).
+  `scope`, `survey`, `since_promoted`, `carried`, `other_groups`, `across_groups`, `placed_before`; `hint`; `next`
+  (`step: catalogue`, the call, then).
 * **Large, outside Stroom** (`CatalogueOutline`, 2026-11-20; case 68: 61k–93k): `not_in_sample` and `catalogue`
   counted (by status, TypeIds listed as they fit), the check's counts summed and `order` left out (problems, overlaps,
   uncatalogued, several kept whole); the set's `table` (its summary, `CatalogueSummary`) cut last, by lines, its first
@@ -5916,10 +5930,19 @@ are named for the build's feed (`BuildDocFeed`), never the `source` given; a bui
 `catalogue_event_types` (`basis: documentation`), which checks them against the records and keeps the catalogue in the
 same notes doc (its "Event types" table and the JSON block's `event_types`, `catch_all` and `scope`, written together).
 A call giving `events` is refused, nothing recorded, pointing at `catalogue_event_types` with the proposal's shape.
-The notes feed `draft_translation_mapping build=` (fields where the dictionary puts them) and `write_documentation`
+The notes feed `draft_translation_mapping build=` (fields where the dictionary puts them, else where another source
+type group placed them, `field_placements`) and `write_documentation`
 (source fields with their meanings). Promotion puts them beside the feed. Called again for the same source (a long
 manual a part at a time), the docs are updated, not made twice: earlier fields stay unless given again, and the
 catalogue is kept as it is.
+
+**A feed's one notes doc** (2026-12-03, `GroupCatalogues`): the JSON block keeps the catalogue as `catalogues`, a
+list with one entry a source type group (`group`, then `event_types`, `catch_all`, `scope`, `checked_feeds`,
+`confirming`, `made_by`); a feed of no groups has one entry naming none. The field dictionary, summary, documents and
+references are the feed's, shared by its groups, and `field_placements` (where each field was placed: `field`,
+`path`, `groups`, shown as "Where fields are placed") is rewritten from a group's confirmed event types whenever its
+catalogue is. A build working from a feed with notes beside it has them carried in before its first notes are
+recorded (`CatalogueNotes.carryBesideFeeds`), so a later group's build adds to the same doc.
 
 For documentation the user gave, and for the agent's own knowledge of a source (each such note `basis:
 agent_knowledge` with a `confidence`, high, medium or low, required): the notes doc shows each note's basis, the
@@ -9319,6 +9342,12 @@ value over the example's mapping of the name (`FromExample`).
   the new name; one field read from both: the field with both sources), and a new version by drafting again with the
   next version's `index_name` and `change_shared=true`, which the user confirms in a form. Amending (`changes=`) is checked the same way. The
   `backend` is the feed's shared one (refused otherwise, as `get_field_conventions` refuses it).
+  **The other groups' indexes** (2026-12-03, `IndexConsistency`): `feed_index.across_groups` says, worth a look
+  (never refused, never a form), an Events path another group's index names otherwise, and a field name another
+  group's index has with another type or reads from another path. A drafted plan takes the other index's name for the
+  same path where that name is free in the plan and of the same type (said, with how to rename it back by
+  `changes=`); an amended plan keeps its names. Whether two groups' indexes are searched together under one
+  Elasticsearch index pattern isn't recorded, so a type clash across groups is a note, not a form.
 
 ### `create_index_doc`
 
