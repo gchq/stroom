@@ -116,14 +116,14 @@ class TestSteppedSamples {
         shapes.put("row:a", shape("row:a", "a", 1));
         shapes.put("row:b", shape("row:b", "b", 4500));
         keepsASurvey(shapes);
-        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any()))
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
                 .thenReturn(located(false, 2, "7:1", "7:4500"));
 
         final SteppedSamples.Sample stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
                 200, BUILD);
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any());
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
         assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(1L, 4500L);
         Mockito.verify(stepping, Mockito.never()).outputs(any(), any(), any(), anyString(), any(), anyInt());
         assertThat(stepped.outputs().outputs()).containsOnlyKeys("7:1", "7:4500");
@@ -143,7 +143,7 @@ class TestSteppedSamples {
                 200, BUILD);
 
         Mockito.verify(stepping).outputs(any(), any(), any(), anyString(), any(), anyInt());
-        Mockito.verify(stepping, Mockito.never()).outputsAt(any(), any(), any(), anyString(), any());
+        Mockito.verify(stepping, Mockito.never()).outputsAt(any(), any(), any(), anyString(), any(), anyInt());
         assertThat(stepped.said()).isNull();
         assertThat(stepped.outputs().outputs()).containsOnlyKeys("7:0", "7:1");
     }
@@ -160,7 +160,7 @@ class TestSteppedSamples {
                 new LinkedHashMap<>(Map.of("7:1", "<Events/>", "7:2", "<Events/>")), Map.of(), true), 2,
                 List.of(Map.of("stream", 7L, "part", 0L, "record", 900_000L, "capture_reached",
                         Map.of("part", 0L, "record", 500_000L))), true);
-        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any()))
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
                 .thenReturn(cut, located(false, 1, "7:900000"));
 
         final SteppedSamples.Sample first = samples.stepped(context, pipeline, List.of(7L), "translation", null,
@@ -177,7 +177,8 @@ class TestSteppedSamples {
                 200, BUILD);
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), located.capture(), anyString(), any());
+        Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), located.capture(), anyString(), any(),
+                anyInt());
         // Only the record not reached is stepped again.
         assertThat(located.getAllValues().get(1)).extracting(StepLocation::getRecordIndex)
                 .containsExactly(900_000L);
@@ -187,7 +188,7 @@ class TestSteppedSamples {
 
         // All stepped: kept, not stepped again.
         samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
-        Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), any(), anyString(), any());
+        Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), any(), anyString(), any(), anyInt());
     }
 
     @Test
@@ -222,7 +223,7 @@ class TestSteppedSamples {
                 List.of(new SourceTypeRows.Row("SecurityEvent", SourceTypeRows.VALUE, "SecurityEvent"),
                         new SourceTypeRows.Row("AuditLogs", SourceTypeRows.VALUE, "AuditLogs")),
                 List.of("AuditLogs"))));
-        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any())).thenReturn(
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt())).thenReturn(
                 new PipelineStepping.Located(new PipelineStepping.Outputs(Map.of("7:4500", "<Events/>"), Map.of(),
                         false, 9), 1, List.of(), false));
 
@@ -230,7 +231,7 @@ class TestSteppedSamples {
                 200, BUILD);
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any());
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
         assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(4500L);
         // The records passed over while stepping are counted, for the section to say.
         assertThat(stepped.outputs().passedOver()).isEqualTo(9);
@@ -250,12 +251,13 @@ class TestSteppedSamples {
                             Map.of("text", "{}", "location", Map.of("stream", 100 + i, "part", 0, "record", 1))))));
         }
         keepsASurvey(shapes);
-        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any())).thenReturn(located(false, 80));
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
+                .thenReturn(located(false, 80));
 
         samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any());
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
         assertThat(located.getValue().stream().map(StepLocation::getMetaId).distinct().toList())
                 .as("streams of the shapes stepped").hasSize(40);
         assertThat(located.getValue()).hasSize(80);

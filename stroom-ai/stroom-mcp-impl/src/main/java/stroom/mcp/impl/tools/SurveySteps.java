@@ -35,9 +35,12 @@ import java.util.Set;
 /// The records the documentation steps where the build has a survey (decided by the user, 2026-12-03): chosen for
 /// coverage, not a count of records from a few streams. The survey's streams that hold its kinds of event (shapes)
 /// are picked as the catalogue picks them ([SampleCover]); one record of each shape is taken first, so every shape
-/// is stepped, then a second of each where one is in a stream already taken, up to [#MOST_RECORDS] in all. The
-/// records are given stream by stream, so each stream is captured once for all of its records: stepping costs a
-/// capture a stream, not a step a record.
+/// is stepped, then a second of each where one is in a stream already taken. The rest of [#MOST_RECORDS] is filled
+/// from those streams' first records ([Plan#share()]), for the kinds of event a shape holds more than one of (told by
+/// a field's value, which the survey's shapes, by the records' fields, don't tell apart: seen in
+/// TestE2eGroupInLaterParts, three operations one shape). The records are given stream by stream, so each stream is
+/// captured once for all of its records: stepping costs a capture a stream, not a step a record; no stream is
+/// captured for filling alone.
 ///
 /// Seen in user testing (2026-12-03): a 24-hour sample of 1,000 streams surveyed, and the documentation stepped the
 /// first 200 records of the build's 10 processed streams and 60 survey examples, so most rules said "(no sample
@@ -179,6 +182,15 @@ final class SurveySteps {
     /// @param sample        The build's sample in words, e.g. `the 24 hours to 2026-12-03T00:00:00Z, 1,000 streams`.
     record Plan(List<StepLocation> locations, int shapes, int shapesStepped, int streams, String sample) {
 
+        /// @return The most of each stream's first records stepped after its locations: the rest of
+        /// [#MOST_RECORDS], an even share a stream; 0 for none left.
+        int share() {
+            final int left = MOST_RECORDS - locations.size();
+            return left <= 0 || streams == 0
+                    ? 0
+                    : -Math.floorDiv(-left, streams);
+        }
+
         /// @return The line saying which records were stepped, ending with a blank line.
         String said() {
             final String each = shapesStepped == shapes
@@ -188,7 +200,9 @@ final class SurveySteps {
                                               + "two of %s kinds of event (shapes) the survey found in the build's "
                                               + "sample (%s), from %,d of its streams%s.\n\n",
                     locations.size(), each, sample, streams, shapesStepped == shapes
-                            ? ""
+                            ? share() > 0
+                            ? ", then those streams' first records, up to " + MOST_RECORDS + " in all"
+                            : ""
                             : "; the other shapes are past the most records stepped (" + MOST_RECORDS + ")");
         }
     }

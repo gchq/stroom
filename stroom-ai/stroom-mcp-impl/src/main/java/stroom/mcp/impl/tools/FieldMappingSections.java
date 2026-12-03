@@ -70,6 +70,7 @@ import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -107,8 +108,8 @@ class FieldMappingSections {
     private final ReferenceEvaluation referenceEvaluation;
     private final Provider<DocumentAccess> documentAccessProvider;
     private final SteppedSamples steppedSamples;
-    // The survey's records a call's time cut short, by the session, for the call's result to say.
-    private final Map<String, SteppedSamples.Sample> cuts = new ConcurrentHashMap<>();
+    // The steppings a call's time cut short, by the session, for the call's result to say.
+    private final Map<String, List<SteppedSamples.Sample>> cuts = new ConcurrentHashMap<>();
     // Gives the feeds a build is for; none in tests that make this themselves.
     private Provider<BuildPlan> planProvider;
     // Tells each XSLT's stage; none in tests that make this themselves.
@@ -255,14 +256,19 @@ class FieldMappingSections {
                               final SteppedPipeline pipeline,
                               final TranslationDoc doc,
                               final List<Long> streamIds) {
-        final PipelineStepping.Outputs stepped = steppedOutputs(context, pipeline, streamIds, doc.element(), null,
-                build);
+        final SteppedSamples.Sample sample = sampled(context, pipeline, streamIds, doc.element(), null, build);
+        cut(sample, context);
+        final PipelineStepping.Outputs stepped = sample.outputs();
+        // Said where the call's time cut the stepping short (the result says which records weren't reached).
+        final String cutShort = stepped.stopped()
+                ? "; stepping stopped at this session's time limit for a call"
+                : "";
         final Set<String> read = eventPaths(stepped.inputs().values());
         final Set<String> written = eventPaths(stepped.outputs().values());
         written.removeAll(read);
         final int records = stepped.outputs().size();
         if (written.isEmpty()) {
-            return "none in the " + records + " record(s) stepped";
+            return "none in the " + records + " record(s) stepped" + cutShort;
         }
         final List<String> named = written.stream()
                 .sorted()
@@ -271,7 +277,7 @@ class FieldMappingSections {
                 .toList();
         return String.join(", ", named) + (written.size() > MAX_PATHS
                 ? " and " + (written.size() - MAX_PATHS) + " more"
-                : "") + " (from the " + records + " record(s) stepped)";
+                : "") + " (from the " + records + " record(s) stepped" + cutShort + ")";
     }
 
     // Every path the Events hold, each Event's sections read as the Field mapping keys them (a Data by its Name).
@@ -650,9 +656,11 @@ class FieldMappingSections {
         // An XSLT that isn't what its mapping generates (edited by hand) is documented as it runs: its own events,
         // each given the rule the mapping's marked XSLT gave the same record's event. Seen: a hand edit making
         // users distinct documented from what the mapping generates, duplicates and all.
-        final List<XmlElement> events = drift.isPresent()
-                ? EventFieldDocs.runningEvents(steppedOutputs(context, loaded, streamIds, kept.element(), null,
-                        build).outputs(), outputs)
+        final SteppedSamples.Sample running = drift.isPresent()
+                ? sampled(context, loaded, streamIds, kept.element(), null, build)
+                : null;
+        final List<XmlElement> events = running != null
+                ? EventFieldDocs.runningEvents(running.outputs().outputs(), outputs)
                 : EventFieldDocs.sampledEvents(new ArrayList<>(outputs.values()));
         if (events.isEmpty()) {
             // A section of "(not in the sample)" documents nothing: say what the streams are and what stopped them.
@@ -682,24 +690,35 @@ class FieldMappingSections {
                        + " The values and counts above are of the XSLT as it runs; where it reads them from is the "
                        + "mapping's.\n";
         }
-        return withCut(section, sample, context);
+        section = withCut(section, sample, context);
+        // The XSLT as it runs, stepped again for an edited one: its own cut said too.
+        return running == null || !running.outputs().stopped()
+                ? section
+                : withCut(section, running, context);
     }
 
     // The section with what the call's time cut short of the records chosen, remembered for the call's result.
     private String withCut(final String section, final SteppedSamples.Sample sample, final ToolCallContext context) {
         if (!sample.outputs().stopped()) {
-            cuts.remove(context.session().id());
             return section;
         }
-        cuts.put(context.session().id(), sample);
+        cut(sample, context);
         return section.stripTrailing() + "\n\n" + sample.cutNote();
     }
 
+    // Remembers a stepping the call's time cut short, for the call's result.
+    private void cut(final SteppedSamples.Sample sample, final ToolCallContext context) {
+        if (sample.outputs().stopped()) {
+            cuts.computeIfAbsent(context.session().id(), k -> Collections.synchronizedList(new ArrayList<>()))
+                    .add(sample);
+        }
+    }
+
     /// @param context The call's context.
-    /// @return The records chosen that the session's last Field mapping section was cut short of by the call's time,
-    /// taken (said once); empty where it stepped them all.
-    Optional<SteppedSamples.Sample> takeCut(final ToolCallContext context) {
-        return Optional.ofNullable(cuts.remove(context.session().id()));
+    /// @return The steppings the call's time cut short since this was last asked in the session (the Field mapping's,
+    /// the XSLT's as it runs, the Decoration section's), taken (said once); none where every one finished.
+    List<SteppedSamples.Sample> takeCuts(final ToolCallContext context) {
+        return NullSafe.list(cuts.remove(context.session().id()));
     }
 
     // The plan's tables, with the values the pipeline writes for the sample Events (stepping sends nothing).

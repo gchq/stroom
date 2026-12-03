@@ -143,6 +143,24 @@ class TestFieldMappingSections {
     }
 
     @Test
+    void aDecorationSteppingTheCallsTimeCutShortIsSaidAndKeptForTheResult() {
+        final DocRef decorator = new DocRef(XsltDoc.TYPE, "dec", "Site Decoration");
+        final DocRef template = new DocRef(PipelineDoc.TYPE, "tpl", "Event Data (Decorated)");
+        decorated(new MergedPipeline.TranslationDoc("decorationFilter", "XSLTFilter", decorator, template.getName(),
+                true), template);
+        final String read = events("<TypeId>login</TypeId><Authenticate/>");
+        Mockito.when(stepping.outputs(any(), any(), any(), eq("decorationFilter"), any(), anyInt()))
+                .thenReturn(new PipelineStepping.Outputs(Map.of("5:0", read), Map.of("5:0", read), true));
+        final ToolCallContext context = BuildToolCalls.context();
+
+        assertThat(sections.decorationSection(context, "b", pipeline, List.of(5L)))
+                .hasValueSatisfying(text -> assertThat(text).contains("none in the 1 record(s) stepped; stepping "
+                                                                      + "stopped at this session's time limit for "
+                                                                      + "a call"));
+        assertThat(sections.takeCuts(context)).hasSize(1);
+    }
+
+    @Test
     void aDecorationStepThatAddsNothingOrThePipelinesOwnIsSaidSoOrLeftOut() {
         final DocRef decorator = new DocRef(XsltDoc.TYPE, "dec", "Site Decoration");
         final DocRef template = new DocRef(PipelineDoc.TYPE, "tpl", "Event Data (Decorated)");
@@ -291,8 +309,8 @@ class TestFieldMappingSections {
                 .contains("Note: Stepping stopped at this session's time limit for a call: 3 of the 4 records "
                           + "chosen were not stepped");
         // Said once in the call's result.
-        assertThat(surveyed.takeCut(context)).contains(cut);
-        assertThat(surveyed.takeCut(context)).isEmpty();
+        assertThat(surveyed.takeCuts(context)).containsExactly(cut);
+        assertThat(surveyed.takeCuts(context)).isEmpty();
     }
 
     @Test

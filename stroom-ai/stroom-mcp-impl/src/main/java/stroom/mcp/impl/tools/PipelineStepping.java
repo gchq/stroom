@@ -567,7 +567,7 @@ class PipelineStepping {
                       final List<StepLocation> locations,
                       final String element,
                       final Map<String, String> code) {
-        return located(null, pipeline, locations, element, code).outputs();
+        return located(null, pipeline, locations, element, code, 0).outputs();
     }
 
     /// As [#outputsAt(SteppedPipeline, List, String, Map)], for a call that can be made again to carry on: each
@@ -576,19 +576,25 @@ class PipelineStepping {
     /// ([#open(ToolCallContext, SteppedPipeline, long, Map, String)]), so a call made again for the locations left
     /// carries on in Stroom's capture of it.
     ///
+    /// Each stream's locations are followed, in the same walk (one capture), by up to `share` of its first records
+    /// not stepped already (kinds of event its locations don't tell apart, e.g. by a field's value), the records a
+    /// source type group's pipeline passes over stepped past within the stream's share of [#MAX_PASSED_OVER].
+    ///
     /// @param context   The call's context.
     /// @param pipeline  The pipeline.
     /// @param locations The records, each `stream`, `part` and `record` as survey_feed's locations give them.
     /// @param element   The element whose output and input are read.
     /// @param code      Code to step in place of an element's own, by element, or null.
+    /// @param share     The most of each stream's first records stepped after its locations; 0 for none.
     /// @return The outputs and inputs by record key, how many locations were stepped (from the first), and where
     /// the call's time ran out.
     Located outputsAt(final ToolCallContext context,
                       final SteppedPipeline pipeline,
                       final List<StepLocation> locations,
                       final String element,
-                      final Map<String, String> code) {
-        return located(context, pipeline, locations, element, code);
+                      final Map<String, String> code,
+                      final int share) {
+        return located(context, pipeline, locations, element, code, share);
     }
 
     // The locations stepped, in sessions kept for the call's chat or MCP session where a context is given.
@@ -596,10 +602,16 @@ class PipelineStepping {
                             final SteppedPipeline pipeline,
                             final List<StepLocation> locations,
                             final String element,
-                            final Map<String, String> code) {
+                            final Map<String, String> code,
+                            final int share) {
         final Map<String, String> outputs = new LinkedHashMap<>();
         final Map<String, String> inputs = new LinkedHashMap<>();
         final PassedOverRecords passedOver = passedOver(pipeline);
+        final int pastShare = ceilDiv(MAX_PASSED_OVER, (int) Math.max(1, locations.stream()
+                .map(StepLocation::getMetaId)
+                .distinct()
+                .count()));
+        final int[] filled = new int[1];
         final CallProgress progress = context == null
                 ? null
                 : CallProgress.of(context);
@@ -622,7 +634,7 @@ class PipelineStepping {
                         // Kept, so a call made again for the records left carries on in it.
                         walk.keepSession();
                         return new Located(new Outputs(outputs, inputs, true, passedOver.count()), i, List.of(),
-                                walk.keepsSession());
+                                walk.keepsSession(), filled[0]);
                     }
                     final SteppingResult result;
                     try {
@@ -633,7 +645,8 @@ class PipelineStepping {
                         }
                         // The step outlasted the call's time: Stroom's capture had not reached the record.
                         return new Located(new Outputs(outputs, inputs, true, passedOver.count()), i,
-                                List.of(notReached(location, walk.progress().orElse(null))), walk.keepsSession());
+                                List.of(notReached(location, walk.progress().orElse(null))), walk.keepsSession(),
+                                filled[0]);
                     }
                     if (isFound(result) && !isPassedOver(passedOver, streamId, result)) {
                         final String key = SteppingWalks.recordKey(streamId, result.getFoundLocation());
@@ -645,16 +658,64 @@ class PipelineStepping {
                                             + locations.size() + " stepped");
                     }
                 }
+                if (share > 0 && fillFromHead(walk, streamId, share, pastShare, passedOver, element, outputs, inputs,
+                        filled)) {
+                    // Cut while filling: the stream's locations are stepped, so a call made again goes on from
+                    // the next stream's.
+                    return new Located(new Outputs(outputs, inputs, true, passedOver.count()), end, List.of(), false,
+                            filled[0]);
+                }
             } catch (final ToolTimeoutException e) {
                 if (Thread.currentThread().isInterrupted()) {
                     throw e;
                 }
-                return new Located(new Outputs(outputs, inputs, true, passedOver.count()), at, List.of(), false);
+                return new Located(new Outputs(outputs, inputs, true, passedOver.count()), at, List.of(), false,
+                        filled[0]);
             }
             at = end;
         }
         return new Located(new Outputs(outputs, inputs, false, passedOver.count()), locations.size(), List.of(),
-                false);
+                false, filled[0]);
+    }
+
+    // Up to `share` of the stream's first records not stepped already, in the walk its locations were stepped in;
+    // those a group's pipeline passes over stepped past, at most pastShare. True if the call's time ran out.
+    private boolean fillFromHead(final Walk walk,
+                                 final long streamId,
+                                 final int share,
+                                 final int pastShare,
+                                 final PassedOverRecords passedOver,
+                                 final String element,
+                                 final Map<String, String> outputs,
+                                 final Map<String, String> inputs,
+                                 final int[] filled) {
+        int added = 0;
+        int past = 0;
+        try {
+            SteppingResult result = walk.first();
+            while (added < share && past < pastShare && isFound(result)) {
+                final StepLocation location = result.getFoundLocation();
+                final String key = SteppingWalks.recordKey(streamId, location);
+                if (isPassedOver(passedOver, streamId, result)) {
+                    past++;
+                } else if (!outputs.containsKey(key)) {
+                    outputs.put(key, SteppingWalks.output(result, element));
+                    inputs.put(key, SteppingWalks.input(result, element));
+                    added++;
+                    filled[0]++;
+                }
+                if (timeIsUp()) {
+                    return true;
+                }
+                result = walk.forward(location);
+            }
+            return false;
+        } catch (final ToolTimeoutException e) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw e;
+            }
+            return true;
+        }
     }
 
     /// @param location A record the call's time ran out before Stroom's capture reached.
@@ -1132,8 +1193,25 @@ class PipelineStepping {
     ///                    ([#notReached]); none where the time ran out between steps.
     /// @param sessionKept True if the stepping session of the stream the call stopped in is kept, so a call made
     ///                    again carries on in its capture.
-    record Located(Outputs outputs, int stepped, List<Map<String, Object>> notReached, boolean sessionKept) {
+    /// @param filled      How many of the streams' first records were stepped after their locations.
+    record Located(Outputs outputs,
+                   int stepped,
+                   List<Map<String, Object>> notReached,
+                   boolean sessionKept,
+                   int filled) {
 
+        /// Records stepped at the locations alone.
+        ///
+        /// @param outputs     The outputs and inputs by record key, and whether the call's time ran out first.
+        /// @param stepped     How many of the locations, from the first, were stepped.
+        /// @param notReached  The location whose step the call's time ran out in.
+        /// @param sessionKept True if the stepping session of the stream the call stopped in is kept.
+        Located(final Outputs outputs,
+                final int stepped,
+                final List<Map<String, Object>> notReached,
+                final boolean sessionKept) {
+            this(outputs, stepped, notReached, sessionKept, 0);
+        }
     }
 
     // Where one stream's walk is.

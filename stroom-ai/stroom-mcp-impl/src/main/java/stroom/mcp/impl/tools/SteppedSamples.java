@@ -44,7 +44,8 @@ import java.util.function.LongSupplier;
 
 /// The records the documentation's Field mapping is written from, stepped through the pipeline. Where the build has a
 /// survey that kept where its kinds of event (shapes) are, they are the records [SurveySteps] chooses for coverage:
-/// one or two of each shape, from the survey's streams that hold them, each stream captured once (decided by the user,
+/// one or two of each shape, from the survey's streams that hold them, then those streams' first records up to the
+/// most stepped, each stream captured once (decided by the user,
 /// 2026-12-03: seen in user testing, a 24-hour sample of 1,000 streams surveyed, and the documentation stepped the
 /// first 200 records of 10 streams and 60 survey examples, most rules then "(no sample record reaches this rule)").
 /// Without one, the sample streams' first records ([PipelineStepping#outputs]).
@@ -146,7 +147,7 @@ class SteppedSamples {
                 ? earlier.stepped()
                 : 0;
         final PipelineStepping.Located more = stepping.outputsAt(context, pipeline, chosen.subList(from,
-                chosen.size()), element, code);
+                chosen.size()), element, code, plan.share());
         final PipelineStepping.Outputs all = fresh
                 ? merged(earlier.sample().outputs(), more.outputs())
                 : more.outputs();

@@ -74,6 +74,24 @@ class TestSurveySteps {
     }
 
     @Test
+    void theRestOfTheMostRecordsIsSharedOverTheStreamsTaken() {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        shapes.put("a", shape(List.of(location(1, 0, 0)), List.of()));
+        shapes.put("b", shape(List.of(location(2, 0, 0)), List.of()));
+        shapes.put("c", shape(List.of(location(3, 0, 0)), List.of()));
+
+        // 297 left over 3 streams: 99 each.
+        assertThat(SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS).share()).isEqualTo(99);
+
+        final Map<String, Object> many = new LinkedHashMap<>();
+        for (int i = 0; i < 400; i++) {
+            many.put("s" + i, shape(List.of(location(1, 0, i)), List.of()));
+        }
+        // None left once the shapes take every record.
+        assertThat(SurveySteps.of(List.of(state(many)), null, SurveySteps.MOST_RECORDS).share()).isZero();
+    }
+
+    @Test
     void aGroupsScopeStepsOnlyItsOwnShapesExamples() {
         final Map<String, Object> shapes = new LinkedHashMap<>();
         final Map<String, Object> security = new LinkedHashMap<>(shape(List.of(location(1, 0, 1)), List.of()));
@@ -114,7 +132,7 @@ class TestSurveySteps {
         assertThat(SurveySteps.of(List.of(period), null, SurveySteps.MOST_RECORDS).said()).isEqualTo(
                 "Stepped records chosen from the build's survey: 2 records, one or two of each of the 1 kinds of "
                 + "event (shapes) the survey found in the build's sample (the 24 hours to 2026-12-03T00:00:00Z, "
-                + "1,000 streams), from 1 of its streams.\n\n");
+                + "1,000 streams), from 1 of its streams, then those streams' first records, up to 300 in all.\n\n");
 
         final Map<String, Object> spread = state(shapes);
         spread.put(SurveyDoc.SAMPLE, Map.of(SurveySamples.KIND, SurveySamples.STREAMS, SurveySamples.COUNT, 300,

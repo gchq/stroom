@@ -57,6 +57,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// `write_documentation` - creates or updates the Documentation doc of a pipeline in a build, or of an existing index,
 /// its Field mapping and Errors sections generated. The doc is made in the build as the user ([WriteGuard]), and a doc
@@ -485,8 +486,9 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         }
         String body = request.body();
         String generated = null;
-        // What the call's time cut short of the records the Field mapping stepped, said in the result.
-        Map<String, Object> steppingCut = Map.of();
+        // What the call's time cut short of the records the Field mapping and Decoration sections stepped, said in
+        // the result.
+        final List<SteppedSamples.Sample> cutShort = new ArrayList<>();
         // The key the generated section is given as.
         String generatedAs = "field_mapping";
         // An XSLT edited since its mapping was kept is documented as it runs (its own events, by the mapping's rules,
@@ -501,6 +503,8 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                           + "generated from the Events its XSLT writes for them, by event type, each field with the "
                           + "values the sample gave");
             }
+            // Any left from an earlier call that was refused, forgotten.
+            sections.takeCuts(context);
             final BuildDocumentation.Layout laid = docs.layout(context.session(), pipelineRef, request.layout());
             noted.addAll(laid.notes());
             generated = kept != null
@@ -508,7 +512,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                     laid.layout(), described)
                     : sections.writtenEventsSection(context, request.build(), pipelineUuid, streamIds,
                             laid.layout(), described);
-            steppingCut = sections.takeCut(context).map(WriteDocumentationTool::cutSaid).orElse(Map.of());
+            cutShort.addAll(sections.takeCuts(context));
             if (!described.wanted().isEmpty()) {
                 final Map<String, String> sofar = new LinkedHashMap<>(pendingDocs.of(context.session(), pipelineUuid)
                         .map(PendingDocumentation.Pending::descriptions)
@@ -520,7 +524,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                         .toList();
                 final Map<String, Object> needs = new LinkedHashMap<>(BuildDocumentation.needsDescriptions(
                         described, unmatched));
-                needs.putAll(steppingCut);
+                needs.putAll(cutSaid(cutShort));
                 return needs;
             }
             if (!described.given().isEmpty()) {
@@ -550,6 +554,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                 if (decoration.isPresent()) {
                     body = KeptMapping.replaceSection(body, DECORATION, decoration.get(), true);
                 }
+                cutShort.addAll(sections.takeCuts(context));
             }
         } else {
             final String stage = pipelineShapes.shape(pipelineUuid).stage();
@@ -655,7 +660,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         result.put("uuid", doc.getUuid());
         result.put("name", doc.getName());
         result.put("written", BuildDocumentation.written(existing, beside));
-        result.putAll(steppingCut);
+        result.putAll(cutSaid(cutShort));
         if (!alreadyRecorded.isEmpty()) {
             result.put("accept_errors_already_recorded", "Already recorded as benign in the documentation, so not "
                                                          + "put to the user again: " + alreadyRecorded
@@ -690,16 +695,26 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         return plan.withNext(context, request.build(), result);
     }
 
-    // What a Field mapping section cut short by the call's time says in the result: the section's note, the record
-    // Stroom's capture had not reached, and how many records chosen weren't tried.
-    private static Map<String, Object> cutSaid(final SteppedSamples.Sample sample) {
+    // What the steppings the call's time cut short say in the result: each one's note, the records Stroom's capture
+    // had not reached, and how many records chosen weren't tried. Empty for none.
+    private static Map<String, Object> cutSaid(final List<SteppedSamples.Sample> samples) {
         final Map<String, Object> said = new LinkedHashMap<>();
-        said.put("stepping_stopped", sample.cutNote().strip());
-        if (!sample.notReached().isEmpty()) {
-            said.put("records_not_reached", sample.notReached());
+        if (samples.isEmpty()) {
+            return said;
         }
-        if (sample.notTried() > 0) {
-            said.put("records_not_tried", sample.notTried());
+        said.put("stepping_stopped", samples.stream()
+                .map(sample -> sample.cutNote().strip())
+                .distinct()
+                .collect(Collectors.joining(" ")));
+        final List<Map<String, Object>> notReached = samples.stream()
+                .flatMap(sample -> sample.notReached().stream())
+                .toList();
+        if (!notReached.isEmpty()) {
+            said.put("records_not_reached", notReached);
+        }
+        final int notTried = samples.stream().mapToInt(SteppedSamples.Sample::notTried).sum();
+        if (notTried > 0) {
+            said.put("records_not_tried", notTried);
         }
         return said;
     }

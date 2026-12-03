@@ -117,7 +117,7 @@ class TestPipelineStepping {
         final PipelineStepping stepping = world.stepping();
         final PipelineStepping.Located located = stepping.outputsAt(world.context(),
                 stepping.load(SteppingWorld.UUID), List.of(new StepLocation(7L, 0L, 0L), new StepLocation(7L, 0L,
-                        5L), new StepLocation(8L, 0L, 0L)), "translationFilter", null);
+                        5L), new StepLocation(8L, 0L, 0L)), "translationFilter", null, 0);
 
         assertThat(located.outputs().outputs()).containsOnlyKeys("7:0");
         assertThat(located.outputs().stopped()).isTrue();
@@ -136,7 +136,7 @@ class TestPipelineStepping {
         final PipelineStepping stepping = world.stepping();
         final PipelineStepping.Located located = stepping.outputsAt(world.context(),
                 stepping.load(SteppingWorld.UUID), List.of(new StepLocation(7L, 0L, 0L), new StepLocation(8L, 0L,
-                        2L)), "translationFilter", null);
+                        2L)), "translationFilter", null, 0);
 
         assertThat(located.outputs().outputs()).containsOnlyKeys("7:0", "8:2");
         assertThat(located.outputs().stopped()).isFalse();
@@ -145,6 +145,40 @@ class TestPipelineStepping {
         assertThat(located.sessionKept()).isFalse();
         // Each stream walked in a session the call's session can carry on in.
         assertThat(world.keptFor).hasSize(2);
+    }
+
+    @Test
+    void eachStreamsFirstRecordsFillAfterItsLocationsInTheSameWalk() {
+        // Kinds of event one survey shape holds (told by a field's value) come from the streams' first records,
+        // stepped in the walk the stream's locations were stepped in: no stream captured again or for filling alone.
+        world.stepper = (stream, at) -> at.getRecordIndex() < 10
+                ? SteppingWorld.step(stream, 0, at.getRecordIndex(), AN_EVENT)
+                : null;
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Located located = stepping.outputsAt(world.context(),
+                stepping.load(SteppingWorld.UUID), List.of(new StepLocation(7L, 0L, 1L), new StepLocation(7L, 0L,
+                        8L)), "translationFilter", null, 3);
+
+        // Record 1 is a location: not counted again in the fill.
+        assertThat(located.outputs().outputs().keySet()).containsExactly("7:1", "7:8", "7:0", "7:2", "7:3");
+        assertThat(located.filled()).isEqualTo(3);
+        assertThat(located.stepped()).isEqualTo(2);
+        assertThat(world.opened).hasSize(1);
+    }
+
+    @Test
+    void aGroupsFillStepsPastTheRecordsItPassesOverWithinTheStreamsShare() {
+        world.keepsAGroupMapping();
+        groupRecordsFrom(6, 10);
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Located located = stepping.outputsAt(world.context(),
+                stepping.load(SteppingWorld.UUID), List.of(new StepLocation(7L, 0L, 7L)), "translationFilter", null,
+                2);
+
+        assertThat(located.outputs().outputs().keySet()).containsExactly("7:7", "7:6", "7:8");
+        assertThat(located.outputs().passedOver()).isEqualTo(6);
     }
 
     // Records of another source type, passed over, then the group's own from `from` up to `end`.
