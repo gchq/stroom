@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.meta.shared.Meta;
+import stroom.meta.shared.MetaRow;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -34,6 +35,9 @@ import org.mockito.Mockito;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -280,6 +284,79 @@ class TestSampleStreamTexts {
         Mockito.when(reader.charsetReport(STREAM)).thenReturn(null);
         SampledParts.stub(reader, STREAM, partText);
         return reader;
+    }
+
+    @Test
+    void aStreamCostsItsRawSizeUpToTheMostReadOfAStream() {
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.metaRow(1L)).thenReturn(Optional.of(new MetaRow(Meta.builder().id(1L).build(), null,
+                Map.of("Raw Size", "300000"))));
+        Mockito.when(reader.metaRow(2L)).thenReturn(Optional.of(new MetaRow(Meta.builder().id(2L).build(), null,
+                Map.of("Raw Size", "9000000"))));
+        final AiConfig config = Mockito.mock(AiConfig.class);
+        Mockito.when(config.getSampling()).thenReturn(new AiSamplingConfig(1_000_000, null, null, null, null, 7));
+
+        final SampleCover.Costs costs = sampleTexts(reader, config).costs();
+
+        assertThat(costs.cost(1L)).isEqualTo(300_000L);
+        assertThat(costs.cost(2L)).isEqualTo(1_000_000L);
+        assertThat(costs.budget()).isEqualTo(7_000_000L);
+    }
+
+    @Test
+    void aStreamWithNoRawSizeIsMeasuredAndOneThatCantBeCostsTheMost() {
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.metaRow(Mockito.anyLong())).thenReturn(Optional.empty());
+        Mockito.when(reader.partCount(1L)).thenReturn(2);
+        Mockito.when(reader.partSize(1L, 0)).thenReturn(1_000L);
+        Mockito.when(reader.partSize(1L, 1)).thenReturn(2_000L);
+        Mockito.when(reader.partCount(2L)).thenThrow(new StreamReader.StreamReadException("its volume is gone"));
+
+        final SampleCover.Costs costs = sampleTexts(reader, new AiConfig()).costs();
+
+        assertThat(costs.cost(1L)).isEqualTo(3_000L);
+        assertThat(costs.cost(2L)).isEqualTo(AiSamplingConfig.DEFAULT_MAX_CHARS_PER_STREAM);
+        assertThat(costs.budget()).isEqualTo(AiSamplingConfig.DEFAULT_CATALOGUE_BUDGET_MB * 1_000_000L);
+    }
+
+    @Test
+    void exampleRecordsAreReadWhereTheSurveyFoundThemEachPartATextUnderItsHeader() {
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.partCount(4L)).thenReturn(3);
+        Mockito.when(reader.splitRaw(4L, 2, 5, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
+                "records", List.of("2026-11-18,bob,reset"), "header", "time,user,action"));
+        Mockito.when(reader.splitRaw(4L, 2, 9, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
+                "records", List.of("2026-11-18,eve,purge"), "header", "time,user,action"));
+        // A part of one line is held as one record.
+        Mockito.when(reader.partCount(5L)).thenReturn(1);
+        Mockito.when(reader.splitRaw(5L, 0, 0, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(null);
+        Mockito.when(reader.rawText(5L, 0, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(
+                new StreamReader.RawText("<134> ns01 AAA LOGIN_FAILED User e\n", false));
+        // Records over several lines can't be read alone.
+        Mockito.when(reader.partCount(6L)).thenReturn(1);
+        Mockito.when(reader.splitRaw(6L, 0, 3, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
+                "records", List.of("<Event>\n  <Id>1</Id>\n</Event>")));
+        final Map<Long, Map<Integer, Set<Long>>> records = new LinkedHashMap<>();
+        records.put(4L, Map.of(2, new TreeSet<>(Set.of(5L, 9L))));
+        records.put(5L, Map.of(0, Set.of(0L)));
+        records.put(6L, Map.of(0, Set.of(3L)));
+
+        final SampleStreamTexts.Texts texts = sampleTexts(reader, new AiConfig()).readRecords(records);
+
+        assertThat(texts.texts()).containsExactly(
+                Map.entry("stream 4 part 2", "time,user,action\n2026-11-18,bob,reset\n2026-11-18,eve,purge\n"),
+                Map.entry("stream 5", "<134> ns01 AAA LOGIN_FAILED User e\n"));
+        assertThat(texts.notes()).containsExactly("stream 6: its example records [3] can't be read alone (not one "
+                                                  + "line each)");
+    }
+
+    @Test
+    void exampleRecordsAreNotReadWithoutTheViewDataPermission() {
+        final SampleStreamTexts texts = new SampleStreamTexts(Mockito.mock(StreamReader.class),
+                Mockito.mock(DocumentAccess.class), AiConfig::new);
+
+        assertThatThrownBy(() -> texts.readRecords(Map.of(1L, Map.of(0, Set.of(0L)))))
+                .isInstanceOf(ToolRefusal.class).hasMessage(SampleStreamTexts.NO_VIEW_DATA);
     }
 
     private static SampleStreamTexts sampleTexts(final StreamReader reader, final AiConfig config) {

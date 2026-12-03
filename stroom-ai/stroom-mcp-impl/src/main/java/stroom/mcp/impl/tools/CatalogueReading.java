@@ -54,8 +54,6 @@ class CatalogueReading {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(CatalogueReading.class);
 
     private static final int MAX_SAMPLE_STREAMS = 5;
-    /// The most stream_ids a call reads (decided by the user 2026-12-03); more are said, not read.
-    static final int MOST_STREAM_IDS = 20;
     // The most checks kept with a reading: the catalogue as it was, as proposed, and a few re-sends.
     private static final int MOST_CHECKS_KEPT = 8;
     // The keys of a translation mapping that say how a record is read (not how it is translated): what the conditions
@@ -114,32 +112,40 @@ class CatalogueReading {
     /// @param splitterArg The call's splitter argument exactly as given, or null.
     /// @return The records.
     Records read(final CatalogueEventTypesTool.Calling calling, final String splitterArg) {
-        List<Long> streams = StartOnboardingTool.streamIds(calling.call(), CatalogueEventTypesTool.STREAM_IDS_ARG);
+        final List<Long> given = StartOnboardingTool.streamIds(calling.call(), CatalogueEventTypesTool.STREAM_IDS_ARG);
+        final List<Map<String, Object>> states = calling.build() == null
+                ? List.of()
+                : builds.surveyStatesInBuild(calling.build());
+        final SampleCover.Costs costs = sampleStreamTexts.costs();
+        final List<Long> streams;
         String streamsCut = null;
-        if (streams.size() > MOST_STREAM_IDS) {
-            // A call reads at most so many streams (decided by the user 2026-12-03): the rest said, not read.
-            streamsCut = streams.size() + " stream_ids given: the first " + MOST_STREAM_IDS + " were read, the rest ("
-                         + streams.subList(MOST_STREAM_IDS, streams.size()) + ") not. Give at most "
-                         + MOST_STREAM_IDS + ".";
-            streams = List.copyOf(streams.subList(0, MOST_STREAM_IDS));
-        }
-        Map<String, Object> sampleSaid = null;
-        if (!streams.isEmpty() && calling.build() != null) {
-            // The streams the plan names for the catalogue: the survey's fewest holding its every kind, said so.
-            sampleSaid = SampleCover.ifCover(builds.surveyStatesInBuild(calling.build()), streams,
-                    RecordedSample.MOST_COVER).map(SampleCover.Cover::said).orElse(null);
-        }
-        if (streams.isEmpty()) {
+        SampleCover.Read cover = null;
+        if (!given.isEmpty()) {
+            // Those holding the survey's kinds of event first, then the rest as given, within the catalogue's reading
+            // budget (decided by the user 2026-12-03); those past it said, the kinds only they hold read from their
+            // survey examples.
+            cover = SampleCover.within(states, given, costs);
+            streams = cover.streams();
+            streamsCut = cover.leftOutSaid();
+        } else {
             // The build's recorded sample, which the translation is checked on too: for a survey of the feed, the
-            // fewest of its streams holding every kind of event it found, said.
+            // fewest of its streams holding its kinds of event within the budget.
             final RecordedSample.Picked picked = RecordedSample.picked(calling.notesNow(), plan, builds,
-                    calling.build(), MAX_SAMPLE_STREAMS);
+                    calling.build(), MAX_SAMPLE_STREAMS, () -> costs);
             streams = picked.streams();
-            sampleSaid = picked.said();
+            cover = picked.cover();
+            if (cover == null && !states.isEmpty() && !streams.isEmpty()) {
+                // Streams kept (or the build's own): the survey's kinds of event they don't hold read from their
+                // examples.
+                cover = SampleCover.over(states, streams, null, null, false, List.of());
+            }
         }
         if (streams.isEmpty()) {
             throw new ToolRefusal("No sample streams: upload the samples first, or give stream_ids");
         }
+        final Map<String, Object> sampleSaid = cover == null
+                ? null
+                : cover.said();
         // A pipeline described in place whose translation a pre-processor feeds: its records read where the
         // translation reads them (decided with the user 2026-11-25), stepped; else the streams as they are.
         final Optional<TranslationInputs.At> at = inputs == null
@@ -147,7 +153,7 @@ class CatalogueReading {
                 : inputs.get().forBuild(calling.build());
         final SampleStreamTexts.Texts texts = at.isPresent()
                 ? translationInputs(calling, at.get(), streams)
-                : sampleStreamTexts.read(streams);
+                : withExamples(sampleStreamTexts.read(streams), cover);
         final Optional<SourceTypeScope> scope = builds.scope(calling.build());
         final SampleStreamTexts.Scoped scoped = scope.map(found -> sampleStreamTexts.scoped(texts, found))
                 .orElse(null);
@@ -194,6 +200,22 @@ class CatalogueReading {
                 ? null
                 : scoped.said(), derived.evidenceRecords(), derived.given(), streamsCut, derived.checks(),
                 sampleSaid);
+    }
+
+    // The streams' texts, and the examples' records of the kinds of event they don't hold (SampleCover.Read).
+    private SampleStreamTexts.Texts withExamples(final SampleStreamTexts.Texts texts, final SampleCover.Read cover) {
+        if (cover == null || cover.examples().isEmpty()) {
+            return texts;
+        }
+        final SampleStreamTexts.Texts examples = sampleStreamTexts.readRecords(cover.examples());
+        if (examples == null || examples.texts().isEmpty() && examples.notes().isEmpty()) {
+            return texts;
+        }
+        final Map<String, String> all = new LinkedHashMap<>(texts.texts());
+        examples.texts().forEach(all::putIfAbsent);
+        final List<String> notes = new ArrayList<>(texts.notes());
+        notes.addAll(examples.notes());
+        return new SampleStreamTexts.Texts(all, notes, texts.cut(), texts.skipped());
     }
 
     // The scope's records derived from its texts: the draft, the records as processing reads them, and those listed
@@ -418,11 +440,11 @@ class CatalogueReading {
     /// @param scopeSaid       What the scope left out, or null without one.
     /// @param evidenceRecords The records as the draft reads them, the fields inside held values among them.
     /// @param given           The reading the call gave, or null.
-    /// @param streamsCut      The stream_ids given past [#MOST_STREAM_IDS], said; or null.
+    /// @param streamsCut      The stream_ids given past the catalogue's reading budget, said; or null.
     /// @param checks          The checks made over these records, by what each was of ([CatalogueEventTypesTool]),
     ///                        kept with the reading for the calls after.
-    /// @param sampleSaid      The survey's streams read and the kinds of event they hold
-    ///                        ([SampleCover.Cover#said()]), or null for streams given or kept.
+    /// @param sampleSaid      The streams read, the survey's kinds of event they hold and those read from their
+    ///                        examples ([SampleCover.Read#said()]), or null without a survey.
     record Records(List<Long> streams,
                    String readWith,
                    Map<String, Object> draft,

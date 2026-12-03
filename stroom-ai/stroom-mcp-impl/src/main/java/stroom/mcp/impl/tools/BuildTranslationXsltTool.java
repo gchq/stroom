@@ -1278,8 +1278,8 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         return request.build() != null || request.uuid() != null;
     }
 
-    // The build's recorded sample (RecordedSample: the catalogue's streams, else its own sample streams, else the
-    // survey's example streams): what a save given neither sample nor stream_ids is checked against, the records the
+    // The build's recorded sample (RecordedSample: the catalogue's streams, else the survey's covering streams, else
+    // its own sample streams): what a save given neither sample nor stream_ids is checked against, the records the
     // catalogue judged. None for an XSLT in no build, which is never saved (WriteGuard refuses it, saying why).
     // Refused for a build with none.
     private List<Long> buildSampleStreams(final Request request) {
@@ -1288,7 +1288,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             return List.of();
         }
         final List<Long> streams = RecordedSample.streams(builds.catalogueNotes(build), plan, builds, build,
-                MOST_BUILD_SAMPLE_STREAMS);
+                MOST_BUILD_SAMPLE_STREAMS, sampleStreamTexts::costs);
         if (streams.isEmpty()) {
             throw new ToolRefusal("A saved XSLT is checked against the sample first, and none was given: build '"
                                   + build + "' has no sample streams of its own and no survey naming any. Give "

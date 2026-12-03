@@ -50,8 +50,11 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
     public static final int DEFAULT_SURVEY_BUDGET_MB = 1_000;
     /// The most streams a survey's sample reads unless configured.
     public static final int DEFAULT_SURVEY_MAX_STREAMS = 1_000;
+    /// The megabytes of text catalogue_event_types reads of a build's sample unless configured.
+    public static final int DEFAULT_CATALOGUE_BUDGET_MB = 25;
     // The fewest megabytes and streams those may be set to.
     static final int MIN_SURVEY_BUDGET_MB = 1;
+    static final int MIN_CATALOGUE_BUDGET_MB = 1;
     static final int MIN_SURVEY_MAX_STREAMS = 20;
 
     private final int maxCharsPerStream;
@@ -59,6 +62,7 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
     private final int surveyWorkers;
     private final int surveyBudgetMb;
     private final int surveyMaxStreams;
+    private final int catalogueBudgetMb;
 
     public AiSamplingConfig() {
         maxCharsPerStream = DEFAULT_MAX_CHARS_PER_STREAM;
@@ -66,6 +70,7 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
         surveyWorkers = DEFAULT_SURVEY_WORKERS;
         surveyBudgetMb = DEFAULT_SURVEY_BUDGET_MB;
         surveyMaxStreams = DEFAULT_SURVEY_MAX_STREAMS;
+        catalogueBudgetMb = DEFAULT_CATALOGUE_BUDGET_MB;
     }
 
     /// @param maxCharsPerStream The most characters of a stream's sample, or null for the default.
@@ -89,12 +94,29 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
     /// @param surveyBudgetMb    The megabytes of text a survey's recommended sample is sized to, or null for the
     ///                          default.
     /// @param surveyMaxStreams  The most streams a survey's sample reads, or null for the default.
+    public AiSamplingConfig(final Integer maxCharsPerStream,
+                            final Integer maxEventChars,
+                            final Integer surveyWorkers,
+                            final Integer surveyBudgetMb,
+                            final Integer surveyMaxStreams) {
+        this(maxCharsPerStream, maxEventChars, surveyWorkers, surveyBudgetMb, surveyMaxStreams, null);
+    }
+
+    /// @param maxCharsPerStream The most characters of a stream's sample, or null for the default.
+    /// @param maxEventChars     The longest event sampled, or null for the default.
+    /// @param surveyWorkers     The streams survey_feed reads at once, or null for the default.
+    /// @param surveyBudgetMb    The megabytes of text a survey's recommended sample is sized to, or null for the
+    ///                          default.
+    /// @param surveyMaxStreams  The most streams a survey's sample reads, or null for the default.
+    /// @param catalogueBudgetMb The megabytes of text catalogue_event_types reads of a build's sample, or null for
+    ///                          the default.
     @JsonCreator
     public AiSamplingConfig(@JsonProperty("maxCharsPerStream") final Integer maxCharsPerStream,
                             @JsonProperty("maxEventChars") final Integer maxEventChars,
                             @JsonProperty("surveyWorkers") final Integer surveyWorkers,
                             @JsonProperty("surveyBudgetMb") final Integer surveyBudgetMb,
-                            @JsonProperty("surveyMaxStreams") final Integer surveyMaxStreams) {
+                            @JsonProperty("surveyMaxStreams") final Integer surveyMaxStreams,
+                            @JsonProperty("catalogueBudgetMb") final Integer catalogueBudgetMb) {
         // Never below the least that still samples something: sampling can't be turned off.
         this.maxCharsPerStream = Math.max(MIN_MAX_CHARS_PER_STREAM,
                 Objects.requireNonNullElse(maxCharsPerStream, DEFAULT_MAX_CHARS_PER_STREAM));
@@ -106,6 +128,8 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
                 Objects.requireNonNullElse(surveyBudgetMb, DEFAULT_SURVEY_BUDGET_MB));
         this.surveyMaxStreams = Math.max(MIN_SURVEY_MAX_STREAMS,
                 Objects.requireNonNullElse(surveyMaxStreams, DEFAULT_SURVEY_MAX_STREAMS));
+        this.catalogueBudgetMb = Math.max(MIN_CATALOGUE_BUDGET_MB,
+                Objects.requireNonNullElse(catalogueBudgetMb, DEFAULT_CATALOGUE_BUDGET_MB));
     }
 
     /// @return The most characters of whole events read from one stream in a call, shared by the parts read.
@@ -171,6 +195,19 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
         return surveyMaxStreams;
     }
 
+    /// @return The megabytes of text (a million characters each) catalogue_event_types reads of a build's sample:
+    /// the fewest streams holding the survey's kinds of event, each counted at its size up to maxCharsPerStream.
+    @Min(MIN_CATALOGUE_BUDGET_MB)
+    @JsonPropertyDescription("The megabytes of text (a million characters each) that catalogue_event_types reads of "
+                             + "a build's sample: the fewest of the survey's streams holding its kinds of event (or "
+                             + "of the stream_ids given), each counted at its size (its Raw Size, up to "
+                             + "maxCharsPerStream). The kinds of event the streams this holds don't hold are read "
+                             + "from a few of their survey examples only. At least 1.")
+    @JsonProperty("catalogueBudgetMb")
+    public int getCatalogueBudgetMb() {
+        return catalogueBudgetMb;
+    }
+
     @Override
     public String toString() {
         return "AiSamplingConfig{" +
@@ -179,6 +216,7 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
                ", surveyWorkers=" + surveyWorkers +
                ", surveyBudgetMb=" + surveyBudgetMb +
                ", surveyMaxStreams=" + surveyMaxStreams +
+               ", catalogueBudgetMb=" + catalogueBudgetMb +
                '}';
     }
 }

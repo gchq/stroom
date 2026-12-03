@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -99,6 +100,144 @@ class TestSampleCover {
     void aSurveyOfNoShapesHoldsNothing() {
         assertThat(SampleCover.of(List.of(state("F", Map.of())), 20).streams()).isEmpty();
         assertThat(SampleCover.of(List.of(), 20).streams()).isEmpty();
+    }
+
+    @Test
+    void theCoverStopsAtTheBudgetAndTheShapesPastItAreReadFromTheirExamples() {
+        // Stream 7 holds a, b and c; d only 3 and 9; e only 9. Each stream costs 10; the budget holds one stream.
+        final Map<String, Object> state = state("F", Map.of(
+                "a", shape(List.of(1L, 7L), List.of()),
+                "b", shape(List.of(7L, 2L), List.of()),
+                "c", shape(List.of(7L), List.of()),
+                "d", shape(List.of(3L, 9L), List.of()),
+                "e", shape(List.of(9L), List.of())));
+
+        final SampleCover.Read read = SampleCover.within(List.of(state), null, costs(Map.of(), 10, 10));
+
+        assertThat(read.streams()).containsExactly(7L);
+        assertThat(read.held()).isEqualTo(3);
+        assertThat(read.fromExamples()).isEqualTo(2);
+        // d's locations (3 and 9) and e's (9): a few records each, read where the survey found them.
+        assertThat(read.examples()).containsOnlyKeys(3L, 9L);
+        assertThat(read.examples().get(9L)).containsEntry(0, Set.of(1L));
+        assertThat((String) read.said().get("said")).isEqualTo("1 stream(s) read for 3 of the 5 kinds of event the "
+                                                               + "survey found; 2 rarer kind(s) read from their "
+                                                               + "survey examples only (the catalogue's reading "
+                                                               + "budget, 0 MB, holds no more streams)");
+    }
+
+    @Test
+    void aCheaperStreamIsPickedWhereTheBusiestNoLongerFits() {
+        // Stream 9 (before 12, of those holding b) costs more than is left after stream 1; stream 12 fits.
+        final Map<String, Object> state = state("F", Map.of(
+                "a", shape(List.of(1L, 9L), List.of()),
+                "b", shape(List.of(9L, 12L), List.of()),
+                "c", shape(List.of(1L), List.of())));
+
+        final SampleCover.Read read = SampleCover.within(List.of(state), null, costs(Map.of(9L, 50L), 10, 25));
+
+        assertThat(read.streams()).containsExactly(1L, 12L);
+        assertThat(read.held()).isEqualTo(3);
+        assertThat(read.examples()).isEmpty();
+    }
+
+    @Test
+    void theFirstStreamIsReadWhateverItCosts() {
+        final Map<String, Object> state = state("F", Map.of("a", shape(List.of(4L), List.of())));
+
+        final SampleCover.Read read = SampleCover.within(List.of(state), null, costs(Map.of(), 100, 1));
+
+        assertThat(read.streams()).containsExactly(4L);
+        assertThat(read.fromExamples()).isZero();
+    }
+
+    @Test
+    void streamsGivenAreReadCoveringFirstThenAsGivenWithinTheBudget() {
+        // Of the streams given, 5 holds a and b: read first; then 8 and 6 as given while they fit; 2 left out.
+        final Map<String, Object> state = state("F", Map.of(
+                "a", shape(List.of(5L, 1L), List.of()),
+                "b", shape(List.of(5L), List.of()),
+                "c", shape(List.of(2L), List.of(1L))));
+
+        final SampleCover.Read read = SampleCover.within(List.of(state), List.of(8L, 6L, 5L, 2L),
+                costs(Map.of(), 10, 35));
+
+        assertThat(read.streams()).containsExactly(5L, 2L, 8L);
+        assertThat(read.leftOut()).containsExactly(6L);
+        assertThat(read.leftOutSaid()).isEqualTo("1 of the stream_ids given not read whole, past the catalogue's "
+                                                 + "reading budget (0 MB): [6]");
+    }
+
+    @Test
+    void aShapeHeldOnlyByStreamsLeftOutIsReadFromItsExamplesInTheStreamsGiven() {
+        // c is in stream 2 (given, past the budget) and has an example in stream 7 (not given): read from 2 only.
+        final Map<String, Object> state = state("F", Map.of(
+                "a", shape(List.of(1L), List.of()),
+                "c", shape(List.of(2L), List.of(7L))));
+
+        final SampleCover.Read read = SampleCover.within(List.of(state), List.of(1L, 2L),
+                costs(Map.of(), 10, 10));
+
+        assertThat(read.streams()).containsExactly(1L);
+        assertThat(read.leftOut()).containsExactly(2L);
+        assertThat(read.examples()).containsOnlyKeys(2L);
+        assertThat(read.leftOutSaid()).endsWith("; the kinds of event only they hold are read from their survey "
+                                                + "examples");
+    }
+
+    @Test
+    void streamsGivenWithoutASurveyAreReadAsGivenWithinTheBudget() {
+        final SampleCover.Read read = SampleCover.within(List.of(), List.of(3L, 4L, 5L), costs(Map.of(), 10, 20));
+
+        assertThat(read.streams()).containsExactly(3L, 4L);
+        assertThat(read.leftOut()).containsExactly(5L);
+        assertThat(read.said()).isNull();
+    }
+
+    @Test
+    void noBudgetReadsTheWholeCover() {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        for (long i = 1; i <= 30; i++) {
+            shapes.put("s" + i, shape(List.of(i), List.of()));
+        }
+
+        final SampleCover.Read read = SampleCover.within(List.of(state("F", shapes)), null, null);
+
+        assertThat(read.streams()).hasSize(30);
+        assertThat(read.said()).containsEntry("said", "30 stream(s) read for every one of the 30 kinds of event the "
+                                                      + "survey found");
+    }
+
+    @Test
+    void streamsKeptHoldingSomeShapesHaveTheOthersReadFromTheirExamples() {
+        final Map<String, Object> state = state("F", Map.of(
+                "a", shape(List.of(5L), List.of()),
+                "b", shape(List.of(), List.of(6L)),
+                "c", new LinkedHashMap<>(Map.of("count", 1, "streams", List.of(9)))));
+
+        final SampleCover.Read read = SampleCover.over(List.of(state), List.of(5L), null, null, false, List.of());
+
+        assertThat(read.held()).isEqualTo(1);
+        assertThat(read.fromExamples()).isEqualTo(1);
+        // c was kept before shapes kept locations: no record of it can be read.
+        assertThat(read.unread()).isEqualTo(1);
+        assertThat(read.examples()).containsOnlyKeys(6L);
+        assertThat((String) read.said().get("said")).contains("1 kind(s) not read");
+    }
+
+    // Each stream costing its own where given, else the same; the budget in characters.
+    private static SampleCover.Costs costs(final Map<Long, Long> own, final long each, final long budget) {
+        return new SampleCover.Costs() {
+            @Override
+            public long cost(final long streamId) {
+                return own.getOrDefault(streamId, each);
+            }
+
+            @Override
+            public long budget() {
+                return budget;
+            }
+        };
     }
 
     private static Map<String, Object> state(final String feed, final Map<String, Object> shapes) {

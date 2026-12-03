@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -26,6 +27,7 @@ import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.streams.StreamCharsets;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamReader.StreamReadException;
+import stroom.meta.shared.MetaFields;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -316,6 +318,109 @@ class SampleStreamTexts {
                 : "") + ", so the event types and rules here are the scope's.");
         final List<Cut> cut = texts.cut().stream().filter(part -> kept.containsKey(part.name())).toList();
         return new Scoped(new Texts(kept, notes, cut, texts.skipped()), said);
+    }
+
+    /// What a stream costs catalogue_event_types to read, and its budget (ai.sampling.catalogueBudgetMb): a stream's
+    /// size (its Raw Size, else its parts measured), up to the most characters read of a stream; the most when it
+    /// can't be told.
+    ///
+    /// @return The costs.
+    SampleCover.Costs costs() {
+        final AiSamplingConfig sampling = sampling();
+        final long most = sampling.getMaxCharsPerStream();
+        final long budget = sampling.getCatalogueBudgetMb() * SurveySamples.BYTES_A_MB;
+        return new SampleCover.Costs() {
+            @Override
+            public long cost(final long streamId) {
+                return Math.min(most, size(streamId, most));
+            }
+
+            @Override
+            public long budget() {
+                return budget;
+            }
+        };
+    }
+
+    // A stream's size in bytes: its Raw Size, else its parts (as many as are read) measured until they reach the
+    // most; the most when it can't be told.
+    private long size(final long streamId, final long most) {
+        try {
+            final Optional<String> rawSize = streamReader.metaRow(streamId)
+                    .map(row -> NullSafe.map(row.getAttributes()).get(MetaFields.RAW_SIZE.getFldName()))
+                    .map(String::strip);
+            if (rawSize.isPresent() && !rawSize.get().isEmpty() && rawSize.get().chars().allMatch(Character::isDigit)) {
+                return Long.parseLong(rawSize.get());
+            }
+            final int parts = Math.min(MAX_PARTS, Math.max(1, streamReader.partCount(streamId)));
+            long measured = 0;
+            for (int part = 0; part < parts && measured < most; part++) {
+                measured += streamReader.partSize(streamId, part);
+            }
+            return measured;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Stream {}'s size can't be told: {}", streamId, e.getMessage()));
+            return most;
+        }
+    }
+
+    /// Records read where a survey found them (its shapes' examples), each as the stream holds it: a text a stream's
+    /// part of its records a line each, after the part's header line where it has one (delimited text's). A record
+    /// that isn't one line (XML, records over several lines) can't be read alone, and is said, not read.
+    ///
+    /// @param records The records, by stream, part and index in the part (as a survey's locations give them).
+    /// @return Their texts by name, as [#read] names them, and notes on those not read.
+    /// @throws ToolRefusal if the user may not view data.
+    Texts readRecords(final Map<Long, Map<Integer, Set<Long>>> records) {
+        if (!documentAccess.canViewData()) {
+            throw new ToolRefusal(NO_VIEW_DATA);
+        }
+        final int longest = sampling().getMaxEventChars();
+        final Map<String, String> texts = new LinkedHashMap<>();
+        final List<String> notes = new ArrayList<>();
+        records.forEach((streamId, parts) -> parts.forEach((part, indexes) -> {
+            final List<String> lines = new ArrayList<>();
+            String header = null;
+            String name = "stream " + streamId + " part " + part;
+            try {
+                if (streamReader.partCount(streamId) <= 1) {
+                    name = "stream " + streamId;
+                }
+                for (final long index : indexes) {
+                    final Map<String, Object> split = streamReader.splitRaw(streamId, part, (int) index, 1, longest);
+                    final List<String> found = split == null
+                            ? wholePart(streamId, part, index, longest)
+                            : NullSafe.list(JsonValues.strings(split.get("records")));
+                    if (split != null && split.get("header") instanceof final String line) {
+                        header = line;
+                    }
+                    found.stream().filter(record -> record.indexOf('\n') < 0 && record.indexOf('\r') < 0)
+                            .forEach(lines::add);
+                }
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("Records of stream {} part {} not read: {}", streamId, part,
+                        e.getMessage()));
+            }
+            if (lines.isEmpty()) {
+                notes.add(name + ": its example records " + indexes + " can't be read alone (not one line each)");
+                return;
+            }
+            texts.put(name, (header == null
+                    ? ""
+                    : header + "\n") + String.join("\n", lines) + "\n");
+        }));
+        return new Texts(texts, notes);
+    }
+
+    // A part Stroom holds as one record (its text one record, as the splitter reads it): record 0 is the part.
+    private List<String> wholePart(final long streamId, final int part, final long index, final int longest) {
+        if (index != 0) {
+            return List.of();
+        }
+        final StreamReader.RawText raw = streamReader.rawText(streamId, part, longest);
+        return raw.truncated() || ToolText.isBlank(raw.text())
+                ? List.of()
+                : List.of(ToolText.rstrip(raw.text()));
     }
 
     /// @param streamId A sample stream.

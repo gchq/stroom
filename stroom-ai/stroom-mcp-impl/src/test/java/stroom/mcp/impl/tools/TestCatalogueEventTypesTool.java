@@ -144,8 +144,43 @@ class TestCatalogueEventTypesTool {
         Mockito.verify(sampleStreamTexts).read(List.of(9L, 6L));
         assertThat(map(listed.get("sample_streams"))).containsEntry("streams", List.of(9, 6))
                 .containsEntry("shapes_held", 4)
-                .containsEntry("said", "2 stream(s) of the survey's sample, the fewest holding every one of the 4 "
-                                       + "kinds of event it found");
+                .containsEntry("said", "2 stream(s) read for every one of the 4 kinds of event the survey found");
+    }
+
+    @Test
+    void theSurveysCoverIsReadBeforeTheBuildsOwnNewestStreamsAndTheRareShapesPastTheBudgetFromTheirExamples() {
+        // Eval case 142 (2026-12-03): a build that made its own feed read its own newest 5 streams, never the
+        // survey's cover, and the rare shapes were never read. Decided by the user: the survey's cover within the
+        // catalogue's reading budget, and the shapes past it read from a few of their survey examples.
+        facts.ownRaw = List.of(20L, 19L, 18L);
+        facts.docs.add(FakeBuildFacts.doc("Feed", "f", "ACME-OWN"));
+        Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("feed", "ACME-OWN", "streams_read",
+                List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), "shapes", Map.of(
+                        "kv:action=login", Map.of("count", 9, "locations", List.of(Map.of("stream", 9, "part", 0,
+                                "record", 0))),
+                        "kv:action=logout", Map.of("count", 5, "locations", List.of(Map.of("stream", 9, "part", 0,
+                                "record", 4))),
+                        "kv:action=reset", Map.of("count", 1, "locations", List.of(Map.of("stream", 6, "part", 1,
+                                "record", 7), Map.of("stream", 4, "part", 0, "record", 2)))))));
+        // A stream costs 1 MB; the budget holds one.
+        Mockito.when(sampleStreamTexts.costs()).thenReturn(costs(1_000_000L, 1_000_000L));
+        Mockito.when(sampleStreamTexts.read(List.of(9L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 9", sample()), List.of()));
+        Mockito.when(sampleStreamTexts.readRecords(Mockito.any())).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 6 part 1", "time=2026-11-18T10:00:00Z action=reset user=bob\n"), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD), plain());
+
+        assertThat(listed).containsEntry("status", "listed");
+        Mockito.verify(sampleStreamTexts).read(List.of(9L));
+        Mockito.verify(sampleStreamTexts).readRecords(Map.of(6L, Map.of(1, Set.of(7L)), 4L, Map.of(0, Set.of(2L))));
+        assertThat(map(listed.get("sample_streams"))).containsEntry("streams", List.of(9))
+                .containsEntry("shapes_from_examples", 1)
+                .containsEntry("said", "1 stream(s) read for 2 of the 3 kinds of event the survey found; 1 rarer "
+                                       + "kind(s) read from their survey examples only (the catalogue's reading "
+                                       + "budget, 1 MB, holds no more streams)");
+        assertThat(String.valueOf(listed.get("evidence"))).as("the rare record read from its example")
+                .contains("action=reset");
     }
 
     @Test
@@ -1815,18 +1850,49 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void atMostTwentyStreamsAreReadAndTheRestAreSaid() {
-        // Decided by the user 2026-12-03: a call's reading is bounded.
+    void theStreamsGivenAreReadWithinTheCatalogueBudgetAndTheRestAreSaid() {
+        // Decided by the user 2026-12-03: a call's reading is bounded by the catalogue's reading budget (in MB of
+        // text, each stream counted at its size up to the most read of a stream), not a fixed number of streams.
         final List<Long> ids = LongStream.rangeClosed(100, 121).boxed().toList();
-        Mockito.when(sampleStreamTexts.read(ids.subList(0, CatalogueReading.MOST_STREAM_IDS))).thenReturn(
+        Mockito.when(sampleStreamTexts.costs()).thenReturn(costs(1_000_000L, 20_000_000L));
+        Mockito.when(sampleStreamTexts.read(ids.subList(0, 20))).thenReturn(
                 new SampleStreamTexts.Texts(Map.of("stream 100", sample()), List.of()));
 
         final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", ids), plain());
 
         assertThat(listed).containsEntry("status", "listed");
-        assertThat(String.valueOf(listed.get("stream_ids_cut"))).startsWith("22 stream_ids given: the first 20 were "
-                                                                            + "read, the rest ([120, 121]) not.");
-        Mockito.verify(sampleStreamTexts).read(ids.subList(0, CatalogueReading.MOST_STREAM_IDS));
+        assertThat(String.valueOf(listed.get("stream_ids_cut"))).isEqualTo("2 of the stream_ids given not read "
+                                                                           + "whole, past the catalogue's reading "
+                                                                           + "budget (20 MB): [120, 121]");
+        Mockito.verify(sampleStreamTexts).read(ids.subList(0, 20));
+    }
+
+    @Test
+    void moreThanTwentyStreamsGivenAreReadWhenTheBudgetHoldsThem() {
+        final List<Long> ids = LongStream.rangeClosed(100, 129).boxed().toList();
+        Mockito.when(sampleStreamTexts.costs()).thenReturn(costs(10_000L, 25_000_000L));
+        Mockito.when(sampleStreamTexts.read(ids)).thenReturn(
+                new SampleStreamTexts.Texts(Map.of("stream 100", sample()), List.of()));
+
+        final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", ids), plain());
+
+        assertThat(listed).containsEntry("status", "listed").doesNotContainKey("stream_ids_cut");
+        Mockito.verify(sampleStreamTexts).read(ids);
+    }
+
+    // Every stream costing the same.
+    private static SampleCover.Costs costs(final long each, final long budget) {
+        return new SampleCover.Costs() {
+            @Override
+            public long cost(final long streamId) {
+                return each;
+            }
+
+            @Override
+            public long budget() {
+                return budget;
+            }
+        };
     }
 
     @Test

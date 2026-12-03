@@ -120,6 +120,7 @@ appConfig:
       maxPendingPerUser: 20
       maxUploadMb: 100
     sampling:
+      catalogueBudgetMb: 25
       maxCharsPerStream: 2000000
       maxEventChars: 100000
       surveyBudgetMb: 1000
