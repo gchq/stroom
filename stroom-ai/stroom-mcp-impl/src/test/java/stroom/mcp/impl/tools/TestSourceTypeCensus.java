@@ -134,6 +134,8 @@ class TestSourceTypeCensus {
         assertThat(laid.get("SAP")).containsEntry("records_read", 2L).containsEntry("rare", true)
                 .containsEntry(SourceTypeProfiles.ENVELOPE, "delimited");
         assertThat(laid.get("Never")).containsEntry("records_read", 0L);
+        assertThat(SourceTypeCensus.envelopeByValue(census)).containsExactlyInAnyOrderEntriesOf(Map.of("vpn",
+                "json lines", "sap", "delimited"));
     }
 
     @Test

@@ -312,9 +312,10 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                   + "it found. Nothing was written.");
         }
         final Map<String, Long> values = censusValues(census, SourceTypeProfiles.valueCounts(sources));
-        final Rows proposed = rows(call, context, feed, field, values, sources, before, census.isEmpty()
-                ? noValue(field, sources, values)
-                : SourceTypeCensus.noValueRecords(census));
+        final Rows proposed = rows(call, context, feed, field, values, sources, before, noValue(field,
+                census.isEmpty()
+                        ? SourceTypeProfiles.noValueRecords(sources)
+                        : SourceTypeCensus.noValueRecords(census), values));
         if (proposed.early() != null) {
             return proposed.early();
         }
@@ -1084,8 +1085,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
 
     // The records the survey read with no value: none at all, and for a combination, a part of none (the (no value)
     // row's, unless a row with * for that part takes them).
-    private static long noValue(final String field, final Map<String, Object> sources, final Map<String, Long> values) {
-        long out = SourceTypeProfiles.noValueRecords(sources);
+    private static long noValue(final String field, final long noValueRecords, final Map<String, Long> values) {
+        long out = noValueRecords;
         if (SourceTypeReading.isCombination(field)) {
             out += values.entrySet().stream()
                     .filter(entry -> SourceTypeReading.keyParts(entry.getKey()).contains(""))

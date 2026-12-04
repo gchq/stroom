@@ -1196,6 +1196,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     .limit(CENSUS_VALUES_SAID)
                     .forEach(entry -> top.put(entry.getKey(), entry.getValue()));
             bySample.put("records_read_by_value", top);
+            final Map<String, String> envelopes = SourceTypeCensus.envelopeByValue(next);
+            if (new HashSet<>(envelopes.values()).size() > 1) {
+                // Source types in envelopes of more than one format: each one's, as one pipeline parses one.
+                final Map<String, String> byValue = new LinkedHashMap<>();
+                top.keySet().stream().filter(envelopes::containsKey).forEach(value -> byValue.put(value,
+                        envelopes.get(value)));
+                bySample.put("formats_by_value", byValue);
+            }
             out.put(SourceTypeProfiles.STATE_KEY, bySample);
         }
         return out;

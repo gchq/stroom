@@ -191,6 +191,17 @@ final class SourceTypeCensus {
         return number(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(census.get(VALUES)).get(NO_VALUE)).get(RECORDS));
     }
 
+    /// @param census A census.
+    /// @return Each value's envelope format: the commonest of the parts its records were read from.
+    static Map<String, String> envelopeByValue(final Map<String, Object> census) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        JsonValues.mapOrEmpty(census.get(VALUES)).forEach((value, counts) -> JsonValues.mapOrEmpty(
+                        JsonValues.mapOrEmpty(counts).get(SourceTypeProfiles.ENVELOPES)).entrySet().stream()
+                .max(Comparator.comparingLong(entry -> number(entry.getValue())))
+                .ifPresent(commonest -> out.put(value, commonest.getKey())));
+        return out;
+    }
+
     /// @param records The records of a value (or a source type).
     /// @param streams The streams it was seen in.
     /// @param read    The streams the census read.
