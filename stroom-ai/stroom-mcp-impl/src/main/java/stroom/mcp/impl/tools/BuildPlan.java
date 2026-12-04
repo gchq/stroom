@@ -241,7 +241,7 @@ public class BuildPlan {
             "index_template:unstepped", "indexed:disabled",
             "indexed:unstepped", "indexed:running", "indexed:no_index", "indexed:finished", "documented:edited",
             "feed:reference", "samples:reference", "reference_processed:disabled", "reference_processed:running",
-            "stepped:no_reference", "index:discovery", "translation:redraft", CATALOGUE + ":offer",
+            "stepped:no_reference", "index:discovery", "index:settled", "translation:redraft", CATALOGUE + ":offer",
             CATALOGUE + ":existing_copy", CATALOGUE + ":existing_rebuild", CATALOGUE + ":existing_confirm",
             CATALOGUE + ":in_place_confirm", CATALOGUE + ":in_place_unread");
     // The steps before the translation, which a reference-only build keeps.
@@ -1629,6 +1629,15 @@ public class BuildPlan {
                             : "running";
         } else if ("index".equals(nextStep) && discovery) {
             processing = "discovery";
+        } else if ("index".equals(nextStep)) {
+            // The backend and the field naming recorded with the build (the user chose them in
+            // get_field_conventions' forms): the step's call is the draft, not get_field_conventions again (seen in
+            // chat 211: build_status said get_field_conventions, which said both were settled, four times over).
+            final Map<String, Object> chosen = settledIndexing(facts.indexingChoices(build));
+            if (chosen != null) {
+                processing = "settled";
+                index = chosen;
+            }
         }
         if ("stepped".equals(nextStep) && !translation.isEmpty()) {
             // Lookups made before their reference feed has a Reference stream find nothing, and Stroom remembers that
@@ -2093,6 +2102,9 @@ public class BuildPlan {
                     + "meta, fields to drop, an example index template); then save_xslt index_plan=plan, "
                     + "find_pipeline_templates stage=discovery and create_indexing_pipeline from the discovery "
                     + "template (stroom://guide/indexing)");
+            case "index:settled" -> call("draft_index_mapping", draftArgs(index, events),
+                    "the backend and how fields are named are settled (recorded with the build): don't ask about "
+                    + "either again. Then show the user the plan, and create_index_doc once they confirm it");
             case "index" -> call("get_field_conventions", args(),
                     "unless the user said not to index now (then build_status skip_stage=indexing and go on), go "
                     + "straight on, without asking first: it finds the backend and asks the user, in a form, how "
@@ -2762,6 +2774,47 @@ public class BuildPlan {
         return String.valueOf(doc.get("uuid"));
     }
 
+    /// The backend and naming recorded for a build, once both are: `backend` and `convention` or `like_index`.
+    ///
+    /// @param choices The build's indexing choices ([BuildFacts#indexingChoices]).
+    /// @return Them, flat; null while either is still to choose.
+    static Map<String, Object> settledIndexing(final Map<String, Object> choices) {
+        final Object backend = NullSafe.map(choices).get("backend");
+        if (!(backend instanceof final String kind) || kind.isBlank()
+            || !(NullSafe.map(choices).get("naming") instanceof final Map<?, ?> naming)) {
+            return null;
+        }
+        final Map<String, Object> settled = new LinkedHashMap<>();
+        settled.put("backend", kind);
+        if (naming.get("like_index") != null) {
+            settled.put("like_index", String.valueOf(naming.get("like_index")));
+        } else if (naming.get("convention") != null) {
+            settled.put("convention", String.valueOf(naming.get("convention")));
+        } else {
+            return null;
+        }
+        return settled;
+    }
+
+    /// draft_index_mapping's arguments once the backend and naming are settled.
+    ///
+    /// @param settled What [#settledIndexing] gave.
+    /// @param events  The Events streams, or a placeholder.
+    /// @return The arguments: the backend, the naming, the index name to choose and the Events streams.
+    static Map<String, Object> draftArgs(final Map<String, Object> settled, final Object events) {
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("backend", NullSafe.map(settled).get("backend"));
+        arguments.put("index_name", "<the index name: the Elasticsearch index or data stream, or the Lucene index "
+                                    + "doc's name>");
+        NullSafe.map(settled).forEach((key, value) -> {
+            if (!"backend".equals(key)) {
+                arguments.put(key, value);
+            }
+        });
+        arguments.put("events_stream_ids", events);
+        return arguments;
+    }
+
     private static NextCall call(final String tool, final Map<String, Object> arguments, final String then) {
         final Map<String, Object> call = new LinkedHashMap<>();
         call.put("tool", tool);
@@ -2914,7 +2967,8 @@ public class BuildPlan {
     /// @param translation Its events pipeline's UUID, or null.
     /// @param indexing    Its indexing pipeline's UUID, or null.
     /// @param processing  How processing stands for the step (e.g. `running`, `disabled`, `finished`), or null.
-    /// @param index       Its index doc (`uuid`, `backend`, `columns`), or null.
+    /// @param index       Its index doc (`uuid`, `backend`, `columns`); at the index step once the backend and naming
+    ///                    are settled, those (`backend`, and `convention` or `like_index`); or null.
     /// @param sources     The existing feeds it works from.
     /// @param discovery   True for a discovery build.
     /// @param locations   The survey's locations, or a placeholder.

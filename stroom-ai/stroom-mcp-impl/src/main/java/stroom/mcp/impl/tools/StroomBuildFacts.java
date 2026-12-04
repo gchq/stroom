@@ -251,6 +251,17 @@ class StroomBuildFacts implements BuildFacts {
     }
 
     @Override
+    public Map<String, Object> indexingChoices(final String build) {
+        try {
+            return buildRecords.indexingChoices(build);
+        } catch (final RuntimeException e) {
+            // Advice: an unreadable record leaves the index step as if nothing were chosen yet.
+            LOGGER.debug("Unable to read the indexing choices of build {}", build, e);
+            return Map.of();
+        }
+    }
+
+    @Override
     public Optional<Map<String, Object>> startFrom(final String build) {
         try {
             return buildRecords.startFrom(build);

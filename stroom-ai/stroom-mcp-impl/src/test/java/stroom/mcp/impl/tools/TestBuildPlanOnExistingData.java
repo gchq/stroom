@@ -174,6 +174,36 @@ class TestBuildPlanOnExistingData {
     }
 
     @Test
+    void onceTheBackendAndNamingAreSettledTheIndexStepDrafts() {
+        // Seen in chat 211: the backend and naming recorded with the build, build_status still said
+        // get_field_conventions, which said both were settled; the model went between the two four times.
+        facts.docs = List.of(FakeBuildFacts.doc("XSLT", "ixx", "ACME - Indexing"));
+        facts.sources = List.of("ACME-EVENTS");
+        facts.mappings = Map.of("ixx", FakeBuildFacts.kept("index", Map.of()));
+        assertThat(call(status()).get("tool")).isEqualTo("get_field_conventions");
+
+        // Only the backend: still the conventions' question.
+        facts.indexingChoices = Map.of("backend", "elasticsearch");
+        assertThat(call(status()).get("tool")).isEqualTo("get_field_conventions");
+
+        facts.indexingChoices = Map.of("backend", "elasticsearch", "naming", Map.of("convention", "ecs"));
+        final Map<String, Object> result = status();
+        assertThat(next(result).get("step")).isEqualTo("index");
+        assertThat(call(result).get("tool")).isEqualTo("draft_index_mapping");
+        final Map<?, ?> arguments = arguments(result);
+        assertThat(arguments.get("backend")).isEqualTo("elasticsearch");
+        assertThat(arguments.get("convention")).isEqualTo("ecs");
+        assertThat(arguments.containsKey("index_name")).isTrue();
+        assertThat(arguments.containsKey("events_stream_ids")).isTrue();
+        assertThat(String.valueOf(next(result).get("then"))).contains("don't ask about either again");
+
+        facts.indexingChoices = Map.of("backend", "elasticsearch", "naming", Map.of("like_index", "k1"));
+        final Map<?, ?> following = arguments(status());
+        assertThat(following.get("like_index")).isEqualTo("k1");
+        assertThat(following.containsKey("convention")).isFalse();
+    }
+
+    @Test
     void aTranslationSavedIntoAnExistingFeedsBuildBeforeItsEventsStageNeedsTheCatalogue() {
         // Seen in an e2e run (2026-12-02): a next version written anew, saved before the build held a survey or
         // translation, passed the catalogue gate, as the events stage (and its catalogue) starts only once it does.

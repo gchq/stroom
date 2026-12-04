@@ -100,6 +100,8 @@ final class FakeBuildFacts implements BuildFacts {
     // The pipeline already translating what the build is to, and how the user chose to start (none by default).
     Map<String, Object> existing;
     Map<String, Object> startFrom;
+    // The indexing choices recorded with the build (none by default).
+    Map<String, Object> indexingChoices = Map.of();
     // The copied XSLT rebuild_mapping couldn't read back (none by default).
     Map<String, Object> readBackFailed;
     Set<String> keptAtPromotion = Set.of();
@@ -418,6 +420,11 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public Optional<Map<String, Object>> startFrom(final String build) {
         return Optional.ofNullable(startFrom);
+    }
+
+    @Override
+    public Map<String, Object> indexingChoices(final String build) {
+        return indexingChoices;
     }
 
     @Override

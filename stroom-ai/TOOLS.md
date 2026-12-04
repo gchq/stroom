@@ -9609,7 +9609,11 @@ a form. An answer given in a form is remembered for the session (`IndexingMemory
 `draft_index_mapping` with that `convention` or `like_index` neither asks nor confirms again; the backend and naming
 chosen in these forms are also recorded with the session's build (`indexing_choices` in the build record), so a call
 with neither, after a compacted context or a restart, returns them as settled (`status: chosen`) instead of asking
-again. Following an existing index with several to choose from asks which in a second form.
+again, with `next`: the `draft_index_mapping` call itself (`backend`, `convention` or `like_index`, `index_name`, and
+the build's `events_stream_ids` from its plan; seen in chat 211: given the draft only in a hint, Haiku went back to
+`build_status`, which named `get_field_conventions` again, four times over). `build_status` gives the same call at the
+index step once both are recorded (`index:settled`). Following an existing index with several to choose from asks
+which in a second form.
 
 On an aggregated feed (a build holding its source type registry) the backend and naming are the feed's **shared
 decisions** (`FeedIndexDecisions`): what the first scoped build's forms choose is also written to the registry's
@@ -9630,7 +9634,8 @@ other group's name in it replaced, else the group's added before the version, `s
   `profiles` (descriptions), `indexing_templates` where known, and `hint`; or `status: chosen` with `choice`,
   `backend`, `how` or `convention`, `like_index` (when one index was picked), `settled` (what the user decided in
   forms and must not be asked again, and what is still open, e.g. the cluster), `index_name` (an aggregated feed's
-  later group: the name suggested for its own index) and `hint`. With `name`: `name`,
+  later group: the name suggested for its own index), `next` (settled earlier in the build: the draft's call) and
+  `hint`. With `name`: `name`,
   `profile` (its YAML as JSON: description, structure, field_map, reference_index_docs), `reference_fields` (each
   reference index doc's fields and Stroom types, up to 500 each; one Stroom can't list says why), and for `ecs` the
   schema's `version` and `field_sets`, plus `ecs_fields` when asked.

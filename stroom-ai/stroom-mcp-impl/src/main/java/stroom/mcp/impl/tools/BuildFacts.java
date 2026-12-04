@@ -315,6 +315,13 @@ interface BuildFacts {
     }
 
     /// @param build A build.
+    /// @return The indexing choices the user made in forms for the build ([BuildRecords#indexingChoices]):
+    /// `backend` and `naming`, each once made; empty when none is recorded (or the record can't be read).
+    default Map<String, Object> indexingChoices(final String build) {
+        return Map.of();
+    }
+
+    /// @param build A build.
     /// @return How the user chose to start it, a pipeline already translating what it is to
     /// ([BuildRecords#startFrom]): `choice` (`existing` or `draft`) and `pipeline`; empty when not asked yet.
     default Optional<Map<String, Object>> startFrom(final String build) {

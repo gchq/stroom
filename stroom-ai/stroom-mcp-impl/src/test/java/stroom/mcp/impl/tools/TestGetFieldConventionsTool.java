@@ -188,6 +188,11 @@ class TestGetFieldConventionsTool {
         assertThat(String.valueOf(again.get("settled"))).contains("earlier in this build", "don't ask about either "
                                                                                           + "again");
         assertThat(world.memory.namingChosen()).containsEntry("convention", "ecs");
+        // The draft is the next call, not only a hint (seen in chat 211: the model went back to build_status).
+        assertThat(again.get("next")).isEqualTo(Map.of("tool", DraftIndexMappingTool.NAME, "arguments",
+                Map.of("backend", "elasticsearch", "index_name", "<the index name: the Elasticsearch index or data "
+                                                                 + "stream, or the Lucene index doc's name>",
+                        "convention", "ecs", "events_stream_ids", "<the build's Events streams>")));
     }
 
     @Test

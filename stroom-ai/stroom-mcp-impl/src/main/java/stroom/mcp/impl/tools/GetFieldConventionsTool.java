@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -491,18 +492,55 @@ class GetFieldConventionsTool extends AbstractBuiltInTool {
         result.put("hint", naming.get("like_index") != null
                 ? "draft_index_mapping like_index=" + naming.get("like_index") + " (with the events streams)."
                 : "draft_index_mapping convention=" + naming.get("convention") + " (with the events streams).");
-        plan.currentBuild(context).ifPresent(build -> result.put("build", build));
+        final Optional<String> build = plan.currentBuild(context);
+        build.ifPresent(name -> result.put("build", name));
+        String suggested = null;
         if (sharedFrom != null && feedIndexes != null) {
             // Each source type group has an index of its own: named like the feed's others, with the group in it.
-            plan.currentBuild(context).flatMap(build -> feedIndexes.get().suggestedIndexName(build))
-                    .ifPresent(name -> result.put("index_name", "Each source type group has an index of its own "
-                                                                + "(unless the user asks to share another group's: "
-                                                                + "draft_index_mapping "
-                                                                + FeedIndexDecisions.SHARE_INDEX_WITH_ARG + "=): "
-                                                                + "named like the feed's others, with the group in "
-                                                                + "it, e.g. index_name=" + name + "."));
+            suggested = build.flatMap(name -> feedIndexes.get().suggestedIndexName(name)).orElse(null);
+            if (suggested != null) {
+                result.put("index_name", "Each source type group has an index of its own (unless the user asks to "
+                                         + "share another group's: draft_index_mapping "
+                                         + FeedIndexDecisions.SHARE_INDEX_WITH_ARG + "=): named like the feed's "
+                                         + "others, with the group in it, e.g. index_name=" + suggested + ".");
+            }
         }
+        // The call itself, as build_status gives it (seen in chat 211: the draft only in a hint, the model called
+        // build_status, which named get_field_conventions again, four times over).
+        result.put("next", draftNext(backend, naming, build.orElse(null), suggested));
         return result;
+    }
+
+    // draft_index_mapping's call once the backend and naming are settled: the build's Events streams from its
+    // plan where it has them.
+    private Map<String, Object> draftNext(final String backend,
+                                          final Map<String, Object> naming,
+                                          final String build,
+                                          final String suggestedIndexName) {
+        Object events = "<the build's Events streams>";
+        if (build != null) {
+            try {
+                final Map<String, Object> next = JsonValues.mapOrEmpty(plan.status(build, null).get("next"));
+                final Map<String, Object> call = JsonValues.mapOrEmpty(next.get("call"));
+                final Object given = JsonValues.mapOrEmpty(call.get("arguments")).get("events_stream_ids");
+                if (given != null) {
+                    events = given;
+                }
+            } catch (final RuntimeException e) {
+                LOGGER.debug("No status for build {}", build, e);
+            }
+        }
+        final Map<String, Object> settled = new LinkedHashMap<>();
+        settled.put("backend", backend);
+        settled.put("naming", naming);
+        final Map<String, Object> arguments = BuildPlan.draftArgs(BuildPlan.settledIndexing(settled), events);
+        if (suggestedIndexName != null) {
+            arguments.put("index_name", suggestedIndexName);
+        }
+        final Map<String, Object> next = new LinkedHashMap<>();
+        next.put("tool", DraftIndexMappingTool.NAME);
+        next.put("arguments", arguments);
+        return next;
     }
 
     // What the user settled in the forms, so it isn't asked again (seen in testing: the user chose Elasticsearch and
