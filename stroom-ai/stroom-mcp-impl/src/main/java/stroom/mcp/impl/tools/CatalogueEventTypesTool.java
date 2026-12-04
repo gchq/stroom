@@ -44,6 +44,7 @@ import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.KindFields;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
@@ -933,8 +934,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, LISTED);
         read.said(result);
+        final List<Map<String, Object>> states = calling.build() == null
+                ? List.of()
+                : builds.surveyStatesInBuild(calling.build());
         result.put("evidence", CatalogueEvidence.of(read.evidenceRecords(), asIs, seed,
-                calling.catalogue().scope().sourceTypeField()));
+                calling.catalogue().scope().sourceTypeField(), kindFields(states), states.isEmpty()
+                        ? null
+                        : SurveyDoc.docName(ToolText.str(states.getFirst().get("feed")))));
         if (!calling.catalogue().eventTypes().isEmpty()) {
             final CatalogueCheckResult check = check(calling, calling.catalogue(), read);
             result.put("check", check.toJson());
@@ -1003,6 +1009,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? " The feed's other source type groups (other_groups, placed_before): adopt their event type where "
                   + "it is the same event, and place a field where they placed it, unless it means otherwise here."
                 : "";
+    }
+
+    // The fields the build's surveys found telling the kinds of event apart (none for one kind, or for an aggregated
+    // feed's, told apart within each source type).
+    private static Set<String> kindFields(final List<Map<String, Object>> states) {
+        final Set<String> out = new LinkedHashSet<>();
+        for (final Map<String, Object> state : states) {
+            JsonValues.strings(JsonValues.mapOrEmpty(state.get(SurveyDoc.KIND_FIELDS)).get("fields")).stream()
+                    .filter(field -> !KindFields.ONE_KIND.equals(field))
+                    .forEach(out::add);
+        }
+        return out;
     }
 
     // The seed: the draft's own rules as event types. Within a source type group the draft may tell its records
