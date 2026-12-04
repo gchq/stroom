@@ -1646,8 +1646,11 @@ class TestMcpAgentChat {
         Mockito.when(aiService.getMessagesSince(7, 100)).thenReturn(List.of(
                 new AiChatMessage(101, 7, 0L, AiMessageType.ATTACHMENT, 2016,
                         "Documentation 'Server mixed log reference'", 1, null),
-                new AiChatMessage(102, 7, 0L, AiMessageType.ATTACHMENT, 2017, "Dashboard 'Errors'", 1, null)));
-        Mockito.when(aiService.getMessagesSince(7, 102)).thenReturn(List.of());
+                new AiChatMessage(102, 7, 0L, AiMessageType.ATTACHMENT, 2017, "Dashboard 'Errors'", 1, null),
+                // A list pasted in a message steering the run, saved before it.
+                new AiChatMessage(103, 7, 0L, AiMessageType.ATTACHMENT, 2018,
+                        PastedLists.DESCRIPTION + " 1 from the message below", 1, null)));
+        Mockito.when(aiService.getMessagesSince(7, 103)).thenReturn(List.of());
         Mockito.when(aiService.getAttachmentsByChatId(7)).thenReturn(List.of(
                 new AiChatAttachment(2016, 7, 0L, 0L, AiAttachmentStatus.READY, AiAttachmentType.DOCUMENT,
                         "Documentation 'Server mixed log reference'", null, false, null, reference, "/Feeds")));
@@ -1675,7 +1678,11 @@ class TestMcpAgentChat {
                         .contains("uuid doc-uuid", "read_document"))
                 .anySatisfy(text -> assertThat(text)
                         .startsWith(McpAgentChat.ATTACHED_WHILE_WORKING)
-                        .contains("Dashboard 'Errors' was attached"));
+                        .contains("Dashboard 'Errors' was attached"))
+                .anySatisfy(text -> assertThat(text)
+                        .startsWith(McpAgentChat.ATTACHED_WHILE_WORKING)
+                        .contains("Pasted list 1 from the message below was saved as the workspace file "
+                                  + "/attachments/2018.md", "keep: unmatched"));
     }
 
     @Test

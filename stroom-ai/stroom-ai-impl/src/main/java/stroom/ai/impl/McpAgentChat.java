@@ -1867,6 +1867,13 @@ class McpAgentChat {
                         : DocumentReferences.unavailableNote(attachment.getDescription());
                 return UserMessage.from(ATTACHED_WHILE_WORKING + note.singleText());
             }
+            if (NullSafe.string(message.getMessage()).startsWith(PastedLists.DESCRIPTION)) {
+                // A list pasted in a message that steers the run, which follows: where it is, to join with now.
+                final String description = NullSafe.nonBlankStringElse(NullSafe.get(attachment,
+                        AiChatAttachment::getDescription), message.getMessage());
+                return UserMessage.from(ATTACHED_WHILE_WORKING + PastedLists.savedNote(description,
+                        AskStroomAIService.attachmentPath(message.getAttachmentId())));
+            }
             return UserMessage.from(ATTACHED_WHILE_WORKING + "[" + NullSafe.nonBlankStringElse(message.getMessage(),
                     "Something") + " was attached. It is given with the user's next question.]");
         }

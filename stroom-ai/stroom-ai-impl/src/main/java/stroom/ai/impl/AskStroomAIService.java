@@ -446,12 +446,17 @@ public class AskStroomAIService {
                 .filter(msg -> msg.getId() >= question.getId())
                 .filter(msg -> msg.getMessageType() != AiMessageType.ATTACHMENT || msg.getId() < lastSentId)
                 .toList();
+        // The lists pasted in the question as it was are saved again from the text as it is now, so none is
+        // duplicated or left holding values the user took out.
+        final List<Integer> pastedBefore = pastedListsOf(messages, question);
         final AskStroomAiRequest edited = new AskStroomAiRequest(request.getAiChat(), request.getConfig(), null,
                 newText);
         // The removal is done by the new run, so that nothing else can start in the chat while it happens.
         runManager.start(chatId, run -> {
             removeMessages(toRemove);
+            pastedBefore.forEach(attachmentId -> deleteAttachment(chatId, attachmentId));
             chatCompactor.onTurnChanged(chatId, question.getTurnId());
+            savePastedLists(chatId, newText);
             aiService.storeMessage(chatId, AiMessageType.USER_MESSAGE, tab.snapshotId(), newText);
             chatTitler.nameFromQuestion(chatId, newText);
             answerQuestion(chatId, edited);
@@ -982,28 +987,35 @@ public class AskStroomAIService {
             && active.getStopReason() == AiChatRunStopReason.NEEDS_INPUT) {
             // A tool is waiting for the user to fill in a form, holding the run's thread. A message sent instead
             // puts the form aside, so the tool is told it wasn't answered, and the run carries on with the message.
+            savePastedLists(chatId, message);
             aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, snapshotId, message);
             mcpElicitationsProvider.get().supersedePending(chatId);
             return Steered.STEERED;
         }
         if (active.getStatus() == AiChatRunStatus.WAITING_FOR_USER) {
+            savePastedLists(chatId, message);
             aiService.storeMessage(chatId, AiMessageType.STEER_MESSAGE, snapshotId, message);
             sentInstead(chatId, message);
             return Steered.STEERED;
         }
-        // Queued until the run's current step finishes, unless the user sends it now.
+        // Queued until the run's current step finishes, unless the user sends it now. Its lists are saved first,
+        // so the run picks them up before it.
+        final List<Integer> pasted = savePastedLists(chatId, message);
         final AiChatMessage steerMessage = aiService.storeMessage(chatId, AiMessageType.QUEUED_STEER_MESSAGE,
                 snapshotId, message);
         final AiChatRun now = runDao.getActive(chatId).orElse(null);
         if (now == null) {
-            // The run finished as the message arrived, so it will not see it. Ask it as a question instead.
+            // The run finished as the message arrived, so it will not see it. Ask it as a question instead (which
+            // saves its lists again).
             aiService.deleteMessage(steerMessage.getId());
+            pasted.forEach(attachmentId -> deleteAttachment(chatId, attachmentId));
             return Steered.NO_RUN;
         }
         if (runDao.getActiveIdleCompaction(chatId).isPresent()) {
             // The run finished as the message arrived, and an idle compaction started in its place, which would
             // never pick the message up. The question waits for it instead.
             aiService.deleteMessage(steerMessage.getId());
+            pasted.forEach(attachmentId -> deleteAttachment(chatId, attachmentId));
             return Steered.IDLE_COMPACTION;
         }
         if (now.getStatus() == AiChatRunStatus.WAITING_FOR_USER) {
@@ -1334,8 +1346,10 @@ public class AskStroomAIService {
     /// the question as it is.
     ///
     /// @param chatId  The chat.
-    /// @param message The question.
-    void savePastedLists(final int chatId, final String message) {
+    /// @param message The question, or a message that steers a run.
+    /// @return The attachments saved, in order.
+    List<Integer> savePastedLists(final int chatId, final String message) {
+        final List<Integer> saved = new ArrayList<>();
         final List<PastedLists.PastedList> lists = PastedLists.find(message);
         for (int i = 0; i < lists.size(); i++) {
             final PastedLists.PastedList list = lists.get(i);
@@ -1345,12 +1359,34 @@ public class AskStroomAIService {
                 final AiChatAttachment attachment = aiService.createAttachment(chatId, AiAttachmentType.GENERAL,
                         JsonUtil.writeValueAsString(new GeneralTableContext(description, list.columns(), null)));
                 aiService.storeMessage(chatId, AiMessageType.ATTACHMENT, attachment.getId(), description);
+                saved.add(attachment.getId());
                 processGeneralAttachment(attachment.getId(), chatId, new GeneralTableContext(description,
                         list.columns(), list.rows()), Integer.MAX_VALUE);
             } catch (final RuntimeException e) {
                 LOGGER.warn(() -> "Unable to save a list pasted in chat " + chatId + ": " + e.getMessage(), e);
             }
         }
+        return saved;
+    }
+
+    /// @param messages The chat's messages, in order.
+    /// @param sent     A question, or a message that steered a run, among them.
+    /// @return The attachments of the lists pasted in it ([#savePastedLists]): those saved after the message the
+    /// user sent before it, as the model is given them.
+    static List<Integer> pastedListsOf(final List<AiChatMessage> messages, final AiChatMessage sent) {
+        final List<Integer> pasted = new ArrayList<>();
+        final int index = messages.indexOf(sent);
+        for (int i = index - 1; i >= 0; i--) {
+            final AiChatMessage message = messages.get(i);
+            if (sendsAttachments(message)) {
+                break;
+            }
+            if (message.getMessageType() == AiMessageType.ATTACHMENT && message.getAttachmentId() != null
+                && NullSafe.string(message.getMessage()).startsWith(PastedLists.DESCRIPTION)) {
+                pasted.add(message.getAttachmentId());
+            }
+        }
+        return pasted.reversed();
     }
 
     /**

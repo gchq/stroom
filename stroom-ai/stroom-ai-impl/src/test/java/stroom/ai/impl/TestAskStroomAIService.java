@@ -608,6 +608,115 @@ class TestAskStroomAIService {
     }
 
     @Test
+    void aLongListPastedInAMessageSteeringARunIsSavedBeforeTheMessage(@TempDir final Path tempDir) {
+        final AskStroomAIService service = serviceForPastedLists(tempDir);
+        final AiChatRun running = new AiChatRun(5, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
+        Mockito.when(runDao.getActive(1)).thenReturn(Optional.of(running));
+        final String steer = "also these hosts:\n" + hosts(250);
+        Mockito.when(aiService.storeMessage(1, AiMessageType.QUEUED_STEER_MESSAGE, null, steer))
+                .thenReturn(message(9, AiMessageType.QUEUED_STEER_MESSAGE, steer));
+
+        service.askStroomAi(new AskStroomAiRequest(chat, null, null, steer));
+
+        final InOrder inOrder = Mockito.inOrder(aiService);
+        inOrder.verify(aiService).storeMessage(1, AiMessageType.ATTACHMENT, 70,
+                "Pasted list 1 from the message below");
+        inOrder.verify(aiService).updateAttachmentStatus(70, AiAttachmentStatus.READY, 250,
+                "Pasted list 1 from the message below (250 rows, 1 cols)", null, false);
+        // The message itself, in full.
+        inOrder.verify(aiService).storeMessage(1, AiMessageType.QUEUED_STEER_MESSAGE, null, steer);
+        Mockito.verify(aiService, Mockito.never()).deleteAttachment(70);
+    }
+
+    @Test
+    void aSteerTakenBackAsTheRunFinishesTakesItsListsBackToo(@TempDir final Path tempDir) {
+        final AskStroomAIService service = serviceForPastedLists(tempDir);
+        final AiChatRun running = new AiChatRun(5, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
+        Mockito.when(runDao.getActive(1)).thenReturn(Optional.of(running), Optional.empty());
+        final String steer = hosts(250);
+        Mockito.when(aiService.storeMessage(1, AiMessageType.QUEUED_STEER_MESSAGE, null, steer))
+                .thenReturn(message(9, AiMessageType.QUEUED_STEER_MESSAGE, steer));
+
+        service.askStroomAi(new AskStroomAiRequest(chat, null, null, steer));
+
+        // Asked as a question instead, which saves its list again: none is left twice.
+        Mockito.verify(aiService).deleteMessage(9);
+        Mockito.verify(aiService).deleteAttachment(70);
+        Mockito.verify(runManager).start(Mockito.eq(1), Mockito.any());
+    }
+
+    @Test
+    void anEditedQuestionsListsAreSavedAgainFromTheTextAsItIsNow(@TempDir final Path tempDir) {
+        final AskStroomAIService service = serviceForPastedLists(tempDir);
+        final String asked = "count events for:\n" + hosts(250);
+        Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
+                new AiChatMessage(1, 1, 0L, AiMessageType.USER_MESSAGE, null, "earlier", 1, null),
+                new AiChatMessage(2, 1, 0L, AiMessageType.AI_RESPONSE, null, "a", 1, null),
+                // Attached by the user for the question: not a pasted list, so kept.
+                new AiChatMessage(3, 1, 0L, AiMessageType.ATTACHMENT, 55, "Firewall events", 2, null),
+                new AiChatMessage(4, 1, 0L, AiMessageType.ATTACHMENT, 60, "Pasted list 1 from the message below",
+                        2, null),
+                new AiChatMessage(5, 1, 0L, AiMessageType.USER_MESSAGE, null, asked, 2, null),
+                new AiChatMessage(6, 1, 0L, AiMessageType.AI_RESPONSE, null, "b", 2, null)));
+        Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());
+        runStraightAway();
+        final String edited = "count events for:\n" + hosts(220);
+
+        service.editMessage(new EditAiMessageRequest(chat, null, 5, edited, null));
+
+        final InOrder inOrder = Mockito.inOrder(aiService);
+        // The earlier version's list goes, the edited text's is saved, then the question.
+        inOrder.verify(aiService).deleteAttachment(60);
+        inOrder.verify(aiService).storeMessage(1, AiMessageType.ATTACHMENT, 70,
+                "Pasted list 1 from the message below");
+        inOrder.verify(aiService).updateAttachmentStatus(70, AiAttachmentStatus.READY, 220,
+                "Pasted list 1 from the message below (220 rows, 1 cols)", null, false);
+        inOrder.verify(aiService).storeMessage(1, AiMessageType.USER_MESSAGE, null, edited);
+        Mockito.verify(aiService, Mockito.never()).deleteAttachment(55);
+    }
+
+    @Test
+    void theListsOfAMessageAreThoseSavedSinceTheMessageSentBeforeIt() {
+        final AiChatMessage question = new AiChatMessage(5, 1, 0L, AiMessageType.USER_MESSAGE, null, "q", 2, null);
+        final List<AiChatMessage> messages = List.of(
+                new AiChatMessage(1, 1, 0L, AiMessageType.ATTACHMENT, 50, "Pasted list 1 from the message below", 1,
+                        null),
+                new AiChatMessage(2, 1, 0L, AiMessageType.STEER_MESSAGE, null, "s", 1, null),
+                new AiChatMessage(3, 1, 0L, AiMessageType.ATTACHMENT, 51, "Pasted list 1 from the message below", 2,
+                        null),
+                new AiChatMessage(4, 1, 0L, AiMessageType.ATTACHMENT, 52, "Pasted list 2 from the message below", 2,
+                        null),
+                question);
+
+        assertThat(AskStroomAIService.pastedListsOf(messages, question)).containsExactly(51, 52);
+        assertThat(AskStroomAIService.pastedListsOf(messages, messages.get(1))).containsExactly(50);
+    }
+
+    // A service that saves pasted lists, each saved as attachment 70.
+    private AskStroomAIService serviceForPastedLists(final Path tempDir) {
+        final AskStroomAIService service = new AskStroomAIService(aiService, attachmentFileStore, null, null, null,
+                null, null, () -> null, null, null, null, null, null, null, null, runManager, runDao,
+                Mockito.mock(WorkspaceStore.class), Mockito.mock(AiWorkspaceDao.class), contextAssembler, null,
+                compactor, null,
+                toolApprovalService, Mockito.mock(AiAuditLog.class), aiDao, AiConfig::new, securityContext,
+                () -> mcpElicitations, chatTitler, null, backgroundTasks, null, null, tabSnapshots,
+                new HttpServletRequestHolder());
+        Mockito.when(aiService.createAttachment(Mockito.eq(1), Mockito.eq(AiAttachmentType.GENERAL),
+                Mockito.anyString())).thenReturn(new AiChatAttachment(70, 1, 0L, 0L, AiAttachmentStatus.PENDING,
+                AiAttachmentType.GENERAL, "Pasted list 1 from the message below", null, false, null));
+        Mockito.when(attachmentFileStore.createAttachmentFile(70)).thenReturn(tempDir.resolve("70.md"));
+        return service;
+    }
+
+    private static String hosts(final int count) {
+        final StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            sb.append("host").append(i).append('\n');
+        }
+        return sb.toString();
+    }
+
+    @Test
     void testSendSteerNow_onlyAQueuedMessageOfTheChatIsSentNow() {
         Mockito.when(aiService.changeMessageType(1, 9, Set.of(AiMessageType.QUEUED_STEER_MESSAGE),
                 AiMessageType.SEND_NOW_STEER_MESSAGE)).thenReturn(true);

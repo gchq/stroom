@@ -590,7 +590,8 @@ public class ContextAssembler {
         for (int i = 0; i < relevantHistory.size() - 1; i++) {
             final AiChatMessage msg = relevantHistory.get(i);
             final List<String> pastedInThis;
-            if (msg.getMessageType() == AiMessageType.USER_MESSAGE) {
+            if (msg.getMessageType() == AiMessageType.USER_MESSAGE
+                || msg.getMessageType() == AiMessageType.STEER_MESSAGE) {
                 pastedInThis = List.copyOf(pastedPaths);
                 pastedPaths.clear();
             } else {
@@ -641,7 +642,8 @@ public class ContextAssembler {
                     case STEER_MESSAGE -> {
                         // An unfinished turn's are given with its steps.
                         if (msg.getTurnId() != unfinishedTurnId) {
-                            messages.add(new UserMessage(McpAgentChat.STEER_PREFIX + msg.getMessage()));
+                            messages.add(new UserMessage(McpAgentChat.STEER_PREFIX
+                                                         + PastedLists.abbreviate(msg.getMessage(), pastedInThis)));
                         }
                     }
                     case AI_RESPONSE -> messages.add(new AiMessage(msg.getMessage()));
@@ -736,6 +738,15 @@ public class ContextAssembler {
                 case STEER_MESSAGE -> {
                     step.end();
                     messages.add(new UserMessage(McpAgentChat.steerText(message)));
+                }
+                case ATTACHMENT -> {
+                    // A list pasted in a message that steered the run, saved before it.
+                    if (message.getAttachmentId() != null
+                        && NullSafe.string(message.getMessage()).startsWith(PastedLists.DESCRIPTION)) {
+                        step.end();
+                        messages.add(new UserMessage(McpAgentChat.ATTACHED_WHILE_WORKING + PastedLists.savedNote(
+                                message.getMessage(), AskStroomAIService.attachmentPath(message.getAttachmentId()))));
+                    }
                 }
                 case TOOL_CALL -> {
                     final ToolCallRecord call = readRecord(message, ToolCallRecord.class);

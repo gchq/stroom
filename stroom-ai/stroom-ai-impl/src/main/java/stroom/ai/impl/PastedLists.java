@@ -100,6 +100,18 @@ public final class PastedLists {
         return sb.append(text, from, text.length()).toString();
     }
 
+    /// What the model is told of a list pasted in a message that steers a run, saved as it was sent: the message
+    /// follows with the list in full, and the attachment's profile comes with the next question.
+    ///
+    /// @param description The list's attachment's description, e.g. "Pasted list 1 from the message below".
+    /// @param path        Where it was saved.
+    /// @return The note.
+    public static String savedNote(final String description, final String path) {
+        return "[" + description + " was saved as the workspace file " + path + ": it is a list the user pasted in "
+               + "the message that follows. Join with it (the table tool's join; keep: unmatched for values with no "
+               + "match) rather than copying its values into a query.]";
+    }
+
     // The line from start to end, or null if it can't be part of a list (blank, too long, or one value introducing
     // what follows, as in "these hosts:").
     private static Line line(final String text, final int start, final int end) {
