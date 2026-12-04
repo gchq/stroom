@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
+import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.JsonValues;
@@ -76,6 +77,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.UserRef;
+import stroom.util.time.StroomDuration;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -4026,15 +4028,29 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
     }
 
+    // A survey call runs within the session's query time limit, not its tool time limit (decided by the user,
+    // 2026-12-04: with 30 s a call read 15 to 20 streams of 3 MB): the limit given for the call where there is one,
+    // else the query time limit, else the tool time limit.
+    private static Optional<Duration> timeLimit(final ToolCallContext context) {
+        if (context.givenTimeLimit().isPresent()) {
+            return context.givenTimeLimit();
+        }
+        final Optional<Duration> query = Optional.ofNullable(NullSafe.get(context.limits().workspace(),
+                AiWorkspaceConfig::getQueryTimeLimit, StroomDuration::getDuration));
+        return query.isPresent()
+                ? query
+                : context.timeLimit();
+    }
+
     private static <T> T withinTimeLimit(final ToolCallContext context, final Supplier<T> work) {
-        final Optional<Duration> limit = context.timeLimit();
+        final Optional<Duration> limit = timeLimit(context);
         return limit.isPresent()
                 ? ToolDeadline.run(limit.get(), work)
                 : work.get();
     }
 
     private static String limitText(final ToolCallContext context) {
-        return context.timeLimit()
+        return timeLimit(context)
                 .map(limit -> limit.toMillis() % 1000 == 0
                         ? limit.toSeconds() + " s"
                         : limit.toMillis() + " ms")

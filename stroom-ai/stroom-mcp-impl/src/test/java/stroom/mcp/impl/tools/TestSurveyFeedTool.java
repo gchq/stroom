@@ -19,6 +19,8 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
+import stroom.ai.impl.AiWorkspaceConfig;
+import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
@@ -46,6 +48,7 @@ import stroom.meta.shared.Status;
 import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
+import stroom.util.time.StroomDuration;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.Test;
@@ -804,6 +807,31 @@ class TestSurveyFeedTool {
                 Map.of("stream", 4, "part", 0, "note", "reads as cef, not json lines; skipped"))))
                 .matches("stream 3 part 1: could not split records: x{175}; stream 4 part 0: reads as cef, not json "
                          + "lines; skipped");
+    }
+
+    @Test
+    void aSurveyCallRunsWithinTheSessionsQueryTimeLimitNotItsToolTimeLimit() {
+        // Decided by the user, 2026-12-04: with the 30 s tool time limit a call read 15 to 20 streams of 3 MB.
+        sampleFeedInABuild();
+        for (int id = 1; id <= 3; id++) {
+            stream(id, "ACME-VPN", 0, JSON_LINES, false);
+        }
+        Mockito.when(streamReader.readHead(anyLong(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            Thread.sleep(80);
+            return new StreamReader.RawHead(JSON_LINES, false, 1);
+        });
+        final AiWorkspaceConfig limits = Mockito.spy(new AiWorkspaceConfig());
+        Mockito.when(limits.getToolTimeLimit()).thenReturn(StroomDuration.ofMillis(50));
+        Mockito.when(limits.getQueryTimeLimit()).thenReturn(StroomDuration.ofMinutes(2));
+        final ToolCallContext context = ToolCallContext.builder(session())
+                .userQuestions(UserQuestions.NONE)
+                .limits(SessionLimits.of(limits))
+                .build();
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [1, 2, 3]}", context));
+
+        assertThat(result.get("streams_read")).isEqualTo(List.of(1, 2, 3));
+        assertThat(result.get("saturated")).isEqualTo(true);
     }
 
     @Test

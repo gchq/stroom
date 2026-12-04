@@ -126,6 +126,11 @@ public final class ToolCallContext {
                 : limits.toolTimeLimit();
     }
 
+    /// @return The time limit given to the builder for this call, or empty when the call takes its session's.
+    public Optional<Duration> givenTimeLimit() {
+        return Optional.ofNullable(timeLimit);
+    }
+
     /// @return The limits that apply to the session's calls (how much a call may return, how long it may take,
     /// and so on), or [SessionLimits#DEFAULTS] if the session sets none.
     public SessionLimits limits() {
