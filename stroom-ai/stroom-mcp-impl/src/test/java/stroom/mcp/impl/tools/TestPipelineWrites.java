@@ -328,7 +328,7 @@ class TestPipelineWrites {
         final Layout merged = Layout.of(List.of(layer("t", PipelineLayers.layer("t").chain("jsonParser",
                 "JSONParser", "translationFilter", "XSLTFilter").data())));
         // No sample uploaded yet: nothing to check.
-        writes.parserReadsSample(BUILD, merged, null, false);
+        writes.parserReadsSample(BUILD, merged, null, false, List.of());
         pipelines.feeds.facts.ownRaw = List.of(7L);
         pipelines.feeds.facts.profiler = text -> {
             final Map<String, Object> profile = new LinkedHashMap<>(FakeBuildFacts.profileOf("key=value"));
@@ -336,13 +336,35 @@ class TestPipelineWrites {
             return profile;
         };
 
-        assertThatThrownBy(() -> writes.parserReadsSample(BUILD, merged, null, false))
+        assertThatThrownBy(() -> writes.parserReadsSample(BUILD, merged, null, false, List.of()))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("is key=value, which this template's JSONParser cannot read; it needs "
                                       + "DSParser (Data Splitter splitting on spaces then =)");
         // Reads anything.
-        writes.parserReadsSample(BUILD, merged, "CombinedParser", false);
-        writes.parserReadsSample(BUILD, merged, null, true);
+        writes.parserReadsSample(BUILD, merged, "CombinedParser", false, List.of());
+        writes.parserReadsSample(BUILD, merged, null, true, List.of());
+    }
+
+    @Test
+    void aDataSplitterThatTheTranslationReadsIsTheParserWhateverTheSamplesFormat() {
+        // A group of a feed of line envelopes (decided 2026-12-04): its JSON lines kept whole by the group's Data
+        // Splitter and parsed in the XSLT. Seen in the e2e: refused, the build's sample read as JSON lines.
+        final Layout merged = Layout.of(List.of(layer("t", PipelineLayers.layer("t").chain("dsParser",
+                "DSParser", "translationFilter", "XSLTFilter").data())));
+        pipelines.feeds.facts.ownRaw = List.of(7L);
+        pipelines.feeds.facts.profiler = text -> FakeBuildFacts.profileOf("json lines");
+        pipelines.xslt("split", "Acme-App", Map.of("input", "data_splitter", "json_fields", List.of("unparsed")));
+        pipelines.xslt("json", "Acme-Json", Map.of("input", "json", "json_layout", "lines"));
+
+        writes.parserReadsSample(BUILD, merged, null, false, List.of(PropertyValue.document("translationFilter",
+                "xslt", "split", "XSLT")));
+        // A translation of JSON, or none: the sample decides, as before.
+        assertThatThrownBy(() -> writes.parserReadsSample(BUILD, merged, null, false, List.of(
+                PropertyValue.document("translationFilter", "xslt", "json", "XSLT"))))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("is json lines, which this template's DSParser cannot read");
+        assertThatThrownBy(() -> writes.parserReadsSample(BUILD, merged, null, false, List.of()))
+                .isInstanceOf(ToolRefusal.class);
     }
 
     @Test
@@ -394,11 +416,11 @@ class TestPipelineWrites {
         pipelines.feeds.facts.ownRaw = List.of(7L);
         pipelines.feeds.facts.profiler = text -> FakeBuildFacts.profileOf("xml fragments");
 
-        assertThatThrownBy(() -> writes.parserReadsSample(BUILD, merged, null, false))
+        assertThatThrownBy(() -> writes.parserReadsSample(BUILD, merged, null, false, List.of()))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("is XML fragments")
                 .hasMessageContaining("replace_parser='XMLFragmentParser'");
-        writes.parserReadsSample(BUILD, merged, "XMLFragmentParser", false);
+        writes.parserReadsSample(BUILD, merged, "XMLFragmentParser", false, List.of());
     }
 
     @Test
@@ -415,7 +437,7 @@ class TestPipelineWrites {
         facts.survey = survey;
         facts.profiler = text -> FakeBuildFacts.profileOf("xml fragments");
 
-        assertThatThrownBy(() -> writes.parserReadsSample(BUILD, merged, null, false))
+        assertThatThrownBy(() -> writes.parserReadsSample(BUILD, merged, null, false, List.of()))
                 .isInstanceOf(ToolRefusal.class)
                 .hasMessageContaining("(stream 5 of feed ACME) is XML fragments")
                 .hasMessageContaining("replace_parser='XMLFragmentParser'");

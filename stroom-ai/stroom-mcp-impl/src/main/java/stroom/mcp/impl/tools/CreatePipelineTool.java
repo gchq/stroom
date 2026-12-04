@@ -441,7 +441,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
         // A pipeline fed the build's Events (a CEF pipeline, say) doesn't read the raw sample.
         writes.parserReadsSample(build, merged, replaceParser, request.acceptParserMismatch()
                                                                || writes.readsEvents(typed.properties(),
-                eventVersions.eventsNamespaces()));
+                eventVersions.eventsNamespaces()), typed.properties());
         // A sample whose fields a control character separates needs its reader (the splitter was built from the text
         // as that reads it); warned of what would take the separator out instead.
         final List<String> warnings = new ArrayList<>();

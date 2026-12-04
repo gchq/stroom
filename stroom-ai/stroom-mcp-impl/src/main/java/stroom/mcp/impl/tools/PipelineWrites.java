@@ -468,11 +468,15 @@ class PipelineWrites {
     /// @param template      The template, merged.
     /// @param replaceParser The parser type to use in place of the template's, or null.
     /// @param allowed       True when the user insists on the template.
+    /// @param properties    The properties the call sets: a translation XSLT whose mapping reads a Data Splitter's
+    ///                      records is read by a DSParser, whatever the sample's format (a group of a feed of line
+    ///                      envelopes, its JSON lines kept whole and parsed in the XSLT).
     /// @throws ToolRefusal if the parser can't read the sample.
     void parserReadsSample(final String build,
                            final Layout template,
                            final String replaceParser,
-                           final boolean allowed) {
+                           final boolean allowed,
+                           final List<PropertyValue> properties) {
         if (allowed) {
             return;
         }
@@ -484,7 +488,7 @@ class PipelineWrites {
                         .filter(PARSERS::contains)
                         .findFirst()
                         .orElse(null);
-        if (parser == null) {
+        if (parser == null || ("DSParser".equals(parser) && readsDataSplitter(properties))) {
             return;
         }
         final Optional<Map<String, Object>> sample = plan.sampleFormat(build);
@@ -1133,6 +1137,16 @@ class PipelineWrites {
                 .flatMap(ModuleChecks::marker)
                 .filter(marker -> !SourceTypeModule.GROUP.equals(marker.kind()))
                 .isPresent();
+    }
+
+    // Whether an XSLT the call sets keeps a translation mapping that reads a Data Splitter's records.
+    private boolean readsDataSplitter(final List<PropertyValue> properties) {
+        return NullSafe.list(properties).stream()
+                .filter(property -> XsltDoc.TYPE.equals(property.docType()) && property.docUuid() != null)
+                .map(property -> translationMapping(property.docUuid()))
+                .flatMap(Optional::stream)
+                .anyMatch(payload -> payload.get("mapping") instanceof final Map<?, ?> mapping
+                                     && "data_splitter".equals(mapping.get("input")));
     }
 
     // The mapping a translation XSLT keeps in its description, if it is one the user may read.
