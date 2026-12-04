@@ -22,7 +22,7 @@ user_knows: >
   environment is Eval; the Generator is acme-billing.
 expected:
   records: 18
-  event_types: [Authenticate]
+  event_types: [Authenticate, Alert]
   forbidden_types: [Unknown]
   unknown_at_most: 0
   type_ids: {min_distinct: 3}
@@ -102,8 +102,9 @@ reference:
       - name: application_message
         when: [{field: logger, equals: com.acme.audit.AuditLogger, not: true}]
         fields:
-          - {path: EventDetail/TypeId, value: Process-ApplicationMessage}
-          - {path: EventDetail/Process/Type, value: Application}
-          - {path: EventDetail/Process/Data, data_name: logger, field: logger}
-          - {path: EventDetail/Process/Data, data_name: level, field: level}
-          - {path: EventDetail/Process/Data, data_name: thread, field: thread}
+          - {path: EventDetail/TypeId, value: Alert-ApplicationMessage}
+          - {path: EventDetail/Alert/Type, value: Other}
+          - {path: EventDetail/Alert/Severity, field: level, map: {ERROR: Major, WARN: Minor}, default: Info}
+          - {path: EventDetail/Alert/Data, data_name: logger, field: logger}
+          - {path: EventDetail/Alert/Data, data_name: level, field: level}
+          - {path: EventDetail/Alert/Data, data_name: thread, field: thread}
