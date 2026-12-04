@@ -102,6 +102,8 @@ final class FakeBuildFacts implements BuildFacts {
     Map<String, Object> startFrom;
     // The indexing choices recorded with the build (none by default).
     Map<String, Object> indexingChoices = Map.of();
+    // The build's index plan and whether it is confirmed (none by default).
+    Map<String, Object> indexPlanState;
     // The copied XSLT rebuild_mapping couldn't read back (none by default).
     Map<String, Object> readBackFailed;
     Set<String> keptAtPromotion = Set.of();
@@ -425,6 +427,11 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public Map<String, Object> indexingChoices(final String build) {
         return indexingChoices;
+    }
+
+    @Override
+    public Optional<Map<String, Object>> indexPlanState(final String build) {
+        return Optional.ofNullable(indexPlanState);
     }
 
     @Override

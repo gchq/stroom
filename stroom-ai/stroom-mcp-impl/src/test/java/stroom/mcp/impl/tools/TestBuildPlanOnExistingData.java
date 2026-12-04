@@ -204,6 +204,29 @@ class TestBuildPlanOnExistingData {
     }
 
     @Test
+    void aDraftedPlanIsConfirmedInItsFormBeforeTheIndexDocIsMade() {
+        // Decided by the user (2026-12-05): the plan's own form, and create_index_doc after it.
+        facts.docs = List.of(FakeBuildFacts.doc("XSLT", "ixx", "ACME - Indexing"));
+        facts.sources = List.of("ACME-EVENTS");
+        facts.mappings = Map.of("ixx", FakeBuildFacts.kept("index", Map.of()));
+        facts.indexingChoices = Map.of("backend", "elasticsearch", "naming", Map.of("convention", "ecs"));
+        final Map<String, Object> planned = new LinkedHashMap<>(Map.of("index_name", "stroom-acme-v1", "backend",
+                "elasticsearch", "time_field", "@timestamp", "confirmed", false));
+        facts.indexPlanState = planned;
+
+        final Map<String, Object> unconfirmed = status();
+        assertThat(call(unconfirmed).get("tool")).isEqualTo("draft_index_mapping");
+        assertThat(arguments(unconfirmed).get("confirm")).isEqualTo(true);
+        assertThat(arguments(unconfirmed).get("index_name")).isEqualTo("stroom-acme-v1");
+
+        planned.put("confirmed", true);
+        final Map<String, Object> confirmed = status();
+        assertThat(call(confirmed).get("tool")).isEqualTo("create_index_doc");
+        assertThat(arguments(confirmed).get("index_name")).isEqualTo("stroom-acme-v1");
+        assertThat(arguments(confirmed).get("time_field")).isEqualTo("@timestamp");
+    }
+
+    @Test
     void aTranslationSavedIntoAnExistingFeedsBuildBeforeItsEventsStageNeedsTheCatalogue() {
         // Seen in an e2e run (2026-12-02): a next version written anew, saved before the build held a survey or
         // translation, passed the catalogue gate, as the events stage (and its catalogue) starts only once it does.

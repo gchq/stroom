@@ -65,6 +65,8 @@ class IndexingMemory {
     private final Map<String, Map<String, Double>> planPopulations = bounded();
     private final Map<String, List<Long>> planStreams = bounded();
     private final Map<String, Timed<Map<String, Map<String, Object>>>> passed = bounded();
+    private final Map<String, ShownPlan> shownPlans = bounded();
+    private final Map<String, String> confirmedPlans = bounded();
 
     /// @param securityContext Says who the user is.
     @Inject
@@ -195,6 +197,63 @@ class IndexingMemory {
         }
     }
 
+    /// Remembers the plan's fields as the user was shown them, whole or as its changed rows, so a plan is shown whole
+    /// once and an amendment only as what it changed (seen in chat 211: the whole table shown eight times).
+    ///
+    /// @param indexName The plan's index name.
+    /// @param rows      Its rows as the user now knows them, by field name.
+    /// @param whole     True when the whole table was shown now; false for its changed rows only.
+    void showPlan(final String indexName, final Map<String, String> rows, final boolean whole) {
+        final String key = user() + "\n" + indexName;
+        final ShownPlan before = shownPlans.get(key);
+        final long now = now();
+        shownPlans.put(key, new ShownPlan(Map.copyOf(rows), now, whole || before == null
+                ? now
+                : before.wholeAtMs(), null));
+    }
+
+    /// @param indexName A plan's index name.
+    /// @return The plan's rows as this user was last shown them (by field name), with when they were last shown
+    /// and when the whole table was; empty when not shown within [#CHOICE_TTL].
+    Optional<ShownPlan> shownPlan(final String indexName) {
+        final ShownPlan shown = shownPlans.get(user() + "\n" + indexName);
+        return shown != null && now() - shown.atMs() < CHOICE_TTL.toMillis()
+                ? Optional.of(shown)
+                : Optional.empty();
+    }
+
+    /// Notes the call that asked the plan's confirmation form, so the same call made again with the user's answer
+    /// (however long they took) finds the plan still in view.
+    ///
+    /// @param indexName The plan's index name.
+    /// @param callId    The call's id, or null (nothing noted).
+    void planAskedBy(final String indexName, final String callId) {
+        final String key = user() + "\n" + indexName;
+        final ShownPlan shown = shownPlans.get(key);
+        if (shown != null && callId != null) {
+            shownPlans.put(key, new ShownPlan(shown.rows(), shown.atMs(), shown.wholeAtMs(), callId));
+        }
+    }
+
+    /// Remembers that the user confirmed the plan for the index as it is (by its digest).
+    ///
+    /// @param indexName The plan's index name.
+    /// @param digest    The digest of its fields as the user was shown them.
+    void confirmPlan(final String indexName, final String digest) {
+        confirmedPlans.put(user() + "\n" + indexName, digest);
+    }
+
+    /// @param indexName A plan's index name.
+    /// @return The digest of the plan this user confirmed for the index, if any.
+    Optional<String> planConfirmed(final String indexName) {
+        return Optional.ofNullable(confirmedPlans.get(user() + "\n" + indexName));
+    }
+
+    /// @return The time now, in milliseconds, by this memory's clock.
+    long nowMs() {
+        return now();
+    }
+
     /// Keeps how often the Events a plan was drafted from populate each path, so an amendment that gives no streams is
     /// checked against them without reading them again (seen in testing: a field added by changes= from a path no event
     /// has, unchecked).
@@ -312,6 +371,16 @@ class IndexingMemory {
 
 
     private record Timed<V>(V value, long atMs) {
+
+    }
+
+    /// A plan's fields as the user was shown them.
+    ///
+    /// @param rows      Its rows as the user knows them, by field name.
+    /// @param atMs      When rows of it were last shown.
+    /// @param wholeAtMs When the whole table was last shown.
+    /// @param askedBy   The call that asked its confirmation form, or null.
+    record ShownPlan(Map<String, String> rows, long atMs, long wholeAtMs, String askedBy) {
 
     }
 }

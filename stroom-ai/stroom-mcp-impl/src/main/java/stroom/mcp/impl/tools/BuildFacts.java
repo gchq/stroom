@@ -322,6 +322,14 @@ interface BuildFacts {
     }
 
     /// @param build A build.
+    /// @return The plan for the index the build planned last ([BuildRecords#indexPlannedLast]): `index_name`,
+    /// `backend`, `time_field`, and whether the user confirmed it as it is (`confirmed`); empty when the build
+    /// keeps none (or a discovery plan, which has no fields to confirm).
+    default Optional<Map<String, Object>> indexPlanState(final String build) {
+        return Optional.empty();
+    }
+
+    /// @param build A build.
     /// @return How the user chose to start it, a pipeline already translating what it is to
     /// ([BuildRecords#startFrom]): `choice` (`existing` or `draft`) and `pipeline`; empty when not asked yet.
     default Optional<Map<String, Object>> startFrom(final String build) {

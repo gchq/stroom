@@ -9779,8 +9779,23 @@ value over the example's mapping of the name (`FromExample`).
   `custom_namespaces` (ECS); `changes` (amend instead of drafting); `pipeline_uuid` (with `changes`, the pipeline
   whose kept plan to amend); `change_shared` (only when the user asks: an aggregated feed's group in another index
   than its own (a new version) or backend than the shared one, below); `share_index_with` (only when the user asks
-  for one index with another group of the aggregated feed: that group's name or its index's). `plan`, `discovery`, `extra_fields` and `shared` may be given as JSON
+  for one index with another group of the aggregated feed: that group's name or its index's); `confirm` (puts the plan
+  for `index_name` to the user, below); `user_answer` (with `confirm`, only where the reply said to ask in the chat:
+  the user's answer, `true` for accepting). `plan`, `discovery`, `extra_fields` and `shared` may be given as JSON
   text.
+* **The plan confirmed (decided by the user, 2026-12-05).** `confirm=true` puts the plan for `index_name` (the
+  session's draft, else the build's latest) to the user in its own form, as the catalogue's set form: the acceptance
+  a button ("Accept the N fields as they are"), their amendments typed under it, bound to the plan's table
+  (`IndexPlans.planDigest`). Accepted, it is recorded with the build (`BuildRecords.INDEX_PLANS_CONFIRMED`, the
+  digest of its fields; and the user's memory) and the reply is `status: confirmed` with `next` the
+  `create_index_doc` call; amended, `status: amended` with the user's words, for the agent to make as `changes=` and
+  put to them again. Where the table was shown long ago (`IndexPlans.SHOWN_FRESH_MS`, 90 s, as catalogue_event_types'
+  sets) or the plan changed since, it is shown whole again first (`needs_showing`) and the next call asks the form;
+  the call that asked the form, made again with the answer, finds it still in view. Without forms (or where the form
+  couldn't be shown: `Consent.takesChatAnswer`) the reply is `status: needs_user`, the agent asks in the chat
+  (`Consent.askInChat`) and passes `user_answer`; `true` before it was told to ask is its own wish, not the user's yes.
+  Replaces the agent's own `ask_user` questions about the plan (seen in chat 211). A discovery plan has nothing to
+  confirm (refused). `create_index_doc` waits for it.
 * **The build's latest plan (decided by the user, 2026-12-01).** A plan drafted or amended (`changes=`) is kept in
   the build's record as its latest for the index (`BuildRecords.INDEX_PLANS`, `IndexPlans.keepForBuild`), as is the
   plan `save_xslt` saves with an indexing XSLT, so it outlives the session and the node; the plan tools take it before
@@ -9788,11 +9803,15 @@ value over the example's mapping of the name (`FromExample`).
   XSLT is behind it says so (`indexing_xslt`: `save_xslt uuid=<it> with no code next`). Seen in external test note
   7(b): an amended namespace lost behind the plan kept with the XSLT. Events a build's pipeline made before its code
   last changed are said (`old_events`), not refused: the plan is only read from them.
-* **Returns**: `status: needs_showing` and `table` first (`IndexPlans.withShownPlan`): the plan's fields as a
+* **Returns**: `status: needs_showing` and `table` first (`IndexPlans.shown`): the plan's fields as a
   Markdown table (`#`, field, type, source path; an object field's parts a row each), which Stroom AI's chat shows
   the user itself after the call (the model's copy says it was shown, `ToolOutputs.forModel`) and another client's
   agent is told to show as it is, before asking about it or creating the index (seen in testing: the user was asked
-  to approve an index of fields never shown to them). Then `plan`, `problems` (`FieldPlan.required()`), `rendered`
+  to approve an index of fields never shown to them). Shown once per plan (2026-12-05; seen in chat 211: the whole
+  table eight times): whole the first time the user sees the index's plan; after an amendment or a re-draft only the
+  rows it added or changed (numbered as in the whole table) and the fields it removed ("Changes to the index fields
+  planned for ..."); no table, and a hint saying so, when the plan is as the user was shown it (`IndexingMemory`
+  keeps the rows shown, per user and index, four hours). Then `plan`, `problems` (`FieldPlan.required()`), `rendered`
   (Lucene field list, or Elasticsearch index template), `convention_paths_not_in_sample`, `populated_paths_not_mapped`, `fields_not_in_sample` (no event read
   has the source, and the translation that wrote the Events doesn't write it: the user chooses to leave it out, have
   the translation write it, or keep it), `fields_rare` (no event read has the source, but the translation writes it:
@@ -9909,7 +9928,10 @@ edited the doc by hand). The user confirms the backend, names and target in a fo
 may correct the doc name and (Elasticsearch) the index name there; the reply carries the names as made (seen in Ask
 Stroom AI: the reply kept the name from before the user's edit, and the agent offered it back to them). With a plan,
 the form's `fields` line refers to the table `draft_index_mapping` showed ("12 field(s), as the index field plan
-shown in the chat lists them"; `CreateIndexDocTool.planShown`), as a form is short plain text.
+shown in the chat lists them"; `CreateIndexDocTool.planShown`), as a form is short plain text. A new doc made from
+a plan of fields waits for the user to confirm that plan as it is (`draft_index_mapping confirm=true`, decided by the
+user 2026-12-05): an unconfirmed one is refused, the refusal giving that call as `next`; a discovery plan, adding
+fields to the build's Lucene doc, and moving the build's Elastic Index doc to another cluster don't wait.
 
 Given the name of the build's existing Lucene index doc again with a plan, it adds the plan's fields the index lacks
 instead, once the user confirms, and says to reprocess the Events through the indexing pipeline and verify again
@@ -9932,7 +9954,8 @@ second index).
   the index offered to follow was given as the cluster) or no cluster at all; while one of the build's indexing
   pipelines writes to an index no doc names, an `index_name` none of them writes to (seen in testing: the doc named
   one way, the pipeline another; rename later with `rename_index`); renaming a pipeline whose index name is built
-  from values (`{...}`); the build's Lucene doc again without a plan.
+  from values (`{...}`); the build's Lucene doc again without a plan; a new doc from a plan the user hasn't confirmed
+  as it is (`Not created: the user hasn't confirmed the index plan for '<index>' as it is now ... next {...}`).
 * **Notes**: the cluster defaults to the one every existing Elastic Index doc uses, said in the form (seen in VS
   Code: refused for want of both though the plan named the index and every doc used one cluster). A name the user
   changes in the form goes to the build's indexing pipelines writing to the one proposed (`BuildIndexes.setIndexName`).

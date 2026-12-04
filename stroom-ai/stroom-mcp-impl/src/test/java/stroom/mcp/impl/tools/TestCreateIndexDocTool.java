@@ -121,6 +121,11 @@ class TestCreateIndexDocTool {
         arguments.put("name", "ACME-INDEX");
         arguments.put("time_field", "EventTime");
         arguments.put("plan", plan.toJson());
+        // The plan is made into an index once the user confirms it (decided by the user, 2026-12-05).
+        assertThat(refused(arguments)).startsWith("Not created: the user hasn't confirmed the index plan for "
+                                                  + "'ACME-INDEX'")
+                .contains("\"tool\": \"draft_index_mapping\"", "\"confirm\": true");
+        world.plans.confirm(IndexingWorld.BUILD, plan);
         final Map<String, Object> made = call(arguments, world.forms(question -> Map.of("name", "ACME-INDEX")));
         final LuceneIndexDoc doc = (LuceneIndexDoc) world.world.docs.get(String.valueOf(made.get("uuid")));
         assertThat(doc.getVolumeGroupName()).isEqualTo("Default Volume Group");
@@ -151,8 +156,10 @@ class TestCreateIndexDocTool {
     void theBuildsLuceneIndexDocGetsAPlansNewFieldsWhenNamedAgain() {
         // Seen in eval cases 02 and 13: a field wanted after indexing couldn't be added to the build's index, and the
         // agent asked the user to add it in Stroom, or made a second index.
-        final Map<String, Object> first = lucene(FieldPlan.of("lucene", "ACME-INDEX", "EventTime", List.of(
-                PlannedField.of("StreamId", "id", "@StreamId"))));
+        final FieldPlan firstPlan = FieldPlan.of("lucene", "ACME-INDEX", "EventTime", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId")));
+        world.plans.confirm(IndexingWorld.BUILD, firstPlan);
+        final Map<String, Object> first = lucene(firstPlan);
         final String uuid = (String) call(first, world.forms(question -> Map.of("name", "ACME-INDEX"))).get("uuid");
         // The field the first call added, as Stroom's index service now lists it.
         Mockito.when(world.indexResource.findFields(any())).thenReturn(ResultPage.createUnboundedList(List.of(

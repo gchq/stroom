@@ -59,6 +59,10 @@ class IndexPlans {
     private static final String STATUS = "status";
     private static final String NEEDS_SHOWING = "needs_showing";
     private static final String TABLE = "table";
+    /// How long a plan shown stays in view for its confirmation form: past it, the whole table is shown again right
+    /// before the form, as catalogue_event_types does a set (seen there in chat 169: a form asking about a table far
+    /// up the chat).
+    static final long SHOWN_FRESH_MS = 90_000;
 
     private final IndexingMemory memory;
     private final KeptMappings keptMappings;
@@ -141,6 +145,46 @@ class IndexPlans {
             LOGGER.debug(() -> LogUtil.message("Build {}'s plan for {} not read: {}", build, indexName,
                     e.getMessage()), e);
             return Optional.empty();
+        }
+    }
+
+    /// Records that the user confirmed the plan as it is: in the build's record (so another node or session knows),
+    /// and this user's memory.
+    ///
+    /// @param build The build, or null (the user's memory only).
+    /// @param plan  The plan confirmed.
+    void confirm(final String build, final FieldPlan plan) {
+        final String digest = planDigest(plan);
+        memory.confirmPlan(plan.indexName(), digest);
+        if (recordsProvider == null || NullSafe.isBlankString(build)) {
+            return;
+        }
+        try {
+            recordsProvider.get().confirmIndexPlan(build, plan.indexName(), digest);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Confirmation of {} not kept in build {}: {}", plan.indexName(), build,
+                    e.getMessage()), e);
+        }
+    }
+
+    /// @param build The build, or null.
+    /// @param plan  A plan.
+    /// @return True if the user confirmed the plan as it is now (its fields as they were shown them).
+    boolean confirmed(final String build, final FieldPlan plan) {
+        final String digest = planDigest(plan);
+        if (memory.planConfirmed(plan.indexName()).filter(digest::equals).isPresent()) {
+            return true;
+        }
+        if (recordsProvider == null || NullSafe.isBlankString(build)) {
+            return false;
+        }
+        try {
+            return recordsProvider.get().indexPlanConfirmed(build, plan.indexName()).filter(digest::equals)
+                    .isPresent();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Confirmation of {} not read in build {}: {}", plan.indexName(), build,
+                    e.getMessage()), e);
+            return false;
         }
     }
 
@@ -526,28 +570,108 @@ class IndexPlans {
     /// @param result      The result: one holding a `plan` and no `status` of its own (anything else is left as
     ///                    it is).
     /// @param shownByChat Whether Stroom AI's chat shows the table itself; else the agent is told to show it.
-    /// @return The result, with the table first and the hint saying who shows it.
+    /// @return The result, with the whole table first and the hint saying who shows it.
     static Map<String, Object> withShownPlan(final Map<String, Object> result, final boolean shownByChat) {
-        if (result == null || result.containsKey(STATUS) || !(result.get("plan") instanceof final Map<?, ?> json)) {
+        final FieldPlan plan = planOf(result);
+        return plan == null
+                ? result
+                : withTable(result, fieldTable(plan), shownByChat, true);
+    }
+
+    /// As [#withShownPlan], the table shown once per plan (decided 2026-12-05; seen in chat 211: the whole table
+    /// shown eight times, for each draft and amendment): whole the first time, then only the rows a change added
+    /// or changed (and the fields it removed), and nothing when the plan is as the user was shown it. The whole
+    /// table is shown again before its confirmation form ([#inViewForForm]) where it was shown long ago.
+    ///
+    /// @param result      The result, as for [#withShownPlan].
+    /// @param shownByChat Whether Stroom AI's chat shows the table itself.
+    /// @return The result, with what the user is to see of the plan.
+    Map<String, Object> shown(final Map<String, Object> result, final boolean shownByChat) {
+        final FieldPlan plan = planOf(result);
+        if (plan == null) {
             return result;
         }
-        final FieldPlan plan;
+        final Map<String, String> rows = rows(plan);
+        final Optional<IndexingMemory.ShownPlan> before = memory.shownPlan(plan.indexName());
+        if (before.isEmpty()) {
+            memory.showPlan(plan.indexName(), rows, true);
+            return withTable(result, fieldTable(plan), shownByChat, true);
+        }
+        final String changed = changedTable(plan, before.get().rows());
+        if (changed == null) {
+            final Map<String, Object> out = new LinkedHashMap<>(result);
+            out.put("hint", "The plan's fields are as the user was shown them: don't show them again. "
+                            + NullSafe.string(NullSafe.get(result.get("hint"), String::valueOf)));
+            return out;
+        }
+        memory.showPlan(plan.indexName(), rows, false);
+        return withTable(result, changed, shownByChat, false);
+    }
+
+    /// Whether the plan is in view for its confirmation form: the user was shown it as it is now, lately (within
+    /// [#SHOWN_FRESH_MS]), or this call asked its form already (the chat making the call again with the answer,
+    /// however long the user took), as catalogue_event_types' sets are.
+    ///
+    /// @param plan   The plan.
+    /// @param callId The call asking, or null.
+    /// @return True if the form may follow now; else the whole table is to be shown again first.
+    boolean inViewForForm(final FieldPlan plan, final String callId) {
+        final Optional<IndexingMemory.ShownPlan> shown = memory.shownPlan(plan.indexName());
+        if (shown.isEmpty() || !shown.get().rows().equals(rows(plan))) {
+            return false;
+        }
+        return (callId != null && callId.equals(shown.get().askedBy()))
+               || memory.nowMs() - shown.get().atMs() <= SHOWN_FRESH_MS;
+    }
+
+    /// The whole table shown again (before the confirmation form), remembered as shown now.
+    ///
+    /// @param plan The plan.
+    /// @return Its table.
+    String showWhole(final FieldPlan plan) {
+        memory.showPlan(plan.indexName(), rows(plan), true);
+        return fieldTable(plan);
+    }
+
+    /// Notes the call asking the plan's confirmation form ([#inViewForForm]).
+    ///
+    /// @param plan   The plan.
+    /// @param callId The call.
+    void formAskedBy(final FieldPlan plan, final String callId) {
+        memory.planAskedBy(plan.indexName(), callId);
+    }
+
+    // The plan in a result to show: one holding a plan and no status of its own; else null.
+    private static FieldPlan planOf(final Map<String, Object> result) {
+        if (result == null || result.containsKey(STATUS) || !(result.get("plan") instanceof final Map<?, ?> json)) {
+            return null;
+        }
         try {
-            plan = FieldPlan.fromJson(BuildRecords.asMap(json));
+            return FieldPlan.fromJson(BuildRecords.asMap(json));
         } catch (final RuntimeException e) {
             // Shown as it was: the plan in the result is still the agent's to show.
             LOGGER.debug(() -> LogUtil.message("Plan not shown as a table: {}", e.getMessage()));
-            return result;
+            return null;
         }
+    }
+
+    private static Map<String, Object> withTable(final Map<String, Object> result,
+                                                 final String table,
+                                                 final boolean shownByChat,
+                                                 final boolean whole) {
         final Map<String, Object> shown = new LinkedHashMap<>();
         shown.put(STATUS, NEEDS_SHOWING);
-        shown.put(TABLE, fieldTable(plan));
+        shown.put(TABLE, table);
         shown.putAll(result);
+        final String what = whole
+                ? "the plan's fields (table)"
+                : "what the change did to the plan's fields (table: the rows it added or changed, and those it "
+                  + "removed; the rest are as shown before)";
         final String said = shownByChat
-                ? "The chat shows the user the plan's fields (table) itself, as it is: don't repeat or restyle it; "
-                  + "refer to it when you ask them about it. "
-                : "Show the user the plan's fields (table) in your reply, as it is, whole (Markdown your client "
-                  + "renders), before asking them about it or creating the index. ";
+                ? "The chat shows the user " + what + " itself, as it is: don't repeat or restyle it; refer to it "
+                  + "when you ask them about it. "
+                : "Show the user " + what + " in your reply, as it is, whole (Markdown your client renders), before "
+                  + "asking them about it or creating the index. ";
         shown.put("hint", said + NullSafe.string(NullSafe.get(result.get("hint"), String::valueOf)));
         return shown;
     }
@@ -559,17 +683,69 @@ class IndexPlans {
         final List<String> lines = new ArrayList<>(List.of(
                 "## Index fields planned for '" + plan.indexName() + "'", "",
                 "| # | Field | Type | Source path |", "| --- | --- | --- | --- |"));
-        final List<PlannedField> fields = plan.leafFields();
-        for (int i = 0; i < fields.size(); i++) {
-            final PlannedField field = fields.get(i);
-            lines.add("| " + (i + 1) + " | " + cell(field.name()) + " | " + NullSafe.string(field.type()) + " | "
-                      + (field.isConstant()
+        int number = 0;
+        for (final String row : rows(plan).values()) {
+            number++;
+            lines.add("| " + number + " | " + row + " |");
+        }
+        return String.join("\n", lines);
+    }
+
+    /// @param plan An index plan.
+    /// @return The digest of its fields as the user is shown them ([#fieldTable]): what their confirmation is bound
+    /// to.
+    static String planDigest(final FieldPlan plan) {
+        return Consent.reviewId(fieldTable(plan));
+    }
+
+    // The rows the plan has that the user was shown otherwise (or not at all), numbered as in the whole table, and
+    // the fields it no longer has; null when it is as they were shown it.
+    private static String changedTable(final FieldPlan plan, final Map<String, String> before) {
+        final Map<String, String> rows = rows(plan);
+        final List<String> lines = new ArrayList<>(List.of(
+                "## Changes to the index fields planned for '" + plan.indexName() + "'", "",
+                "| # | Field | Type | Source path |", "| --- | --- | --- | --- |"));
+        int number = 0;
+        int changed = 0;
+        for (final Map.Entry<String, String> row : rows.entrySet()) {
+            number++;
+            if (!row.getValue().equals(before.get(row.getKey()))) {
+                lines.add("| " + number + " | " + row.getValue() + " |");
+                changed++;
+            }
+        }
+        final List<String> removed = before.keySet().stream().filter(name -> !rows.containsKey(name)).sorted()
+                .map(IndexPlans::cell)
+                .toList();
+        if (changed == 0 && removed.isEmpty()) {
+            return null;
+        }
+        if (changed == 0) {
+            // Only removals: no table of rows.
+            lines.subList(2, lines.size()).clear();
+        }
+        if (!removed.isEmpty()) {
+            lines.add("");
+            lines.add("Removed: " + String.join(", ", removed) + ".");
+        }
+        lines.add("");
+        lines.add("The other " + (rows.size() - changed) + " field(s) are as shown before.");
+        return String.join("\n", lines);
+    }
+
+    // The plan's rows, by field name: its name, type and source path (an object field's parts each a row of their
+    // own).
+    private static Map<String, String> rows(final FieldPlan plan) {
+        final Map<String, String> rows = new LinkedHashMap<>();
+        for (final PlannedField field : plan.leafFields()) {
+            rows.put(field.name(), cell(field.name()) + " | " + NullSafe.string(field.type()) + " | "
+                                   + (field.isConstant()
                     ? "constant " + cell(field.constant()) + " (every document)"
                     : JsonValues.truthy(field.source())
                             ? cell(field.source())
-                            : "-") + " |");
+                            : "-"));
         }
-        return String.join("\n", lines);
+        return rows;
     }
 
     // A value in a table cell: as code, its pipes escaped.

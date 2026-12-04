@@ -836,6 +836,77 @@ class TestDraftIndexMappingTool {
                 .build());
     }
 
+    // --------------------------------------------------------------------------------
+    // The plan shown and confirmed
+    // --------------------------------------------------------------------------------
+
+    @Test
+    void thePlanIsShownWholeOnceAndAnAmendmentOnlyAsWhatItChanged() {
+        // Seen in chat 211: every draft and amendment returned the whole table to show, eight times in all.
+        final Map<String, Object> first = draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        assertThat(first).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(first.get("table"))).startsWith("## Index fields planned for 'firewall-edge-v1'");
+
+        final Map<String, Object> again = draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        assertThat(again).doesNotContainKeys("status", "table");
+
+        final Map<String, Object> amended = call(Map.of("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "changes", Map.of("fields", List.of(ordered("name", "firewall_edge.alert.kind", "type", "keyword",
+                        "source", "EventDetail/Alert/Type"), Map.of("name", "message", "remove", true)))),
+                IndexingWorld.noForms());
+        assertThat(amended).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(amended.get("table")))
+                .startsWith("## Changes to the index fields planned for 'firewall-edge-v1'")
+                .contains("`firewall_edge.alert.kind`", "Removed: `message`.")
+                .doesNotContain("`@timestamp`");
+    }
+
+    @Test
+    void thePlanIsConfirmedInItsOwnFormAndAmendmentsComeBackToTheAgent() {
+        // Decided by the user (2026-12-05): the plan's own form before create_index_doc, replacing the agent's own
+        // questions (seen in chat 211).
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        final Map<String, Object> confirm = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "confirm", true);
+
+        final Map<String, Object> amended = call(confirm, world.forms(question -> question.startsWith("Index plan")
+                ? Map.of("amendments", "Drop message")
+                : Map.of("value", true)));
+        assertThat(amended).containsEntry("status", "amended").containsEntry("amendments", "Drop message");
+        assertThat(String.valueOf(amended.get("hint"))).contains("changes=", "confirm=true");
+        assertThat(world.plans.confirmed(IndexingWorld.BUILD, world.plans.drafted().get("firewall-edge-v1")))
+                .isFalse();
+
+        final Map<String, Object> accepted = call(confirm, world.forms(question -> question.startsWith("Index plan")
+                ? Map.of()
+                : Map.of("value", true)));
+        assertThat(accepted).containsEntry("status", "confirmed");
+        assertThat(((Map<?, ?>) accepted.get("next")).get("tool")).isEqualTo(CreateIndexDocTool.NAME);
+        assertThat(world.asked).anyMatch(question -> question.startsWith("Index plan for 'firewall-edge-v1'"));
+        assertThat(world.plans.confirmed(null, world.plans.drafted().get("firewall-edge-v1"))).isTrue();
+        // Asked again: said to be confirmed, no form.
+        final int forms = world.asked.size();
+        assertThat(call(confirm, agreeing())).containsEntry("status", "confirmed");
+        assertThat(world.asked).hasSize(forms);
+    }
+
+    @Test
+    void withoutFormsTheAgentAsksInTheChatAndPassesTheUsersAnswer() {
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        final Map<String, Object> confirm = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "confirm", true, "user_answer", "true");
+
+        // 'true' before the agent was told to ask is its own wish to go on: asked in the chat.
+        final Map<String, Object> asked = call(confirm, IndexingWorld.noForms());
+        assertThat(asked).containsEntry("status", "needs_user");
+        assertThat(String.valueOf(asked.get("hint"))).contains("Ask the user in the chat", "user_answer=");
+
+        assertThat(call(confirm, IndexingWorld.noForms())).containsEntry("status", "confirmed");
+        // No plan for the index: refused.
+        assertThat(refused(ordered("backend", "elasticsearch", "index_name", "nope", "confirm", true)))
+                .contains("No plan for index 'nope' to confirm");
+    }
+
     private Map<String, Object> draft(final Map<String, Object> arguments, final ToolCallContext context) {
         return draft("firewall-edge-v1", arguments, context);
     }

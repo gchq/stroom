@@ -33,6 +33,7 @@ import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.IndexingHelpers.Destination;
 import stroom.ai.impl.tools.indexing.PlannedField;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
@@ -276,6 +277,7 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         } else {
             target.put("volume group", volumeGroup);
         }
+        requireConfirmed(build, fieldPlan);
         // A build of several feeds: one index for them all, or one per feed (decided by the user, 2026-11-25:
         // their readers compared first).
         final Optional<Map<String, Object>> split = splitProvider == null
@@ -362,6 +364,25 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
             }
         }
         return plan.withNext(context, build, result);
+    }
+
+    // The index is made from a plan the user confirmed as it is, in draft_index_mapping's form (decided by the user,
+    // 2026-12-05: in chat 211 the agent asked its own questions about the plan instead). A discovery index has no
+    // plan of fields to confirm.
+    private void requireConfirmed(final String build, final FieldPlan fieldPlan) {
+        if (fieldPlan == null || fieldPlan.discovery() != null || plans.confirmed(build, fieldPlan)) {
+            return;
+        }
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("backend", fieldPlan.backend());
+        arguments.put("index_name", fieldPlan.indexName());
+        arguments.put(DraftIndexMappingTool.CONFIRM_ARG, true);
+        final Map<String, Object> next = new LinkedHashMap<>();
+        next.put("tool", DraftIndexMappingTool.NAME);
+        next.put("arguments", arguments);
+        throw new ToolRefusal("Not created: the user hasn't confirmed the index plan for '" + fieldPlan.indexName()
+                              + "' as it is now. It is put to them in its own form: next "
+                              + ToolJson.dumps(next) + ". Once they accept it, call create_index_doc again.");
     }
 
     /// @param fieldPlan The plan the index is made from.

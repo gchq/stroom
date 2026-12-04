@@ -107,6 +107,15 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     static final String CUSTOM_NAMESPACES_ARG = "custom_namespaces";
     static final String CHANGES_ARG = "changes";
     static final String PIPELINE_UUID_ARG = "pipeline_uuid";
+    static final String CONFIRM_ARG = "confirm";
+    static final String USER_ANSWER_ARG = "user_answer";
+    /// The confirmation form's question (its key where the agent asks in the chat).
+    static final String CONFIRM_QUESTION = "Accept the index plan, or say what to change";
+    // The confirmation form's field for the user's answer: the acceptance, or their amendments.
+    private static final String AMENDMENTS = "amendments";
+    // What the user may say for accepting the plan, where they answer in the chat.
+    private static final List<String> ACCEPTED = List.of("true", "yes", "y", "accept", "accepted", "ok", "okay",
+            "agreed", "confirm", "confirmed");
     /// What a constant field is, as the arguments taking fields say it: only on the user's request.
     static final String CONSTANT_FIELD = "Only when the user asks for one: a field holding the same value in every "
                                          + "document, {\"name\": ..., \"type\": \"constant\", \"value\": ...} "
@@ -122,6 +131,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     private static final String RECORDS = "records:2";
     // A convention path's spec: the path read where the event has none at the path itself.
     private static final String FALLBACK = "fallback";
+    private static final String STATUS = "status";
 
     private final AgentKnowledge knowledge;
     private final GetFieldConventionsTool conventions;
@@ -304,6 +314,12 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                                 .build())
                         .addStringProperty(PIPELINE_UUID_ARG, "With changes: the indexing pipeline whose kept plan to "
                                                               + "amend, when it wasn't drafted in this session.")
+                        .addBooleanProperty(CONFIRM_ARG, "Once the plan for index_name is as the agent proposes it: "
+                                                         + "puts it to the user to accept or amend, in a form "
+                                                         + "(create_index_doc waits for it). Never ask them yourself.")
+                        .addStringProperty(USER_ANSWER_ARG, "With confirm, only where the reply said to ask in the "
+                                                            + "chat: the user's answer as they gave it ('true' for "
+                                                            + "accepting the plan as it is).")
                         .addBooleanProperty(FeedIndexDecisions.CHANGE_SHARED_ARG, "Only when the user asks for it: "
                                                                                   + "an aggregated feed's source "
                                                                                   + "type group indexed into "
@@ -331,7 +347,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         try {
             // The plan's fields shown to the user before anything is built from them.
             final boolean shownByChat = context.session() != null && context.session().isChat();
-            final Map<String, Object> result = IndexPlans.withShownPlan(draft(call, context), shownByChat);
+            final Map<String, Object> result = plans.shown(draft(call, context), shownByChat);
             // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
             // and gives its model the outline in the result's stub.
             final String key = LargeResults.keyOf(stringArg(call, INDEX_NAME_ARG), stringArg(call, PIPELINE_UUID_ARG),
@@ -358,6 +374,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         final String indexName = required(call, INDEX_NAME_ARG);
         final List<Long> streamIds = StartOnboardingTool.streamIds(call, EVENTS_STREAM_IDS_ARG);
+        if (ToolArgs.flag(call, CONFIRM_ARG) && ToolArgs.raw(call, CHANGES_ARG) == null) {
+            return confirm(call, context, indexName, streamIds);
+        }
         if (ToolArgs.raw(call, CHANGES_ARG) != null) {
             return withOldEvents(amend(call, context, indexName, streamIds), streamIds);
         }
@@ -409,6 +428,122 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         return withOldEvents(planned(call, context, backend, indexName, streamIds, profiles, draft, pasted),
                 streamIds);
+    }
+
+    // --------------------------------------------------------------------------------
+    // The plan confirmed.
+    // --------------------------------------------------------------------------------
+
+    // The plan put to the user to accept as it is or amend, in its own form (decided by the user, 2026-12-05:
+    // replacing the agent's own questions, seen in chat 211), its table shown whole again first where it was shown
+    // long ago; without forms, the agent asks in the chat and passes their answer. create_index_doc waits for it.
+    private Map<String, Object> confirm(final ToolCall call,
+                                        final ToolCallContext context,
+                                        final String indexName,
+                                        final List<Long> streamIds) {
+        final String build = buildOf(context, streamIds);
+        final FieldPlan plan = Optional.ofNullable(plans.drafted().get(indexName))
+                .or(() -> plans.latest(build, indexName))
+                .orElseThrow(() -> new ToolRefusal("No plan for index '" + indexName + "' to confirm: "
+                                                   + "draft_index_mapping it first (without confirm)."));
+        if (plan.discovery() != null) {
+            throw new ToolRefusal("A discovery index's fields are its records' own: there is no plan to confirm. "
+                                  + "Go on with save_xslt and create_index_doc.");
+        }
+        if (plans.confirmed(build, plan)) {
+            return confirmed(plan, build, "The user confirmed this plan as it is already.");
+        }
+        final String accept = "Accept the " + plan.leafFields().size() + " fields as they are";
+        final String table = IndexPlans.fieldTable(plan);
+        if (consent.takesChatAnswer(context, NAME, CONFIRM_QUESTION)) {
+            final String given = NullSafe.trim(stringArg(call, USER_ANSWER_ARG));
+            if (NullSafe.isBlankString(given)
+                || ("true".equalsIgnoreCase(given) && !consent.wasAskedInChat(context, NAME, CONFIRM_QUESTION))) {
+                // 'true' before the agent was told to ask is its own wish to go on, not the user's yes.
+                consent.askInChat(context, NAME, CONFIRM_QUESTION);
+                final Map<String, Object> result = new LinkedHashMap<>();
+                result.put(STATUS, "needs_user");
+                if (!plans.inViewForForm(plan, null)) {
+                    result.put("table", plans.showWhole(plan));
+                }
+                result.put("hint", consent.whyInChat(context, NAME, CONFIRM_QUESTION) + ". Ask the user in the chat "
+                                   + "whether to accept the index plan for '" + indexName + "' as it is"
+                                   + (result.containsKey("table")
+                        ? " (show them the table first, as it is)"
+                        : " (the table shown)") + ", or what to change; then call " + NAME + " index_name="
+                                   + indexName + " " + CONFIRM_ARG + "=true " + USER_ANSWER_ARG
+                                   + "=<their answer as they gave it, 'true' for accepting it as it is>.");
+                return result;
+            }
+            return answered(plan, build, given, accept);
+        }
+        if (!plans.inViewForForm(plan, call.id())) {
+            // Shown long ago, or changed since: shown whole again, right before its form.
+            final Map<String, Object> result = new LinkedHashMap<>();
+            result.put(STATUS, "needs_showing");
+            result.put("table", plans.showWhole(plan));
+            result.put("hint", (context.session() != null && context.session().isChat()
+                    ? "The chat shows the user the plan's fields (table) itself, as it is: don't repeat it. "
+                    : "Show the user the plan's fields (table) in your reply, as it is, whole. ")
+                               + "Then, straight away, call " + NAME + " index_name=" + indexName + " " + CONFIRM_ARG
+                               + "=true again: the form putting it to them follows the table.");
+            return result;
+        }
+        plans.formAskedBy(plan, call.id());
+        final Map<String, Object> details = new LinkedHashMap<>();
+        details.put("index", indexName);
+        details.put("fields", CreateIndexDocTool.planShown(plan, context));
+        consent.require(call, context, Consent.Request.confirmation(NAME, "Index plan for '" + indexName + "'",
+                        details)
+                // The acceptance a button, the user's amendments typed under it, as the catalogue's set form.
+                .withSuggested(AMENDMENTS, "Your answer", accept)
+                .boundTo(table));
+        final Consent.Change amended = consent.changes(context).get(AMENDMENTS);
+        final String answer = amended == null || NullSafe.isBlankString(amended.theirs())
+                ? accept
+                : amended.theirs().strip();
+        return answered(plan, build, answer, accept);
+    }
+
+    // The user's answer: the plan accepted (recorded with the build), or their amendments for the agent to make.
+    private Map<String, Object> answered(final FieldPlan plan,
+                                         final String build,
+                                         final String answer,
+                                         final String accept) {
+        if (answer.equalsIgnoreCase(accept) || Consent.exactly(answer, ACCEPTED).isPresent()) {
+            plans.confirm(build, plan);
+            return confirmed(plan, build, "The user accepted the plan as it is.");
+        }
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "amended");
+        result.put(AMENDMENTS, answer);
+        result.put("hint", "The user answered the index plan's form: \"" + answer + "\". Nothing is confirmed. If it "
+                           + "asks for changes, make them with " + NAME + " index_name=" + plan.indexName() + " "
+                           + CHANGES_ARG + "= (only what changes: the chat shows the rows it changes), then "
+                           + CONFIRM_ARG + "=true puts the plan to them again. If it is a question, answer it in "
+                           + "the chat, then " + CONFIRM_ARG + "=true again.");
+        return result;
+    }
+
+    // The plan confirmed: create_index_doc next.
+    private static Map<String, Object> confirmed(final FieldPlan plan, final String build, final String said) {
+        final Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("build", NullSafe.nonBlankStringElse(build, "<the build>"));
+        arguments.put("backend", plan.backend());
+        arguments.put("name", "<the index doc name>");
+        if (plan.isElasticsearch()) {
+            arguments.put("index_name", plan.indexName());
+        }
+        arguments.put("time_field", plan.timeField());
+        final Map<String, Object> next = new LinkedHashMap<>();
+        next.put("tool", CreateIndexDocTool.NAME);
+        next.put("arguments", arguments);
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "confirmed");
+        result.put("index_name", plan.indexName());
+        result.put("hint", said + " Don't ask them about it again: create_index_doc (next) takes it from here.");
+        result.put("next", next);
+        return result;
     }
 
     // A plan drafted from Events their translation's code no longer writes is said, not refused: it is only read

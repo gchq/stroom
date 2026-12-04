@@ -115,6 +115,9 @@ public class BuildRecords {
     /// The record's key for the index the build planned last, of [#INDEX_PLANS]: the one a new indexing XSLT is
     /// saved from when nothing else names one.
     public static final String INDEX_PLANNED_LAST = "index_planned_last";
+    /// The record's key for the index plans the user confirmed, by index name: the digest of the plan's fields as
+    /// they confirmed them (create_index_doc waits for it; decided by the user, 2026-12-05).
+    public static final String INDEX_PLANS_CONFIRMED = "index_plans_confirmed";
     /// The record's key for the sources each index's latest draft proposed, by index name: what a plan drafted
     /// again tells the fields the user left out from those the new mapping writes by (decided by the user,
     /// 2026-12-02).
@@ -449,6 +452,35 @@ public class BuildRecords {
             plans.put(indexName, plan);
             state.put(INDEX_PLANNED_LAST, indexName);
             state.put(INDEX_PLANS, plans);
+        });
+    }
+
+    /// @param build     A build's name, or null.
+    /// @param indexName An index's name.
+    /// @return The digest of the plan for the index the user confirmed ([#INDEX_PLANS_CONFIRMED]); empty when none.
+    public Optional<String> indexPlanConfirmed(final String build, final String indexName) {
+        if (NullSafe.isBlankString(build) || NullSafe.isBlankString(indexName)) {
+            return Optional.empty();
+        }
+        return JsonValues.mapOrEmpty(load(build).get(INDEX_PLANS_CONFIRMED)).get(indexName)
+                instanceof final String digest
+                ? Optional.of(digest)
+                : Optional.empty();
+    }
+
+    /// Records that the user confirmed the plan for the index, as its fields' digest.
+    ///
+    /// @param build     A build's name.
+    /// @param indexName The plan's index.
+    /// @param digest    The digest of its fields as the user confirmed them.
+    /// @return The record as saved.
+    public Map<String, Object> confirmIndexPlan(final String build, final String indexName, final String digest) {
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> {
+            final Map<String, Object> confirmed = new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                    state.get(INDEX_PLANS_CONFIRMED)));
+            confirmed.put(indexName, digest);
+            state.put(INDEX_PLANS_CONFIRMED, confirmed);
         });
     }
 

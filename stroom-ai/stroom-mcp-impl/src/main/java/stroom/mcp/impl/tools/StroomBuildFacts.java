@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.XsltGenerator;
+import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.ProcessorFilterAccess;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
@@ -258,6 +259,30 @@ class StroomBuildFacts implements BuildFacts {
             // Advice: an unreadable record leaves the index step as if nothing were chosen yet.
             LOGGER.debug("Unable to read the indexing choices of build {}", build, e);
             return Map.of();
+        }
+    }
+
+    @Override
+    public Optional<Map<String, Object>> indexPlanState(final String build) {
+        try {
+            final Optional<String> index = buildRecords.indexPlannedLast(build);
+            if (index.isEmpty()) {
+                return Optional.empty();
+            }
+            final Optional<FieldPlan> plan = buildRecords.indexPlan(build, index.get()).map(FieldPlan::fromJson)
+                    .filter(found -> found.discovery() == null);
+            return plan.map(found -> {
+                final Map<String, Object> state = new LinkedHashMap<>();
+                state.put("index_name", found.indexName());
+                state.put("backend", found.backend());
+                state.put("time_field", found.timeField());
+                state.put("confirmed", buildRecords.indexPlanConfirmed(build, found.indexName())
+                        .filter(IndexPlans.planDigest(found)::equals).isPresent());
+                return state;
+            });
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read the index plan of build {}", build, e);
+            return Optional.empty();
         }
     }
 

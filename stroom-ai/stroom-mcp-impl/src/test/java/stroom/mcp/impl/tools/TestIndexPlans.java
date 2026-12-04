@@ -34,6 +34,7 @@ import org.mockito.Mockito;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -214,9 +215,78 @@ class TestIndexPlans {
         assertThat(IndexPlans.withShownPlan(unreadable, true)).isSameAs(unreadable);
     }
 
+    @Test
+    void aPlanIsShownWholeOnceThenOnlyWhatAChangeDid() {
+        // Seen in chat 211: the whole table shown eight times, for every draft and amendment.
+        final AtomicLong now = new AtomicLong(1_000_000);
+        final IndexPlans plans = new IndexPlans(new IndexingMemory(Mockito.mock(SecurityContext.class), now::get),
+                null, null, null);
+
+        final Map<String, Object> first = plans.shown(drafted(), true);
+        assertThat(first).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(first.get("table"))).startsWith("## Index fields planned for 'acme-v1'");
+
+        // Drafted again as it was: nothing shown.
+        final Map<String, Object> again = plans.shown(drafted(), true);
+        assertThat(again).doesNotContainKeys("status", "table");
+        assertThat(String.valueOf(again.get("hint"))).startsWith("The plan's fields are as the user was shown them");
+
+        // Amended: only the row it changed and the field it removed, numbered as in the whole table.
+        final FieldPlan amended = PLAN.withFields(List.of(PLAN.fields().get(0),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Name")));
+        final Map<String, Object> change = plans.shown(drafted(amended), true);
+        assertThat(change).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(change.get("table")))
+                .startsWith("## Changes to the index fields planned for 'acme-v1'")
+                .contains("| 2 | `user.name` | keyword | `EventSource/User/Name` |")
+                .doesNotContain("@timestamp")
+                .contains("Removed: `source.ip`.")
+                .endsWith("The other 1 field(s) are as shown before.");
+        assertThat(String.valueOf(change.get("hint"))).startsWith("The chat shows the user what the change did");
+
+        // In view for its form while shown lately; shown long ago, it is shown whole again first.
+        assertThat(plans.inViewForForm(amended, "c1")).isTrue();
+        assertThat(plans.inViewForForm(PLAN, "c1")).isFalse();
+        now.addAndGet(IndexPlans.SHOWN_FRESH_MS + 1);
+        assertThat(plans.inViewForForm(amended, "c1")).isFalse();
+        plans.formAskedBy(amended, "c1");
+        // The call that asked its form, made again with the answer, however long the user took.
+        assertThat(plans.inViewForForm(amended, "c1")).isTrue();
+        assertThat(plans.inViewForForm(amended, "c2")).isFalse();
+        assertThat(plans.showWhole(amended)).startsWith("## Index fields planned for 'acme-v1'");
+        assertThat(plans.inViewForForm(amended, "c2")).isTrue();
+    }
+
+    @Test
+    void aPlanIsConfirmedAsItIsNowOnly() {
+        final BuildWorld world = new BuildWorld();
+        world.folder("System/" + BuildWorld.WORKSPACE + "/acme-v1");
+        final IndexPlans plans = new IndexPlans(new IndexingMemory(Mockito.mock(SecurityContext.class)), null,
+                null, null);
+        plans.setBuilds(world::records, world::guard);
+        assertThat(plans.confirmed("acme-v1", PLAN)).isFalse();
+
+        plans.confirm("acme-v1", PLAN);
+
+        assertThat(plans.confirmed("acme-v1", PLAN)).isTrue();
+        // Kept with the build: another node, or the user's memory gone, knows it too.
+        final IndexPlans elsewhere = new IndexPlans(new IndexingMemory(Mockito.mock(SecurityContext.class)), null,
+                null, null);
+        elsewhere.setBuilds(world::records, world::guard);
+        assertThat(elsewhere.confirmed("acme-v1", PLAN)).isTrue();
+        // Changed since: not confirmed.
+        final FieldPlan changed = PLAN.withFields(PLAN.fields().subList(0, 2));
+        assertThat(plans.confirmed("acme-v1", changed)).isFalse();
+        assertThat(elsewhere.confirmed(null, PLAN)).isFalse();
+    }
+
     private static Map<String, Object> drafted() {
+        return drafted(PLAN);
+    }
+
+    private static Map<String, Object> drafted(final FieldPlan plan) {
         final Map<String, Object> drafted = new LinkedHashMap<>();
-        drafted.put("plan", PLAN.toJson());
+        drafted.put("plan", plan.toJson());
         drafted.put("problems", List.of());
         drafted.put("hint", "Review unmapped paths.");
         return drafted;

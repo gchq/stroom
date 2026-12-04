@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.StroomInput;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -241,7 +242,8 @@ public class BuildPlan {
             "index_template:unstepped", "indexed:disabled",
             "indexed:unstepped", "indexed:running", "indexed:no_index", "indexed:finished", "documented:edited",
             "feed:reference", "samples:reference", "reference_processed:disabled", "reference_processed:running",
-            "stepped:no_reference", "index:discovery", "index:settled", "translation:redraft", CATALOGUE + ":offer",
+            "stepped:no_reference", "index:discovery", "index:settled", "index:unconfirmed",
+            "index:confirmed", "translation:redraft", CATALOGUE + ":offer",
             CATALOGUE + ":existing_copy", CATALOGUE + ":existing_rebuild", CATALOGUE + ":existing_confirm",
             CATALOGUE + ":in_place_confirm", CATALOGUE + ":in_place_unread");
     // The steps before the translation, which a reference-only build keeps.
@@ -1634,7 +1636,15 @@ public class BuildPlan {
             // get_field_conventions' forms): the step's call is the draft, not get_field_conventions again (seen in
             // chat 211: build_status said get_field_conventions, which said both were settled, four times over).
             final Map<String, Object> chosen = settledIndexing(facts.indexingChoices(build));
-            if (chosen != null) {
+            final Optional<Map<String, Object>> planned = facts.indexPlanState(build);
+            if (planned.isPresent()) {
+                // Drafted: the user confirms the plan in its own form, and the index doc is made from it (decided by
+                // the user, 2026-12-05).
+                processing = Boolean.TRUE.equals(planned.get().get("confirmed"))
+                        ? "confirmed"
+                        : "unconfirmed";
+                index = planned.get();
+            } else if (chosen != null) {
                 processing = "settled";
                 index = chosen;
             }
@@ -2105,6 +2115,17 @@ public class BuildPlan {
             case "index:settled" -> call("draft_index_mapping", draftArgs(index, events),
                     "the backend and how fields are named are settled (recorded with the build): don't ask about "
                     + "either again. Then show the user the plan, and create_index_doc once they confirm it");
+            case "index:unconfirmed" -> call("draft_index_mapping", args("backend", index.get("backend"),
+                            "index_name", index.get("index_name"), "confirm", true),
+                    "it puts the plan to the user to accept or amend, in its own form (don't ask them yourself); "
+                    + "amendments go in as changes=, then confirm=true again; then create_index_doc");
+            case "index:confirmed" -> call("create_index_doc", args("build", build, "backend", index.get("backend"),
+                            "name", "<the index doc name>", "index_name", index.get("index_name"), "time_field",
+                            index.get("time_field")),
+                    "the user confirmed the plan; they confirm the index doc's name"
+                    + (FieldPlan.ELASTICSEARCH.equals(index.get("backend"))
+                            ? " and cluster"
+                            : "") + " in its form");
             case "index" -> call("get_field_conventions", args(),
                     "unless the user said not to index now (then build_status skip_stage=indexing and go on), go "
                     + "straight on, without asking first: it finds the backend and asks the user, in a form, how "

@@ -55,9 +55,12 @@ public final class IndexingHelpers {
     /// The hint a drafted or amended plan comes back with.
     public static final String PLAN_HINT = "Review unmapped paths with the user; add any they want with "
                                            + "changes={\"fields\": [...]} (only what changes: the plan is kept for "
-                                           + "the session). Save the XSLT with save_xslt and no code: it is "
-                                           + "generated from the plan kept for the session (or index_plan=), so "
-                                           + "write_documentation generates the Field mapping section.";
+                                           + "the session). Once the plan is as you propose it, "
+                                           + "draft_index_mapping confirm=true puts it to the user to accept or "
+                                           + "amend (don't ask them yourself); create_index_doc waits for it. Save "
+                                           + "the XSLT with save_xslt and no code: it is generated from the build's "
+                                           + "plan (or index_plan=), so write_documentation generates the Field "
+                                           + "mapping section.";
     /// The hint when a draft leaves out fields of the index it replaces.
     public static final String REPLACED_HINT = "Ask the user about each field the old index wrote that this draft "
                                                + "doesn't: add it (under which name: an ECS field, "
