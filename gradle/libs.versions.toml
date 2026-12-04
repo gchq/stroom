@@ -93,7 +93,7 @@ gwt-dev = { module = "org.gwtproject:gwt-dev", version.ref = "gwt" }
 gwt-user = { module = "org.gwtproject:gwt-user", version.ref = "gwt" }
 hikari = { module = "com.zaxxer:HikariCP", version = "7.1.0" }
 http-client = { module = "org.apache.httpcomponents.client5:httpclient5" } # version controlled by dropwizard-dependencies
-jspecify = { module = "org.jspecify:jspecify", version = "1.0.0" }
+jspecify = { module = "org.jspecify:jspecify", version = "1.0.1" }
 
 # Dropwiz 5.0.1 still pulls in jackson 2 but they have different manven coords
 # and package names so can be used together.
