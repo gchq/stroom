@@ -800,6 +800,7 @@ public class AskStroomAIService {
             if (steered == Steered.NO_RUN) {
                 try {
                     runManager.start(chatId, run -> {
+                        savePastedLists(chatId, request.getMessage());
                         aiService.storeMessage(chatId, AiMessageType.USER_MESSAGE, tab.snapshotId(),
                                 request.getMessage());
                         chatTitler.nameFromQuestion(chatId, request.getMessage());
@@ -1269,7 +1270,7 @@ public class AskStroomAIService {
         if (context instanceof final GeneralTableContext generalTableContext) {
             // Synchronous — data is already in memory, just convert to markdown.
             processGeneralAttachment(attachment.getId(), chatId, generalTableContext,
-                    getTableAnalysisConfig(config));
+                    getTableAnalysisConfig(config).getMaxTotalRows());
         } else {
             // Async download for Dashboard/Query contexts.
             submitAsyncDownload(attachment.getId(), chatId, context, config);
@@ -1327,6 +1328,31 @@ public class AskStroomAIService {
         }
     }
 
+    /// Saves each long list pasted in a question ([PastedLists]) as a table attachment, as a table the user attaches
+    /// is saved (with its profile), before the question, so the model can join with it rather than copy its values
+    /// into a query. Every row is kept: the whole list is in the question too. A list that can't be saved is left in
+    /// the question as it is.
+    ///
+    /// @param chatId  The chat.
+    /// @param message The question.
+    void savePastedLists(final int chatId, final String message) {
+        final List<PastedLists.PastedList> lists = PastedLists.find(message);
+        for (int i = 0; i < lists.size(); i++) {
+            final PastedLists.PastedList list = lists.get(i);
+            final String description = PastedLists.DESCRIPTION + " " + (i + 1) + " from the message below";
+            try {
+                // The rows are kept in the attachment's file, not in its context.
+                final AiChatAttachment attachment = aiService.createAttachment(chatId, AiAttachmentType.GENERAL,
+                        JsonUtil.writeValueAsString(new GeneralTableContext(description, list.columns(), null)));
+                aiService.storeMessage(chatId, AiMessageType.ATTACHMENT, attachment.getId(), description);
+                processGeneralAttachment(attachment.getId(), chatId, new GeneralTableContext(description,
+                        list.columns(), list.rows()), Integer.MAX_VALUE);
+            } catch (final RuntimeException e) {
+                LOGGER.warn(() -> "Unable to save a list pasted in chat " + chatId + ": " + e.getMessage(), e);
+            }
+        }
+    }
+
     /**
      * Converts GeneralTableContext (in-memory table data) directly to a markdown file
      * in the attachment file store and marks the attachment as READY.
@@ -1334,7 +1360,7 @@ public class AskStroomAIService {
     private void processGeneralAttachment(final int attachmentId,
                                           final int chatId,
                                           final GeneralTableContext generalTableContext,
-                                          final TableAnalysisConfig tableAnalysisConfig) {
+                                          final int maxRows) {
         LOGGER.debug(() -> "processGeneralAttachment: attachmentId=" + attachmentId
                            + " cols=" + generalTableContext.getColumns().size()
                            + " rows=" + generalTableContext.getRows().size());
@@ -1358,7 +1384,6 @@ public class AskStroomAIService {
                             .collect(Collectors.joining()));
                     writer.write("|\n");
                     // Write rows
-                    final int maxRows = tableAnalysisConfig.getMaxTotalRows();
                     for (final List<String> rowValues : generalTableContext.getRows()) {
                         if (rowCountHolder[0] >= maxRows) {
                             break;

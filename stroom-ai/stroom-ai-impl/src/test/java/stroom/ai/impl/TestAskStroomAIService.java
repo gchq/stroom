@@ -18,6 +18,7 @@ package stroom.ai.impl;
 
 import stroom.ai.api.AiService;
 import stroom.ai.api.OpenAIModelStore;
+import stroom.ai.impl.workspace.WorkspaceStore;
 import stroom.ai.shared.AiAgentMode;
 import stroom.ai.shared.AiAttachmentStatus;
 import stroom.ai.shared.AiAttachmentType;
@@ -65,11 +66,15 @@ import stroom.util.shared.UserRef;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
+import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -466,6 +471,61 @@ class TestAskStroomAIService {
             }
             return null;
         });
+    }
+
+    @Test
+    void aLongListPastedInAQuestionIsSavedAsATableAttachmentBeforeTheQuestion(@TempDir final Path tempDir)
+            throws IOException {
+        final WorkspaceStore workspaceStore = Mockito.mock(WorkspaceStore.class);
+        final AskStroomAIService service = new AskStroomAIService(aiService, attachmentFileStore, null, null, null,
+                null, null, () -> null, null, null, null, null, null, null, null, runManager, runDao, workspaceStore,
+                null, contextAssembler, null, compactor, null, toolApprovalService, Mockito.mock(AiAuditLog.class),
+                aiDao, AiConfig::new, securityContext, () -> mcpElicitations, chatTitler, null, backgroundTasks, null,
+                null, tabSnapshots, new HttpServletRequestHolder());
+        Mockito.when(aiService.createAttachment(Mockito.eq(1), Mockito.eq(AiAttachmentType.GENERAL),
+                Mockito.anyString())).thenReturn(new AiChatAttachment(70, 1, 0L, 0L, AiAttachmentStatus.PENDING,
+                AiAttachmentType.GENERAL, "Pasted list 1 from the message below", null, false, null));
+        final Path file = tempDir.resolve("70.md");
+        Mockito.when(attachmentFileStore.createAttachmentFile(70)).thenReturn(file);
+        Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());
+        runStraightAway();
+        final StringBuilder question = new StringBuilder("Count Windows events for each of these hosts:\n");
+        for (int i = 0; i < 300; i++) {
+            question.append("host").append(i).append('\n');
+        }
+
+        service.askStroomAi(new AskStroomAiRequest(chat, null, null, question.append("over the past week").toString()));
+
+        final ArgumentCaptor<String> context = ArgumentCaptor.forClass(String.class);
+        final InOrder inOrder = Mockito.inOrder(aiService, workspaceStore);
+        inOrder.verify(aiService).createAttachment(Mockito.eq(1), Mockito.eq(AiAttachmentType.GENERAL),
+                context.capture());
+        inOrder.verify(aiService).storeMessage(1, AiMessageType.ATTACHMENT, 70,
+                "Pasted list 1 from the message below");
+        inOrder.verify(workspaceStore).persist(70, "/attachments/70.md", file);
+        inOrder.verify(workspaceStore).createFile(Mockito.eq(1), Mockito.eq(AiAttachmentType.WORKSPACE_FILE),
+                Mockito.eq("/attachments/70.profile.md"), Mockito.isNull(), Mockito.contains("300 rows, 1 columns"));
+        inOrder.verify(aiService).updateAttachmentStatus(70, AiAttachmentStatus.READY, 300,
+                "Pasted list 1 from the message below (300 rows, 1 cols)", null, false);
+        // The question itself, in full, after its list's attachment.
+        inOrder.verify(aiService).storeMessage(Mockito.eq(1), Mockito.eq(AiMessageType.USER_MESSAGE), Mockito.any(),
+                Mockito.eq(question.toString()));
+        // The rows are in the file, not the attachment's context.
+        assertThat(context.getValue()).contains("\"value\"").doesNotContain("rows").doesNotContain("host1");
+        final List<String> lines = Files.readAllLines(file);
+        assertThat(lines).hasSize(302);
+        assertThat(lines.subList(0, 3)).containsExactly("| value |", "| --- |", "| host0 |");
+    }
+
+    @Test
+    void aQuestionWithoutALongListSavesNoAttachment() {
+        Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());
+        runStraightAway();
+
+        service().askStroomAi(new AskStroomAiRequest(chat, null, null, "host1\nhost2\nhost3"));
+
+        Mockito.verify(aiService, Mockito.never()).createAttachment(Mockito.anyInt(), Mockito.any(),
+                Mockito.anyString());
     }
 
     @Test

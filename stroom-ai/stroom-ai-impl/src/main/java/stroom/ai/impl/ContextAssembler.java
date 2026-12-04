@@ -584,10 +584,23 @@ public class ContextAssembler {
         // The question before this one, if the model didn't finish it (see #unfinishedTurnId).
         final int unfinishedTurnId = unfinishedTurnId(history, compaction);
 
+        // Where the lists pasted in the next question were saved, as the attachments before it say.
+        final List<String> pastedPaths = new ArrayList<>();
         // The last message is the question, which is added from the request.
         for (int i = 0; i < relevantHistory.size() - 1; i++) {
             final AiChatMessage msg = relevantHistory.get(i);
+            final List<String> pastedInThis;
+            if (msg.getMessageType() == AiMessageType.USER_MESSAGE) {
+                pastedInThis = List.copyOf(pastedPaths);
+                pastedPaths.clear();
+            } else {
+                pastedInThis = List.of();
+            }
             if (msg.getMessageType() == AiMessageType.ATTACHMENT) {
+                if (msg.getAttachmentId() != null
+                    && NullSafe.string(msg.getMessage()).startsWith(PastedLists.DESCRIPTION)) {
+                    pastedPaths.add(AskStroomAIService.attachmentPath(msg.getAttachmentId()));
+                }
                 // Attached tables and documents are always kept, as the user attached them to be used.
                 final UserMessage referenceMessage = referenceMessage(msg, attachmentMap);
                 if (referenceMessage != null) {
@@ -608,7 +621,8 @@ public class ContextAssembler {
                             // Its steps in full, with anything the user added as it worked, so the model carries
                             // on from them.
                             messages.add(new UserMessage(earlierTabNote(msg)
-                                                         + SkillInvocations.expand(msg.getMessage())));
+                                                         + SkillInvocations.expand(PastedLists.abbreviate(
+                                    msg.getMessage(), pastedInThis))));
                             messages.addAll(turnSteps(history.stream()
                                     .filter(message -> message.getTurnId() == unfinishedTurnId)
                                     .toList()));
@@ -617,7 +631,9 @@ public class ContextAssembler {
                         // Say which tools were used for the answer, so the model knows what it has already
                         // looked at.
                         final String toolLog = toolLog(toolMessagesByTurn.get(msg.getTurnId()));
-                        final String asked = SkillInvocations.expand(msg.getMessage());
+                        // A long list pasted in it is in its attachment, so given as a note of where.
+                        final String asked = SkillInvocations.expand(PastedLists.abbreviate(msg.getMessage(),
+                                pastedInThis));
                         messages.add(new UserMessage(earlierTabNote(msg) + (toolLog != null
                                 ? asked + "\n\n[" + toolLog + "]"
                                 : asked)));
@@ -861,7 +877,7 @@ public class ContextAssembler {
                     "Attachment " + attachment.getId()) + ". The whole table is the workspace file " + tablePath
                                    + "; its profile is below. Work out figures from it with the table tool (or "
                                    + "summarise_column for free text), not by guessing from the profile."
-                                   + eventsNote(profile) + "]\n"
+                                   + eventsNote(profile) + pastedNote(attachment) + "]\n"
                                    + profile);
         } catch (final WorkspaceFileUnavailableException e) {
             return unavailableNote(attachment.getDescription(), e.getMessage());
@@ -906,6 +922,16 @@ public class ContextAssembler {
     static boolean likelyGivenInFull(final long tableBytes, final Integer rowCount) {
         return tableBytes <= MAX_FULL_TABLE_CHARS
                && (rowCount == null || rowCount <= MAX_FULL_TABLE_ROWS);
+    }
+
+    /// @param attachment An attached table.
+    /// @return For a list the user pasted in their message ([PastedLists]), a note that it is that list, to join
+    /// with rather than copy into a query; otherwise an empty string.
+    static String pastedNote(final AiChatAttachment attachment) {
+        return NullSafe.string(attachment.getDescription()).startsWith(PastedLists.DESCRIPTION)
+                ? " It is a list the user pasted in their message, saved by Stroom: join with it (the table tool's "
+                  + "join; keep: unmatched for values with no match) rather than copying its values into a query."
+                : "";
     }
 
     /// @return A note that the rows' source events can be looked into, if the table has their ids (its profile

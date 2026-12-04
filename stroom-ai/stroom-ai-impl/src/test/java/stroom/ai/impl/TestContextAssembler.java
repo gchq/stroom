@@ -523,6 +523,57 @@ class TestContextAssembler {
     }
 
     @Test
+    void aPastedListIsSavedAsATableNotedAsOneAndAbbreviatedInLaterTurns(@TempDir final Path tempDir)
+            throws IOException {
+        final AiWorkspaceDao workspaceDao = Mockito.mock(AiWorkspaceDao.class);
+        final WorkspaceStore workspaceStore = Mockito.mock(WorkspaceStore.class);
+        final ContextAssembler assembler = new ContextAssembler(() -> null, AiConfig::new, workspaceStore,
+                Mockito.mock(stroom.ai.api.AiService.class), null, workspaceDao,
+                Mockito.mock(ContextUsageTracker.class), null, null);
+        final String description = PastedLists.DESCRIPTION + " 1 from the message below";
+        final AiChatAttachment attachment = new AiChatAttachment(50, 1, 0L, 0L, AiAttachmentStatus.READY,
+                AiAttachmentType.GENERAL, description + " (250 rows, 1 cols)", 250, false, null);
+        final Path table = tempDir.resolve("50.md");
+        Files.writeString(table, tableOf(250));
+        final Path profile = tempDir.resolve("51.md");
+        Files.writeString(profile, "Profile of the list: 250 rows, 1 columns.");
+        Mockito.when(workspaceStore.localFile(50)).thenReturn(table);
+        Mockito.when(workspaceStore.localFile(51)).thenReturn(profile);
+        Mockito.when(workspaceDao.findFile(1, "/attachments/50.profile.md")).thenReturn(java.util.Optional.of(51));
+        final StringBuilder list = new StringBuilder();
+        for (int i = 1; i <= 250; i++) {
+            list.append("fw").append(i).append('\n');
+        }
+        final String asked = "Count events for each of these hosts:\n" + list + "over the past week.";
+        final AskStroomAiRequest first = new AskStroomAiRequest(null, null, null, asked);
+        final List<AiChatMessage> firstTurn = List.of(
+                new AiChatMessage(1, 1, 0L, AiMessageType.ATTACHMENT, 50, description, 0, null),
+                new AiChatMessage(2, 1, 0L, AiMessageType.USER_MESSAGE, null, asked, 2, null));
+
+        // The turn it is asked in: the list's table, noted as the pasted list, then the question in full.
+        final List<ChatMessage> asking = assembler.assemble(first, 1, java.util.Map.of(50, attachment), firstTurn,
+                CompactionRecord.NONE, true);
+        assertThat(((UserMessage) asking.get(1)).singleText())
+                .contains("The whole table is the workspace file /attachments/50.md")
+                .contains("It is a list the user pasted in their message")
+                .contains("join with it (the table tool's join; keep: unmatched");
+        assertThat(((UserMessage) asking.getLast()).singleText()).isEqualTo(asked);
+
+        // A later turn: the question's list is a note of where it is, the text round it kept.
+        final List<AiChatMessage> later = new java.util.ArrayList<>(firstTurn);
+        later.add(new AiChatMessage(3, 1, 0L, AiMessageType.AI_RESPONSE, null, "Done.", 2, null));
+        later.add(new AiChatMessage(4, 1, 0L, AiMessageType.USER_MESSAGE, null, "And last month?", 3, null));
+        final List<ChatMessage> next = assembler.assemble(new AskStroomAiRequest(null, null, null,
+                "And last month?"), 1, java.util.Map.of(50, attachment), later, CompactionRecord.NONE, true);
+        assertThat(next).filteredOn(UserMessage.class::isInstance)
+                .map(message -> ((UserMessage) message).singleText())
+                .anySatisfy(text -> assertThat(text).isEqualTo("Count events for each of these hosts:\n(list of 250 "
+                                                               + "values, saved as /attachments/50.md)\nover the "
+                                                               + "past week."))
+                .noneSatisfy(text -> assertThat(text).contains("fw17\n"));
+    }
+
+    @Test
     void testSmallTablesAreGivenInFullToModelsWithTools(@TempDir final Path tempDir) throws IOException {
         final WorkspaceStore workspaceStore = Mockito.mock(WorkspaceStore.class);
         final AiWorkspaceDao workspaceDao = Mockito.mock(AiWorkspaceDao.class);
