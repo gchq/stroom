@@ -32,6 +32,28 @@ class TestAiUserMarkdown {
     }
 
     @Test
+    void eachLineTypedIsShownOnItsOwnLine() {
+        // Seen in chat 211: "1: keep", "2: keep as Data" and "3: yes", typed on lines of their own, shown as one.
+        assertThat(AiUserMarkdown.shown("1: keep\n2: keep as Data\n3: yes"))
+                .isEqualTo("1: keep  \n2: keep as Data  \n3: yes");
+    }
+
+    @Test
+    void linesTypedKeepTheirBreaksWithTheirMarkupEscapedAndCodeAndListsLeftAlone() {
+        assertThat(AiUserMarkdown.shown("""
+                see <Event>
+                and this
+
+                - one
+                - two
+                ```
+                a
+                b
+                ```"""))
+                .isEqualTo("see &lt;Event>  \nand this\n\n- one\n- two\n```\na\nb\n```");
+    }
+
+    @Test
     void codeIsLeftAsMarkdownShowsIt() {
         assertThat(AiUserMarkdown.escapeHtml("""
                 inline `<Data Name="x"/>` and ``a `<b>` c``
