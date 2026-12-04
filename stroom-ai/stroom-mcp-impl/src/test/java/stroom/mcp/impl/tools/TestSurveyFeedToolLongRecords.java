@@ -134,11 +134,48 @@ class TestSurveyFeedToolLongRecords {
     }
 
     @Test
-    void aTextHeadOfNoWholeRecordSaysItsRecordIsLongerThanTheRead() {
+    void aVeryLongJsonLineAmongMixedTextLinesIsLeftOutAndTheLinesPastItRead() {
+        // Review #13 (2026-12-04): JSON lines past the cut were read so, but mixed text lines (syslog with JSON among
+        // them) were read only to the line before the long one, the rest never seen and nothing said.
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 30; i++) {
+            if (i == 3) {
+                text.append("{\"chat_id\": \"c-0003\", \"detail\": \"").append("words of a long answer ".repeat(
+                        120_000)).append("\"}\n");
+            } else if (i % 2 == 0) {
+                text.append("<13>Oct 11 22:14:").append(10 + i).append(" host1 app[42]: user=u").append(i)
+                        .append(" action=").append(i % 4 == 0
+                                ? "login"
+                                : "late_kind").append('\n');
+            } else {
+                text.append("{\"chat_id\": \"c-").append(i).append("\", \"level\": \"INFO\"}\n");
+            }
+        }
+
+        final Map<String, Object> result = survey(text.toString());
+
+        assertThat(result.get("records_read")).isEqualTo(29);
+        assertThat(String.valueOf(result.get("shapes"))).contains("late_kind");
+        assertThat(notes(result)).anyMatch(note -> note.contains("left out"));
+    }
+
+    @Test
+    void aTextLineLongerThanTheReadIsLeftOutAndTheLinesPastItRead() {
         // A first line longer than the read, then short ones: no whole record in the head, and not CEF.
         final String text = "x".repeat(2_500_000) + "\n" + "short line one\nshort line two\n";
 
         final Map<String, Object> result = survey(text);
+
+        assertThat(String.valueOf(result)).doesNotContain("cef");
+        // Read on past it as lines (review #13, 2026-12-04), the long line left out and said.
+        assertThat(result.get("records_read")).isEqualTo(2);
+        assertThat(notes(result)).anyMatch(note -> note.contains("1 event over 100,000 characters left out of the "
+                                                                 + "sample (largest 2,500,000 characters)"));
+    }
+
+    @Test
+    void aTextOfNoLineEndAtAllSaysItsRecordIsLongerThanTheRead() {
+        final Map<String, Object> result = survey("x".repeat(2_500_000));
 
         assertThat(String.valueOf(result)).doesNotContain("cef");
         assertThat(String.valueOf(result)).contains("its first record is longer than the read (2,000,000 characters, "

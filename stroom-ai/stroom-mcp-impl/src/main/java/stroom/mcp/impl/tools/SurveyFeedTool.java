@@ -110,6 +110,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 
@@ -225,6 +226,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // How often a wait for a worker's stream looks at the call's stop, and how long the workers are waited for to
     // end once the call does.
     private static final Duration STOP_POLL = Duration.ofMillis(100);
+    // A syslog priority at a head's start (after any white space and byte order mark): lines, not XML.
+    private static final Pattern SYSLOG_PRIORITY = Pattern.compile("^[\\s\uFEFF]*<\\d{1,3}>");
     // The characters of a part read to tell whether it begins as a JSON array.
     private static final int PROBE_CHARS = 1000;
     private static final Duration WORKERS_END = Duration.ofSeconds(10);
@@ -3117,8 +3120,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 // (seen in user testing: a newline-free array cut inside a \\u escape).
                 sampled = wholeEvents(streamId, part, head, limits, PartSampler.Mode.JSON_ARRAY);
                 sampled = new Sampled(sampled.head(), -1, -1, List.of(), sampled.notes());
-            } else if (head.truncated() && cutInLongJsonLine(head.text(), limits)) {
-                // JSON lines cut by the read inside a line too long to sample: read a line at a time instead, each
+            } else if (head.truncated() && cutInLongLine(head.text(), limits)) {
+                // Lines cut by the read inside a line too long to sample: read a line at a time instead, each
                 // too long to sample left out and said (seen in testing, 2026-12-03: chat audit lines holding
                 // multi-megabyte images read to the first image, 3 records of 30, with no word why).
                 sampled = wholeEvents(streamId, part, head, limits, PartSampler.Mode.LINES);
@@ -3393,10 +3396,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return false;
     }
 
-    // Whether a head that starts as a JSON object (JSON lines) was cut inside a line too long to sample: it holds no
-    // line end, or the read's cut back to its last line end dropped more than the longest event sampled.
-    private static boolean cutInLongJsonLine(final String text, final Limits limits) {
-        if (!startsAs(text, '{')) {
+    // Whether a head of lines (JSON lines, or lines of mixed formats: not a JSON array, nor XML) was cut inside a
+    // line too long to sample: it holds no line end, or the read's cut back to its last line end dropped more than
+    // the longest event sampled. Review #13 (2026-12-04): a long JSON line among syslog lines ended the read there,
+    // the lines past it never seen and nothing said, where JSON lines alone were read on past it.
+    private static boolean cutInLongLine(final String text, final Limits limits) {
+        if (startsAs(text, '[') || startsAs(text, '<') && !SYSLOG_PRIORITY.matcher(text).find()) {
             return false;
         }
         return text.indexOf('\n') < 0 || (long) limits.maxChars() - text.length() > limits.maxEventChars();
