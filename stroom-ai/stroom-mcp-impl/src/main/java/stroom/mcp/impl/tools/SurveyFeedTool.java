@@ -937,8 +937,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final List<Meta> sampleNow = windowRead != null && windowRead.kept() != null
                     ? windowRead.live()
                     : SurveySamples.streamsOf(this::find, feed, sampleKept);
+            final Map<String, Object> censusKinds = givenKinds == null && !"user".equals(keptKinds.get("by"))
+                    ? SurveyDoc.kindsWithinSourceTypes(sources.field())
+                    : null;
             return census(context, progress, new Census(feed, sampleKept, sampleNow, sources, attributes, state,
-                    peeked, kept, limits));
+                    peeked, kept, limits, censusKinds));
         }
         final Map<String, Object> kinds;
         if (givenKinds != null) {
@@ -1152,6 +1155,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             result.put(SourceTypeProfiles.STATE_KEY, new LinkedHashMap<>(census.sources().decision()));
         }
         result.put(SAMPLE, census.sample().reply());
+        if (census.kinds() != null) {
+            // The kinds of event are told apart within the source types: a decision by the field alone, nothing read.
+            result.put(SurveyDoc.KIND_FIELDS, census.kinds());
+        }
         final boolean complete = SourceTypeCensus.complete(next);
         final String build = census.records().build();
         result.put("coverage", "NOT COVERED: the source type census reads the build's sample first ("
@@ -1178,7 +1185,20 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         said.put("values_found", values.size());
         said.put("values", values.subList(0, Math.min(CENSUS_VALUES_SAID, values.size())));
         keptResult.put(SurveyDoc.CENSUS, said);
-        return withSourcesSaid(keptResult, build, census.feed());
+        final Map<String, Object> out = withSourcesSaid(keptResult, build, census.feed());
+        if (out.get(SourceTypeProfiles.STATE_KEY) instanceof final Map<?, ?> sourcesSaid
+            && sourcesSaid.containsKey("records_read_by_value")) {
+            // Each value's records as the census counted them over the sample, not this call's profiles (none).
+            final Map<String, Object> bySample = new LinkedHashMap<>(JsonValues.mapOrEmpty(sourcesSaid));
+            final Map<String, Long> top = new LinkedHashMap<>();
+            SourceTypeCensus.valueCounts(next).entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                    .limit(CENSUS_VALUES_SAID)
+                    .forEach(entry -> top.put(entry.getKey(), entry.getValue()));
+            bySample.put("records_read_by_value", top);
+            out.put(SourceTypeProfiles.STATE_KEY, bySample);
+        }
+        return out;
     }
 
     // One stream read for the census: each part's records (its head as the survey splits it, and windows further in
@@ -5147,8 +5167,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     }
 
     // What a source type census call works from: the feed, the build's sample and its streams now, the source type
-    // decision, the parts' meta attributes, the survey state, the heads read already, where the survey is kept, and
-    // how far each stream is read.
+    // decision, the parts' meta attributes, the survey state, the heads read already, where the survey is kept, how
+    // far each stream is read, and the kinds within the source types (null where the user chose a kind field).
     private record Census(String feed,
                           SurveySamples.Kept sample,
                           List<Meta> streams,
@@ -5157,7 +5177,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                           Map<String, Object> state,
                           Map<Long, RawHead> peeked,
                           SurveyRecords records,
-                          Limits limits) {
+                          Limits limits,
+                          Map<String, Object> kinds) {
 
     }
 
