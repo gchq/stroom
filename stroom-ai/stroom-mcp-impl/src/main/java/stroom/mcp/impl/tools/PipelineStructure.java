@@ -450,7 +450,7 @@ final class PipelineStructure {
                         : "a character that isn't printable")
                                       + ": such a character may not survive the pipeline (a Private Use Area "
                                       + "sentinel was blanked, seen 2026-12-02). Use a printable Control Picture "
-                                      + "(U+2400-U+243F) no value holds, e.g. \\u2400 (\u2400); profile_sample's "
+                                      + "(U+2400-U+243F) no value holds, e.g. \\u2400 (␀); profile_sample's "
                                       + "readers give one.");
             }
         }
