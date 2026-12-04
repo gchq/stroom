@@ -1026,7 +1026,14 @@ class McpAgentChat {
     /// @return What the model is given of it: the message, saying it was sent while the model worked and, if the tab
     /// the user attached was sent with it, that the tab may have changed.
     static String steerText(final AiChatMessage message) {
-        return STEER_PREFIX + message.getMessage() + (message.getAttachmentId() != null
+        return steerText(message, message.getMessage());
+    }
+
+    /// @param message A message the user sent to steer a run.
+    /// @param text    Its text as the model is given it (e.g. with a pasted list given as a note in a later turn).
+    /// @return What the model is given of it, as [#steerText(AiChatMessage)] with that text.
+    static String steerText(final AiChatMessage message, final String text) {
+        return STEER_PREFIX + text + (message.getAttachmentId() != null
                 ? "\n\n" + STEER_TAB_NOTE
                 : "");
     }

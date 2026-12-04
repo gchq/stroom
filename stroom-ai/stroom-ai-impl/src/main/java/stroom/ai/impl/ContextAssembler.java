@@ -624,9 +624,10 @@ public class ContextAssembler {
                             messages.add(new UserMessage(earlierTabNote(msg)
                                                          + SkillInvocations.expand(PastedLists.abbreviate(
                                     msg.getMessage(), pastedInThis))));
+                            // In a later turn, so its steering messages' pasted lists are given as notes.
                             messages.addAll(turnSteps(history.stream()
                                     .filter(message -> message.getTurnId() == unfinishedTurnId)
-                                    .toList()));
+                                    .toList(), true));
                             continue;
                         }
                         // Say which tools were used for the answer, so the model knows what it has already
@@ -681,7 +682,7 @@ public class ContextAssembler {
         if (question < 0) {
             return new ArrayList<>();
         }
-        return turnSteps(history.subList(question + 1, history.size()));
+        return turnSteps(history.subList(question + 1, history.size()), false);
     }
 
     /// @param history    All the messages in the chat, in order, ending with the question being answered.
@@ -718,10 +719,15 @@ public class ContextAssembler {
                 : 0;
     }
 
-    /// @param turn The messages of a turn, in order.
+    /// @param turn      The messages of a turn, in order.
+    /// @param laterTurn True if the turn is an earlier one being carried on, whose steering messages' pasted lists
+    ///                  are given as notes of where they were saved ([PastedLists#abbreviate]); false for the turn
+    ///                  being answered, whose are given in full.
     /// @return The turn's tool calls that have results, and anything the user added, in order, for the model.
     /// Calls made together, with what the model said as it made them, are given as one step.
-    private static List<ChatMessage> turnSteps(final List<AiChatMessage> turn) {
+    private static List<ChatMessage> turnSteps(final List<AiChatMessage> turn, final boolean laterTurn) {
+        // Where the lists pasted in the next steering message were saved.
+        final List<String> pastedPaths = new ArrayList<>();
         final List<ChatMessage> messages = new ArrayList<>();
         final Map<String, ToolResultRecord> results = new HashMap<>();
         for (final AiChatMessage message : turn) {
@@ -737,12 +743,16 @@ public class ContextAssembler {
             switch (message.getMessageType()) {
                 case STEER_MESSAGE -> {
                     step.end();
-                    messages.add(new UserMessage(McpAgentChat.steerText(message)));
+                    messages.add(new UserMessage(McpAgentChat.steerText(message, laterTurn
+                            ? PastedLists.abbreviate(message.getMessage(), pastedPaths)
+                            : message.getMessage())));
+                    pastedPaths.clear();
                 }
                 case ATTACHMENT -> {
                     // A list pasted in a message that steered the run, saved before it.
                     if (message.getAttachmentId() != null
                         && NullSafe.string(message.getMessage()).startsWith(PastedLists.DESCRIPTION)) {
+                        pastedPaths.add(AskStroomAIService.attachmentPath(message.getAttachmentId()));
                         step.end();
                         messages.add(new UserMessage(McpAgentChat.ATTACHED_WHILE_WORKING + PastedLists.savedNote(
                                 message.getMessage(), AskStroomAIService.attachmentPath(message.getAttachmentId()))));
