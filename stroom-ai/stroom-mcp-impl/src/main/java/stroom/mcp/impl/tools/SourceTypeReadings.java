@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.SourceTypeCombinations;
 import stroom.ai.impl.tools.sample.SourceTypeFields;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
@@ -25,9 +26,12 @@ import stroom.ai.impl.tools.sample.SourceTypeRows;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 /// How survey_feed takes a source type field the user gives or chooses: a field of the records, or a reading into
@@ -57,7 +61,20 @@ final class SourceTypeReadings {
             }
             final List<String> names = new ArrayList<>();
             records.forEach(record -> names.addAll(record.keySet()));
-            return names.stream().filter(name -> name.equalsIgnoreCase(given)).findFirst();
+            final Optional<String> own = names.stream().filter(name -> name.equalsIgnoreCase(given)).findFirst();
+            if (own.isPresent()) {
+                return own;
+            }
+            // A name the records don't have themselves, bare or dotted: the reading inside a held value that the
+            // records do have (decided 2026-12-04: `appender_ref` or `event.appender_ref`, with `event` a JSON
+            // string, is `event>appender_ref`), or, where it could be several, refused naming them.
+            final List<String> held = heldNamed(given, records);
+            if (held.size() > 1) {
+                throw new ToolRefusal(arg + " '" + given + "' is no field of the records themselves; inside the "
+                                      + "values their fields hold it could be " + held + ". Ask the user which "
+                                      + "they meant, and give it as written there.");
+            }
+            return held.stream().findFirst();
         }
         final Optional<String> problem = SourceTypeReading.problem(given);
         if (problem.isPresent()) {
@@ -92,6 +109,26 @@ final class SourceTypeReadings {
                                   + "the source, for each format it is held in.");
         }
         return spelt;
+    }
+
+    /// @param given   A name the user gave: bare (`appender_ref`) or dotted (`event.appender_ref`).
+    /// @param records The records, parsed.
+    /// @return The readings into held values the records have ([HeldText#expand]) that it names, ignoring case: by
+    /// their whole path read with `.` for `>`, or, for a bare name, by their last name; each once, in the order met.
+    static List<String> heldNamed(final String given, final List<Map<String, Object>> records) {
+        final String wanted = given.strip().toLowerCase(Locale.ROOT);
+        final Set<String> found = new LinkedHashSet<>();
+        for (final Map<String, Object> record : records) {
+            for (final String path : HeldText.expand(record).values().keySet()) {
+                final String dotted = path.replace(SourceTypeReading.HELD, ".").toLowerCase(Locale.ROOT);
+                final String last = path.substring(Math.max(path.lastIndexOf(SourceTypeReading.HELD),
+                        path.lastIndexOf('.')) + 1).toLowerCase(Locale.ROOT);
+                if (dotted.equals(wanted) || !wanted.contains(".") && last.equals(wanted)) {
+                    found.add(path);
+                }
+            }
+        }
+        return List.copyOf(found);
     }
 
     /// @param candidate A source type field candidate.

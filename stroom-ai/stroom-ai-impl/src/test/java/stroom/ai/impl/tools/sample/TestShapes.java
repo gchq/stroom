@@ -36,6 +36,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TestShapes {
 
     @Test
+    void aKindFieldInsideAHeldJsonStringSignsTheRecordsByItsValue() {
+        final Shapes shapes = new Shapes();
+        shapes.useKindFields(List.of("event.logger_name"));
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(IntStream.range(0, 4)
+                .mapToObj(i -> "{\"host\": \"h\", \"event\": \"{\\\"logger_name\\\": \\\"L" + (i % 2)
+                               + "\\\"}\"}")
+                .collect(Collectors.joining("\n")));
+
+        assertThat(shapes.signature(chunk, 0)).isEqualTo("fields:event,host | event.logger_name=L0");
+        assertThat(shapes.signature(chunk, 1)).isEqualTo("fields:event,host | event.logger_name=L1");
+    }
+
+    @Test
     void aRecordPreparedBeforehandIsSignedAsItWouldBeWhenAdded() {
         final RecordSplitter.Chunk json = RecordSplitter.split(IntStream.range(0, 6)
                 .mapToObj(i -> "{\"action\": \"a" + (i % 3) + "\", \"user\": \"u" + i + "\"}")

@@ -130,6 +130,12 @@ public final class KindFields {
     public static Choice choose(final List<Map<String, Object>> records) {
         final Map<String, List<String>> values = valuesByField(records);
         final List<Candidate> candidates = passing(values);
+        // The names inside the structured data the records' string fields hold (`event` a JSON string holding
+        // `logger_name`), as the source type field's candidates are (decided 2026-12-04): spelt as the draft reads
+        // them (`event.logger_name`), and chosen only where none of the records' own fields is a kind field.
+        final Map<String, List<String>> held = heldValuesByField(records, values.keySet());
+        final Set<String> recordFields = new LinkedHashSet<>(values.keySet());
+        recordFields.addAll(held.keySet());
         // Named like a kind field and with a value in most records: else the kinds it tells leave most records in
         // none (seen in testing, 2026-11-19: Pega's `operation`, on the SOAP third of the Integration records,
         // settled the choice, no form was shown, and the draft ended in one kind), so it is a candidate with the rest.
@@ -139,16 +145,51 @@ public final class KindFields {
                 .map(Candidate::field)
                 .toList();
         if (!named.isEmpty()) {
-            return new Choice(named, true, List.of(), Set.copyOf(values.keySet()));
+            return new Choice(named, true, List.of(), Set.copyOf(recordFields));
+        }
+        final List<String> heldNamed = passing(held).stream()
+                .filter(Candidate::named)
+                .filter(candidate -> inMost(candidate, records.size()))
+                .map(Candidate::field)
+                .toList();
+        if (!heldNamed.isEmpty()) {
+            return new Choice(heldNamed, true, List.of(), Set.copyOf(recordFields));
         }
         if (candidates.isEmpty()) {
-            return new Choice(List.of(), true, List.of(), Set.copyOf(values.keySet()));
+            return new Choice(List.of(), true, List.of(), Set.copyOf(recordFields));
         }
         final List<Candidate> ranked = new ArrayList<>(candidates);
         ranked.sort(Comparator.comparingInt(Candidate::records).reversed()
                 .thenComparingInt(candidate -> candidate.values().size()));
         final List<Candidate> shown = ranked.subList(0, Math.min(MAX_CANDIDATES, ranked.size()));
-        return new Choice(List.of(shown.getFirst().field()), false, List.copyOf(shown), Set.copyOf(values.keySet()));
+        return new Choice(List.of(shown.getFirst().field()), false, List.copyOf(shown), Set.copyOf(recordFields));
+    }
+
+    /// A kind field's value in a record: its own field's, or for a name inside the structured data a string field
+    /// holds, spelt as the draft reads it (`event.logger_name`, `event/Header/logger`), that held value's.
+    ///
+    /// @param parsed A record, parsed (flattened to dotted names), or null.
+    /// @param field  A kind field.
+    /// @return Its value, or null for none.
+    public static Object valueIn(final Map<String, Object> parsed, final String field) {
+        if (parsed == null) {
+            return null;
+        }
+        if (parsed.containsKey(field)) {
+            return parsed.get(field);
+        }
+        for (int at = field.length() - 1; at > 0; at--) {
+            final char c = field.charAt(at);
+            if ((c == '.' || c == '/') && parsed.get(field.substring(0, at)) instanceof String) {
+                final String rest = field.substring(at + 1).replace('/', '.');
+                final SourceTypeReading reading = SourceTypeReading.cached(field.substring(0, at)
+                                                                           + SourceTypeReading.HELD + rest);
+                return reading == null
+                        ? null
+                        : reading.valueOf(parsed);
+            }
+        }
+        return null;
     }
 
     /// Why a field can't tell the records' kinds of event apart, judged by its values as [#choose] judges them: a field
@@ -482,6 +523,35 @@ public final class KindFields {
                     if (!NIL.contains(text.toLowerCase(Locale.ROOT))) {
                         held.add(text);
                     }
+                }
+            });
+        }
+        return out;
+    }
+
+    // The values of the names inside the structured data the records' string fields hold (HeldText#expand), one held
+    // value deep, by the name the draft reads each by: a JSON or key=value name dotted after its field
+    // (`event.logger_name`), an XML one by its path (`event/Header/logger`). Names the records have themselves aside.
+    private static Map<String, List<String>> heldValuesByField(final List<Map<String, Object>> records,
+                                                              final Set<String> own) {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        for (final Map<String, Object> record : records) {
+            if (record == null) {
+                continue;
+            }
+            final HeldText.Expansion expansion = HeldText.expand(record);
+            expansion.values().forEach((path, value) -> {
+                final int step = path.indexOf(SourceTypeReading.HELD);
+                if (step < 0 || path.indexOf(SourceTypeReading.HELD, step + 1) >= 0) {
+                    return;
+                }
+                final String holder = path.substring(0, step);
+                final String inner = path.substring(step + 1);
+                final String name = HeldText.XML.equals(expansion.formats().get(holder))
+                        ? holder + "/" + inner.replace('.', '/')
+                        : holder + "." + inner;
+                if (!own.contains(name) && !NIL.contains(value.toLowerCase(Locale.ROOT))) {
+                    out.computeIfAbsent(name, k -> new ArrayList<>()).add(value);
                 }
             });
         }

@@ -269,7 +269,8 @@ public final class Shapes {
             return kindFields;
         }
         for (final Map<String, Object> parsed : chunk.parsed()) {
-            if (parsed != null && kindFields.stream().anyMatch(parsed::containsKey)) {
+            if (parsed != null && kindFields.stream().anyMatch(field -> parsed.containsKey(field)
+                                                                       || KindFields.valueIn(parsed, field) != null)) {
                 return kindFields;
             }
         }
@@ -341,7 +342,9 @@ public final class Shapes {
             final List<String> values = new ArrayList<>();
             columns.forEach(c -> values.add(c + "=" + ToolText.str(parsed == null
                     ? ""
-                    : parsed.getOrDefault(c, ""))));
+                    : parsed.containsKey(c)
+                            ? parsed.get(c)
+                            : Objects.requireNonNullElse(KindFields.valueIn(parsed, c), ""))));
             return "row:" + String.join(", ", values);
         }
         if (parsed != null) {
@@ -412,6 +415,16 @@ public final class Shapes {
                     || value instanceof BigInteger || value instanceof Boolean)
                 && ToolText.len(ToolText.str(value)) <= 60) {
                 naming.add(key + "=" + ToolText.str(value));
+            }
+        }
+        if (depth == 0 && kinds != null) {
+            // A kind field inside the structured data a string field holds (`event.logger_name` with `event` a JSON
+            // string): read there (decided 2026-12-04, KindFields considering held names).
+            for (final String kind : kinds) {
+                if (!parsed.containsKey(kind) && KindFields.valueIn(parsed, kind) instanceof final String value
+                    && ToolText.len(value) <= 60) {
+                    naming.add(kind + "=" + value);
+                }
             }
         }
         naming.sort(ToolText::compare);

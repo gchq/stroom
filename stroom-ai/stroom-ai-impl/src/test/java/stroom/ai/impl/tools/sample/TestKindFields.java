@@ -31,6 +31,41 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// draft made one 'other' rule.
 class TestKindFields {
 
+    @Test
+    void aKindFieldInsideAHeldJsonStringIsChosenWhereNoneOfTheRecordsOwnIs() {
+        // Seen in user testing (2026-12-04): Splunk HEC records whose `event` is a JSON string, their kinds in its
+        // logger_name; the records' own fields named none.
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("time", String.valueOf(1_764_583_200 + i));
+            record.put("host", "pega-" + (i % 3));
+            record.put("event", "{\"logger_name\": \"com.x.L" + (i % 4) + "\", \"user\": \"u" + i + "\"}");
+            records.add(record);
+        }
+
+        final KindFields.Choice choice = KindFields.choose(records);
+
+        assertThat(choice.fields()).containsExactly("event.logger_name");
+        assertThat(choice.certain()).isTrue();
+        assertThat(choice.recordFields()).contains("event", "event.logger_name", "event.user");
+        assertThat(KindFields.valueIn(records.get(1), "event.logger_name")).isEqualTo("com.x.L1");
+        assertThat(KindFields.valueIn(records.get(1), "host")).isEqualTo("pega-1");
+        assertThat(KindFields.valueIn(records.get(1), "event.nothing")).isNull();
+        assertThat(KindFields.valueIn(null, "host")).isNull();
+    }
+
+    @Test
+    void theRecordsOwnKindFieldStillComesBeforeAHeldOne() {
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            records.add(Map.of("action", "a" + (i % 3), "payload", "{\"logger_name\": \"L" + (i % 4)
+                                                                  + "\", \"user\": \"u" + i + "\"}"));
+        }
+
+        assertThat(KindFields.choose(records).fields()).containsExactly("action");
+    }
+
     private static final List<String> ACTS = List.of("allow", "quarantine", "reject");
     // Pega's loggers: Java class names, some well past 80 characters.
     private static final List<String> PEGA_LOGGERS = List.of(
