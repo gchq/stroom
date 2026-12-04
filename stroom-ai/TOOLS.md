@@ -4894,9 +4894,24 @@ child task of it (`Survey stream <id>`), shown under it in Server Tasks and stop
 1 MB stream's format took about 215 ms of its read, splitting it by the format known about 30 ms. Where a part is longer than its head and its format is one record a line (delimited, JSON lines, key=value,
 CEF, CRI, unknown text, and mixed lines whose records are each one line), up to 8 windows of 250,000 characters spread to the part's end are read too
 (`StreamReader.readWindows`), their records placed where they are, so a kind of event deep in a big stream can still be
-found. The survey's format is decided over its lines together (2026-12-03, `SurveyFormat`): parts too short to tell
-their own (delimited or unknown text, fewer than 10 lines) are read as it (`format_note`), never skipped; a part of
-another format told surely is skipped and said.
+found. Every part is read in its own format (2026-12-04, a format per source type; `SurveyFormats`, the one decision
+seeded from the survey state and shared with the workers): a feed whose sources write different envelopes (JSON
+arrays and delimited lines, say) has each part's records read and signed as written, never skipped for another
+format than the survey's first; the call's `format` is the first format whose records it counted (within a build's
+scope, its group's, kept from the scope's source types' envelopes), and `formats` counts each one's records where
+there is more than one (kept in the survey doc). Parts too short to tell their own (delimited or unknown text, fewer
+than 10 lines) are read as the line format decided over the lines together (`format_note`). The survey's kind fields
+sign a part only where its records hold them (a part of another envelope is signed by its own names). The first
+stream with records tells the workers what later streams are split by, and whether its first part was a JSON array:
+then a later part is probed (its first 1,000 characters) and, a JSON array cut by the read, read once as its whole
+events (`PartSampler`) rather than its head read first and the part read again. Outside a build's scope, a worker
+signs (`Shapes.prepare`, any signature but a text template's) and profiles (`SourceTypeProfiles.observe`) the records
+it read, merged in stream order on the call's thread, so the survey is the same however many workers read (2026-12-04:
+profiling took about 1.1 s a 3 MB stream on the call's thread). A head of lines (not a JSON array, nor XML) cut by the
+read inside a line too long to sample is read a line at a time, each such line left out and said, whether JSON lines
+or lines of mixed formats (review #13, 2026-12-04). A call runs within the session's query time limit
+(`queryTimeLimit`, 2 minutes), not its tool time limit (decided 2026-12-04: with 30 s a call read 15 to 20 streams of
+3 MB).
 
 **Coverage.** A call is `saturated` when a call with known shapes reads a full `max_streams` with nothing new, when
 fewer streams were left to pick than asked (the feed's last ones), or when the given `stream_ids` were all read. The
@@ -4942,7 +4957,8 @@ starts); a time that isn't ISO; a window with `stream_ids`, `find` or `max_strea
 window. A window holding more than the most a sample reads (`ai.sampling.surveyMaxStreams`, default 1,000; it was
 refused past 5,000) has that many read, spread evenly over its time (`SurveySamples.spread`: the first stream of each
 of that many equal slices of it, the newest in place of the last slice's first, then, where slices held none, the rest
-spread through those left; past 10,000 streams, one found in each slice by its own search), and says so (`window`'s
+spread through those left; past 10,000 streams, listed a page of 10,000 at a time and spread in memory, review #17,
+2026-12-04), and says so (`window`'s
 `streams_in_window`; `coverage`: `every one of the 1,000 stream(s) spread over the 2,345 created in ...`).
 
 **The build's sample** (decided by the user, 2026-12-03; seen in user testing: a 24-hour window of about 1,000
@@ -5040,7 +5056,8 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
   held values, below: its step `>` written `&gt;` or `&#62;` is read as `>`, the only entities so read
   (`SourceTypeReading.plain`), and `source_type_field_note` says to write `>` plainly), `aggregated`
   (below); `find` (a registry row's name, below); `from`, `to` or `latest_hours` (a window of time, above).
-* **Returns**: `feed`, `format`, `time_range`, `streams_read`, `records_read`, `records_in` (an XML document's root
+* **Returns**: `feed`, `format`, `formats` (the records read in each envelope format, where more than one),
+  `time_range`, `streams_read`, `records_read`, `records_in` (an XML document's root
   with its namespace, which the examples inherit), `saturated`, `coverage`, `per_stream` (each stream's records,
   parts, `parts_read` (a stream of several), `head_only`, `new_shapes`, `windows`, and any undecodable bytes), `quoted_newlines`, `kinds` (each field
   naming the kind of event, up to 5, with `distinct` (its values), `left_out` (those not shown) and `values`: how many
@@ -5116,7 +5133,13 @@ better by 0.1. The form says
 each held candidate's formats and its records with no value; without forms each candidate gives `formats` and
 `no_value`, and `held` says how readings work. A reading the user gives is checked (`SourceTypeReadings`): its syntax
 (refused saying why), its fields spelt as the records spell them, and refused when it reads no value from any record
-read (naming the held formats seen). Records with no value are the `(no value)` row's (`record_source_types`).
+read (naming the held formats seen). Of readings tried in turn, one naming a field none of the records read has is
+kept as given, so long as another is theirs: a feed of several envelopes names its source type per format
+(`sourcetype | LogType`, 2026-12-04). A bare or dotted name the records don't have themselves (`appender_ref`,
+`event.appender_ref`, with `event` a JSON string) is the held reading the records do have (`event>appender_ref`),
+or, where it could be several, refused naming them (2026-12-04). Each source type keeps the envelope formats its
+records were read in (`envelopes`; its format the commonest), and where the feed's differ the result's
+`source_types` gives `formats_by_value`. Records with no value are the `(no value)` row's (`record_source_types`).
 
 **A combination of readings.** Where only two fields together tell the source (the wrapper's `system` and, inside
 the held `event`, `logger_name`), the field is their readings joined by ` + ` (`system + event>logger_name`, at most
@@ -5232,7 +5255,11 @@ combination's `name = part + part`). Each row's profile is the sum of its values
 records and bytes read and their shares, an estimate scaled to the streams read, per day, streams seen, formats and
 failures, fields (the wrapper's aside) with fill rates, shapes and the commonest's share, top kinds, levels, signals
 each with what it rests on, a suggested category (security audit, operational, network, diagnostic noise) with a
-confidence, examples; and `rests_on` (`not seen in the N records read`, `from only N of ...`). The first call returns
+confidence, examples; and `rests_on` (`not seen in the N records read`, `from only N of ...`). Where the feed's
+source types were read in more than one envelope format, each profile gives its `envelope` (its records' commonest),
+shown first in the table's and the scope form's formats (`delimited envelope; json`); a group chosen of source types
+in different envelopes is written, with a `warning` (also leading the hint) that one pipeline can't parse both and to
+make them separate groups (decided 2026-12-04). The first call returns
 `needs_review` with the table, its `review_id` and the rows as confirmed; called again with `reviewed`, those rows
 and `group` (the name the agent suggests), the user chooses in a form which source types go in the build's source type
 group and what it is called (decided 2026-11-13: one source type group a build, any number of source types). The form
