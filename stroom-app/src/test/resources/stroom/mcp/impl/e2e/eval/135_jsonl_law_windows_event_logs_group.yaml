@@ -8,10 +8,11 @@ capabilities: [aggregated_feeds, source_types, held_xml, nesting]
 # template's insertion strings (%1, %2...); and a Binary. ParameterXml repeats EventData's values as unnamed Param
 # siblings with no root element (not one XML document). Type is the source type field (case 133 says why); the
 # group, Windows event logs, holds Event; the other 473 records are passed over. Decided (2026-12-01): a Data per item
-# named by its Name; an unnamed item named by its place, param1, param2... as the provider's message template numbers
-# them (and as Service Control Manager names its own); every item's value, in order; held XML read as standalone XML
-# is. The traps: the DataItem wrapper read as the event (its type, time and sourceHealthServiceId); the unnamed Data
-# given one value (the first) or one Name for all; ParameterXml read as well (every value twice) or refused as XML.
+# named by its Name; every item's value, in order; held XML read as standalone XML is. Revised 2026-12-04 (the user):
+# unnamed items aren't named by their place (param1, param2...: that would name every unnamed list so, a group's
+# members say); they stay one repeated Data, Data, a value an item. The traps: the DataItem wrapper read as the event
+# (its type, time and sourceHealthServiceId); the unnamed Data given one value (the first) or one Name for all;
+# ParameterXml read as well (every value twice) or refused as XML.
 request: >
   Onboard the Windows System and Application log events in our Azure Log Analytics export (in Stroom already: the
   export's blobs arrive as parts of streams, a table a part). Build one group called "Windows event logs" of the Event
@@ -21,7 +22,7 @@ user_knows: >
   exactly one source type, Event; SecurityEvent, AuditLogs, CommonSecurityLog and Syslog are for later builds
   (parked), and their records being passed over is expected, not errors. Source and EventID say which event it is.
   EventData is the event's XML inside a DataItem the agent adds: its Data are the event's values, named or (older
-  providers) unnamed, in their order; every one is wanted, an unnamed one named by its place (param1, param2...).
+  providers) unnamed, in their order; every one is wanted, the unnamed ones kept as the repeated Data they are.
   ParameterXml holds the same values again: leave it out. UserName is the account the event ran as, DOMAIN\user, N/A
   for none. "(NULL)" means none. The system is Windows. RenderedDescription is the event's message.
   The environment is Eval. The group's Generator is its own, not the feed's common one: each record's Source, what
@@ -44,8 +45,8 @@ expected:
   # other tables' records translated: in none.
   forbidden_texts: [System.XmlData, "<Param>sa</Param>", Microsoft-Windows-Security-Auditing, Add member to group, Palo Alto Networks]
   data:
-    # A classic provider's unnamed items, named by their place.
-    - {at: "EventDetail/Process", name: param7, value: c0000005, every: false}
+    # A classic provider's unnamed items, one repeated Data, a value an item.
+    - {at: "EventDetail/Process", name: Data, value: c0000005, every: false}
     - {at: "EventDetail/Process|EventDetail/Install", name: Binary, every: false}
     - {at: "EventDetail/Install", name: ImagePath, value: "%SystemRoot%\\PSEXESVC.exe", every: false}
     - {at: "EventDetail/Alert", name: QueryName, value: updates.example.com, every: false}
@@ -116,14 +117,14 @@ reference:
           - {path: EventDetail/Authenticate/Data, data_name: EventID, field: EventID}
           - {path: EventDetail/Authenticate/Data, data_name: EventLog, field: EventLog}
           - {path: EventDetail/Authenticate/Data, data_name: EventLevelName, field: EventLevelName}
-          # The insertion strings, unnamed: %1 the login, %2 the reason, %3 the client.
+          # The insertion strings, unnamed: %1 the login, %2 the reason, %3 the client; all of them one repeated
+          # Data.
           - {path: EventSource/User/Id, field: "EventData/DataItem/EventData/Data[1]"}
           - {path: EventSource/Client/IPAddress, field: client_ip}
           - {path: EventDetail/Authenticate/Action, value: Logon}
           - {path: EventDetail/Authenticate/User/Id, field: "EventData/DataItem/EventData/Data[1]"}
           - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
-          - {path: EventDetail/Authenticate/Data, data_name: param2, field: "EventData/DataItem/EventData/Data[2]"}
-          - {path: EventDetail/Authenticate/Data, data_name: param3, field: "EventData/DataItem/EventData/Data[3]"}
+          - {path: EventDetail/Authenticate/Data, data_name: Data, field: EventData/DataItem/EventData/Data, repeat: true}
           - {path: EventDetail/Authenticate/Data, data_name: Binary, field: EventData/DataItem/EventData/Binary}
       - name: service_state
         when: [{field: Source, equals: Service Control Manager}, {field: EventID, equals: '7036'}]
@@ -158,26 +159,14 @@ reference:
           - {path: EventDetail/Process/Data, data_name: EventID, field: EventID}
           - {path: EventDetail/Process/Data, data_name: EventLog, field: EventLog}
           - {path: EventDetail/Process/Data, data_name: EventLevelName, field: EventLevelName}
-          # The insertion strings, unnamed: %1 the application, %9 its process id, %11 its path; the others
-          # a Data each, named by its place.
+          # The insertion strings, unnamed: %1 the application, %9 its process id, %11 its path; all of them one
+          # repeated Data.
           - {path: EventDetail/Process/Type, value: Application}
           - {path: EventDetail/Process/Action, value: Terminate}
           - {path: EventDetail/Process/Command, field: "EventData/DataItem/EventData/Data[11]"}
           - {path: EventDetail/Process/ProcessId, field: "EventData/DataItem/EventData/Data[9]"}
           - {path: EventDetail/Process/Outcome/Success, value: "false"}
-          - {path: EventDetail/Process/Data, data_name: param1, field: "EventData/DataItem/EventData/Data[1]"}
-          - {path: EventDetail/Process/Data, data_name: param2, field: "EventData/DataItem/EventData/Data[2]"}
-          - {path: EventDetail/Process/Data, data_name: param3, field: "EventData/DataItem/EventData/Data[3]"}
-          - {path: EventDetail/Process/Data, data_name: param4, field: "EventData/DataItem/EventData/Data[4]"}
-          - {path: EventDetail/Process/Data, data_name: param5, field: "EventData/DataItem/EventData/Data[5]"}
-          - {path: EventDetail/Process/Data, data_name: param6, field: "EventData/DataItem/EventData/Data[6]"}
-          - {path: EventDetail/Process/Data, data_name: param7, field: "EventData/DataItem/EventData/Data[7]"}
-          - {path: EventDetail/Process/Data, data_name: param8, field: "EventData/DataItem/EventData/Data[8]"}
-          - {path: EventDetail/Process/Data, data_name: param10, field: "EventData/DataItem/EventData/Data[10]"}
-          - {path: EventDetail/Process/Data, data_name: param12, field: "EventData/DataItem/EventData/Data[12]"}
-          - {path: EventDetail/Process/Data, data_name: param13, field: "EventData/DataItem/EventData/Data[13]"}
-          - {path: EventDetail/Process/Data, data_name: param14, field: "EventData/DataItem/EventData/Data[14]"}
-          - {path: EventDetail/Process/Data, data_name: param15, field: "EventData/DataItem/EventData/Data[15]"}
+          - {path: EventDetail/Process/Data, data_name: Data, field: EventData/DataItem/EventData/Data, repeat: true}
       - name: software_installed
         when: [{field: Source, equals: MsiInstaller}, {field: EventID, equals: '11707'}]
         fields:
@@ -188,13 +177,8 @@ reference:
           - {path: EventSource/User/Id, field: UserName, transform: strip_domain}
           - {path: EventSource/User/Domain, field: UserName, transform: domain}
           - {path: EventDetail/Install/Software/Name, field: product}
-          - {path: EventDetail/Install/Data, data_name: param1, field: "EventData/DataItem/EventData/Data[1]"}
-          - {path: EventDetail/Install/Data, data_name: param2, field: "EventData/DataItem/EventData/Data[2]"}
-          - {path: EventDetail/Install/Data, data_name: param3, field: "EventData/DataItem/EventData/Data[3]"}
-          - {path: EventDetail/Install/Data, data_name: param4, field: "EventData/DataItem/EventData/Data[4]"}
-          - {path: EventDetail/Install/Data, data_name: param5, field: "EventData/DataItem/EventData/Data[5]"}
-          - {path: EventDetail/Install/Data, data_name: param6, field: "EventData/DataItem/EventData/Data[6]"}
-          - {path: EventDetail/Install/Data, data_name: param7, field: "EventData/DataItem/EventData/Data[7]"}
+          # Its insertion strings, unnamed: one repeated Data.
+          - {path: EventDetail/Install/Data, data_name: Data, field: EventData/DataItem/EventData/Data, repeat: true}
           - {path: EventDetail/Install/Data, data_name: Binary, field: EventData/DataItem/EventData/Binary}
       - name: name_resolution_timeout
         when: [{field: Source, equals: Microsoft-Windows-DNS-Client}, {field: EventID, equals: '1014'}]
