@@ -720,8 +720,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
     }
 
     // Whether a feed scope's default stream type is Events: the pipeline indexes them.
-    // The build's survey sample as a filter's scope: a number of streams, by their ids; a period, as a feed scope over
-    // its ends (no earlier than the window the survey read). Empty for a pipeline in no build, or a build with no
+    // The build's survey sample as a filter's scope: a number of streams, or a period spread over, by their ids; a
+    // period whose every stream is sampled, as a feed scope over its ends (no earlier than the window the survey
+    // read). Empty for a pipeline in no build, or a build with no
     // sample; refused for a build with samples of several feeds, which are named.
     private Optional<BuildSample> buildSample(final DocRef ref) {
         final String build = plan.buildOf(ref).orElse(null);
@@ -741,7 +742,9 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
             // first.
             return Optional.of(new BuildSample(List.of(), only.getKey(), FeedSampling.iso(0), null, said));
         }
-        if (SurveySamples.STREAMS.equals(kept.kind()) || SurveySamples.ALL.equals(kept.kind())) {
+        // A period spread over (more streams than the sample reads): exactly the streams sampled (decided by the
+        // user, 2026-12-04), not the feed over its ends, most of whose streams the survey never read.
+        if (SurveySamples.STREAMS.equals(kept.kind()) || SurveySamples.ALL.equals(kept.kind()) || kept.spread()) {
             if (kept.ids().isEmpty()) {
                 return Optional.empty();
             }

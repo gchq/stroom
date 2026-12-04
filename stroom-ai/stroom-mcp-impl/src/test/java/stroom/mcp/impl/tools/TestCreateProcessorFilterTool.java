@@ -189,6 +189,57 @@ class TestCreateProcessorFilterTool {
         assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope"))).startsWith("feed ACME");
     }
 
+    // Decided by the user (2026-12-04): a period holding more streams than the sample reads (spread over it) is
+    // processed as exactly the streams sampled, not the feed over the whole period, most of whose streams were never
+    // surveyed.
+    @Test
+    void theBuildsSpreadSampleOfAPeriodIsProcessedAsItsStreams() {
+        translationInBuild(true);
+        final long from = ProcessingWorld.FEED_MADE + 20L * DAY;
+        for (final long id : List.of(13L, 15L)) {
+            w.stream(Meta.builder().id(id).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                    .createMs(from + DAY / 2 + id).build());
+        }
+        final Map<String, Object> sample = new LinkedHashMap<>();
+        sample.put(SurveySamples.KIND, SurveySamples.PERIOD);
+        sample.put(SurveySamples.HOURS, 24);
+        sample.put(SurveySamples.COUNT, 2);
+        sample.put(SurveySamples.IN_SCOPE, 2_000);
+        sample.put(SurveySamples.IDS, List.of(13, 15));
+        sample.put(SurveySamples.SAID, "the 24 hours to the newest stream");
+        sample.put(SurveySamples.ENDS, Map.of("from", Instant.ofEpochMilli(from).toString(), "from_exclusive", true,
+                "to", Instant.ofEpochMilli(from + DAY).toString(), "said", "the 24 hours to the newest stream"));
+        w.world.records().rememberSurveySample(ProcessingWorld.BUILD, "ACME", sample);
+
+        final Gated gated = gatedThrough(Map.of());
+
+        assertThat(details(gated.gates().getFirst()).get("scope")).isEqualTo("streams [13, 15]");
+    }
+
+    // A period whose every stream the sample reads keeps the feed over its ends: streams arriving in it later are
+    // the period's too.
+    @Test
+    void theBuildsWholeSampleOfAPeriodKeepsTheFeedOverItsEnds() {
+        translationInBuild(true);
+        final long from = ProcessingWorld.FEED_MADE + 20L * DAY;
+        w.stream(Meta.builder().id(13).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(from + DAY / 2).build());
+        final Map<String, Object> sample = new LinkedHashMap<>();
+        sample.put(SurveySamples.KIND, SurveySamples.PERIOD);
+        sample.put(SurveySamples.HOURS, 24);
+        sample.put(SurveySamples.COUNT, 1);
+        sample.put(SurveySamples.IN_SCOPE, 1);
+        sample.put(SurveySamples.IDS, List.of(13));
+        sample.put(SurveySamples.SAID, "the 24 hours to the newest stream");
+        sample.put(SurveySamples.ENDS, Map.of("from", Instant.ofEpochMilli(from).toString(), "from_exclusive", true,
+                "to", Instant.ofEpochMilli(from + DAY).toString(), "said", "the 24 hours to the newest stream"));
+        w.world.records().rememberSurveySample(ProcessingWorld.BUILD, "ACME", sample);
+
+        final Gated gated = gatedThrough(Map.of());
+
+        assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope"))).startsWith("feed ACME");
+    }
+
     // Decided by the user (2026-12-04): every build has a sample; a feed it made, or of few streams, has all of them.
     @Test
     void theBuildsSampleOfEveryStreamIsProcessedAsTheWholeFeed() {

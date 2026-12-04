@@ -654,6 +654,13 @@ class SurveySamples {
                     StreamTypeNames.RAW_EVENTS);
         }
 
+        /// @return Whether it is a period holding more streams than it reads, those it reads spread over it (decided
+        /// by the user, 2026-12-04: such a sample is processed as exactly its streams, not the feed over the period).
+        boolean spread() {
+            return PERIOD.equals(kind) && !ids.isEmpty() && kept.get(IN_SCOPE) instanceof final Number inScope
+                   && inScope.longValue() > streams;
+        }
+
         /// @return Whether the user stopped the sample early (survey_feed accept_as_is).
         boolean stoppedEarly() {
             return kept.get(STOPPED_EARLY) != null;
