@@ -544,6 +544,45 @@ public final class RecordSplitter {
         return records.stream().map(written).toList();
     }
 
+    /// The container a part holds its records in, with [#RECORDS_PLACE] where they go: a JSON array's brackets, the
+    /// object wrapping the array (its key kept), an XML document's root element; null for a part whose records stand
+    /// alone (lines, XML fragments). Records split from the part and written back in it ([#inContainer]) read as the
+    /// part does (2026-12-04: a JSON array's records read back bare, as JSON lines).
+    ///
+    /// @param text  The part's text, as split.
+    /// @param chunk Its records.
+    /// @return The container, or null.
+    public static String container(final String text, final Chunk chunk) {
+        if (JSON_ARRAY.equals(chunk.format())) {
+            return "[" + RECORDS_PLACE + "]";
+        }
+        if (JSON_OBJECT.equals(chunk.format())) {
+            final Map.Entry<String, List<Object>> wrapped = SampleProfiler.wrappedRecords(ToolText.rstrip(
+                    ToolText.lstrip(StroomInput.asParsed(text), "\uFEFF\r\n ")));
+            return wrapped == null
+                    ? null
+                    : "{" + ToolJson.dumps(wrapped.getKey()) + ": [" + RECORDS_PLACE + "]}";
+        }
+        return XML.equals(chunk.format())
+                ? chunk.root()
+                : null;
+    }
+
+    /// Records written back in their part's container ([#container]): a JSON container's items comma separated,
+    /// an XML root's elements a line each.
+    ///
+    /// @param container The container, with [#RECORDS_PLACE] where the records go.
+    /// @param records   The records' texts, as split.
+    /// @return The text.
+    public static String inContainer(final String container, final List<String> records) {
+        final String separator = container.startsWith("<")
+                ? "\n"
+                : ",\n";
+        final int at = container.indexOf(RECORDS_PLACE);
+        return container.substring(0, at) + String.join(separator, records)
+               + container.substring(at + RECORDS_PLACE.length());
+    }
+
     /// One record of a chunk read as XML: an XML document's record inside its root's tags ([Chunk#root()]), so the
     /// namespaces it inherits are declared (its text, the stream's own, doesn't declare them); any other record
     /// read as it is.

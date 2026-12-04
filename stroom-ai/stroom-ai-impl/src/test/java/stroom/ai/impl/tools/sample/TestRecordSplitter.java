@@ -32,6 +32,34 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestRecordSplitter {
 
     @Test
+    void recordsWrittenBackInTheirContainerSplitAsThePartDid() {
+        final List<String> parts = List.of("[{\"a\": 1},\n{\"a\": 2,\n \"b\": [1, 2]}]",
+                "﻿{\"events\": [{\"a\": 1}, {\"a\": 2}], \"next\": \"x\"}",
+                "<?xml version=\"1.0\"?>\n<Events xmlns=\"urn:e\">\n<Event><Id>1</Id></Event>\n<Event><Id>2</Id>"
+                + "</Event>\n</Events>\n");
+        for (final String text : parts) {
+            final RecordSplitter.Chunk chunk = RecordSplitter.split(text);
+            final String container = RecordSplitter.container(text, chunk);
+
+            final RecordSplitter.Chunk again = RecordSplitter.split(RecordSplitter.inContainer(container,
+                    chunk.records().subList(1, 2)));
+
+            assertThat(again.format()).isEqualTo(chunk.format());
+            assertThat(again.records()).containsExactly(chunk.records().get(1));
+        }
+        assertThat(RecordSplitter.container("{\"events\": [{\"a\": 1}, {\"a\": 2}]}", RecordSplitter.split(
+                "{\"events\": [{\"a\": 1}, {\"a\": 2}]}"))).isEqualTo("{\"events\": [{records}]}");
+    }
+
+    @Test
+    void partsWhoseRecordsStandAloneHaveNoContainer() {
+        for (final String text : List.of("{\"a\": 1}\n{\"a\": 2}\n", "<E><Id>1</Id></E>\n<E><Id>2</Id></E>\n",
+                "2026-12-04 a=1\n2026-12-04 a=2\n")) {
+            assertThat(RecordSplitter.container(text, RecordSplitter.split(text))).isNull();
+        }
+    }
+
+    @Test
     void aSingleJsonLineIsJsonLinesNotDelimited() {
         // Seen in the many-feeds e2e (2026-11-25): a dormant feed's only stream, one JSON object on one line, was
         // surveyed as delimited text (its commas and colons read as columns).

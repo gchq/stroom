@@ -525,6 +525,23 @@ public class TestStreamReader {
     }
 
     @Test
+    void recordsSplitFromAContainerSayTheContainer() {
+        // 2026-12-04: a JSON array's records read back bare, as JSON lines; the container lets them be written back.
+        world.addRaw(7, "[{\"a\": 1},\n {\"a\": 2},\n {\"a\": 3}]");
+        world.addRaw(8, "{\"Records\": [{\"a\": 1}, {\"a\": 2}], \"next\": null}");
+        world.addRaw(9, "<Events xmlns=\"urn:e\">\n<Event><Id>1</Id></Event>\n<Event><Id>2</Id></Event>\n</Events>");
+        world.addRaw(10, "{\"a\": 1}\n{\"a\": 2}\n");
+
+        assertThat(reader.splitRaw(7, 1, 1, 60_000)).containsEntry(StreamReader.CONTAINER, "[{records}]")
+                .containsEntry("records", List.of("{\"a\": 2}"));
+        assertThat(reader.splitRaw(8, 0, 1, 60_000)).containsEntry(StreamReader.CONTAINER,
+                "{\"Records\": [{records}]}");
+        assertThat(reader.splitRaw(9, 0, 1, 60_000)).containsEntry(StreamReader.CONTAINER,
+                "<Events xmlns=\"urn:e\">\n{records}\n</Events>");
+        assertThat(reader.splitRaw(10, 0, 1, 60_000)).doesNotContainKey(StreamReader.CONTAINER);
+    }
+
+    @Test
     void aStreamOfOneRecordIsNotSplit() {
         world.addRaw(7, "just one line of text");
 

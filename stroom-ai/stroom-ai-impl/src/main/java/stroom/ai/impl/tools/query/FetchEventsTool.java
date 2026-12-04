@@ -543,6 +543,8 @@ public class FetchEventsTool extends AbstractWorkspaceTool {
                     limit);
             if (split != null) {
                 result.putAll(split);
+                // The records' container is for reading records back in it, not the agent's.
+                result.remove(StreamReader.CONTAINER);
                 records = castList(split.get("records"));
                 if (records.isEmpty()) {
                     return result;

@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.sample.PartSampler;
+import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.streams.StreamCharsets;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -365,8 +366,11 @@ class SampleStreamTexts {
     }
 
     /// Records read where a survey found them (its shapes' examples), each as the stream holds it: a text a stream's
-    /// part of its records a line each, after the part's header line where it has one (delimited text's). A record
-    /// that isn't one line (XML, records over several lines) can't be read alone, and is said, not read.
+    /// part of its records a line each, after the part's header line where it has one (delimited text's); or, for a
+    /// part holding its records in a container (a JSON array, the array an object wraps them in, an XML document's
+    /// root), its records written back in that container, so they read as the stream's other texts do (2026-12-04:
+    /// a JSON array's examples read back as bare JSON lines, and the draft over both read them as neither). A record
+    /// that isn't one line, outside a container, can't be read alone, and is said, not read.
     ///
     /// @param records The records, by stream, part and index in the part (as a survey's locations give them).
     /// @return Their texts by name, as [#read] names them, and notes on those not read.
@@ -380,7 +384,9 @@ class SampleStreamTexts {
         final List<String> notes = new ArrayList<>();
         records.forEach((streamId, parts) -> parts.forEach((part, indexes) -> {
             final List<String> lines = new ArrayList<>();
+            final List<String> contained = new ArrayList<>();
             String header = null;
+            String container = null;
             String name = "stream " + streamId + " part " + part;
             try {
                 if (streamReader.partCount(streamId) <= 1) {
@@ -394,12 +400,21 @@ class SampleStreamTexts {
                     if (split != null && split.get("header") instanceof final String line) {
                         header = line;
                     }
+                    if (split != null && split.get(StreamReader.CONTAINER) instanceof final String held) {
+                        container = held;
+                        contained.addAll(found);
+                        continue;
+                    }
                     found.stream().filter(record -> record.indexOf('\n') < 0 && record.indexOf('\r') < 0)
                             .forEach(lines::add);
                 }
             } catch (final RuntimeException e) {
                 LOGGER.debug(() -> LogUtil.message("Records of stream {} part {} not read: {}", streamId, part,
                         e.getMessage()));
+            }
+            if (container != null && !contained.isEmpty()) {
+                texts.put(name, RecordSplitter.inContainer(container, contained) + "\n");
+                return;
             }
             if (lines.isEmpty()) {
                 notes.add(name + ": its example records " + indexes + " can't be read alone (not one line each)");

@@ -106,6 +106,9 @@ public class StreamReader {
 
     /// What the data viewer says of a stream with bytes its feed's character set can't decode.
     public static final String UNDECODABLE = "Unable to decode";
+    /// The key, in [#splitRaw(long, int, int, int, int)]'s result, of the container the part holds its records in
+    /// ([RecordSplitter#container]): a JSON array, the object wrapping one, an XML document's root.
+    public static final String CONTAINER = "container";
     /// How long a raw stream's text is kept between calls: a stream never changes, and the same sample is read on
     /// every attempt at a mapping (seen: a hundred attempts, each reading it from Stroom again).
     static final long SAMPLE_TTL_MS = 900_000L;
@@ -1051,8 +1054,8 @@ public class StreamReader {
     /// @param first    The zero-based index of the first record.
     /// @param count    The most records.
     /// @param budget   The most characters of record data.
-    /// @return `records`, `total_records`, any `header`, `records_are` and any `hint`; or null when it holds only one
-    /// record after all, or its text can't be split.
+    /// @return `records`, `total_records`, any `header`, any [#CONTAINER], `records_are` and any `hint`; or null
+    /// when it holds only one record after all, or its text can't be split.
     public Map<String, Object> splitRaw(final long streamId,
                                         final int part,
                                         final int first,
@@ -1107,6 +1110,10 @@ public class StreamReader {
         // records and given nowhere, so the fields a translation never reads couldn't be named).
         if (chunk.header() != null) {
             result.put("header", chunk.header());
+        }
+        final String container = RecordSplitter.container(text, chunk);
+        if (container != null) {
+            result.put(CONTAINER, container);
         }
         result.put("records_are", "split from the stream's text (" + chunk.format()
                                   + (chunk.header() != null

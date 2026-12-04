@@ -351,6 +351,35 @@ class TestSampleStreamTexts {
     }
 
     @Test
+    void exampleRecordsOfAStreamHoldingThemInAContainerAreWrittenBackInIt() {
+        // 2026-12-04 (TestE2eExistingFeed): a JSON array's examples read back as bare JSON lines beside the other
+        // streams' arrays, so the draft over both read neither, and the catalogue read no record.
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.partCount(Mockito.anyLong())).thenReturn(1);
+        Mockito.when(reader.splitRaw(7L, 0, 1, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
+                "records", List.of("{\"user\": \"bob\",\n \"action\": \"passwd_change\"}"),
+                StreamReader.CONTAINER, "[{records}]"));
+        Mockito.when(reader.splitRaw(7L, 0, 4, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
+                "records", List.of("{\"user\": \"eve\", \"action\": \"purge\"}"),
+                StreamReader.CONTAINER, "[{records}]"));
+        Mockito.when(reader.splitRaw(8L, 0, 0, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
+                "records", List.of("<Event>\n  <Id>1</Id>\n</Event>"),
+                StreamReader.CONTAINER, "<Events xmlns=\"event-logging:3\">\n{records}\n</Events>"));
+        final Map<Long, Map<Integer, Set<Long>>> records = new LinkedHashMap<>();
+        records.put(7L, Map.of(0, new TreeSet<>(Set.of(1L, 4L))));
+        records.put(8L, Map.of(0, Set.of(0L)));
+
+        final SampleStreamTexts.Texts texts = sampleTexts(reader, new AiConfig()).readRecords(records);
+
+        assertThat(texts.texts()).containsExactly(
+                Map.entry("stream 7", "[{\"user\": \"bob\",\n \"action\": \"passwd_change\"},\n{\"user\": \"eve\", "
+                                      + "\"action\": \"purge\"}]\n"),
+                Map.entry("stream 8", "<Events xmlns=\"event-logging:3\">\n<Event>\n  <Id>1</Id>\n</Event>\n"
+                                      + "</Events>\n"));
+        assertThat(texts.notes()).isEmpty();
+    }
+
+    @Test
     void exampleRecordsAreNotReadWithoutTheViewDataPermission() {
         final SampleStreamTexts texts = new SampleStreamTexts(Mockito.mock(StreamReader.class),
                 Mockito.mock(DocumentAccess.class), AiConfig::new);
