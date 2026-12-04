@@ -1623,7 +1623,11 @@ public final class SplitterDryRun {
                 return kept;
             }
         }
-        final StroomSplitterRun.Result result = StroomSplitterRun.run(converter, sample);
+        // The text as the pipeline's readers give it: each field separator its sentinel (create_pipeline refuses a
+        // pipeline without them), not taken out by Stroom's parser. Seen in eval case 147: a saved converter read
+        // NUL-separated lines run together, every record one unparsed line.
+        final StroomSplitterRun.Result result = StroomSplitterRun.run(converter,
+                StroomInput.separators(List.of(sample)).applyTo(sample));
         final List<Map<String, String>> all = result.records();
         final List<Map<String, String>> records = new ArrayList<>();
         if (all.size() <= maxRecords) {

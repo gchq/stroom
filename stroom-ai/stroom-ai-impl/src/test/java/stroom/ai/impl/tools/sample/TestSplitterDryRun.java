@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.sample;
 
+import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.workspace.PatternTimeoutException;
 import stroom.ai.impl.workspace.SafePattern;
 import stroom.ai.impl.workspace.ToolDeadline;
@@ -99,6 +100,25 @@ class TestSplitterDryRun {
             picked.put(key, record.get(key));
         }
         return picked;
+    }
+
+    @Test
+    void aSavedConverterReadsTheTextAsThePipelinesReadersGiveIt() {
+        // A build's saved Data Splitter, read by Stroom's parser for the catalogue: the NULs separating the fields
+        // written as the sentinel the converter reads, as the pipeline's FindReplaceFilter writes it. Seen in eval
+        // case 147: Stroom's parser took them out, and every record was one run-together line.
+        final String text = IntStream.range(0, 6)
+                .mapToObj(i -> String.join("\u0000", "SM20", "USER" + i, "AU" + i % 3))
+                .collect(Collectors.joining("\n", "", "\n"));
+        final SplitterSpec delimited = SplitterSpec.builder("delimited").delimiter("␀")
+                .header(List.of("log", "user", "event")).build();
+        final SplitterSpec saved = SplitterSpec.ofConverter(SplitterXml.converter(delimited));
+
+        final SplitterDryRun.DryRun run = SplitterDryRun.dryRun(saved, text);
+
+        assertThat(run.records()).hasSize(6).allSatisfy(record -> assertThat(record).containsEntry("log", "SM20")
+                .containsKey("event"));
+        assertThat(run.records().getFirst()).containsEntry("user", "USER0");
     }
 
     @Test
