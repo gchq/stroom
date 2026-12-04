@@ -121,6 +121,7 @@ appConfig:
       maxUploadMb: 100
     sampling:
       catalogueBudgetMb: 25
+      censusProfiledValues: 50
       maxCharsPerStream: 2000000
       maxEventChars: 100000
       surveyBudgetMb: 1000
