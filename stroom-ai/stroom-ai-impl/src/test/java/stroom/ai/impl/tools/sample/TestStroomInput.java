@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -89,6 +91,26 @@ class TestStroomInput {
         assertThat(separators.unresolved()).containsExactly(0);
         assertThat(StroomInput.removedNote(List.of(sample))).hasValueSatisfying(note ->
                 assertThat(note).contains("no sentinel is free", "ask the user"));
+    }
+
+    @Test
+    void aSeparatorOfSomePartsAlonePartsOfOtherEnvelopesHoldingNoneIsFound() {
+        // A feed whose parts are in different envelopes (decided 2026-12-04: a format per source type): its
+        // NUL-separated parts and its JSON lines, the NULs in under the most of all the lines read.
+        final String jsonLines = IntStream.range(0, 12)
+                .mapToObj(i -> "{\"time\": \"2026-12-01T11:%02d:00Z\", \"user\": \"u%d\"}".formatted(i, i))
+                .collect(Collectors.joining("\n", "", "\n"));
+
+        final StroomInput.Separators separators = StroomInput.separators(List.of(NUL_FIELDS, jsonLines));
+
+        assertThat(separators.found()).singleElement().satisfies(separator ->
+                assertThat(separator.sentinel()).isEqualTo(0x2400));
+        assertThat(StroomInput.readers(List.of(jsonLines, NUL_FIELDS))).singleElement()
+                .satisfies(reader -> assertThat(reader).containsEntry("find", "\\u0000"));
+        // A part holding it as noise among them: no separator.
+        final String stray = "type=A msg=x uid=0\u0000UID=root\ntype=B msg=y\ntype=C msg=z\n";
+        assertThat(StroomInput.separators(List.of(stray, jsonLines)).found()).isEmpty();
+        assertThat(StroomInput.separators(List.of(NUL_FIELDS, stray, jsonLines)).found()).isEmpty();
     }
 
     @Test

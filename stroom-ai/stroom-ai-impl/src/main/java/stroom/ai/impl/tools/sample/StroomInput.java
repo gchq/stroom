@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -197,11 +198,7 @@ public final class StroomInput {
                 continue;
             }
             text.codePoints().filter(c -> !XML_10.isValidLiteral(c)).forEach(c -> removed.merge(c, 1, Integer::sum));
-            for (final String line : text.split("\n", -1)) {
-                if (line.codePoints().anyMatch(c -> XML_10.isValidLiteral(c) && !Character.isWhitespace(c))) {
-                    lines.add(line);
-                }
-            }
+            lines.addAll(linesOf(List.of(text)));
         }
         final List<Separator> found = new ArrayList<>();
         final List<Integer> unresolved = new ArrayList<>();
@@ -210,18 +207,21 @@ public final class StroomInput {
         final Set<Integer> taken = new HashSet<>(pinned.values());
         for (final Map.Entry<Integer, Integer> entry : removed.entrySet()) {
             final int c = entry.getKey();
-            final Shape shape = shape(lines, c);
-            if (!shape.separates()) {
-                noise.put(c, entry.getValue());
-                continue;
-            }
             final Optional<Integer> sentinel = sentinel(c, texts, taken);
+            Shape shape = shape(lines, c);
             // Confirmed by the profile: read with the sentinel in its place, the text is delimited by it. A
             // character inside values (a backspace in a key=value message, an ANSI colour code) leaves the lines'
             // own structure as it was.
-            if (!delimits(texts, c, sentinel.orElseGet(() -> absent(texts)))) {
-                noise.put(c, entry.getValue());
-                continue;
+            if (!shape.separates() || !delimits(texts, c, sentinel.orElseGet(() -> absent(texts)))) {
+                // Else a separator of the parts that hold it, each of them alone, the rest holding none: a feed's
+                // parts in different envelopes (decided 2026-12-04: a format per source type), its NUL-separated
+                // lines in under the most of all the lines read beside its JSON lines.
+                final Optional<Shape> ofParts = separatesItsParts(texts, c, sentinel.orElseGet(() -> absent(texts)));
+                if (ofParts.isEmpty()) {
+                    noise.put(c, entry.getValue());
+                    continue;
+                }
+                shape = ofParts.get();
             }
             final Integer inForce = pinned.get(c);
             if (inForce != null) {
@@ -324,6 +324,36 @@ public final class StroomInput {
         } catch (final RuntimeException e) {
             return false;
         }
+    }
+
+    // The character's shape over the texts that hold it, where some hold none and each that does is delimited by it
+    // alone; empty otherwise.
+    private static Optional<Shape> separatesItsParts(final List<String> texts, final int c, final int sentinel) {
+        final List<String> holding = texts.stream()
+                .filter(text -> text != null && text.codePoints().anyMatch(cp -> cp == c))
+                .toList();
+        if (holding.isEmpty() || holding.size() == texts.stream().filter(Objects::nonNull).count()) {
+            return Optional.empty();
+        }
+        for (final String text : holding) {
+            if (!shape(linesOf(List.of(text)), c).separates() || !delimits(List.of(text), c, sentinel)) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(shape(linesOf(holding), c));
+    }
+
+    // The texts' lines that hold a character of a field.
+    private static List<String> linesOf(final List<String> texts) {
+        final List<String> lines = new ArrayList<>();
+        for (final String text : texts) {
+            for (final String line : text.split("\n", -1)) {
+                if (line.codePoints().anyMatch(c -> XML_10.isValidLiteral(c) && !Character.isWhitespace(c))) {
+                    lines.add(line);
+                }
+            }
+        }
+        return lines;
     }
 
     // The texts with the character replaced (by nothing, for -1) and the others Stroom takes out taken out.
