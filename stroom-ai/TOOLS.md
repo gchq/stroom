@@ -1020,7 +1020,15 @@ when the session ends (`McpWorkspaces`). The areas are:
 
 * `/attachments/` - tables the user attached, each with a `.profile.md` summary; read-only. A model with tools is
   given a small table (at most 200 rows and 20,000 characters) in full with its path, and a larger one as its path
-  and profile (`ContextAssembler.profileMessage`).
+  and profile (`ContextAssembler.profileMessage`). A long list pasted in a question (`PastedLists`: more than 200
+  lines with no blank line, each one value, all with spaces or all without, or the same number of values split by
+  the same tab, comma, semicolon or bar; a line ending in `:` is not a value) is saved here too when the question is
+  asked (`AskStroomAIService.savePastedLists`), as an uploaded table is: a GENERAL attachment "Pasted list <n> from
+  the message below", every row kept, columns `value` (or `value_1`...), with its profile; it shows in the chat as
+  an attachment. Its profile message says it is the pasted list, to join with rather than copy into a query. The
+  question keeps the full list in the turn it is asked; in later turns the list is replaced by "(list of N values,
+  saved as /attachments/<id>.md)", the text round it kept. Edited questions and messages that steer a run are not
+  read for lists.
 * `/outputs/` - large tool results, files tools write with `out`, and the agent's own files; the only area the
   agent can write.
 * `/documents/` - document content too large to give in full, saved by `read_document`,
@@ -1497,7 +1505,9 @@ data source the query joins (`StroomQlSources`: join lines, and the `exists` and
 `where`, which Stroom runs as joins) and checks Use on each; a joined source given by uuid is otherwise found
 without one. On success it says "OK", names the data sources (", joined with …"), and says whether the query groups
 rows. Otherwise it gives the parser's error and asks
-the model to fix the query and validate it again.
+the model to fix the query and validate it again. A query that parses but whose `in dictionary` condition on a
+Lucene index has more words than Stroom's clause limit is "The query parses, but is not valid to run." with
+run_stroomql's refusal (`LuceneClauseLimit`, below).
 
 * **Arguments**: `query` (required).
 * **Returns**: text, as above.
@@ -1514,7 +1524,7 @@ the model to fix the query and validate it again.
 
 search · read-only · no permission of its own: Stroom's query service checks Use on the data source when the search
 runs · takes a run slot · Classes: `RunStroomQlTool`, `StroomQlLimit`, `MisleadingSearches`, `AgentSearches`,
-`MarkdownTables`, `TableProfiler`
+`MarkdownTables`, `TableProfiler`, `LuceneClauseLimit`, `StroomSearchSettings`
 
 Runs a StroomQL query as the user and writes the results to a Markdown table in the workspace. The default path is
 `/outputs/queries/query-<yyyyMMdd-HHmmss>.md`. The model gets the path and a profile of the table (row count,
@@ -1528,11 +1538,32 @@ alone.
 
 The search is never unbounded. `StroomQlLimit` reads the query with Stroom's own tokeniser, so text in strings and
 comments is never taken for a keyword. It adds `limit <max>` to a query with none, and lowers a larger limit, where
-max is `stroom.ai.workspace.maxQueryRows` (default 10,000). Only the query's own `select` and `limit` count, outside
-brackets: a joined bracketed query or a `where` subquery keeps its own (Stroom refuses a `limit` inside an `in`
-subquery, and a joined query's limit is not the query's). Without sorting or grouping, Stroom stops a search as
-soon as it has that many rows. The result says when the limit was added or lowered. When the rows reach the cap it
-warns that the row count is not a total, and to count with `count()` and `group by`.
+max is `stroom.ai.workspace.maxQueryRows` (default 10,000). A query with a `group by` of its own (outside brackets,
+`StroomQlLimit.shape`) is capped at `stroom.ai.workspace.maxGroupedQueryRows` instead (default 1,000,000), as its
+rows are already totals (e.g. a count for each of 100,000 hosts); if it also has a `sort by`, at no more than
+Stroom's `stroom.search.resultStore.maxSortedItems` (default 500,000), the most rows Stroom gives of each sorted
+level of a result (`LmdbDataStore`), read with `StroomSearchSettings` (`RunStroomQlTool.rowCap`). The grouped rows
+are written as the others are: Stroom streams the download to a file, and `MarkdownTables`, `TableProfiler` (at most
+1,000 distinct values a column) and the row count each read it a line at a time, so a large result is never held in
+memory; Markdown is kept, as the table tool reads it (1,000,000 rows at most) and the profile and time-zone passes
+work on it. The workspace's file cap (`maxFileBytes`, 20 MB by default) still applies, which at 30-40 bytes a row is
+about 500,000-700,000 grouped rows; a larger result is refused with the file cap's error. Only the query's own
+`select` and `limit` count, outside brackets: a joined bracketed query or a `where` subquery keeps its own (Stroom
+refuses a `limit` inside an `in` subquery, and a joined query's limit is not the query's). Without sorting or
+grouping, Stroom stops a search as soon as it has that many rows. The result says when the limit was added or
+lowered, naming the cap. When the rows reach the cap it warns that the row count is not a total, and, for a query
+that doesn't group, to count with `count()` and `group by`.
+
+A query whose `in dictionary` condition is on a Lucene index is refused before it runs when the dictionary has more
+words (its imports' included, as `WordListProvider.getCombinedWordList` combines them) than Stroom's
+`stroom.search.maxBooleanClauseCount` (default 1,024, read with `StroomSearchSettings`): Stroom searches each word as
+a clause of one Lucene boolean query, and over the limit the search finds nothing, without an error or a warning
+(`TestE2eLuceneClauseLimit`: 3 rows at the limit, 0 one word over it). The refusal ("Stroom can't run this query as
+written: ") names the field, the dictionary, its words and the limit, says the query's other conditions share the
+limit, and gives the ways round: group the data source by the field and join the list with the `table` tool
+(`keep: unmatched` for values with no events), or an administrator raising the setting. Each data source the query
+searches is checked (joined ones are named); an Elastic Index is not, as Stroom sends its terms to Elasticsearch in
+chunks; a dictionary or setting that can't be read is left for Stroom.
 
 Before running, a query searching a Lucene or Elastic index is checked by `RunStroomQlTool.misleading`. The check
 reads the query's data sources with `StroomQlSources` (the first source, then each joined one, each with the
