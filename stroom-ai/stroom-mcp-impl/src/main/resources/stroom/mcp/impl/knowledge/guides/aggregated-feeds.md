@@ -42,6 +42,10 @@ Terms:
   and nothing more.
 * **Source type group**: the source types one translation handles: one mapping, one XSLT, one pipeline. A build makes
   at most one.
+* **Envelopes**: source types may write different envelopes, each read in its own. A group's Data Splitter carries
+  lines of any format (one-line JSON or XML kept whole by its catch-all, read as held values); a group mixing them
+  with JSON arrays, pretty-printed JSON or XML documents can't be one pipeline's (its parser is fixed): the feed is
+  split by stream (processor filters on stream metadata) or upstream into separate feeds.
 
 ## How it starts
 

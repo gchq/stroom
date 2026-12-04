@@ -4901,7 +4901,14 @@ seeded from the survey state and shared with the workers): a feed whose sources 
 arrays and delimited lines, say) has each part's records read and signed as written, never skipped for another
 format than the survey's first; the call's `format` is the first format whose records it counted (within a build's
 scope, its group's, kept from the scope's source types' envelopes), and `formats` counts each one's records where
-there is more than one (kept in the survey doc). Parts too short to tell their own (delimited or unknown text, fewer
+there is more than one (kept in the survey doc). Such a feed is processed group by group where its structured events
+are a record a line (decided by the user 2026-12-04): a group's Data Splitter splits its delimited lines and keeps
+every other line whole (build_data_splitter's `with_catch_all`), its JSON or XML lines parsed in the XSLT, and the
+group reads its source type inside a line kept whole as the survey read it; a group mixing lines with a multi-line
+structured envelope (JSON arrays, pretty-printed JSON, XML documents) can't be one pipeline's, its parser fixed:
+record_source_types warns, and the user splits the feed (by stream, a processor filter on stream metadata, or
+upstream into separate feeds). A control character separating some parts' fields alone (NUL-separated parts beside
+JSON lines) is found from those parts and given as `readers` (`StroomInput`). Parts too short to tell their own (delimited or unknown text, fewer
 than 10 lines) are read as the line format decided over the lines together (`format_note`). The survey's kind fields
 sign a part only where its records hold them (a part of another envelope is signed by its own names). The first
 stream with records tells the workers what later streams are split by, and whether its first part was a JSON array:
@@ -5279,9 +5286,14 @@ failures, fields (the wrapper's aside) with fill rates, shapes and the commonest
 each with what it rests on, a suggested category (security audit, operational, network, diagnostic noise) with a
 confidence, examples; and `rests_on` (`not seen in the N records read`, `from only N of ...`). Where the feed's
 source types were read in more than one envelope format, each profile gives its `envelope` (its records' commonest),
-shown first in the table's and the scope form's formats (`delimited envelope; json`); a group chosen of source types
-in different envelopes is written, with a `warning` (also leading the hint) that one pipeline can't parse both and to
-make them separate groups (decided 2026-12-04). The first call returns
+shown first in the table's and the scope form's formats (`delimited envelope; json`). A group chosen of source types
+whose envelopes are all a record a line (delimited, text, syslog, key=value, JSON lines, one-line XML, mixed lines)
+is written with no warning: one Data Splitter carries them (decided by the user 2026-12-04: structured events in a
+mixed feed are one a line). A group mixing such lines with a multi-line structured envelope (a JSON array or wrapping
+object, an XML document, XML fragments written over several lines: `envelope_multi_line`), or two such structured
+envelopes, is written with a `warning` (also leading the hint): one pipeline can't parse them together, as a
+pipeline's parser is fixed; make them separate groups, and where a stream holds both kinds, split the feed first (by
+stream, a processor filter on stream metadata, or upstream into separate feeds). The first call returns
 `needs_review` with the table, its `review_id` and the rows as confirmed; called again with `reviewed`, those rows
 and `group` (the name the agent suggests), the user chooses in a form which source types go in the build's source type
 group and what it is called (decided 2026-11-13: one source type group a build, any number of source types). The form
@@ -7094,8 +7106,10 @@ Making it, in order (`fromTemplate`):
    template for want of a text converter, not for its parser). The build's sample format (`BuildPlan.sampleFormat`,
    which for a build on an existing feed reads the survey's format) must be one the parser reads
    (`BuildPlan.PARSER_FOR_FORMAT`). XML fragments under an `XMLParser` are refused saying outright to call again
-   with `replace_parser='XMLFragmentParser'`, as the general advice was passed over in testing. Overridden by
-   `accept_parser_mismatch=true` when the user insists.
+   with `replace_parser='XMLFragmentParser'`, as the general advice was passed over in testing. A DSParser is never
+   refused where an XSLT the call sets keeps a mapping whose input is `data_splitter` (2026-12-04: a group of a feed
+   of line envelopes, its JSON lines kept whole by the Data Splitter, was refused for the sample's JSON lines).
+   Overridden by `accept_parser_mismatch=true` when the user insists.
 4. **Open slots filled from the build** (`PipelineWrites.openSlots`, `fillOpenSlots`): the parser's text converter
    (DSParser, XMLFragmentParser, CombinedParser) and the first XSLT step's `xslt`, where the template leaves them
    unset. Each is filled with the build's only document of that type (XSLTs with a kept mapping); several candidates
@@ -8491,7 +8505,10 @@ translation mapping's `columns`.
   set,
   `stroom_check` (`matches`, `records`, `errors` with `error_hints`, `record_counts`, up to 5 `differences` of
   `dry_run` against `stroom` values, `loses_records`, `summary`), `line_endings`, `hint`, and `saved` or
-  `not_saved`. For XML fragments: the wrapper converter (`XML_FRAGMENT`, the environment's own where it has one),
+  `not_saved`. A delimited spec of named columns (no quote or escape) whose lines leave some unmatched (another
+  source type's lines, in a feed of several envelopes) also gives `with_catch_all`: the spec as an alternatives spec
+  of one regex part reading its columns, `catch_all: true` keeping every other line whole as `unparsed` (a delimited
+  spec takes no catch_all; before 2026-12-04 `not_saved` said to give one). For XML fragments: the wrapper converter (`XML_FRAGMENT`, the environment's own where it has one),
   `xslt_input`, and the namespace the mapping reads the fragments in.
 * **Refuses**: a spec whose converter would put more than 100 elements in one element (counted in the converter's
   XML, `DataSplitterSchema.crowded`), before anything is run or saved: for named headerless columns it points to
