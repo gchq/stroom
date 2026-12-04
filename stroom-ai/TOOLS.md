@@ -5034,7 +5034,14 @@ structured envelope (JSON arrays, pretty-printed JSON, XML documents) can't be o
 record_source_types warns, and the user splits the feed (by stream, a processor filter on stream metadata, or
 upstream into separate feeds). A control character separating some parts' fields alone (NUL-separated parts beside
 JSON lines) is found from those parts and given as `readers` (`StroomInput`). Parts too short to tell their own (delimited or unknown text, fewer
-than 10 lines) are read as the line format decided over the lines together (`format_note`). The survey's kind fields
+than 10 lines) are read as the line format decided over the lines together (`format_note`), and a part's lone line
+read as a header is a record where that format has no header (`SurveyFormats.asLines`; 2026-12-04, a stream's first
+part of one record was counted as none). A stream's chosen parts are read first and split after, their field
+separators judged over them together (`StroomInput.together`), and, with no format from an earlier stream, split by
+its part of the most records' line format where they read so; fewer than 10 lines that hold that headerless
+delimited format's delimiter between as many cells are read as it, not profiled alone (`RecordSplitter`; a
+NUL-separated part of two records profiled as ',' from its messages' commas, and the census counted them as of no
+source type). The survey's kind fields
 sign a part only where its records hold them (a part of another envelope is signed by its own names). The first
 stream with records tells the workers what later streams are split by, and whether its first part was a JSON array:
 then a later part is probed (its first 1,000 characters) and, a JSON array cut by the read, read once as its whole
@@ -7152,7 +7159,11 @@ no identifier (`Id`, `HostName`, `IPAddress`, `MACAddress`, `Domain`, `EmailAddr
 stop, comma or semicolon at an end (`stray_punctuation`: seen in the chat 163 review, every New-session user read as
 `frank.`); no value, an element's or a Data `Value`, that runs on into the next field (`over_captured`: a closing
 quote then ` - Key`, or ` - Key` then a quoted value; seen, a logout method read as `"IdleTimeout" - Group(s)
-"Staff"`)).
+"Staff"`)). Given `stream_ids`, a value of that shape is judged by the records it came from (`RecordFieldValues`,
+read only when one is found): the Events streams' raw streams read as a sample is, by the pipeline's own Data
+Splitter (`KeptMappings.dataSplitter`) or their own format, as one sample; a value a record held whole as a field is
+not over-captured (2026-12-04: an audit message holding " - " and quotes, its own NUL-separated field, held
+indexing). `events_xml` has no records: its values are judged by shape alone.
 Given `stream_ids`, it reads the Events streams itself (`EventStreams`) rather than have the agent read them back:
 an agent once read 50 events back 23 at a time, 47 s a read, to check them. A stream holding more events than are
 checked (500 in all) is read at events spread over it, not its start (`spread` in `read`): seen in testing, the first
@@ -7502,6 +7513,9 @@ either, over `/mcp` or on the chat's approval card.
   feeds the parser (Source, or a template's reader) and the parser; BOMRemovalFilterInput (bytes) goes first. A
   FindReplaceFilter needs `find` and a non-empty `replacement` (an empty one silently deletes a separator), and its
   `replacement` holds no Private Use Area character nor one that isn't printable, as written or as a `\uXXXX` escape
+  (a control character below U+0020 but tab and new line is refused saying Stroom's Data Splitter drops it: `DS3Reader`
+  drops every one before it splits, so NUL replaced by US still ran the fields together, 2026-12-04; a carriage return
+  is refused so too, a new line kept, as a record separator may become a line end)
   (refused, naming a printable Control Picture sentinel; `set_properties` on a FindReplaceFilter is checked the same,
   `PipelineStructure.checkFindReplace`, since 2026-12-04); its characters outside printable ASCII are written as `\uXXXX` (Stroom unescapes `find`/`replacement` with
   unescapeJava while `escapeFind`/`escapeReplacement` are true), and a regex is written with `escapeFind` false
@@ -7631,7 +7645,11 @@ forms, kept whole with a note to ask. Keyed records (`KeyedRecords`): a spec's `
 lines holding one key into a record, `line_name` nests each line's fields under its name, `skip_lines` passes over
 separator lines; the profile suggests them for key=value lines and counts keys that come back (interleaved, warned
 of, not joined); the draft takes the time from an epoch in the key and leaves the key out. `StroomInput` reads a
-sample as Stroom's parser does (characters XML forbids taken out) and names what it took. With `join_unkeyed`,
+sample as Stroom's parser does (characters XML forbids taken out) and names what it took. A field separator with a
+sentinel in force (the build's, or the first chosen in the work) is read as it in every text that holds it, however
+short, as the pipeline's reader writes it; texts read as one sample (`StroomInput.together`: the draft's records,
+build_data_splitter, check_events' records) have their separators judged over all their lines (2026-12-04: a part
+of one record could not show its NULs separate fields, and its fields ran together in the catalogue's evidence). With `join_unkeyed`,
 a line holding no key joins the record before it, and named markers start sections read whole (`keyed sections`:
 ModSecurity's serial audit log). Text around key=value pairs: `words` keeps each run of text that isn't pairs as the field `words`
 (`withWords` sets it where records fail without it and read with it); the same few words before every record's pairs
@@ -8651,7 +8669,13 @@ is created in the build folder as the user (Create) · changes only its build ·
 Writes a Data Splitter from the sample: the format is profiled and a spec inferred (`SplitterDryRun.inferSpec`)
 unless one is given; the spec is run on the sample locally (a dry run, up to 2,000 records spread over a long
 sample) and the records, the lines that match nothing and the field names come back. With several sample streams
-the spec comes from the first and is run on each. Supported specs: delimited (with or without a header, `escape`,
+the spec is inferred over all their lines together (`SplitterDryRun.inferSpec(List)`: a later text's first line
+repeating the first text's read once; where the texts read no one way together, files of different headers say, the
+spec is the text of the most lines') and run on each, every text read as one sample (`StroomInput.together`): seen
+2026-12-04, a NUL-separated feed whose first stream's first part held one record had a ',' header spec inferred from
+that record alone, its NULs taken out. A delimited spec is inferred with a quote character only where some cell is
+quoted (starts and ends with it, between delimiters: `SplitterDryRun.quotedCells`); quotes inside unquoted values
+(`variant "DEFAULT" - 3 lines`) no longer give one, which left content unmatched. Supported specs: delimited (with or without a header, `escape`,
 `positional`),
 key_value (with `spaced_values`: pairs read from the end, for unquoted values holding spaces), regex with named
 groups, syslog (RFC 5424 or 3164) with a parsed body, and `fields` (each field by its own regex, any order); options
