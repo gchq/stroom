@@ -5482,15 +5482,18 @@ set cover over each shape's locations and examples, only the scope's examples fo
 `ai.sampling.catalogueBudgetMb`, default 25 MB of text, each stream costing its Raw Size, else its parts measured, up
 to `maxCharsPerStream`; the first stream read whatever its cost), else the build's newest five raw sample streams
 (2026-12-03, decided by the user: the newest few, and the build's own newest five before the cover, missed a sample's
-rarer kinds). The shapes the streams read don't hold (past the budget, or not in the streams kept) are read from up
-to 3 of their survey locations each (`SampleStreamTexts.readRecords`: each record as the stream holds it, under its
-part's header line; a record of several lines can't be read alone and is said). The result's `sample_streams` says
+rarer kinds). The shapes the streams read don't hold (past the budget, or not in the streams kept or given) are read
+from up to 3 of their survey locations each, in any stream (`SampleStreamTexts.readRecords`: each record as the stream
+holds it, under its part's header line, or written back in its part's container: a JSON array, the object wrapping
+one, an XML document's root, 2026-12-04; outside a container, a record of several lines can't be read alone and is
+said). A stream read holds a shape only where one of its locations is within what was read of it (its part read
+whole, or holding that many records from its start; `CatalogueReading.readAt`, review #12, 2026-12-04). The result's `sample_streams` says
 what was read (`streams`, `shapes_held`, `shapes`, `shapes_from_examples`, `shapes_unread`, `said`, e.g. "8
 stream(s) read for 31 of the 35 kinds of event the survey found; 4 rarer kind(s) read from their survey examples
 only"); with the `splitter` given, else the build's saved Data Splitter (`read_with`). `stream_ids` given are read
 by the same cover and budget: those holding the survey's shapes first, then the rest as given while they fit; those
-left out are said in `stream_ids_cut`, the kinds only they hold read from their examples in them (2026-12-03,
-replacing a fixed 20). What a call derives from the texts (the draft, the records as processing reads them, those listed
+left out are said in `stream_ids_cut`, the kinds only they hold read from their examples (2026-12-03, replacing a
+fixed 20; from any stream's examples since 2026-12-04). What a call derives from the texts (the draft, the records as processing reads them, those listed
 with their held fields; split once for all of them) is kept for the calls after (`CatalogueReadings`: by the build,
 the texts, the splitter, the source, the column names, the cut length and the reading; at most 12 million characters
 of text, the least recently used dropped first, 15 minutes after last use), so a re-send pays only for its check.
@@ -5507,7 +5510,8 @@ type's records, whose entries reading fields at elements other than Data type th
 
 **Evidence** (called without proposals, `status: listed`): `fields` that would tell records apart (`KindFields`' value
 checks, with their exclusions: hosts, nodes, severities, shippers, times; never the build's source type field), each
-with its values and counts (`more_values` past those shown); record `shapes` (the fields present together, `Shapes`'
+with its 10 commonest values, then its rarest, with counts (2026-12-04: up to 100 in all for the survey's kind
+fields, 20 more for the others; `more_values` past those shown, and `values_said` pointing to the survey doc); record `shapes` (the fields present together, `Shapes`'
 signatures, with counts); `examples` per shape, those that differ most, rare records always among them; and the
 `seed`: the draft's own rules as proposed event types (`basis: draft`), for the agent to correct rather than start
 from nothing. The seed is evidence only: nothing enters the catalogue unless the agent adds it. A draft of one rule
@@ -5594,8 +5598,11 @@ again) is checked once, kept with the reading:
   checked here)", never 0 nor Unknown. The records the build's mapping's own `drop_when` drops first (it runs before
   any event rule) are not a type's: `dropped_first` and `dropped_first_by`, said in the type's row.
 * `overlaps`: a record two event types recognise, refused: the record, its text, both TypeIds and `telling_fields`,
-  the fields whose values tell their other records apart (`TellingFields`), so one can be tightened. Two ways of one
-  type may overlap.
+  the fields whose values tell their other records apart (`TellingFields`), so one can be tightened; and `fix`
+  (2026-12-04) where one condition tells them apart, `{type_id, add_condition}`: the narrower type's own `equals` or
+  `one_of`, else a telling field's value in the shared records, negated (`not: true`), for the broader type (the one
+  recognising more records), holding on every shared record and none of the broader's own; the refusal names it.
+  Two ways of one type may overlap.
 * `uncatalogued`: records no event type recognises, by shape with examples; not refused (the catch-all translates
   them as Unknown), but counted and shown in the review. Those the build's mapping's own drop rules drop (the draft's
   and its latest mapping's `drop_when`, the catalogue's own aside, and events rules with `drop: true`) are counted
@@ -5617,12 +5624,14 @@ again) is checked once, kept with the reading:
   given twice, ignoring case; a way with no conditions, but for a sole event type of its source type or line format,
   never a drop rule (2026-12-03: a lone drop rule with no conditions drops every record); a
   condition on the build's source type field, in any spelling (naming the field the survey recorded, and
-  `survey_feed source_type_field=` to change it); capture `names` not unique in the build or not as many
+  `survey_feed source_type_field=` to change it), but in a group of several source types, where it is allowed and
+  said in `worth_a_look` (2026-12-04); capture `names` not unique in the build or not as many
   as the regex's groups; a regex not in XPath's dialect (`XPathRegex.problem`: no lookaround) or over 500 characters;
   what the type means against the event-logging schema (an action element taking Data, its Action enumeration naming
   the values allowed, and where the refused value is itself another action element's name, `Create is an action
   element of its own (EventDetail/Create): worth a look`, 2026-12-02, eval cases 133 and 135; its outcome); a drop not the user's; and what the records show: a field no record has (with the
-  nearest names); the **regex guard**, a regex over its time budget (timed in Saxon's engine, as processing runs it),
+  nearest names, the keys of JSON an extraction reads out among them; or, below a field holding JSON the reading
+  doesn't read, that field and `reading.json_fields: ['<field>']`, or `for_each` for a JSON list; 2026-12-04); the **regex guard**, a regex over its time budget (timed in Saxon's engine, as processing runs it),
   and a regex or `contains` over values past 10,000 characters where `starts_with` or `contains` recognises the same
   records, at least one of them (refused with that suggestion, for its cost, not for the cut; 2026-12-03: a test
   recognising no record, as a tail past the cut, is never suggested); a condition that depends on processing's **string cut**, naming the setting
@@ -7639,6 +7648,10 @@ changed (`DataNames.renamedNote`).
     (`XmlPaths`: steps by local name, `//`, `[@attr='v']` either quote, `[n]`, `@name`/`@*:name`), held or not; the
     generator reads a field through the innermost held field of either kind. Two fields reading one node by
     different paths, both written, are warned of as one value written twice (`WrittenTwice.sameNodeWarnings`).
+  * **JSON in some records** (`DraftMapping.holdsJson`, 2026-12-04, decided by the user): a field is drafted into
+    `json_fields` when at least 3 of its records, or 5% of its values, are JSON objects, not only where JSON is its
+    commonest type (a log's message holding JSON in its rare security records only); its text records read no keys,
+    and where most of its values aren't JSON its text stays mapped (the note says so).
   * **List shapes per field, whatever holds it** (`ListItems`, `XmlPairs`, 2026-12-01): `repeat`, `for_each`
     arrays, `pair` and `change` read the same over the record's own JSON or XML, JSON held as text (a key of it, or
     the array the text itself is, double encoded too: such a field is drafted into `json_fields` and stays mapped,
