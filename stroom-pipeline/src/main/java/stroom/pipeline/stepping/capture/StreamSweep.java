@@ -93,6 +93,11 @@ public class StreamSweep {
     // Non-null for a sweep the session must own and keep but never serve a step from directly - a backbone,
     // cached under this key instead of the step's fingerprint signature so no step lookup can ever hit it.
     private volatile String cacheKey;
+    // For a backbone: the key every backbone of this stream under the same boundary code shares, and the
+    // parts this one captures. A stream's backbone is a family of part ranges, so a step deep in a large
+    // stream does not have to capture every part before the one it is about.
+    private volatile String backboneKey;
+    private volatile CapturePartRange captureParts;
     private volatile RecordRange demand;
 
     // Non-null when this sweep materialises individual records of one element on demand rather than
@@ -185,6 +190,30 @@ public class StreamSweep {
 
     public String getCacheKey() {
         return cacheKey;
+    }
+
+    /// Mark this sweep as the backbone capture of a range of the stream's parts. Its cache key is the
+    /// backbone key plus the range's first part, so every range of the family is owned by the session in
+    /// its own right, while no step lookup can ever be served from one directly (see [#setCacheKey]).
+    ///
+    /// @param backboneKey   The key shared by every backbone of the stream under the same boundary code.
+    /// @param captureParts  The parts this backbone captures.
+    public void markBackbone(final String backboneKey, final CapturePartRange captureParts) {
+        this.backboneKey = Objects.requireNonNull(backboneKey);
+        this.captureParts = Objects.requireNonNull(captureParts);
+        setCacheKey(backboneKey + "@part" + captureParts.firstPart());
+    }
+
+    /// @return The key shared by every backbone of the stream under the same boundary code, or null if this
+    /// is not a backbone marked with [#markBackbone].
+    public String getBackboneKey() {
+        return backboneKey;
+    }
+
+    /// @return The parts this backbone captures, or null if this is not a backbone marked with
+    /// [#markBackbone].
+    public CapturePartRange getCaptureParts() {
+        return captureParts;
     }
 
     public StepDataStore getStore() {
@@ -285,9 +314,11 @@ public class StreamSweep {
     }
 
     /**
-     * @return true only if this sweep captured the whole stream <b>without error</b>. See
-     * {@link CaptureWatermark#isSuccessfullyCaptured()} - a caller deciding whether the captured chunks can be
-     * reused (e.g. to reprocess from them) must use this rather than {@link #hasEnded()}.
+     * @return true only if this sweep captured everything it set out to capture <b>without error</b> - the
+     * whole stream, or for a backbone of a part range ({@link #getCaptureParts()}) every part of that range.
+     * See {@link CaptureWatermark#isSuccessfullyCaptured()} - a caller deciding whether the captured chunks
+     * can be reused (e.g. to reprocess from them) must use this rather than {@link #hasEnded()}, and must
+     * not take a part range's success as the whole stream's.
      */
     public boolean isSuccessfullyCaptured() {
         return watermark.isSuccessfullyCaptured();
