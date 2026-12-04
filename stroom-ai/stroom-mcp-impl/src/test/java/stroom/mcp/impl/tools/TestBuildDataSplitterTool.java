@@ -198,6 +198,34 @@ class TestBuildDataSplitterTool {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void delimitedLinesBesideAnotherFormatsAreReadByAPartWhoseCatchAllKeepsTheOthers() {
+        // A feed of line envelopes (decided 2026-12-04): its delimited lines and its JSON lines, in parts of its
+        // streams. A delimited spec takes no catch_all, yet the hint said to give one.
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L, 8L))).thenReturn(new SampleStreamTexts.Texts(
+                orderedOf("stream 7 part 0", "SM20;20261201;USER1;AU1\nSM20;20261201;USER2;AU2\n",
+                        "stream 7 part 1", "{\"sourcetype\": \"app:json\", \"user\": \"u1\"}\n"
+                                           + "{\"sourcetype\": \"app:json\", \"user\": \"u2\"}\n"), List.of()));
+        final Map<String, Object> delimited = Map.of("kind", "delimited", "delimiter", ";", "header",
+                List.of("col1", "col2", "col3", "col4"));
+
+        final Map<String, Object> refused = world.call(tool, Map.of("stream_ids", List.of(7, 8), "spec", delimited,
+                "save_as", "MIXED-SPLITTER", "build", "acme-v1"));
+
+        assertThat(refused).doesNotContainKey("saved");
+        final String notSaved = (String) refused.get("not_saved");
+        assertThat(notSaved).contains("2 line(s) match nothing", "a delimited spec takes no catch_all",
+                "with_catch_all");
+        // The spec given, as is: saved, the other lines kept whole.
+        final Map<String, Object> given = (Map<String, Object>) refused.get("with_catch_all");
+        assertThat(given).containsEntry("kind", "alternatives").containsEntry("catch_all", true);
+        final Map<String, Object> saved = world.call(tool, Map.of("stream_ids", List.of(7, 8), "spec", given,
+                "save_as", "MIXED-SPLITTER", "build", "acme-v1"));
+        assertThat(saved.get("saved")).as("saved: %s", saved).isNotNull();
+        assertThat(saved.get("records")).isEqualTo(4);
+    }
+
+    @Test
     void everySampleStreamMustParseNotJustTheFirst() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L, 8L))).thenReturn(new SampleStreamTexts.Texts(
                 orderedOf("stream 7", CSV, "stream 8", "time,user,action\n2026-10-01T11:00:00Z,carol,login\n"

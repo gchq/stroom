@@ -58,6 +58,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 /// `build_data_splitter` - writes a Data Splitter (text converter) from the sample: its format profiled, the spec
 /// inferred unless one is given, and the spec run on the sample, so the records and field names are seen before
@@ -74,6 +75,8 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     static final String BUFFER_SIZE_ARG = "buffer_size";
 
     private static final String WHERE = "build_data_splitter save_as";
+    // The result's key for a delimited spec as one that can keep the lines it doesn't read.
+    private static final String WITH_CATCH_ALL = "with_catch_all";
     // What to try for fields the spec splits wrongly. Seen in testing: a space-delimited Citrix feed, its last field
     // free text, wasn't saved, and the agent wrote a converter by hand that Stroom couldn't read.
     private static final String REST_OF_LINE = "Where the first fields are delimited and the last is free text "
@@ -336,10 +339,15 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                 result.put("not_saved", wider + " record(s) have more cells than the header: fix the spec (see the "
                                         + "hint) before saving. " + REST_OF_LINE + HAND_WRITTEN);
             } else if (result.get("unmatched_count") instanceof final Integer unmatched && unmatched > 0) {
+                final Optional<Map<String, Object>> withCatchAll = delimitedWithCatchAll(chosen);
+                withCatchAll.ifPresent(alternative -> result.put(WITH_CATCH_ALL, alternative));
                 result.put("not_saved", unmatched + " line(s) match nothing: widen the spec until they parse (see "
                                         + "unmatched_lines). " + REST_OF_LINE + " Lines the user agrees are to be "
-                                        + "kept unparsed: catch_all: true keeps each whole as 'unparsed'."
-                                        + HAND_WRITTEN);
+                                        + "kept unparsed (another source type's lines, in a feed whose parts are "
+                                        + "in different formats, say): " + (withCatchAll.isPresent()
+                        ? "a delimited spec takes no catch_all, so give " + WITH_CATCH_ALL + " as spec: its part reads "
+                          + "these columns, and its catch_all keeps every other line whole as 'unparsed'."
+                        : "catch_all: true keeps each whole as 'unparsed'.") + HAND_WRITTEN);
             } else if (carriageReturns.isPresent()) {
                 result.put("not_saved", carriageReturns.get());
             } else if (stroomCheck != null && Boolean.TRUE.equals(stroomCheck.get("loses_records"))) {
@@ -351,6 +359,33 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
             }
         }
         return result;
+    }
+
+    // A delimited spec of named columns (no quote or escape) as an alternatives spec of one part reading its lines
+    // by a regex of its columns, catch_all keeping every other line whole: a delimited spec can't take catch_all. Empty
+    // for another spec.
+    private static Optional<Map<String, Object>> delimitedWithCatchAll(final SplitterSpec spec) {
+        if (!"delimited".equals(spec.kind()) || spec.columns().isEmpty() || spec.delimiter() == null
+            || spec.delimiter().codePointCount(0, spec.delimiter().length()) != 1 || spec.quote() != null
+            || spec.escape() != null) {
+            return Optional.empty();
+        }
+        final String delimiter = Character.isLetterOrDigit(spec.delimiter().codePointAt(0))
+                ? spec.delimiter()
+                : "\\" + spec.delimiter();
+        final String pattern = spec.columns().stream()
+                .map(column -> "([^" + delimiter + "\\n]*)")
+                .collect(Collectors.joining(delimiter, "^", "$"));
+        final Map<String, Object> part = new LinkedHashMap<>();
+        part.put("kind", "regex");
+        part.put("variant", "delimited");
+        part.put("pattern", pattern);
+        part.put("names", spec.columns());
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("kind", SplitterSpec.ALTERNATIVES);
+        out.put("parts", List.of(part));
+        out.put("catch_all", true);
+        return Optional.of(out);
     }
 
     // A spec whose converter has more children in one element than the Data Splitter schema allows, refused before
