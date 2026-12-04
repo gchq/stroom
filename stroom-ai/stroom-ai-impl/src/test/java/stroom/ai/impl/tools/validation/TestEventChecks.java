@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -252,6 +253,31 @@ class TestEventChecks {
         assertThat(EventChecks.checkEventQuality(runOn.replace("&quot;IdleTimeout&quot; - Group(s) &quot;Staff"
                                                                + "&quot;", "Idle - timed out")).get("ok"))
                 .isEqualTo(true);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testAValueWholeAsItsRecordHeldItIsNotOverCaptured() {
+        // 2026-12-04: an audit message read whole from its own field (NUL-separated), holding " - " and quotes, was
+        // said to run on into the next field, and indexing was held.
+        final String message = "User USER9, logged on - terminal WS-9, a, b, c - \"quoted, text\" - end";
+        final String whole = EVENT.replace("<Authenticate><Action>Logon</Action></Authenticate>",
+                "<Description>" + message.replace("\"", "&quot;") + "</Description><Unknown><Data Name=\"col2\" "
+                + "Value=\"000000\"/></Unknown>");
+        final String runOn = EVENT.replace("<Authenticate><Action>Logon</Action></Authenticate>",
+                "<Authenticate><Action>Logoff</Action><Data Name=\"Method\" "
+                + "Value=\"&quot;IdleTimeout&quot; - Group(s) &quot;Staff&quot;\"/></Authenticate>");
+        // The records' fields as the pipeline's parser read them: the message one of them, the method not (the
+        // run-on value took part of its message field).
+        final Set<String> fields = Set.of(message, "000000",
+                "Logout Method \"IdleTimeout\" - Group(s) \"Staff\" - Duration 00:10:00");
+
+        assertThat(EventChecks.checkEventQuality(whole, fields).get("ok")).isEqualTo(true);
+        assertThat((Map<String, Object>) EventChecks.checkEventQuality(runOn, fields).get("rules"))
+                .containsOnlyKeys("over_captured");
+        // With no records to judge by, the value's shape is all there is.
+        assertThat((Map<String, Object>) EventChecks.checkEventQuality(whole).get("rules"))
+                .containsOnlyKeys("over_captured");
     }
 
     @Test

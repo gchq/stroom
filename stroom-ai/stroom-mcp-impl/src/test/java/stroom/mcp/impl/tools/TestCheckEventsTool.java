@@ -41,6 +41,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -133,6 +134,34 @@ class TestCheckEventsTool {
         assertThat(((Map<?, ?>) result.get("schema")).get("valid")).isEqualTo(false);
         assertThat(((Map<?, ?>) result.get("schema")).get("error_count")).isEqualTo(1);
         assertThat(result).doesNotContainKey("recorded_for");
+    }
+
+    @Test
+    void aValueItsRecordHeldWholeIsNotSaidToRunOnAndOneItDidntIs() {
+        // 2026-12-04: an audit message holding " - " and quotes, read whole from its own field, held indexing.
+        final String message = "Report RS_SE38 started - variant \"DEFAULT\", 3 lines";
+        final String described = EVENT.replace("<TypeId>Logon</TypeId>", "<TypeId>Logon</TypeId><Description>"
+                                                                         + message + "</Description>");
+        final Map<Long, Map<String, Object>> read = new LinkedHashMap<>();
+        read.put(42L, Map.of("checked", 1, "records", 1));
+        Mockito.when(eventStreams.read(List.of(42L), CheckEventsTool.MAX_RECORDS))
+                .thenReturn(new EventStreams.Read(described, read));
+        valid(true, SYSTEM_ID);
+        final RecordFieldValues recordValues = Mockito.mock(RecordFieldValues.class);
+        Mockito.when(recordValues.of(List.of(42L))).thenReturn(Set.of(message, "SE38"));
+
+        final Map<String, Object> byShape = call(Map.of("stream_ids", List.of(42)));
+        tool.setRecordValues(() -> recordValues);
+        final Map<String, Object> byRecords = call(Map.of("stream_ids", List.of(42)));
+        Mockito.when(recordValues.of(List.of(42L))).thenReturn(Set.of(message + " - Duration 5", "SE38"));
+        final Map<String, Object> partOfAField = call(Map.of("stream_ids", List.of(42)));
+        // events_xml has no records to judge by.
+        final Map<String, Object> sent = call(Map.of("events_xml", described));
+
+        assertThat(byShape.get("ok")).isEqualTo(false);
+        assertThat(byRecords.get("ok")).isEqualTo(true);
+        assertThat(partOfAField.get("ok")).isEqualTo(false);
+        assertThat(sent.get("ok")).isEqualTo(false);
     }
 
     @Test

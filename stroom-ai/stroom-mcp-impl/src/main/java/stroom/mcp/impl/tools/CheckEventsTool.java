@@ -49,6 +49,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Supplier;
 
 /// `check_events` - checks event XML both ways: against the event-logging XSD this Stroom holds, and against the
 /// quality rules beyond the schema. Given Events streams that processing wrote, it reads their events itself, and when
@@ -82,6 +83,9 @@ class CheckEventsTool extends AbstractBuiltInTool {
     // Names the indexing filters still running on a failed pipeline's Events; none in tests that make the tool
     // themselves.
     private Provider<IndexingHolds> holdsProvider;
+    // Reads the field values of the records the Events were translated from; none in tests that make the tool
+    // themselves.
+    private Provider<RecordFieldValues> recordValuesProvider;
 
     /// @param eventChecks    Validates events against the schemas this Stroom holds.
     /// @param eventStreams   Reads the events of streams.
@@ -132,6 +136,15 @@ class CheckEventsTool extends AbstractBuiltInTool {
     @Inject
     void setHolds(final Provider<IndexingHolds> holds) {
         this.holdsProvider = holds;
+    }
+
+    /// Where the field values of the records Events were translated from are read (set by injection; none in tests
+    /// that make the tool themselves, whose values are judged by shape alone).
+    ///
+    /// @param recordValues Reads the records' field values.
+    @Inject
+    void setRecordValues(final Provider<RecordFieldValues> recordValues) {
+        this.recordValuesProvider = recordValues;
     }
 
     @Override
@@ -236,10 +249,19 @@ class CheckEventsTool extends AbstractBuiltInTool {
     Map<String, Object> check(final String eventsXml,
                               final String schemaVersion,
                               final Map<String, String> chosenDocs) {
+        return check(eventsXml, schemaVersion, chosenDocs, Set::of);
+    }
+
+    // As check, a value that looks to run on into the next field judged by the field values of the records the
+    // events were translated from, read only if one does.
+    private Map<String, Object> check(final String eventsXml,
+                                      final String schemaVersion,
+                                      final Map<String, String> chosenDocs,
+                                      final Supplier<Set<String>> wholeValues) {
         final XsltChecks.Unescaped unescaped = XsltChecks.unescaped(eventsXml);
         if (!unescaped.warnings().isEmpty()) {
             final Map<String, Object> result = new LinkedHashMap<>(check(unescaped.text(), schemaVersion,
-                    chosenDocs));
+                    chosenDocs, wholeValues));
             result.put("note", XsltChecks.ESCAPED);
             return result;
         }
@@ -257,7 +279,14 @@ class CheckEventsTool extends AbstractBuiltInTool {
             result.put("quality", quality);
             return result;
         }
-        final Map<String, Object> quality = EventChecks.checkEventQuality(eventsXml);
+        Map<String, Object> quality = EventChecks.checkEventQuality(eventsXml);
+        if (quality.get("rules") instanceof final Map<?, ?> rules && rules.containsKey(EventChecks.OVER_CAPTURED)) {
+            // Judged again by the records' own fields, read only now.
+            final Set<String> whole = wholeValues.get();
+            if (!whole.isEmpty()) {
+                quality = EventChecks.checkEventQuality(eventsXml, whole);
+            }
+        }
         result.put("ok", valid && Boolean.TRUE.equals(quality.get("ok")));
         result.put("schema", schema);
         result.put("quality", quality);
@@ -355,7 +384,8 @@ class CheckEventsTool extends AbstractBuiltInTool {
                                           final int cap,
                                           final Map<String, String> chosenDocs) {
         final EventStreams.Read read = eventStreams.read(streamIds, cap);
-        final Map<String, Object> result = new LinkedHashMap<>(check(read.eventsXml(), schemaVersion, chosenDocs));
+        final Map<String, Object> result = new LinkedHashMap<>(check(read.eventsXml(), schemaVersion, chosenDocs,
+                () -> recordValues(streamIds)));
         result.put("read", read.read());
         return result;
     }
@@ -395,6 +425,13 @@ class CheckEventsTool extends AbstractBuiltInTool {
         if (old.isPresent()) {
             throw new ToolRefusal("Nothing checked: " + old.get());
         }
+    }
+
+    // The field values of the records the streams' events were translated from; none without the reader.
+    private Set<String> recordValues(final List<Long> streamIds) {
+        return recordValuesProvider == null
+                ? Set.of()
+                : recordValuesProvider.get().of(streamIds);
     }
 
     // The pipelines that wrote these streams, by UUID.

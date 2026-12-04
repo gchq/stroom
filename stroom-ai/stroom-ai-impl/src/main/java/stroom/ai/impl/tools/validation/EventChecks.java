@@ -39,6 +39,9 @@ import java.util.regex.Pattern;
 /// schema. Their results are in the shape `check_events` gives.
 public class EventChecks {
 
+    /// The rule a value that looks to run on into the next field fails.
+    public static final String OVER_CAPTURED = "over_captured";
+
     private static final Pattern ISO_TIME = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3})?Z$");
     // EventDetail children that describe the event rather than being its action.
     private static final Set<String> DETAIL_META = Set.of("TypeId", "Description", "Classification", "Purpose");
@@ -145,6 +148,19 @@ public class EventChecks {
     /// `examples`), and `notes` when events have EventDetail/Unknown.
     /// @throws ToolRefusal if it is not well-formed.
     public static Map<String, Object> checkEventQuality(final String eventsXml) {
+        return checkEventQuality(eventsXml, Set.of());
+    }
+
+    /// As [#checkEventQuality(String)], knowing the field values of the records the events were translated from,
+    /// as the pipeline's parser read them: a value one of them holds whole is as its record held it, not run on
+    /// into the next field, whatever its shape (seen 2026-12-04: an audit message holding " - " and quotes, read
+    /// whole from its own NUL-separated field, held indexing).
+    ///
+    /// @param eventsXml   An `<Events>` document (or one `<Event>`).
+    /// @param wholeValues The records' field values; none to judge by shape alone.
+    /// @return As [#checkEventQuality(String)].
+    /// @throws ToolRefusal if it is not well-formed.
+    public static Map<String, Object> checkEventQuality(final String eventsXml, final Set<String> wholeValues) {
         final Element root = XsltChecks.parse(eventsXml, "Events XML");
         final List<Element> events = "Events".equals(root.getLocalName())
                 ? XmlTrees.children(root).stream()
@@ -157,7 +173,7 @@ public class EventChecks {
         final List<Integer> unknown = new ArrayList<>();
         for (int index = 0; index < events.size(); index++) {
             final Element event = events.get(index);
-            for (final Finding finding : eventFindings(event)) {
+            for (final Finding finding : eventFindings(event, wholeValues)) {
                 failing.computeIfAbsent(finding.rule(), k -> new LinkedHashSet<>()).add(index);
                 final List<Map<String, Object>> shown = examples.computeIfAbsent(finding.rule(),
                         k -> new ArrayList<>());
@@ -197,6 +213,14 @@ public class EventChecks {
     /// @param event An Event element.
     /// @return Each quality rule it fails, with what is wrong.
     public static List<Finding> eventFindings(final Element event) {
+        return eventFindings(event, Set.of());
+    }
+
+    /// @param event       An Event element.
+    /// @param wholeValues The field values of the records the events were translated from (see
+    ///                    [#checkEventQuality(String, Set)]); none to judge by shape alone.
+    /// @return Each quality rule it fails, with what is wrong.
+    public static List<Finding> eventFindings(final Element event, final Set<String> wholeValues) {
         final List<Finding> found = new ArrayList<>();
         final String created = XmlTrees.text(find(event, "EventTime", "TimeCreated"));
         if (!ISO_TIME.matcher(created).matches()) {
@@ -234,7 +258,7 @@ public class EventChecks {
             if (XmlTrees.isLeaf(node) && XmlTrees.text(node).isEmpty() && XmlTrees.attributes(node).isEmpty()) {
                 found.add(new Finding("empty_element", path(node, event.getParentNode()) + " is empty"));
             }
-            extractionFindings(node, event, found);
+            extractionFindings(node, event, wholeValues, found);
         }
         return found;
     }
@@ -242,8 +266,11 @@ public class EventChecks {
     // Values the extraction took too little or too much of (from the chat 163 review: every user of a kind had a
     // trailing full stop, "frank.", and a logout method took the next field with it, `"IdleTimeout" - Group(s)
     // "Staff"`): an identifier with punctuation at an end, and any value (an element's, or a Data Value) that runs
-    // on into the next field.
-    private static void extractionFindings(final Element node, final Element event, final List<Finding> found) {
+    // on into the next field, unless a record held it whole (a field of its own, as the parser read it).
+    private static void extractionFindings(final Element node,
+                                           final Element event,
+                                           final Set<String> wholeValues,
+                                           final List<Finding> found) {
         final boolean leaf = XmlTrees.isLeaf(node);
         final String text = leaf
                 ? XmlTrees.text(node)
@@ -256,8 +283,8 @@ public class EventChecks {
         final String value = "Data".equals(node.getLocalName())
                 ? node.getAttribute("Value")
                 : text;
-        if (RUNS_ON.matcher(value).find()) {
-            found.add(new Finding("over_captured", path(node, event.getParentNode()) + " is " + ToolText.repr(value)
+        if (RUNS_ON.matcher(value).find() && !wholeValues.contains(value.strip())) {
+            found.add(new Finding(OVER_CAPTURED, path(node, event.getParentNode()) + " is " + ToolText.repr(value)
                                                    + ": it looks to run on into the next field"));
         }
     }
