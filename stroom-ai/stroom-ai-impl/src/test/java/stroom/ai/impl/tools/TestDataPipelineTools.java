@@ -433,11 +433,11 @@ class TestDataPipelineTools {
                                     + "may return here)");
         // The search is removed once its results are written.
         Mockito.verify(agentSearches).destroy(queryKey);
-        // All the rows the limit allows are downloaded, not just the few the search was polled for.
+        // All the rows the limit allows (a grouping query's) are downloaded, not the few the search was polled for.
         final ArgumentCaptor<DownloadQueryResultsRequest> download =
                 ArgumentCaptor.forClass(DownloadQueryResultsRequest.class);
         Mockito.verify(queryService).downloadSearchResults(download.capture());
-        assertThat(download.getValue().getSearchRequest().getRequestedRange().getLength()).isEqualTo(10_000L);
+        assertThat(download.getValue().getSearchRequest().getRequestedRange().getLength()).isEqualTo(1_000_000L);
     }
 
     @Test
