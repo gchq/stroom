@@ -426,6 +426,7 @@ class CreatePipelineTool extends AbstractBuiltInTool {
                     PipelineWrites.sorted(elements)));
         }
         PipelineWrites.keepValidation(merged.elements(), given);
+        PipelineStructure.checkFindReplace(elementTypes, given);
         final List<PropertyValue> withStructure = new ArrayList<>(given);
         readerChange.properties().stream()
                 .filter(property -> given.stream().noneMatch(set -> set.dotted().equals(property.dotted())))

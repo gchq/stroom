@@ -301,8 +301,10 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         if (version != null && !context.userQuestions().canAsk()) {
             return namesAsked(source, version);
         }
+        final Map<String, String> sourceTypes = writes.layout(sourceUuid).elements();
+        PipelineStructure.checkFindReplace(sourceTypes, changes);
         final Typed typed = changes.stream().anyMatch(property -> property.docUuid() == null)
-                ? writes.typedProperties(writes.layout(sourceUuid).elements(), changes)
+                ? writes.typedProperties(sourceTypes, changes)
                 : new Typed(changes, Map.of());
         final String proposedName = version == null
                 ? newName

@@ -40,6 +40,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The two named changes to a pipeline's structure the build's tools make, in the CHILD only (the template stays as it
@@ -82,6 +83,8 @@ final class PipelineStructure {
     private static final String TYPE = "type";
     private static final String PROPERTIES = "properties";
     private static final Pattern WHOLE = Pattern.compile("\\d+");
+    // A Java escape a FindReplaceFilter decodes (escapeReplacement true, its default), e.g. \\u2400.
+    private static final Pattern JAVA_ESCAPE = Pattern.compile("\\\\u([0-9a-fA-F]{4})");
 
     private PipelineStructure() {
         // Static only.
@@ -395,6 +398,76 @@ final class PipelineStructure {
         return warnings;
     }
 
+    /// Refuses a FindReplaceFilter's find or replacement given in set_properties as readers= refuses it
+    /// ([ReaderRequest]): an empty find or replacement, or a replacement holding a character that isn't printable (a
+    /// control character other than a tab or line break, or a Private Use Area one), as written or as a `\\uXXXX`
+    /// escape the filter decodes.
+    ///
+    /// @param types      Each element's type, by its id.
+    /// @param properties The properties to set.
+    /// @throws ToolRefusal if one is such a find or replacement.
+    static void checkFindReplace(final Map<String, String> types, final List<PropertyValue> properties) {
+        for (final PropertyValue property : properties) {
+            if (!FIND_REPLACE.equals(types.get(property.element())) || property.docUuid() != null) {
+                continue;
+            }
+            if ("find".equals(property.name())) {
+                requireFind(property.value(), property.element());
+            } else if ("replacement".equals(property.name())) {
+                requireReplacement(property.value(), property.element());
+            }
+        }
+    }
+
+    // A FindReplaceFilter's find: given and not empty.
+    private static void requireFind(final Object find, final String at) {
+        if (find == null || String.valueOf(find).isEmpty()) {
+            throw new ToolRefusal(at + ".find is required: the text (or regex, with regex: true) to replace");
+        }
+    }
+
+    // A FindReplaceFilter's replacement: given, not empty (it would silently delete what is found: a field
+    // separator, say), and printable.
+    private static void requireReplacement(final Object replacement, final String at) {
+        if (replacement == null || String.valueOf(replacement).isEmpty()) {
+            throw new ToolRefusal(at + ".replacement is required and not empty: an empty replacement silently "
+                                  + "deletes what is found, so a field separator would run the fields together. "
+                                  + "For a separator, a sentinel no value holds (profile_sample's readers give "
+                                  + "one); for noise between fields, a space.");
+        }
+        final String text = String.valueOf(replacement);
+        final List<Integer> written = new ArrayList<>();
+        text.codePoints().forEach(written::add);
+        final Matcher escape = JAVA_ESCAPE.matcher(text);
+        while (escape.find()) {
+            written.add(Integer.parseInt(escape.group(1), 16));
+        }
+        for (final int c : written) {
+            if (!printable(c)) {
+                throw new ToolRefusal(at + ".replacement holds " + String.format("U+%04X", c) + ", "
+                                      + (Character.getType(c) == Character.PRIVATE_USE
+                        ? "a Private Use Area character"
+                        : "a character that isn't printable")
+                                      + ": such a character may not survive the pipeline (a Private Use Area "
+                                      + "sentinel was blanked, seen 2026-12-02). Use a printable Control Picture "
+                                      + "(U+2400-U+243F) no value holds, e.g. \\u2400 (\u2400); profile_sample's "
+                                      + "readers give one.");
+            }
+        }
+    }
+
+    // Whether a replacement may write it: a tab or line break, or a character that is neither a control, a format
+    // character, a lone surrogate, unassigned, a Private Use Area one nor a line or paragraph separator.
+    private static boolean printable(final int c) {
+        if (c == '\t' || c == '\n' || c == '\r') {
+            return true;
+        }
+        final int type = Character.getType(c);
+        return type != Character.CONTROL && type != Character.FORMAT && type != Character.SURROGATE
+               && type != Character.UNASSIGNED && type != Character.PRIVATE_USE
+               && type != Character.LINE_SEPARATOR && type != Character.PARAGRAPH_SEPARATOR;
+    }
+
     /// @return The schema of readers= ([ReaderRequest]).
     static ToolSchema readersSchema() {
         return ArraySchema.builder()
@@ -582,16 +655,9 @@ final class PipelineStructure {
         // outside printable ASCII as \\uXXXX, which unescapeJava decodes, so the pipeline holds plain ASCII.
         private static void findReplace(final Map<String, Object> properties, final String at) {
             final Object find = properties.get("find");
-            if (find == null || String.valueOf(find).isEmpty()) {
-                throw new ToolRefusal(at + ".find is required: the text (or regex, with regex: true) to replace");
-            }
+            requireFind(find, at);
             final Object replacement = properties.get("replacement");
-            if (replacement == null || String.valueOf(replacement).isEmpty()) {
-                throw new ToolRefusal(at + ".replacement is required and not empty: an empty replacement silently "
-                                      + "deletes what is found, so a field separator would run the fields together. "
-                                      + "For a separator, a sentinel no value holds (profile_sample's readers give "
-                                      + "one); for noise between fields, a space.");
-            }
+            requireReplacement(replacement, at);
             final boolean regex = isTrue(properties.get("regex"));
             if (regex) {
                 if (isTrue(properties.get(ESCAPE_FIND)) && String.valueOf(find).matches("(?s).*\\\\[^u].*")) {

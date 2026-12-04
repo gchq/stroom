@@ -846,6 +846,7 @@ class PipelineWrites {
                                   + ToolText.list(sorted(types.keySet())));
         }
         keepValidation(types, List.of(property));
+        PipelineStructure.checkFindReplace(types, List.of(property));
         if ("ElasticIndexingFilter".equals(types.get(property.element())) && "indexName".equals(property.name())
             && property.value() instanceof final String indexName) {
             final Optional<String> other = buildIndexes.otherIndex(build, indexName, pipelineUuid);

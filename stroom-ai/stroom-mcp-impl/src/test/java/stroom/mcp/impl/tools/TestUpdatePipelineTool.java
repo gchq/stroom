@@ -215,6 +215,44 @@ class TestUpdatePipelineTool {
         assertThat(refused.text()).contains("Add it with readers=[{type: 'FindReplaceFilter'");
     }
 
+    @Test
+    void aFindReplaceFiltersEmptyOrUnprintableValueIsRefusedAsReadersRefuseIt() {
+        // A colleague's LAW test (2026-12-04): set_properties wrote a Private Use Area replacement (U+E001) that
+        // readers= never would; the tools' sentinels are printable Control Pictures since 2026-12-02.
+        pipelines.buildPipeline("p", "ERP-Events", null, PipelineLayers.layer("p").chain("Source", "Source",
+                "findReplaceFilter", "FindReplaceFilter", "dsParser", "DSParser", "translationFilter",
+                "XSLTFilter"));
+
+        final ToolResult emptyReplacement = call("{\"pipeline_uuid\": \"p\", \"set_properties\": [{\"element\": "
+                                                 + "\"findReplaceFilter\", \"name\": \"replacement\", "
+                                                 + "\"value\": \"\"}]}");
+        assertThat(emptyReplacement.isError()).isTrue();
+        assertThat(emptyReplacement.text()).contains("findReplaceFilter.replacement is required and not empty");
+        final ToolResult emptyFind = call("{\"pipeline_uuid\": \"p\", \"set_properties\": [{\"element\": "
+                                          + "\"findReplaceFilter\", \"name\": \"find\", \"value\": \"\"}]}");
+        assertThat(emptyFind.isError()).isTrue();
+        assertThat(emptyFind.text()).contains("findReplaceFilter.find is required");
+        for (final String pua : List.of("\\ue001", "\\\\ue001", "a\\u0001")) {
+            final ToolResult refused = call("{\"pipeline_uuid\": \"p\", \"set_properties\": [{\"element\": "
+                                            + "\"findReplaceFilter\", \"name\": \"replacement\", \"value\": \""
+                                            + pua + "\"}]}");
+            assertThat(refused.isError()).as(pua).isTrue();
+            assertThat(refused.text()).as(pua).contains("findReplaceFilter.replacement holds")
+                    .contains("Control Picture");
+        }
+        assertThat(PipelineDocs.addedProperties(pipelines.pipelineDoc("p")))
+                .noneMatch(property -> "replacement".equals(property.getName())
+                                       || "find".equals(property.getName()));
+
+        // A printable Control Picture, as written or escaped, and a tab, are set.
+        for (final String printable : List.of("\\u2400", "\\\\u241f", "\\t")) {
+            final ToolResult set = call("{\"pipeline_uuid\": \"p\", \"set_properties\": [{\"element\": "
+                                        + "\"findReplaceFilter\", \"name\": \"replacement\", \"value\": \""
+                                        + printable + "\"}]}");
+            assertThat(set.isError()).as(printable + ": " + set.text()).isFalse();
+        }
+    }
+
     private ToolResult call(final String arguments, final ToolCallContext context) {
         return tool.execute(BuildToolCalls.call(UpdatePipelineTool.NAME, arguments), context);
     }

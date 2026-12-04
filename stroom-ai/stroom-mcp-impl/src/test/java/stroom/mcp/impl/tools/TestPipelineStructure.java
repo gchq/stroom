@@ -100,6 +100,43 @@ class TestPipelineStructure {
     }
 
     @Test
+    void aReplacementHoldingAPrivateUseOrControlCharacterIsRefused() {
+        // The tools' sentinels are printable Control Pictures (2026-12-02): a Private Use Area character (U+E001)
+        // was blanked on its way through Stroom.
+        for (final String replacement : List.of("\uE001", "\\ue001", "\u0001")) {
+            assertThatThrownBy(() -> ReaderRequest.listOf(List.of(reader("FindReplaceFilter", Map.of("find",
+                    "\u0000", "replacement", replacement))), "readers"))
+                    .as(replacement)
+                    .isInstanceOf(ToolRefusal.class)
+                    .hasMessageStartingWith("readers[0].replacement holds ")
+                    .hasMessageContaining("Control Picture");
+        }
+        assertThat(ReaderRequest.listOf(List.of(reader("FindReplaceFilter", Map.of("find", "\u001f",
+                "replacement", "\t"))), "readers").getFirst().properties()).containsEntry("replacement", "\\u0009");
+    }
+
+    @Test
+    void setPropertiesFindAndReplacementAreCheckedOnlyOnAFindReplaceFilter() {
+        // create_pipeline, update_pipeline and copy_pipeline check set_properties so.
+        final Map<String, String> types = Map.of("findReplaceFilter", "FindReplaceFilter", "xsltFilter",
+                "XSLTFilter");
+        assertThatThrownBy(() -> PipelineStructure.checkFindReplace(types, List.of(
+                PropertyValue.plain("findReplaceFilter", "find", ""))))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageStartingWith("findReplaceFilter.find is required");
+        assertThatThrownBy(() -> PipelineStructure.checkFindReplace(types, List.of(
+                PropertyValue.plain("findReplaceFilter", "replacement", "\uE001"))))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageStartingWith("findReplaceFilter.replacement holds U+E001, a Private Use Area character")
+                .hasMessageContaining("e.g. \\u2400 (\u2400)");
+        // Another element's, an unknown element's and a find of a control character are not refused.
+        PipelineStructure.checkFindReplace(types, List.of(PropertyValue.plain("xsltFilter", "replacement", ""),
+                PropertyValue.plain("other", "replacement", "\uE001"),
+                PropertyValue.plain("findReplaceFilter", "find", "\u0000"),
+                PropertyValue.plain("findReplaceFilter", "regex", true)));
+    }
+
+    @Test
     void anEmptyReplacementAnUnknownTypeAndAnUnknownPropertyAreRefused() {
         assertThatThrownBy(() -> ReaderRequest.listOf(List.of(reader("FindReplaceFilter", Map.of("find", "\u0000",
                 "replacement", ""))), "readers"))
