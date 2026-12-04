@@ -169,6 +169,9 @@ final class SurveyFormats {
     /// @return The part read as the decided line format where it is weakly decided as another and its lines split
     /// so; else as it was, in its own format.
     RecordSplitter.Chunk asLines(final RecordSplitter.Chunk chunk) {
+        if (loneHeader(chunk)) {
+            return loneLineAsRecord(chunk);
+        }
         if (!settled || lineFormat == null || detected == null || !weak(chunk) || chunk.format().equals(lineFormat)
             || Boolean.TRUE.equals(detected.info().get("has_header"))
             || detected.info().get("header_directive") != null) {
@@ -185,6 +188,34 @@ final class SurveyFormats {
         } catch (final RuntimeException e) {
             // Its lines don't split as the decided line format's: read in its own.
             LOGGER.debug("A part not read as {}: {}", lineFormat, e.getMessage());
+            return chunk;
+        }
+    }
+
+    // Whether a part's one line was read as a header, with no record under it: alone, nothing tells it from one.
+    private static boolean loneHeader(final RecordSplitter.Chunk chunk) {
+        return chunk != null && chunk.header() != null && chunk.records().isEmpty()
+               && chunk.header().indexOf('\n') < 0;
+    }
+
+    // A part's lone line, read as a header, read as a record where the decided line format is the part's and has no
+    // header (seen 2026-12-04: a stream's first part of one record, read as a header, and the survey counted one
+    // record short); a header where the format has one, as a file of only its header is.
+    private RecordSplitter.Chunk loneLineAsRecord(final RecordSplitter.Chunk chunk) {
+        if (!settled || detected == null || !chunk.format().equals(lineFormat)
+            || Boolean.TRUE.equals(detected.info().get("has_header"))
+            || detected.info().get("header_directive") != null) {
+            return chunk;
+        }
+        try {
+            final RecordSplitter.Chunk read = RecordSplitter.splitLinesAs(List.of(chunk.header()), detected, 1);
+            if (read.records().size() != 1) {
+                return chunk;
+            }
+            readAs++;
+            return read;
+        } catch (final RuntimeException e) {
+            LOGGER.debug("A lone line not read as {}: {}", lineFormat, e.getMessage());
             return chunk;
         }
     }

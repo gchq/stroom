@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
+import stroom.ai.impl.tools.NulDelimitedFixtures;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.PartSampler;
@@ -165,6 +166,33 @@ class TestSurveyFeedToolParts {
     }
 
     // A part's records: key=value logins, one a line; each part from LATE_FROM on of its own kind.
+    @Test
+    void aStreamWhoseFirstPartHoldsOneRecordIsReadWhole() {
+        // 2026-12-04: NUL-separated lines, a stream's first part of one record (or two): the survey counted 800 of
+        // 801, the lone line read as a header, and alone its NULs couldn't be told to separate fields.
+        final Map<Long, List<Integer>> counts = Map.of(11L, List.of(1, 200, 200, 200, 200), 12L,
+                List.of(200, 200, 200, 200, 200), 13L, List.of(2, 200, 200, 200, 200));
+        counts.forEach((id, parts) -> {
+            Mockito.when(streamReader.meta(id)).thenReturn(Meta.builder().id(id).feedName("ERP-AUDIT")
+                    .typeName("Raw Events").status(Status.UNLOCKED).createMs(1_763_000_000_000L + id).build());
+            Mockito.when(streamReader.partCount(id)).thenReturn(parts.size());
+            Mockito.when(streamReader.readHead(eq(id), anyInt(), anyInt())).thenAnswer(invocation -> {
+                final int part = invocation.getArgument(1);
+                return new StreamReader.RawHead(NulDelimitedFixtures.part(part, parts.get(part),
+                        id != 12L && part == 0), false, parts.size());
+            });
+        });
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [11, 12, 13]}"));
+
+        assertThat(((List<?>) result.get("per_stream")).stream()
+                .<Object>map(entry -> ((Map<?, ?>) entry).get("records"))
+                .toList()).containsExactly(801, 1000, 802);
+        assertThat(result.get("records_read")).isEqualTo(2603);
+        // Its fields kept apart: no record read with them run together.
+        assertThat(String.valueOf(result.get("shapes"))).doesNotContain("20261201000000sapprd");
+    }
+
     private static String events(final int part) {
         final String kind = part >= LATE_FROM
                 ? "late" + part
