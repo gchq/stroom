@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.DumpMode;
+import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -351,6 +353,73 @@ class TestCatalogueCheck {
         assertThat(said(check)).containsExactly("Update-Password#0: no record has the field event.EventType (the "
                                                 + "records have event.eventType): name a field as the records "
                                                 + "spell it");
+    }
+
+    @Test
+    void aFieldBelowAFieldHoldingJsonInSomeRecordsIsRefusedNamingJsonFields() {
+        // 2026-12-04: a message held JSON in a few security records only; a placement into it was refused as "no
+        // record has the field", which pointed the agent away from json_fields.
+        final List<String> lines = heldMessageLines(m -> ToolJson.dumps(m));
+        final EventType view = type("View-Case", "View case", EventType.AGENT_KNOWLEDGE,
+                way(equalsTo("event.message.actionName", "View case")));
+
+        final List<String> said = said(CatalogueCheck.check(catalogue(view), CatalogueSample.read(
+                CatalogueSample.reading("json", null, null, null, null, null, null), String.join("\n", lines), null,
+                LocalCheck.JSON_PARSER_CUT, null), null));
+
+        assertThat(said).singleElement().asString()
+                .startsWith("View-Case#0: no record has the field event.message.actionName: event.message holds JSON "
+                            + "in 3 record(s)")
+                .contains("reading.json_fields: ['event.message']");
+    }
+
+    @Test
+    void aFieldBelowAFieldHoldingAJsonListIsRefusedNamingForEach() {
+        final List<String> lines = heldMessageLines(m -> ToolJson.dumps(List.of(m)));
+        final EventType view = type("View-Case", "View case", EventType.AGENT_KNOWLEDGE,
+                way(equalsTo("event.message.actionName", "View case")));
+
+        final List<String> said = said(CatalogueCheck.check(catalogue(view), CatalogueSample.read(
+                CatalogueSample.reading("json", null, null, List.of("event.message"), null, null, null),
+                String.join("\n", lines), null, LocalCheck.JSON_PARSER_CUT, null), null));
+
+        assertThat(said).singleElement().asString()
+                .contains("event.message holds a list in 3 record(s)")
+                .contains("place it with for_each");
+    }
+
+    @Test
+    void theNearestNameHintNamesKeysOfJsonAnExtractionReadsOut() {
+        // Words then JSON, read out through extract as event.message.json: its keys were never offered as the
+        // fields a misspelt name could have meant.
+        final List<String> lines = heldMessageLines(m -> "AUDIT " + ToolJson.dumps(m));
+        final TranslationMapping reading = CatalogueSample.reading("json", null, null,
+                List.of("event.message.json"), null, null, List.of(Extraction.fromJson(Map.of("field",
+                        "event.message", "regex", "^(.*?)\\s*(\\{.*\\})$", "flags", "s", "names",
+                        List.of("event.message.text", "event.message.json")))));
+        final EventType view = type("View-Case", "View case", EventType.AGENT_KNOWLEDGE,
+                way(equalsTo("event.message.actionName", "View case")));
+
+        final List<String> said = said(CatalogueCheck.check(catalogue(view), CatalogueSample.read(reading,
+                String.join("\n", lines), null, LocalCheck.JSON_PARSER_CUT, null), null));
+
+        assertThat(said).singleElement().asString()
+                .contains("(the records have event.message.json.actionName)");
+    }
+
+    // 20 application records whose message is text, then 3 security records whose message holds their action.
+    private static List<String> heldMessageLines(final Function<Map<String, Object>, String> message) {
+        final List<String> out = new ArrayList<>();
+        for (int n = 0; n < 23; n++) {
+            final boolean security = n >= 20;
+            out.add(ToolJson.dumps(Map.of("event", Map.of("logger_name", security
+                            ? SECURITY
+                            : EXECUTABLE,
+                    "message", security
+                            ? message.apply(Map.of("actionName", "View case", "userId", "u" + n))
+                            : "Step " + n + " done"))));
+        }
+        return out;
     }
 
     @Test

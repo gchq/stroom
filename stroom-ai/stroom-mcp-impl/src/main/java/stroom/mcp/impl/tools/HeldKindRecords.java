@@ -43,6 +43,9 @@ final class HeldKindRecords {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(HeldKindRecords.class);
 
+    // The most passes over held values and extractions, read in turn.
+    private static final int MAX_PASSES = 4;
+
     private HeldKindRecords() {
         // Static only.
     }
@@ -107,10 +110,8 @@ final class HeldKindRecords {
                 record.putAll(named);
             }
         }
-        final List<Object> held = new ArrayList<>(records);
-        // Each held value read once, JSON and XML held in each other to a fixed point, as the checks read them.
-        LocalCheck.withHeldFields(held, JsonValues.strings(mapping.get("json_fields")),
-                JsonValues.strings(mapping.get("xml_fields")));
+        final List<String> jsonFields = JsonValues.strings(mapping.get("json_fields"));
+        final List<String> xmlFields = JsonValues.strings(mapping.get("xml_fields"));
         // The draft's extractions alone, each read on its own: the rest of the draft may still be unfinished (seen in
         // chat 171: its time left for the agent to choose, the whole mapping refused, and every field the draft read
         // from NetScaler's message bodies missing from the listing).
@@ -122,19 +123,33 @@ final class HeldKindRecords {
                 LOGGER.info("An extraction of the draft can't be read, so it isn't applied: {}", e.getMessage());
             }
         }
-        if (extractions.isEmpty()) {
-            return records;
-        }
-        for (final Map<String, Object> record : records) {
-            final Map<String, String> extracted = LocalCheck.extractedValues(extractions, record, matches);
-            if (extracted != null) {
-                extracted.forEach((name, value) -> {
-                    if (!value.isEmpty()) {
-                        record.putIfAbsent(name, value);
-                    }
-                });
+        final List<Object> held = new ArrayList<>(records);
+        // Each held value read, JSON and XML held in each other, and the extractions run, in turn to a fixed point:
+        // an extraction may read from a held field, and a held field may be one an extraction gives (words then
+        // JSON read out as <field>.json, its keys through json_fields; 2026-12-04: read before the extraction ran,
+        // its keys never reached the evidence).
+        LocalCheck.withHeldFields(held, jsonFields, xmlFields);
+        for (int pass = 0; pass < MAX_PASSES && !extractions.isEmpty(); pass++) {
+            final int before = fieldCount(records);
+            for (final Map<String, Object> record : records) {
+                final Map<String, String> extracted = LocalCheck.extractedValues(extractions, record, matches);
+                if (extracted != null) {
+                    extracted.forEach((name, value) -> {
+                        if (!value.isEmpty()) {
+                            record.putIfAbsent(name, value);
+                        }
+                    });
+                }
             }
+            if (fieldCount(records) == before) {
+                break;
+            }
+            LocalCheck.withHeldFields(held, jsonFields, xmlFields);
         }
         return records;
+    }
+
+    private static int fieldCount(final List<Map<String, Object>> records) {
+        return records.stream().mapToInt(Map::size).sum();
     }
 }

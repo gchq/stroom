@@ -1274,6 +1274,51 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aMessageHoldingJsonInAFewRecordsIsReadAsHeldJson() {
+        // 2026-12-04: a log's message held JSON in its rare security records and text in the rest; JSON wasn't the
+        // message's commonest type, so it wasn't in json_fields and the security records' keys were never fields.
+        // Three records (or one in twenty) holding JSON objects are enough; the text stays mapped.
+        final Map<String, Object> threeOfSixHundred = mappingOf(DraftMapping.draft(heldMessageLog(600, 3), "App",
+                "App", "Prod", null, null, null));
+        final Map<String, Object> oneOfTen = mappingOf(DraftMapping.draft(heldMessageLog(9, 1), "App", "App",
+                "Prod", null, null, null));
+        final Map<String, Object> twoOfSixHundred = mappingOf(DraftMapping.draft(heldMessageLog(600, 2), "App",
+                "App", "Prod", null, null, null));
+
+        assertThat(JsonValues.strings(threeOfSixHundred.get("json_fields"))).containsExactly("event.message");
+        assertThat(JsonValues.strings(oneOfTen.get("json_fields"))).containsExactly("event.message");
+        assertThat(twoOfSixHundred).doesNotContainKey("json_fields");
+        // The text records read no keys: the security records' keys are fields, and the message's text is kept.
+        final TranslationMapping model = TranslationMapping.fromJson(threeOfSixHundred);
+        final List<Object> records = LocalCheck.sampleRecords(model, List.of(heldMessageLog(600, 3)), null)
+                .records();
+        assertThat(records.stream().filter(r -> LocalCheck.valueOf(r, "event.message.actionName") != null)
+                .count()).isEqualTo(3);
+        assertThat(ToolJson.dumps(threeOfSixHundred.get("common"))).contains("\"event.message\"");
+    }
+
+    // A JSON array of log records: `text` application records whose message is text, then `json` security records
+    // whose message is JSON text.
+    private static String heldMessageLog(final int text, final int json) {
+        final List<Object> records = new ArrayList<>();
+        for (int n = 0; n < text + json; n++) {
+            final boolean security = n >= text;
+            final Map<String, Object> event = new LinkedHashMap<>();
+            event.put("logger_name", security
+                    ? "web.security.SecurityEventLogger"
+                    : "app.Logger" + (n % 30));
+            event.put("level", n % 7 == 0
+                    ? "WARN"
+                    : "INFO");
+            event.put("message", security
+                    ? ToolJson.dumps(Map.of("actionName", "View case", "userId", "user" + n))
+                    : "Step " + n + " of the flow completed in " + n + " ms");
+            records.add(Map.of("time", "2026-12-04T10:00:00.000Z", "event", event));
+        }
+        return ToolJson.dumps(records);
+    }
+
+    @Test
     void oneShapeDraftsAsBefore() {
         final Map<String, Object> draft = DraftMapping.draft(samples("test one shape"), "App", "App",
                 "Prod", null, null, null);

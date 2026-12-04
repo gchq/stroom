@@ -98,6 +98,10 @@ public final class DraftMapping {
     private static final int MAX_KINDS = 200;
     // How deep JSON held in held JSON is read for keys of its own: JSON text in JSON text in JSON text.
     private static final int MAX_HELD_JSON_LEVELS = 3;
+    // The records, or the share of a field's values, holding JSON objects for the field to be read as held JSON
+    // (2026-12-04, the user's choice: JSON in a few records' messages is still read).
+    private static final int HELD_JSON_RECORDS = 3;
+    private static final double HELD_JSON_SHARE = 0.05;
     // The record's own id, and how it is told: a name ending in id, a value in nine records in ten, every one
     // different, at least this long; from this many records.
     private static final String EVENT_ID = "EventSource/EventId";
@@ -1142,6 +1146,12 @@ public final class DraftMapping {
         return open >= 0 && close > open && jsonObject(text.substring(open, close + 1));
     }
 
+    // Whether enough of a field's values are JSON objects for it to be read as held JSON.
+    private static boolean holdsJson(final List<String> held) {
+        final long objects = held.stream().filter(DraftMapping::jsonObject).count();
+        return objects > 0 && (objects >= HELD_JSON_RECORDS || objects >= HELD_JSON_SHARE * held.size());
+    }
+
     private static boolean jsonObject(final String text) {
         try {
             return SampleProfiler.loadsDecoded(text) instanceof Map;
@@ -1632,21 +1642,26 @@ public final class DraftMapping {
         // keys fields of their own (<field>.<key>.<inner key>), each level listed after the one holding it, as the
         // XSLT reads it through each in turn. Seen in testing: a key of an event's original JSON held a JSON
         // object as text, so its keys, one of them placed, were never fields and stayed in one Data.
+        // A field holding JSON in only some of its records (HELD_JSON_RECORDS of them, or HELD_JSON_SHARE of its
+        // values; 2026-12-04: a log's message held JSON in its rare security records only) is held JSON too: its
+        // text records read no keys, and where its commonest values aren't JSON its text stays mapped.
         @SuppressWarnings("unchecked")
         private List<String> heldJson(final List<String> heldFields) {
             final List<String> already = mapping.get("json_fields") instanceof final List<?> held
                     ? (List<String>) held
                     : List.of();
             final List<String> jsonFields = new ArrayList<>();
+            final List<String> someRecords = new ArrayList<>();
             for (int level = 0; level < MAX_HELD_JSON_LEVELS; level++) {
                 final List<String> found = names.stream()
-                        .filter(n -> !jsonFields.contains(n) && !already.contains(n)
-                                     && "embedded json".equals(types.get(n))
-                                     && values.get(n).stream().anyMatch(DraftMapping::jsonObject))
+                        .filter(n -> !jsonFields.contains(n) && !already.contains(n) && holdsJson(values.get(n)))
                         .toList();
                 if (found.isEmpty()) {
                     break;
                 }
+                found.stream()
+                        .filter(n -> !"embedded json".equals(types.get(n)))
+                        .forEach(someRecords::add);
                 readHeld(found, List.of());
                 survey();
                 jsonFields.addAll(found);
@@ -1657,17 +1672,32 @@ public final class DraftMapping {
             final List<String> allJson = new ArrayList<>(already);
             allJson.addAll(jsonFields);
             mapping.put("json_fields", allJson);
-            final List<String> inside = names.stream()
-                    .filter(n -> !jsonFields.contains(n) && jsonFields.stream().anyMatch(j -> n.startsWith(j + ".")))
+            final List<String> whole = jsonFields.stream()
+                    .filter(n -> !someRecords.contains(n))
+                    .toList();
+            if (!whole.isEmpty()) {
+                notes.add(reprs(whole) + " " + (whole.size() == 1
+                        ? "holds"
+                        : "hold") + " JSON: its keys are fields of their own, e.g. " + reprs(inside(whole))
+                          + " (json_fields). The text itself isn't mapped.");
+            }
+            if (!someRecords.isEmpty()) {
+                notes.add(reprs(someRecords) + " " + (someRecords.size() == 1
+                        ? "holds"
+                        : "hold") + " JSON in some records: its keys are fields of their own there, e.g. "
+                          + reprs(inside(someRecords)) + " (json_fields); the text of the rest is mapped as it is.");
+            }
+            final List<String> out = new ArrayList<>(heldFields);
+            out.addAll(whole);
+            return out;
+        }
+
+        // Up to four fields read from inside the given held fields.
+        private List<String> inside(final List<String> held) {
+            return names.stream()
+                    .filter(n -> !held.contains(n) && held.stream().anyMatch(j -> n.startsWith(j + ".")))
                     .limit(4)
                     .toList();
-            notes.add(reprs(jsonFields) + " " + (jsonFields.size() == 1
-                    ? "holds"
-                    : "hold") + " JSON: its keys are fields of their own, e.g. " + reprs(inside)
-                      + " (json_fields). The text itself isn't mapped.");
-            final List<String> out = new ArrayList<>(heldFields);
-            out.addAll(jsonFields);
-            return out;
         }
 
         // Fields of words then JSON ("Session launched {...}"; user note 3, 2026-12-01, and eval case 140's

@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XPathRegex;
 import stroom.ai.impl.tools.generation.XPathText;
+import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.sample.XmlTree;
 
@@ -588,6 +589,67 @@ final class RecordIndex {
         return fieldNames;
     }
 
+    // The fields read from inside JSON an extraction gives (an extracted field in json_fields: words then JSON read
+    // out as <field>.json), as the records spell them: the record's flat view holds the extracted field, not its
+    // keys.
+    Set<String> extractedHeldNames() {
+        final Set<String> out = new LinkedHashSet<>();
+        if (extracted == null || reading.jsonFields().isEmpty()) {
+            return out;
+        }
+        final List<Object> held = new ArrayList<>();
+        for (int n = 0; n < size; n++) {
+            final Map<String, String> pairs = extractedAt(n);
+            if (pairs != null) {
+                final Map<String, Object> values = new LinkedHashMap<>();
+                pairs.forEach((name, value) -> {
+                    if (reading.jsonFields().contains(name) && !value.isEmpty()) {
+                        values.put(name, value);
+                    }
+                });
+                held.add(values);
+            }
+        }
+        for (final Object record : LocalCheck.withHeldFields(held, reading.jsonFields(), List.of())) {
+            ((Map<?, ?>) record).keySet().forEach(key -> out.add(String.valueOf(key)));
+        }
+        return out;
+    }
+
+    /// The records whose value of a field is JSON text (or JSON a held field gives): objects and lists counted
+    /// apart.
+    ///
+    /// @param field A field, as the records spell it.
+    /// @return The records holding a JSON object, and those holding a JSON list.
+    HeldJson heldJson(final String field) {
+        int objects = 0;
+        int lists = 0;
+        for (int n = 0; n < size; n++) {
+            final Object value = flat(n).get(field);
+            final Object parsed = value instanceof final String text
+                    ? parsedJson(text)
+                    : value;
+            if (parsed instanceof Map) {
+                objects++;
+            } else if (parsed instanceof List<?> list && !list.isEmpty() && !(value instanceof ToolJson.Repeated)) {
+                lists++;
+            }
+        }
+        return new HeldJson(objects, lists);
+    }
+
+    private static Object parsedJson(final String text) {
+        final String stripped = text.strip();
+        if (!stripped.startsWith("{") && !stripped.startsWith("[") && !stripped.startsWith("\"")) {
+            return null;
+        }
+        try {
+            return SampleProfiler.loadsDecoded(stripped);
+        } catch (final ToolJson.JsonDecodeException e) {
+            return null;
+        }
+    }
+
     // A record's text: given, or written from the record (a map without the fields its held values give it, as the
     // source wrote it; XML as XML).
     String recordText(final int n) {
@@ -649,5 +711,13 @@ final class RecordIndex {
         int recordsHolding(final String value) {
             return recordsByValue.getOrDefault(value, 0);
         }
+    }
+
+    /// The records holding JSON text in a field.
+    ///
+    /// @param objects The records holding a JSON object.
+    /// @param lists   The records holding a JSON list.
+    record HeldJson(int objects, int lists) {
+
     }
 }

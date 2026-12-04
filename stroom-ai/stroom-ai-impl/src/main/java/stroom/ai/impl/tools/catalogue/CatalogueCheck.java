@@ -822,14 +822,41 @@ public final class CatalogueCheck {
                        + " can't be checked: read the records as the build's text converter reads them";
             }
             final String last = lastName(field);
-            final List<String> close = index.fieldNames().stream()
+            final Set<String> names = new LinkedHashSet<>(index.fieldNames());
+            names.addAll(index.extractedHeldNames());
+            final List<String> close = names.stream()
                     .filter(name -> !name.equals(field) && lastName(name).equalsIgnoreCase(last))
                     .limit(3)
                     .toList();
             return "no record has the field " + field + (close.isEmpty()
                     ? ""
-                    : " (the records have " + String.join(", ", close) + ")") + ": name a field as the records "
-                   + "spell it";
+                    : " (the records have " + String.join(", ", close) + ")") + ": " + heldJsonAbove(field)
+                    .orElse("name a field as the records spell it");
+        }
+
+        // A field below one holding JSON text the reading doesn't read keys from (2026-12-04: a message holding JSON
+        // in a few records only, so never put in json_fields): how to read it. The nearest such field above wins.
+        private Optional<String> heldJsonAbove(final String field) {
+            final List<String> json = index.sample().reading().jsonFields();
+            for (int dot = field.lastIndexOf('.'); dot > 0; dot = field.lastIndexOf('.', dot - 1)) {
+                final String above = field.substring(0, dot);
+                if (!index.fieldNames().contains(above)) {
+                    continue;
+                }
+                final RecordIndex.HeldJson held = index.heldJson(above);
+                if (held.lists() > 0) {
+                    return Optional.of(above + " holds a list in " + held.lists() + " record(s): place it with "
+                                       + "for_each (for_each: {array: '" + above + "'}), its items' keys read in "
+                                       + "the group");
+                }
+                if (held.objects() > 0 && !json.contains(above)) {
+                    return Optional.of(above + " holds JSON in " + held.objects() + " record(s), not read as "
+                                       + "JSON: give reading.json_fields: ['" + above + "'] (the mapping's "
+                                       + "json_fields), and its keys are fields of their own (" + above
+                                       + ".<key>)");
+                }
+            }
+            return Optional.empty();
         }
 
         private static String lastName(final String field) {
