@@ -113,13 +113,14 @@ class TestLuceneClauseLimit {
                         .build())
                 .build();
         final int[] reads = {0};
-        final Optional<String> refusal = LuceneClauseLimit.refusal(List.of(new StroomQlSources.Source(LUCENE, both,
-                false)), dictionary -> {
+        final Function<DocRef, Integer> counting = dictionary -> {
             reads[0]++;
             return dictionary.equals(HOSTS)
                     ? 2000
                     : 3;
-        }, 1024);
+        };
+        final Optional<String> refusal = LuceneClauseLimit.refusal(List.of(new StroomQlSources.Source(LUCENE, both,
+                false)), counting, 1024);
 
         assertThat(reads[0]).isEqualTo(2);
         assertThat(refusal).hasValueSatisfying(text -> assertThat(text)
