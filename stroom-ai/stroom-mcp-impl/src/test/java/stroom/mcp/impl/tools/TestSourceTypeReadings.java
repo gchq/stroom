@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -47,12 +48,17 @@ class TestSourceTypeReadings {
 
     @Test
     void aBareNameOfSeveralHeldReadingsIsRefusedNamingThem() {
-        final List<Map<String, Object>> records = List.of(Map.of("event", "{\"name\": \"a\"}",
-                "detail", "{\"name\": \"b\"}"));
+        // In this order, whatever order the records hold their fields in: named in a stable order (seen in the
+        // census lane, 2026-12-04: a record of Map.of named them in its own, random order, and the test failed
+        // now and then).
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("event", "{\"name\": \"a\"}");
+        record.put("detail", "{\"name\": \"b\"}");
+        final List<Map<String, Object>> records = List.of(record);
 
         assertThatThrownBy(() -> SourceTypeReadings.spelt("name", records, "source_type_field"))
                 .isInstanceOf(ToolRefusal.class)
-                .hasMessageContaining("[event>name, detail>name]");
+                .hasMessageContaining("[detail>name, event>name]");
         assertThat(SourceTypeReadings.spelt("detail.name", records, "arg")).hasValue("detail>name");
     }
 }

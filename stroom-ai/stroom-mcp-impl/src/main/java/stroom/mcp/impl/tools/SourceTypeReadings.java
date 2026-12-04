@@ -67,11 +67,13 @@ final class SourceTypeReadings {
             }
             // A name the records don't have themselves, bare or dotted: the reading inside a held value that the
             // records do have (decided 2026-12-04: `appender_ref` or `event.appender_ref`, with `event` a JSON
-            // string, is `event>appender_ref`), or, where it could be several, refused naming them.
+            // string, is `event>appender_ref`), or, where it could be several, refused naming them (sorted, so the
+            // refusal is the same whatever order the records hold their fields in).
             final List<String> held = heldNamed(given, records);
             if (held.size() > 1) {
                 throw new ToolRefusal(arg + " '" + given + "' is no field of the records themselves; inside the "
-                                      + "values their fields hold it could be " + held + ". Ask the user which "
+                                      + "values their fields hold it could be " + held.stream().sorted().toList()
+                                      + ". Ask the user which "
                                       + "they meant, and give it as written there.");
             }
             return held.stream().findFirst();
