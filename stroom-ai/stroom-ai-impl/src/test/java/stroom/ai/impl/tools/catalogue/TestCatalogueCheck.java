@@ -808,8 +808,15 @@ class TestCatalogueCheck {
         final EventType onSourceType = type("Process-Integration", "Integration", EventType.AGENT_KNOWLEDGE,
                 way(equalsTo("event.log_type", "Integration"), equalsTo("event.logger_name", REST)));
 
-        final CatalogueCheckResult check = check(catalogue(loose, onSourceType), pegaLines());
+        // A group of one source type: its source type field tells nothing apart (in a group of several it may).
+        final CatalogueCheckResult check = check(new Catalogue(List.of(loose, onSourceType), null,
+                new Catalogue.Scope(SOURCE_TYPE_FIELD, List.of("Integration"))), pegaLines());
+        final CatalogueCheckResult inSeveral = check(catalogue(loose, onSourceType), pegaLines());
 
+        assertThat(inSeveral.problems()).isEmpty();
+        assertThat(inSeveral.worthALookOf("Process-Integration")).singleElement().asString()
+                .startsWith("condition on event.log_type: the build's source type field, allowed in this group of 2 "
+                            + "source types");
         assertThat(check.order()).containsExactly("Process-Integration", "Process-SOAPService");
         assertThat(said(check)).singleElement().asString().startsWith("Process-Integration#0: condition on "
                                                                       + "event.log_type: it reads the build's "

@@ -562,6 +562,7 @@ public final class CatalogueCheck {
             final Map<String, CatalogueCheckResult.Typing> typing = new LinkedHashMap<>();
             final List<Problem> worthALook = new ArrayList<>();
             heldCuts.forEach(cut -> worthALook.add(new Problem(cut.typeId(), cut.way(), cutSaid(cut))));
+            worthALook.addAll(CatalogueValidation.notes(catalogue));
             if (schema != null) {
                 placements(problems, unplaced, notChecked, typing, worthALook);
                 worthALook.addAll(verbsOtherThanWritten(types, schema));

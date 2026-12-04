@@ -125,6 +125,30 @@ class TestCatalogueValidation {
     }
 
     @Test
+    void aConditionOnTheSourceTypeFieldIsAllowedWithANoteInAGroupOfSeveralSourceTypes() {
+        // Decided 2026-12-04: within a group of several source types the source type field tells the group's records
+        // apart; in a group of one it can't (every record holds the one value), so it is still refused there.
+        final EventType byType = type("Process-Request", "Request", way(equalsTo("event.log_type", "Integration"),
+                equalsTo("a", "1")));
+        final Catalogue several = new Catalogue(List.of(byType), null, new Catalogue.Scope("event>log_type",
+                List.of("Integration", "Security")));
+        final Catalogue one = new Catalogue(List.of(byType), null, new Catalogue.Scope("event>log_type",
+                List.of("Integration")));
+
+        assertThat(said(several)).isEmpty();
+        assertThat(CatalogueValidation.notes(several)).singleElement()
+                .satisfies(note -> assertThat(note.typeId()).isEqualTo("Process-Request"))
+                .satisfies(note -> assertThat(note.way()).isZero())
+                .satisfies(note -> assertThat(note.problem()).startsWith("condition on event.log_type: the build's "
+                                                                         + "source type field, allowed in this group "
+                                                                         + "of 2 source types"));
+        assertThat(said(one)).singleElement().asString().startsWith("Process-Request#0: condition on event.log_type: "
+                                                                    + "it reads the build's source type field");
+        assertThat(CatalogueValidation.notes(one)).isEmpty();
+        assertThat(CatalogueValidation.notes(catalogue(null, byType))).isEmpty();
+    }
+
+    @Test
     void captureNamesAreOneARegexGroupAndUniqueInTheBuild() {
         final Catalogue catalogue = catalogue(null,
                 type("Process-Request", "Request", new Way(List.of(matches("message", "^Request: (\\w+) (\\S+)")),

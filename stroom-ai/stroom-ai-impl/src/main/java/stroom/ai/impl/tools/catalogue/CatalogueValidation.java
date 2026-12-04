@@ -95,7 +95,8 @@ public final class CatalogueValidation {
     }
 
     // Its ways of being recognised: conditions in each (none only for a sole event type, never a drop rule), none on
-    // the source type field, regexes XPath runs and short, capture names unique and one a group.
+    // the source type field but in a group of several source types, regexes XPath runs and short, capture names
+    // unique and one a group.
     private static void ways(final Catalogue catalogue,
                              final EventType type,
                              final boolean sole,
@@ -123,7 +124,8 @@ public final class CatalogueValidation {
             }
             final List<Condition> regexes = new ArrayList<>();
             for (final Condition condition : way.when()) {
-                if (onSourceTypeField(catalogue.scope().sourceTypeField(), condition.field())) {
+                if (onSourceTypeField(catalogue.scope().sourceTypeField(), condition.field())
+                    && !severalSourceTypes(catalogue.scope())) {
                     problems.add(new Problem(id, n, sourceTypeFieldProblem(catalogue.scope().sourceTypeField(),
                             condition.field())));
                 }
@@ -137,6 +139,38 @@ public final class CatalogueValidation {
         }
     }
 
+    /// The conditions on the build's source type field in a group of several source types: allowed there (decided by
+    /// the user, 2026-12-04: within a group the field tells its source types' records apart), and said.
+    ///
+    /// @param catalogue The catalogue.
+    /// @return A note for each such condition, by event type and way; none outside a group of several.
+    public static List<Problem> notes(final Catalogue catalogue) {
+        final Catalogue.Scope scope = catalogue.scope();
+        final List<Problem> out = new ArrayList<>();
+        if (!severalSourceTypes(scope)) {
+            return out;
+        }
+        for (final EventType type : catalogue.eventTypes()) {
+            for (int n = 0; n < type.recognisedBy().size(); n++) {
+                for (final Condition condition : type.recognisedBy().get(n).when()) {
+                    if (onSourceTypeField(scope.sourceTypeField(), condition.field())) {
+                        out.add(new Problem(type.typeId(), n, "condition on " + condition.field() + ": the build's "
+                                                              + "source type field, allowed in this group of "
+                                                              + scope.sourceTypes().size() + " source types: the "
+                                                              + "event type is recognised in the records of the "
+                                                              + "source types it names only"));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    // Whether the scope is a group of several source types, in which a condition may test the source type field.
+    private static boolean severalSourceTypes(final Catalogue.Scope scope) {
+        return scope.sourceTypes().size() > 1;
+    }
+
     /// Why a condition on the build's source type field is refused, naming the field and where it was recorded.
     ///
     /// @param sourceTypeField The build's source type field, as the survey recorded it.
@@ -148,7 +182,7 @@ public final class CatalogueValidation {
                 : "it reads") + " the build's source type field (" + sourceTypeField + ", recorded by the survey; "
                + "survey_feed source_type_field= changes it, as the user says), and the source type group's module "
                + "passes other source types over already, so tell the event types apart by their records' other "
-               + "fields or shape";
+               + "fields or shape (it may be tested only in a group of several source types)";
     }
 
     private static Optional<String> regexProblem(final String regex) {
