@@ -43,6 +43,7 @@ import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.Shapes;
+import stroom.ai.impl.tools.sample.SourceTypeEvidence;
 import stroom.ai.impl.tools.sample.SourceTypeFields;
 import stroom.ai.impl.tools.sample.SourceTypeMeta;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
@@ -503,7 +504,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                                                   + "stream carries, as stroom:meta reads it), or "
                                                                   + "'none' when they say the feed is one source. "
                                                                   + "Unasked, the build's survey finds a candidate "
-                                                                  + "itself and asks them (never a meta attribute).")
+                                                                  + "itself and asks them (never a meta attribute); "
+                                                                  + "given before they were asked, it is only "
+                                                                  + "suggested in that form.")
                         .addBooleanProperty(AGGREGATED_ARG, "True when the user says the feed aggregates several "
                                                             + "sources: the survey looks harder for the field "
                                                             + "that tells them apart, and asks the user.")
@@ -2646,6 +2649,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // the first stream's head and put to the user in a form (or, with no forms, a needs_source_type_field result:
     // nothing surveyed yet). A survey with no build only reads, so nothing is asked. A part's meta attribute is
     // taken only where the user names it (meta:<Attribute>), checked against the parts of the streams to be read.
+    // A field given before the user was ever asked is the agent's word, not theirs (seen in chat 209, 2026-12-04:
+    // Haiku passed 'none' unasked for a feed of five workloads, and no source type was put to the user): where the
+    // census finds a candidate, the form is shown with the given answer suggested first.
     private SourceDecision decideSources(final ToolCall call,
                                          final ToolCallContext context,
                                          final Request request,
@@ -2658,22 +2664,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 ? field
                 : null;
         final boolean keptNone = Boolean.FALSE.equals(kept.get("aggregated"));
-        if (request.sourceTypeField() != null) {
-            final String given = request.sourceTypeField().strip();
-            if (saysOneSource(given)) {
-                return new SourceDecision(sourcesChosen(null, "user"), null, null, keptField != null);
-            }
-            if (SourceTypeMeta.isMeta(given) && SourceTypeReading.isReading(given)) {
-                throw new ToolRefusal(SOURCE_TYPE_FIELD_ARG + " '" + given + "': a stream meta attribute is read "
-                                      + "whole, never stepped into or tried in turn with another reading.");
-            }
-            final String field = SourceTypeMeta.isMeta(given)
-                    ? asked.attributes().field(given, asked.streams(), asked.maxParts())
-                    : spelt(given, heads.get()).orElseThrow(() -> new ToolRefusal(
-                    SOURCE_TYPE_FIELD_ARG + " '" + given + "' names no field of the records: they have "
-                    + new TreeSet<>(fieldsOf(heads.get())) + ". Ask the user which one they meant."));
-            return new SourceDecision(SourceTypeReadings.withRowsProposed(sourcesChosen(field, "user"), field,
-                    heads.get(), null), field, null, keptField != null && !keptField.equals(field) || keptNone);
+        final String given = request.sourceTypeField() == null
+                ? null
+                : request.sourceTypeField().strip();
+        if (given != null && takenAsSaid(context, request, feed, given, keptField, keptNone)) {
+            return givenDecision(given, heads, asked, keptField, keptNone);
         }
         if (keptField != null || keptNone && !request.aggregated()) {
             final Map<String, Object> decision = new LinkedHashMap<>();
@@ -2701,6 +2696,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final List<SourceTypeFields.Candidate> found = SourceTypeFields.candidates(heads.get(),
                 request.aggregated());
         if (found.isEmpty()) {
+            if (given != null) {
+                // Nothing to put to the user: the field given is taken, as before there was a form to ask.
+                return givenDecision(given, heads, asked, keptField, keptNone);
+            }
             if (request.aggregated()) {
                 throw new ToolRefusal("The user says feed '" + feed + "' aggregates several sources, but no field "
                                       + "of its records tells them apart by its values. Ask them which field says "
@@ -2718,20 +2717,25 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 .map(candidate -> SourceValueCounts.option(candidate, counted))
                 .toList());
         options.add(SourceTypeFields.NOT_AGGREGATED);
-        if (heads.read().widened()) {
-            // Read wider than by default, as the user asked: the form they put aside to ask for it is shown again.
-            consent.showAgain(context, NAME, SOURCE_FIELD_QUESTION);
-        }
         // Keyed by the fields offered, not their labels: the values a label lists change as more is read.
         final List<String> offered = new ArrayList<>(candidates.stream().map(SourceTypeFields.Candidate::field)
                 .toList());
         offered.add(SourceTypeFields.NOT_AGGREGATED);
+        final String suggested = given == null
+                ? null
+                : suggestFirst(given, heads.get(), options, offered);
+        if (heads.read().widened()) {
+            // Read wider than by default, as the user asked: the form they put aside to ask for it is shown again.
+            consent.showAgain(context, NAME, SOURCE_FIELD_QUESTION);
+        }
         final Optional<String> answer = consent.answer(call, context, NAME, sourceIntro(feed, candidates,
-                heads.said(), heads.canReadMore(), heads.read().indication()), SOURCE_FIELD_QUESTION, options,
-                heads.readMore(), offered);
+                heads.get(), suggested, heads.said(), heads.canReadMore(), heads.read().indication()),
+                SOURCE_FIELD_QUESTION, options, heads.readMore(), offered);
         if (answer.isEmpty()) {
-            return new SourceDecision(null, null, needsSourceTypeField(consent.whyInChat(context, NAME,
-                    SOURCE_FIELD_QUESTION), feed, candidates, heads), false);
+            final String why = consent.whyInChat(context, NAME, SOURCE_FIELD_QUESTION);
+            // Told to ask in the chat: the field the agent gives next is the user's answer.
+            consent.askInChat(context, NAME, SOURCE_FIELD_QUESTION);
+            return new SourceDecision(null, null, needsSourceTypeField(why, feed, candidates, heads, given), false);
         }
         final String said = answer.get().strip();
         // An option, or a field's name (or a reading into held values), said whole: anything else (seen in testing:
@@ -2795,6 +2799,80 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return decision;
     }
 
+    // Whether a source_type_field given is the user's answer, taken as it is: the build has one kept (the user
+    // changing it), a registry settles it, there is no build (nothing is asked), it names a part's meta attribute
+    // (the census never offers one), or the user was asked: the form put aside, too large or answered in other words
+    // (forms), or the agent told to ask in the chat (no forms). Otherwise it is the agent's word.
+    private boolean takenAsSaid(final ToolCallContext context,
+                                final Request request,
+                                final String feed,
+                                final String given,
+                                final String keptField,
+                                final boolean keptNone) {
+        if (keptField != null || keptNone || request.build() == null || SourceTypeMeta.isMeta(given)
+            || registryField(request.build(), feed).isPresent()) {
+            return true;
+        }
+        return context.userQuestions().canAsk()
+                ? consent.takesChatAnswer(context, NAME, SOURCE_FIELD_QUESTION)
+                : consent.wasAskedInChat(context, NAME, SOURCE_FIELD_QUESTION);
+    }
+
+    // The source type field given (source_type_field) taken: one source, a part's meta attribute, or a field or
+    // reading of the records.
+    private static SourceDecision givenDecision(final String given,
+                                                final Heads heads,
+                                                final Asked asked,
+                                                final String keptField,
+                                                final boolean keptNone) {
+        if (saysOneSource(given)) {
+            return new SourceDecision(sourcesChosen(null, "user"), null, null, keptField != null);
+        }
+        if (SourceTypeMeta.isMeta(given) && SourceTypeReading.isReading(given)) {
+            throw new ToolRefusal(SOURCE_TYPE_FIELD_ARG + " '" + given + "': a stream meta attribute is read "
+                                  + "whole, never stepped into or tried in turn with another reading.");
+        }
+        final String field = SourceTypeMeta.isMeta(given)
+                ? asked.attributes().field(given, asked.streams(), asked.maxParts())
+                : givenField(given, heads.get());
+        return new SourceDecision(SourceTypeReadings.withRowsProposed(sourcesChosen(field, "user"), field,
+                heads.get(), null), field, null, keptField != null && !keptField.equals(field) || keptNone);
+    }
+
+    // The records' field (or reading) a source_type_field given names, as they spell it.
+    private static String givenField(final String given, final List<Map<String, Object>> records) {
+        return spelt(given, records).orElseThrow(() -> new ToolRefusal(
+                SOURCE_TYPE_FIELD_ARG + " '" + given + "' names no field of the records: they have "
+                + new TreeSet<>(fieldsOf(records)) + ". Ask the user which one they meant."));
+    }
+
+    /// The agent's answer, given before the user was asked, put first among the source type field form's options
+    /// (added where it is none of them), the options and the fields offered kept in step.
+    ///
+    /// @param given   The source_type_field given: a field or reading of the records, or one source (`none`).
+    /// @param records The records read.
+    /// @param options The form's options, changed in place.
+    /// @param offered The fields offered, one for each option, changed in place.
+    /// @return The option suggested, as the form shows it.
+    static String suggestFirst(final String given,
+                               final List<Map<String, Object>> records,
+                               final List<String> options,
+                               final List<String> offered) {
+        final String field = saysOneSource(given)
+                ? SourceTypeFields.NOT_AGGREGATED
+                : givenField(given, records);
+        final int at = offered.indexOf(field);
+        final String option = at >= 0
+                ? options.remove(at)
+                : field;
+        if (at >= 0) {
+            offered.remove(at);
+        }
+        options.addFirst(option);
+        offered.addFirst(field);
+        return option;
+    }
+
     // True if the user's answer is the candidate's option: as shown now, or as shown when they answered, its values
     // since read again (`field (a, b)`, now `field (a, b, c)`).
     private static boolean chosenBy(final SourceTypeFields.Candidate candidate, final String said) {
@@ -2853,11 +2931,22 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // from (seen in testing: asked how many streams had been surveyed, the agent couldn't say).
     private static String sourceIntro(final String feed,
                                       final List<SourceTypeFields.Candidate> candidates,
+                                      final List<Map<String, Object>> records,
+                                      final String suggested,
                                       final String read,
                                       final boolean more,
                                       final boolean indication) {
         final List<String> lines = new ArrayList<>();
-        candidates.forEach(candidate -> lines.add(SourceTypeReadings.said(candidate)));
+        candidates.forEach(candidate -> {
+            lines.add(SourceTypeReadings.said(candidate));
+            final String evidence = SourceTypeEvidence.of(records, candidate.field()).said();
+            if (!evidence.isEmpty()) {
+                lines.add(evidence);
+            }
+        });
+        if (suggested != null) {
+            lines.add("The assistant suggests: " + suggested + ".");
+        }
         final String intro = "Feed '" + feed + "' looks like it aggregates several sources: the records of each value "
                              + "of this field differ in their fields or messages, and each holds kinds of event of "
                              + "its own:\n" + String.join("\n", lines) + "\nRead from " + read + " so far";
@@ -2982,18 +3071,26 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     private static Map<String, Object> needsSourceTypeField(final String why,
                                                             final String feed,
                                                             final List<SourceTypeFields.Candidate> candidates,
-                                                            final Heads heads) {
+                                                            final Heads heads,
+                                                            final String given) {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", feed);
         result.put("status", "needs_source_type_field");
-        result.put("candidates", candidates.stream().map(SourceTypeReadings::json).toList());
+        result.put("candidates", candidates.stream().map(candidate -> {
+            final Map<String, Object> json = new LinkedHashMap<>(SourceTypeReadings.json(candidate));
+            json.put("told_apart_by", SourceTypeEvidence.of(heads.get(), candidate.field()).json());
+            return json;
+        }).toList());
         result.put("candidates_read_from", heads.said());
         SourceTypeReadings.heldHint(candidates).ifPresent(hint -> result.put("held", hint));
-        result.put("hint", why + ". Nothing was surveyed yet. The feed looks like it aggregates several sources: the "
-                           + "records "
-                           + "of each value of these fields differ in their fields or messages. Ask the user in the "
-                           + "chat which field says each record's source (show them the candidates and their "
-                           + "values), or whether the feed is one source, then call " + NAME + " again with "
+        final String notTaken = given == null
+                ? ""
+                : SOURCE_TYPE_FIELD_ARG + " '" + given + "' wasn't taken: the user hasn't been asked yet. ";
+        result.put("hint", notTaken + why + ". Nothing was surveyed yet. The feed looks like it aggregates several "
+                           + "sources: the records of each value of these fields differ in their fields or "
+                           + "messages. Ask the user in the chat which field says each record's source (show them "
+                           + "the candidates, their values and what tells them apart, told_apart_by), or whether "
+                           + "the feed is one source, then call " + NAME + " again with "
                            + SOURCE_TYPE_FIELD_ARG + " as they said ('none' for one source). Don't choose for "
                            + "them. " + heads.readMore());
         return result;

@@ -5318,7 +5318,16 @@ values are each one shape, so a kind field isn't taken); hosts, users, sessions 
 times by their values. Chosen by values and shapes alone, never by a product's names. A candidate is put to the user
 in a form (`Which field says which source a record came from?`, the candidates by label, and `Not an aggregated
 feed: one source`); without forms, `status: needs_source_type_field` with the candidates, nothing surveyed.
-`source_type_field` gives the user's answer (`none` for one source); `aggregated: true` says the user called the feed
+`source_type_field` gives the user's answer (`none` for one source). Given before the user was asked (no answer kept,
+no registry, not a `meta:` attribute, and the form neither put aside nor, without forms, the agent told to ask in the
+chat), it is the agent's word: where the census finds a candidate the form is shown with it first and the line `The
+assistant suggests: <option>.`, and without forms the result is `needs_source_type_field`, its hint starting
+`source_type_field '<given>' wasn't taken`; where the census finds none it is taken. Under each candidate the form says
+what tells its values apart (`SourceTypeEvidence`): `Told apart by: <fields> only in <values>; <formats> messages only
+in <values>.` (a field a value's records have at least half the time, and another's never; a message format a tenth
+of the time); `needs_source_type_field` gives it in each candidate's `told_apart_by` (`fields_only_in`,
+`message_formats_only_in`, or `none: ...`). Where some single candidate's values differ so, a single candidate whose
+values differ in their messages' wording alone is not offered (a pair always is). `aggregated: true` says the user called the feed
 aggregated (weaker separation is enough, and a field of one shape a value is offered). The choice is kept in the
 survey state (`source_types`); no kind field is then chosen or asked for feed-wide (see **Kind fields**). A field named for
 kinds of event (an event type, action, operation, `SourceTypeFields.mayName`) is never a candidate. Each record read

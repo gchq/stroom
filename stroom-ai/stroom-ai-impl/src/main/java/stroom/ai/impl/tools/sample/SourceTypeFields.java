@@ -157,7 +157,24 @@ public final class SourceTypeFields {
         SourceTypeCombinations.pair(held, List.copyOf(ordered.subList(0, Math.min(MAX_CANDIDATES, ordered.size()))),
                         threshold, said)
                 .ifPresent(pair -> ordered.addFirst(pair));
+        withoutWordingAlone(held, ordered);
         return List.copyOf(ordered.subList(0, Math.min(MAX_CANDIDATES, ordered.size())));
+    }
+
+    // Where the values of some single reading differ in their fields or message formats ([SourceTypeEvidence]), the
+    // single readings whose values differ in their messages' wording alone are left out: a source shows in what its
+    // records hold, and wording alone more often tells kinds of event apart. Where none differ so (a feed of plain
+    // text lines, say), all are kept: wording is then all there is to go on. A pair is never left out.
+    private static void withoutWordingAlone(final List<Map<String, Object>> records, final List<Candidate> ordered) {
+        final Set<String> evidenced = new HashSet<>();
+        for (final Candidate candidate : ordered) {
+            if (!candidate.combination() && SourceTypeEvidence.of(records, candidate.field()).found()) {
+                evidenced.add(candidate.field());
+            }
+        }
+        if (!evidenced.isEmpty()) {
+            ordered.removeIf(candidate -> !candidate.combination() && !evidenced.contains(candidate.field()));
+        }
     }
 
     /// @param record A record, parsed.

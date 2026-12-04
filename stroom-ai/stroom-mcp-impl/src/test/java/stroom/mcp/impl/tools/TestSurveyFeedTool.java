@@ -1026,6 +1026,7 @@ class TestSurveyFeedTool {
 
     @Test
     void theUserMaySayTheFeedIsOneSource() {
+        askedInChat();
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, wrappedLines(60), false);
 
@@ -1038,6 +1039,93 @@ class TestSurveyFeedTool {
         assertThat(again.shown()).isEmpty();
         assertThat(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\", "
                         + "\"source_type_field\": \"verdict\"}").text()).contains("names no field of the records");
+    }
+
+    // Chat 209 (2026-12-04): Haiku passed source_type_field 'none' before the user was asked, for a feed of five
+    // workloads; the survey took it as the user's answer and no source type was put to them.
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void oneSourceGivenBeforeTheUserWasAskedIsOnlySuggestedInTheForm() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "source"));
+
+        final Map<String, Object> surveyed = json(call("{\"stream_ids\": [7], \"max_streams\": 1, "
+                                                       + "\"build\": \"acme-v1\", \"source_type_field\": \"none\"}",
+                user.context()));
+
+        // The form is shown, the agent's answer first and said to be its suggestion, with what tells the values
+        // apart.
+        assertThat(user.shown()).hasSize(1);
+        assertThat(user.shown().getFirst()).contains("aggregates several sources",
+                "The assistant suggests: " + SourceTypeFields.NOT_AGGREGATED + ".", "Told apart by:",
+                "message>eventType, message>outcome only in Security", "xml Envelope messages only in Integration");
+        final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
+                .get("properties")).get("answer");
+        assertThat((List<String>) answer.get("examples")).first().isEqualTo(SourceTypeFields.NOT_AGGREGATED);
+        assertThat((List<String>) answer.get("examples")).anySatisfy(option -> assertThat(option)
+                .startsWith("source ("));
+        // The user's answer is taken, not the agent's.
+        assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("field", "source")
+                .containsEntry("by", "user");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aFieldGivenBeforeTheUserWasAskedIsSuggestedFirst() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer",
+                SourceTypeFields.NOT_AGGREGATED));
+
+        final Map<String, Object> surveyed = json(call("{\"stream_ids\": [7], \"max_streams\": 1, "
+                                                       + "\"build\": \"acme-v1\", \"source_type_field\": "
+                                                       + "\"SOURCE\"}", user.context()));
+
+        final Map<String, Object> answer = (Map<String, Object>) ((Map<String, Object>) user.schemas().getFirst()
+                .get("properties")).get("answer");
+        assertThat((List<String>) answer.get("examples")).first().asString().startsWith("source (");
+        assertThat((List<String>) answer.get("examples")).last().isEqualTo(SourceTypeFields.NOT_AGGREGATED);
+        assertThat(user.shown().getFirst()).contains("The assistant suggests: source (");
+        assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("aggregated", false);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void withoutFormsOneSourceGivenBeforeTheUserWasAskedIsNotTakenUntilTheyAre() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, wrappedLines(60), false);
+        final String args = "{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\", "
+                            + "\"source_type_field\": \"none\"}";
+
+        // Not taken: the agent is told to ask, and given what tells the candidate's values apart.
+        final Map<String, Object> asking = json(call(args));
+        assertThat(asking).containsEntry("status", "needs_source_type_field").doesNotContainKey("streams_read");
+        assertThat(String.valueOf(asking.get("hint"))).startsWith("source_type_field 'none' wasn't taken: the user "
+                                                                  + "hasn't been asked yet.");
+        final Map<String, Object> candidate = ((List<Map<String, Object>>) asking.get("candidates")).getFirst();
+        assertThat(candidate).containsEntry("field", "source");
+        assertThat(String.valueOf(candidate.get("told_apart_by"))).contains("message_formats_only_in", "Security");
+
+        // Asked in the chat: what the agent gives next is the user's answer.
+        final Map<String, Object> said = json(call(args));
+        assertThat((Map<String, Object>) said.get("source_types")).containsEntry("aggregated", false);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void oneSourceGivenWhereNoFieldLooksLikeASourceTypeFieldIsTakenWithNothingAsked() {
+        sampleFeedInABuild();
+        stream(7, "ACME-VPN", 0, eventLines("host1", 60), false);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "unused"));
+
+        final Map<String, Object> surveyed = json(call("{\"stream_ids\": [7], \"max_streams\": 1, "
+                                                       + "\"build\": \"acme-v1\", \"source_type_field\": \"none\"}",
+                user.context()));
+
+        assertThat(user.shown()).isEmpty();
+        assertThat((Map<String, Object>) surveyed.get("source_types")).containsEntry("aggregated", false);
     }
 
     @Test
@@ -1072,6 +1160,7 @@ class TestSurveyFeedTool {
 
     @Test
     void aBuildsScopeIsSurveyedAloneTheOtherSourceTypesOnlyCounted() {
+        askedInChat();
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, wrappedLines(60), false);
         json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\", "
@@ -1157,6 +1246,7 @@ class TestSurveyFeedTool {
     @Test
     @SuppressWarnings("unchecked")
     void eachShapeAndLocationOfAnAggregatedFeedSaysItsSourceTypes() {
+        askedInChat();
         // Seen in chat 177: the survey's examples spanned every source type, nothing saying which a value was of,
         // and the agent checked its group's translation with a SharePoint record's address.
         sampleFeedInABuild();
@@ -1179,6 +1269,7 @@ class TestSurveyFeedTool {
 
     @Test
     void aScopeThatAddsSourceTypesReadsTheStreamsAgainForThemAlone() {
+        askedInChat();
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, wrappedLines(60), false);
         json(call("{\"stream_ids\": [7], \"max_streams\": 1, \"build\": \"acme-v1\", "
@@ -1199,6 +1290,7 @@ class TestSurveyFeedTool {
 
     @Test
     void aScopesBudgetIsOfItsOwnRecords() {
+        askedInChat();
         // A scope of a third of the records, read to 10 records a stream: 10 of the scope's, not 10 records of
         // which four are the scope's.
         sampleFeedInABuild();
@@ -1526,6 +1618,7 @@ class TestSurveyFeedTool {
 
     @Test
     void aReadingWithItsStepWrittenAsAnEntityIsTakenAsTheReadingAndSaidSo() {
+        askedInChat();
         // Testing note 1 (2026-12-03): the agent sent event&gt;logger_name; it was refused as naming no field.
         sampleFeedInABuild();
         stream(7, "ACME-VPN", 0, heldLines(72), false);
@@ -1877,6 +1970,12 @@ class TestSurveyFeedTool {
 
     private ToolResult call(final String arguments) {
         return call(arguments, BuildToolCalls.context());
+    }
+
+    // The agent was told to ask the user which field says each record's source, in this session without forms: the
+    // field it gives next is the user's answer.
+    private void askedInChat() {
+        consent.askInChat(BuildToolCalls.context(), SurveyFeedTool.NAME, SurveyFeedTool.SOURCE_FIELD_QUESTION);
     }
 
     private ToolResult call(final String arguments, final ToolCallContext context) {

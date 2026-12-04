@@ -42,6 +42,26 @@ class TestSourceTypeFields {
     }
 
     @Test
+    void aFieldWhoseValuesDifferInWordingAloneIsLeftOutWhereAnotherDiffersInItsFields() {
+        // source: each value's records have a field of their own; channel: its values differ only in their
+        // messages' wording, a sign of kinds of event more than of sources.
+        final List<SourceTypeFields.Candidate> found = SourceTypeFields.candidates(sourcesAndChannels(60, true),
+                false);
+
+        assertThat(found).extracting(SourceTypeFields.Candidate::field).contains("source")
+                .doesNotContain("channel");
+    }
+
+    @Test
+    void aFieldWhoseValuesDifferInWordingAloneIsKeptWhereNoneDiffersInItsFields() {
+        // A feed of messages alone: wording is all there is to go on.
+        final List<SourceTypeFields.Candidate> found = SourceTypeFields.candidates(sourcesAndChannels(60, false),
+                false);
+
+        assertThat(found).extracting(SourceTypeFields.Candidate::field).contains("channel");
+    }
+
+    @Test
     void aSourceTypeHeldInsideAStringFieldIsOfferedReadInEachOfItsFormats() {
         // Seen in external testing (2026-11-17): `event` held escaped JSON naming its logger in some records,
         // key=value pairs in others, XML in others, plain text in the rest; only the records' own fields were
@@ -168,6 +188,30 @@ class TestSourceTypeFields {
                     record.put("source", "Integration");
                     record.put("message", "Request: <Envelope><Body>" + i + "</Body></Envelope>");
                 }
+            }
+            records.add(record);
+        }
+        return records;
+    }
+
+    // Records of three sources and two channels: each channel's messages worded its own two ways, in every source; with
+    // ownFields, each source's records also have a field of their own.
+    private static List<Map<String, Object>> sourcesAndChannels(final int count, final boolean ownFields) {
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            final String source = List.of("Security", "Database", "Integration").get(i % 3);
+            // Two wordings a channel, so each channel holds kinds of its own.
+            final int wording = (i / 3) % 4;
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("source", source);
+            record.put("channel", wording < 2
+                    ? "audit"
+                    : "ops");
+            record.put("message", List.of("User signed in from the office network today",
+                    "Password changed for the named account here", "Disk usage grew past the warning level again",
+                    "Backup job finished without any reported errors").get(wording));
+            if (ownFields) {
+                record.put(source.toLowerCase() + "_id", "x" + i);
             }
             records.add(record);
         }
