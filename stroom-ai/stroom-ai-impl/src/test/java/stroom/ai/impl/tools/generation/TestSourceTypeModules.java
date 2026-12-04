@@ -177,6 +177,56 @@ class TestSourceTypeModules extends XsltRuns {
     }
 
     @Test
+    void aGroupReadsItsSourceTypeInsideALineItsDataSplitterKeptWhole() {
+        // A feed of line envelopes (decided 2026-12-04): its NUL-separated lines split by the group's Data Splitter,
+        // its JSON lines kept whole by the catch-all and parsed as held JSON. The survey read each JSON line as JSON,
+        // its source type at the top: the group reads it there too. Seen in the e2e: every JSON line passed over as
+        // of no source type by its own group's pipeline.
+        final TranslationMapping common = TranslationMapping.fromJson(json("""
+                {"input": "data_splitter",
+                 "common": [{"path": "EventSource/System/Name", "value": "MIXED"},
+                            {"path": "EventSource/System/Environment", "value": "Prod"}],
+                 "events": [{"name": "common"}],
+                 "module": {"kind": "common", "name": "MIXED", "mode": "mixed_common", "helpers": "%s"}}"""
+                .formatted(HELPERS_HREF)));
+        final XsltGenerator.Generated commonXslt = XsltGenerator.generate(common, SCHEMA, "4.1.0");
+        assertThat(commonXslt.problems()).isEmpty();
+        final List<SourceTypeModule.Row> rows = List.of(new SourceTypeModule.Row("SM20", SourceTypeRows.VALUE,
+                        "SM20"), new SourceTypeModule.Row("app:json", SourceTypeRows.VALUE, "app:json"));
+        final TranslationMapping app = TranslationMapping.fromJson(json("""
+                {"input": "data_splitter", "json_fields": ["unparsed"],
+                 "common": [{"path": "EventSource/Generator", "value": "App"},
+                            {"path": "EventSource/Device/Name", "value": "app01"}],
+                 "events": [{"name": "line", "allow_unknown": "a test",
+                             "fields": [{"path": "EventTime/TimeCreated", "field": "unparsed.time"},
+                                        {"path": "EventDetail/TypeId", "field": "unparsed.action"},
+                                        {"path": "EventDetail/Unknown/Data", "data_name": "user",
+                                         "field": "unparsed.user"}]}]}"""))
+                .withModule(new SourceTypeModule(SourceTypeModule.GROUP, "App", "app", List.of("app:json"),
+                        COMMON_HREF, null, SourceTypeModule.commonParts(common), null, "sourcetype | col1", rows));
+        final XsltGenerator.Generated generated = XsltGenerator.generate(app, SCHEMA, "4.1.0");
+        assertThat(generated.problems()).isEmpty();
+        final Map<String, String> imports = new LinkedHashMap<>();
+        imports.put(COMMON_HREF, commonXslt.xslt());
+        imports.put(HELPERS_HREF, HelpersXslt.generate());
+        final String records = "<records xmlns=\"records:2\">"
+                               + "<record><data name=\"variant\" value=\"delimited\"/>"
+                               + "<data name=\"col1\" value=\"SM20\"/><data name=\"col2\" value=\"USER1\"/>"
+                               + "</record>"
+                               + "<record><data name=\"unparsed\" value=\"{&quot;time&quot;: "
+                               + "&quot;2026-12-01T11:00:00Z&quot;, &quot;sourcetype&quot;: &quot;app:json&quot;, "
+                               + "&quot;action&quot;: &quot;login&quot;, &quot;user&quot;: &quot;u1&quot;}\"/>"
+                               + "</record></records>";
+        final List<String> logged = new ArrayList<>();
+
+        final XmlElement events = transform(generated.xslt(), records, imports, logged);
+
+        // The JSON line its own, the delimited line (SM20's) passed over.
+        assertThat(children(events, "Event")).singleElement().satisfies(event -> assertThat(text(event,
+                "EventDetail/TypeId")).isEqualTo("login"));
+    }
+
+    @Test
     void aGroupNamedPerSourceTypeWritesEachRecordsOwnSystemName() {
         // Seen in chat 182: the user named the system as per source type. The group writes its own System, its Name
         // from the source type field's value, beside the common module's other parts.

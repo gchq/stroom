@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.sample.SourceTypeFields;
 import stroom.ai.impl.tools.sample.SourceTypeMeta;
 import stroom.ai.impl.tools.sample.SourceTypeReading;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
+import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.XmlTrees;
@@ -2725,7 +2726,8 @@ public final class XsltGenerator {
     // do (SourceTypeReadingXslt).
     private void sourceValueFunction(final XmlElement sheet,
                                      final UnaryOperator<String> namer,
-                                     final String field) {
+                                     final String given) {
+        final String field = alsoInLineKeptWhole(given);
         if (SourceTypeReading.isCombination(field)) {
             SourceTypeTupleXslt.write(sheet, namer, SourceTypeReading.of(field), m.input());
             return;
@@ -2756,6 +2758,33 @@ public final class XsltGenerator {
         value.addElement(XSL, "sequence", "select", "if (lower-case($stripped) = ("
                                                     + literals(SourceTypeFields.NIL_VALUES)
                                                     + ")) then '' else $stripped");
+    }
+
+    // The source type field, read also inside the line a Data Splitter keeps whole (its catch-all's field, parsed in
+    // the XSLT as held JSON or XML) where the mapping reads that line so: the survey read such a line in its own
+    // format (decided 2026-12-04: a format per source type, structured events in a mixed feed one a line), so a name
+    // it read at the record's top is read inside the line too. Seen: a feed's JSON lines, kept whole by the Data
+    // Splitter of its delimited lines, passed over by their own group's pipeline as of no source type. A field
+    // stepping into held values already, a part's meta attribute and a combination are kept as they are.
+    private String alsoInLineKeptWhole(final String field) {
+        final boolean heldLine = m.jsonFields().contains(SplitterSpec.UNPARSED)
+                                 || m.xmlFields().contains(SplitterSpec.UNPARSED);
+        if (field == null || !heldLine || !"data_splitter".equals(m.input())
+            || SourceTypeReading.isCombination(field) || SourceTypeMeta.attribute(field) != null) {
+            return field;
+        }
+        final List<String> readings = new ArrayList<>();
+        for (final String reading : SourceTypeReading.plain(field).split(Pattern.quote(SourceTypeReading.OR.strip()))) {
+            readings.add(reading.strip());
+        }
+        final List<String> inLine = readings.stream()
+                .filter(reading -> !reading.contains(SourceTypeReading.HELD) && !SplitterSpec.UNPARSED.equals(reading))
+                .map(reading -> SplitterSpec.UNPARSED + SourceTypeReading.HELD + reading)
+                .filter(reading -> !readings.contains(reading))
+                .toList();
+        final List<String> all = new ArrayList<>(readings);
+        inLine.stream().limit(Math.max(0, SourceTypeReading.MAX_ALTERNATIVES - readings.size())).forEach(all::add);
+        return String.join(SourceTypeReading.OR, all);
     }
 
     // A registry row's test of $value: equal to the value, matched by the anchored pattern, or a list holding the
