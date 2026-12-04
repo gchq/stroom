@@ -12,7 +12,7 @@ guice = "7.0.0"
 gwt = "2.13.1"
 jgit = "7.8.0.202609011348-r"
 jmh = "1.37"
-jooq = "3.21.9"
+jooq = "3.21.10"
 junit-jupiter = "5.13.1"
 langchain4j = "1.23.0"
 # This is the non-shaded lucene as used in stroom-index:stroom-index-lucene
