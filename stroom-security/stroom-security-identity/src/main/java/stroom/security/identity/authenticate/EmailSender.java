@@ -27,10 +27,12 @@ import com.google.common.base.Preconditions;
 import jakarta.inject.Inject;
 import jakarta.mail.Message.RecipientType;
 import org.simplejavamail.api.email.Email;
+import org.simplejavamail.api.email.Recipient;
 import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.email.EmailBuilder;
 import org.simplejavamail.mailer.MailerBuilder;
 import org.simplejavamail.mailer.internal.MailerRegularBuilderImpl;
+import org.simplejavamail.recipient.RecipientBuilder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -144,11 +146,16 @@ class EmailSender {
                                final String body) {
         final EmailConfig emailConfig = authenticationConfig.getEmailConfig();
         final SmtpConfig smtpConfig = emailConfig.getSmtpConfig();
+        final Recipient recipient = new RecipientBuilder()
+                .withName(recipientName)
+                .withAddress(emailAddress)
+                .withType(RecipientType.TO)
+                .build();
 
         final Email email = EmailBuilder.startingBlank()
                 .from(emailConfig.getFromName(), emailConfig.getFromAddress())
                 .withReplyTo(emailConfig.getFromName(), emailConfig.getFromAddress())
-                .withRecipient(recipientName, emailAddress, RecipientType.TO)
+                .withRecipients(recipient)
                 .withSubject(subject)
                 .withPlainText(body)
                 .buildEmail();

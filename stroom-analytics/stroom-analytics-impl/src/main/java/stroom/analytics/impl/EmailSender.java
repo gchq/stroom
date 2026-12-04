@@ -41,6 +41,7 @@ import org.simplejavamail.api.mailer.Mailer;
 import org.simplejavamail.email.EmailBuilder;
 import org.simplejavamail.mailer.MailerBuilder;
 import org.simplejavamail.mailer.internal.MailerRegularBuilderImpl;
+import org.simplejavamail.recipient.RecipientBuilder;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -140,9 +141,9 @@ public class EmailSender implements EmailService {
     }
 
     static @NonNull Map<String, Object> createTemplateContext(final ReportDoc reportDoc,
-                                                                      final ReportFile reportFile,
-                                                                      final Instant executionTime,
-                                                                      final Instant effectiveExecutionTime) {
+                                                              final ReportFile reportFile,
+                                                              final Instant executionTime,
+                                                              final Instant effectiveExecutionTime) {
         // Can't use Map.of() cos of null values
         final Map<String, Object> context = new HashMap<>();
         context.put("reportName", reportDoc.getName());
@@ -352,11 +353,11 @@ public class EmailSender implements EmailService {
                 .withReplyTo(emailConfig.getFromName(), emailConfig.getFromAddress());
 
         addAddresses(emailMessage.to(), address ->
-                emailBuilder.withRecipient(address, address, RecipientType.TO));
+                emailBuilder.withRecipients(createRecipient(address, RecipientType.TO)));
         addAddresses(emailMessage.cc(), address ->
-                emailBuilder.withRecipient(address, address, RecipientType.CC));
+                emailBuilder.withRecipients(createRecipient(address, RecipientType.CC)));
         addAddresses(emailMessage.bcc(), address ->
-                emailBuilder.withRecipient(address, address, RecipientType.BCC));
+                emailBuilder.withRecipients(createRecipient(address, RecipientType.BCC)));
 
         final String body = Objects.requireNonNullElse(emailMessage.body(), "");
         emailBuilder.withSubject(emailMessage.subject());
@@ -367,6 +368,14 @@ public class EmailSender implements EmailService {
         }
         emailBuilder.withAttachments(attachmentResources);
         return emailBuilder.buildEmail();
+    }
+
+    private static Recipient createRecipient(final String emailAddress,
+                                             final RecipientType recipientType) {
+        return new RecipientBuilder()
+                .withAddress(emailAddress)
+                .withType(Objects.requireNonNull(recipientType))
+                .build();
     }
 
     private static void addAddresses(final String addresses,
