@@ -421,6 +421,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> result = written(feed, field, registry, written, table);
         result.put("scope", groupTypes);
         result.put(GROUP_ARG, scope.get().group());
+        mixedEnvelopes(groupTypes, profiles).ifPresent(warning -> result.put("warning", warning));
         final Optional<Map<String, Object>> joined = placedRow(registry, scope.get().group());
         if (joined.isPresent()) {
             result.put("joins", "Group '" + scope.get().group() + "' exists: the source types join it, its pipeline"
@@ -445,6 +446,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                            + "build_translation_xslt builds it (group and source_types default to these); a build "
                            + "makes one group, so another is a later build's, after this one is promoted. Carry on "
                            + "with the plan (next).");
+        if (result.get("warning") instanceof final String warning) {
+            result.put("hint", warning + " " + result.get("hint"));
+        }
         offerToFind(result, build, feed, unseen(registry, before, groupTypes));
         // First, so a preview of a large result starts with it.
         final Map<String, Object> first = new LinkedHashMap<>();
@@ -1222,8 +1226,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         for (final String name : names) {
             final Map<String, Object> profile = profiles.getOrDefault(name, Map.of());
             options.put(name, "about " + JsonValues.text(profile.getOrDefault("share_percent", 0)) + "% of the "
-                              + "records read; " + String.join(", ", JsonValues.mapOrEmpty(profile.get("formats"))
-                    .keySet()));
+                              + "records read; " + formatsSaid(profile));
         }
         final Optional<Consent.Picked> answers = consent.pick(call, context, NAME, scopeIntro(feed, groups),
                 SCOPE_QUESTION, options, GROUP_QUESTION, suggested);
@@ -1382,14 +1385,47 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     : "about " + JsonValues.text(profile.get("share_percent")) + "% (" + read + " read"
                       + (read < SourceTypeProfiles.FEW_RECORDS
                     ? "; from only " + read + " records"
-                    : "") + ")") + " | " + cell(String.join(", ", JsonValues.mapOrEmpty(profile.get("formats"))
-                    .keySet())) + " | " + cell(String.join(", ", kinds)) + " | " + cell(String.join(", ", signals))
+                    : "") + ")") + " | " + cell(formatsSaid(profile)) + " | " + cell(String.join(", ", kinds)) + " | " + cell(String.join(", ", signals))
                       + " | " + cell(profile.get("suggested_category") == null
                     ? "-"
                     : profile.get("suggested_category") + " (" + profile.get("confidence") + ")") + " | "
                       + cell(statuses.getOrDefault(row.name(), "-")) + " |");
         }
         return String.join("\n", lines);
+    }
+
+    // A source type's formats as the table and the form say them: its envelope format first, where the feed's source
+    // types are written in more than one (decided 2026-12-04: a format per source type), then its messages'.
+    private static String formatsSaid(final Map<String, Object> profile) {
+        final String held = String.join(", ", JsonValues.mapOrEmpty(profile.get("formats")).keySet());
+        return profile.get(SourceTypeProfiles.ENVELOPE) instanceof final String envelope
+                ? envelope + " envelope" + (held.isEmpty()
+                ? ""
+                : "; " + held)
+                : held;
+    }
+
+    /// @param groupTypes The source types of a group.
+    /// @param profiles   Each source type's profile.
+    /// @return A warning where the group's source types are written in different envelope formats (one pipeline
+    /// parses one), naming each one's; empty where they share one, or none is told.
+    static Optional<String> mixedEnvelopes(final List<String> groupTypes,
+                                           final Map<String, Map<String, Object>> profiles) {
+        final Map<String, List<String>> byEnvelope = new LinkedHashMap<>();
+        for (final String name : groupTypes) {
+            if (profiles.getOrDefault(name, Map.of()).get(SourceTypeProfiles.ENVELOPE)
+                    instanceof final String envelope) {
+                byEnvelope.computeIfAbsent(envelope, k -> new ArrayList<>()).add(name);
+            }
+        }
+        if (byEnvelope.size() < 2) {
+            return Optional.empty();
+        }
+        final List<String> said = new ArrayList<>();
+        byEnvelope.forEach((envelope, names) -> said.add(names + " in " + envelope));
+        return Optional.of("The group's source types are written in different envelope formats (" + String.join("; ",
+                said) + "): one pipeline can't parse both. Make them separate groups, one a build: call " + NAME
+                           + " again with " + SCOPE_ARG + " naming those of one format.");
     }
 
     private static Map<String, Object> written(final String feed,

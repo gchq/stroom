@@ -52,6 +52,23 @@ import static org.mockito.ArgumentMatchers.eq;
 /// source types and name chosen in one form (or given without forms), an existing group's name joining that group.
 class TestRecordSourceTypesTool {
 
+    @Test
+    void aGroupOfSourceTypesInDifferentEnvelopeFormatsIsWarnedOf() {
+        // Decided 2026-12-04: a format per source type; one pipeline parses one envelope.
+        final Map<String, Map<String, Object>> profiles = Map.of(
+                "sap:audit", Map.of(SourceTypeProfiles.ENVELOPE, "delimited"),
+                "app:json", Map.of(SourceTypeProfiles.ENVELOPE, "json array"),
+                "app:other", Map.of(SourceTypeProfiles.ENVELOPE, "json array"),
+                "unseen", Map.of());
+
+        assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of("sap:audit", "app:json", "unseen"), profiles))
+                .hasValueSatisfying(warning -> assertThat(warning).contains("[sap:audit] in delimited",
+                        "[app:json] in json array", "one pipeline can't parse both", "separate groups"));
+        assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of("app:json", "app:other", "unseen"), profiles))
+                .isEmpty();
+        assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of(), profiles)).isEmpty();
+    }
+
     private static final String PAIR = "system + event>logger_name";
 
     private static final String BUILD = "pega-v2";
