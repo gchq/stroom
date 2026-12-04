@@ -6488,26 +6488,40 @@ Shared behaviour:
   multi-record tool that runs out stops with `stopped_early: true` and the hint `Stopped after N records before this
   session's time limit for a call (X s) ran out. The verdict is of those records only.` and what a call made again
   does; its verdict is never recorded, as it isn't the full step promotion relies on.
-* **Kept stepping sessions** (2026-12-03). Stroom captures a stream from its first part, whatever record is asked
-  for, and its stepping session goes on capturing on its own thread after the call returns. `step_pipeline`,
-  `step_sample` and `step_records` open their walks for the call's chat or MCP session (`PipelineStepping.open(context,
-  ...)`): a walk cut by the call's time (a step unfinished at the deadline or past its own 2-minute limit, or stopped
-  between steps) keeps its session in `KeptSteppingSessions` instead of ending it, keyed by the chat or MCP session,
-  pipeline, stream and child stream, with the code's digest. The session's next walk of the same place with the same
-  code carries on in it, its steps waiting on the capture already made; other code ends it. A kept session not taken
-  back within 10 minutes (`IDLE_EXPIRY`, Stroom's own idle time for a stepping session) is ended, a chat or MCP
-  session keeps at most 2 (`MAX_PER_SESSION`) and the node at most 4 (`MAX_ON_NODE`), the oldest ended first. Each is
-  kept with what ends it as its own user (Stroom ends a stepping session only for the identity that made it), so the
-  node's cap can end another user's; a kept session Stroom replaced with a new one (reaped, or another identity of
-  the user) is ended by the walk that met it. A kept session's capture is one of Stroom's own tasks (`Stepping
-  capture`, `Stepping reprocess`, registered by `TaskContextFactory`), shown in Server Tasks and terminable there. A
-  walk that finishes, is cancelled or is stopped ends its session as before. The hint then says `Call again with the same pipeline and draft_code within
-  10 minutes: the stepping session is kept, so Stroom's capture of the stream carries on from where it got to.`;
-  where no session was kept, `A call made again steps from each stream's start again, so give it less to step.`
-  (`compare_outputs` and `propose_index_template`, whose sessions aren't kept, say the latter). Before, every
-  out-of-time hint said `Call again: each call has its own time, so there is nothing for the user to do.`, false
-  for stepping: each call made again captured from the stream's start and was cut at the same place (seen
-  2026-12-03, a record in part 29 of a large gzipped stream).
+* **Kept stepping sessions** (2026-12-03, kept after every walk since 2026-12-04). Stroom captures a stream from its
+  first part, whatever record is asked for, and its stepping session goes on capturing on its own thread after the
+  call returns. `step_pipeline`, `step_sample`, `step_records` and the documentation's stepping open their walks for
+  the call's chat or MCP session (`PipelineStepping.open(context, ...)`): every such walk keeps its session in
+  `KeptSteppingSessions` when it ends, whether it found its records or was cut by the call's time, keyed by the chat
+  or MCP session, pipeline, stream and child stream (not the code). The session's next walk of the same place carries
+  on in it, whatever code it steps with: each step sends its code, and Stroom reprocesses a changed element's records
+  from the capture it has (43 ms for an XSLT edit to a record in part 29 of a large stream, 2026-12-04), so the record
+  after a found one, or the same record with edited code, is not captured again from part 0. A cancelled walk (the
+  user's Stop, a client's cancel) ends its session. A kept session not taken back within 10 minutes (`IDLE_EXPIRY`,
+  Stroom's own idle time for a stepping session) is ended, a chat or MCP session keeps at most 2 (`MAX_PER_SESSION`),
+  and the node at most its cap (`SteppingNodeCap`), the oldest ended first: the stepping store's temp volume's free
+  space less `stroom.ai.stepping.tempReservePercent` (20) of the volume's size, divided by Stroom's
+  `stroom.pipeline.stepping.maxBytesPerStream` (2 GiB), read at each keep, so it falls as captures fill the volume and
+  rises as space is freed; `stroom.ai.stepping.maxKeptSessionsOnNode` sets it instead (0, the default, sizes it from
+  the space). Stroom's Stepping thread pool has no size to bound it by. With room for less than one capture (or space
+  that can't be read) the cap is 0: no session is kept, each walk ends its own as before 2026-12-03, and the step
+  results say `stepping_note: Low temp space on this node: stepping sessions aren't kept between calls.` (the
+  documentation's cut note says it too); stepping is not refused. Each kept session is kept with what ends it as its
+  own user (Stroom ends a stepping session only for the identity that made it), so the node's cap can end another
+  user's; a kept session Stroom replaced with a new one (reaped, or another identity of the user) is ended by the
+  walk that met it. A kept session's capture is one of Stroom's own tasks (`Stepping capture`, `Stepping reprocess`,
+  registered by `TaskContextFactory`), shown in Server Tasks and terminable there. A call cut by its time says `Call
+  again with the same pipeline (draft_code may change) within 10 minutes: the stepping session is kept, so Stroom's
+  capture of the stream carries on from where it got to.`; where no session was kept, `A call made again steps from
+  each stream's start again, so give it less to step.` (`compare_outputs` and `propose_index_template`, whose
+  sessions aren't kept, say the latter). Before, every out-of-time hint said `Call again: each call has its own time,
+  so there is nothing for the user to do.`, false for stepping: each call made again captured from the stream's
+  start and was cut at the same place (seen 2026-12-03, a record in part 29 of a large gzipped stream).
+* **Locations in stream order** (2026-12-04). `step_records` and the documentation's stepping
+  (`PipelineStepping.outputsAt`) step their locations in stream order (`inStreamOrder`): each stream's together, the
+  streams in the order of their first location, a stream's by part then record (a stable sort), so each stream is
+  walked once a call. Before, only adjacent locations of a stream shared a walk: `[A p29, B p5, A p30]` captured A
+  twice in one call.
 * **Cancelling.** When the call's thread is interrupted (the client gave up, or the chat's run was stopped), each
   stops at once and says `Stepping was stopped: the call was cancelled.`; the walk's session is still ended.
 * **Progress.** Each says what it is stepping as it starts, and now and then while stepping (`CallProgress`), never
