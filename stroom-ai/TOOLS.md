@@ -1033,7 +1033,8 @@ when the session ends (`McpWorkspaces`). The areas are:
   note in later ones; a queued steer taken back as the run finishes takes its lists back too (it is then asked as a
   question, which saves them again). An edited question replaces its earlier version's lists
   (`AskStroomAIService.pastedListsOf`: those saved after the message the user sent before it): they are deleted and
-  the edited text's are saved, so none is duplicated or left holding values the user took out.
+  the edited text's are saved, so none is duplicated or left holding values the user took out. An unfinished earlier
+  turn carried on (`ContextAssembler.turnSteps` with `laterTurn`) gives its steering messages' lists as notes too.
 * `/outputs/` - large tool results, files tools write with `out`, and the agent's own files; the only area the
   agent can write.
 * `/documents/` - document content too large to give in full, saved by `read_document`,
@@ -1551,8 +1552,16 @@ level of a result (`LmdbDataStore`), read with `StroomSearchSettings` (`RunStroo
 are written as the others are: Stroom streams the download to a file, and `MarkdownTables`, `TableProfiler` (at most
 1,000 distinct values a column) and the row count each read it a line at a time, so a large result is never held in
 memory; Markdown is kept, as the table tool reads it (1,000,000 rows at most) and the profile and time-zone passes
-work on it. The workspace's file cap (`maxFileBytes`, 20 MB by default) still applies, which at 30-40 bytes a row is
-about 500,000-700,000 grouped rows; a larger result is refused with the file cap's error. Only the query's own
+work on it. The results file is held to `stroom.ai.workspace.maxQueryResultFileBytes` (default 64 MiB: 1,000,000 rows
+at 64 bytes a row) in place of `maxFileBytes` (20 MB, every other write) where larger (`ChatWorkspace.writeQueryResult`),
+so a grouped result can reach its row cap; a larger file is refused with the file cap's error. The chat's and the
+user's caps (`maxChatBytes` 100 MB, `maxUserBytes` 500 MB) still apply, so a chat holds one such result with room to
+spare, and the error for a second says to delete files in /outputs/. Storage copes: the file is stored as 1 MiB
+zstd-compressed chunks, one row (insert) a chunk, well under MySQL's `max_allowed_packet`
+(`TestDataPipelineTools`: a 1,000,000-row, 36 MB result stored and read back in under 2 seconds). Reading it,
+`read_file` and `grep` read line ranges chunk by chunk, `jq` reads a value at a time (bar `slurp`), and `table`'s
+filters and groups read a row at a time; a `table` join holds both tables (at most 1,000,000 rows each,
+`TableEngine.MAX_ROWS_HELD`), as a hash join must. Only the query's own
 `select` and `limit` count, outside brackets: a joined bracketed query or a `where` subquery keeps its own (Stroom
 refuses a `limit` inside an `in` subquery, and a joined query's limit is not the query's). Without sorting or
 grouping, Stroom stops a search as soon as it has that many rows. The result says when the limit was added or
