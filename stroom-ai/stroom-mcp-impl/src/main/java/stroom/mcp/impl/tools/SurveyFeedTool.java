@@ -809,6 +809,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final SurveySamples.Kept sampleKept = sampled == null
                 ? null
                 : sampled.kept();
+        if (sampleKept != null) {
+            // A stream of the sample a call's time cut short is read again, while calls make progress on it.
+            skip.removeAll(cutShortIn(state));
+        }
         if (sampleKept != null && !chosen.isEmpty() && !madeBy(build, feed)) {
             // A feed the build made holds only the samples uploaded to it: every one of its streams is the build's.
             refuseOutside(sampleKept, chosen, feed, build);
@@ -1016,6 +1020,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 : scopes.reader);
         noteDepth(result, reading, depth);
         noteScope(result, scopes, reading, depth, keptSources, profiles);
+        if (sampleKept != null) {
+            noteCutShort(result, reading, state);
+        }
         if (sampleKept == null) {
             settleInPart(call, context, request, result, reading, depth, state, !chosen.isEmpty() || exhausted
                                                                                  || windowRead != null);
@@ -1083,6 +1090,50 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             buildRecords.get().forgetSourceTypeAnswer(build, feed);
         }
         return withSourcesSaid(keptResult, build, feed);
+    }
+
+    // The streams of a build's sample a call's time cut short and calls still make progress on (CutShort): to read
+    // again.
+    private static Set<Long> cutShortIn(final Map<String, Object> state) {
+        final Set<Long> out = new TreeSet<>();
+        if (state != null) {
+            JsonValues.mapOrEmpty(state.get(SurveyDoc.CUT_SHORT)).keySet().forEach(id -> {
+                try {
+                    out.add(Long.parseLong(id));
+                } catch (final NumberFormatException e) {
+                    // Not a stream id: passed over.
+                }
+            });
+        }
+        return out;
+    }
+
+    // The streams of a build's sample the call's time cut short (decided by the user, 2026-12-04): each still to read
+    // while calls make progress on it, else read as far as a call can (CutShort), in the result for the state.
+    private static void noteCutShort(final Map<String, Object> result,
+                                     final Reading reading,
+                                     final Map<String, Object> state) {
+        if (reading.cutByTime.isEmpty()) {
+            return;
+        }
+        final Map<String, Object> before = state == null
+                ? Map.of()
+                : JsonValues.mapOrEmpty(state.get(SurveyDoc.CUT_SHORT));
+        final Map<String, Object> stillToRead = new LinkedHashMap<>();
+        final Map<String, Object> asFarAsCan = new LinkedHashMap<>();
+        reading.cutByTime.forEach((stream, depth) -> {
+            final String id = String.valueOf(stream);
+            final CutShort.Judged judged = CutShort.judge(CutShort.entry(before.get(id)), depth);
+            (judged.asFarAsCan()
+                    ? asFarAsCan
+                    : stillToRead).put(id, judged.entry());
+        });
+        if (!stillToRead.isEmpty()) {
+            result.put(SurveyDoc.CUT_SHORT, stillToRead);
+        }
+        if (!asFarAsCan.isEmpty()) {
+            result.put(SurveyDoc.AS_FAR_AS_A_CALL_CAN, asFarAsCan);
+        }
     }
 
     // A window of time is given in place of the streams to read, or of how many: not with them.
@@ -1856,7 +1907,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             result.put("saturated", true);
             result.put("coverage", "covered as far as the user chose: " + progress.readSaid() + scopeSaid);
             result.put("hint", "The user stopped the build's sample early: go on with the plan (build_status).");
-        } else if (progress.left().isEmpty() && !stopped) {
+        } else if (progress.left().isEmpty()) {
+            // A call stopped by its time leaves the stream it cut short to read (CutShort): with none left, covered.
             result.put("saturated", true);
             result.put("coverage", "covered: " + progress.readSaid() + scopeSaid);
         } else {
@@ -3406,6 +3458,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         int windowsHere = 0;
         boolean cut = false;
         boolean inPart = false;
+        // The call's time ran out before the stream was read to the survey's depth: a part, or windows, left.
+        boolean timeCut = fetch.timedOut();
         // Why the stream can't be read further than this call reads, said to the user if it isn't read whole.
         String notFurther = null;
         reading.peeked.remove(meta.getId());
@@ -3471,13 +3525,18 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 }
             }
             List<List<Long>> ranges = List.of();
-            if (windowed && partRead < budget && !timeIsUp()) {
-                final WindowsRead read = readWindows(reading, meta, part, headBytes, chunk, shapes,
-                        budget - partRead, scoped);
-                windowsHere += read.windows();
-                partRead += read.records();
-                newHere += read.newShapes();
-                ranges = read.ranges();
+            if (windowed && partRead < budget) {
+                if (timeIsUp()) {
+                    timeCut = true;
+                } else {
+                    final WindowsRead read = readWindows(reading, meta, part, headBytes, chunk, shapes,
+                            budget - partRead, scoped);
+                    windowsHere += read.windows();
+                    partRead += read.records();
+                    newHere += read.newShapes();
+                    ranges = read.ranges();
+                    timeCut = timeCut || read.timedOut();
+                }
             }
             reading.formats.read(chunk.format(), partRead);
             // Every record of the part read: its whole text was read, and split into fewer records than the most.
@@ -3505,6 +3564,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             notFurther = "the survey's time ran out";
         }
         reading.recordsRead += readHere;
+        if (timeCut) {
+            // Still to read for a build's sample, while calls make progress on it (CutShort).
+            reading.cutByTime.put(meta.getId(), CutShort.depth(partsRead.size(), readHere, windowsHere));
+        }
         final boolean someParts = parts > chosen.size();
         if (someParts) {
             notFurther = "it has " + parts + " parts, more than a call reads (" + limits.maxParts() + "), so "
@@ -3679,9 +3742,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         } catch (final StreamReadException e) {
             reading.perStream.add(entry("stream", meta.getId(), "part", part, "note",
                     "only its head was read: Stroom couldn't read further in: " + e.getMessage()));
-            return new WindowsRead(0, 0, 0, List.of());
+            return new WindowsRead(0, 0, 0, List.of(), false);
         }
         int read = 0;
+        boolean timedOut = false;
         int records = 0;
         int newShapes = 0;
         final List<List<Long>> ranges = new ArrayList<>();
@@ -3690,7 +3754,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final int share = Math.max(1, maxRecords / Math.max(1, windows.size()));
         for (int w = 0; w < windows.size(); w++) {
             final StreamReader.Window window = windows.get(w);
-            if (records >= maxRecords || timeIsUp()) {
+            if (records >= maxRecords) {
+                break;
+            }
+            if (timeIsUp()) {
+                timedOut = true;
                 break;
             }
             final int take = Math.min(share, maxRecords - records);
@@ -3744,7 +3812,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             }
             ranges.add(List.of(firstRecord + from, (long) (to - from)));
         }
-        return new WindowsRead(read, records, newShapes, ranges);
+        return new WindowsRead(read, records, newShapes, ranges, timedOut);
     }
 
     // Whether a part can be read further in than its head, from a window as from its start: a record a line. Not
@@ -4743,6 +4811,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         private final Set<Long> quotedNewlinesIn = new LinkedHashSet<>();
         // Streams a part of which was skipped or not split: read short of the survey's depth.
         private final Set<Long> shortOfSample = new TreeSet<>();
+        // Streams the call's time cut short, each with how far it was read (CutShort.depth).
+        private final Map<Long, Map<String, Object>> cutByTime = new LinkedHashMap<>();
         // The streams whose values hold the sentinel in force for a field separator, each said once.
         private final Set<String> sentinelWarnings = new LinkedHashSet<>();
         // The parts of streams to be read whole that were read only in part, and can be read deeper.
@@ -4788,7 +4858,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     }
 
     // What a part's windows gave: how many were read, their records, the shapes new among them, and where their
-    // records are (each [first, count]).
+    // records are (each [first, count]), and whether the call's time cut them short.
     /// What a source type field the user names is checked against: the streams to be read, as far as they are read.
     ///
     /// @param streams    The streams to be read.
@@ -4798,7 +4868,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
     }
 
-    private record WindowsRead(int windows, int records, int newShapes, List<List<Long>> ranges) {
+    private record WindowsRead(int windows, int records, int newShapes, List<List<Long>> ranges, boolean timedOut) {
 
     }
 

@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.feed.shared.FeedDoc;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.FindMetaCriteria;
@@ -53,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -500,6 +502,69 @@ class TestSurveyFeedToolSample {
         // Read on after: still covered as far as the user chose.
         final Map<String, Object> later = json(call(build(""), BuildToolCalls.context()));
         assertThat(later).containsEntry("saturated", true);
+    }
+
+    // Decided by the user (2026-12-04): a sample stream a call's time cut short stays to read for the gate, and the
+    // next call reads it again; read to the survey's depth, it counts.
+    @Test
+    void aStreamCutShortByTheCallsTimeIsReadAgainAndCountsOnceReadToTheDepth() {
+        hourly(3);
+        final AtomicBoolean slow = new AtomicBoolean(true);
+        twoParts(3, slow);
+
+        final Map<String, Object> cut = json(call(build(""), BuildToolCalls.context(Duration.ofMillis(500))));
+
+        assertThat(ids(cut.get("streams_read"))).contains(3L);
+        assertThat(map(cut.get(SurveyDoc.CUT_SHORT))).containsOnlyKeys("3");
+        assertThat(cut).containsEntry("saturated", false);
+        assertThat((String) cut.get("coverage")).startsWith("NOT COVERED: 2 of the 3 stream(s)")
+                .contains("stream(s) [3] cut short by a call's time");
+
+        slow.set(false);
+        final Map<String, Object> again = json(call(build(""), BuildToolCalls.context()));
+
+        assertThat(ids(again.get("streams_read"))).containsExactly(3L);
+        assertThat(again).doesNotContainKey(SurveyDoc.CUT_SHORT).containsEntry("saturated", true);
+        assertThat(surveyState(again)).doesNotContainKey(SurveyDoc.CUT_SHORT);
+    }
+
+    // Decided by the user (2026-12-04): a cut stream stays to read only while calls make progress on it; after two
+    // calls with none it is read as far as a call can, said, and no longer holds the gate shut.
+    @Test
+    void aStreamNoCallReadsFurtherOfIsReadAsFarAsACallCanAndOpensTheGate() {
+        hourly(3);
+        twoParts(3, new AtomicBoolean(true));
+
+        json(call(build(""), BuildToolCalls.context(Duration.ofMillis(500))));
+        final Map<String, Object> second = json(call(build(""), BuildToolCalls.context(Duration.ofMillis(500))));
+
+        assertThat(ids(second.get("streams_read"))).containsExactly(3L);
+        assertThat(map(map(second.get(SurveyDoc.CUT_SHORT)).get("3"))).containsEntry(CutShort.STALLS, 1);
+        assertThat(second).containsEntry("saturated", false);
+
+        final Map<String, Object> third = json(call(build(""), BuildToolCalls.context(Duration.ofMillis(500))));
+
+        assertThat(third).doesNotContainKey(SurveyDoc.CUT_SHORT).containsEntry("saturated", true);
+        assertThat(map(third.get(SurveyDoc.AS_FAR_AS_A_CALL_CAN))).containsOnlyKeys("3");
+        assertThat((String) third.get("coverage")).startsWith("covered: 2 of the 3 stream(s)")
+                .contains("stream(s) 3 (1 part(s), 1 record(s), 0 window(s)) read as far as a call can");
+        final Map<String, Object> state = surveyState(third);
+        assertThat(state).doesNotContainKey(SurveyDoc.CUT_SHORT);
+        assertThat(map(state.get(SurveyDoc.AS_FAR_AS_A_CALL_CAN))).containsOnlyKeys("3");
+    }
+
+    // A stream of two parts whose first takes, while `slow`, until the call's time has run out: its second is left.
+    private void twoParts(final long id, final AtomicBoolean slow) {
+        Mockito.when(streamReader.partCount(id)).thenReturn(2);
+        Mockito.when(streamReader.readHead(eq(id), anyInt(), anyInt())).thenAnswer(invocation -> {
+            if (slow.get() && (int) invocation.getArgument(1) == 0) {
+                while (ToolDeadline.remaining().filter(left -> !left.isZero()).isPresent()) {
+                    Thread.sleep(10);
+                }
+            }
+            return new StreamReader.RawHead("time=2020-03-04T10:00:00Z action=login user=u" + id + " part="
+                                            + invocation.getArgument(1) + "\n", false, 2);
+        });
     }
 
     // An aggregated feed's record: its source in "src", each source with fields of its own.

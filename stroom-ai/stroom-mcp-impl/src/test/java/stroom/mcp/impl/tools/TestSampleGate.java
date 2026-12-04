@@ -122,6 +122,41 @@ class TestSampleGate {
                 "stream(s) [4] unreadable");
     }
 
+    // Decided by the user (2026-12-04): a stream a call's time cut short stays to read until a later call reads it to
+    // the survey's depth.
+    @Test
+    void aStreamCutShortByACallsTimeKeepsItShutUntilReadAgain() {
+        final Map<String, Object> state = state(List.of(1L, 2L, 3L, 4L, 5L));
+        state.put(SurveyDoc.CUT_SHORT, Map.of("5", CutShort.depth(1, 100, 0)));
+
+        final SampleGate.Progress progress = SampleGate.progress(SAMPLE, List.of(state), live(1, 5));
+
+        assertThat(progress.open()).isFalse();
+        assertThat(progress.left()).containsExactly(5L);
+        assertThat(progress.cutShort()).containsExactly(5L);
+        assertThat(progress.readSaid()).contains("stream(s) [5] cut short by a call's time: the next call reads "
+                                                 + "them again");
+
+        // Read to the depth by a later call: it counts.
+        assertThat(SampleGate.progress(SAMPLE, List.of(state, state(List.of(5L))), live(1, 5)).open()).isTrue();
+    }
+
+    // Decided by the user (2026-12-04): after calls in a row read no further of it, a cut stream is read as far as a
+    // call can: said with how far, and not holding the gate shut.
+    @Test
+    void aStreamReadAsFarAsACallCanIsSaidButDoesNotShutIt() {
+        final Map<String, Object> state = state(List.of(1L, 2L, 3L, 4L, 5L));
+        state.put(SurveyDoc.AS_FAR_AS_A_CALL_CAN, Map.of("5", CutShort.depth(2, 1_500, 3)));
+
+        final SampleGate.Progress progress = SampleGate.progress(SAMPLE, List.of(state), live(1, 5));
+
+        assertThat(progress.open()).isTrue();
+        assertThat(progress.read()).containsExactly(1L, 2L, 3L, 4L);
+        assertThat(progress.asFarAsCan()).containsOnlyKeys(5L);
+        assertThat(progress.readSaid()).contains("stream(s) 5 (2 part(s), 1,500 record(s), 3 window(s)) read as far "
+                                                 + "as a call can");
+    }
+
     @Test
     void nothingSurveyedLeavesEveryStream() {
         final List<Map<String, Object>> none = new ArrayList<>();

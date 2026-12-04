@@ -142,6 +142,42 @@ class TestSurveyDoc {
         assertThat(state).doesNotContainKey(SurveyDoc.SHORT_OF_SAMPLE);
     }
 
+    // Decided by the user (2026-12-04): a sample stream a call's time cut short is kept as such until a later call
+    // reads it again; the call's judgement (still to read, or read as far as a call can) takes the kept one's place.
+    @Test
+    void streamsCutShortAreKeptUntilReadAgainAndReplacedByTheCallsJudgement() {
+        final Map<String, Object> first = new LinkedHashMap<>();
+        first.put("feed", "F");
+        first.put("streams_read", List.of(1L, 2L));
+        first.put(SurveyDoc.CUT_SHORT, Map.of("2", Map.of("records", 10, "stalls", 0)));
+        Map<String, Object> state = SurveyDoc.merge(null, first, Map.of(), 2, "2026-12-04T00:00:00Z");
+
+        assertThat(state.get(SurveyDoc.CUT_SHORT)).isEqualTo(Map.of("2", Map.of("records", 10, "stalls", 0)));
+
+        // Another stream read: stream 2 still cut short.
+        final Map<String, Object> other = new LinkedHashMap<>();
+        other.put("streams_read", List.of(3L));
+        state = SurveyDoc.merge(state, other, Map.of(), 2, "2026-12-04T00:00:01Z");
+
+        assertThat(state.get(SurveyDoc.CUT_SHORT)).isEqualTo(Map.of("2", Map.of("records", 10, "stalls", 0)));
+
+        // Read again, no further: read as far as a call can.
+        final Map<String, Object> stalled = new LinkedHashMap<>();
+        stalled.put("streams_read", List.of(2L));
+        stalled.put(SurveyDoc.AS_FAR_AS_A_CALL_CAN, Map.of("2", Map.of("records", 10)));
+        state = SurveyDoc.merge(state, stalled, Map.of(), 2, "2026-12-04T00:00:02Z");
+
+        assertThat(state).doesNotContainKey(SurveyDoc.CUT_SHORT);
+        assertThat(state.get(SurveyDoc.AS_FAR_AS_A_CALL_CAN)).isEqualTo(Map.of("2", Map.of("records", 10)));
+
+        // Read again to the depth: neither.
+        final Map<String, Object> again = new LinkedHashMap<>();
+        again.put("streams_read", List.of(2L));
+        state = SurveyDoc.merge(state, again, Map.of(), 2, "2026-12-04T00:00:03Z");
+
+        assertThat(state).doesNotContainKey(SurveyDoc.CUT_SHORT).doesNotContainKey(SurveyDoc.AS_FAR_AS_A_CALL_CAN);
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void surveyDocRoundTripsAndMerges() {

@@ -69,6 +69,16 @@ public final class SurveyDoc {
     /// testing, 2026-12-04: a part of another format skipped, and its stream said read whole). One read again in
     /// full later leaves it.
     public static final String SHORT_OF_SAMPLE = "short_of_sample";
+    /// The key, in a survey_feed call's result and the state, for the streams of a build's sample a call's time cut
+    /// short (decided by the user, 2026-12-04), by stream id, each with how far it was read (`parts`, `records`,
+    /// `windows`) and the calls since that read no further of it (`stalls`): still to read, so a later call reads it
+    /// again, and it doesn't count as read for the sample until one reads it to the survey's depth.
+    public static final String CUT_SHORT = "cut_short";
+    /// The key, in a survey_feed call's result and the state, for the streams of a build's sample read as far as a
+    /// call can (decided by the user, 2026-12-04): cut short by the calls' time, and calls in a row read no further
+    /// of them ([#CUT_SHORT]'s `stalls`). By stream id, each with how far it was read: said, and no longer holding
+    /// the sample's gate shut, as a stream Stroom can't read doesn't.
+    public static final String AS_FAR_AS_A_CALL_CAN = "read_as_far_as_a_call_can";
     /// The state's key for the fields that tell the kinds of event apart: `fields` (a list; [KindFields#ONE_KIND]
     /// alone for one kind) and `by` (`user` or `tool`); or, for an aggregated feed, `by` [#WITHIN_SOURCE_TYPES],
     /// `fields` empty and `within` the source type field ([#kindsWithinSourceTypes(String)]).
@@ -386,6 +396,8 @@ public final class SurveyDoc {
             merged.put(STOPPED_STREAMS, sortedUnion(before, new ArrayList<>(stopped)));
         }
         mergeUnreadable(merged, result, resultStreams);
+        mergeByStream(merged, result, resultStreams, CUT_SHORT);
+        mergeByStream(merged, result, resultStreams, AS_FAR_AS_A_CALL_CAN);
         if (result.get(FEWER_STREAMS) != null) {
             merged.put(FEWER_STREAMS, result.get(FEWER_STREAMS));
         }
@@ -614,6 +626,22 @@ public final class SurveyDoc {
                     : new ArrayList<>(union));
         });
         return out;
+    }
+
+    // A map by stream id ([#CUT_SHORT], [#AS_FAR_AS_A_CALL_CAN]) as a call leaves it: the call's own entries for
+    // the streams it read, in place of those kept for them; those kept for streams it didn't read stay.
+    private static void mergeByStream(final Map<String, Object> merged,
+                                      final Map<String, Object> result,
+                                      final List<Object> resultStreams,
+                                      final String key) {
+        final Map<String, Object> out = new LinkedHashMap<>(JsonValues.mapOrEmpty(merged.get(key)));
+        resultStreams.forEach(id -> out.remove(String.valueOf(idOf(id))));
+        JsonValues.mapOrEmpty(result.get(key)).forEach(out::put);
+        if (out.isEmpty()) {
+            merged.remove(key);
+        } else {
+            merged.put(key, out);
+        }
     }
 
     // The streams read short of the survey's depth so far: those read so now, and those before that this call didn't
