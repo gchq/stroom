@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.generation.MappingValidationException;
 import stroom.ai.impl.tools.generation.SharedTemplate;
@@ -36,6 +37,7 @@ import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
+import stroom.index.shared.LuceneIndexDoc;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.security.shared.DocumentPermission;
 import stroom.util.logging.LambdaLogger;
@@ -70,12 +72,14 @@ class SaveXsltTool extends AbstractBuiltInTool {
     static final String CHANGE_ARG = "change";
     static final String DISCARD_HAND_EDIT_ARG = "discard_hand_edit";
     static final String HAND_EDIT_CHOICES_ARG = "hand_edit_choices";
+    static final String INDEX_NAME_ARG = "index_name";
 
     /// What `index_plan` is.
     static final String INDEX_PLAN = "For an indexing XSLT: the field plan draft_index_mapping drafted it from, "
-                                     + "kept with the XSLT for the documentation. Omitted with no code: the plan "
-                                     + "drafted (or amended) in this session, for the index the XSLT's kept plan "
-                                     + "names, or the only one drafted.";
+                                     + "kept with the XSLT for the documentation. Omitted with no code: the build's "
+                                     + "plan for the index the XSLT's kept plan names, else for index_name, else "
+                                     + "for the index the build's index doc was created with, else the latest "
+                                     + "drafted.";
 
     private final TranslationDocs translationDocs;
     private final RequiredImports requiredImports;
@@ -84,6 +88,9 @@ class SaveXsltTool extends AbstractBuiltInTool {
     private final WriteGuard guard;
     // Keeps each build's latest index plan; none in tests that make the tool themselves.
     private Provider<IndexPlans> plansProvider;
+    // The build's index docs, whose index names say which plan a new indexing XSLT is from; none in tests that
+    // make the tool themselves.
+    private Provider<BuildIndexes> indexesProvider;
 
     @Inject
     SaveXsltTool(final TranslationDocs translationDocs,
@@ -103,6 +110,12 @@ class SaveXsltTool extends AbstractBuiltInTool {
     @Inject
     void setPlans(final Provider<IndexPlans> plans) {
         this.plansProvider = plans;
+    }
+
+    /// @param indexes The builds' index docs (set by injection; none in tests that make the tool themselves).
+    @Inject
+    void setIndexes(final Provider<BuildIndexes> indexes) {
+        this.indexesProvider = indexes;
     }
 
     @Override
@@ -158,6 +171,9 @@ class SaveXsltTool extends AbstractBuiltInTool {
                                                      + "the one kept for the session), without it passing through "
                                                      + "you.")
                         .addProperty(INDEX_PLAN_ARG, TranslationArgs.object(INDEX_PLAN))
+                        .addStringProperty(INDEX_NAME_ARG, "For a new indexing XSLT from its plan, with no code and "
+                                                           + "no index_plan: the index whose plan to save, when "
+                                                           + "several were drafted.")
                         .addStringProperty(UUID_ARG, TranslationArgs.UUID)
                         .addStringProperty(VERSION_ARG, TranslationArgs.VERSION)
                         .addStringProperty(CHANGE_ARG, TranslationArgs.CHANGE)
@@ -184,7 +200,7 @@ class SaveXsltTool extends AbstractBuiltInTool {
                 : rawArg(call, CODE_ARG);
         FieldPlan indexPlan = TranslationArgs.indexPlan(call);
         if (code == null && indexPlan == null) {
-            indexPlan = planToSave(context, uuid);
+            indexPlan = planToSave(context, uuid, build, stringArg(call, INDEX_NAME_ARG));
         }
         final String said = NullSafe.nonBlankStringElse(stringArg(call, CHANGE_ARG), (uuid != null
                 ? "Saved again"
@@ -258,19 +274,22 @@ class SaveXsltTool extends AbstractBuiltInTool {
     static String generated(final FieldPlan indexPlan) {
         if (indexPlan == null) {
             throw new ToolRefusal("Give code (an XSLT written by hand), or index_plan to save the indexing XSLT "
-                                  + "generated from it (none is kept for this session to take: draft_index_mapping "
-                                  + "drafted several, or none). A translation from a mapping is saved by "
+                                  + "generated from it (no plan is kept to take: draft_index_mapping drafted none in "
+                                  + "this session or the build). A translation from a mapping is saved by "
                                   + "build_translation_xslt (build and name, or uuid).");
         }
         return indexPlan.xslt();
     }
 
     // With no code and no index_plan: the plan draft_index_mapping drafted or amended in this session, for the
-    // index the XSLT's kept plan names (else that kept plan, regenerated), or with no XSLT yet, the only one drafted.
-    private FieldPlan planToSave(final ToolCallContext context, final String uuid) {
+    // index the XSLT's kept plan names (else that kept plan, regenerated), or with no XSLT yet, as newPlan finds it.
+    private FieldPlan planToSave(final ToolCallContext context,
+                                 final String uuid,
+                                 final String build,
+                                 final String givenIndex) {
         final Map<String, FieldPlan> drafted = indexingMemory.drafted(context.session());
         if (uuid == null) {
-            return IndexingHelpers.planGiven(null, null, drafted, List.of());
+            return newPlan(drafted, build, givenIndex);
         }
         final XsltDoc xslt = translationDocs.readXslt(uuid);
         final Optional<KeptMapping.Kept> kept = KeptMapping.readMapping(xslt.getDescription());
@@ -296,6 +315,65 @@ class SaveXsltTool extends AbstractBuiltInTool {
             throw new ToolRefusal("The index plan kept with XSLT '" + xslt.getName() + "' no longer reads: "
                                   + MappingProblems.plainly(e));
         }
+    }
+
+    // A new indexing XSLT's plan, given neither code nor plan (seen in chat 211: two drafts in the session, the
+    // agent's first index name and the user's, and some 45 calls lost to "drafted several, or none"). The index is
+    // the one named, else the one the build's index doc was created with, else the one the build planned last; its
+    // plan the build's latest for it, else the session's draft; with no index to go by, the latest drafted.
+    private FieldPlan newPlan(final Map<String, FieldPlan> drafted, final String build, final String indexName) {
+        final IndexPlans plans = plansProvider == null
+                ? null
+                : plansProvider.get();
+        final List<String> names = new ArrayList<>();
+        if (NullSafe.isNonBlankString(indexName)) {
+            names.add(indexName.strip());
+        } else if (build != null) {
+            names.addAll(indexDocNames(build));
+            if (plans != null) {
+                plans.latestIndexName(build).ifPresent(names::add);
+            }
+        }
+        for (final String name : names) {
+            final Optional<FieldPlan> latest = plans == null
+                    ? Optional.empty()
+                    : plans.latest(build, name);
+            if (latest.isPresent()) {
+                return latest.get();
+            }
+            if (drafted.containsKey(name)) {
+                return drafted.get(name);
+            }
+        }
+        if (NullSafe.isNonBlankString(indexName)) {
+            throw new ToolRefusal("No plan for index '" + indexName.strip() + "' in build " + build
+                                  + (drafted.isEmpty()
+                    ? ""
+                    : " (drafted in this session: " + ToolText.list(List.copyOf(drafted.keySet())) + ")")
+                                  + ": draft_index_mapping it first, or give index_name one of those.");
+        }
+        // The latest drafted: the session's drafts are kept in the order last drafted or amended.
+        final List<FieldPlan> all = List.copyOf(drafted.values());
+        return all.isEmpty()
+                ? null
+                : all.getLast();
+    }
+
+    // The index names the build's index docs were created with: an Elastic Index doc's index name, a Lucene index
+    // doc's own name (a Lucene plan's index_name).
+    private List<String> indexDocNames(final String build) {
+        final List<String> names = new ArrayList<>();
+        try {
+            if (indexesProvider != null) {
+                names.addAll(indexesProvider.get().indexDocs(build).values());
+            }
+            guard.folderContents(build).stream()
+                    .filter(doc -> LuceneIndexDoc.TYPE.equals(doc.type()))
+                    .forEach(doc -> names.add(doc.name()));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Index docs of build {} not read: {}", build, e.getMessage()), e);
+        }
+        return names;
     }
 
     // The plan with the namespace of the Events it was drafted from, when the agent's copy left it out: an

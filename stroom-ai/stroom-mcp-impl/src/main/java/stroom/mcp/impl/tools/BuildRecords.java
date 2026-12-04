@@ -112,6 +112,9 @@ public class BuildRecords {
     /// amended (draft_index_mapping) or saved with the indexing XSLT (save_xslt), so an amendment outlives the
     /// session and the node (decided by the user, 2026-12-01).
     public static final String INDEX_PLANS = "index_plans";
+    /// The record's key for the index the build planned last, of [#INDEX_PLANS]: the one a new indexing XSLT is
+    /// saved from when nothing else names one.
+    public static final String INDEX_PLANNED_LAST = "index_planned_last";
     /// The record's key for the sources each index's latest draft proposed, by index name: what a plan drafted
     /// again tells the fields the user left out from those the new mapping writes by (decided by the user,
     /// 2026-12-02).
@@ -417,7 +420,21 @@ public class BuildRecords {
                 : Optional.empty();
     }
 
-    /// Keeps the plan as the build's latest for its index.
+    /// @param build A build's name, or null.
+    /// @return The index the build planned last ([#INDEX_PLANNED_LAST]), when it keeps its plan; empty when it keeps
+    /// none.
+    public Optional<String> indexPlannedLast(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Optional.empty();
+        }
+        final Map<String, Object> record = load(build);
+        final Object last = record.get(INDEX_PLANNED_LAST);
+        return last instanceof final String name && JsonValues.mapOrEmpty(record.get(INDEX_PLANS)).containsKey(name)
+                ? Optional.of(name)
+                : Optional.empty();
+    }
+
+    /// Keeps the plan as the build's latest for its index, and its index as the one the build planned last.
     ///
     /// @param build     A build's name.
     /// @param indexName The plan's index.
@@ -430,6 +447,7 @@ public class BuildRecords {
         return save(build, found.orElse(null), state -> {
             final Map<String, Object> plans = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(INDEX_PLANS)));
             plans.put(indexName, plan);
+            state.put(INDEX_PLANNED_LAST, indexName);
             state.put(INDEX_PLANS, plans);
         });
     }

@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.ai.impl.tools.validation.XsltSafety;
@@ -31,6 +32,7 @@ import org.mockito.Mockito;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -207,10 +209,56 @@ class TestSaveXsltTool {
         final Map<String, Object> saved = world.call(tool, Map.of("build", "fw-v1", "name", "FW-INDEX-XSLT"));
 
         assertThat(world.xslt(String.valueOf(saved.get("uuid"))).getData()).isEqualTo(drafted.xslt());
-        // With several drafted, and no XSLT to tell which, none is taken.
-        final SaveXsltTool several = world.saveXsltTool(Map.of("acme", drafted, "other", drafted));
-        assertThat(String.valueOf(world.call(several, Map.of("build", "fw-v1", "name", "FW-2")).get("error")))
-                .contains("draft_index_mapping drafted several, or none");
+        // With none drafted, nothing to take.
+        assertThat(String.valueOf(world.call(world.saveXsltTool(), Map.of("build", "fw-v1", "name", "FW-2"))
+                .get("error"))).contains("draft_index_mapping drafted none");
+    }
+
+    @Test
+    void withSeveralDraftedTheBuildsIndexTellsWhichPlanIsSaved() {
+        // Seen in chat 211: drafts for two index names in the session (the agent's first, the user's chosen), and
+        // save_xslt with no code refused as "drafted several, or none" some 45 times.
+        final FieldPlan first = FieldPlan.fromJson(lucenePlan()).withIndexName("stroom-first-v1");
+        final FieldPlan chosen = FieldPlan.fromJson(lucenePlan()).withIndexName("stroom-chosen-v1");
+        final FieldPlan last = FieldPlan.fromJson(lucenePlan()).withIndexName("stroom-last-v1");
+        final Map<String, FieldPlan> drafted = new LinkedHashMap<>();
+        drafted.put(first.indexName(), first);
+        drafted.put(chosen.indexName(), chosen);
+        drafted.put(last.indexName(), last);
+
+        // Named: that index's plan.
+        final SaveXsltTool named = world.saveXsltTool(drafted);
+        final Map<String, Object> byName = world.call(named, Map.of("build", BUILD, "name", "X1", "index_name",
+                "stroom-chosen-v1"));
+        assertThat(world.xslt(String.valueOf(byName.get("uuid"))).getData()).isEqualTo(chosen.xslt());
+        // A name with no plan is refused, naming those drafted.
+        assertThat(String.valueOf(world.call(named, Map.of("build", BUILD, "name", "X2", "index_name", "nope"))
+                .get("error"))).contains("No plan for index 'nope'", "stroom-chosen-v1");
+
+        // Unnamed: the index the build's index doc was created with.
+        final SaveXsltTool byDoc = world.saveXsltTool(drafted);
+        final BuildIndexes indexes = Mockito.mock(BuildIndexes.class);
+        Mockito.when(indexes.indexDocs(BUILD)).thenReturn(Map.of("Chosen", "stroom-chosen-v1"));
+        byDoc.setIndexes(() -> indexes);
+        final Map<String, Object> fromDoc = world.call(byDoc, Map.of("build", BUILD, "name", "X3"));
+        assertThat(world.xslt(String.valueOf(fromDoc.get("uuid"))).getData()).isEqualTo(chosen.xslt());
+
+        // Neither: the build's latest plan, its index the one the build planned last.
+        final SaveXsltTool byBuild = world.saveXsltTool(drafted);
+        final IndexPlans plans = Mockito.mock(IndexPlans.class);
+        final FieldPlan amended = first.withFields(List.of(PlannedField.of("StreamId", "id", "@StreamId"),
+                PlannedField.of("EventId", "id", "@EventId"), PlannedField.of("EventTime", "date",
+                        "EventTime/TimeCreated")));
+        Mockito.when(plans.latestIndexName(BUILD)).thenReturn(Optional.of(first.indexName()));
+        Mockito.when(plans.latest(BUILD, first.indexName())).thenReturn(Optional.of(amended));
+        byBuild.setPlans(() -> plans);
+        final Map<String, Object> fromBuild = world.call(byBuild, Map.of("build", BUILD, "name", "X4"));
+        assertThat(world.xslt(String.valueOf(fromBuild.get("uuid"))).getData()).isEqualTo(amended.xslt());
+
+        // No build plan or index doc: the latest drafted.
+        final Map<String, Object> latest = world.call(world.saveXsltTool(drafted), Map.of("build", BUILD, "name",
+                "X5"));
+        assertThat(world.xslt(String.valueOf(latest.get("uuid"))).getData()).isEqualTo(last.xslt());
     }
 
     @Test

@@ -144,6 +144,20 @@ class IndexPlans {
         }
     }
 
+    /// @param build The build, or null.
+    /// @return The index the build planned last ([BuildRecords#indexPlannedLast]); empty when it keeps no plan.
+    Optional<String> latestIndexName(final String build) {
+        if (recordsProvider == null) {
+            return Optional.empty();
+        }
+        try {
+            return recordsProvider.get().indexPlannedLast(build);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Build {}'s plans not read: {}", build, e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
     /// The build's latest plan for the index, where it was made before the build's translation mapping last
     /// changed: a draft starts from it ([IndexPlanRedraft]).
     ///

@@ -110,6 +110,11 @@ class TestBuildRecords {
         assertThat(new BuildWorldReader(world).records().indexPlan(BUILD, "acme-v1"))
                 .contains(Map.of("index_name", "acme-v1", "fields", List.of()));
         assertThat(records.indexPlan(BUILD, null)).isEmpty();
+        // The index planned last, last (save_xslt takes its plan when nothing else names one).
+        assertThat(records.indexPlannedLast(BUILD)).contains("acme-v2");
+        records.rememberIndexPlan(BUILD, "acme-v1", Map.of("index_name", "acme-v1", "fields", List.of()));
+        assertThat(new BuildWorldReader(world).records().indexPlannedLast(BUILD)).contains("acme-v1");
+        assertThat(records.indexPlannedLast(null)).isEmpty();
     }
 
     @Test

@@ -187,7 +187,12 @@ class IndexingMemory {
     ///
     /// @param plan The plan.
     void keepPlan(final FieldPlan plan) {
-        plans.put(user() + "\n" + plan.indexName(), plan.toJson());
+        final String key = user() + "\n" + plan.indexName();
+        synchronized (plans) {
+            // Last in the map: the plans are kept in the order last drafted or amended (save_xslt takes the latest).
+            plans.remove(key);
+            plans.put(key, plan.toJson());
+        }
     }
 
     /// Keeps how often the Events a plan was drafted from populate each path, so an amendment that gives no streams is

@@ -8803,16 +8803,22 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
 
 * **Arguments**: none required by the schema (it required `build` and `name`, which an update by `uuid` doesn't
   give; found reviewing the tools, as were `save_text_converter`'s and `save_dictionary`'s): `build` and `name` for a
-  new XSLT, or `uuid` to replace one; `code`, or `index_plan` (object or JSON text), or neither (the session's plan);
-  `version`; `change` (default `Created by hand`, `Created from its index plan`, `Saved again ...`);
+  new XSLT, or `uuid` to replace one; `code`, or `index_plan` (object or JSON text), or neither (the build's plan);
+  `index_name` (a new indexing XSLT from its plan: the index whose plan to save); `version`; `change` (default `Created by hand`, `Created from its index plan`, `Saved again ...`);
   `discard_hand_edit`; `hand_edit_choices`.
 * **Returns**: `type`, `uuid`, `name`, `version`, and `matches_mapping`, `warning`, `ecs_check`, `warnings`
   (shared templates) as they apply, with the build's `next`. Or the hand-edit question (`needs_guidance`, no
   `uuid`, nothing saved).
 * **The build's plan**: with no code and no `index_plan` for an indexing XSLT, the plan drafted in the session for
   its index, else the build's latest for it (`BuildRecords.INDEX_PLANS`), else the one kept with it; the plan saved
-  becomes the build's latest (decided by the user, 2026-12-01).
-* **Refuses**: no code and no plan to take ("draft_index_mapping drafted several, or none"); an index plan kept
+  becomes the build's latest (decided by the user, 2026-12-01). A new indexing XSLT (no `uuid`) takes the plan of
+  the index `index_name` names, else of the index the build's index doc was created with (an Elastic Index doc's
+  index name, a Lucene index doc's name), else of the index the build planned last (`BuildRecords.indexPlannedLast`):
+  the build's latest plan for it, else the session's draft; with none of those, the latest drafted or amended in the
+  session (`IndexingMemory` keeps them in that order). Seen in chat 211: two drafts in the session (the agent's first
+  index name and the user's), and some 45 calls refused as "drafted several, or none".
+* **Refuses**: no code and no plan to take ("draft_index_mapping drafted none in this session or the build"); an
+  `index_name` with no plan (naming those drafted); an index plan kept
   with the XSLT that no longer reads; an `index_plan` that isn't one; a new XSLT without `build` and `name`; any
   check above; a `hand_edit_choices` answer other than `keep`, `overwrite` or `per_field`.
 * **Notes**:
