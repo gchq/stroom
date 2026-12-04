@@ -685,11 +685,20 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                     e.getMessage()), e);
             return;
         }
-        final Instant surveyedFrom = SurveyDoc.windowFrom(state).orElse(null);
+        // The build's sample is the only stored copy of its period's ends (review #19, 2026-12-04): its record's,
+        // where it has one; the survey's own window for a survey from before samples.
+        final Optional<SurveySamples.Kept> sample = buildRecords.surveySample(build, feed).map(SurveySamples.Kept::of);
+        final SurveyWindow window = sample.map(SurveySamples.Kept::window).orElse(null);
+        final Instant surveyedFrom = sample.isPresent()
+                ? NullSafe.get(window, SurveyWindow::fromMs, Instant::ofEpochMilli)
+                : SurveyDoc.windowFrom(state).orElse(null);
         if (surveyedFrom == null || fromMs >= surveyedFrom.toEpochMilli()) {
             return;
         }
-        final String surveyed = "from " + zone.dateTime(surveyedFrom) + SurveyDoc.windowTo(state)
+        final Optional<Instant> surveyedTo = sample.isPresent()
+                ? Optional.ofNullable(NullSafe.get(window, SurveyWindow::toMs, Instant::ofEpochMilli))
+                : SurveyDoc.windowTo(state);
+        final String surveyed = "from " + zone.dateTime(surveyedFrom) + surveyedTo
                 .map(to -> " to " + zone.dateTime(to))
                 .orElse("");
         throw new ToolRefusal("This filter's window (from " + zone.dateTime(fromMs) + " to " + zone.dateTime(untilMs)
@@ -727,6 +736,11 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final Map.Entry<String, Map<String, Object>> only = samples.entrySet().iterator().next();
         final SurveySamples.Kept kept = SurveySamples.Kept.of(only.getValue());
         final String said = "the build's survey sample of feed " + only.getKey() + ": " + kept.said();
+        if (SurveySamples.ALL.equals(kept.kind())) {
+            // Every one of the feed's streams (a feed the build made, or one of few streams): the feed's, from its
+            // first.
+            return Optional.of(new BuildSample(List.of(), only.getKey(), FeedSampling.iso(0), null, said));
+        }
         if (SurveySamples.STREAMS.equals(kept.kind())) {
             if (kept.ids().isEmpty()) {
                 return Optional.empty();

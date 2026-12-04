@@ -900,6 +900,68 @@ class StroomBuildFacts implements BuildFacts {
                 : sampleStreamTexts.get().costs());
     }
 
+    @Override
+    public SampleGate.Verdict sampleVerdict(final String build,
+                                            final List<String> feeds,
+                                            final List<Map<String, Object>> surveys) {
+        if (NullSafe.isBlankString(build) || feeds.isEmpty()) {
+            return SampleGate.Verdict.UNKNOWN;
+        }
+        final Map<String, Map<String, Object>> states = new LinkedHashMap<>();
+        for (final Map<String, Object> survey : surveys) {
+            documentAccess.read(new DocRef(DocumentationDoc.TYPE, String.valueOf(survey.get("uuid"))),
+                            DocumentationDoc.class)
+                    .flatMap(doc -> readState(BuildRecords.bodyText(doc)))
+                    .ifPresent(state -> states.put(surveyFeed(String.valueOf(survey.get("name")))
+                            .toLowerCase(Locale.ROOT), state));
+        }
+        final Map<String, Map<String, Object>> samples = new LinkedHashMap<>();
+        buildRecords.surveySamples(build).forEach((feed, sample) -> samples.put(feed.toLowerCase(Locale.ROOT),
+                sample));
+        final List<String> notOpen = new ArrayList<>();
+        final Set<Long> read = new TreeSet<>();
+        for (final String feed : feeds) {
+            final String key = feed.toLowerCase(Locale.ROOT);
+            final Map<String, Object> state = states.get(key);
+            final Map<String, Object> sample = samples.get(key);
+            if (sample == null) {
+                notOpen.add(state == null
+                        ? "feed " + feed + " isn't surveyed yet (survey_feed build=" + build + " feed=" + feed + ")"
+                        : "feed " + feed + "'s survey has no sample (it began before builds kept one): survey_feed "
+                          + "build=" + build + " feed=" + feed + " asks the user for one in a form, then reads it "
+                          + "(the streams it read before count)");
+                continue;
+            }
+            final SurveySamples.Kept kept = SurveySamples.Kept.of(sample);
+            final List<Map<String, Object>> stateList = new ArrayList<>();
+            stateList.add(state);
+            final SampleGate.Progress progress = SampleGate.progress(kept, stateList, kept.stoppedEarly()
+                    ? List.of()
+                    : SurveySamples.streamsOf(this::findStreams, feed, kept));
+            read.addAll(progress.read());
+            if (!progress.open()) {
+                notOpen.add("feed " + feed + ": " + progress.readSaid());
+            }
+        }
+        if (notOpen.isEmpty()) {
+            return new SampleGate.Verdict(true, null, read);
+        }
+        return new SampleGate.Verdict(false, "The survey sample of build '" + build + "' isn't read as sampled "
+                                             + "yet: " + String.join("; ", notOpen) + ". survey_feed build=" + build
+                                             + " reads on through it (only its streams). If the user wants to go "
+                                             + "ahead with what is read, they stop the sample early: survey_feed "
+                                             + "build=" + build + " feed=<the feed> accept_as_is=true (they confirm "
+                                             + "it).", read);
+    }
+
+    // Streams found as the user.
+    private List<Meta> findStreams(final ExpressionOperator expression, final int limit, final boolean newestFirst) {
+        return NullSafe.list(NullSafe.get(streamReader.find(expression, limit, newestFirst), ResultPage::getValues))
+                .stream()
+                .map(MetaRow::getMeta)
+                .toList();
+    }
+
     /// @param states The states the survey docs keep.
     /// @param costs  What a stream costs to read and the catalogue's reading budget ([SampleStreamTexts#costs()]),
     ///               by which its streams are picked, or null for no budget.

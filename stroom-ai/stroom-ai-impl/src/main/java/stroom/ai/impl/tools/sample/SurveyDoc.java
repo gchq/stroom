@@ -63,6 +63,12 @@ public final class SurveyDoc {
     /// The streams read only in part, in a survey's result and its state: a survey with no streams left to pick
     /// isn't complete while one of them is unsettled.
     public static final String STREAMS_IN_PART = "streams_in_part";
+    /// The streams read short of the depth the survey reads them to, in a survey's result and its state: a part of
+    /// one was skipped (it read as another format than the survey's) or couldn't be split into records. Such a
+    /// stream is read in part ([#STREAMS_IN_PART]) and never counts as read for a build's sample (seen in user
+    /// testing, 2026-12-04: a part of another format skipped, and its stream said read whole). One read again in
+    /// full later leaves it.
+    public static final String SHORT_OF_SAMPLE = "short_of_sample";
     /// The state's key for the fields that tell the kinds of event apart: `fields` (a list; [KindFields#ONE_KIND]
     /// alone for one kind) and `by` (`user` or `tool`); or, for an aggregated feed, `by` [#WITHIN_SOURCE_TYPES],
     /// `fields` empty and `within` the source type field ([#kindsWithinSourceTypes(String)]).
@@ -365,6 +371,12 @@ public final class SurveyDoc {
         mergeWindow(merged, result);
         merged.put("streams_read", sortedUnion((Collection<Object>) merged.get("streams_read"), resultStreams));
         merged.put(STREAMS_IN_PART, inPart(merged, result, resultStreams));
+        final List<Object> shortOf = shortOfSample(merged, result, resultStreams);
+        if (shortOf.isEmpty()) {
+            merged.remove(SHORT_OF_SAMPLE);
+        } else {
+            merged.put(SHORT_OF_SAMPLE, shortOf);
+        }
         // The fields that tell the feed's kinds of event apart, chosen once (KindFields): kept for later calls.
         if (result.get(KIND_FIELDS) != null) {
             merged.put(KIND_FIELDS, result.get(KIND_FIELDS));
@@ -602,6 +614,23 @@ public final class SurveyDoc {
                     : new ArrayList<>(union));
         });
         return out;
+    }
+
+    // The streams read short of the survey's depth so far: those read so now, and those before that this call didn't
+    // read again.
+    private static List<Object> shortOfSample(final Map<String, Object> merged,
+                                              final Map<String, Object> result,
+                                              final List<Object> resultStreams) {
+        final Set<Long> out = new TreeSet<>();
+        JsonValues.listOrEmpty(merged.get(SHORT_OF_SAMPLE)).forEach(id -> addId(out, id));
+        resultStreams.forEach(id -> {
+            final Long value = idOf(id);
+            if (value != null) {
+                out.remove(value);
+            }
+        });
+        JsonValues.listOrEmpty(result.get(SHORT_OF_SAMPLE)).forEach(id -> addId(out, id));
+        return new ArrayList<>(out);
     }
 
     // The streams read only in part so far: those read so now, and those before that this call didn't read whole.

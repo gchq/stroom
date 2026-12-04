@@ -189,6 +189,47 @@ class TestCreateProcessorFilterTool {
         assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope"))).startsWith("feed ACME");
     }
 
+    // Decided by the user (2026-12-04): every build has a sample; a feed it made, or of few streams, has all of them.
+    @Test
+    void theBuildsSampleOfEveryStreamIsProcessedAsTheWholeFeed() {
+        translationInBuild(true);
+        w.stream(6, "ACME", "Raw Events", null, null);
+        w.world.records().rememberSurveySample(ProcessingWorld.BUILD, "ACME", Map.of(SurveySamples.KIND,
+                SurveySamples.ALL, SurveySamples.SAID, SurveySamples.ALL_SAID));
+
+        final Gated gated = gatedThrough(Map.of());
+
+        assertThat(String.valueOf(details(gated.gates().getFirst()).get("scope"))).startsWith("feed ACME");
+        assertThat(w.created.getLast().getMinMetaCreateTimeMs()).isZero();
+        assertThat(details(gated.gates().getFirst()).get("sample")).isEqualTo("the build's survey sample of feed "
+                                                                              + "ACME: all the feed's streams");
+    }
+
+    // Review #19 (2026-12-04): the build's sample is the only stored copy of its period's ends.
+    @Test
+    void aFeedWindowStartingBeforeTheSamplesPeriodIsRefusedFromTheBuildsRecord() {
+        translationInBuild(true);
+        final long from = ProcessingWorld.FEED_MADE + 20L * DAY;
+        w.stream(Meta.builder().id(13).feedName("ACME").typeName("Raw Events").status(Status.UNLOCKED)
+                .createMs(from + DAY / 2).build());
+        final Map<String, Object> sample = new LinkedHashMap<>();
+        sample.put(SurveySamples.KIND, SurveySamples.PERIOD);
+        sample.put(SurveySamples.HOURS, 24);
+        sample.put(SurveySamples.SAID, "the 24 hours to the newest stream");
+        sample.put(SurveySamples.ENDS, Map.of("from", Instant.ofEpochMilli(from).toString(), "from_exclusive", true,
+                "to", Instant.ofEpochMilli(from + DAY).toString(), "said", "the 24 hours to the newest stream"));
+        w.world.records().rememberSurveySample(ProcessingWorld.BUILD, "ACME", sample);
+        // The survey doc's own window (a derived copy) says nothing.
+        surveyed(null, null);
+
+        final ToolResult result = call(Map.of("feed", "ACME", "created_after", "2026-10-09T22:00:00Z"));
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("starts before the window build 'acme-v1' surveyed feed ACME over (from "
+                                           + "2026-10-29T21:06:40.000Z to 2026-10-30T21:06:40.000Z)");
+        assertThat(w.created).isEmpty();
+    }
+
     @Test
     void samplesOfSeveralFeedsAreNamedAndTheScopeAskedFor() {
         translationInBuild(true);

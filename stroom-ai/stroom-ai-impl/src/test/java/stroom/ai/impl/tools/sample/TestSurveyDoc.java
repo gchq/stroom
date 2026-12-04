@@ -116,6 +116,32 @@ class TestSurveyDoc {
         assertThat(state.get("streams_read")).isEqualTo(List.of(1L, 2L));
     }
 
+    // Seen in user testing (2026-12-04): a stream a part of which was skipped was taken as read.
+    @Test
+    void aStreamReadShortOfTheSampleStaysSoUntilReadAgainInFull() {
+        final Map<String, Object> first = new LinkedHashMap<>();
+        first.put("feed", "F");
+        first.put("streams_read", List.of(1L, 2L));
+        first.put(SurveyDoc.SHORT_OF_SAMPLE, List.of(2L));
+        Map<String, Object> state = SurveyDoc.merge(null, first, Map.of(), 2, "2026-12-04T00:00:00Z");
+
+        assertThat(state.get(SurveyDoc.SHORT_OF_SAMPLE)).isEqualTo(List.of(2L));
+
+        // Another stream read: stream 2 still short.
+        final Map<String, Object> other = new LinkedHashMap<>();
+        other.put("streams_read", List.of(3L));
+        state = SurveyDoc.merge(state, other, Map.of(), 2, "2026-12-04T00:00:01Z");
+
+        assertThat(state.get(SurveyDoc.SHORT_OF_SAMPLE)).isEqualTo(List.of(2L));
+
+        // Stream 2 read again in full.
+        final Map<String, Object> again = new LinkedHashMap<>();
+        again.put("streams_read", List.of(2L));
+        state = SurveyDoc.merge(state, again, Map.of(), 2, "2026-12-04T00:00:02Z");
+
+        assertThat(state).doesNotContainKey(SurveyDoc.SHORT_OF_SAMPLE);
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void surveyDocRoundTripsAndMerges() {

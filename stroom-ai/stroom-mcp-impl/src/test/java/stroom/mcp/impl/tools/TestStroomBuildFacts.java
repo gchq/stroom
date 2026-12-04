@@ -452,6 +452,53 @@ class TestStroomBuildFacts {
         assertThat(facts.unmappedFields(List.of(), List.of("events"))).isEmpty();
     }
 
+    // Decided by the user (2026-12-04): the build's processing waits for its sample read as sampled.
+    @Test
+    void theBuildsSampleIsReadAsSampledOnceEveryOneOfItsStreamsIsRead() {
+        final BuildWorld world = new BuildWorld();
+        final Map<String, Object> sample = new LinkedHashMap<>();
+        sample.put(SurveySamples.KIND, SurveySamples.STREAMS);
+        sample.put(SurveySamples.SAID, "3 streams spread over the feed's life");
+        sample.put(SurveySamples.IDS, List.of(1, 2, 3));
+        world.records().rememberSurveySample("acme-v1", "ACME", sample);
+        final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
+        final Map<String, Object> state = new LinkedHashMap<>();
+        state.put("feed", "ACME");
+        state.put("streams_read", List.of(1, 2));
+        state.put("surveys", List.of());
+        state.put("shapes", Map.of());
+        Mockito.when(documentAccess.read(new DocRef(DocumentationDoc.TYPE, "s"), DocumentationDoc.class))
+                .thenAnswer(read -> Optional.of(DocumentationDoc.builder().uuid("s").name("ACME - Survey")
+                        .data(SurveyDoc.render(state)).build()));
+        final StreamReader streamReader = Mockito.mock(StreamReader.class);
+        Mockito.when(streamReader.find(Mockito.any(), Mockito.anyInt(), Mockito.anyBoolean()))
+                .thenReturn(new ResultPage<>(List.of(new MetaRow(raw(1, Status.UNLOCKED), null, Map.of()),
+                        new MetaRow(raw(2, Status.UNLOCKED), null, Map.of()),
+                        new MetaRow(raw(3, Status.UNLOCKED), null, Map.of()))));
+        final StroomBuildFacts facts = new StroomBuildFacts(null, world.records(), documentAccess, streamReader,
+                null, null, null, null, null, null, null, null, null);
+        final List<Map<String, Object>> surveys = List.of(Map.of("type", DocumentationDoc.TYPE, "uuid", "s",
+                "name", "ACME - Survey"));
+
+        final SampleGate.Verdict notYet = facts.sampleVerdict("acme-v1", List.of("ACME"), surveys);
+
+        assertThat(notYet.open()).isFalse();
+        assertThat(notYet.read()).containsExactly(1L, 2L);
+        assertThat(notYet.why()).contains("feed ACME: 2 of the 3 stream(s) of the build's sample", "1 left: [3]",
+                "accept_as_is=true");
+
+        state.put("streams_read", List.of(1, 2, 3));
+
+        assertThat(facts.sampleVerdict("acme-v1", List.of("ACME"), surveys).open()).isTrue();
+        // A feed's survey with no sample (begun before samples were kept): asked for one.
+        assertThat(facts.sampleVerdict("acme-v1", List.of("OTHER"), surveys).why()).contains("feed OTHER isn't "
+                                                                                       + "surveyed yet");
+        final StroomBuildFacts noSample = new StroomBuildFacts(null, new BuildWorld().records(), documentAccess,
+                streamReader, null, null, null, null, null, null, null, null, null);
+        assertThat(noSample.sampleVerdict("acme-v1", List.of("ACME"), surveys).why())
+                .contains("has no sample (it began before builds kept one)", "asks the user for one in a form");
+    }
+
     private static Meta raw(final long id, final Status status) {
         return Meta.builder().id(id).feedName("ACME").typeName("Raw Events").status(status).createMs(1_000L).build();
     }

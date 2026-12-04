@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -785,6 +786,39 @@ class TestBuildPlanOnExistingData {
         assertThat(plan.uncovered("b", List.of(5L, 9L))).isPresent();
         assertThat(plan.uncovered("b", List.of())).hasValueSatisfying(why -> assertThat(why)
                 .contains("accept_as_is=true"));
+    }
+
+    // Decided by the user (2026-12-04): processing waits for the build's sample read as sampled, not the survey's
+    // saturation (seen in user testing: accept_as_is opened the gate, then reading on, or a stream deleted, shut
+    // it again, and the refusal named no way on).
+    @Test
+    void theBuildsSampleReadAsSampledOpensProcessingWhateverTheSurveysSaturation() {
+        surveyedFeed();
+        facts.stepped = true;
+        facts.survey = survey(false, List.of(), List.of(5L), null, null);
+        facts.sampleVerdict = new SampleGate.Verdict(true, null, Set.of(5L, 6L));
+
+        assertThat(state(status(), "covered")).isEqualTo("done");
+        assertThat(plan.uncovered("b")).isEmpty();
+    }
+
+    @Test
+    void aSampleNotReadAsSampledShutsProcessingSayingWhatIsLeftAndHowToStopEarly() {
+        surveyedFeed();
+        facts.stepped = true;
+        facts.survey = survey(true, List.of(), List.of(5L), null, null);
+        facts.sampleVerdict = new SampleGate.Verdict(false, "The survey sample of build 'b' isn't read as sampled "
+                                                            + "yet: feed ACME: 1 of the 2 stream(s) ... accept_as_is"
+                                                            + "=true (they confirm it).", Set.of(5L));
+
+        assertThat(state(status(), "covered")).isEqualTo("to do");
+        assertThat(plan.uncovered("b")).hasValueSatisfying(why -> assertThat(why)
+                .startsWith("The survey sample of build 'b' isn't read as sampled yet")
+                .contains("accept_as_is=true")
+                .endsWith("would go through the mapping's catch-all rules unseen."));
+        // A filter over the streams read as sampled goes ahead.
+        assertThat(plan.uncovered("b", List.of(5L))).isEmpty();
+        assertThat(plan.uncovered("b", List.of(5L, 6L))).isPresent();
     }
 
     private void surveyedFeed() {

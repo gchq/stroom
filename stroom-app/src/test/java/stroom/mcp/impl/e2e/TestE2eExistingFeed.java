@@ -90,15 +90,17 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         final List<Long> ids = streamIdsOf(SOURCE);
         assertThat(ids).hasSize(4);
 
-        // 1. Two streams, spread over the feed, recorded in the build. Fewer streams than the default is the user's
-        // to confirm (seen: an agent surveying a live feed 3 at a time): here in a form.
+        // 1. Two streams, spread over the feed, recorded in the build: the build's sample of 2, named by the call
+        // (no form: in a build the number is the sample's, decided by the user 2026-12-04).
         final Map<String, Object> first = json("survey_feed", args("feed", SOURCE, "max_streams", 2,
                 "build", BUILD));
-        assertThat(formMessages()).anySatisfy(message -> assertThat(message).contains("only 2 stream(s) a call"));
+        assertThat(formMessages()).noneSatisfy(message -> assertThat(message).contains("only 2 stream(s) a call"));
+        assertThat(map(first, "sample")).containsEntry("reading", 2);
         assertThat(map(first, "survey_doc")).containsEntry("name", SOURCE + " - Survey");
         assertThat(ids(first, "streams_read")).containsExactly(ids.get(3), ids.get(0));
         assertThat(kinds(first)).containsExactly("file_read", "login", "logout");
-        assertThat(first).containsEntry("saturated", false);
+        // The sample read as sampled.
+        assertThat(first).containsEntry("saturated", true);
         // The plan goes on from the survey: no feed to make, nothing to upload, the event types catalogued, then
         // the translation.
         final Map<String, Object> surveyed = json("build_status", args("build", BUILD));
@@ -133,8 +135,11 @@ class TestE2eExistingFeed extends AbstractE2eTest {
                     .contains("<TypeId>" + action + "</TypeId>");
         }
 
-        // 3. The streams not read yet, carrying on from the survey doc.
-        final Map<String, Object> second = json("survey_feed", args("feed", SOURCE, "build", BUILD));
+        // 3. The streams not read yet, carrying on from the survey doc: the user widens the sample to every stream,
+        // which replaces it, said.
+        final Map<String, Object> second = json("survey_feed", args("feed", SOURCE, "build", BUILD,
+                "max_streams", 4));
+        assertThat((String) second.get("sample_replaced")).contains("was 2 streams spread over the feed's life");
         assertThat(ids(second, "streams_read")).containsExactlyInAnyOrder(ids.get(1), ids.get(2));
         assertThat(((List<Map<String, Object>>) second.get("shapes")).stream()
                 .filter(shape -> Boolean.TRUE.equals(shape.get("new")))

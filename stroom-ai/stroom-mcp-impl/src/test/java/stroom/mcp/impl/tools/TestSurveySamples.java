@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiSamplingConfig;
+import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
@@ -151,6 +152,101 @@ class TestSurveySamples {
                 null, 48));
         assertThat(SurveySamples.parse("72h")).contains(new SurveySamples.Choice(SurveySamples.PERIOD, null, 72));
         assertThat(SurveySamples.parse("2 days")).contains(new SurveySamples.Choice(SurveySamples.PERIOD, null, 48));
+    }
+
+    // Seen in user testing (2026-12-04): "100 streams over the last 24 hours" read as 100 streams over the feed's
+    // life, its hours lost.
+    @Test
+    void anAnswerNamingStreamsAndHoursIsThatManyStreamsOverThePeriod() {
+        assertThat(SurveySamples.parse("100 streams over the last 24 hours")).contains(new SurveySamples.Choice(
+                SurveySamples.PERIOD, 100, 24));
+        assertThat(SurveySamples.parse("the last 2 days, 300 streams")).contains(new SurveySamples.Choice(
+                SurveySamples.PERIOD, 300, 48));
+        // The first of each is taken.
+        assertThat(SurveySamples.parse("50 streams, 12 hours, or 80 streams over 6 hours")).contains(
+                new SurveySamples.Choice(SurveySamples.PERIOD, 50, 12));
+        assertThat(SurveySamples.parse("0 streams over 24 hours")).contains(new SurveySamples.Choice(
+                SurveySamples.PERIOD, null, 24));
+    }
+
+    // Review #14 (2026-12-04): a stream of several parts was costed as one, so a multi-part feed's cap and time were
+    // too low by as many times as the parts read.
+    @Test
+    void aStreamCostsEachPartReadUpToItsSize() {
+        // 20 parts of 3 MB (60 MB): 20 parts read up to 2 MB each, 40 MB.
+        assertThat(SurveySamples.perStream(new SurveySamples.Scope(100, 60_000_000L, false, 20), 2_000_000))
+                .isEqualTo(40_000_000L);
+        // Small parts: their size.
+        assertThat(SurveySamples.perStream(new SurveySamples.Scope(100, 600_000L, false, 3), 2_000_000))
+                .isEqualTo(600_000L);
+        // Past the most parts read (20), only those read cost.
+        assertThat(SurveySamples.perStream(new SurveySamples.Scope(100, null, false, 787), 2_000_000))
+                .isEqualTo(40_000_000L);
+        // A size not known, of one part: the most read of it.
+        assertThat(SurveySamples.perStream(new SurveySamples.Scope(100, null, false), 2_000_000))
+                .isEqualTo(2_000_000L);
+        // 1,000 MB at 40 MB a stream: 25.
+        assertThat(SurveySamples.cap(new SurveySamples.Scope(10_000, 60_000_000L, false, 20), 2_000_000, 1_000,
+                1_000)).isEqualTo(25);
+    }
+
+    @Test
+    void aMultiPartFeedsCostSaysEveryPartRead() {
+        final SurveySamples samples = new SurveySamples(() -> Mockito.mock(MetaService.class),
+                Mockito.mock(StreamReader.class));
+
+        assertThat(samples.cost(10, new SurveySamples.Scope(100, 9_000_000L, false, 3), new AiSamplingConfig()))
+                .isEqualTo("about 60 MB");
+    }
+
+    @Test
+    void aKeptSampleIsNamedAgainOnlyByTheSameKindCountAndPeriod() {
+        final Map<String, Object> period = new LinkedHashMap<>();
+        period.put(SurveySamples.KIND, SurveySamples.PERIOD);
+        period.put(SurveySamples.HOURS, 24);
+        period.put(SurveySamples.COUNT, 500);
+        period.put(SurveySamples.WINDOW_KEY, "latest_hours=24");
+        final SurveySamples.Kept kept = SurveySamples.Kept.of(period);
+
+        assertThat(kept.sameAs(new SurveySamples.Choice(SurveySamples.PERIOD, null, 24))).isTrue();
+        assertThat(kept.sameAs(new SurveySamples.Choice(SurveySamples.PERIOD, 500, 24))).isTrue();
+        assertThat(kept.sameAs(new SurveySamples.Choice(SurveySamples.PERIOD, 100, 24))).isFalse();
+        assertThat(kept.sameAs(new SurveySamples.Choice(SurveySamples.PERIOD, null, 48))).isFalse();
+        assertThat(kept.sameAs(new SurveySamples.Choice(SurveySamples.STREAMS, 500, null))).isFalse();
+
+        final Map<String, Object> streams = new LinkedHashMap<>();
+        streams.put(SurveySamples.KIND, SurveySamples.STREAMS);
+        streams.put(SurveySamples.COUNT, 1_000);
+        streams.put(SurveySamples.ASKED, 5_000);
+        final SurveySamples.Kept cut = SurveySamples.Kept.of(streams);
+
+        // Asked for 5,000 and cut to 1,000: named again as 5,000.
+        assertThat(cut.sameAs(new SurveySamples.Choice(SurveySamples.STREAMS, 5_000, null))).isTrue();
+        assertThat(cut.sameAs(new SurveySamples.Choice(SurveySamples.STREAMS, 1_000, null))).isFalse();
+    }
+
+    @Test
+    void aSampleOfEveryStreamIsTheFeedsStreamsNowAndAnotherThoseItPicked() {
+        final List<ExpressionOperator> searches = new ArrayList<>();
+        final List<Meta> feed = hourly(6);
+        final FeedSampling.StreamFinder finder = (expression, limit, newestFirst) -> {
+            searches.add(expression);
+            return feed;
+        };
+        final SurveySamples.Kept all = SurveySamples.Kept.of(Map.of(SurveySamples.KIND, SurveySamples.ALL));
+
+        assertThat(SurveySamples.streamsOf(finder, "FEED", all)).hasSize(6);
+        assertThat(all.streamType()).isEqualTo("Raw Events");
+        assertThat(all.reply()).containsEntry("chosen", "").doesNotContainKey("reading");
+
+        final SurveySamples.Kept picked = SurveySamples.Kept.of(Map.of(SurveySamples.KIND, SurveySamples.STREAMS,
+                SurveySamples.IDS, List.of(2, 4)));
+
+        SurveySamples.streamsOf(finder, "FEED", picked);
+
+        // One search for the ids, as OR terms.
+        assertThat(searches).hasSize(2);
+        assertThat(searches.getLast().toString()).contains("Id = 2", "Id = 4");
     }
 
     @Test

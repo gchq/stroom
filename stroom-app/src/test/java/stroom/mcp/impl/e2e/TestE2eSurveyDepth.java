@@ -30,22 +30,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// survey_feed on a stream bigger than a part's budget, through Stroom (asked for by the user; seen in chat 163: a
 /// 25,000-record stream surveyed to its 10,000th record, its two rarest kinds of event, near its end, never seen nor
-/// classified): the user is asked whether to read deeper and how far; read to the end, the rare kind is found and
-/// the survey is covered; stopped, the survey is covered as far as they chose, and they aren't asked again.
+/// classified): outside a build the user is asked whether to read deeper and how far; read to the end, the rare kind
+/// is found and the survey is covered. In a build the stream is read to its sample's depth, unasked.
 @SuppressWarnings("unchecked")
 class TestE2eSurveyDepth extends AbstractE2eTest {
 
     private static final int RECORDS = 30_000;
     private static final int RARE_AT = 27_000;
 
+    // Outside a build the user is asked how far to read.
     @Test
     void readToTheEndTheRareKindFurtherInIsFound() {
         final String build = "e2e-depth-end";
         createFeed(build, "E2E-DEPTH-END");
         final long raw = upload("E2E-DEPTH-END", sample());
         client.answeringWith(form -> answer(form, "Read to the end"));
-        final Map<String, Object> survey = json("survey_feed", args("feed", "E2E-DEPTH-END", "build", build,
-                "stream_ids", List.of(raw)));
+        final Map<String, Object> survey = json("survey_feed", args("feed", "E2E-DEPTH-END", "stream_ids",
+                List.of(raw)));
         client.answeringWith(McpTestClient::agree);
         dump("survey_feed read to the end", survey);
 
@@ -57,23 +58,23 @@ class TestE2eSurveyDepth extends AbstractE2eTest {
         assertThat(survey.get("coverage")).isEqualTo("covered: every part read to its end");
     }
 
+    // In a build the depth is its sample's (decided by the user, 2026-12-04): no form to read deeper or stop, and
+    // the stream read to it counts as read.
     @Test
-    void stoppedTheSurveyIsCoveredAsFarAsTheUserChoseAndTheyArentAskedAgain() {
+    void inABuildTheStreamIsReadToTheSamplesDepthUnasked() {
         final String build = "e2e-depth-stop";
         createFeed(build, "E2E-DEPTH-STOP");
         final long raw = upload("E2E-DEPTH-STOP", sample());
         final int before = client.forms().size();
         final Map<String, Object> survey = json("survey_feed", args("feed", "E2E-DEPTH-STOP", "build", build,
                 "stream_ids", List.of(raw)));
-        dump("survey_feed stopped", survey);
+        dump("survey_feed in a build", survey);
 
-        // The first suggestion, Stop here, as the test client's user takes it.
-        assertThat(client.forms()).hasSize(before + 1);
+        assertThat(client.forms()).hasSize(before);
         assertThat(survey.get("saturated")).isEqualTo(true);
-        assertThat((String) survey.get("coverage")).startsWith("covered as far as the user chose: [stream " + raw
-                                                               + " part 1 read to ");
-        json("survey_feed", args("feed", "E2E-DEPTH-STOP", "build", build, "stream_ids", List.of(raw)));
-        assertThat(client.forms()).hasSize(before + 1);
+        assertThat((String) survey.get("coverage")).isEqualTo("covered: 1 of the 1 stream(s) of the build's sample "
+                                                              + "(all the feed's streams) read as sampled");
+        assertThat(survey).doesNotContainKey("depth");
     }
 
     // The suggestion starting so.

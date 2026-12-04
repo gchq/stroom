@@ -249,6 +249,20 @@ interface BuildFacts {
     /// read.
     Optional<Map<String, Object>> surveyState(List<Map<String, Object>> surveys);
 
+    /// Whether the build's survey samples open its processing (decided by the user, 2026-12-04): each feed's sample
+    /// read as sampled, or stopped early by the user ([SampleGate]).
+    ///
+    /// @param build   A build.
+    /// @param feeds   The existing feeds it works from.
+    /// @param surveys The build's survey docs.
+    /// @return The verdict; [SampleGate.Verdict#UNKNOWN] where samples don't tell it (the survey's saturation
+    /// does).
+    default SampleGate.Verdict sampleVerdict(final String build,
+                                             final List<String> feeds,
+                                             final List<Map<String, Object>> surveys) {
+        return SampleGate.Verdict.UNKNOWN;
+    }
+
     /// @param feeds The existing feeds a build works from.
     /// @return Whether a source type registry is promoted beside one of them: a build on it starts at the scope
     /// choice, its parked and new source types offered.

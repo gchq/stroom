@@ -41,6 +41,7 @@ import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.time.Duration;
@@ -141,9 +142,9 @@ class TestSurveyFeedToolSample {
                 .containsEntry("note", "25 of the feed's 50 streams read, spread over its life")
                 .containsEntry("left", 0);
         assertThat(result).containsEntry("saturated", true).doesNotContainKey("window");
-        assertThat((String) result.get("coverage")).isEqualTo("covered: every one of the 25 stream(s) of the "
-                                                              + "build's sample (25 streams spread over the feed's "
-                                                              + "life) read");
+        assertThat((String) result.get("coverage")).isEqualTo("covered: 25 of the 25 stream(s) of the build's "
+                                                              + "sample (25 streams spread over the feed's life) "
+                                                              + "read as sampled");
         // Kept in the build's record, with the streams picked; and in the survey's state, without them.
         final Map<String, Object> kept = world.records().surveySample(BUILD, FEED).orElseThrow();
         assertThat(ids(kept.get(SurveySamples.IDS))).containsExactlyElementsOf(read);
@@ -154,8 +155,8 @@ class TestSurveyFeedToolSample {
         final Map<String, Object> again = json(call(build(""), user.context()));
 
         assertThat(user.shown()).hasSize(1);
-        assertThat((String) again.get("coverage")).startsWith("covered: every one of the 25 stream(s) of the "
-                                                              + "build's sample");
+        assertThat((String) again.get("coverage")).startsWith("covered: 25 of the 25 stream(s) of the build's "
+                                                              + "sample");
     }
 
     @Test
@@ -165,16 +166,20 @@ class TestSurveyFeedToolSample {
 
         final Map<String, Object> result = json(call(build(""), user.context()));
 
-        assertThat(ids(result.get("streams_read"))).hasSize(24).contains(50L, 27L).doesNotContain(26L);
-        assertThat(map(result.get("window"))).containsEntry("streams", 24).containsEntry("left", 0);
+        final List<Long> read = ids(result.get("streams_read"));
+        assertThat(read).hasSize(24).contains(50L, 27L).doesNotContain(26L);
+        // The sample's ends are kept in the build's record alone (review #19): the reply's are a copy of them.
+        assertThat(result).doesNotContainKey("window");
         assertThat(map(result.get(SurveyFeedTool.SAMPLE)))
                 .containsEntry("chosen", "the 24 hours to the newest stream (2020-03-04T12:00:00.000Z)")
                 .containsEntry("to", "2020-03-04T12:00:00.000Z")
-                .containsEntry("reading", 24);
+                .containsEntry("reading", 24)
+                .containsEntry("left", 0);
         final Map<String, Object> kept = world.records().surveySample(BUILD, FEED).orElseThrow();
         assertThat(kept).containsEntry(SurveySamples.KIND, SurveySamples.PERIOD)
-                .containsEntry(SurveySamples.HOURS, 24)
-                .doesNotContainKey(SurveySamples.IDS);
+                .containsEntry(SurveySamples.HOURS, 24);
+        assertThat(ids(kept.get(SurveySamples.IDS))).containsExactlyInAnyOrderElementsOf(read);
+        assertThat(map(kept.get(SurveySamples.ENDS))).containsEntry("to", "2020-03-04T12:00:00.000Z");
     }
 
     @Test
@@ -242,13 +247,13 @@ class TestSurveyFeedToolSample {
         final List<Long> read = ids(result.get("streams_read"));
         // Spread over the 48 hours: the oldest and the newest of them among the 20.
         assertThat(read).hasSize(20).contains(3L, 50L);
-        assertThat(map(result.get("window"))).containsEntry("streams", 20).containsEntry("streams_in_window", 48);
         assertThat(map(result.get(SurveyFeedTool.SAMPLE)))
                 .containsEntry("how", SurveySamples.NAMED)
+                .containsEntry("streams", 20)
                 .containsEntry("note", "48 streams in the period; 20 read, spread over them");
-        assertThat((String) result.get("coverage")).isEqualTo("covered: every one of the 20 stream(s) spread over "
-                                                              + "the 48 created in the 48 hours to the newest stream "
-                                                              + "(2020-03-04T12:00:00.000Z) read");
+        assertThat((String) result.get("coverage")).isEqualTo("covered: 20 of the 20 stream(s) of the build's "
+                                                              + "sample (the 48 hours to the newest stream "
+                                                              + "(2020-03-04T12:00:00.000Z)) read as sampled");
         assertThat(world.records().surveySample(BUILD, FEED).orElseThrow())
                 .containsEntry(SurveySamples.KIND, SurveySamples.PERIOD)
                 .containsEntry(SurveySamples.COUNT, 20);
@@ -283,20 +288,22 @@ class TestSurveyFeedToolSample {
     }
 
     @Test
-    void aFeedOfFewStreamsIsSurveyedAsBeforeWithNoSampleChosen() {
+    void aFeedOfFewStreamsHasEveryOneOfThemPinnedAsItsSampleUnasked() {
         hourly(15);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", SurveySamples.STREAMS_OPTION));
 
         final Map<String, Object> result = json(call(build(""), user.context()));
 
         assertThat(user.shown()).isEmpty();
-        assertThat(ids(result.get("streams_read"))).hasSize(10);
-        assertThat(result).doesNotContainKey(SurveyFeedTool.SAMPLE);
-        assertThat(world.records().surveySample(BUILD, FEED)).isEmpty();
+        assertThat(ids(result.get("streams_read"))).hasSize(15);
+        assertThat(map(result.get(SurveyFeedTool.SAMPLE))).containsEntry("chosen", SurveySamples.ALL_SAID)
+                .containsEntry("how", SurveySamples.PINNED);
+        assertThat(world.records().surveySample(BUILD, FEED).orElseThrow())
+                .containsEntry(SurveySamples.KIND, SurveySamples.ALL);
     }
 
     @Test
-    void theBuildsOwnFeedIsReadAsItIsButAnotherBuildsFeedHasItsSampleChosen() {
+    void theBuildsOwnFeedHasEveryStreamPinnedButAnotherBuildsFeedHasItsSampleChosen() {
         hourly(50);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", SurveySamples.STREAMS_OPTION));
         Mockito.when(feedNames.feedsNamed(FEED)).thenReturn(List.of(world.inBuild(BUILD, FeedDoc.TYPE, FEED,
@@ -304,8 +311,10 @@ class TestSurveyFeedToolSample {
 
         final Map<String, Object> own = json(call(build(""), user.context()));
 
+        // Every one of its streams, pinned as its sample unasked.
         assertThat(user.shown()).isEmpty();
-        assertThat(own).doesNotContainKey(SurveyFeedTool.SAMPLE);
+        assertThat(ids(own.get("streams_read"))).hasSize(50);
+        assertThat(map(own.get(SurveyFeedTool.SAMPLE))).containsEntry("chosen", SurveySamples.ALL_SAID);
 
         // The same feed made by an earlier build, surveyed by a later one: an existing feed to it.
         final Map<String, Object> later = json(call("{\"feed\": \"ACME-VPN\", \"build\": \"acme-v2\"}",
@@ -325,6 +334,193 @@ class TestSurveyFeedToolSample {
         assertThat(user.shown()).isEmpty();
         assertThat(ids(result.get("streams_read"))).hasSize(10);
         assertThat(result).doesNotContainKey(SurveyFeedTool.SAMPLE);
+    }
+
+    // Seen in user testing (2026-12-04): a call naming latest_hours=24 over 2,258 streams of 3 MB read toward the
+    // ceiling (1,000), not the recommended cap, after a form the named period needn't have asked.
+    @Test
+    void aPeriodNamedByTheCallReadsItsRecommendedCapUnasked() {
+        day(2_258, "3000000", "time=2020-03-04T10:00:00Z action=login user=u#\n");
+        sampling(1_000, 1_000);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> result = json(call(build(", \"latest_hours\": 24"), user.context()));
+
+        // 1,000 MB at 2 MB read a stream (each of 3 MB) holds 500.
+        assertThat(user.shown()).isEmpty();
+        assertThat(map(result.get(SurveyFeedTool.SAMPLE))).containsEntry("how", SurveySamples.NAMED)
+                .containsEntry("recommended", 500)
+                .containsEntry("reading", 500)
+                .containsEntry("streams_in_scope", 2_258);
+        assertThat(ids(result.get("streams_read"))).hasSize(500);
+    }
+
+    // "100 streams over the last 24 hours" (user testing, 2026-12-04): refused before, a window taking no count.
+    @Test
+    void aPeriodWithAStreamCountReadsThatManySpreadOverIt() {
+        day(2_258, "3000000", "time=2020-03-04T10:00:00Z action=login user=u#\n");
+        sampling(1_000, 1_000);
+
+        final Map<String, Object> result = json(call(build(", \"latest_hours\": 24, \"max_streams\": 100"),
+                BuildToolCalls.context()));
+
+        final List<Long> read = ids(result.get("streams_read"));
+        assertThat(read).hasSize(100).contains(1L, 2_258L);
+        assertThat(map(result.get(SurveyFeedTool.SAMPLE))).containsEntry("reading", 100)
+                .containsEntry("note", "2,258 streams in the period; 100 read, spread over them");
+        assertThat(world.records().surveySample(BUILD, FEED).orElseThrow())
+                .containsEntry(SurveySamples.KIND, SurveySamples.PERIOD)
+                .containsEntry(SurveySamples.ASKED, 100);
+    }
+
+    @Test
+    void aWindowWithAStreamCountIsStillRefusedOutsideABuild() {
+        hourly(50);
+
+        final ToolResult result = call("{\"feed\": \"ACME-VPN\", \"latest_hours\": 24, \"max_streams\": 10}",
+                BuildToolCalls.context());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).contains("without max_streams outside a build");
+    }
+
+    // Seen in user testing (2026-12-04): a later max_streams silently took the place of the window's sample.
+    @Test
+    void aLaterCallKeepsTheSampleAndAnotherNamedOneTakesItsPlaceSaid() {
+        hourly(50);
+        final ToolCallContext context = BuildToolCalls.context();
+        final Map<String, Object> first = json(call(build(", \"latest_hours\": 24"), context));
+        assertThat(map(first.get(SurveyFeedTool.SAMPLE))).containsEntry("reading", 24);
+
+        // No arguments, or the same window: the sample kept, nothing said of a change.
+        final Map<String, Object> again = json(call(build(""), context));
+        final Map<String, Object> same = json(call(build(", \"latest_hours\": 24"), context));
+
+        assertThat(again).doesNotContainKey("sample_replaced");
+        assertThat(same).doesNotContainKey("sample_replaced");
+        assertThat(world.records().surveySample(BUILD, FEED).orElseThrow())
+                .containsEntry(SurveySamples.KIND, SurveySamples.PERIOD);
+
+        final Map<String, Object> other = json(call(build(", \"max_streams\": 30"), context));
+
+        assertThat((String) other.get("sample_replaced")).contains("was the 24 hours to the newest stream",
+                "now 30 streams spread over the feed's life");
+        assertThat(world.records().surveySample(BUILD, FEED).orElseThrow())
+                .containsEntry(SurveySamples.KIND, SurveySamples.STREAMS)
+                .containsEntry(SurveySamples.COUNT, 30);
+    }
+
+    // Seen in user testing (2026-12-04): the source type candidates of a 24-hour sample were read from its 5 oldest
+    // streams, said "spread over the feed's life".
+    @Test
+    void theSourceCandidatesOfAPeriodAreReadSpreadOverIt() {
+        hourly(50);
+        metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()), false, 1)));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "none"));
+
+        call(build(", \"latest_hours\": 24, \"aggregated\": true"), user.context());
+
+        assertThat(user.shown()).isNotEmpty();
+        assertThat(user.shown().getFirst()).contains("5 streams spread over the build's sample (the 24 hours to the "
+                                                     + "newest stream")
+                .doesNotContain("feed's life");
+        // The first heads read are the candidates': the period's oldest (27) and newest (50) among them.
+        final ArgumentCaptor<Long> read = ArgumentCaptor.forClass(Long.class);
+        Mockito.verify(streamReader, Mockito.atLeastOnce()).readHead(read.capture(), anyInt(), anyInt());
+        final List<Long> first = read.getAllValues().stream().distinct().limit(5).toList();
+        assertThat(first).contains(27L, 50L);
+    }
+
+    @Test
+    void streamIdsOutsideTheBuildsSampleAreRefusedAndThoseInItRead() {
+        hourly(50);
+        json(call(build(", \"max_streams\": 20"), BuildToolCalls.context()));
+        final List<Long> sample = ids(world.records().surveySample(BUILD, FEED).orElseThrow()
+                .get(SurveySamples.IDS));
+        final long outside = metas.stream().map(Meta::getId).filter(id -> !sample.contains(id)).findFirst()
+                .orElseThrow();
+
+        final ToolResult refused = call(build(", \"stream_ids\": [" + outside + "]"), BuildToolCalls.context());
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).contains("Stream(s) [" + outside + "] are outside build 'acme-v1''s sample",
+                "max_streams=<streams>, latest_hours=<hours>, or both, which replaces it");
+        assertThat(json(call(build(", \"stream_ids\": [" + sample.getFirst() + "]"), BuildToolCalls.context())))
+                .containsKey("streams_read");
+    }
+
+    @Test
+    void aBuildsSampleOfFewStreamsIsNotConfirmedAsFewerStreams() {
+        hourly(50);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> result = json(call(build(", \"max_streams\": 5"), user.context()));
+
+        assertThat(user.shown()).isEmpty();
+        assertThat(ids(result.get("streams_read"))).hasSize(5);
+    }
+
+    // The sample isn't covered while a stream of it is left (here, one still being written), until the user stops it
+    // early: kept with the sample, it stands whatever is read after (repro 2026-12-04: reading on, or a stream
+    // deleted, dropped the go-ahead).
+    @Test
+    void aSampleWithAStreamLeftIsNotCoveredUntilTheUserStopsItEarly() {
+        hourly(15);
+        final Meta writing = Meta.builder().id(16L).feedName(FEED).typeName("Raw Events").status(Status.LOCKED)
+                .createMs(NEWEST + 1).build();
+        metas.add(writing);
+        Mockito.when(streamReader.meta(16L)).thenReturn(writing);
+
+        final Map<String, Object> result = json(call(build(""), BuildToolCalls.context()));
+
+        assertThat(ids(result.get("streams_read"))).hasSize(15);
+        assertThat(result).containsEntry("saturated", false);
+        assertThat((String) result.get("coverage")).startsWith("NOT COVERED: 15 of the 16 stream(s)")
+                .contains("stream(s) [16] still being written");
+
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", SurveyFeedTool.ACCEPT));
+        final Map<String, Object> accepted = json(call(build(", \"accept_as_is\": \"true\""), user.context()));
+
+        assertThat((String) accepted.get("coverage")).startsWith("covered as far as the user chose: they stopped "
+                                                                 + "the build's sample early");
+        final SurveySamples.Kept kept = SurveySamples.Kept.of(world.records().surveySample(BUILD, FEED)
+                .orElseThrow());
+        assertThat(kept.stoppedEarly()).isTrue();
+        assertThat(map(kept.kept().get(SurveySamples.STOPPED_EARLY))).containsEntry("read", 15)
+                .containsEntry("of", 16);
+
+        // Read on after: still covered as far as the user chose.
+        final Map<String, Object> later = json(call(build(""), BuildToolCalls.context()));
+        assertThat(later).containsEntry("saturated", true);
+    }
+
+    // An aggregated feed's record: its source in "src", each source with fields of its own.
+    private static String aggregated(final long stream) {
+        final StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            final String src = i % 2 == 0
+                    ? "vpn"
+                    : "proxy";
+            sb.append("{\"src\":\"").append(src).append("\",\"").append(src).append("_only\":\"x").append(i)
+                    .append("\",\"stream\":").append(stream).append("}\n");
+        }
+        return sb.toString();
+    }
+
+    // `count` streams over 24 hours, each of `rawSize` bytes, their head the given text ('#' the stream's id).
+    private void day(final int count, final String rawSize, final String text) {
+        final long span = Duration.ofHours(24).toMillis() - 1;
+        for (int i = 1; i <= count; i++) {
+            final long id = i;
+            final Meta meta = Meta.builder().id(id).feedName(FEED).typeName("Raw Events").status(Status.UNLOCKED)
+                    .createMs(NEWEST - span + span * (i - 1) / (count - 1)).build();
+            metas.add(meta);
+            rawSizes.put(id, rawSize);
+            Mockito.when(streamReader.meta(id)).thenReturn(meta);
+            Mockito.when(streamReader.readHead(eq(id), anyInt(), anyInt()))
+                    .thenReturn(new StreamReader.RawHead(text.replace("#", String.valueOf(i)), false, 1));
+        }
     }
 
     // A stream an hour, numbered from the oldest (1) to the newest (count), each of RAW_SIZE bytes.

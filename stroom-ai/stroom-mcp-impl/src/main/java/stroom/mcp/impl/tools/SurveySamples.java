@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.data.shared.StreamTypeNames;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.FindMetaCriteria;
 import stroom.meta.shared.Meta;
@@ -73,6 +74,21 @@ class SurveySamples {
     static final String STREAMS = "streams";
     /// The kind of sample that is the streams of a period ending at the feed's newest stream.
     static final String PERIOD = "period";
+    /// The kind of sample that is every one of the feed's streams, as they are when read: a feed the build made
+    /// (its uploaded samples), or one of no more than [#FLOOR] streams (decided by the user, 2026-12-04: every build
+    /// has a pinned sample).
+    static final String ALL = "all";
+    /// A sample of every one of the feed's streams, in words.
+    static final String ALL_SAID = "all the feed's streams";
+    /// A sample pinned for the build itself, not chosen by the user nor named by the call.
+    static final String PINNED = "pinned by the build: every one of the feed's streams";
+    /// How many streams a kept sample was asked for, before any cut to the ceiling.
+    static final String ASKED = "asked";
+    /// The stream type a kept sample is of.
+    static final String STREAM_TYPE = "stream_type";
+    /// The user's stopping the sample early (`at`, `read`, `of`): survey_feed accept_as_is. It opens the build's
+    /// processing gate, and nothing read since undoes it (decided by the user, 2026-12-04).
+    static final String STOPPED_EARLY = "stopped_early";
     /// A kept sample's kind: [#STREAMS] or [#PERIOD].
     static final String KIND = "kind";
     /// How a kept sample was chosen: [#CHOSEN] or [#NAMED].
@@ -93,8 +109,11 @@ class SurveySamples {
     static final String IDS = "stream_ids";
     /// A period's hours, where it was given as the latest hours.
     static final String HOURS = "hours";
-    /// A period's ends ([SurveyWindow#ends()]).
+    /// A period's ends ([SurveyWindow#ends()]): the only stored copy of them (review #19, 2026-12-04); the survey
+    /// doc shows a copy derived from it.
     static final String ENDS = "ends";
+    /// A period as it was named ([SurveyWindow#key()]), to tell whether a later call names the same one.
+    static final String WINDOW_KEY = "window_key";
     /// A sample the user chose in the survey's form.
     static final String CHOSEN = "chosen by the user in a form";
     /// A sample the call named (the user's words: max_streams, or a window of time).
@@ -125,6 +144,8 @@ class SurveySamples {
             Pattern.CASE_INSENSITIVE);
     // The parts of a stream measured for its size, where it has no Raw Size.
     private static final int MEASURED_PARTS = 20;
+    // The most stream ids of a sample found in one search.
+    private static final int IDS_A_FIND = 500;
 
     private final Provider<MetaService> metaServiceProvider;
     private final StreamReader streamReader;
@@ -151,6 +172,7 @@ class SurveySamples {
         }
         final List<MetaRow> rows = NullSafe.list(NullSafe.get(streamReader.find(live, SIZED, true),
                 ResultPage::getValues));
+        final double parts = averageParts(rows);
         long bytes = 0;
         int sized = 0;
         for (final MetaRow row : rows) {
@@ -162,7 +184,7 @@ class SurveySamples {
             }
         }
         if (sized > 0) {
-            return new Scope(streams, bytes / sized, false);
+            return new Scope(streams, bytes / sized, false, parts);
         }
         // No Raw Size kept (streams not received through a proxy that sets it): the first few measured.
         long measured = 0;
@@ -170,8 +192,8 @@ class SurveySamples {
         for (final MetaRow row : rows.subList(0, Math.min(MEASURED, rows.size()))) {
             try {
                 final long id = row.getMeta().getId();
-                final int parts = Math.min(MEASURED_PARTS, Math.max(1, streamReader.partCount(id)));
-                for (int part = 0; part < parts; part++) {
+                final int partsOf = Math.min(MEASURED_PARTS, Math.max(1, streamReader.partCount(id)));
+                for (int part = 0; part < partsOf; part++) {
                     measured += streamReader.partSize(id, part);
                 }
                 counted++;
@@ -181,7 +203,25 @@ class SurveySamples {
         }
         return new Scope(streams, counted == 0
                 ? null
-                : measured / counted, true);
+                : measured / counted, true, parts);
+    }
+
+    // The average number of parts of the first few streams (1 where it can't be told): a survey reads each part to
+    // its own limit, so a stream of several costs more than one (review #14, 2026-12-04).
+    private double averageParts(final List<MetaRow> rows) {
+        long parts = 0;
+        int counted = 0;
+        for (final MetaRow row : rows.subList(0, Math.min(MEASURED, rows.size()))) {
+            try {
+                parts += Math.max(1, streamReader.partCount(row.getMeta().getId()));
+                counted++;
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("A stream's parts weren't counted: {}", e.getMessage()));
+            }
+        }
+        return counted == 0
+                ? 1
+                : (double) parts / counted;
     }
 
     /// @param live Streams there to read.
@@ -292,12 +332,12 @@ class SurveySamples {
     }
 
     /// The streams a sample is recommended to read: as many as the reading budget holds at their cost (their
-    /// average size, up to the most read of a stream), at least [#FLOOR], no more than the scope holds or the
-    /// ceiling.
+    /// average size, up to the most read of a stream of one part), at least [#FLOOR], no more than the scope holds or
+    /// the ceiling.
     ///
     /// @param inScope           The streams in the scope (the period, or the feed).
     /// @param averageBytes      Their average size, or null when not known (each then costs the most read).
-    /// @param maxCharsPerStream The most characters read of a stream.
+    /// @param maxCharsPerStream The most characters read of a part.
     /// @param budgetMb          The reading budget, in megabytes of text.
     /// @param ceiling           The most streams a sample reads.
     /// @return The cap.
@@ -306,11 +346,35 @@ class SurveySamples {
                    final int maxCharsPerStream,
                    final int budgetMb,
                    final int ceiling) {
-        final long cost = Math.max(1, averageBytes == null
-                ? maxCharsPerStream
-                : Math.min(averageBytes, maxCharsPerStream));
-        final long byBudget = Math.max(FLOOR, budgetMb * BYTES_A_MB / cost);
-        return (int) Math.max(0, Math.min(Math.min(byBudget, ceiling), inScope));
+        return cap(new Scope(inScope, averageBytes, false), maxCharsPerStream, budgetMb, ceiling);
+    }
+
+    /// The streams a sample of a scope is recommended to read: as many as the reading budget holds at what the
+    /// survey reads of each ([#perStream]), at least [#FLOOR], no more than the scope holds or the ceiling.
+    ///
+    /// @param scope           The scope's streams.
+    /// @param maxCharsPerPart The most characters read of a part.
+    /// @param budgetMb        The reading budget, in megabytes of text.
+    /// @param ceiling         The most streams a sample reads.
+    /// @return The cap.
+    static int cap(final Scope scope, final int maxCharsPerPart, final int budgetMb, final int ceiling) {
+        final long byBudget = Math.max(FLOOR, budgetMb * BYTES_A_MB / perStream(scope, maxCharsPerPart));
+        return (int) Math.max(0, Math.min(Math.min(byBudget, ceiling), scope.streams()));
+    }
+
+    /// What the survey reads of each of a scope's streams (review #14, 2026-12-04): each part it reads (up to the
+    /// most a stream has read, [SurveyFeedTool#MAX_PARTS]) up to the most read of a part, no more than the streams'
+    /// average size.
+    ///
+    /// @param scope           The scope's streams.
+    /// @param maxCharsPerPart The most characters read of a part.
+    /// @return About how many bytes a stream costs to read; at least 1.
+    static long perStream(final Scope scope, final int maxCharsPerPart) {
+        final long parts = Math.max(1, Math.min(SurveyFeedTool.MAX_PARTS, Math.round(scope.parts())));
+        final long most = parts * Math.max(1, maxCharsPerPart);
+        return Math.max(1, scope.averageBytes() == null
+                ? most
+                : Math.min(scope.averageBytes(), most));
     }
 
     /// Adds what a survey call read, and how long it took, to this node's pace.
@@ -332,32 +396,74 @@ class SurveySamples {
                 : OptionalDouble.of((double) pacedMs.get() * BYTES_A_MB / bytes);
     }
 
-    /// The user's own answer to the sample form: a number of streams, or of hours (or days).
+    /// The user's own answer to the sample form: a number of streams, of hours (or days), or both (a period with
+    /// a count, e.g. `100 streams over the last 24 hours`).
     ///
-    /// @param said What they typed, e.g. `800 streams`, `48 hours`, `2 days`.
+    /// @param said What they typed, e.g. `800 streams`, `48 hours`, `2 days`, `100 streams over 24 hours`.
     /// @return The sample it names; empty when it names neither.
     static Optional<Choice> parse(final String said) {
         final Matcher matcher = OWN.matcher(NullSafe.string(said));
-        if (!matcher.find()) {
-            return Optional.empty();
+        Integer streams = null;
+        Integer hours = null;
+        while (matcher.find()) {
+            final long number;
+            try {
+                number = Long.parseLong(matcher.group(1).replace(",", ""));
+            } catch (final NumberFormatException e) {
+                continue;
+            }
+            if (number <= 0) {
+                continue;
+            }
+            final String unit = matcher.group(2).toLowerCase(Locale.ROOT);
+            if (unit.startsWith("s")) {
+                if (streams == null) {
+                    streams = (int) Math.min(Integer.MAX_VALUE, number);
+                }
+            } else if (hours == null) {
+                final long inHours = unit.startsWith("d")
+                        ? number * 24
+                        : number;
+                hours = (int) Math.min(SurveyWindow.MOST_HOURS, inHours);
+            }
         }
-        final long number;
-        try {
-            number = Long.parseLong(matcher.group(1).replace(",", ""));
-        } catch (final NumberFormatException e) {
-            return Optional.empty();
+        if (hours != null) {
+            return Optional.of(new Choice(PERIOD, streams, hours));
         }
-        if (number <= 0) {
-            return Optional.empty();
+        return streams == null
+                ? Optional.empty()
+                : Optional.of(new Choice(STREAMS, streams, null));
+    }
+
+    /// The streams of a kept sample as they are now: deleted ones left out, those still being written in. A sample
+    /// of every stream of the feed ([#ALL]) is its streams now; another, the streams picked when it was chosen.
+    ///
+    /// @param finder Finds streams, as the user.
+    /// @param feed   The feed.
+    /// @param kept   The sample.
+    /// @return Its streams, oldest first.
+    static List<Meta> streamsOf(final FeedSampling.StreamFinder finder, final String feed, final Kept kept) {
+        final ExpressionOperator feedTerms = ExpressionOperator.builder().op(Op.AND)
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
+                .addTextTerm(MetaFields.TYPE, Condition.EQUALS, kept.streamType())
+                .addOperator(FeedSampling.notDeleted())
+                .build();
+        final List<Meta> found = new ArrayList<>();
+        if (ALL.equals(kept.kind())) {
+            found.addAll(finder.find(feedTerms, MOST_LISTED, false));
+        } else {
+            for (int i = 0; i < kept.ids().size(); i += IDS_A_FIND) {
+                final List<Long> some = kept.ids().subList(i, Math.min(kept.ids().size(), i + IDS_A_FIND));
+                final ExpressionOperator.Builder ids = ExpressionOperator.builder().op(Op.OR);
+                some.forEach(id -> ids.addIdTerm(MetaFields.ID, Condition.EQUALS, id));
+                found.addAll(finder.find(ExpressionOperator.builder().op(Op.AND)
+                        .addOperator(feedTerms)
+                        .addOperator(ids.build())
+                        .build(), some.size(), false));
+            }
         }
-        final String unit = matcher.group(2).toLowerCase(Locale.ROOT);
-        if (unit.startsWith("s")) {
-            return Optional.of(new Choice(STREAMS, (int) Math.min(Integer.MAX_VALUE, number), null));
-        }
-        final long hours = unit.startsWith("d")
-                ? number * 24
-                : number;
-        return Optional.of(new Choice(PERIOD, null, (int) Math.min(SurveyWindow.MOST_HOURS, hours)));
+        return found.stream().sorted(Comparator.comparingLong(Meta::getCreateMs).thenComparingLong(Meta::getId))
+                .toList();
     }
 
     /// Asks the user which sample the build's survey of a feed reads (decided by the user, 2026-12-03): a number
@@ -381,19 +487,19 @@ class SurveySamples {
                final Scope whole,
                final Scope period,
                final AiSamplingConfig sampling) {
-        final int streamsCap = cap(whole.streams(), whole.averageBytes(), sampling.getMaxCharsPerStream(),
-                sampling.getSurveyBudgetMb(), sampling.getSurveyMaxStreams());
-        final int periodCap = cap(period.streams(), period.averageBytes(), sampling.getMaxCharsPerStream(),
-                sampling.getSurveyBudgetMb(), sampling.getSurveyMaxStreams());
+        final int streamsCap = cap(whole, sampling);
+        final int periodCap = cap(period, sampling);
         final String intro = intro(feed, whole, period, streamsCap, periodCap, sampling);
         final Optional<Map<String, String>> answers = consent.chooseOrTypeEach(call, context,
                 SurveyFeedTool.NAME, intro, Map.of("sample", new Consent.OpenQuestion("Which streams to survey?",
-                        List.of(STREAMS_OPTION, PERIOD_OPTION), OTHER, "Your own: e.g. '800 streams' or '48 hours'")));
+                        List.of(STREAMS_OPTION, PERIOD_OPTION), OTHER, "Your own: e.g. '800 streams', '48 hours' or "
+                                                                       + "'100 streams over 24 hours'")));
         if (answers.isEmpty()) {
             throw new ToolRefusal("Nothing was read yet: the user chooses the build's sample first. Ask them in the "
                                   + "chat, as this says, then call " + SurveyFeedTool.NAME + " again with "
                                   + SurveyFeedTool.MAX_STREAMS_ARG + "=<streams> or "
-                                  + SurveyWindow.LATEST_HOURS_ARG + "=<hours> (or their own number of either). "
+                                  + SurveyWindow.LATEST_HOURS_ARG + "=<hours> (or their own number of either, or "
+                                  + "both: a period read as that many streams spread over it). "
                                   + intro);
         }
         final String answer = answers.get().get("sample");
@@ -407,8 +513,16 @@ class SurveySamples {
                                                                + "') names no number of streams or hours: ask them "
                                                                + "which, then call " + SurveyFeedTool.NAME
                                                                + " again with " + SurveyFeedTool.MAX_STREAMS_ARG
-                                                               + "=<streams> or " + SurveyWindow.LATEST_HOURS_ARG
-                                                               + "=<hours>."));
+                                                               + "=<streams>, " + SurveyWindow.LATEST_HOURS_ARG
+                                                               + "=<hours>, or both."));
+    }
+
+    /// @param scope    A scope's streams.
+    /// @param sampling The sampling settings.
+    /// @return The streams a sample of it is recommended to read ([#cap(Scope, int, int, int)]).
+    static int cap(final Scope scope, final AiSamplingConfig sampling) {
+        return cap(scope, sampling.getMaxCharsPerStream(), sampling.getSurveyBudgetMb(),
+                sampling.getSurveyMaxStreams());
     }
 
     /// @param streams  The streams read.
@@ -416,10 +530,7 @@ class SurveySamples {
     /// @param sampling The sampling settings.
     /// @return About how much text they are and how long they may take, e.g. `about 45 MB, an estimated 3 min`.
     String cost(final int streams, final Scope scope, final AiSamplingConfig sampling) {
-        final long each = scope.averageBytes() == null
-                ? sampling.getMaxCharsPerStream()
-                : Math.min(scope.averageBytes(), sampling.getMaxCharsPerStream());
-        final long bytes = each * streams;
+        final long bytes = perStream(scope, sampling.getMaxCharsPerStream()) * streams;
         final OptionalDouble pace = msPerMb();
         return (scope.averageBytes() == null
                 ? "up to "
@@ -439,9 +550,9 @@ class SurveySamples {
                                           + "and processing then work from the same sample.\n"
                                           + "(1) %s: %,d of its %,d streams%s, %s.\n"
                                           + "(2) %s: %s, %s.\n"
-                                          + "Recommended: as many streams as %,d MB of text holds (each read up to "
-                                          + "%s), at least %d. You may choose more, up to %,d streams; a period "
-                                          + "holding more has that many read, spread over it. %s",
+                                          + "Recommended: as many streams as %,d MB of text holds (each part read "
+                                          + "up to %s), at least %d. You may choose more, up to %,d streams; a "
+                                          + "period holding more has that many read, spread over it. %s",
                 feed, STREAMS_OPTION, streamsCap, whole.streams(), average(whole), cost(streamsCap, whole, sampling),
                 PERIOD_OPTION, periodCap < period.streams()
                         ? String.format(Locale.ROOT, "%,d of its %,d streams, spread over them", periodCap,
@@ -489,8 +600,17 @@ class SurveySamples {
     /// @param streams      How many there are (-1 when they can't be counted).
     /// @param averageBytes Their average size in bytes (their Raw Size), or null when not known.
     /// @param measured     True if the average was measured from the first few streams, none having a Raw Size.
-    record Scope(long streams, Long averageBytes, boolean measured) {
+    /// @param parts        The average number of parts of the first few streams (1 when not known).
+    record Scope(long streams, Long averageBytes, boolean measured, double parts) {
 
+        /// A scope of streams of one part each.
+        ///
+        /// @param streams      How many there are (-1 when they can't be counted).
+        /// @param averageBytes Their average size in bytes, or null when not known.
+        /// @param measured     True if the average was measured, none having a Raw Size.
+        Scope(final long streams, final Long averageBytes, final boolean measured) {
+            this(streams, averageBytes, measured, 1);
+        }
     }
 
     /// A build's sample as its record keeps it ([BuildRecords#surveySample]).
@@ -528,12 +648,71 @@ class SurveySamples {
             return new Kept(kind, streams, said, List.copyOf(ids), window, kept);
         }
 
+        /// @return The stream type its streams are of.
+        String streamType() {
+            return NullSafe.nonBlankStringElse(NullSafe.get(kept.get(STREAM_TYPE), String::valueOf),
+                    StreamTypeNames.RAW_EVENTS);
+        }
+
+        /// @return Whether the user stopped the sample early (survey_feed accept_as_is).
+        boolean stoppedEarly() {
+            return kept.get(STOPPED_EARLY) != null;
+        }
+
+        /// @param at   When, as an ISO time.
+        /// @param read How many of its streams were read as sampled then.
+        /// @param of   How many streams it holds.
+        /// @return It with the user's stopping it early kept.
+        Map<String, Object> stoppedEarly(final String at, final int read, final int of) {
+            final Map<String, Object> out = new LinkedHashMap<>(kept);
+            out.remove("at");
+            final Map<String, Object> stopped = new LinkedHashMap<>();
+            stopped.put("at", at);
+            stopped.put("read", read);
+            stopped.put("of", of);
+            out.put(STOPPED_EARLY, stopped);
+            return out;
+        }
+
+        /// Whether a call names this sample again: the same kind, the same number of streams asked for (where it
+        /// names one), and for a period the same one.
+        ///
+        /// @param choice The sample the call names.
+        /// @return True if it is this one.
+        boolean sameAs(final Choice choice) {
+            if (!kind.equals(choice.kind())) {
+                return false;
+            }
+            final int asked = kept.get(ASKED) instanceof final Number number
+                    ? number.intValue()
+                    : streams;
+            if (choice.streams() != null && choice.streams() != asked) {
+                return false;
+            }
+            if (STREAMS.equals(kind)) {
+                return choice.streams() != null;
+            }
+            final String key = choice.window() != null
+                    ? choice.window().key()
+                    : SurveyWindow.LATEST_HOURS_ARG + "=" + choice.hours();
+            final String keptKey = kept.get(WINDOW_KEY) != null
+                    ? String.valueOf(kept.get(WINDOW_KEY))
+                    : SurveyWindow.LATEST_HOURS_ARG + "=" + kept.get(HOURS);
+            return key.equals(keptKey);
+        }
+
         /// @return It as a survey's reply says it: what was chosen and how, the streams of its scope, the cap
         /// recommended, those read and what they cost, without the stream ids.
         Map<String, Object> reply() {
             final Map<String, Object> reply = new LinkedHashMap<>();
             reply.put("chosen", said);
             reply.put(HOW, kept.get(HOW));
+            if (ALL.equals(kind)) {
+                if (kept.get(STOPPED_EARLY) != null) {
+                    reply.put(STOPPED_EARLY, kept.get(STOPPED_EARLY));
+                }
+                return reply;
+            }
             final long inScope = kept.get(IN_SCOPE) instanceof final Number number
                     ? number.longValue()
                     : -1;
@@ -561,6 +740,9 @@ class SurveySamples {
             if (kept.get(CUT) != null) {
                 reply.put(CUT, kept.get(CUT));
             }
+            if (kept.get(STOPPED_EARLY) != null) {
+                reply.put(STOPPED_EARLY, kept.get(STOPPED_EARLY));
+            }
             return reply;
         }
 
@@ -575,8 +757,17 @@ class SurveySamples {
     /// @param kind    [#STREAMS] or [#PERIOD].
     /// @param streams The streams to read: a number spread over the feed's life, or the most of a period's read
     ///                (null for every one up to the ceiling).
-    /// @param hours   The period's hours, or null for a number of streams.
-    record Choice(String kind, Integer streams, Integer hours) {
+    /// @param hours   The period's hours, or null for a number of streams (or a period given by its ends).
+    /// @param window  The period given by its ends (survey_feed `from`/`to`), or null.
+    record Choice(String kind, Integer streams, Integer hours, SurveyWindow window) {
 
+        /// A sample of a number of streams, or of the latest hours.
+        ///
+        /// @param kind    [#STREAMS] or [#PERIOD].
+        /// @param streams The streams to read, or null for a period's recommended cap.
+        /// @param hours   The period's hours, or null for a number of streams.
+        Choice(final String kind, final Integer streams, final Integer hours) {
+            this(kind, streams, hours, null);
+        }
     }
 }

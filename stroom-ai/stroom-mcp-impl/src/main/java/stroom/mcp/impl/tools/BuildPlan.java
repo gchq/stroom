@@ -171,8 +171,8 @@ public class BuildPlan {
                     "step_sample over all sample streams (an existing feed's: step_records over the survey's "
                     + "locations when next gives them); fix the mapping and build_translation_xslt uuid=... in "
                     + "between"),
-            List.of("covered", "An existing feed surveyed until covered: no new kind of event in a full batch, or "
-                               + "every stream read; every location stepped clean",
+            List.of("covered", "An existing feed's survey sample read as sampled (or stopped early by the user, "
+                               + "accept_as_is); every location stepped clean",
                     "survey_feed build=..., step_records over every location"),
             List.of("processed", "Sample streams processed into Events",
                     "create_processor_filter, wait_for_processing"),
@@ -388,11 +388,18 @@ public class BuildPlan {
         if (!streamIds.isEmpty() && readWhole(build).containsAll(streamIds)) {
             return Optional.empty();
         }
+        final SampleGate.Verdict verdict = sampleVerdict(build);
+        if (!streamIds.isEmpty() && verdict.read().containsAll(streamIds)) {
+            return Optional.empty();
+        }
         try {
             return JsonValues.maps(status(build, null).get("steps")).stream()
                     .filter(step -> COVERED.equals(step.get("step")) && "to do".equals(step.get("state")))
                     .findFirst()
-                    .map(step -> "The survey of the feed build '" + build + "' works from isn't covered yet: "
+                    .map(step -> verdict.why() != null
+                            ? verdict.why() + " Processed before, kinds of event no one has classified would go "
+                              + "through the mapping's catch-all rules unseen."
+                            : "The survey of the feed build '" + build + "' works from isn't covered yet: "
                                  + "survey_feed build=" + build + " until it is (it asks the user whether to read "
                                  + "deeper the parts it read only in part, or they choose to stop there), then "
                                  + "process. Processed before, kinds of event no one has classified would go "
@@ -403,6 +410,23 @@ public class BuildPlan {
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("No status for build {}: {}", build, e.getMessage()), e);
             return Optional.empty();
+        }
+    }
+
+    // Whether the build's survey samples open its processing; unknown when it can't be told.
+    private SampleGate.Verdict sampleVerdict(final String build) {
+        try {
+            final List<Map<String, Object>> docs = facts.buildDocs(build);
+            final List<Map<String, Object>> surveys = docs.stream()
+                    .filter(doc -> DocumentationDoc.TYPE.equals(doc.get("type")))
+                    .filter(doc -> StroomBuildFacts.isSurvey(doc.get("name")))
+                    .toList();
+            return surveys.isEmpty()
+                    ? SampleGate.Verdict.UNKNOWN
+                    : facts.sampleVerdict(build, facts.sourceFeeds(build, docs), surveys);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No sample verdict for build {}: {}", build, e.getMessage()), e);
+            return SampleGate.Verdict.UNKNOWN;
         }
     }
 
@@ -1325,12 +1349,19 @@ public class BuildPlan {
         done.put("pipeline", !translation.isEmpty() && translation.stream().noneMatch(BuildPlan::hasMissing));
         done.put("stepped", translation.stream().anyMatch(p -> Boolean.TRUE.equals(p.get("stepped"))));
         // Not recorded (not needed) unless the build surveys an existing feed.
+        // Covered once each feed's survey sample is read as sampled, or stopped early by the user (decided by the
+        // user, 2026-12-04); by the survey's saturation where no sample tells it.
+        final SampleGate.Verdict sampleVerdict = survey == null
+                ? SampleGate.Verdict.UNKNOWN
+                : facts.sampleVerdict(build, sources, surveys);
         done.put("covered", survey == null
                 ? surveyRequired
                         ? Boolean.FALSE
                         : null
-                : (Boolean) (JsonValues.truthy(survey.get("saturated")) && perFeed.unsurveyed().isEmpty()
-                             && perFeed.uncovered().isEmpty()));
+                : sampleVerdict.open() != null
+                        ? (Boolean) (sampleVerdict.open() && perFeed.unsurveyed().isEmpty())
+                        : (Boolean) (JsonValues.truthy(survey.get("saturated")) && perFeed.unsurveyed().isEmpty()
+                                     && perFeed.uncovered().isEmpty()));
         // Not while any of the build's Events were made before its code last changed and not made anew since: the
         // plan's next step after a translation change is the reprocess (decided by the user, 2026-12-01).
         done.put("processed", !events.isEmpty() && staleRaw.isEmpty());

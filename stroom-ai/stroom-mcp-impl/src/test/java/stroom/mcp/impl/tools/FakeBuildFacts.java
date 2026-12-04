@@ -74,6 +74,8 @@ final class FakeBuildFacts implements BuildFacts {
     Map<String, Object> survey;
     // Each feed's own survey state, by the feed's name, for a build of several feeds (none: `survey` for every doc).
     Map<String, Map<String, Object>> surveysByFeed = new LinkedHashMap<>();
+    // Whether the build's survey samples open its processing: unknown (the survey's saturation tells it) unless set.
+    SampleGate.Verdict sampleVerdict = SampleGate.Verdict.UNKNOWN;
     // The feeds the build is for, when they differ from `sources` (null: `sources`).
     List<String> buildSources;
     // Whether the user confirmed how a build of several feeds' surveys differ (compare_feeds).
@@ -309,6 +311,13 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public List<String> sourceFeeds(final String build, final List<Map<String, Object>> buildDocs) {
         return sources;
+    }
+
+    @Override
+    public SampleGate.Verdict sampleVerdict(final String build,
+                                            final List<String> feeds,
+                                            final List<Map<String, Object>> surveys) {
+        return sampleVerdict;
     }
 
     @Override
