@@ -4529,9 +4529,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             this.formats = formats;
         }
 
-        // The survey's format.
+        // The survey's format: else, where no part's records were counted (all outside a build's scope), the first
+        // part's, as before.
         private String format() {
-            return formats.format();
+            return formats.format() != null || firstChunk == null
+                    ? formats.format()
+                    : firstChunk.format();
         }
 
         private void stop() {
