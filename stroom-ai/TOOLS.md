@@ -5314,6 +5314,22 @@ sample for it alone (the scope's records; the others counted by source type and 
 seen in fewer than 20 records, or in one stream of at least 5 read (`SourceTypeCensus.rare`). Streams still being
 written don't hold the census back (they are read once written, by the group's survey).
 
+**Profiles before the group (2026-12-04).** The census keeps the first 5 records of each value where it found them
+(`census.values.<value>.locations`: `stream`, `part`, `record`, as shape locations give them, kept for the catalogue's
+rare-value examples later). Before the user chooses the group, the source types are profiled with the survey's own
+profiling (fields, shapes, kinds, levels, signals, suggested category and confidence): the records of the first form's
+candidate streams (read already), and, once the census is complete, each value they didn't hold from its located
+records, the rarest first, each part read once (`SampleStreamTexts.readRecords`), up to
+`ai.sampling.censusProfiledValues` values (default 50; `census.not_profiled` counts the rest). These counts are marked
+`before_group` in the survey state's `source_types` and replaced by the group's (or the whole feed's) own survey
+(`SourceTypeProfiles.merge`).
+
+**The whole feed (2026-12-04).** `whole_feed=true` (the user chooses to translate an aggregated feed whole, in no
+source type group) is kept with the source type field (`source_types.whole_feed`: `by`, `at`). The census still
+comes first; once it is complete, the same call reads every record of the sample with no source type scope, as before
+the census, and processing filters nothing by source type (values never seen go to the catch-all and are logged).
+The plan's `source_types` step is then not needed, and `surveyed` is done once the whole sample is read.
+
 **The survey doc stays in its build.** Promotion leaves a build's survey doc in the workspace (decided 2026-11-13;
 nothing asks where it goes), so a later build or survey of the feed starts its survey afresh; a later build still
 finds the source type registry beside the feed. A survey doc an earlier version promoted beside a feed is ignored.
@@ -5338,7 +5354,9 @@ the `(no value)` row's, and each row's profile has the census laid over it (`Sou
 `share_percent` and `streams_seen` over the whole sample, `rare`, and the commonest envelope where the values come in
 more than one; kinds, signals and the suggested category stay the survey's own, where it has them). The table's
 Records cell says `about 0.3% (3 in 1 stream(s) of the sample; RARE)`; `rare_source_types` names the rare rows and the
-hint asks the agent to point them out. Rows come from the values the survey counted: a value each,
+hint asks the agent to point them out. Each row says what its profile rests on (`profile_basis`, in the Suggested
+cell: `security audit (high; profiled from 5 of 14 records, 1 stream(s))`, or `- (not profiled)`), and a line under
+the table says how many values weren't profiled past `ai.sampling.censusProfiledValues`. Rows come from the values the survey counted: a value each,
 or, where the values are many structured ones or share containers (paths, URLs, dotted names), anchored patterns a
 container, narrower before wider, a common root's own values kept as rows of their own; patterns are put to the user
 (`Use these patterns` / `One source type per value`). Where the values are lists (at least two, and 30% of them, hold

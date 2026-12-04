@@ -69,7 +69,8 @@ At promotion the survey doc always stays in the build (nobody is asked); the reg
 
 In a build with a sample, the survey first counts the source type field over the whole sample (the census: no
 shapes or kinds yet, a call at a time until it says complete); record_source_types waits for it, then lists every
-value, rare ones flagged. The survey then reads the sample for the chosen group.
+value, rare ones flagged, each saying what its profile rests on. The survey then reads the sample for the chosen
+group; or, where the user wants the feed translated whole in no group, `whole_feed=true` reads every record.
 
 `record_source_types build= feed=` in two rounds, as `promote_build` is:
 
