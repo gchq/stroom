@@ -1,0 +1,202 @@
+{
+ "streams": [
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "sapprd-ci"
+    },
+    "lines": [
+     "SM20\u000020261203\u0000080123\u0000100\u0000SAP_ADMIN\u0000WS026\u0000SM59\u0000AU3\u0000Transaction SM59 started\u001fSM59\u001fWS026",
+     "SM20\u000020261203\u0000080239\u0000100\u0000JSMITH\u0000WS035\u0000SM59\u0000AU3\u0000Transaction SM59 started\u001fSM59\u001fWS035",
+     "SM20\u000020261203\u0000080310\u0000100\u0000AKUMAR\u0000WS005\u0000SU01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS005",
+     "SM20\u000020261203\u0000080451\u0000100\u0000SAP_ADMIN\u0000WS019\u0000VA01\u0000AU3\u0000Transaction VA01 started\u001fVA01\u001fWS019",
+     "SM20\u000020261203\u0000080507\u0000100\u0000MBROWN\u0000WS013\u0000VA01\u0000AU3\u0000Transaction VA01 started\u001fVA01\u001fWS013",
+     "SM20\u000020261203\u0000080657\u0000100\u0000JSMITH\u0000WS040\u0000SM59\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS040",
+     "SM20\u000020261203\u0000080747\u0000100\u0000AKUMAR\u0000WS025\u0000SU01\u0000AU3\u0000Transaction SU01 started\u001fSU01\u001fWS025",
+     "SM20\u000020261203\u0000080833\u0000100\u0000AKUMAR\u0000WS006\u0000SM59\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS006",
+     "SM20\u000020261203\u0000080928\u0000100\u0000SAP_ADMIN\u0000WS039\u0000SM59\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS039",
+     "SM20\u000020261203\u0000081016\u0000100\u0000MBROWN\u0000WS028\u0000SU01\u0000AU2\u0000Logon failed (reason=1)\u001f1\u001fWS028"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "app-01"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-03T08:11:16.466Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"alice\", \"client_ip\": \"10.30.4.91\"}",
+     "{\"time\": \"2026-12-03T08:12:25.461Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"dave\", \"client_ip\": \"10.30.7.186\"}",
+     "{\"time\": \"2026-12-03T08:13:02.859Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"dave\", \"client_ip\": \"10.30.9.92\", \"file\": \"report-560.csv\"}",
+     "{\"time\": \"2026-12-03T08:14:11.027Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"bob\", \"client_ip\": \"10.30.8.12\"}",
+     "{\"time\": \"2026-12-03T08:15:49.942Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"carol\", \"client_ip\": \"10.30.2.56\", \"file\": \"report-621.csv\"}",
+     "{\"time\": \"2026-12-03T08:16:22.499Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"bob\", \"client_ip\": \"10.30.5.232\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "app-01"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-03T08:27:13.283Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"bob\", \"client_ip\": \"10.30.1.141\"}",
+     "{\"time\": \"2026-12-03T08:28:36.911Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"alice\", \"client_ip\": \"10.30.5.101\"}",
+     "{\"time\": \"2026-12-03T08:29:20.025Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"dave\", \"client_ip\": \"10.30.6.90\"}",
+     "{\"time\": \"2026-12-03T08:30:33.438Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"bob\", \"client_ip\": \"10.30.5.175\"}",
+     "{\"time\": \"2026-12-03T08:31:44.837Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"bob\", \"client_ip\": \"10.30.6.191\"}",
+     "{\"time\": \"2026-12-03T08:32:45.914Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"dave\", \"client_ip\": \"10.30.9.91\", \"file\": \"report-952.csv\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "sapprd-ci"
+    },
+    "lines": [
+     "SM20\u000020261203\u0000081758\u0000100\u0000TLEE\u0000WS018\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS018",
+     "SM20\u000020261203\u0000081826\u0000100\u0000AKUMAR\u0000WS003\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS003",
+     "SM20\u000020261203\u0000081952\u0000100\u0000MBROWN\u0000WS037\u0000SE16\u0000AU2\u0000Logon failed (reason=1)\u001f1\u001fWS037",
+     "SM20\u000020261203\u0000082020\u0000100\u0000AKUMAR\u0000WS001\u0000SU01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS001",
+     "SM20\u000020261203\u0000082104\u0000100\u0000TLEE\u0000WS021\u0000PFCG\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS021",
+     "SM20\u000020261203\u0000082253\u0000100\u0000SAP_ADMIN\u0000WS003\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS003",
+     "SM20\u000020261203\u0000082340\u0000100\u0000SAP_ADMIN\u0000WS026\u0000SE16\u0000AU3\u0000Transaction SE16 started\u001fSE16\u001fWS026",
+     "SM20\u000020261203\u0000082445\u0000100\u0000JSMITH\u0000WS024\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS024",
+     "SM20\u000020261203\u0000082510\u0000100\u0000JSMITH\u0000WS029\u0000VA01\u0000AU3\u0000Transaction VA01 started\u001fVA01\u001fWS029",
+     "SM20\u000020261203\u0000082620\u0000100\u0000AKUMAR\u0000WS034\u0000SE16\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS034"
+    ]
+   }
+  ],
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "app-01"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-03T08:43:25.546Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"bob\", \"client_ip\": \"10.30.8.201\"}",
+     "{\"time\": \"2026-12-03T08:44:34.474Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"alice\", \"client_ip\": \"10.30.9.238\"}",
+     "{\"time\": \"2026-12-03T08:45:09.845Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"alice\", \"client_ip\": \"10.30.3.108\", \"file\": \"report-630.csv\"}",
+     "{\"time\": \"2026-12-03T08:46:31.145Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"carol\", \"client_ip\": \"10.30.2.8\", \"file\": \"report-756.csv\"}",
+     "{\"time\": \"2026-12-03T08:47:28.470Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"bob\", \"client_ip\": \"10.30.4.55\", \"file\": \"report-996.csv\"}",
+     "{\"time\": \"2026-12-03T08:48:50.689Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"dave\", \"client_ip\": \"10.30.8.218\", \"file\": \"report-223.csv\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "sapprd-ci"
+    },
+    "lines": [
+     "SM20\u000020261203\u0000083311\u0000100\u0000MBROWN\u0000WS028\u0000SM59\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS028",
+     "SM20\u000020261203\u0000083448\u0000100\u0000SAP_ADMIN\u0000WS003\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS003",
+     "SM20\u000020261203\u0000083558\u0000100\u0000SAP_ADMIN\u0000WS029\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS029",
+     "SM20\u000020261203\u0000083636\u0000100\u0000JSMITH\u0000WS032\u0000SM59\u0000AU2\u0000Logon failed (reason=1)\u001f1\u001fWS032",
+     "SM20\u000020261203\u0000083757\u0000100\u0000TLEE\u0000WS005\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS005",
+     "SM20\u000020261203\u0000083809\u0000100\u0000JSMITH\u0000WS024\u0000SM59\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS024",
+     "SM20\u000020261203\u0000083928\u0000100\u0000JSMITH\u0000WS030\u0000SM59\u0000AU3\u0000Transaction SM59 started\u001fSM59\u001fWS030",
+     "SM20\u000020261203\u0000084050\u0000100\u0000MBROWN\u0000WS035\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS035",
+     "SM20\u000020261203\u0000084113\u0000100\u0000JSMITH\u0000WS002\u0000VA01\u0000AU2\u0000Logon failed (reason=1)\u001f1\u001fWS002",
+     "SM20\u000020261203\u0000084234\u0000100\u0000SAP_ADMIN\u0000WS009\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS009"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "sapprd-ci"
+    },
+    "lines": [
+     "SM20\u000020261203\u0000084912\u0000100\u0000AKUMAR\u0000WS011\u0000SM59\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS011",
+     "SM20\u000020261203\u0000085016\u0000100\u0000AKUMAR\u0000WS010\u0000SU01\u0000AU2\u0000Logon failed (reason=1)\u001f1\u001fWS010",
+     "SM20\u000020261203\u0000085140\u0000100\u0000AKUMAR\u0000WS020\u0000SE16\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS020",
+     "SM20\u000020261203\u0000085215\u0000100\u0000JSMITH\u0000WS023\u0000SE16\u0000AU2\u0000Logon failed (reason=1)\u001f1\u001fWS023",
+     "SM20\u000020261203\u0000085315\u0000100\u0000SAP_ADMIN\u0000WS039\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS039",
+     "SM20\u000020261203\u0000085406\u0000100\u0000TLEE\u0000WS011\u0000SM59\u0000AU3\u0000Transaction SM59 started\u001fSM59\u001fWS011",
+     "SM20\u000020261203\u0000085519\u0000100\u0000JSMITH\u0000WS016\u0000SE16\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS016",
+     "SM20\u000020261203\u0000085647\u0000100\u0000MBROWN\u0000WS020\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS020",
+     "SM20\u000020261203\u0000085711\u0000100\u0000SAP_ADMIN\u0000WS022\u0000SU01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS022",
+     "SM20\u000020261203\u0000085856\u0000100\u0000MBROWN\u0000WS030\u0000SE16\u0000AU3\u0000Transaction SE16 started\u001fSE16\u001fWS030"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "app-01"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-03T08:59:09.034Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"dave\", \"client_ip\": \"10.30.8.183\"}",
+     "{\"time\": \"2026-12-03T09:00:51.488Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"dave\", \"client_ip\": \"10.30.5.106\"}",
+     "{\"time\": \"2026-12-03T09:01:51.241Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"carol\", \"client_ip\": \"10.30.3.69\"}",
+     "{\"time\": \"2026-12-03T09:02:43.328Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"carol\", \"client_ip\": \"10.30.3.105\"}",
+     "{\"time\": \"2026-12-03T09:03:08.786Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"carol\", \"client_ip\": \"10.30.8.35\"}",
+     "{\"time\": \"2026-12-03T09:04:01.018Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"carol\", \"client_ip\": \"10.30.9.205\"}"
+    ]
+   }
+  ],
+  [
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "sapprd-ci"
+    },
+    "lines": [
+     "SM20\u000020261203\u0000090509\u0000100\u0000MBROWN\u0000WS031\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS031",
+     "SM20\u000020261203\u0000090649\u0000100\u0000SAP_ADMIN\u0000WS013\u0000PFCG\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS013",
+     "SM20\u000020261203\u0000090713\u0000100\u0000JSMITH\u0000WS033\u0000SU01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS033",
+     "SM20\u000020261203\u0000090823\u0000100\u0000JSMITH\u0000WS013\u0000VA01\u0000AU3\u0000Transaction VA01 started\u001fVA01\u001fWS013",
+     "SM20\u000020261203\u0000090944\u0000100\u0000TLEE\u0000WS027\u0000SM59\u0000AU3\u0000Transaction SM59 started\u001fSM59\u001fWS027",
+     "SM20\u000020261203\u0000091024\u0000100\u0000JSMITH\u0000WS037\u0000SE16\u0000AU3\u0000Transaction SE16 started\u001fSE16\u001fWS037",
+     "SM20\u000020261203\u0000091108\u0000100\u0000JSMITH\u0000WS018\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS018",
+     "SM20\u000020261203\u0000091252\u0000100\u0000TLEE\u0000WS030\u0000SM59\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS030",
+     "SM20\u000020261203\u0000091303\u0000100\u0000AKUMAR\u0000WS036\u0000SM59\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS036",
+     "SM20\u000020261203\u0000091457\u0000100\u0000SAP_ADMIN\u0000WS033\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS033"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "app-01"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-03T09:15:08.344Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"bob\", \"client_ip\": \"10.30.3.97\"}",
+     "{\"time\": \"2026-12-03T09:16:55.257Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"alice\", \"client_ip\": \"10.30.7.238\"}",
+     "{\"time\": \"2026-12-03T09:17:16.429Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"dave\", \"client_ip\": \"10.30.1.130\"}",
+     "{\"time\": \"2026-12-03T09:18:45.180Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"alice\", \"client_ip\": \"10.30.9.22\", \"file\": \"report-594.csv\"}",
+     "{\"time\": \"2026-12-03T09:19:48.115Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"dave\", \"client_ip\": \"10.30.3.75\"}",
+     "{\"time\": \"2026-12-03T09:20:12.189Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"carol\", \"client_ip\": \"10.30.7.116\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "app-01"
+    },
+    "lines": [
+     "{\"time\": \"2026-12-03T09:31:30.679Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"alice\", \"client_ip\": \"10.30.2.137\", \"file\": \"report-373.csv\"}",
+     "{\"time\": \"2026-12-03T09:32:06.907Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"carol\", \"client_ip\": \"10.30.5.52\"}",
+     "{\"time\": \"2026-12-03T09:33:29.198Z\", \"sourcetype\": \"app:json\", \"action\": \"export\", \"user\": \"carol\", \"client_ip\": \"10.30.3.182\", \"file\": \"report-352.csv\"}",
+     "{\"time\": \"2026-12-03T09:34:58.487Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"carol\", \"client_ip\": \"10.30.9.29\"}",
+     "{\"time\": \"2026-12-03T09:35:45.924Z\", \"sourcetype\": \"app:json\", \"action\": \"login\", \"user\": \"dave\", \"client_ip\": \"10.30.6.65\"}",
+     "{\"time\": \"2026-12-03T09:36:09.702Z\", \"sourcetype\": \"app:json\", \"action\": \"logout\", \"user\": \"dave\", \"client_ip\": \"10.30.6.137\"}"
+    ]
+   },
+   {
+    "meta": {
+     "Feed": "EVAL-147",
+     "RemoteHost": "sapprd-ci"
+    },
+    "lines": [
+     "SM20\u000020261203\u0000092118\u0000100\u0000MBROWN\u0000WS008\u0000VA01\u0000AU1\u0000Logon successful (type=A)\u001fA\u001fWS008",
+     "SM20\u000020261203\u0000092215\u0000100\u0000AKUMAR\u0000WS029\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS029",
+     "SM20\u000020261203\u0000092324\u0000100\u0000JSMITH\u0000WS020\u0000VA01\u0000AU3\u0000Transaction VA01 started\u001fVA01\u001fWS020",
+     "SM20\u000020261203\u0000092405\u0000100\u0000JSMITH\u0000WS031\u0000VA01\u0000AU3\u0000Transaction VA01 started\u001fVA01\u001fWS031",
+     "SM20\u000020261203\u0000092515\u0000100\u0000JSMITH\u0000WS021\u0000SM59\u0000AU3\u0000Transaction SM59 started\u001fSM59\u001fWS021",
+     "SM20\u000020261203\u0000092610\u0000100\u0000MBROWN\u0000WS033\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS033",
+     "SM20\u000020261203\u0000092757\u0000100\u0000JSMITH\u0000WS004\u0000VA01\u0000AU3\u0000Transaction VA01 started\u001fVA01\u001fWS004",
+     "SM20\u000020261203\u0000092834\u0000100\u0000SAP_ADMIN\u0000WS013\u0000PFCG\u0000AU3\u0000Transaction PFCG started\u001fPFCG\u001fWS013",
+     "SM20\u000020261203\u0000092950\u0000100\u0000JSMITH\u0000WS006\u0000SU01\u0000AU3\u0000Transaction SU01 started\u001fSU01\u001fWS006",
+     "SM20\u000020261203\u0000093030\u0000100\u0000SAP_ADMIN\u0000WS040\u0000SM59\u0000AU3\u0000Transaction SM59 started\u001fSM59\u001fWS040"
+    ]
+   }
+  ]
+ ]
+}

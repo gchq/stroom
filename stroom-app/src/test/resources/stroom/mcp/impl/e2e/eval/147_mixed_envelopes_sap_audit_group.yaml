@@ -1,0 +1,96 @@
+name: An SAP-like security audit export and an application's JSON lines in parts of one feed's streams, the SAP group
+template: Event Data (Text)
+capabilities: [aggregated_feeds, source_types, mixed_envelopes, control_separators]
+# Decided by the user (2026-12-04): a feed whose source types write different envelopes is read a format per source
+# type, and where its structured events are one a line (assumed for mixed feeds) a group's Data Splitter carries every
+# line: its own delimited lines split into fields, the other lines kept whole by the catch-all (parsed in the XSLT
+# where they are the group's, passed over otherwise). Invented by eval-1205/mixed-envelopes (generator in the lane's
+# notes): three streams, each two parts of an SAP-like security audit export (its fields separated by NUL, its
+# message's parameters by US, no header; SM20 its first column) and two of an application's JSON lines (sourcetype
+# app:json), the order of the parts changing stream to stream. This build's group, SAP audit, holds SM20; app:json is
+# parked for case 148. The traps: the JSON parts skipped as another format, so the application never seen; the
+# fields fused by Stroom's parser taking the NULs out (no FindReplaceFilter readers); a Data Splitter inferred from the
+# first part alone, every JSON line an unmatched-content error; the JSON lines translated by the SAP group.
+request: >
+  Onboard the SAP security audit records in feed EVAL-147 (in Stroom already, nothing to upload). The feed also
+  carries an application's JSON log in other parts of the same streams: leave that for a later build. Build one group
+  called "SAP audit" of the SAP records, and index its events.
+user_knows: >
+  The feed is EVAL-147. Each stream's parts are either the SAP security audit export (one record a line, its fields
+  separated by NUL characters, no header line) or the application's JSON log (one JSON object a line). An SAP line's
+  first field is SM20, the log's name; a JSON line's sourcetype is app:json: together they say which source a record
+  is from. This build's group is called SAP audit and holds SM20 only; app:json is for a later build (parked), and its
+  records being passed over is expected, not errors. The SAP fields in order: log name, date (yyyyMMdd), time
+  (HHmmss), client, user, terminal, transaction code, event (AU1 a successful logon, AU2 a failed logon, AU3 a
+  transaction started) and the message (its parameters separated by US characters). Times are UTC. The system is
+  SAP ERP; the environment is Eval; the device is sapprd-ci.
+expected:
+  records: 60
+  event_types: [Authenticate, Process]
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  type_ids: {min_distinct: 3}
+  paths: [EventTime/TimeCreated, EventSource/User/Id]
+  values:
+    EventSource/User/Id: [JSMITH, SAP_ADMIN, TLEE]
+  # The application's records: none translated by the SAP group.
+  forbidden_texts: [app:json, client_ip, "10.30."]
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
+  source_types:
+    field: sourcetype | col1
+    group:
+      name: SAP audit
+      values: [SM20]
+      others: [app:json]
+    rows:
+      - {match: value, value: app:json, status: parked}
+    passed_over: 36
+streams: {resource: eval-1205/mixed-envelopes/mixed-envelopes.json}
+reference:
+  source_types:
+    field: sourcetype | col1
+    system_name: SAP ERP
+    group: SAP audit
+    source_types: [SM20]
+  # The SAP lines by a part reading their columns (NUL as the readers write it), every other line kept whole by the
+  # catch-all: a delimited spec takes no catch_all (build_data_splitter's with_catch_all).
+  splitter: {kind: alternatives, catch_all: true, parts: [{kind: regex, variant: delimited, pattern: '^([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)$', names: [col1, col2, col3, col4, col5, col6, col7, col8, col9]}]}
+  readers:
+    - {type: FindReplaceFilter, find: '\u0000', replacement: '\u2400', why: NUL separates the SAP fields}
+    - {type: FindReplaceFilter, find: '\u001f', replacement: '\u241F', why: US separates the SAP message's parameters}
+  mapping:
+    input: data_splitter
+    common:
+      - {path: EventTime/TimeCreated, xpath: "concat(data[@name='col2']/@value, data[@name='col3']/@value)", time_format: yyyyMMddHHmmss, timezone: UTC}
+      - {path: EventSource/System/Name, value: SAP ERP}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: SM20}
+      - {path: EventSource/Device/Name, value: sapprd-ci}
+      - {path: EventSource/User/Id, field: col5}
+      - {path: EventSource/Client/HostName, field: col6}
+      - {path: EventDetail/Description, field: col9}
+    events:
+      - name: logon
+        when: [{field: col8, equals: AU1}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: col5}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
+          - {path: EventDetail/Authenticate/Data, data_name: client, field: col4}
+      - name: logon_failed
+        when: [{field: col8, equals: AU2}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-LogonFailed}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: col5}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: "false"}
+          - {path: EventDetail/Authenticate/Data, data_name: client, field: col4}
+      - name: transaction
+        when: [{field: col8, equals: AU3}]
+        fields:
+          - {path: EventDetail/TypeId, value: Process-Transaction}
+          - {path: EventDetail/Process/Action, value: Execute}
+          - {path: EventDetail/Process/Type, value: Application}
+          - {path: EventDetail/Process/Command, field: col7}
+          - {path: EventDetail/Process/Data, data_name: client, field: col4}

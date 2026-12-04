@@ -2285,7 +2285,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                             : null, "group", group, "template_uuid", template, "set_properties", properties,
                     "replace_parser", replaceParser, "references", references.isEmpty()
                             ? null
-                            : references));
+                            : references, "readers", reference.get("readers")));
             pipeline = uuidOf(made);
             pipelineName = (String) made.get("name");
         }
