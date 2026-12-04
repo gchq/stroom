@@ -16,15 +16,12 @@
 
 package stroom.ai.impl.tools.query;
 
-import stroom.config.global.api.GlobalConfigReader;
-import stroom.config.global.shared.ConfigProperty;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
-import stroom.security.api.SecurityContext;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -54,22 +51,18 @@ public class LuceneClauseLimit {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LuceneClauseLimit.class);
 
     /// The Stroom property that limits the clauses of a Lucene search.
-    static final PropertyPath MAX_BOOLEAN_CLAUSE_COUNT =
-            PropertyPath.fromPathString("stroom.search.maxBooleanClauseCount");
+    static final PropertyPath MAX_BOOLEAN_CLAUSE_COUNT = StroomSearchSettings.MAX_BOOLEAN_CLAUSE_COUNT;
     /// What a refusal starts with.
     public static final String REFUSAL = "Stroom can't run this query as written: ";
 
     private final Provider<WordListProvider> wordListProviderProvider;
-    private final Provider<GlobalConfigReader> globalConfigReaderProvider;
-    private final SecurityContext securityContext;
+    private final StroomSearchSettings settings;
 
     @Inject
     LuceneClauseLimit(final Provider<WordListProvider> wordListProviderProvider,
-                      final Provider<GlobalConfigReader> globalConfigReaderProvider,
-                      final SecurityContext securityContext) {
+                      final StroomSearchSettings settings) {
         this.wordListProviderProvider = wordListProviderProvider;
-        this.globalConfigReaderProvider = globalConfigReaderProvider;
-        this.securityContext = securityContext;
+        this.settings = settings;
     }
 
     /// The refusal for a query that names a dictionary with more words than a Lucene search may have clauses.
@@ -80,7 +73,7 @@ public class LuceneClauseLimit {
         if (dictionaryTerms(sources).isEmpty()) {
             return Optional.empty();
         }
-        final OptionalInt limit = limit();
+        final OptionalInt limit = settings.maxBooleanClauseCount();
         if (limit.isEmpty()) {
             return Optional.empty();
         }
@@ -148,22 +141,6 @@ public class LuceneClauseLimit {
                    && term.getCondition() == Condition.IN_DICTIONARY
                    && term.getDocRef() != null) {
             terms.add(new DictionaryTerm(source.dataSource(), source.joined(), term.getField(), term.getDocRef()));
-        }
-    }
-
-    // The configured limit, read as Stroom reads it (this node's YAML, then the database's override); empty if it
-    // can't be read. Reading properties needs Manage Properties, but this one says only how large a search may be.
-    private OptionalInt limit() {
-        try {
-            final Optional<String> value = securityContext.asProcessingUserResult(() ->
-                    globalConfigReaderProvider.get().fetch(MAX_BOOLEAN_CLAUSE_COUNT)
-                            .flatMap(ConfigProperty::getEffectiveValue));
-            return value.isPresent()
-                    ? OptionalInt.of(Integer.parseInt(value.get().strip()))
-                    : OptionalInt.empty();
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("Unable to read {}: {}", MAX_BOOLEAN_CLAUSE_COUNT, e.getMessage()), e);
-            return OptionalInt.empty();
         }
     }
 

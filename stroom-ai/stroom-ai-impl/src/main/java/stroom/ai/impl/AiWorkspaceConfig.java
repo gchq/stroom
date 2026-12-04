@@ -40,6 +40,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     static final StroomDuration DEFAULT_QUERY_TIME_LIMIT = StroomDuration.ofMinutes(2);
     static final int DEFAULT_MAX_QUERY_LENGTH = 10_000;
     static final int DEFAULT_MAX_QUERY_ROWS = 10_000;
+    static final int DEFAULT_MAX_GROUPED_QUERY_ROWS = 1_000_000;
     static final int DEFAULT_MAX_EVENTS_PER_FETCH = 500;
     static final int DEFAULT_MAX_EVENT_BYTES = 1024 * 1024;
     static final int DEFAULT_MAX_STREAM_STORE_READS = 500;
@@ -72,6 +73,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     private final StroomDuration queryTimeLimit;
     private final int maxQueryLength;
     private final int maxQueryRows;
+    private final int maxGroupedQueryRows;
     private final int maxEventsPerFetch;
     private final int maxEventBytes;
     private final int maxStreamStoreReads;
@@ -105,6 +107,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
         queryTimeLimit = DEFAULT_QUERY_TIME_LIMIT;
         maxQueryLength = DEFAULT_MAX_QUERY_LENGTH;
         maxQueryRows = DEFAULT_MAX_QUERY_ROWS;
+        maxGroupedQueryRows = DEFAULT_MAX_GROUPED_QUERY_ROWS;
         maxEventsPerFetch = DEFAULT_MAX_EVENTS_PER_FETCH;
         maxEventBytes = DEFAULT_MAX_EVENT_BYTES;
         maxStreamStoreReads = DEFAULT_MAX_STREAM_STORE_READS;
@@ -466,6 +469,91 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     ///                                 characterising and its themes together, or null for the default.
     /// @param characteriseTopLinks     The strongest links each session keeps in a characterisation's graph of
     ///                                 sessions, or null for the default.
+    public AiWorkspaceConfig(final Long maxFileBytes,
+                             final Long maxChatBytes,
+                             final Long maxUserBytes,
+                             final Integer maxLinesPerRead,
+                             final Integer maxCharsPerRead,
+                             final StroomDuration toolTimeLimit,
+                             final StroomDuration queryTimeLimit,
+                             final Integer maxQueryLength,
+                             final Integer maxEventsPerFetch,
+                             final Integer maxEventBytes,
+                             final Integer maxStreamStoreReads,
+                             final Integer maxQueryRows,
+                             final Long maxToolArgumentBytes,
+                             final StroomDuration eqlDefaultMaxspan,
+                             final Integer joinWorkers,
+                             final Integer joinPushDownKeys,
+                             final Long joinMaxKeys,
+                             final Long joinMaxRows,
+                             final StroomDuration joinTimeLimit,
+                             final StroomDuration timelineIdleCap,
+                             final Integer timelineMaxEvents,
+                             final Integer characteriseExcerptChars,
+                             final Integer characteriseBatchItems,
+                             final Integer characteriseMaxItems,
+                             final Integer timelineMaxXmlEvents,
+                             final Integer characteriseWorkers,
+                             final Integer screenAskPeople,
+                             final StroomDuration screenTimeLimit,
+                             final Long maxKeptPagesBytes,
+                             final Integer characteriseMaxCalls,
+                             final Integer characteriseTopLinks) {
+        this(maxFileBytes, maxChatBytes, maxUserBytes, maxLinesPerRead, maxCharsPerRead, toolTimeLimit,
+                queryTimeLimit, maxQueryLength, maxEventsPerFetch, maxEventBytes, maxStreamStoreReads, maxQueryRows,
+                maxToolArgumentBytes, eqlDefaultMaxspan, joinWorkers, joinPushDownKeys, joinMaxKeys, joinMaxRows,
+                joinTimeLimit, timelineIdleCap, timelineMaxEvents, characteriseExcerptChars, characteriseBatchItems,
+                characteriseMaxItems, timelineMaxXmlEvents, characteriseWorkers, screenAskPeople, screenTimeLimit,
+                maxKeptPagesBytes, characteriseMaxCalls, characteriseTopLinks, null);
+    }
+
+    /// @param maxFileBytes             The largest a workspace file may be, or null for the default.
+    /// @param maxChatBytes             The most a chat's workspace files may hold, or null for the default.
+    /// @param maxUserBytes             The most a user's chat workspaces may hold, or null for the default.
+    /// @param maxLinesPerRead          The most lines a tool returns in one call, or null for the default.
+    /// @param maxCharsPerRead          The most characters a tool returns in one call, or null for the default.
+    /// @param toolTimeLimit            The longest a workspace tool call may run, or null for the default.
+    /// @param queryTimeLimit           The longest a query run by the agent may take, or null for the default.
+    /// @param maxQueryLength           The longest a query run by the agent may be, or null for the default.
+    /// @param maxEventsPerFetch        The most source events fetched in one call, or null for the default.
+    /// @param maxEventBytes            The largest source event fetched, or null for the default.
+    /// @param maxStreamStoreReads      The most streams read from the stream store in one call, or null for the
+    ///                                 default.
+    /// @param maxQueryRows             The most rows a query run by the agent may return, or null for the default.
+    /// @param maxToolArgumentBytes     The largest a tool call's arguments may be, or null for the default.
+    /// @param eqlDefaultMaxspan        The window a sequence suggests, or null for the default.
+    /// @param joinWorkers              The workers a streaming join uses, or null for the default.
+    /// @param joinPushDownKeys         The most keys a side pushed down as a filter may have, or null for the
+    ///                                 default.
+    /// @param joinMaxKeys              The most keys a streaming join merges, or null for the default.
+    /// @param joinMaxRows              The most rows a streaming join reads, or null for the default.
+    /// @param joinTimeLimit            The longest a streaming join may run when the user agrees, or null for the
+    ///                                 default.
+    /// @param timelineIdleCap          How long with no event ends an activity timeline's interval, or null for the
+    ///                                 default.
+    /// @param timelineMaxEvents        The most events an activity timeline reads, or null for the default.
+    /// @param characteriseExcerptChars The most characters of an item's text a characterisation sends to the
+    ///                                 model, or null for the default.
+    /// @param characteriseBatchItems   The items a characterisation sends the model in one call, or null for the
+    ///                                 default.
+    /// @param characteriseMaxItems     The most events of a source whose Events XML a characterisation reads for
+    ///                                 their content, or null for the default.
+    /// @param timelineMaxXmlEvents     The most events whose Events XML an activity timeline reads, or null for the
+    ///                                 default.
+    /// @param characteriseWorkers      The calls a characterisation makes to the model at once, or null for the
+    ///                                 default.
+    /// @param screenAskPeople          The most people a population screen reads without asking the user first, or
+    ///                                 null for the default.
+    /// @param screenTimeLimit          The longest a population screen may run, or null for the default.
+    /// @param maxKeptPagesBytes        The most the pages a chat keeps for a re-screen may hold, or null for the
+    ///                                 default.
+    /// @param characteriseMaxCalls     The most model calls an activity timeline makes at Standard for
+    ///                                 characterising and its themes together, or null for the default.
+    /// @param characteriseTopLinks     The strongest links each session keeps in a characterisation's graph of
+    ///                                 sessions, or null for the default.
+    /// @param maxGroupedQueryRows      The most rows a query run by the agent that groups may return, or null for
+    ///                                 the default.
     @JsonCreator
     public AiWorkspaceConfig(@JsonProperty("maxFileBytes") final Long maxFileBytes,
                              @JsonProperty("maxChatBytes") final Long maxChatBytes,
@@ -497,7 +585,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
                              @JsonProperty("screenTimeLimit") final StroomDuration screenTimeLimit,
                              @JsonProperty("maxKeptPagesBytes") final Long maxKeptPagesBytes,
                              @JsonProperty("characteriseMaxCalls") final Integer characteriseMaxCalls,
-                             @JsonProperty("characteriseTopLinks") final Integer characteriseTopLinks) {
+                             @JsonProperty("characteriseTopLinks") final Integer characteriseTopLinks,
+                             @JsonProperty("maxGroupedQueryRows") final Integer maxGroupedQueryRows) {
         this.maxFileBytes = Objects.requireNonNullElse(maxFileBytes, DEFAULT_MAX_FILE_BYTES);
         this.maxChatBytes = Objects.requireNonNullElse(maxChatBytes, DEFAULT_MAX_CHAT_BYTES);
         this.maxUserBytes = Objects.requireNonNullElse(maxUserBytes, DEFAULT_MAX_USER_BYTES);
@@ -510,6 +599,8 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
         this.maxEventBytes = Objects.requireNonNullElse(maxEventBytes, DEFAULT_MAX_EVENT_BYTES);
         this.maxStreamStoreReads = Objects.requireNonNullElse(maxStreamStoreReads, DEFAULT_MAX_STREAM_STORE_READS);
         this.maxQueryRows = Objects.requireNonNullElse(maxQueryRows, DEFAULT_MAX_QUERY_ROWS);
+        this.maxGroupedQueryRows = Objects.requireNonNullElse(maxGroupedQueryRows,
+                DEFAULT_MAX_GROUPED_QUERY_ROWS);
         this.maxToolArgumentBytes = Objects.requireNonNullElse(maxToolArgumentBytes,
                 DEFAULT_MAX_TOOL_ARGUMENT_BYTES);
         this.eqlDefaultMaxspan = Objects.requireNonNullElse(eqlDefaultMaxspan, DEFAULT_EQL_MAXSPAN);
@@ -662,6 +753,14 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
     @JsonProperty("maxQueryRows")
     public int getMaxQueryRows() {
         return maxQueryRows;
+    }
+
+    @JsonPropertyDescription("The most rows a StroomQL query run by the agent (run_stroomql) that groups its rows "
+                             + "(group by) may return, in place of maxQueryRows. Its rows are written to a workspace "
+                             + "file, which maxFileBytes still limits.")
+    @JsonProperty("maxGroupedQueryRows")
+    public int getMaxGroupedQueryRows() {
+        return maxGroupedQueryRows;
     }
 
     @JsonPropertyDescription("The most source events the agent may fetch in one call of fetch_events.")
@@ -855,6 +954,7 @@ public class AiWorkspaceConfig extends AbstractConfig implements IsStroomConfig 
                ", queryTimeLimit=" + queryTimeLimit +
                ", maxQueryLength=" + maxQueryLength +
                ", maxQueryRows=" + maxQueryRows +
+               ", maxGroupedQueryRows=" + maxGroupedQueryRows +
                ", maxEventsPerFetch=" + maxEventsPerFetch +
                ", maxEventBytes=" + maxEventBytes +
                ", maxStreamStoreReads=" + maxStreamStoreReads +

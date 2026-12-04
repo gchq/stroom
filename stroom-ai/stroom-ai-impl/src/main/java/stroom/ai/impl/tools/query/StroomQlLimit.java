@@ -87,6 +87,36 @@ public final class StroomQlLimit {
                 : Change.NONE);
     }
 
+    /// Whether a query groups or sorts its own rows: a `group by` or `sort by` of the query itself, read with Stroom's
+    /// tokeniser, not one of a bracketed query inside it (joined, or in `where`), which keeps its own.
+    ///
+    /// @param query A StroomQL query.
+    /// @return What it does; neither if it can't be read, as Stroom will then refuse it with its own error.
+    static Shape shape(final String query) {
+        final List<Token> tokens;
+        try {
+            tokens = Tokeniser.parse(query);
+        } catch (final RuntimeException e) {
+            return new Shape(false, false);
+        }
+        boolean groups = false;
+        boolean sorts = false;
+        int depth = 0;
+        for (final Token token : tokens) {
+            final TokenType type = token.getTokenType();
+            if (TokenType.OPEN_BRACKET.equals(type)) {
+                depth++;
+            } else if (TokenType.CLOSE_BRACKET.equals(type)) {
+                depth = Math.max(0, depth - 1);
+            } else if (depth == 0 && TokenType.GROUP.equals(type)) {
+                groups = true;
+            } else if (depth == 0 && TokenType.SORT.equals(type)) {
+                sorts = true;
+            }
+        }
+        return new Shape(groups, sorts);
+    }
+
     // The index of the first keyword after the limit (e.g. select), or the end of the query.
     private static int firstKeywordAfter(final List<Token> tokens, final int limitIndex) {
         for (int i = limitIndex + 1; i < tokens.size(); i++) {
@@ -127,6 +157,18 @@ public final class StroomQlLimit {
     /// @param query  The query to run.
     /// @param change What was changed.
     public record Limited(String query, Change change) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What a query does with its own rows ([#shape(String)]).
+    ///
+    /// @param groups True if it has a `group by` of its own.
+    /// @param sorts  True if it has a `sort by` of its own.
+    record Shape(boolean groups, boolean sorts) {
 
     }
 }

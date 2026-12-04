@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.query;
 
 import stroom.ai.api.ElasticEsql;
+import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.tools.AbstractWorkspaceTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -83,6 +84,7 @@ import java.util.LongSummaryStatistics;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -109,6 +111,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     private Provider<ElasticEsql> elasticEsqlProvider;
     private ObjectArrays objectArrays;
     private LuceneClauseLimit luceneClauseLimit;
+    private StroomSearchSettings searchSettings;
 
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     /// @param queryServiceProvider    Runs the query.
@@ -154,6 +157,12 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     @Inject
     void setLuceneClauseLimit(final LuceneClauseLimit luceneClauseLimit) {
         this.luceneClauseLimit = luceneClauseLimit;
+    }
+
+    /// @param searchSettings Stroom's search settings, for the most rows Stroom gives of a sorted result.
+    @Inject
+    void setSearchSettings(final StroomSearchSettings searchSettings) {
+        this.searchSettings = searchSettings;
     }
 
     /// @param elasticEsqlProvider Runs ES|QL on an Elastic Index, for the hint that an aggregation there is
@@ -247,8 +256,12 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
         if (given.length() > maxQueryLength) {
             throw new WorkspaceException("The query may be at most " + maxQueryLength + " characters.");
         }
-        // Never an unbounded search: the rows are capped, whatever the query asks for.
-        final int maxRows = limits(context).getMaxQueryRows();
+        // Never an unbounded search: the rows are capped, whatever the query asks for; higher for a query that
+        // groups, whose rows are already totals.
+        final RowCap cap = rowCap(StroomQlLimit.shape(given), limits(context), searchSettings == null
+                ? OptionalInt.empty()
+                : searchSettings.maxSortedItems());
+        final int maxRows = cap.rows();
         final StroomQlLimit.Limited limited = StroomQlLimit.apply(given, maxRows);
         // The zone day(), a time without an offset and the results' times are in.
         final ToolTimeZone zone = timeZone(request, context);
@@ -310,7 +323,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
             }
             return ToolResult.text(results(workspace, searchRequest, response, started, out, sourceDocUuid, given,
                     new Written(limited, changed || ordered.changed(), zone, datePoints,
-                            QuotedSelectFields.note(queryService, dataSource, given)), maxRows)
+                            QuotedSelectFields.note(queryService, dataSource, given)), cap)
                                    + semantic + esqlHint(queryService, dataSource, given, context)
                                    + arraysNote(objectArrays, sources, context.stopped()));
         } finally {
@@ -594,7 +607,8 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                            final String sourceDocUuid,
                            final String given,
                            final Written written,
-                           final int maxRows) {
+                           final RowCap cap) {
+        final int maxRows = cap.rows();
         final StroomQlLimit.Limited limited = written.limited();
         final QueryService queryService = queryServiceProvider.get();
         if (response == null) {
@@ -656,7 +670,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                     : written.zone().stated();
             return "Ran the query. The results are in " + out + ". " + stated
                    + datePointsNote(written.datePoints())
-                   + limitNote(limited, maxRows, rows)
+                   + limitNote(limited, cap, rows)
                    + (warnings.isEmpty()
                     ? ""
                     : " Stroom warned: " + String.join("; ", warnings))
@@ -676,22 +690,56 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                 : " In its conditions " + String.join(", ", datePoints) + ".";
     }
 
+    /// The most rows a query may return: [AiWorkspaceConfig#getMaxQueryRows()]; for one that groups,
+    /// [AiWorkspaceConfig#getMaxGroupedQueryRows()], and if it also sorts, no more than Stroom gives of a sorted
+    /// result (`stroom.search.resultStore.maxSortedItems`, which Stroom trims each sorted level of its results to).
+    ///
+    /// @param shape          Whether the query groups and sorts.
+    /// @param limits         The workspace's limits.
+    /// @param maxSortedItems Stroom's `stroom.search.resultStore.maxSortedItems`, or empty if not known.
+    /// @return The cap, with what to call it.
+    static RowCap rowCap(final StroomQlLimit.Shape shape,
+                         final AiWorkspaceConfig limits,
+                         final OptionalInt maxSortedItems) {
+        if (!shape.groups()) {
+            return new RowCap(limits.getMaxQueryRows(), "the most rows a query may return here", false);
+        }
+        final int grouped = limits.getMaxGroupedQueryRows();
+        if (shape.sorts() && maxSortedItems.isPresent() && maxSortedItems.getAsInt() < grouped) {
+            return new RowCap(maxSortedItems.getAsInt(), "the most rows Stroom gives of a sorted result (its "
+                                                         + StroomSearchSettings.MAX_SORTED_ITEMS + ")", true);
+        }
+        return new RowCap(grouped, "the most rows a query that groups may return here", true);
+    }
+
     /// @return What the model is told about the row limit: nothing if the query's own limit was used and the rows
     /// didn't reach the most allowed.
     public static String limitNote(final StroomQlLimit.Limited limited, final int maxRows, final long rows) {
+        return limitNote(limited, new RowCap(maxRows, "the most rows a query may return here", false), rows);
+    }
+
+    /// @param limited What was done to the query's limit.
+    /// @param cap     The most rows it may return ([#rowCap]).
+    /// @param rows    The rows it returned.
+    /// @return What the model is told about the row limit: nothing if the query's own limit was used and the rows
+    /// didn't reach the most allowed.
+    static String limitNote(final StroomQlLimit.Limited limited, final RowCap cap, final long rows) {
+        final int maxRows = cap.rows();
         final StringBuilder sb = new StringBuilder();
         if (limited.change() == StroomQlLimit.Change.ADDED) {
-            sb.append(" The query had no limit, so 'limit ").append(maxRows).append("' (the most rows a query may "
-                                                                                   + "return here) was added.");
+            sb.append(" The query had no limit, so 'limit ").append(maxRows).append("' (").append(cap.said())
+                    .append(") was added.");
         } else if (limited.change() == StroomQlLimit.Change.LOWERED) {
-            sb.append(" The query's limit was over ").append(maxRows).append(", the most rows a query may return "
-                                                                               + "here, so it was lowered to that.");
+            sb.append(" The query's limit was over ").append(maxRows).append(", ").append(cap.said())
+                    .append(", so it was lowered to that.");
         }
         if (rows >= maxRows) {
             sb.append(" It returned ").append(maxRows).append(" rows, the most allowed, so there may be more: don't "
-                                                              + "take the row count for a total. To count rows, "
-                                                              + "use count() with group by (without group by, "
-                                                              + "each row is its own group).");
+                                                              + "take the row count for a total.");
+            if (!cap.grouped()) {
+                sb.append(" To count rows, use count() with group by (without group by, each row is its own "
+                          + "group).");
+            }
         }
         return sb.toString();
     }
@@ -715,6 +763,15 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
 
     // --------------------------------------------------------------------------------
 
+
+    /// The most rows a query may return ([#rowCap]).
+    ///
+    /// @param rows    The most rows.
+    /// @param said    What the cap is, for the model, e.g. "the most rows a query may return here".
+    /// @param grouped True if it is the cap of a query that groups.
+    record RowCap(int rows, String said, boolean grouped) {
+
+    }
 
     // The query as run: its limit, whether it differs from the agent's, the time zone it ran in, the times its
     // conditions' date points stood for, and what to say of fields its select names in double quotes.

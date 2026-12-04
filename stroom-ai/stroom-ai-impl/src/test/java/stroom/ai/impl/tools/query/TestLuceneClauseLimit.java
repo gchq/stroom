@@ -142,8 +142,8 @@ class TestLuceneClauseLimit {
                 .databaseOverrideValue("10")
                 .build();
         Mockito.when(reader.fetch(LuceneClauseLimit.MAX_BOOLEAN_CLAUSE_COUNT)).thenReturn(Optional.of(property));
-        final LuceneClauseLimit limit = new LuceneClauseLimit(() -> wordListProvider, () -> reader,
-                processingUser());
+        final LuceneClauseLimit limit = new LuceneClauseLimit(() -> wordListProvider,
+                new StroomSearchSettings(() -> reader, processingUser()));
 
         assertThat(limit.refusal(List.of(new StroomQlSources.Source(LUCENE, inDictionary("Host", HOSTS), false))))
                 .hasValueSatisfying(text -> assertThat(text).contains("has 11 words", "over the 10 clauses"));
@@ -154,8 +154,8 @@ class TestLuceneClauseLimit {
         final WordListProvider wordListProvider = Mockito.mock(WordListProvider.class);
         final GlobalConfigReader reader = Mockito.mock(GlobalConfigReader.class);
         Mockito.when(reader.fetch(LuceneClauseLimit.MAX_BOOLEAN_CLAUSE_COUNT)).thenReturn(Optional.empty());
-        final LuceneClauseLimit unset = new LuceneClauseLimit(() -> wordListProvider, () -> reader,
-                processingUser());
+        final LuceneClauseLimit unset = new LuceneClauseLimit(() -> wordListProvider,
+                new StroomSearchSettings(() -> reader, processingUser()));
         final List<StroomQlSources.Source> sources = List.of(new StroomQlSources.Source(LUCENE,
                 inDictionary("Host", HOSTS), false));
 
@@ -163,7 +163,8 @@ class TestLuceneClauseLimit {
 
         final GlobalConfigReader failing = Mockito.mock(GlobalConfigReader.class);
         Mockito.when(failing.fetch(Mockito.any())).thenThrow(new RuntimeException("no"));
-        assertThat(new LuceneClauseLimit(() -> wordListProvider, () -> failing, processingUser()).refusal(sources))
+        assertThat(new LuceneClauseLimit(() -> wordListProvider,
+                new StroomSearchSettings(() -> failing, processingUser())).refusal(sources))
                 .isEmpty();
         // Nothing is read for a query without a dictionary.
         assertThat(unset.refusal(List.of(new StroomQlSources.Source(LUCENE, ExpressionOperator.builder()

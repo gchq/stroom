@@ -52,6 +52,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -208,6 +209,64 @@ class TestRunStroomQlTool {
                 .contains("[Australia/Canberra]\"").contains("eval D = day()")
                 // Stroom's formatDate works in UTC unless given a zone, so it is given the call's.
                 .contains("formatDate(EventTime, 'HH', 'Australia/Canberra')");
+    }
+
+    @Test
+    void aQueryThatGroupsIsCappedAtTheGroupedRowsAndOneThatDoesNotAtTheRowLevelOnes() {
+        final ChatWorkspace workspace = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(workspace.limits()).thenReturn(new AiWorkspaceConfig());
+        Mockito.when(workspace.withTimeLimit(Mockito.any(Duration.class), Mockito.any()))
+                .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(1)).get());
+        final RunStroomQlTool tool = new RunStroomQlTool(workspace, () -> queryService, () -> stroomQlSources,
+                () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
+
+        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+                "{\"query\": \"from web group by Host select Host, count() as N\"}"), ToolCalls.inChat(1, workspace));
+        tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+                "{\"query\": \"from web limit 5000000 select Host\"}"), ToolCalls.inChat(1, workspace));
+
+        final ArgumentCaptor<QuerySearchRequest> captor = ArgumentCaptor.forClass(QuerySearchRequest.class);
+        Mockito.verify(queryService, Mockito.times(2)).search(captor.capture());
+        assertThat(captor.getAllValues().get(0).getQuery()).contains("limit 1000000\nselect Host, count() as N");
+        assertThat(captor.getAllValues().get(1).getQuery()).contains("limit 10000 select Host");
+    }
+
+    @Test
+    void theRowCapIsTheGroupedOneForAQueryThatGroupsAndNoMoreThanStroomSortsForOneThatAlsoSorts() {
+        final AiWorkspaceConfig limits = new AiWorkspaceConfig();
+        assertThat(RunStroomQlTool.rowCap(new StroomQlLimit.Shape(false, true), limits, OptionalInt.of(500_000)))
+                .isEqualTo(new RunStroomQlTool.RowCap(10_000, "the most rows a query may return here", false));
+        assertThat(RunStroomQlTool.rowCap(new StroomQlLimit.Shape(true, false), limits, OptionalInt.of(500_000)))
+                .isEqualTo(new RunStroomQlTool.RowCap(1_000_000, "the most rows a query that groups may return here",
+                        true));
+        assertThat(RunStroomQlTool.rowCap(new StroomQlLimit.Shape(true, true), limits, OptionalInt.of(500_000)))
+                .isEqualTo(new RunStroomQlTool.RowCap(500_000, "the most rows Stroom gives of a sorted result (its "
+                                                               + "stroom.search.resultStore.maxSortedItems)", true));
+        // Stroom's setting unknown, or above the grouped cap: the grouped cap.
+        assertThat(RunStroomQlTool.rowCap(new StroomQlLimit.Shape(true, true), limits, OptionalInt.empty()).rows())
+                .isEqualTo(1_000_000);
+        assertThat(RunStroomQlTool.rowCap(new StroomQlLimit.Shape(true, true), limits, OptionalInt.of(2_000_000))
+                .rows()).isEqualTo(1_000_000);
+    }
+
+    @Test
+    void theCapNoteSaysAGroupedResultAtItsCapIsNotATotal() {
+        final RunStroomQlTool.RowCap grouped = new RunStroomQlTool.RowCap(1_000_000, "the most rows a query that "
+                                                                                     + "groups may return here", true);
+        final StroomQlLimit.Limited added = new StroomQlLimit.Limited("q", StroomQlLimit.Change.ADDED);
+
+        assertThat(RunStroomQlTool.limitNote(added, grouped, 1_000_000))
+                .isEqualTo(" The query had no limit, so 'limit 1000000' (the most rows a query that groups may return "
+                           + "here) was added. It returned 1000000 rows, the most allowed, so there may be more: "
+                           + "don't take the row count for a total.");
+        assertThat(RunStroomQlTool.limitNote(new StroomQlLimit.Limited("q", StroomQlLimit.Change.NONE), grouped,
+                999_999)).isEmpty();
+        // Row level, as before.
+        assertThat(RunStroomQlTool.limitNote(added, 10_000, 10_000))
+                .isEqualTo(" The query had no limit, so 'limit 10000' (the most rows a query may return here) was "
+                           + "added. It returned 10000 rows, the most allowed, so there may be more: don't take the "
+                           + "row count for a total. To count rows, use count() with group by (without group by, "
+                           + "each row is its own group).");
     }
 
     @Test

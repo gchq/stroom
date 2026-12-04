@@ -102,4 +102,25 @@ class TestStroomQlLimit {
     void aQueryThatCantBeReadIsLeftForStroomToRefuse() {
         assertThat(StroomQlLimit.apply("   ", 100)).isEqualTo(new Limited("   ", Change.NONE));
     }
+
+    @Test
+    void aQueryGroupsOrSortsOnlyByItsOwnGroupByAndSortBy() {
+        assertThat(StroomQlLimit.shape("from x group by Host select Host, count() as N"))
+                .isEqualTo(new StroomQlLimit.Shape(true, false));
+        assertThat(StroomQlLimit.shape("from x group by Host sort by N desc select Host, count() as N"))
+                .isEqualTo(new StroomQlLimit.Shape(true, true));
+        assertThat(StroomQlLimit.shape("FROM x GROUP BY Host SELECT Host"))
+                .isEqualTo(new StroomQlLimit.Shape(true, false));
+        assertThat(StroomQlLimit.shape("from x sort by EventTime select EventTime"))
+                .isEqualTo(new StroomQlLimit.Shape(false, true));
+        // Row level: group by only in a string, a comment or a bracketed subquery.
+        assertThat(StroomQlLimit.shape("from x where a = \"group by b\" // group by c\nselect a"))
+                .isEqualTo(new StroomQlLimit.Shape(false, false));
+        assertThat(StroomQlLimit.shape("from x where User in (from y group by User select User) select a"))
+                .isEqualTo(new StroomQlLimit.Shape(false, false));
+        // A field named like the keyword isn't one.
+        assertThat(StroomQlLimit.shape("from x select ${group}")).isEqualTo(new StroomQlLimit.Shape(false, false));
+        // Unreadable: neither, as Stroom then refuses it.
+        assertThat(StroomQlLimit.shape("   ")).isEqualTo(new StroomQlLimit.Shape(false, false));
+    }
 }
