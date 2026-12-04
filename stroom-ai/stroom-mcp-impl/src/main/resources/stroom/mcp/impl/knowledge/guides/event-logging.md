@@ -53,6 +53,9 @@ that should come next.
 - `TimeCreated` is UTC in `yyyy-MM-ddTHH:mm:ss.SSSZ`. `stroom:format-date(value, pattern)` produces it.
 - `System/Name`, `System/Environment`, `Generator` and `TypeId` are set.
 - `EventSource/Device` identifies the host the event came from.
+- `EventSource/Device` is required by the schema. A cloud service's event (an API call, a sign-in, an audit or
+  storage log) has no host of its own: its Device has a `Name` (or `Id`) naming the service, from a field of the
+  record (e.g. its resource or service field), never the host of the collector that gathered it.
 - `EventDetail` holds exactly one action element.
 - No empty elements: leave an element out rather than writing it empty (an empty `TimeCreated` fails
   the schema; an empty `HostName` passes it but carries no information).

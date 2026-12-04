@@ -265,4 +265,35 @@ class TestEventChecks {
         assertThat(((List<String>) quality.get("notes")).getFirst())
                 .startsWith("1 of 1 events (e.g. [0]) have EventDetail/Unknown");
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testAMissingDeviceIsRequiredAndPointsToTheGuidesCloudServiceFact() {
+        // From a colleague's LAW test (2026-12-04): a cloud service's events (Graph calls, sign-ins) have no
+        // originating device, and the 4.1.0 schema requires EventSource/Device.
+        final EventChecks real = new EventChecks(new HeldSchemasWorld()
+                .hold("file://event-logging-v4.1.0.xsd", "event-logging:3", HeldSchemasWorld.XSD_4_1_0)
+                .heldSchemas());
+        final String cloud = EVENT.replace("event-logging-v9.9.9.xsd", "event-logging-v4.1.0.xsd")
+                .replace("Version=\"9.9.9\"", "Version=\"4.1.0\"")
+                .replace("<Device><HostName>ws01</HostName></Device>", "")
+                .replace("<Authenticate><Action>Logon</Action></Authenticate>",
+                        "<View><Resource><Name>x</Name></Resource></View>");
+        final Map<String, Object> schema = real.validateEvents(cloud, null);
+        assertThat(schema.get("valid")).isEqualTo(false);
+        assertThat(((List<Map<String, Object>>) schema.get("errors")).getFirst().get("message").toString())
+                .contains("Device");
+        final Map<String, Object> rules = (Map<String, Object>) EventChecks.checkEventQuality(cloud).get("rules");
+        assertThat(rules).containsOnlyKeys("device");
+        assertThat(rules.get("device").toString())
+                .contains("EventSource/Device is missing")
+                .contains("cloud service")
+                .contains("stroom://guide/event-logging");
+
+        // A Device naming the service passes both.
+        final String named = cloud.replace("</Generator>",
+                "</Generator><Device><Name>Microsoft Graph</Name></Device>");
+        assertThat(real.validateEvents(named, null).get("valid")).isEqualTo(true);
+        assertThat(EventChecks.checkEventQuality(named).get("ok")).isEqualTo(true);
+    }
 }

@@ -214,7 +214,8 @@ public class EventChecks {
             }
         });
         if (find(event, "EventSource", "Device") == null) {
-            found.add(new Finding("device", "EventSource/Device is missing"));
+            found.add(new Finding("device", "EventSource/Device is missing (required by the schema; a cloud "
+                                            + "service's event names the service: stroom://guide/event-logging)"));
         }
         final Element detail = find(event, "EventDetail");
         final List<String> actions = detail == null

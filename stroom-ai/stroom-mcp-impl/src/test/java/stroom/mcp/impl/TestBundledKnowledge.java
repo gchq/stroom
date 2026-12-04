@@ -172,6 +172,18 @@ class TestBundledKnowledge {
     }
 
     @Test
+    void theEventLoggingGuideSaysACloudServicesEventNamesTheServiceAsItsDevice() {
+        // From a colleague's LAW test (2026-12-04): cloud-only records have no device, yet the schema requires
+        // EventSource/Device, and the collector's host is not the event's device. One fact line, no steps.
+        final String guide = String.join(" ", new BundledKnowledge().guide("event-logging").orElseThrow()
+                .split("\\s+"));
+
+        assertThat(guide).contains("`EventSource/Device` is required by the schema")
+                .contains("cloud service")
+                .contains("never the host of the collector");
+    }
+
+    @Test
     void theInstructionsFitWhatStroomAiGivesAServer() {
         // Seen: the instructions grew to 20,675 characters, past the 20,000 Stroom AI gives one server's
         // instructions, and its agent never saw the last rules: they were cut without a word. Stroom's own must fit
