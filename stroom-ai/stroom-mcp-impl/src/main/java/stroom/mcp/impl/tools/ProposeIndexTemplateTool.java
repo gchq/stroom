@@ -90,6 +90,13 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
     /// The result's key for the other pipelines writing to the index whose plans the template merges.
     static final String MERGED_PLANS = "merged_plans";
 
+    /// The question put to the user when no example was given.
+    static final String EXAMPLE_QUESTION = "Do you have an example index template for this index?";
+    /// The answer that builds the template from the field plan alone.
+    static final String NO_EXAMPLE = "No example: build it from the field plan";
+    /// The answer that has the user paste their example in the chat.
+    static final String PASTE = "I'll paste one in the chat";
+
     // The records stepped for the documents the template is checked against.
     private static final int RECORDS = 50;
 
@@ -102,6 +109,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
     private final ExistingIndexes existingIndexes;
     private final ProductionIndexes productionIndexes;
     private final FeedingPlanMerges planMerges;
+    // Asks the user whether they have an example; none in tests that make the tool themselves.
+    private Consent consent;
 
     @Inject
     ProposeIndexTemplateTool(final IndexPlans plans,
@@ -122,6 +131,13 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         this.existingIndexes = existingIndexes;
         this.productionIndexes = productionIndexes;
         this.planMerges = planMerges;
+    }
+
+    /// @param consent Asks the user, in a form, whether they have an example index template (set by injection;
+    ///                none in tests that make the tool themselves).
+    @Inject
+    void setConsent(final Consent consent) {
+        this.consent = consent;
     }
 
     @Override
@@ -175,9 +191,10 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                              + "of, following their conventions: their settings and composed_of, the new index's own "
                              + "pattern, fields they map left as they map them, new fields mapped in their style for "
                              + "the type (keyword ignore_above, text sub-fields, date formats), and names unlike "
-                             + "theirs reported to rename in the field plan. Without an example, nothing is built "
-                             + "until the user says they have none (without_example), and then from the field plan "
-                             + "alone. Checked against the documents the pipeline writes; when it fits, the user "
+                             + "theirs reported to rename in the field plan. Without an example, the user is asked "
+                             + "in a form whether they have one (to paste in the chat) or none (built from the field "
+                             + "plan alone; without_example where no form can be shown). Checked against the "
+                             + "documents the pipeline writes; when it fits, the user "
                              + "confirms it as shown (or corrects it: check_index_template), and the agreed template "
                              + "is kept with the pipeline. The user then has the cluster admin commit it, and "
                              + "create_processor_filter starts indexing once they confirm that. existing_index in "
@@ -348,7 +365,12 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             }
         }
         final String link = context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid));
-        if (example == null && !withoutExample) {
+        final Optional<String> exampleAnswer = example == null && !withoutExample
+                ? askForExample(call, context)
+                : Optional.empty();
+        // The user has none (said in the form): built from the plan, and they confirm it as shown.
+        final boolean fromPlan = withoutExample || exampleAnswer.filter(NO_EXAMPLE::equals).isPresent();
+        if (example == null && !fromPlan) {
             // No template to commit yet: one handed out now would be applied to the cluster without the user's
             // conventions, and without being agreed here, so indexing would still be refused.
             final Map<String, Object> result = new LinkedHashMap<>();
@@ -366,6 +388,13 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                                + "is not in this conversation, ask the user to paste it and end your turn. Only if "
                                + "they say they have none: without_example=true, and they confirm the template built "
                                + "from the plan.");
+            if (exampleAnswer.isPresent()) {
+                // The user chose to paste it: the paste stays in the chat, which a form can't carry.
+                result.put("hint", "The user will paste their example index template (or an index's mapping) in the "
+                                   + "chat, with any component templates it composes: tell them to, end your turn, "
+                                   + "and once they have, call again with example_template= it, exactly as they "
+                                   + "pasted it.");
+            }
             return result;
         }
         List<String> planNotes = new ArrayList<>();
@@ -438,6 +467,21 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         }
         result.put("agreed", true);
         return reviews.afterAgreement(context, result, pipelineUuid, name, destination, streamIds);
+    }
+
+    // Whether the user has an example, asked in a form (seen in chat 211: the agent asked in prose "until the user
+    // says they have none", and its turn ended on the question). Empty where no form can be shown, or this one
+    // couldn't be: the agent then asks in the chat, as before.
+    private Optional<String> askForExample(final ToolCall call, final ToolCallContext context) {
+        if (consent == null || consent.takesChatAnswer(context, NAME, EXAMPLE_QUESTION)) {
+            return Optional.empty();
+        }
+        final Optional<String> chosen = consent.choose(call, context, NAME, EXAMPLE_QUESTION,
+                List.of(NO_EXAMPLE, PASTE), null);
+        if (chosen.isEmpty()) {
+            consent.askInChat(context, NAME, EXAMPLE_QUESTION);
+        }
+        return chosen;
     }
 
     private Map<String, Map<String, Object>> components(final Object given,

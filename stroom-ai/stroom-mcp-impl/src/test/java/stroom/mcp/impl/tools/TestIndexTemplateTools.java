@@ -149,6 +149,40 @@ class TestIndexTemplateTools {
     }
 
     @Test
+    void testWithoutAnExampleTheUserIsAskedInAFormWhetherTheyHaveOne() {
+        // Seen in chat 211: asked in prose "until the user says they have none", the turn ended on the question.
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id")));
+        final ProposeIndexTemplateTool tool = proposeTool();
+        tool.setConsent(world.feeds.consent);
+
+        // None: built from the field plan, as without_example=true builds it.
+        final BuildToolCalls.FormUser none = BuildToolCalls.user(Map.of("choice",
+                ProposeIndexTemplateTool.NO_EXAMPLE));
+        final Map<String, Object> built = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan",
+                plan.toJson()), "pipeline_uuid", "p1"), none);
+        assertThat(none.shown()).first().asString().startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION);
+        assertThat(built).containsKey("dev_tools").doesNotContainKey("needs");
+        assertThat(((List<?>) built.get("notes")).getFirst()).isEqualTo("built from the field plan alone: the user "
+                                                                       + "has no example index template");
+
+        // One to paste: nothing built, and the agent is told they will paste it in the chat.
+        final BuildToolCalls.FormUser paste = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
+        final Map<String, Object> waiting = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan",
+                plan.toJson()), "pipeline_uuid", "p1"), paste);
+        assertThat(waiting).containsEntry("needs", "example_template").doesNotContainKey("dev_tools");
+        assertThat(String.valueOf(waiting.get("hint"))).startsWith("The user will paste their example index "
+                                                                   + "template");
+
+        // No forms: asked in the chat, as before.
+        final Map<String, Object> chat = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan", plan.toJson()),
+                "pipeline_uuid", "p1"), UserQuestions.NONE);
+        assertThat(String.valueOf(chat.get("hint"))).contains("ask the user to paste it and end your turn");
+    }
+
+    @Test
     void testAnIndexFedByAnotherPipelineGetsATemplateHoldingBothPlansFields() {
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),

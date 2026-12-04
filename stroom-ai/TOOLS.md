@@ -10074,7 +10074,12 @@ example (or text that isn't a template), it follows the one kept in the build wh
 neither, nothing is built: the reply (`agreed: false`, `needs: example_template`) says to ask the user to paste one
 and end the turn, as a template handed out unagreed would be applied without the user's conventions (seen: a
 plan-only template committed to the cluster unagreed, and indexing still refused). Only `without_example=true`,
-when the user has said they have none, builds it from the plan alone.
+when the user has said they have none, builds it from the plan alone. Where a form can be shown, the user is asked
+first (2026-12-05; seen in chat 211: asked in prose, the turn ended on the question): "Do you have an example index
+template for this index?" with "No example: build it from the field plan" (built from the plan in the same call, as
+`without_example=true`) and "I'll paste one in the chat" (nothing built; the hint says they will paste it, the agent
+ends its turn and calls again with `example_template=`). Without forms, or where the form couldn't be shown
+(`Consent.takesChatAnswer`), the agent asks in the chat as before (`Consent.askInChat`).
 
 The template is then checked against the documents the pipeline writes: up to 50 records stepped as the user, the
 JSON XML its XSLT sends to the ElasticIndexingFilter (`TemplatePipelines.documents`, audited as viewed), within the

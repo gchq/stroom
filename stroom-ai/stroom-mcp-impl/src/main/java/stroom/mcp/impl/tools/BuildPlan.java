@@ -2148,8 +2148,8 @@ public class BuildPlan {
                             "<the index plan saved with the indexing XSLT>", "events_stream_ids", events,
                             "example_template", "<the user's example index template, exactly as they pasted it>"),
                     "the user confirms it in a form; give them its dev_tools to have it committed to the cluster, "
-                    + "and wait for them to say it is. No example in this conversation: ask them to paste it, and "
-                    + "end your turn");
+                    + "and wait for them to say it is. No example in this conversation: leave example_template out, "
+                    + "and it asks them in a form whether they have one to paste or none");
             case "index_template:unstepped" -> call("step_sample", args("pipeline_uuid", ix, "stream_ids", events),
                     "until the verdict is clean (fix the index plan and save_xslt in between); then "
                     + "propose_index_template with the user's example");
