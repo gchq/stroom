@@ -3504,7 +3504,8 @@ How a button works:
   `UserActions.check`. Only the action kinds named in `UserActions` are kept, each with typed arguments. Those that
   create documents or change editors (`create_query`, `create_dashboard`, `create_visualisation(s)`,
   `create_extraction_pipeline`, `change_extraction_pipeline`, `apply_code_change`, `apply_query_change`,
-  `apply_dashboard_change`, `apply_documentation_change`) are only kept when one of Stroom's own tools offers them.
+  `apply_dashboard_change`, `apply_documentation_change`, `create_dictionary`, `apply_dictionary_change`) are only
+  kept when one of Stroom's own tools offers them.
   An MCP server can't make one. Each button's label is written by Stroom from its own state, never from the
   tool's text. The checked actions are stored as `UserActionRecord`s in the result's `ToolResultRecord`. A button
   expires after 24 hours (`UserActions.EXPIRY`). A result keeps at most 20 actions.
@@ -3520,7 +3521,8 @@ How a button works:
   new document as Stroom logs any other. Nothing is created until the user confirms the dialog, so the button can
   be used again.
 * Editor changes are applied in the browser as unsaved edits, through the editor's own code:
-  `SteppingCodeChangeEvent` (stepping code), `QueryCodeChangeEvent` (a Query's editor), `ApplyDashboardChangeEvent`
+  `SteppingCodeChangeEvent` (stepping code), `QueryCodeChangeEvent` (a Query's editor),
+  `DictionaryWordsChangeEvent` (a Dictionary's Words editor), `ApplyDashboardChangeEvent`
   (a dashboard, through the code its column menus use) and the Documentation tab (`AiDocumentationChanges`). Edit
   on the document is checked when the user applies the change, not when it is proposed. The button is claimed
   first, so it applies once. It is released if the change is undone (`undoUserAction`). Every editor change carries
@@ -3572,6 +3574,47 @@ doesn't show as a change. It is validated as `propose_query`'s is.
   the Query; a query cut short in the snapshot; no usable data source; an invalid query; a query identical to the
   tab's.
 * **Notes**: it logs a view of the Query (`DocumentAccess.logView`).
+
+### `propose_dictionary`
+
+Content · read-only · reads untrusted content · checks View and Edit on the attached Dictionary when replacing ·
+chat only · Classes: `ProposeDictionaryTool`, `DictionaryWords`, `UserActions` (`create_dictionary`,
+`apply_dictionary_change`), `UserActionService`, `DictionaryWordsChangeEvent` (client)
+
+For analysts' own dictionaries, e.g. "the top 100 hosts by events, lower-cased, as a dictionary for a dashboard
+condition". The words are the values of a column of a workspace table, read in code (`DictionaryWords`), never
+copied by the model: each trimmed, blank values, repeats and values holding a line break dropped (each counted),
+the table's order kept. The table is a `.csv`, `.tsv` or a `.md` file that is only one Markdown table, in any area
+the agent reads (`/outputs/`, `/attachments/` including pasted lists, `/tabs/` results, `/documents/<uuid>/words.md`).
+Transforms such as lower-casing are done before, in the query (`lowerCase()`) or with the `table` tool. The
+dictionary is then named in a query or dashboard condition with `in dictionary "Name"` (left to the agent).
+`save_dictionary` stays the build tool for a translation's dictionaries.
+
+* **New dictionary** (default): a "Create dictionary…" button, labelled with the word count and the first 5 words.
+  The click returns the name and words (`AiUserActionResult.createDictionaryName/Words`); the browser opens Stroom's
+  New Dictionary dialog in the selected folder, saves the words in the dictionary the user creates (the
+  DictionaryResource, as the user), opens it and attaches it to the chat. Nothing is created until then; the
+  button can be used again.
+* **`replace: true`**: while the attached tab is a Dictionary the user can view and edit, an "Apply to dictionary"
+  button puts the words in its Words editor in place of its own words (`DATA` part of the latest snapshot, unsaved
+  edits included), unsaved, with Undo apply, through `CodeChangeApplier` as a Query's change is. Its imports are not
+  touched; the result says how many words they hold. Edit is checked again on the click.
+* **Arguments**: `path`, `column` (any case), `name` (new only; at most 200 characters, one line), optional
+  `description` (at most 500, shown with the button), optional `replace`. No list of words is taken (chosen so the
+  model never copies words; a tiny hand-given list is written to `/outputs/` first).
+* **Returns**: "Read N words from column 'c' (R rows; … dropped): 'a', 'b', …." then the button, plus a
+  `create_dictionary` action (`name`, `request` = the words a line each, `words`, `first`, `description`, `warning`)
+  or an `apply_dictionary_change` action (`doc`, `request`, `base`, `base_hash`, `snapshot_hash`, `added`/`removed`
+  word counts, `summary`, `warning`).
+* **Warns** (result and card): more words, imports included for a replacement, than
+  `stroom.search.maxBooleanClauseCount` (read as configured, `StroomSearchSettings`): an `in dictionary` condition
+  on a Lucene index finds nothing past it (see `LuceneClauseLimit`); Elasticsearch is fine.
+* **Refuses**: more than `stroom.ai.workspace.maxDictionaryWords` words (default 10,000: the words travel in the
+  button's record and the browser's editor, where applying diffs them; well past Lucene's default 1,024 and under
+  Elasticsearch's default 65,536 terms) or more than 500,000 characters; no words; a missing file or column (naming
+  the columns); a file that isn't a table; outside a chat run. With `replace`: no Dictionary tab attached
+  (`NOT_A_DICTIONARY`), no View, no Edit, words cut short in the snapshot, or the same words in the same order.
+* **Notes**: a replacement logs a view of the Dictionary.
 
 ### `propose_code_change`
 
