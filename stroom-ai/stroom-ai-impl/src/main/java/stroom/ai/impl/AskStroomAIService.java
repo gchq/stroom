@@ -22,6 +22,7 @@ import stroom.ai.api.TableSource;
 import stroom.ai.api.TableSummaryProgressListener;
 import stroom.ai.api.TableSummaryRequest;
 import stroom.ai.impl.ChatCompactor.CompactionMode;
+import stroom.ai.impl.downloads.DownloadOffers;
 import stroom.ai.impl.memory.AiMemoryService;
 import stroom.ai.impl.memory.MemoryChange.ApprovalStatus;
 import stroom.ai.impl.memory.MemoryPath;
@@ -2792,6 +2793,8 @@ public class AskStroomAIService {
 
             // The charts the chat drew at the markers in its answers, so a download holds them too.
             final Map<String, String> charts = AiActivityExport.charts(messages);
+            // The files offered for download, as a plain list of their names where each offer was shown.
+            final Map<String, List<String>> downloads = DownloadOffers.namesById(messages);
             for (final AiChatMessage msg : messages) {
                 final String label;
                 switch (msg.getMessageType()) {
@@ -2853,7 +2856,7 @@ public class AskStroomAIService {
                         body = AiActivityExport.body(msg);
                     } else if (msg.getMessageType() == AiMessageType.AI_RESPONSE
                                || msg.getMessageType() == AiMessageType.INTERIM_RESPONSE) {
-                        body = AiActivityExport.answer(msg.getMessage(), charts);
+                        body = AiActivityExport.answer(msg.getMessage(), charts, downloads);
                     } else {
                         body = NullSafe.string(msg.getMessage());
                     }

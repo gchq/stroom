@@ -81,6 +81,7 @@ import stroom.ai.impl.tools.workspace.GanttChartTool;
 import stroom.ai.impl.tools.workspace.GrepTool;
 import stroom.ai.impl.tools.workspace.JqTool;
 import stroom.ai.impl.tools.workspace.LsTool;
+import stroom.ai.impl.tools.workspace.OfferDownloadsTool;
 import stroom.ai.impl.tools.workspace.ReadFileTool;
 import stroom.ai.impl.tools.workspace.StrReplaceTool;
 import stroom.ai.impl.tools.workspace.SummariseColumnTool;
@@ -116,6 +117,7 @@ public class BuiltInToolsModule extends AbstractModule {
                 .addBinding(WriteFileTool.class)
                 .addBinding(StrReplaceTool.class)
                 .addBinding(DeleteFileTool.class)
+                .addBinding(OfferDownloadsTool.class)
                 .addBinding(JqTool.class)
                 .addBinding(XPathTool.class)
                 .addBinding(TaskListTool.class)

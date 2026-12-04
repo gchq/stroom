@@ -21,6 +21,9 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.AiWorkspaceDao;
 import stroom.ai.impl.AiWorkspaceDao.FileInfo;
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadOffer;
+import stroom.ai.impl.downloads.DownloadOffers;
 import stroom.ai.impl.workspace.WorkspacePath.Area;
 import stroom.ai.shared.AiAttachmentStatus;
 import stroom.ai.shared.AiAttachmentType;
@@ -28,6 +31,7 @@ import stroom.ai.shared.AiChat;
 import stroom.util.io.TempDirProvider;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
@@ -40,7 +44,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -56,6 +63,8 @@ public class ChatWorkspace {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(ChatWorkspace.class);
     // A population screen's pages folder (the population's own, or one of its folders a set of conditions): the
     // only files held apart from the chat's and user's caps.
+    // The most of the largest offered files a full chat's refusal lists.
+    private static final int MAX_LARGEST_OFFERED = 5;
     private static final Pattern KEPT_PAGES_PATH = Pattern.compile(
             "^/outputs/compare/population/(?:[^/]+/)?pages/[^/]+(?:/[^/]+)*$");
 
@@ -447,7 +456,7 @@ public class ChatWorkspace {
         if (chatTotal > limits.getMaxChatBytes()) {
             throw new WorkspaceException("This chat's workspace would hold " + chatTotal + " bytes, but may hold at "
                                          + "most " + limits.getMaxChatBytes() + ". Delete files in /outputs/ "
-                                         + "that are no longer needed.");
+                                         + "that are no longer needed." + largestOffered(chatId));
         }
         final String owner = NullSafe.get(aiService.getChat(chatId), AiChat::getUserUuid);
         if (owner != null) {
@@ -458,6 +467,32 @@ public class ChatWorkspace {
                                              + "files, or chats, that are no longer needed.");
             }
         }
+    }
+
+    // The largest files offered for download in the chat that are still there, for the user (or agent) to choose
+    // what to delete when the chat is full (decided by the user 2026-12-04: nothing is deleted for them); empty if
+    // there are none.
+    private String largestOffered(final int chatId) {
+        final Map<String, String> names = new LinkedHashMap<>();
+        for (final DownloadOffer offer : DownloadOffers.in(aiService.getMessages(chatId))) {
+            for (final DownloadFile file : offer.files()) {
+                names.put(file.path(), file.name());
+            }
+        }
+        final List<Offered> offered = new ArrayList<>();
+        names.forEach((path, name) -> workspaceDao.findFile(chatId, path)
+                .ifPresent(fileId -> offered.add(new Offered(path, name, workspaceDao.getSize(fileId)))));
+        if (offered.isEmpty()) {
+            return "";
+        }
+        offered.sort(Comparator.comparingLong(Offered::sizeBytes).reversed());
+        final StringBuilder sb = new StringBuilder(" The largest files offered for download in this chat:");
+        offered.stream()
+                .limit(MAX_LARGEST_OFFERED)
+                .forEach(file -> sb.append("\n- ").append(file.name()).append(" (")
+                        .append(ModelStringUtil.formatIECByteSizeString(file.sizeBytes(), true)).append(", ")
+                        .append(file.path()).append(')'));
+        return sb.toString();
     }
 
     // The file cap, which every file is held to.
@@ -486,6 +521,11 @@ public class ChatWorkspace {
         } catch (final WorkspaceException e) {
             return null;
         }
+    }
+
+    // A file offered for download, with its size now.
+    private record Offered(String path, String name, long sizeBytes) {
+
     }
 
     /// A file in the workspace.

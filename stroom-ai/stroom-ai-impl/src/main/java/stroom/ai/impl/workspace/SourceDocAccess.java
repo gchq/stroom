@@ -130,6 +130,27 @@ public class SourceDocAccess {
         }
     }
 
+    /// @param sourceDocUuid The UUID of the document a file's content came from.
+    /// @return The document, with its type and name, from the Explorer tree or else the data sources that aren't
+    /// in it; empty if it doesn't exist or couldn't be looked up. Its name is for saying which document a file came
+    /// from, to a user who could use the file.
+    public Optional<DocRef> find(final String sourceDocUuid) {
+        if (sourceDocUuid == null || sourceDocUuid.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            final Optional<DocRef> node = explorerNodeServiceProvider.get().getNodeByUuid(sourceDocUuid)
+                    .map(ExplorerNode::getDocRef);
+            if (node.isPresent()) {
+                return node;
+            }
+            return dataSourceProviderRegistryProvider.get().findDataSourceByUuid(sourceDocUuid);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Unable to find " + sourceDocUuid, e);
+            return Optional.empty();
+        }
+    }
+
     /// @param type A document type.
     /// @return The permission needed to use what came from a document of the type: Use for a data source type,
     /// View for any other.

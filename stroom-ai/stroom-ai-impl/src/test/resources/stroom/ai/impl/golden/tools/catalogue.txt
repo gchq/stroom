@@ -1,10 +1,10 @@
 # The built-in tools the model is shown
 
-Built-in tools: 67
+Built-in tools: 68
 
 ## Offered in each mode (in a chat with no MCP servers)
 
-### AGENT (50 tool(s))
+### AGENT (51 tool(s))
 activate_administration
 activate_build
 activate_dashboards
@@ -33,6 +33,7 @@ jq
 list_data_sources
 ls
 memory
+offer_downloads
 pipeline
 propose_code_change
 propose_documentation_change
@@ -56,7 +57,7 @@ write_file
 xpath
 xslt_lookups
 
-### ASK (47 tool(s))
+### ASK (48 tool(s))
 activate_administration
 activate_build
 activate_dashboards
@@ -84,6 +85,7 @@ jq
 list_data_sources
 ls
 memory
+offer_downloads
 pipeline
 propose_code_change
 propose_documentation_change
@@ -105,7 +107,7 @@ wc
 xpath
 xslt_lookups
 
-### PLAN (47 tool(s))
+### PLAN (48 tool(s))
 activate_administration
 activate_build
 activate_dashboards
@@ -133,6 +135,7 @@ jq
 list_data_sources
 ls
 memory
+offer_downloads
 pipeline
 propose_code_change
 propose_documentation_change
@@ -2341,6 +2344,56 @@ Lists, reads and changes your memory. /memories/<name> is the user's memory, loa
     }
   },
   "required" : [ "command" ],
+  "type" : "object"
+}
+
+================================================================================
+## offer_downloads
+
+isReadOnly: true
+readsUntrustedContent: false
+boundsItsOutput: true
+strict: null
+metadata: { }
+offered in modes: AGENT, ASK, PLAN
+
+### Description
+
+Offers files in /outputs/ to the user to download: gives a [downloads:<id>] line to put in your reply, where the chat shows a card per file with a download button (and Download all, a zip, for two or more). A table (a .csv or .tsv file, or a file that is only one Markdown table, e.g. a query's results) downloads as CSV; JSON, JSON Lines, XML and text as they are; anything else as a Markdown document, its charts, Stroom links and the other files' paths made to work outside the chat.
+
+### Parameters
+
+{
+  "properties" : {
+    "bundle_name" : {
+      "description" : "The name of the zip of them all (default Stroom AI downloads).",
+      "type" : "string"
+    },
+    "files" : {
+      "description" : "The files, 1 to 20.",
+      "items" : {
+        "properties" : {
+          "as" : {
+            "description" : "Serve it as a table (CSV) or a document (Markdown); default from the file.",
+            "enum" : [ "table", "document" ],
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "What to call it, descriptive, without an extension (e.g. Windows event counts by hostname).",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "The file, in /outputs/.",
+            "type" : "string"
+          }
+        },
+        "required" : [ "path", "name" ],
+        "type" : "object"
+      },
+      "type" : "array"
+    }
+  },
+  "required" : [ "files" ],
   "type" : "object"
 }
 

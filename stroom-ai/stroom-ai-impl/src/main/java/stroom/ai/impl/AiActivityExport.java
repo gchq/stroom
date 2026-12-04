@@ -18,6 +18,7 @@ package stroom.ai.impl;
 
 import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiDownloadMarkers;
 import stroom.ai.shared.AiMessageType;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
@@ -27,7 +28,7 @@ import java.util.List;
 import java.util.Map;
 
 /// Writes a chat's reasoning and tool activity as markdown, for downloading the chat's history.
-final class AiActivityExport {
+public final class AiActivityExport {
 
     private static final String FENCE = "~~~~~~~~";
 
@@ -86,7 +87,7 @@ final class AiActivityExport {
 
     /// @param messages A chat's messages.
     /// @return The charts its tool results keep for the chat to draw at their markers, by id.
-    static Map<String, String> charts(final List<AiChatMessage> messages) {
+    public static Map<String, String> charts(final List<AiChatMessage> messages) {
         final Map<String, String> charts = new HashMap<>();
         for (final AiChatMessage msg : NullSafe.list(messages)) {
             if (msg.getMessageType() == AiMessageType.TOOL_RESULT
@@ -106,6 +107,20 @@ final class AiActivityExport {
     /// draws it, or a note where its chart isn't known ([AiChartMarkers#expand]).
     static String answer(final String answer, final Map<String, String> charts) {
         return AiChartMarkers.expand(NullSafe.string(answer), charts::get);
+    }
+
+    /// As [#answer(String, Map)], with each offer of files for download in it as a plain list of the files' names
+    /// ([AiDownloadMarkers#asList]), or a note where its offer isn't known.
+    ///
+    /// @param answer    An answer's Markdown, as stored.
+    /// @param charts    The chat's charts ([#charts]).
+    /// @param downloads The names of the files of each offer made in the chat, by the offer's id
+    ///                  ([stroom.ai.impl.downloads.DownloadOffers#namesById]).
+    /// @return The answer as it is downloaded.
+    static String answer(final String answer,
+                         final Map<String, String> charts,
+                         final Map<String, List<String>> downloads) {
+        return AiDownloadMarkers.replace(answer(answer, charts), id -> AiDownloadMarkers.asList(downloads.get(id)));
     }
 
     // A long fence, so text holding a shorter one can't end the block early.

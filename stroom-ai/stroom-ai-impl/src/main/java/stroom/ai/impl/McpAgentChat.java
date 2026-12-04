@@ -833,7 +833,8 @@ class McpAgentChat {
                 : result;
         final boolean error = isError(result);
         // The charts the result gives the model markers of are kept with it, for the chat to draw where the model
-        // puts each marker in its answer (AiChartMarkers): the model never retypes them.
+        // puts each marker in its answer (AiChartMarkers): the model never retypes them. So are the files it
+        // offers for download (AiDownloadMarkers), which are served only from what the offer recorded.
         // Steps that are the user's, checked, to show as buttons. The model is not told about them: the steps are
         // in the result's text too.
         // Stroom's own tools offer theirs with their result.
@@ -848,7 +849,7 @@ class McpAgentChat {
                         ? null
                         : actions, toolResult.charts().isEmpty()
                         ? null
-                        : toolResult.charts()), false));
+                        : toolResult.charts(), toolResult.downloads()), false));
         // The arguments as the model wrote them, with the size of those sent if workspace files were put in.
         final Long expandedArgumentChars = expansion.isExpanded()
                 ? (long) expansion.arguments().length()

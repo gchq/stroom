@@ -16,6 +16,8 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.downloads.DownloadOffer;
+
 import java.util.List;
 import java.util.Map;
 
@@ -32,6 +34,9 @@ import java.util.Map;
 /// @param charts      The Mermaid block of each chart the text gives the model a marker of, by the chart's id, for
 ///                    the chat to draw where the model puts the marker in its answer
 ///                    ([stroom.ai.shared.AiChartMarkers]), or null if none.
+/// @param downloads   The files the call offered for download, for the chat to show as cards where the model puts
+///                    the offer's marker in its answer ([stroom.ai.shared.AiDownloadMarkers]), and to serve from
+///                    when the user downloads them, or null if none.
 public record ToolResultRecord(String callId,
                                String tool,
                                boolean error,
@@ -40,7 +45,31 @@ public record ToolResultRecord(String callId,
                                long chars,
                                long durationMs,
                                List<UserActionRecord> userActions,
-                               Map<String, String> charts) {
+                               Map<String, String> charts,
+                               DownloadOffer downloads) {
+
+    /// A result with charts and no files offered.
+    ///
+    /// @param callId      The model's id for the call.
+    /// @param tool        The tool's name, as the model saw it.
+    /// @param error       True if the call failed or was not run.
+    /// @param text        What the model was given.
+    /// @param path        The workspace file holding the whole result, if it was too large to give in full.
+    /// @param chars       The length of the whole result.
+    /// @param durationMs  How long the call took.
+    /// @param userActions Steps that are the user's, or null if none.
+    /// @param charts      The Mermaid block of each chart the text gives a marker of, by id, or null if none.
+    public ToolResultRecord(final String callId,
+                            final String tool,
+                            final boolean error,
+                            final String text,
+                            final String path,
+                            final long chars,
+                            final long durationMs,
+                            final List<UserActionRecord> userActions,
+                            final Map<String, String> charts) {
+        this(callId, tool, error, text, path, chars, durationMs, userActions, charts, null);
+    }
 
     /// A result with no charts.
     ///
@@ -60,6 +89,6 @@ public record ToolResultRecord(String callId,
                             final long chars,
                             final long durationMs,
                             final List<UserActionRecord> userActions) {
-        this(callId, tool, error, text, path, chars, durationMs, userActions, null);
+        this(callId, tool, error, text, path, chars, durationMs, userActions, null, null);
     }
 }

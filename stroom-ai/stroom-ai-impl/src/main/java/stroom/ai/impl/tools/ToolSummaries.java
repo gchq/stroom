@@ -96,6 +96,7 @@ public final class ToolSummaries {
             Map.entry("locate_event", "Traces a stream or event back to its raw data, pipeline and XSLTs."),
             Map.entry("ls", "Lists the files in the chat's workspace."),
             Map.entry("memory", "Lists, reads and changes the agent's memory of the user and of the chat."),
+            Map.entry("offer_downloads", "Offers files from the chat's workspace for the user to download."),
             Map.entry("pipeline", "Runs data tool steps one after another on workspace files."),
             Map.entry("preview_extraction",
                     "Tries a search extraction for a dashboard table on some of its events, changing nothing."),

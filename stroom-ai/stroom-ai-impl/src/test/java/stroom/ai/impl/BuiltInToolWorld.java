@@ -55,6 +55,7 @@ import stroom.ai.shared.QueryTableContext;
 import stroom.ai.shared.TableAnalysisConfig;
 import stroom.cluster.api.ClusterNodeManager;
 import stroom.cluster.api.ClusterState;
+import stroom.config.common.UriFactory;
 import stroom.config.global.api.GlobalConfigReader;
 import stroom.config.global.shared.ConfigProperty;
 import stroom.config.global.shared.OverrideValue;
@@ -647,6 +648,7 @@ public final class BuiltInToolWorld implements AutoCloseable {
                 bind(DashboardBuilder.class).toInstance(Mockito.mock(DashboardBuilder.class));
                 bind(StroomQlSources.class).toInstance(Mockito.mock(StroomQlSources.class));
                 bind(ResourceStore.class).toInstance(Mockito.mock(ResourceStore.class));
+                bind(UriFactory.class).toInstance(Mockito.mock(UriFactory.class));
                 bind(Store.class).toInstance(Mockito.mock(Store.class));
                 bind(SecurityContext.class).toInstance(securityContext);
                 bind(TableSummariser.class).toInstance(Mockito.mock(TableSummariser.class));

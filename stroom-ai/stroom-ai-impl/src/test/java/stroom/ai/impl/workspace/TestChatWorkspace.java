@@ -21,11 +21,17 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiDao;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.AiWorkspaceDao;
+import stroom.ai.impl.ToolResultRecord;
 import stroom.ai.impl.dao.AiDaoModule;
 import stroom.ai.impl.db.AiDbConnProvider;
 import stroom.ai.impl.db.AiDbModule;
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadKind;
+import stroom.ai.impl.downloads.DownloadOffer;
 import stroom.ai.shared.AiAttachmentType;
 import stroom.ai.shared.AiChat;
+import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiMessageType;
 import stroom.collection.api.CollectionService;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docstore.api.DocFinder;
@@ -33,6 +39,7 @@ import stroom.security.api.SecurityContext;
 import stroom.test.common.util.db.DbTestModule;
 import stroom.test.common.util.db.DbTestUtil;
 import stroom.util.io.TempDirProvider;
+import stroom.util.json.JsonUtil;
 import stroom.util.shared.UserRef;
 
 import com.google.inject.AbstractModule;
@@ -196,6 +203,48 @@ class TestChatWorkspace {
         // The user's other chats count too.
         assertThatThrownBy(() -> workspace.write(chat.getId(), WorkspacePath.parse("/outputs/b"), line(1), null))
                 .hasMessageContaining("at most 18 in all");
+    }
+
+    @Test
+    void aFullChatsRefusalListsTheLargestFilesOfferedForDownload() {
+        // Decided by the user 2026-12-04: nothing is deleted for them; the refusal says which offered files are
+        // largest, so the user (or agent) knows what to remove.
+        aiConfig = new AiConfig(null, null, null, null, null, null, null, null, null,
+                new AiWorkspaceConfig(100L, 30L, 1000L, null, null, null, null, null, null, null, null, null, null),
+                null, null, null, null, null, null, null, null);
+        workspace.write(chat.getId(), WorkspacePath.parse("/outputs/small.md"), line(5), null);
+        workspace.write(chat.getId(), WorkspacePath.parse("/outputs/big.md"), line(20), null);
+        final DownloadOffer offer = new DownloadOffer("abc123", chat.getId(), null, List.of(
+                new DownloadFile("/outputs/small.md", "Small findings.md", DownloadKind.DOCUMENT, 5, null, 0,
+                        "h1", List.of()),
+                new DownloadFile("/outputs/big.md", "Big table.csv", DownloadKind.TABLE, 20, 1L, null, "h2",
+                        List.of()),
+                // Since deleted: not listed.
+                new DownloadFile("/outputs/gone.md", "Gone.md", DownloadKind.DOCUMENT, 99, null, 0, "h3",
+                        List.of())));
+        Mockito.when(aiService.getMessages(chat.getId())).thenReturn(List.of(new AiChatMessage(1, chat.getId(), 0L,
+                AiMessageType.TOOL_RESULT, null, JsonUtil.writeValueAsString(new ToolResultRecord("c1",
+                "offer_downloads", false, "Put [downloads:abc123]", null, 10, 1, null, null, offer), false), 1,
+                0)));
+
+        assertThatThrownBy(() -> workspace.write(chat.getId(), WorkspacePath.parse("/outputs/c"), line(10), null))
+                .hasMessageContaining("may hold at most 30. Delete files in /outputs/ that are no longer needed. "
+                                      + "The largest files offered for download in this chat:\n"
+                                      + "- Big table.csv (20B, /outputs/big.md)\n"
+                                      + "- Small findings.md (5B, /outputs/small.md)")
+                .message().doesNotContain("Gone.md");
+    }
+
+    @Test
+    void aFullChatWithNothingOfferedIsRefusedAsBefore() {
+        aiConfig = new AiConfig(null, null, null, null, null, null, null, null, null,
+                new AiWorkspaceConfig(100L, 15L, 1000L, null, null, null, null, null, null, null, null, null, null),
+                null, null, null, null, null, null, null, null);
+        Mockito.when(aiService.getMessages(chat.getId())).thenReturn(List.of());
+        workspace.write(chat.getId(), WorkspacePath.parse("/outputs/a"), line(10), null);
+
+        assertThatThrownBy(() -> workspace.write(chat.getId(), WorkspacePath.parse("/outputs/b"), line(10), null))
+                .hasMessageEndingWith("Delete files in /outputs/ that are no longer needed.");
     }
 
     @Test

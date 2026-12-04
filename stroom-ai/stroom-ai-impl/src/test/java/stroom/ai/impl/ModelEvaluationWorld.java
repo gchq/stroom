@@ -43,6 +43,7 @@ import stroom.ai.shared.AskStroomAiRequest;
 import stroom.ai.shared.DashboardTableContext;
 import stroom.ai.shared.TableAnalysisConfig;
 import stroom.cluster.api.ClusterNodeManager;
+import stroom.config.common.UriFactory;
 import stroom.config.global.api.GlobalConfigReader;
 import stroom.config.global.shared.ConfigProperty;
 import stroom.config.global.shared.OverrideValue;
@@ -288,6 +289,7 @@ final class ModelEvaluationWorld {
                 bind(GlobalConfigReader.class).toInstance(globalConfigReader());
                 bind(QueryService.class).toInstance(queryService());
                 bind(ResourceStore.class).toInstance(resourceStore());
+                bind(UriFactory.class).toInstance(Mockito.mock(UriFactory.class));
                 bind(DataSourceProviderRegistry.class).toInstance(dataSourceProviderRegistry());
                 bind(ExecutorProvider.class).toInstance(executorProvider);
                 bind(TaskContextFactory.class).toInstance(new SimpleTaskContextFactory());

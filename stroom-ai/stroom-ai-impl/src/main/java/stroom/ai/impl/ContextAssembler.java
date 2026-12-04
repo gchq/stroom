@@ -154,6 +154,8 @@ public class ContextAssembler {
             it is refused: follow the plan, as verify_index makes the build's dashboard.
             - To write a document's documentation, use propose_documentation_change rather than giving the \
             Markdown in your answer.
+            - A result too large to show, or findings the user wants to keep, are offered with offer_downloads \
+            and summarised in your answer, not written out as a long table; findings go in a .md document.
             - Folders can hold standing instructions: Documentation docs named AGENTS, which apply to their folder \
             and below (one at the top of the tree applies everywhere). They say how things are done there, e.g. \
             which field holds the acting user, XSLT style, how fields are mapped, how things are named, or which \

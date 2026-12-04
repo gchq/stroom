@@ -16,6 +16,10 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.downloads.AiDownloads;
+import stroom.ai.impl.downloads.AiDownloads.Download;
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadSource;
 import stroom.ai.shared.AiAgentMode;
 import stroom.ai.shared.AiAttachmentDataPage;
 import stroom.ai.shared.AiChat;
@@ -47,6 +51,7 @@ import stroom.ai.shared.DashboardTableContext;
 import stroom.ai.shared.DeleteAiMemoryRequest;
 import stroom.ai.shared.DocumentReference;
 import stroom.ai.shared.DocumentReferenceContext;
+import stroom.ai.shared.DownloadAiFilesRequest;
 import stroom.ai.shared.DownloadChatHistoryRequest;
 import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.FindAiChatHistoryCriteria;
@@ -106,12 +111,15 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
     private final Provider<StroomEventLoggingService> stroomEventLoggingServiceProvider;
     private final Provider<UserActionService> userActionServiceProvider;
     private final Provider<AiSpanEventsService> spanEventsServiceProvider;
+    private final Provider<AiDownloads> downloadsProvider;
 
     @Inject
     AskStroomAiResourceImpl(final Provider<AskStroomAIService> askStroomAIServiceProvider,
                             final Provider<StroomEventLoggingService> stroomEventLoggingServiceProvider,
                             final Provider<UserActionService> userActionServiceProvider,
-                            final Provider<AiSpanEventsService> spanEventsServiceProvider) {
+                            final Provider<AiSpanEventsService> spanEventsServiceProvider,
+                            final Provider<AiDownloads> downloadsProvider) {
+        this.downloadsProvider = downloadsProvider;
         this.spanEventsServiceProvider = spanEventsServiceProvider;
         this.userActionServiceProvider = userActionServiceProvider;
         this.askStroomAIServiceProvider = askStroomAIServiceProvider;
@@ -1052,6 +1060,46 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
                 .withSimpleLoggedResult(() ->
                         askStroomAIServiceProvider.get().downloadChatHistory(request))
                 .getResultAndLog();
+    }
+
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
+    @Override
+    public ResourceGeneration downloadFiles(final DownloadAiFilesRequest request) {
+        return stroomEventLoggingServiceProvider.get().loggedWorkBuilder()
+                .withTypeId(StroomEventLoggingUtil.buildTypeId(this, "downloadFiles"))
+                .withDescription("Download files offered in AI chat " + request.getChatId())
+                .withDefaultEventAction(ViewEventAction.builder()
+                        .addObject(chatObject(request.getChatId()))
+                        .build())
+                .withComplexLoggedResult(viewEventAction -> {
+                    final Download download = downloadsProvider.get().download(request);
+                    // Who downloaded what: the chat, and each file's name, size and the documents it came from.
+                    final ViewEventAction.Builder<Void> builder = viewEventAction.newCopyBuilder();
+                    download.files().forEach(file -> builder.addObject(downloadObject(request, file)));
+                    final ViewEventAction action = builder.build();
+                    return download.isRefused()
+                            ? ComplexLoggedOutcome.failure(download.generation(), action, download.refusal())
+                            : ComplexLoggedOutcome.success(download.generation(), action);
+                })
+                .getResultAndLog();
+    }
+
+    // A file downloaded, for the download's event.
+    private static OtherObject downloadObject(final DownloadAiFilesRequest request, final DownloadFile file) {
+        final OtherObject.Builder<Void> builder = OtherObject.builder()
+                .withType("AiDownloadFile")
+                .withName(file.name())
+                .addData(Data.builder().withName("ChatId").withValue(String.valueOf(request.getChatId())).build())
+                .addData(Data.builder().withName("OfferId").withValue(request.getOfferId()).build())
+                .addData(Data.builder().withName("Path").withValue(file.path()).build())
+                .addData(Data.builder().withName("SizeBytes").withValue(String.valueOf(file.sizeBytes())).build());
+        for (final DownloadSource source : file.sources()) {
+            builder.addData(Data.builder()
+                    .withName("Source")
+                    .withValue(source.describe() + " (" + source.uuid() + ")")
+                    .build());
+        }
+        return builder.build();
     }
 
     @AutoLogged(OperationType.MANUALLY_LOGGED)

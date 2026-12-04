@@ -405,6 +405,14 @@ public interface AskStroomAiResource extends RestResource, DirectRestService {
             @Parameter(description = "request", required = true) DownloadChatHistoryRequest request);
 
     @POST
+    @Path("/downloadFiles")
+    @Operation(
+            summary = "Download files Stroom AI offered in a chat: one of an offer's files, or all of them as a zip",
+            operationId = "downloadAiFiles")
+    ResourceGeneration downloadFiles(
+            @Parameter(description = "request", required = true) DownloadAiFilesRequest request);
+
+    @POST
     @Path("/getAttachmentData")
     @Operation(
             summary = "Get a page of attachment table data",

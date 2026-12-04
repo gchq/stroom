@@ -437,6 +437,7 @@ Needs: View (document)
 - jq: same
 - ls: same
 - memory: same
+- offer_downloads: same
 - pipeline: same
 - propose_timeline_dashboard: same
 - read_file: same

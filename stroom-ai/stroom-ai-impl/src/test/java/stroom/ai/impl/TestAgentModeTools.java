@@ -38,6 +38,7 @@ import stroom.ai.shared.AiMessageType;
 import stroom.ai.shared.AskStroomAiConfig;
 import stroom.ai.shared.TableAnalysisConfig;
 import stroom.cluster.api.ClusterNodeManager;
+import stroom.config.common.UriFactory;
 import stroom.config.global.api.GlobalConfigReader;
 import stroom.dashboard.impl.DashboardService;
 import stroom.dashboard.impl.script.ScriptStore;
@@ -165,6 +166,8 @@ class TestAgentModeTools {
             Map.entry("document_documentation", false),
             Map.entry("folder_contents", false),
             Map.entry("gantt_chart", false),
+            // Only offers the user files to download: their click downloads them.
+            Map.entry("offer_downloads", false),
             Map.entry("get_instructions", false),
             // Saves its snapshot of the tab's results to the workspace, which querying needs.
             Map.entry("current_results", false),
@@ -236,6 +239,7 @@ class TestAgentModeTools {
             bind(DashboardBuilder.class).toInstance(Mockito.mock(DashboardBuilder.class));
             bind(StroomQlSources.class).toInstance(Mockito.mock(StroomQlSources.class));
             bind(ResourceStore.class).toInstance(Mockito.mock(ResourceStore.class));
+            bind(UriFactory.class).toInstance(Mockito.mock(UriFactory.class));
             bind(Store.class).toInstance(Mockito.mock(Store.class));
             bind(SecurityContext.class).toInstance(securityContext);
             bind(TableSummariser.class).toInstance(Mockito.mock(TableSummariser.class));

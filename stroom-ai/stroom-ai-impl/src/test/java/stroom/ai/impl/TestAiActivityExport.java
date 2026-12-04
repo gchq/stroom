@@ -16,8 +16,13 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadKind;
+import stroom.ai.impl.downloads.DownloadOffer;
+import stroom.ai.impl.downloads.DownloadOffers;
 import stroom.ai.shared.AiChartMarkers;
 import stroom.ai.shared.AiChatMessage;
+import stroom.ai.shared.AiDownloadMarkers;
 import stroom.ai.shared.AiMessageType;
 import stroom.util.json.JsonUtil;
 
@@ -91,6 +96,24 @@ class TestAiActivityExport {
         // A record stored before charts were kept reads with none.
         assertThat(AiActivityExport.charts(List.of(message(AiMessageType.TOOL_RESULT,
                 "{\"callId\":\"1\",\"tool\":\"x\",\"text\":\"\\\"charts\\\"\"}")))).isEmpty();
+    }
+
+    @Test
+    void anAnswersDownloadOffersAreDownloadedAsAPlainListOfTheFilesNames() {
+        final DownloadOffer offer = new DownloadOffer("ab12", 1, null, List.of(
+                new DownloadFile("/outputs/q.md", "Event counts.csv", DownloadKind.TABLE, 10, 2L, null, "h", null),
+                new DownloadFile("/outputs/f.md", "Findings.md", DownloadKind.DOCUMENT, 10, null, 1, "h", null)));
+        final List<AiChatMessage> messages = List.of(message(AiMessageType.TOOL_RESULT,
+                JsonUtil.writeValueAsString(new ToolResultRecord("1", "offer_downloads", false,
+                        "Put [downloads:ab12] on a line of its own", null, 40, 1, null, null, offer), false)));
+
+        final Map<String, List<String>> downloads = DownloadOffers.namesById(messages);
+
+        assertThat(downloads).isEqualTo(Map.of("ab12", List.of("Event counts.csv", "Findings.md")));
+        assertThat(AiActivityExport.answer("Here they are:\n\n[downloads:ab12]\n\n[downloads:gone]", Map.of(),
+                downloads))
+                .isEqualTo("Here they are:\n\n\n\nFiles offered for download:\n\n- Event counts.csv\n"
+                           + "- Findings.md\n\n\n\n" + AiDownloadMarkers.NOT_AVAILABLE);
     }
 
     private static AiChatMessage message(final AiMessageType type, final String text) {

@@ -34,6 +34,7 @@ import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.shared.AskStroomAiConfig;
 import stroom.ai.shared.TableAnalysisConfig;
 import stroom.cluster.api.ClusterNodeManager;
+import stroom.config.common.UriFactory;
 import stroom.config.global.api.GlobalConfigReader;
 import stroom.dashboard.impl.DashboardService;
 import stroom.dashboard.impl.script.ScriptStore;
@@ -109,6 +110,7 @@ public final class BuiltInToolsTestWiring {
                 bind(DashboardBuilder.class).toInstance(Mockito.mock(DashboardBuilder.class));
                 bind(StroomQlSources.class).toInstance(Mockito.mock(StroomQlSources.class));
                 bind(ResourceStore.class).toInstance(Mockito.mock(ResourceStore.class));
+                bind(UriFactory.class).toInstance(Mockito.mock(UriFactory.class));
                 bind(Store.class).toInstance(Mockito.mock(Store.class));
                 bind(SecurityContext.class).toInstance(Mockito.mock(SecurityContext.class));
                 bind(TableSummariser.class).toInstance(Mockito.mock(TableSummariser.class));
