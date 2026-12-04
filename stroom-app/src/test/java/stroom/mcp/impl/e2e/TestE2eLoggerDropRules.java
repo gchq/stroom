@@ -69,11 +69,12 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
              {"path": "EventSource/Generator", "value": "Platform"},
              {"path": "EventSource/Device/HostName", "field": "host"}]""";
 
-    // B, appender_ref recorded as the build's source type field (the survey offers it): the drop rule's condition
-    // on it is refused for that, said in refused (each proposal recorded on its own merits since 2026-12-03); the
-    // held event the string cut leaves unreadable on its long records is no longer a reason to refuse it.
+    // B, appender_ref recorded as the build's source type field (the survey offers it), in a group of four source
+    // types: the drop rule's condition on it is recorded, said as worth a look (decided 2026-12-04, lane cat: a
+    // condition on the source type field is allowed in a group of several source types, refused in a group of one);
+    // the held event the string cut leaves unreadable on its long records is no longer a reason to refuse it.
     @Test
-    void aDropRuleOnTheAppenderRecordedAsTheSourceTypeFieldIsRefusedSayingWhy() {
+    void aDropRuleOnTheAppenderRecordedAsTheSourceTypeFieldIsWorthALookInAGroupOfSeveral() {
         final String build = "drop-src-1";
         final String feed = "E2E-DROP-SRC";
         createFeed("drop-src-raw", feed);
@@ -92,10 +93,11 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
         assertThat(proposedText(build, raw, catalogue())).contains("\"recorded\":true");
 
         final String reply = proposedText(build, raw, List.of(dropRule()));
-        assertThat(reply).contains("\"recorded\":false");
-        assertThat(refusedOf(reply, DROP_RULE)).as("why the drop rule is refused").singleElement().asString()
-                .contains("event.appender_ref",
-                        "the build's source type field (event>appender_ref, recorded by the survey");
+        assertThat(reply).contains("\"recorded\":true");
+        assertThat(problemsOf(reply, DROP_RULE)).as("the drop rule not refused").isEmpty();
+        assertThat(worthALookOf(reply, DROP_RULE)).as("why the drop rule is worth a look").anySatisfy(note ->
+                assertThat(String.valueOf(note)).contains("event.appender_ref", "the build's source type field",
+                        "allowed in this group of 4 source types"));
     }
 
     // B, a feed of one source: the drop rule's condition on the appender inside the held event, recorded but worth
@@ -302,15 +304,6 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
         return list(checkOf(result), "problems").stream()
                 .filter(problem -> typeId.equals(problem.get("type_id")))
                 .map(problem -> String.valueOf(problem.get("problem")))
-                .toList();
-    }
-
-    // Why a catalogue answer says one proposal (by its TypeId) was refused.
-    private static List<String> refusedOf(final String reply, final String typeId) {
-        final Map<String, Object> result = (Map<String, Object>) ToolJson.loads(reply);
-        return list(result, "refused").stream()
-                .filter(refused -> typeId.equals(refused.get("type_id")))
-                .map(refused -> String.valueOf(refused.get("why")))
                 .toList();
     }
 
