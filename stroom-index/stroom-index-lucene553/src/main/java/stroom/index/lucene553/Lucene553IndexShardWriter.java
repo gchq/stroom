@@ -104,6 +104,7 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
     private final AtomicInteger documentCount;
 
     private final long creationTime;
+    private volatile String writerId;
     private volatile int maxDocumentCount;
 
     private final AtomicBoolean open = new AtomicBoolean();
@@ -493,7 +494,8 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
             LOGGER.debug(() -> String.format("Documents written %s (%s)",
                     documentCount,
                     ModelStringUtil.formatDurationString(commitDurationMs)));
-            indexShardDao.update(indexShardId, documentCount, commitDurationMs, commitMs, fileSize);
+            // No lease, as 5.5.3 shards are only read and no writer is opened on one.
+            indexShardDao.update(indexShardId, documentCount, commitDurationMs, commitMs, fileSize, null);
         }
     }
 
@@ -505,6 +507,17 @@ class Lucene553IndexShardWriter implements IndexShardWriter {
     @Override
     public long getCreationTime() {
         return creationTime;
+    }
+
+    @Override
+    public String getWriterId() {
+        return writerId;
+    }
+
+    @Override
+    public void setWriterId(final String writerId) {
+        // Kept only to meet the interface, as 5.5.3 shards are only read and no writer is opened on one.
+        this.writerId = writerId;
     }
 
     @Override
