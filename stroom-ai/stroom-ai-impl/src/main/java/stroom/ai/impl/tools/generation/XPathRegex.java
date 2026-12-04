@@ -16,6 +16,9 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.util.xml.SaxonPolicy;
+import stroom.util.xml.SaxonSecurity;
+
 import net.sf.saxon.Configuration;
 import net.sf.saxon.regex.ARegularExpression;
 import net.sf.saxon.regex.UnicodeString;
@@ -36,8 +39,9 @@ import java.util.regex.Pattern;
 /// doesn't open a non-capturing `(?:` group, is one. XPath has no named groups and no lookaround.
 public final class XPathRegex {
 
-    // Compiling a regex reads nothing from the configuration but its defaults, so one is shared.
-    private static final Configuration CONFIGURATION = new Configuration();
+    // Compiling a regex reads nothing from the configuration but its defaults, so one is shared. Secured to read
+    // nothing, as all Stroom code makes it.
+    private static final Configuration CONFIGURATION = SaxonSecurity.newConfiguration(SaxonPolicy.LOCKED);
     private static final String HOST_LANGUAGE = "XP30";
     // Named groups and lookaround, which XPath has not.
     private static final Pattern LOOKAROUND = Pattern.compile(

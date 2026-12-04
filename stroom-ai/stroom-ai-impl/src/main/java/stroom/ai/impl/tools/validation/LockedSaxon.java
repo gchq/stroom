@@ -16,6 +16,9 @@
 
 package stroom.ai.impl.tools.validation;
 
+import stroom.util.xml.SaxonPolicy;
+import stroom.util.xml.SaxonSecurity;
+
 import net.sf.saxon.Configuration;
 import net.sf.saxon.lib.EnvironmentVariableResolver;
 import net.sf.saxon.lib.Feature;
@@ -102,7 +105,9 @@ public final class LockedSaxon {
     ///
     /// @return A new locked-down processor.
     static Processor newLocked() {
-        final Processor processor = new Processor(false);
+        // Stroom's secured processor (no transform(), saxon:doc() or class loading by name, nothing read), with
+        // the lock-downs below on top of it.
+        final Processor processor = SaxonSecurity.newProcessor(SaxonPolicy.LOCKED);
         final Configuration config = processor.getUnderlyingConfiguration();
         config.setConfigurationProperty(Feature.ALLOW_EXTERNAL_FUNCTIONS, false);
         // Saxon's regex engine checks no time limit (it copies the text before matching it); its backtracking

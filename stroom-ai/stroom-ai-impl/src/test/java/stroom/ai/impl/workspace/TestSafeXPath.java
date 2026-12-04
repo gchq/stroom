@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -180,6 +181,20 @@ class TestSafeXPath {
     }
 
     @Test
+    void testStroomsSandboxRefusesAClassACollationNames() throws IOException {
+        // compare() passes the function check; Stroom's secured Saxon still creates no class a collation URI names.
+        CreatedMarker.created = false;
+        final String expression = "string(compare('a', 'b', 'http://saxon.sf.net/collation?class="
+                                  + CreatedMarker.class.getName() + "'))";
+        assertThatThrownBy(() -> evaluate("<a/>", expression, Map.of(), false))
+                .isInstanceOf(WorkspaceException.class);
+        assertThat(CreatedMarker.created).isFalse();
+        // Nor has it transform(), were the function check passed.
+        assertThatThrownBy(() -> SafeXPath.compileWithoutFunctionCheck("transform(map{})", Map.of()))
+                .isInstanceOf(WorkspaceException.class);
+    }
+
+    @Test
     void testBadExpressions() {
         assertThatThrownBy(() -> SafeXPath.compile("//[", Map.of())).hasMessageContaining("not a valid XPath");
         assertThatThrownBy(() -> SafeXPath.compile("", Map.of())).isInstanceOf(WorkspaceException.class);
@@ -195,5 +210,24 @@ class TestSafeXPath {
         final List<String> results = new ArrayList<>();
         SafeXPath.evaluate(SafeXPath.compile(expression, namespaces), SafeXPath.parse(file), asXml, results::add);
         return results;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Notes whether Saxon created it, as a collation URI's class.
+    public static class CreatedMarker implements Comparator<Object> {
+
+        private static volatile boolean created;
+
+        public CreatedMarker() {
+            created = true;
+        }
+
+        @Override
+        public int compare(final Object o1, final Object o2) {
+            return 0;
+        }
     }
 }

@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import javax.xml.transform.stream.StreamSource;
 
@@ -110,6 +111,29 @@ class TestLockedSaxon {
         assertThat(LockedSaxon.regex("ABC", "i").containsMatch("xabc")).isTrue();
     }
 
+    @Test
+    void testStroomsSandboxIsUnderTheLockDowns() {
+        // Stroom's secured Saxon has no transform(), which runs another XSLT with a configuration of its own, no
+        // saxon:doc(), and creates no class a collation URI names.
+        CreatedMarker.created = false;
+        final String naming = "string(compare('a', 'b', 'http://saxon.sf.net/collation?class="
+                              + CreatedMarker.class.getName() + "'))";
+        assertThatThrownBy(() -> evaluate(naming)).isInstanceOf(SaxonApiException.class);
+        assertThatThrownBy(() -> transform(naming)).isInstanceOf(SaxonApiException.class);
+        assertThat(CreatedMarker.created).isFalse();
+        for (final String expression : List.of("transform(map{})", "Q{http://saxon.sf.net/}doc('a.xml', map{})")) {
+            assertThatThrownBy(() -> LockedSaxon.xpath(null).compile(expression))
+                    .as(expression)
+                    .isInstanceOf(SaxonApiException.class);
+            assertThatThrownBy(() -> transform(expression))
+                    .as(expression)
+                    .isInstanceOf(SaxonApiException.class);
+        }
+        // The processor the XSLT checks register Stroom's functions on is secured too.
+        assertThatThrownBy(() -> LockedSaxon.newLocked().newXPathCompiler().compile("transform(map{})"))
+                .isInstanceOf(SaxonApiException.class);
+    }
+
     private String secretFile() throws IOException {
         final Path path = dir.resolve("secret.txt");
         Files.writeString(path, "the-secret");
@@ -167,6 +191,25 @@ class TestLockedSaxon {
                     return new StringValue("hello");
                 }
             };
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Notes whether Saxon created it, as a collation URI's class.
+    public static class CreatedMarker implements Comparator<Object> {
+
+        private static volatile boolean created;
+
+        public CreatedMarker() {
+            created = true;
+        }
+
+        @Override
+        public int compare(final Object o1, final Object o2) {
+            return 0;
         }
     }
 }

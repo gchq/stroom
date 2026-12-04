@@ -18,6 +18,8 @@ package stroom.ai.impl.workspace;
 
 import stroom.util.shared.NullSafe;
 import stroom.util.xml.SAXParserFactoryFactory;
+import stroom.util.xml.SaxonPolicy;
+import stroom.util.xml.SaxonSecurity;
 
 import net.sf.saxon.Configuration;
 import net.sf.saxon.lib.EnvironmentVariableResolver;
@@ -78,7 +80,9 @@ public final class SafeXPath {
     }
 
     private static Processor createProcessor() {
-        final Processor processor = new Processor(false);
+        // Stroom's secured processor (no transform(), saxon:doc() or class loading by name, nothing read), with
+        // the lock-downs below on top of it.
+        final Processor processor = SaxonSecurity.newProcessor(SaxonPolicy.LOCKED);
         final Configuration config = processor.getUnderlyingConfiguration();
         config.setConfigurationProperty(Feature.ALLOW_EXTERNAL_FUNCTIONS, false);
         config.setConfigurationProperty(Feature.XINCLUDE, false);

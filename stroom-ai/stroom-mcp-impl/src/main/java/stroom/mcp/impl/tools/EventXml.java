@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.streams.StreamSummaries;
+import stroom.ai.impl.tools.validation.XmlTrees;
 
 import org.w3c.dom.Attr;
 import org.w3c.dom.Document;
@@ -39,7 +40,6 @@ import javax.xml.XMLConstants;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerException;
-import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
@@ -205,8 +205,7 @@ final class EventXml {
 
     private static String serialise(final Document document) {
         try {
-            final TransformerFactory factory = TransformerFactory.newInstance();
-            final Transformer transformer = factory.newTransformer();
+            final Transformer transformer = XmlTrees.newSerialiser();
             transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
             final StringWriter writer = new StringWriter();
             transformer.transform(new DOMSource(document), new StreamResult(writer));

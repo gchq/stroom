@@ -19,7 +19,10 @@ package stroom.ai.impl.tools.validation;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
+import stroom.util.xml.SaxonPolicy;
+import stroom.util.xml.SaxonSecurity;
 
+import net.sf.saxon.jaxp.SaxonTransformerFactory;
 import org.w3c.dom.Attr;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -45,8 +48,8 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerConfigurationException;
 import javax.xml.transform.TransformerException;
-import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 
@@ -65,6 +68,9 @@ public final class XmlTrees {
     public static final String XML_1_1 = "1.1";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(XmlTrees.class);
+    // Saxon secured to read nothing, as all Stroom code makes it; it only copies a tree to text here.
+    private static final SaxonTransformerFactory SERIALISERS = SaxonSecurity.newTransformerFactory(
+            SaxonPolicy.LOCKED);
 
     private XmlTrees() {
         // Static only.
@@ -282,7 +288,7 @@ public final class XmlTrees {
     /// @return It as XML text.
     public static String serialise(final Node node, final String xmlVersion) {
         try {
-            final Transformer transformer = TransformerFactory.newInstance().newTransformer();
+            final Transformer transformer = newSerialiser();
             if (XML_1_1.equals(xmlVersion)) {
                 transformer.setOutputProperty(OutputKeys.VERSION, XML_1_1);
                 transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "no");
@@ -295,6 +301,13 @@ public final class XmlTrees {
         } catch (final TransformerException e) {
             throw new IllegalStateException("Unable to write XML: " + e.getMessage(), e);
         }
+    }
+
+    /// @return A new transformer that copies a tree as it is, e.g. a DOM node to text, with Saxon secured so it reads
+    /// nothing outside what it is given.
+    /// @throws TransformerConfigurationException if one can't be made.
+    public static Transformer newSerialiser() throws TransformerConfigurationException {
+        return SERIALISERS.newTransformer();
     }
 
     private static DocumentBuilderFactory factory() throws ParserConfigurationException {

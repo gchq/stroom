@@ -21,6 +21,8 @@ import stroom.ai.impl.workspace.SafeXPath;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.util.shared.NullSafe;
+import stroom.util.xml.SaxonPolicy;
+import stroom.util.xml.SaxonSecurity;
 
 import net.sf.saxon.s9api.Axis;
 import net.sf.saxon.s9api.DocumentBuilder;
@@ -93,7 +95,8 @@ final class XsltLookupAnalyser {
     private static final Set<String> CASE_FUNCTIONS = Set.of("upper-case", "lower-case");
     private static final Set<String> IDENTITY_FUNCTIONS = Set.of("string", "xs:string", "normalize-space",
             "data", "fn:string", "fn:normalize-space");
-    private static final Processor PROCESSOR = new Processor(false);
+    // Only parses XSLT text; secured to read nothing, as all Stroom code makes it.
+    private static final Processor PROCESSOR = SaxonSecurity.newProcessor(SaxonPolicy.LOCKED);
 
     private final IncludeResolver includeResolver;
     private final Map<String, Optional<Stylesheet>> includes = new LinkedHashMap<>();
