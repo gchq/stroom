@@ -426,10 +426,11 @@ class TestDataPipelineTools {
         Mockito.verify(queryService, Mockito.times(2)).search(requests.capture());
         assertThat(requests.getAllValues().get(1).getQueryKey()).isEqualTo(queryKey);
         assertThat(requests.getAllValues().getFirst().isStoreHistory()).isFalse();
-        // A query without a limit is given one, and told so.
+        // A query without a limit is given one (a grouping query's), and told so.
         assertThat(requests.getAllValues().getFirst().getQuery())
-                .isEqualTo("from \"My View\" limit 10000\nselect Host, count() as N group by Host");
-        assertThat(result).contains("The query had no limit, so 'limit 10000'");
+                .isEqualTo("from \"My View\" limit 1000000\nselect Host, count() as N group by Host");
+        assertThat(result).contains("The query had no limit, so 'limit 1000000' (the most rows a query that groups "
+                                    + "may return here)");
         // The search is removed once its results are written.
         Mockito.verify(agentSearches).destroy(queryKey);
         // All the rows the limit allows are downloaded, not just the few the search was polled for.
