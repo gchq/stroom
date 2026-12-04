@@ -141,6 +141,13 @@ public final class ToolTestFixture {
                     written.put(path.path(), Files.readString(invocation.getArgument(2), StandardCharsets.UTF_8));
                     return 1;
                 });
+        // A query's results, held to their own cap (run_stroomql).
+        Mockito.when(workspace.writeQueryResult(Mockito.anyInt(), Mockito.any(WorkspacePath.class),
+                Mockito.any(Path.class), Mockito.any())).thenAnswer(invocation -> {
+                    final WorkspacePath path = invocation.getArgument(1);
+                    written.put(path.path(), Files.readString(invocation.getArgument(2), StandardCharsets.UTF_8));
+                    return 1;
+                });
         Mockito.when(workspace.write(Mockito.anyInt(), Mockito.any(WorkspacePath.class), Mockito.anyString(),
                 Mockito.any())).thenAnswer(invocation -> {
                     final WorkspacePath path = invocation.getArgument(1);
