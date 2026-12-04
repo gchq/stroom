@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.timeline.TimelineDashboardPlan;
 import stroom.ai.impl.vis.VisualisationPlan;
 import stroom.dashboard.shared.DashboardDoc;
+import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.explorer.shared.ExplorerConstants;
 import stroom.pipeline.shared.PipelineDoc;
@@ -127,6 +128,12 @@ public class UserActions {
     /// from Stroom's own propose_timeline_dashboard tool). The record's `doc` is the folder, `name` the Data
     /// Connection's name, `request` the plan ([TimelineDashboardPlan]) as JSON.
     public static final String CREATE_TIMELINE_DASHBOARD = "create_timeline_dashboard";
+    /// Opens Stroom's New Dictionary dialog with a suggested name; once created, the dictionary is given the words
+    /// (only from Stroom's own propose_dictionary tool). The words are in `request`, one a line, the name in `name`.
+    public static final String CREATE_DICTIONARY = "create_dictionary";
+    /// New words the agent proposed (only from Stroom's own propose_dictionary tool) for the user's open Dictionary,
+    /// which the button puts in its editor in place of its own words (unsaved) and can undo.
+    public static final String APPLY_DICTIONARY_CHANGE = "apply_dictionary_change";
     /// The most Visualisations one create_visualisations button creates.
     static final int MAX_VISUALISATIONS = 12;
     // The most charts a dashboard change gives their current settings: as many as it can add or change.
@@ -295,6 +302,12 @@ public class UserActions {
                         : Optional.empty();
                 case APPLY_QUERY_CHANGE -> builtIn.contains(map)
                         ? queryChange(id, map, expiresMs)
+                        : Optional.empty();
+                case CREATE_DICTIONARY -> builtIn.contains(map)
+                        ? createDictionary(id, map, expiresMs)
+                        : Optional.empty();
+                case APPLY_DICTIONARY_CHANGE -> builtIn.contains(map)
+                        ? dictionaryChange(id, map, expiresMs)
                         : Optional.empty();
                 case APPLY_DASHBOARD_CHANGE -> builtIn.contains(map)
                         ? dashboardChange(id, map, expiresMs)
@@ -479,6 +492,82 @@ public class UserActions {
                 .expiresMs(expiresMs)
                 .name(name)
                 .build());
+    }
+
+    /// A button that opens Stroom's New Dictionary dialog with the suggested name, for a dictionary of the words
+    /// propose_dictionary read from a table. The button says how many words there are and the first few.
+    private Optional<UserActionRecord> createDictionary(final String id, final Map<?, ?> map, final long expiresMs) {
+        final String name = NullSafe.get(string(map.get("name")), String::strip);
+        final String words = string(map.get("request"));
+        if (name == null || name.isEmpty() || name.length() > MAX_NAME_CHARS || hasControlCharacters(name)
+            || words == null || words.isBlank() || words.length() > MAX_CODE_CHARS) {
+            return Optional.empty();
+        }
+        final String description = NullSafe.get(string(map.get("description")), String::strip);
+        final String warning = NullSafe.get(string(map.get("warning")), String::strip);
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(CREATE_DICTIONARY)
+                .label(truncate("Create dictionary '" + name + "' with " + wordCount(words) + " words: "
+                                + NullSafe.string(string(map.get("first"))), MAX_DETAILS_CHARS))
+                .details(NullSafe.isBlankString(description)
+                        ? null
+                        : truncate(description, MAX_DETAILS_CHARS))
+                .warning(NullSafe.isBlankString(warning)
+                        ? null
+                        : truncate(warning, MAX_DETAILS_CHARS))
+                .request(words)
+                .expiresMs(expiresMs)
+                .name(name)
+                .build());
+    }
+
+    /// A button that puts new words in the editor of the user's open Dictionary in place of its own words, for a
+    /// Dictionary that exists and the user may view. Applying it needs Edit, which is checked when the user clicks
+    /// it. The code change it holds has no pipeline or element; its counts are of words added and removed.
+    private Optional<UserActionRecord> dictionaryChange(final String id, final Map<?, ?> map, final long expiresMs) {
+        final DocRef named = docRef(map.get("doc"));
+        final String proposed = string(map.get("request"));
+        final String base = string(map.get("base"));
+        final String baseHash = string(map.get("base_hash"));
+        if (named == null || !DictionaryDoc.TYPE.equals(named.getType())
+            || proposed == null || proposed.isBlank() || proposed.length() > MAX_CODE_CHARS
+            || base == null || base.length() > MAX_CODE_CHARS
+            || baseHash == null || !HASH_PATTERN.matcher(baseHash).matches()) {
+            return Optional.empty();
+        }
+        final DocRef doc = lookup.find(named).orElse(null);
+        if (doc == null) {
+            return Optional.empty();
+        }
+        final int added = Objects.requireNonNullElse(count(map.get("added")), 0);
+        final int removed = Objects.requireNonNullElse(count(map.get("removed")), 0);
+        final String summary = NullSafe.get(string(map.get("summary")), String::strip);
+        final String warning = NullSafe.get(string(map.get("warning")), String::strip);
+        final String label = "Replace the words of Dictionary '" + doc.getName() + "' with " + wordCount(proposed)
+                             + " words (+" + added + " −" + removed + "): "
+                             + NullSafe.string(string(map.get("first")));
+        return Optional.of(UserActionRecord.builder()
+                .id(id)
+                .action(APPLY_DICTIONARY_CHANGE)
+                .label(truncate(label, MAX_DETAILS_CHARS))
+                .details(NullSafe.isBlankString(summary)
+                        ? null
+                        : truncate(summary, MAX_DETAILS_CHARS))
+                .warning(NullSafe.isBlankString(warning)
+                        ? null
+                        : truncate(warning, MAX_DETAILS_CHARS))
+                .doc(doc)
+                .request(proposed)
+                .expiresMs(expiresMs)
+                .codeChange(new UserActionRecord.CodeChange(null, null, base, baseHash.toLowerCase(Locale.ROOT),
+                        string(map.get("snapshot_hash")), added, removed))
+                .build());
+    }
+
+    // How many words there are, one a line, as Stroom reads a dictionary's words: blank lines aren't words.
+    private static long wordCount(final String words) {
+        return words.lines().filter(line -> !line.isBlank()).count();
     }
 
     /// A button that opens Stroom's New Dashboard dialog with the suggested name, for a dashboard built from a query

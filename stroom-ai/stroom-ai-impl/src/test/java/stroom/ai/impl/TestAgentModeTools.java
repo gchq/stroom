@@ -180,6 +180,8 @@ class TestAgentModeTools {
             Map.entry("propose_dashboard", false),
             // Only offers the user a button: the user applies the change to the Query's editor, unsaved.
             Map.entry("propose_query_change", false),
+            // Only offers the user a button: the user creates the dictionary, or applies the words unsaved.
+            Map.entry("propose_dictionary", false),
             Map.entry("list_visualisations", false),
             // Only offers the user a button: the user creates the visualisation, added to the dashboard unsaved.
             Map.entry("propose_visualisation", false),

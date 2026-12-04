@@ -226,6 +226,76 @@ class TestUserActionService {
     }
 
     @Test
+    void createDictionaryLetsTheBrowserOpenTheNewDictionaryDialogWithTheWordsWithoutCreatingAnything() {
+        storeResult(UserActionRecord.builder()
+                .id("d1")
+                .action(UserActions.CREATE_DICTIONARY)
+                .label("Create dictionary 'Top hosts' with 2 words")
+                .name("Top hosts")
+                .request("fw1\nfw2\n")
+                .expiresMs(Long.MAX_VALUE)
+                .build());
+
+        final AiUserActionResult result = service.doUserAction(CHAT, MESSAGE, "d1");
+
+        assertThat(result.isDone()).isTrue();
+        assertThat(result.getCreateDictionaryName()).isEqualTo("Top hosts");
+        assertThat(result.getCreateDictionaryWords()).isEqualTo("fw1\nfw2\n");
+        // The button can be used again (e.g. after the dialog was cancelled), so the result isn't changed.
+        Mockito.verify(aiDao, Mockito.never()).compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(),
+                Mockito.anyString());
+        Mockito.verify(auditLog).userAction(Mockito.eq(ToolSession.chat(CHAT)),
+                Mockito.eq(UserActions.CREATE_DICTIONARY), Mockito.anyString(),
+                Mockito.eq("Opened the New Dictionary dialog"), Mockito.eq(true));
+    }
+
+    @Test
+    void aDictionaryChangeIsAppliedAndUndoneAsACodeChangeIsWithEditOnTheDictionary() {
+        final DocRef dictionary = new DocRef("Dictionary", "7c1d3c2e-8f4a-4b9c-a1d2-3e4f5a6b7c8d", "Top hosts");
+        Mockito.when(lookup.find(dictionary)).thenReturn(Optional.of(dictionary));
+        Mockito.when(lookup.canEdit(dictionary)).thenReturn(true);
+        storeResult(dictionaryChange(dictionary, Status.PENDING));
+
+        final AiUserActionResult applied = service.doUserAction(CHAT, MESSAGE, "dict-1");
+
+        assertThat(applied.isDone()).isTrue();
+        assertThat(applied.getMessage()).isEqualTo("Applied, not saved");
+        Mockito.verify(auditLog).processed(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq(dictionary),
+                Mockito.eq(UserActionService.APPLY_DICTIONARY_COMMAND),
+                Mockito.eq("the words of Dictionary 'Top hosts'"),
+                Mockito.eq("Applied a proposed change, not saved: +1 −1 words"), Mockito.eq(true));
+        Mockito.verify(aiService).storeMessage(Mockito.eq(CHAT), Mockito.eq(AiMessageType.STEER_MESSAGE),
+                Mockito.eq("(With a button in the chat) I applied the proposed change to the words of Dictionary "
+                           + "'Top hosts' (+1 −1 words). It is not saved."));
+
+        // Without Edit, it isn't applied.
+        Mockito.when(lookup.canEdit(dictionary)).thenReturn(false);
+        storeResult(dictionaryChange(dictionary, Status.PENDING));
+        assertThat(service.doUserAction(CHAT, MESSAGE, "dict-1").isDone()).isFalse();
+
+        // Once applied, it can be undone.
+        Mockito.when(lookup.canEdit(dictionary)).thenReturn(true);
+        storeResult(dictionaryChange(dictionary, Status.DONE));
+        assertThat(service.undoUserAction(CHAT, MESSAGE, "dict-1").isDone()).isTrue();
+        Mockito.verify(auditLog).processed(Mockito.eq(ToolSession.chat(CHAT)), Mockito.eq(dictionary),
+                Mockito.eq(UserActionService.UNDO_DICTIONARY_COMMAND), Mockito.anyString(), Mockito.anyString(),
+                Mockito.eq(true));
+    }
+
+    private static UserActionRecord dictionaryChange(final DocRef dictionary, final Status status) {
+        return UserActionRecord.builder()
+                .id("dict-1")
+                .action(UserActions.APPLY_DICTIONARY_CHANGE)
+                .label("Replace the words of Dictionary 'Top hosts'")
+                .doc(dictionary)
+                .request("fw1\nweb2\n")
+                .expiresMs(Long.MAX_VALUE)
+                .status(status)
+                .codeChange(new UserActionRecord.CodeChange(null, null, "fw1\nweb1\n", "0".repeat(64), "h", 1, 1))
+                .build();
+    }
+
+    @Test
     void createQueryIsRefusedOnceTheUserCanNoLongerRunTheQuery() {
         final String query = "from \"Windows events\" select User";
         Mockito.when(lookup.usableDataSource(query)).thenReturn(Optional.empty());

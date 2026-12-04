@@ -121,6 +121,7 @@ public final class ToolSummaries {
             Map.entry("propose_annotation", "Adds evidence, comments and changes to a case, as the user approves."),
             Map.entry("propose_query", "Offers the user a button to create a query."),
             Map.entry("propose_query_change", "Proposes a change to a query, for the user to accept."),
+            Map.entry("propose_dictionary", "Offers the user a button to create or replace a dictionary's words."),
             Map.entry("propose_visualisation",
                     "Plans a chart of a table and offers a button to create it on the dashboard."),
             Map.entry("read_annotation", "Reads a case (an annotation), or finds cases by words or assignee."),

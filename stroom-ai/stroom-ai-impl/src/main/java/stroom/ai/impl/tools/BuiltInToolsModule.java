@@ -48,6 +48,7 @@ import stroom.ai.impl.tools.propose.PreviewExtractionTool;
 import stroom.ai.impl.tools.propose.ProposeCodeChangeTool;
 import stroom.ai.impl.tools.propose.ProposeDashboardChangeTool;
 import stroom.ai.impl.tools.propose.ProposeDashboardTool;
+import stroom.ai.impl.tools.propose.ProposeDictionaryTool;
 import stroom.ai.impl.tools.propose.ProposeDocumentationChangeTool;
 import stroom.ai.impl.tools.propose.ProposeExtractionPipelineTool;
 import stroom.ai.impl.tools.propose.ProposeInstructionsTool;
@@ -152,6 +153,7 @@ public class BuiltInToolsModule extends AbstractModule {
                 .addBinding(ProposeQueryTool.class)
                 .addBinding(ProposeDashboardTool.class)
                 .addBinding(ProposeQueryChangeTool.class)
+                .addBinding(ProposeDictionaryTool.class)
                 .addBinding(ProposeCodeChangeTool.class)
                 .addBinding(StreamMetaTool.class)
                 .addBinding(ProcessorTasksTool.class)

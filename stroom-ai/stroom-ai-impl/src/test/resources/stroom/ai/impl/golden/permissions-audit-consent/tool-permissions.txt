@@ -300,6 +300,14 @@ Needs: View (document), Use (document)
 - nothing: REFUSED or limited: You don't have permission to view this document.
 - admin: runs (the same as with everything)
 
+## propose_dictionary {"path":"/outputs/a.csv","column":"UserId","replace":true}
+Needs: View (document), Edit (document)
+- everything: runs: Read 1 word from column 'UserId' (1 row): 'alice'. The user has been shown an 'Apply to dictionary' button for Dictionary 'Test words': 1 word in place of its 1 own word (1 added, 1 removed); any word…
+- without View (document): REFUSED or limited: You don't have permission to view this document.
+- without Edit (document): REFUSED or limited: The user can't edit Dictionary 'Test words', so its words can't be replaced. Leave out replace to offer a new Dictionary instead.
+- nothing: REFUSED or limited: You don't have permission to view this document.
+- admin: runs (the same as with everything)
+
 ## propose_code_change {"code":"<xsl:stylesheet version=\"2.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"\n                xmlns:stroom=\"stroom\">\n  <xsl:template match=\"/\">\n    <xsl:value-of select=\"stroom:lookup('HOST_TO_LOCATION', 'host2')\"/>\n  </xsl:template>\n</xsl:stylesheet>\n","element":"xsltFilter","summary":"Look up host2."}
 Needs: View (document)
 - everything: runs: The user has been shown the change to XSLT 'Test XSLT' in element 'xsltFilter' (+1 −1 lines, in 1 place(s)) as a diff, with a 'Review and apply' button. Nothing changes until they apply it to the elem…

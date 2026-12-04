@@ -43,6 +43,7 @@
 - propose_code_change (read-only, reads untrusted content): RUN in every situation
 - propose_dashboard (read-only, reads untrusted content): RUN in every situation
 - propose_dashboard_change (read-only, reads untrusted content): RUN in every situation
+- propose_dictionary (read-only, reads untrusted content): RUN in every situation
 - propose_documentation_change (read-only, reads untrusted content): RUN in every situation
 - propose_extraction_pipeline (read-only, reads untrusted content): RUN in every situation
 - propose_instructions (read-only, reads untrusted content): RUN in every situation

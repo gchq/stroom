@@ -83,6 +83,7 @@ class TestToolPermissionMatrix {
             new Case("propose_query", null, List.of(Need.USE)),
             new Case("propose_dashboard", null, List.of(Need.USE)),
             new Case("propose_query_change", null, List.of(Need.VIEW, Need.USE)),
+            new Case("propose_dictionary", null, List.of(Need.VIEW, Need.EDIT)),
             new Case("propose_code_change", null, List.of(Need.VIEW)),
             new Case("propose_dashboard_change", null, List.of(Need.VIEW)),
             new Case("propose_extraction_pipeline", null, List.of(Need.VIEW)),
@@ -263,7 +264,8 @@ class TestToolPermissionMatrix {
         VIEW_DATA("View Data", AppPermission.VIEW_DATA_PERMISSION, null),
         STEPPING("Stepping", AppPermission.STEPPING_PERMISSION, null),
         VIEW("View (document)", null, DocumentPermission.VIEW),
-        USE("Use (document)", null, DocumentPermission.USE);
+        USE("Use (document)", null, DocumentPermission.USE),
+        EDIT("Edit (document)", null, DocumentPermission.EDIT);
 
         private final String label;
         private final AppPermission appPermission;

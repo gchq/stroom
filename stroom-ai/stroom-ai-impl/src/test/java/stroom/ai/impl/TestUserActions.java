@@ -109,6 +109,74 @@ class TestUserActions {
     }
 
     @Test
+    void aCreateDictionaryButtonIsOnlyOfferedByStroomsOwnToolsSayingItsWordCountAndFirstWords() {
+        final Map<String, Object> create = new HashMap<>();
+        create.put("id", "d1");
+        create.put("action", UserActions.CREATE_DICTIONARY);
+        create.put("name", "Top hosts");
+        create.put("request", "fw1\nfw2\nweb1\n");
+        create.put("first", "'fw1', 'fw2', 'web1'");
+        create.put("description", "The 3 busiest hosts.");
+        create.put("warning", "More words than a Lucene search may have.");
+
+        // From an MCP server, it is dropped.
+        assertThat(userActions.check(List.of(create), NOW)).isEmpty();
+
+        assertThat(userActions.check(null, List.of(create), NOW)).singleElement().satisfies(action -> {
+            assertThat(action.action()).isEqualTo(UserActions.CREATE_DICTIONARY);
+            assertThat(action.label()).isEqualTo("Create dictionary 'Top hosts' with 3 words: 'fw1', 'fw2', 'web1'");
+            assertThat(action.name()).isEqualTo("Top hosts");
+            assertThat(action.request()).isEqualTo("fw1\nfw2\nweb1\n");
+            assertThat(action.details()).isEqualTo("The 3 busiest hosts.");
+            assertThat(action.warning()).isEqualTo("More words than a Lucene search may have.");
+            assertThat(action.doc()).isNull();
+        });
+
+        // Words and a one-line name are needed.
+        final Map<String, Object> noWords = new HashMap<>(create);
+        noWords.put("request", " \n");
+        final Map<String, Object> badName = new HashMap<>(create);
+        badName.put("name", "Top\nhosts");
+        final Map<String, Object> tooMany = new HashMap<>(create);
+        tooMany.put("request", "w".repeat(UserActions.MAX_CODE_CHARS + 1));
+        assertThat(userActions.check(null, List.of(noWords, badName, tooMany), NOW)).isEmpty();
+    }
+
+    @Test
+    void aDictionaryChangeButtonIsOnlyOfferedByStroomsOwnToolsForADictionary() {
+        final DocRef dictionary = new DocRef("Dictionary", OTHER_UUID, "Top hosts");
+        Mockito.when(lookup.find(new DocRef("Dictionary", OTHER_UUID))).thenReturn(Optional.of(dictionary));
+        final Map<String, Object> change = new HashMap<>();
+        change.put("id", "d2");
+        change.put("action", UserActions.APPLY_DICTIONARY_CHANGE);
+        change.put("doc", doc("Dictionary", OTHER_UUID, "Something else"));
+        change.put("request", "fw1\nweb2\n");
+        change.put("base", "fw1\nweb1\n");
+        change.put("base_hash", "b".repeat(64));
+        change.put("added", 1);
+        change.put("removed", 1);
+        change.put("first", "'fw1', 'web2'");
+
+        // From an MCP server, it is dropped.
+        assertThat(userActions.check(List.of(change), NOW)).isEmpty();
+
+        assertThat(userActions.check(null, List.of(change), NOW)).singleElement().satisfies(action -> {
+            assertThat(action.action()).isEqualTo(UserActions.APPLY_DICTIONARY_CHANGE);
+            assertThat(action.label()).isEqualTo("Replace the words of Dictionary 'Top hosts' with 2 words (+1 −1): "
+                                                 + "'fw1', 'web2'");
+            assertThat(action.doc()).isEqualTo(dictionary);
+            assertThat(action.request()).isEqualTo("fw1\nweb2\n");
+            assertThat(action.codeChange().baseCode()).isEqualTo("fw1\nweb1\n");
+            assertThat(action.codeChange().pipeline()).isNull();
+        });
+
+        // Only for a Dictionary.
+        final Map<String, Object> notADictionary = new HashMap<>(change);
+        notADictionary.put("doc", doc("Query", OTHER_UUID, "x"));
+        assertThat(userActions.check(null, List.of(notADictionary), NOW)).isEmpty();
+    }
+
+    @Test
     void aCreateQueryButtonIsOnlyOfferedByStroomsOwnTools() {
         final DocRef view = new DocRef("View", OTHER_UUID, "Windows events");
         Mockito.when(lookup.usableDataSource("from \"Windows events\" select User")).thenReturn(Optional.of(view));

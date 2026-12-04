@@ -62,6 +62,8 @@ import stroom.dashboard.shared.ColumnValues;
 import stroom.dashboard.shared.DashboardConfig;
 import stroom.dashboard.shared.DashboardDoc;
 import stroom.dashboard.shared.DashboardResource;
+import stroom.dictionary.shared.DictionaryDoc;
+import stroom.dictionary.shared.DictionaryResource;
 import stroom.dispatch.client.RestErrorHandler;
 import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
@@ -95,6 +97,7 @@ public class AskStroomAiClient {
     private static final AskStroomAiResource RESOURCE = GWT.create(AskStroomAiResource.class);
     private static final QueryResource QUERY_RESOURCE = GWT.create(QueryResource.class);
     private static final DashboardResource DASHBOARD_RESOURCE = GWT.create(DashboardResource.class);
+    private static final DictionaryResource DICTIONARY_RESOURCE = GWT.create(DictionaryResource.class);
     private static final VisualisationResource VISUALISATION_RESOURCE = GWT.create(VisualisationResource.class);
     private static final ExplorerResource EXPLORER_RESOURCE = GWT.create(ExplorerResource.class);
 
@@ -628,6 +631,33 @@ public class AskStroomAiClient {
                 .onSuccess(doc -> restFactory
                         .create(QUERY_RESOURCE)
                         .method(res -> res.update(docRef.getUuid(), doc.copy().query(queryText).build()))
+                        .onSuccess(consumer)
+                        .onFailure(errorHandler)
+                        .taskMonitorFactory(taskMonitorFactory)
+                        .exec())
+                .onFailure(errorHandler)
+                .taskMonitorFactory(taskMonitorFactory)
+                .exec();
+    }
+
+    /// Puts words in a dictionary the user has just created, e.g. a dictionary the agent proposed.
+    ///
+    /// @param docRef             The new dictionary.
+    /// @param words              The words, one a line.
+    /// @param consumer           Given the dictionary once saved.
+    /// @param errorHandler       Told if it couldn't be saved.
+    /// @param taskMonitorFactory Shows that it is being saved.
+    void setDictionaryWords(final DocRef docRef,
+                            final String words,
+                            final Consumer<DictionaryDoc> consumer,
+                            final RestErrorHandler errorHandler,
+                            final TaskMonitorFactory taskMonitorFactory) {
+        restFactory
+                .create(DICTIONARY_RESOURCE)
+                .method(res -> res.fetch(docRef.getUuid()))
+                .onSuccess(doc -> restFactory
+                        .create(DICTIONARY_RESOURCE)
+                        .method(res -> res.update(docRef.getUuid(), doc.copy().data(words).build()))
                         .onSuccess(consumer)
                         .onFailure(errorHandler)
                         .taskMonitorFactory(taskMonitorFactory)

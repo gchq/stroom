@@ -61,6 +61,11 @@ final class UserActionsUi {
     static final String APPLY_CODE_CHANGE = "apply_code_change";
     /// A revised query the agent proposed for the user's open Query, which the button puts in its editor, unsaved.
     static final String APPLY_QUERY_CHANGE = "apply_query_change";
+    /// A dictionary of words the agent proposed, which the button opens Stroom's New Dictionary dialog to create.
+    static final String CREATE_DICTIONARY = "create_dictionary";
+    /// New words the agent proposed for the user's open Dictionary, which the button puts in its Words editor in
+    /// place of its own words, unsaved.
+    static final String APPLY_DICTIONARY_CHANGE = "apply_dictionary_change";
     /// A change to a dashboard table the agent proposed, which the button applies to the open dashboard (unsaved).
     static final String APPLY_DASHBOARD_CHANGE = "apply_dashboard_change";
     /// A change to a document's Documentation tab the agent proposed, which the button opens a review of, from which
@@ -162,7 +167,8 @@ final class UserActionsUi {
     /// @return True if it is a code or documentation change that has been applied, so its card offers Undo apply.
     static boolean isAppliedCodeChange(final String action, final String status) {
         return (APPLY_CODE_CHANGE.equals(action) || APPLY_QUERY_CHANGE.equals(action)
-                || APPLY_DOCUMENTATION_CHANGE.equals(action)) && "DONE".equals(status);
+                || APPLY_DOCUMENTATION_CHANGE.equals(action) || APPLY_DICTIONARY_CHANGE.equals(action))
+               && "DONE".equals(status);
     }
 
     /// @param action An action.
@@ -222,6 +228,10 @@ final class UserActionsUi {
             return "Review and create…";
         } else if (APPLY_QUERY_CHANGE.equals(action)) {
             return "Apply to query";
+        } else if (CREATE_DICTIONARY.equals(action)) {
+            return "Create dictionary…";
+        } else if (APPLY_DICTIONARY_CHANGE.equals(action)) {
+            return "Apply to dictionary";
         } else if (APPLY_DASHBOARD_CHANGE.equals(action)) {
             return "Apply to dashboard";
         }

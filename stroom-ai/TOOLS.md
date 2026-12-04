@@ -189,6 +189,7 @@ always offered); **Requires**, **Unlocked by**, **Documents** (`permissions()`);
 | `propose_code_change` | Proposes a change to the XSLT or converter being stepped, tried by stepping | content | yes | | | | View | chat |
 | `propose_dashboard` | Offers a button to create a dashboard from StroomQL | content | yes | dashboards | | | Use | chat |
 | `propose_dashboard_change` | Proposes changes to the attached dashboard's tables and components | content | yes | dashboards | | | View | chat |
+| `propose_dictionary` | Offers a button to create a Dictionary of a workspace table column's values, or to put them in place of the attached Dictionary's own words | content | yes | | | | View, Edit | chat |
 | `propose_documentation_change` | Proposes a change to a document's Documentation tab, reviewed as a diff | content | yes | | | | View | chat |
 | `propose_extraction_pipeline` | Offers a button to create, or change, the search extraction for the attached dashboard's table | content | yes | dashboards | | | View | chat |
 | `propose_query` | Offers a button to create a StroomQL Query document | content | yes | | | | Use | chat |

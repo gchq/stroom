@@ -152,6 +152,7 @@ appConfig:
       joinWorkers: 4
       maxCharsPerRead: 20000
       maxChatBytes: 104857600
+      maxDictionaryWords: 10000
       maxEventBytes: 1048576
       maxEventsPerFetch: 500
       maxFileBytes: 20971520

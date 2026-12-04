@@ -81,6 +81,8 @@ import stroom.data.client.event.ShowAskStroomAiEvent;
 import stroom.data.client.presenter.DataViewType;
 import stroom.data.client.presenter.DisplayMode;
 import stroom.data.client.presenter.ShowDataEvent;
+import stroom.dictionary.client.event.DictionaryWordsChangeEvent;
+import stroom.dictionary.shared.DictionaryDoc;
 import stroom.dispatch.client.ExportFileCompleteUtil;
 import stroom.dispatch.client.RestError;
 import stroom.docref.DocRef;
@@ -2790,6 +2792,10 @@ public class AskStroomAiPresenter
                 queryChangeRow(row, messageId, json, request, status, pending);
                 return;
             }
+            if (UserActionsUi.APPLY_DICTIONARY_CHANGE.equals(action)) {
+                dictionaryChangeRow(row, messageId, json, status, pending);
+                return;
+            }
             if (UserActionsUi.APPLY_DASHBOARD_CHANGE.equals(action)) {
                 dashboardChangeRow(row, messageId, json, status, pending);
                 return;
@@ -3020,6 +3026,38 @@ public class AskStroomAiPresenter
                 Attribute.className("ai-approval-reason"));
         if (UserActionsUi.isAppliedCodeChange(UserActionsUi.APPLY_QUERY_CHANGE, status)) {
             final QueryCodeChangeEvent canUndo = QueryCodeChangeEvent.fireCanUndo(this,
+                    docRef(AiToolMessages.getString(json, "doc")));
+            if (canUndo.isHandled() && !canUndo.isCanUndo()) {
+                row.div(text -> text.append(UserActionsUi.UNDO_WITHDRAWN), Attribute.className("ai-approval-reason"));
+            } else {
+                row.elem(UserActionsUi.UNDO_APPLY, BUTTON,
+                        Attribute.className("allow-focus ai-approval-button"),
+                        new Attribute(USER_ACTION_UNDO_ATTRIBUTE, String.valueOf(messageId)),
+                        new Attribute(USER_ACTION_ID_ATTRIBUTE, actionId));
+            }
+        }
+    }
+
+    /// The rest of a proposed change to a Dictionary's words: the Apply to dictionary button, or, once applied, Undo
+    /// apply while the Dictionary's Words editor still holds the words. The words aren't shown: there may be
+    /// thousands, and the label gives their count and the first few.
+    private void dictionaryChangeRow(final HtmlBuilder row,
+                                     final int messageId,
+                                     final String json,
+                                     final String status,
+                                     final boolean pending) {
+        final String actionId = NullSafe.string(AiToolMessages.getString(json, "id"));
+        if (pending) {
+            row.elem(UserActionsUi.buttonText(UserActionsUi.APPLY_DICTIONARY_CHANGE), BUTTON,
+                    Attribute.className("allow-focus ai-approval-button ai-approval-button--approve"),
+                    new Attribute(USER_ACTION_MESSAGE_ATTRIBUTE, String.valueOf(messageId)),
+                    new Attribute(USER_ACTION_ID_ATTRIBUTE, actionId));
+            return;
+        }
+        row.div(text -> text.append(UserActionsUi.outcomeText(status, AiToolMessages.getString(json, "outcome"))),
+                Attribute.className("ai-approval-reason"));
+        if (UserActionsUi.isAppliedCodeChange(UserActionsUi.APPLY_DICTIONARY_CHANGE, status)) {
+            final DictionaryWordsChangeEvent canUndo = DictionaryWordsChangeEvent.fireCanUndo(this,
                     docRef(AiToolMessages.getString(json, "doc")));
             if (canUndo.isHandled() && !canUndo.isCanUndo()) {
                 row.div(text -> text.append(UserActionsUi.UNDO_WITHDRAWN), Attribute.className("ai-approval-reason"));
@@ -3286,6 +3324,81 @@ public class AskStroomAiPresenter
         }
     }
 
+    /// Puts proposed words in a Dictionary's Words editor in place of its own words, unsaved, if the Dictionary is
+    /// open. The server checks Edit and records it first; the Dictionary's tab checks its editor still holds the words
+    /// they were proposed against.
+    private void onApplyDictionaryChange(final int messageId, final String actionId) {
+        final String json = findUserAction(messageId, actionId);
+        if (json == null || currentChat == null) {
+            return;
+        }
+        final int chatId = currentChat.getId();
+        final DocRef dictionary = docRef(AiToolMessages.getString(json, "doc"));
+        final SteppingCodeChangeEvent.Approver approver = (andStep, rejected, onResult) ->
+                askStroomAiClient.applyCodeChange(chatId, messageId, actionId, rejected,
+                        result -> onResult.accept(result.isDone()
+                                ? null
+                                : NullSafe.nonBlankStringElse(result.getMessage(), "The words can't be applied.")),
+                        error -> onResult.accept(NullSafe.nonBlankStringElse(error.getMessage(),
+                                "Unable to apply the words.")),
+                        this);
+        final DictionaryWordsChangeEvent event = DictionaryWordsChangeEvent.fireApply(this,
+                dictionary,
+                AiToolMessages.getString(AiToolMessages.getString(json, "codeChange"), "baseCode"),
+                AiToolMessages.getString(json, "request"),
+                approver,
+                () -> {
+                    showUserActionStatus(messageId, actionId, "DONE", UserActionsUi.APPLIED);
+                    // Fetch the note of what was done.
+                    pollAfterAnswer();
+                });
+        if (!event.isHandled()) {
+            if (dictionary != null) {
+                OpenDocumentEvent.fire(this, dictionary, true);
+            }
+            AlertEvent.fireInfo(this, "To apply the words, open Dictionary '"
+                                      + NullSafe.nonBlankStringElse(NullSafe.get(dictionary, DocRef::getName), "?")
+                                      + "', then click the button again.", null);
+        } else if (event.getMessage() != null) {
+            AlertEvent.fireInfo(this, event.getMessage(), null);
+        }
+    }
+
+    /// Undoes proposed words the user applied, putting back exactly what the Dictionary's Words editor held, if it
+    /// still holds the applied words. The server checks Edit and records it first.
+    private void onUndoDictionaryChange(final Element button, final int messageId, final String actionId) {
+        final String json = findUserAction(messageId, actionId);
+        if (json == null || currentChat == null) {
+            return;
+        }
+        final DocRef dictionary = docRef(AiToolMessages.getString(json, "doc"));
+        final DictionaryWordsChangeEvent canUndo = DictionaryWordsChangeEvent.fireCanUndo(this, dictionary);
+        if (!canUndo.isHandled()) {
+            AlertEvent.fireInfo(this, "Open Dictionary '" + NullSafe.get(dictionary, DocRef::getName)
+                                      + "' to undo the change there, or use Ctrl+Z in its Words editor.", null);
+            return;
+        }
+        if (!canUndo.isCanUndo()) {
+            AlertEvent.fireInfo(this, UserActionsUi.UNDO_WITHDRAWN, null);
+            // Withdraw the button.
+            showUserActionStatus(messageId, actionId, "DONE", UserActionsUi.APPLIED);
+            return;
+        }
+        button.setAttribute("disabled", "disabled");
+        askStroomAiClient.undoUserAction(currentChat.getId(), messageId, actionId, result -> {
+            if (!result.isDone()) {
+                button.removeAttribute("disabled");
+                AlertEvent.fireWarn(this, NullSafe.string(result.getMessage()), null);
+                return;
+            }
+            if (!DictionaryWordsChangeEvent.fireUndo(this, dictionary).isUndone()) {
+                AlertEvent.fireWarn(this, UserActionsUi.UNDO_WITHDRAWN, null);
+            }
+            showUserActionStatus(messageId, actionId, "PENDING", result.getMessage());
+            pollAfterAnswer();
+        }, this);
+    }
+
     /// Undoes a revised query the user applied, putting back exactly what the Query's editor held, if it still
     /// holds the applied query. The server checks Edit and records it first.
     private void onUndoQueryChange(final Element button, final int messageId, final String actionId) {
@@ -3330,6 +3443,10 @@ public class AskStroomAiPresenter
         }
         if (UserActionsUi.APPLY_QUERY_CHANGE.equals(AiToolMessages.getString(json, "action"))) {
             onUndoQueryChange(button, messageId, actionId);
+            return;
+        }
+        if (UserActionsUi.APPLY_DICTIONARY_CHANGE.equals(AiToolMessages.getString(json, "action"))) {
+            onUndoDictionaryChange(button, messageId, actionId);
             return;
         }
         if (UserActionsUi.APPLY_DASHBOARD_CHANGE.equals(AiToolMessages.getString(json, "action"))) {
@@ -3391,6 +3508,11 @@ public class AskStroomAiPresenter
             onApplyQueryChange(messageId, actionId);
             return;
         }
+        if (UserActionsUi.APPLY_DICTIONARY_CHANGE.equals(action)) {
+            // Applied by the Dictionary's tab, once the server allows it.
+            onApplyDictionaryChange(messageId, actionId);
+            return;
+        }
         if (UserActionsUi.APPLY_DOCUMENTATION_CHANGE.equals(action)) {
             // Nothing is done until the user applies it in the review.
             onReviewDocumentationChange(messageId, actionId);
@@ -3407,6 +3529,12 @@ public class AskStroomAiPresenter
                 // The button can be used again, as the user may cancel the dialog.
                 button.removeAttribute("disabled");
                 createQuery(result.getCreateQueryName(), result.getCreateQueryText());
+                return;
+            }
+            if (result.isDone() && result.getCreateDictionaryWords() != null) {
+                // The button can be used again, as the user may cancel the dialog.
+                button.removeAttribute("disabled");
+                createDictionary(result.getCreateDictionaryName(), result.getCreateDictionaryWords());
                 return;
             }
             if (result.isDone() && result.getCreateDashboardConfig() != null) {
@@ -3480,6 +3608,26 @@ public class AskStroomAiPresenter
                     askStroomAiClient.setQueryText(docRef, queryText,
                             doc -> openCreatedDocument(docRef),
                             error -> showError(error, "Unable to put the query in " + docRef.getName(), null),
+                            getView());
+                });
+    }
+
+    /// Opens Stroom's own New Dictionary dialog with the agent's suggested name, in the folder selected in the
+    /// Explorer tree. Once the user creates the dictionary, the words are put in it and it is opened (and attached to
+    /// the chat). Nothing is saved unless the user creates it.
+    private void createDictionary(final String name, final String words) {
+        ShowCreateDocumentDialogEvent.fire(
+                this,
+                "New Dictionary",
+                selectedExplorerNode,
+                DictionaryDoc.TYPE,
+                NullSafe.string(name),
+                true,
+                newNode -> {
+                    final DocRef docRef = newNode.getDocRef();
+                    askStroomAiClient.setDictionaryWords(docRef, words,
+                            doc -> openCreatedDocument(docRef),
+                            error -> showError(error, "Unable to put the words in " + docRef.getName(), null),
                             getView());
                 });
     }

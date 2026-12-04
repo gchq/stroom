@@ -58,6 +58,10 @@ public class AiUserActionResult {
     private final AiChangeExtraction changeExtraction;
     @JsonProperty
     private final ExplorerNode createDashboardFolder;
+    @JsonProperty
+    private final String createDictionaryName;
+    @JsonProperty
+    private final String createDictionaryWords;
 
     /// @param done         True if the action was done.
     /// @param message      What happened, or why it was not done.
@@ -153,6 +157,42 @@ public class AiUserActionResult {
     ///                              the user to confirm, or null.
     /// @param createDashboardFolder For a new dashboard, the folder to suggest in the New Dashboard dialog, or null
     ///                              for the one selected in the Explorer tree.
+    public AiUserActionResult(final Boolean done,
+                              final String message,
+                              final DocRef openDocument,
+                              final String createQueryName,
+                              final String createQueryText,
+                              final String createDashboardName,
+                              final DashboardConfig createDashboardConfig,
+                              final AiCreateVisualisation createVisualisation,
+                              final List<AiCreateVisualisation> createVisualisations,
+                              final AiCreateExtraction createExtraction,
+                              final AiChangeExtraction changeExtraction,
+                              final ExplorerNode createDashboardFolder) {
+        this(done, message, openDocument, createQueryName, createQueryText, createDashboardName,
+                createDashboardConfig, createVisualisation, createVisualisations, createExtraction, changeExtraction,
+                createDashboardFolder, null, null);
+    }
+
+    /// @param done                  True if the action was done.
+    /// @param message               What happened, or why it was not done.
+    /// @param openDocument          A document for the browser to open, or null.
+    /// @param createQueryName       For a create_query action, the name to suggest, or null.
+    /// @param createQueryText       For a create_query action, the StroomQL of the new query, or null.
+    /// @param createDashboardName   For a create_dashboard action, the name to suggest, or null.
+    /// @param createDashboardConfig For a create_dashboard action, the new dashboard's settings, or null.
+    /// @param createVisualisation   For a create_visualisation action, what to create, or null.
+    /// @param createVisualisations  For a create_visualisations action, each chart to create, or null.
+    /// @param createExtraction      For a create_extraction_pipeline action, what would be written, for the user to
+    ///                              confirm, or null.
+    /// @param changeExtraction      For a change_extraction_pipeline action, the change that would be written, for
+    ///                              the user to confirm, or null.
+    /// @param createDashboardFolder For a new dashboard, the folder to suggest in the New Dashboard dialog, or null
+    ///                              for the one selected in the Explorer tree.
+    /// @param createDictionaryName  For a create_dictionary action, the name to suggest in Stroom's New Dictionary
+    ///                              dialog, or null.
+    /// @param createDictionaryWords For a create_dictionary action, the words to give the new dictionary once
+    ///                              created, one a line, or null.
     @JsonCreator
     public AiUserActionResult(@JsonProperty("done") final Boolean done,
                               @JsonProperty("message") final String message,
@@ -166,7 +206,9 @@ public class AiUserActionResult {
                               final List<AiCreateVisualisation> createVisualisations,
                               @JsonProperty("createExtraction") final AiCreateExtraction createExtraction,
                               @JsonProperty("changeExtraction") final AiChangeExtraction changeExtraction,
-                              @JsonProperty("createDashboardFolder") final ExplorerNode createDashboardFolder) {
+                              @JsonProperty("createDashboardFolder") final ExplorerNode createDashboardFolder,
+                              @JsonProperty("createDictionaryName") final String createDictionaryName,
+                              @JsonProperty("createDictionaryWords") final String createDictionaryWords) {
         this.done = Objects.requireNonNullElse(done, false);
         this.message = message;
         this.openDocument = openDocument;
@@ -179,6 +221,8 @@ public class AiUserActionResult {
         this.createExtraction = createExtraction;
         this.changeExtraction = changeExtraction;
         this.createDashboardFolder = createDashboardFolder;
+        this.createDictionaryName = createDictionaryName;
+        this.createDictionaryWords = createDictionaryWords;
     }
 
     /// @param name   The name to suggest in Stroom's New Dashboard dialog.
@@ -196,6 +240,14 @@ public class AiUserActionResult {
                                                      final DashboardConfig config,
                                                      final ExplorerNode folder) {
         return new AiUserActionResult(true, null, null, null, null, name, config, null, null, null, null, folder);
+    }
+
+    /// @param name  The name to suggest in Stroom's New Dictionary dialog.
+    /// @param words The words to give the new dictionary once created, one a line.
+    /// @return The result of a create_dictionary action that can be done.
+    public static AiUserActionResult createDictionary(final String name, final String words) {
+        return new AiUserActionResult(true, null, null, null, null, null, null, null, null, null, null, null, name,
+                words);
     }
 
     /// @param createVisualisation What to create and where to wire it up.
@@ -284,5 +336,16 @@ public class AiUserActionResult {
 
     public AiChangeExtraction getChangeExtraction() {
         return changeExtraction;
+    }
+
+    /// @return For a create_dictionary action, the name to suggest in Stroom's New Dictionary dialog, or null.
+    public String getCreateDictionaryName() {
+        return createDictionaryName;
+    }
+
+    /// @return For a create_dictionary action, the words to give the new dictionary once created, one a line, or
+    /// null.
+    public String getCreateDictionaryWords() {
+        return createDictionaryWords;
     }
 }

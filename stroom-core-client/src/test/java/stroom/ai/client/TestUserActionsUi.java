@@ -74,6 +74,10 @@ class TestUserActionsUi {
         assertThat(UserActionsUi.buttonText(UserActionsUi.DISABLE_PROCESSOR_FILTER)).isEqualTo("Disable");
         assertThat(UserActionsUi.buttonText(UserActionsUi.OPEN_DOCUMENT)).isEqualTo("Open");
         assertThat(UserActionsUi.buttonText(UserActionsUi.CREATE_QUERY)).isEqualTo("Create query…");
+        assertThat(UserActionsUi.buttonText(UserActionsUi.CREATE_DICTIONARY)).isEqualTo("Create dictionary…");
+        assertThat(UserActionsUi.buttonText(UserActionsUi.APPLY_DICTIONARY_CHANGE)).isEqualTo("Apply to dictionary");
+        assertThat(UserActionsUi.isAppliedCodeChange(UserActionsUi.APPLY_DICTIONARY_CHANGE, "DONE")).isTrue();
+        assertThat(UserActionsUi.showsCode(UserActionsUi.CREATE_DICTIONARY)).isFalse();
         // A chart that replaces one updates it.
         assertThat(UserActionsUi.buttonText(UserActionsUi.CREATE_VISUALISATION, "{\"kind\":\"bar\"}"))
                 .isEqualTo("Create visualisation…");

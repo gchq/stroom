@@ -296,6 +296,8 @@ public final class BuiltInToolWorld implements AutoCloseable {
             Map.entry("propose_query", json(Map.of("name", "Users", "query", STROOMQL))),
             Map.entry("propose_dashboard", json(Map.of("name", "Users", "query", STROOMQL,
                     "query_type", DashboardBuilder.STROOMQL, "preview", false))),
+            Map.entry("propose_dictionary",
+                    "{\"path\":\"/outputs/a.csv\",\"column\":\"UserId\",\"replace\":true}"),
             Map.entry("propose_query_change", json(Map.of("query", STROOMQL.replace("select", "where UserId = "
                                                                                               + "\"alice\"\nselect"),
                     "summary", "Only alice."))),
@@ -493,6 +495,7 @@ public final class BuiltInToolWorld implements AutoCloseable {
     public void prepareFor(final String toolName) {
         switch (toolName) {
             case "propose_query_change" -> openTab(QUERY, AiTabSnapshotPart.QUERY, STROOMQL);
+            case "propose_dictionary" -> openTab(DICTIONARY, AiTabSnapshotPart.DATA, "bob\n");
             case "propose_code_change" -> openStepping();
             case "current_results" -> openQueryResults();
             case "propose_dashboard_change", "preview_extraction", "propose_extraction_pipeline",

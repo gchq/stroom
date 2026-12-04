@@ -79,6 +79,8 @@ public class UserActionService {
     static final String APPLY_DASHBOARD_COMMAND = "Apply proposed dashboard change";
     static final String UNDO_DASHBOARD_COMMAND = "Undo applied dashboard change";
     static final String APPLY_DOCUMENTATION_COMMAND = "Apply proposed documentation change";
+    static final String APPLY_DICTIONARY_COMMAND = "Apply proposed dictionary words";
+    static final String UNDO_DICTIONARY_COMMAND = "Undo applied dictionary words";
     static final String CREATE_INSTRUCTIONS_COMMAND = "Create proposed standing instructions";
     static final String CREATE_SKILLS_COMMAND = "Create proposed skills doc";
     static final String CREATED = "Created and saved";
@@ -191,6 +193,7 @@ public class UserActionService {
             case UserActions.ENABLE_PROCESSOR_FILTER, UserActions.DISABLE_PROCESSOR_FILTER ->
                 changeFilter(chatId, message, result, action);
             case UserActions.CREATE_QUERY -> createQuery(chatId, action);
+            case UserActions.CREATE_DICTIONARY -> createDictionary(chatId, action);
             case UserActions.CREATE_DASHBOARD -> createDashboard(chatId, action);
             case UserActions.CREATE_VISUALISATION -> createVisualisation(chatId, action);
             case UserActions.CREATE_VISUALISATIONS -> createVisualisations(chatId, action);
@@ -198,7 +201,8 @@ public class UserActionService {
             case UserActions.CREATE_TIMELINE_DASHBOARD -> createTimelineDashboard(chatId, action);
             case UserActions.CHANGE_EXTRACTION_PIPELINE -> changeExtraction(chatId, action);
             case UserActions.APPLY_CODE_CHANGE, UserActions.APPLY_QUERY_CHANGE,
-                 UserActions.APPLY_DOCUMENTATION_CHANGE -> applyCodeChange(chatId, message, result, action, rejected);
+                 UserActions.APPLY_DOCUMENTATION_CHANGE, UserActions.APPLY_DICTIONARY_CHANGE -> applyCodeChange(
+                    chatId, message, result, action, rejected);
             case UserActions.APPLY_DASHBOARD_CHANGE -> applyDashboardChange(chatId, message, result, action);
             case UserActions.CREATE_INSTRUCTIONS -> createInstructions(chatId, message, result, action, rejected);
             // Only shown, for the cluster admin to copy. Stroom never runs these.
@@ -386,6 +390,21 @@ public class UserActionService {
         auditLog.userAction(ToolSession.chat(chatId), action.action(), action.label(), "Opened the New Query dialog",
                 true);
         return new AiUserActionResult(true, null, null, action.name(), action.request());
+    }
+
+    /// Lets the browser open Stroom's New Dictionary dialog with the suggested name, giving it the words to put in the
+    /// dictionary once the user creates it. Nothing is created here: the user creates the dictionary in the dialog,
+    /// which checks their permission to create it in the folder they choose and logs it as Stroom logs any new
+    /// document. As it changes nothing, the button can be used again (e.g. after the dialog was cancelled).
+    private AiUserActionResult createDictionary(final int chatId, final UserActionRecord action) {
+        if (NullSafe.isBlankString(action.request()) || NullSafe.isBlankString(action.name())) {
+            final String problem = "The dictionary's words are missing.";
+            auditLog.userAction(ToolSession.chat(chatId), action.action(), action.label(), problem, false);
+            return new AiUserActionResult(false, problem, null);
+        }
+        auditLog.userAction(ToolSession.chat(chatId), action.action(), action.label(),
+                "Opened the New Dictionary dialog", true);
+        return AiUserActionResult.createDictionary(action.name(), action.request());
     }
 
     /// Lets the browser open Stroom's New Dashboard dialog with the suggested name, giving it the dashboard's
@@ -840,12 +859,17 @@ public class UserActionService {
         return new AiUserActionResult(true, CREATED, created);
     }
 
-    /// @return True for a change to code (a stepping element's, or an open Query's) or to a document's
-    /// documentation, that the user applies to an editor, unsaved, and can undo.
+    /// @return True for a change to code (a stepping element's, or an open Query's), to a document's documentation,
+    /// or to an open Dictionary's words, that the user applies to an editor, unsaved, and can undo.
     private static boolean isCodeChange(final UserActionRecord action) {
         return UserActions.APPLY_CODE_CHANGE.equals(action.action())
                || UserActions.APPLY_QUERY_CHANGE.equals(action.action())
-               || UserActions.APPLY_DOCUMENTATION_CHANGE.equals(action.action());
+               || UserActions.APPLY_DOCUMENTATION_CHANGE.equals(action.action())
+               || isDictionaryChange(action);
+    }
+
+    private static boolean isDictionaryChange(final UserActionRecord action) {
+        return UserActions.APPLY_DICTIONARY_CHANGE.equals(action.action());
     }
 
     private static boolean isDocumentationChange(final UserActionRecord action) {
@@ -858,6 +882,11 @@ public class UserActionService {
             return undo
                     ? UNDO_DOCUMENTATION_COMMAND
                     : APPLY_DOCUMENTATION_COMMAND;
+        }
+        if (isDictionaryChange(action)) {
+            return undo
+                    ? UNDO_DICTIONARY_COMMAND
+                    : APPLY_DICTIONARY_COMMAND;
         }
         return undo
                 ? UNDO_COMMAND
@@ -892,6 +921,9 @@ public class UserActionService {
         if (isDocumentationChange(action)) {
             return "the documentation of " + describeDoc(action);
         }
+        if (isDictionaryChange(action)) {
+            return "the words of " + describeDoc(action);
+        }
         final CodeChange change = action.codeChange();
         if (change == null || change.pipeline() == null) {
             // A Query's, in its own tab.
@@ -904,9 +936,12 @@ public class UserActionService {
 
     private static String lineCounts(final UserActionRecord action) {
         final CodeChange change = action.codeChange();
-        return change == null
-                ? "no lines"
-                : "+" + change.added() + " −" + change.removed() + " lines";
+        if (change == null) {
+            return "no lines";
+        }
+        return "+" + change.added() + " −" + change.removed() + (isDictionaryChange(action)
+                ? " words"
+                : " lines");
     }
 
     private AiChatMessage findMessage(final int chatId, final int messageId) {

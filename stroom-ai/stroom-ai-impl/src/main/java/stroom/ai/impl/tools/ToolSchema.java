@@ -150,6 +150,13 @@ public sealed interface ToolSchema permits ToolSchema.ObjectSchema,
             }
 
             /// @param name        The property's name.
+            /// @param description What it is, in general and chat-only parts.
+            /// @return This builder.
+            public Builder addBooleanProperty(final String name, final ToolDescription description) {
+                return addProperty(name, new BooleanSchema(description));
+            }
+
+            /// @param name        The property's name.
             /// @param values      The values it may have.
             /// @param description What it is.
             /// @return This builder.

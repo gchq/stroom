@@ -1,10 +1,10 @@
 # The built-in tools the model is shown
 
-Built-in tools: 68
+Built-in tools: 69
 
 ## Offered in each mode (in a chat with no MCP servers)
 
-### AGENT (51 tool(s))
+### AGENT (52 tool(s))
 activate_administration
 activate_build
 activate_dashboards
@@ -36,6 +36,7 @@ memory
 offer_downloads
 pipeline
 propose_code_change
+propose_dictionary
 propose_documentation_change
 propose_instructions
 propose_query
@@ -57,7 +58,7 @@ write_file
 xpath
 xslt_lookups
 
-### ASK (48 tool(s))
+### ASK (49 tool(s))
 activate_administration
 activate_build
 activate_dashboards
@@ -88,6 +89,7 @@ memory
 offer_downloads
 pipeline
 propose_code_change
+propose_dictionary
 propose_documentation_change
 propose_instructions
 propose_query
@@ -107,7 +109,7 @@ wc
 xpath
 xslt_lookups
 
-### PLAN (48 tool(s))
+### PLAN (49 tool(s))
 activate_administration
 activate_build
 activate_dashboards
@@ -138,6 +140,7 @@ memory
 offer_downloads
 pipeline
 propose_code_change
+propose_dictionary
 propose_documentation_change
 propose_instructions
 propose_query
@@ -2902,6 +2905,49 @@ While the tab the user attached is a dashboard, proposes a change to one of its 
     }
   },
   "required" : [ "component", "changes", "summary" ],
+  "type" : "object"
+}
+
+================================================================================
+## propose_dictionary
+
+isReadOnly: true
+readsUntrustedContent: true
+boundsItsOutput: true
+strict: null
+metadata: { }
+offered in modes: AGENT, ASK, PLAN
+
+### Description
+
+Offers the user a 'Create dictionary…' button for a new Dictionary of the values of a column of a workspace table, which Stroom reads (trimmed, blanks and repeats dropped, order kept). It creates nothing itself: the button opens Stroom's New Dictionary dialog with your name; the user's dictionary is then saved, opened and attached. With replace, while the attached tab is a Dictionary, it offers 'Apply to dictionary' instead, putting the words in place of its own words in the editor, unsaved (its imports stay). Shape the column first (e.g. lowerCase() in the query, or the table tool) rather than writing words out. A query or dashboard condition can then use `in dictionary "Name"`. save_dictionary is only for a translation build's dictionaries.
+
+### Parameters
+
+{
+  "properties" : {
+    "column" : {
+      "description" : "The column whose values are the words.",
+      "type" : "string"
+    },
+    "description" : {
+      "description" : "Optional. A sentence saying what the words are, shown with the button.",
+      "type" : "string"
+    },
+    "name" : {
+      "description" : "The name to suggest for a new Dictionary.",
+      "type" : "string"
+    },
+    "path" : {
+      "description" : "The table, e.g. /outputs/queries/hosts.csv or /attachments/3.md.",
+      "type" : "string"
+    },
+    "replace" : {
+      "description" : "True to replace the own words of the Dictionary in the attached tab.",
+      "type" : "boolean"
+    }
+  },
+  "required" : [ "path", "column" ],
   "type" : "object"
 }
 
