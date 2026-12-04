@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.sample.FeedSampling;
+import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
@@ -39,6 +40,7 @@ import stroom.util.shared.ResultPage;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.StringReader;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
@@ -150,6 +153,34 @@ class TestSurveyFeedToolEnvelopes {
         assertThat(String.valueOf(scoped.get("shapes"))).contains("Event=AU").doesNotContain("action=");
         assertThat((Map<String, Object>) scoped.get("scope")).containsEntry("records_passed_over", 12);
         assertThat(surveyState().get("format")).isEqualTo("delimited");
+    }
+
+    @Test
+    void aJsonArrayCutByTheReadIsReadOnceAsItsWholeEventsNotItsHeadFirst() {
+        // Decided 2026-12-04: a 3 MB Splunk HEC array was read to its cut, then read again as its whole events.
+        final String array = jsonArray(0, 400);
+        for (long id = 1; id <= 8; id++) {
+            partsOf(id, List.of(array));
+        }
+        Mockito.when(streamReader.readHead(anyLong(), anyInt(), anyInt())).thenAnswer(invocation -> {
+            final int max = invocation.getArgument(2);
+            return array.length() <= max
+                    ? new StreamReader.RawHead(array, false, 1)
+                    : new StreamReader.RawHead(array.substring(0, max), true, 1);
+        });
+        Mockito.when(streamReader.samplePart(anyLong(), anyInt(), any())).thenAnswer(invocation ->
+                PartSampler.sample(() -> new StringReader(array), invocation.getArgument(2), () -> false));
+
+        final Map<String, Object> result = json(call("{\"stream_ids\": [1, 2, 3, 4, 5, 6, 7, 8], "
+                                                     + "\"max_chars_per_stream\": 5000}", 4));
+
+        assertThat(result.get("format")).isEqualTo("json array");
+        assertThat(String.valueOf(result.get("per_stream"))).doesNotContain("error");
+        // The first stream's head is read (it tells the rest are arrays); the last's never: only its start, then
+        // its whole events.
+        Mockito.verify(streamReader).readHead(eq(1L), eq(0), eq(5000));
+        Mockito.verify(streamReader, Mockito.never()).readHead(eq(8L), eq(0), eq(5000));
+        Mockito.verify(streamReader).samplePart(eq(8L), eq(0), any());
     }
 
     // A stream of these parts.
