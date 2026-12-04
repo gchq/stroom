@@ -78,6 +78,9 @@ final class PipelineStructure {
                                          + "\"replacement\": \"\\\\u2400\", \"why\": \"NUL separates the "
                                          + "fields\"}]";
 
+    // What a refused replacement is told to use instead.
+    private static final String USE_A_PICTURE = "Use a printable Control Picture (U+2400-U+243F) no value holds, "
+                                                + "e.g. \\u2400 (␀); profile_sample's readers give one.";
     private static final String SOURCE = "Source";
     private static final String WHY = "why";
     private static final String TYPE = "type";
@@ -400,8 +403,8 @@ final class PipelineStructure {
 
     /// Refuses a FindReplaceFilter's find or replacement given in set_properties as readers= refuses it
     /// ([ReaderRequest]): an empty find or replacement, or a replacement holding a character that isn't printable (a
-    /// control character other than a tab or line break, or a Private Use Area one), as written or as a `\\uXXXX`
-    /// escape the filter decodes.
+    /// control character other than a tab or new line, which Stroom's Data Splitter drops, or a Private Use Area
+    /// one), as written or as a `\\uXXXX` escape the filter decodes.
     ///
     /// @param types      Each element's type, by its id.
     /// @param properties The properties to set.
@@ -443,15 +446,20 @@ final class PipelineStructure {
             written.add(Integer.parseInt(escape.group(1), 16));
         }
         for (final int c : written) {
+            if (c < ' ' && c != '\t' && c != '\n') {
+                // Seen 2026-12-04: NUL replaced by US still ran the fields together.
+                throw new ToolRefusal(at + ".replacement holds " + String.format("U+%04X", c) + ", a control "
+                                      + "character: Stroom's Data Splitter drops it (it drops every character "
+                                      + "below a space but tab and new line before it splits), so the fields "
+                                      + "would run together. " + USE_A_PICTURE);
+            }
             if (!printable(c)) {
                 throw new ToolRefusal(at + ".replacement holds " + String.format("U+%04X", c) + ", "
                                       + (Character.getType(c) == Character.PRIVATE_USE
                         ? "a Private Use Area character"
                         : "a character that isn't printable")
                                       + ": such a character may not survive the pipeline (a Private Use Area "
-                                      + "sentinel was blanked, seen 2026-12-02). Use a printable Control Picture "
-                                      + "(U+2400-U+243F) no value holds, e.g. \\u2400 (␀); profile_sample's "
-                                      + "readers give one.");
+                                      + "sentinel was blanked, seen 2026-12-02). " + USE_A_PICTURE);
             }
         }
     }
@@ -459,7 +467,7 @@ final class PipelineStructure {
     // Whether a replacement may write it: a tab or line break, or a character that is neither a control, a format
     // character, a lone surrogate, unassigned, a Private Use Area one nor a line or paragraph separator.
     private static boolean printable(final int c) {
-        if (c == '\t' || c == '\n' || c == '\r') {
+        if (c == '\t' || c == '\n') {
             return true;
         }
         final int type = Character.getType(c);

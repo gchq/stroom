@@ -116,6 +116,32 @@ class TestPipelineStructure {
     }
 
     @Test
+    void aControlCharacterReplacementIsRefusedAsTheDataSplitterDropsIt() {
+        // Seen 2026-12-04: NUL replaced by US (U+001F) still ran the fields together, as Stroom's Data Splitter
+        // drops every character below a space but tab and new line before it splits (DS3Reader).
+        final Map<String, String> types = Map.of("findReplaceFilter", "FindReplaceFilter");
+        for (final String replacement : List.of("\u001f", "\\u001f", "\u0000", "\r", "\\u000d")) {
+            assertThatThrownBy(() -> ReaderRequest.listOf(List.of(reader("FindReplaceFilter", Map.of("find",
+                    "\u0000", "replacement", replacement))), "readers"))
+                    .as(replacement)
+                    .isInstanceOf(ToolRefusal.class)
+                    .hasMessageContaining("a control character")
+                    .hasMessageContaining("Stroom's Data Splitter drops it")
+                    .hasMessageContaining("\\u2400 (\u2400)");
+            assertThatThrownBy(() -> PipelineStructure.checkFindReplace(types, List.of(
+                    PropertyValue.plain("findReplaceFilter", "replacement", replacement))))
+                    .as(replacement)
+                    .isInstanceOf(ToolRefusal.class)
+                    .hasMessageContaining("Stroom's Data Splitter drops it");
+        }
+        // A tab and a new line it keeps: a record separator may become a line end.
+        for (final String kept : List.of("\t", "\n", "\\u000a")) {
+            PipelineStructure.checkFindReplace(types, List.of(PropertyValue.plain("findReplaceFilter",
+                    "replacement", kept)));
+        }
+    }
+
+    @Test
     void setPropertiesFindAndReplacementAreCheckedOnlyOnAFindReplaceFilter() {
         // create_pipeline, update_pipeline and copy_pipeline check set_properties so.
         final Map<String, String> types = Map.of("findReplaceFilter", "FindReplaceFilter", "xsltFilter",
