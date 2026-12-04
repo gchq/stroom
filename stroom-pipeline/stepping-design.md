@@ -239,6 +239,9 @@ One line per term, with the owning class - everything else in this document lean
 - **Capture** - running the pipeline (whole or truncated) over a stream, persisting per-record IO.
 - **Backbone / skeleton** - a capture truncated at the record boundary (the parser): stream shape and
   parser IO only, everything below materialised on demand. The default first pass (`stepping.skeletonSweep`).
+- **Part range** (`capture/CapturePartRange`, `capture/BackboneRanges`) - the parts one backbone captures. A
+  stream's backbone is a family of ranges that starts at the part the first step is about and tiles
+  `[lowest first part, end of stream]`; see *Backbone part ranges* in §11.
 - **Materialisation** - an on-demand reprocess of a *bounded range* of records for the elements a step
   needs, fed from stored upstream output (`ReprocessDriver`).
 - **Reprocess** - re-running an edited element and its downstream from stored upstream output; whole-stream
@@ -642,6 +645,8 @@ on clean shutdown.
 | `TestFilteredStepAfterEdit` (stroom-app) | Filtered navigation after an edit, end to end: the windowed scan is entered (launch counter), lands on genuine matches for FORWARD **and** the awkward FIRST/LAST ends, with unfiltered controls and a no-re-sweep assertion. Its control found the filters-missing-from-the-sweep-key bug. |
 | `TestFilteredScanWindow` | The scan window's arithmetic (inclusive ends, clamping, direction reversal, frontier resume, null when dry) and that the size genuinely comes from `filteredScanWindow` - the config default equals the old constant, so only a test that varies it can tell wiring from residue. |
 | `TestSkeletonShadowDiff` (stroom-app) | The depth half of the shadow diff: a skeleton-swept generated stream serves byte-identical element IO to a synchronous whole-pipeline capture, for a head walk and for records materialised in isolation deep in the stream. Bounded coverage, logged. |
+| `TestSteppingCaptureFromPart` (stroom-app) | gh-6149: a REFRESH at part 29 of a 32-part stream is served with no part before 29 in the store; FORWARD and BACKWARD across part boundaries (BACKWARD capturing only part 28), FIRST and LAST after a deep start; every record byte-identical to a whole-pipeline capture from part 0; a counter started at a deep part's first record is marked indicative while the stream's first record is exact. |
+| `TestBackboneRanges` / `TestCapturePartRange` | The part-range family: a range from a later part is never whole however it ended, `lowerPartsHeld`, new ranges stop below the next one, running-range preference. |
 | `TestSteppingCounterReplay` (stroom-app) | Both halves of the counters decision: a replay with a snapshot to restore keeps the swept `EventId` (and is not marked); a record materialised over a backbone - no snapshots ever written - serves the honest wrong count **marked indicative**. Negative control: disabling the restore fails `expected: 6L but was: 1L`. |
 | `TestSteppingContextLookup` (stroom-app) | Context reference data (`stroom:lookup` against the stream's own context child stream) survives a single-record replay. Negative control: nulling `ReprocessDriver`'s one `setInputStreamProvider` call fails exactly this. |
 | `TestSweepAndReplaySharingAStore` | A sweep and a replay writing the same store: holes in the shared state file and in a shared-fingerprint element file must not trip the in-order check, both writers stay readable, and a pure sweep still rejects out-of-order appends. |
@@ -681,7 +686,17 @@ concurrency to reproduce; the overlap window only makes them likelier. See
 - **Record indices are per part and not always 0-based.** Use `getFirstRecordIndex`/`getLastRecordIndex`.
 - **Never `markFullyCaptured()` a failed or terminated capture.** A truncated stream that looks complete makes
   steps silently skip records.
+- **A backbone range's success is not the stream's.** A range that started at part N succeeds on reaching the
+  end of the stream with parts 0..N-1 never captured. Only `BackboneRanges.isWhole()` (ranges from part 0,
+  all succeeded) may stand for a complete capture; anything else planned as whole-stream - a whole-stream
+  reprocess above all, which is then cached as the stream's authority - would cross silently into the
+  previous stream past the missing parts.
 - **Don't let `next`/`prev` answer for uncaptured records.** Empty means "wait" until the sweep completes.
+  That includes crossing back into an earlier part: a BACKWARD prefetch window replays in ascending order, so
+  while it runs the range's last record of the part is wherever the replay has reached. `prev` takes the
+  part's true last record (per the store) only once the range holds it, and waits until then unless the
+  producer has finished (`CapturedRange.isExtentFinal`). Before gh-6149 this landed BACKWARD mid-part on
+  multi-part streams whenever the window had not finished.
 - **Read the sweep version *before* scanning the store**, and re-check it before concluding a completed
   stream has no match — otherwise a record landing mid-scan is stepped over permanently.
 - **Don't reorder the terminate handshake** in `closeSession`/`StreamCaptureDriver.capture`.
@@ -752,10 +767,51 @@ policy:
 | Kind | Launched by | Cached under | Coverage means | Servable? | Ends when |
 |---|---|---|---|---|---|
 | Full sweep | `launchSweep` | `(stream, signature)` | whole-pipeline capture to the frontier | yes | completion / abandonment / close |
-| Backbone | `backboneFor` | `(stream, "backbone:"+boundary fps)` | boundary IO only | **never** directly (blank panes below) | boundary edit / close |
+| Backbone | `backboneFor` / `lowerPartsFor` | `(stream, "backbone:"+boundary fps+"@part"+first part)` - one entry per part range | boundary IO only, for its part range | **never** directly (blank panes below) | end of its range / boundary edit / close |
 | Materialisation | `launchReprocess` | **not cached** - the store is the cache; tracked only while running | its demanded range under new fingerprints | yes, within its range | range done |
 | Wait handle | `waitForFrontier` / `backboneFor` | never | deliberately empty - carries only the producer's signal | no - resolver re-plans each wake | producer ends |
 | Signalled | `signalledSweep` | never | the already-stored records the demand named | yes | born complete |
+
+### Backbone part ranges - starting at the requested part (gh-6149)
+
+A backbone used to capture from part 0, so a step to part 29 of a 70-part stream waited for parts 0..28 to
+be parsed and stored, and parts past the byte cap could not be reached at all. A backbone now starts at the
+part the step is about and captures to the end of the stream; the parts before it are captured by further
+ranges, on demand. The ranges of one stream under one boundary configuration form a family
+(`BackboneRanges`) that never overlaps: a new range stops where the next one up starts, so the family always
+tiles `[lowest first part, end of stream]` and every part below the lowest is simply uncaptured.
+
+Why it is safe to start mid-stream: every part is a separate `startStream`/`endStream` for the elements at and
+above the boundary, record indices are per part, the source location is per part, and stepping clears the
+`stroom:put` scope per record - so a backbone's output for part N is the same whether it started at part 0
+or at N. That is **not** true of a whole-pipeline capture: `IdEnrichmentFilter` numbers events across the
+whole stream, so a full sweep from part N would serve different `EventId`s from processing, unmarked. Full
+sweeps therefore still always start at part 0 (`StreamCaptureDriver` refuses a part range without a
+`stopAfter`).
+
+The launch ladder (`SteppingService.producerFor`) uses the family like this:
+
+- **First launch** - at the reference part for REFRESH/FORWARD/BACKWARD, part 0 for FIRST/LAST.
+- **Whole-stream planning** (`priorCompleteCapture`: whole-stream reprocess, eager promotion, LAST, filtered
+  windows) only once the family `isWhole()`. A partial family is served by the named-demand path, exactly as a
+  backbone still running is (scenario C).
+- **Lower parts, before any planning** (`lowerPartsFor`) - the store answers navigation from the parts it
+  holds, so with early parts missing some answers would be wrong rather than absent: a step aimed below the
+  lowest range captures from its part up to that range; FIRST captures from part 0 and waits for its first
+  record; BACKWARD off a part's first record captures only the previous part (empty parts passed over once
+  their range finishes) and waits for it to finish, since a part still being captured has no last record.
+- **Anything else unplannable** (`backboneFor`) - wait on the range holding the step's part if it is still
+  running; else capture `[0, lowest-1]`, since what remains (LAST, off the end of the stream, a filtered scan)
+  needs the whole stream; else wait on any running range; else fall back to the full sweep as before.
+- **Counts** - a materialisation is exact from the store's first record only if every part before it is
+  captured (`BackboneRanges.lowerPartsHeld`, passed to `ReprocessDriver`); otherwise the counter is marked
+  indicative, as for any other mid-stream materialisation.
+
+Costs, honestly: a deep REFRESH and unfiltered FORWARD/BACKWARD around it cost the parts visited. FIRST costs
+a capture from part 0 in the background (served at its first record). LAST, stepping off either end of the
+stream and filtered steps still need the whole stream, so they capture the missing early parts first - no
+worse than before, but not cheaper. `maxBytesPerStream` counts what is stored, so only captured parts count
+towards it; `maxRecordsPerStream` is checked against the per-part record index and is unchanged.
 
 ### The filtered windowed scan, as it works now
 

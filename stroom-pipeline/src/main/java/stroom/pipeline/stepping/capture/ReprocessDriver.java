@@ -116,6 +116,9 @@ public class ReprocessDriver {
     private BooleanSupplier terminateCheck = () -> false;
     private LoggingErrorReceiver loggingErrorReceiver;
     private final SweepRun sweepRun;
+    // False when the parts before the materialised range have not been captured, so the store's first record
+    // is not the stream's - see indicativeCountElements.
+    private boolean lowerPartsHeld = true;
 
     @Inject
     ReprocessDriver(final Store streamStore,
@@ -182,6 +185,32 @@ public class ReprocessDriver {
                           final ElementFingerprints fingerprints,
                           final MidPipelineScope scope,
                           final RecordRange onDemandRange) {
+        reprocess(taskContext, request, metaId, startElementId, upstreamElementId, sourceStore, targetSweep,
+                fingerprints, scope, onDemandRange, true);
+    }
+
+    /// As [#reprocess(TaskContext, PipelineStepRequest, long, String, String, StepDataStore, StreamSweep,
+    /// ElementFingerprints, MidPipelineScope, RecordRange)], saying whether every part before the
+    /// materialised range has been captured.
+    ///
+    /// A backbone may have started at a later part (see [CapturePartRange]), in which case the first record
+    /// the store holds is not the stream's first record, and a count started from zero there is not exact.
+    ///
+    /// @param lowerPartsHeld True if every part before `onDemandRange`'s part has been captured, so the
+    ///                       store's first record is the stream's. Ignored for a whole-stream reprocess,
+    ///                       which is only ever launched over a store holding the whole stream.
+    public void reprocess(final TaskContext taskContext,
+                          final PipelineStepRequest request,
+                          final long metaId,
+                          final String startElementId,
+                          final String upstreamElementId,
+                          final StepDataStore sourceStore,
+                          final StreamSweep targetSweep,
+                          final ElementFingerprints fingerprints,
+                          final MidPipelineScope scope,
+                          final RecordRange onDemandRange,
+                          final boolean lowerPartsHeld) {
+        this.lowerPartsHeld = lowerPartsHeld;
         this.taskContext = taskContext;
         // Abandoned (superseded) reprocesses are stopped by flag, not interrupt.
         this.terminateCheck = targetSweep::isTerminateRequested;
@@ -359,13 +388,14 @@ public class ReprocessDriver {
      * indicative rather than served as silently wrong.
      * <p>
      * A count is exact in two cases only. The run starts at the <b>true beginning of the stream</b> - first
-     * record of the first part - where a fresh element's zero is genuinely correct. Or the previous record's
-     * scope snapshot <b>carries a count to restore</b> ({@link #restoreCounts}), which only a run that itself
-     * counted from the stream start can have written. Anything else - above all a record materialised on
-     * demand over a backbone, whose snapshots exist but carry no counts because the counting elements never
-     * ran - produces a count that reflects only this run's records: a plausible number, wrong on exactly the
-     * field that identifies events. Records later in the same run stay consistent with the first (the count
-     * runs on within the run), so one determination covers the whole range.
+     * record of the first part, with no uncaptured part before it - where a fresh element's zero is genuinely
+     * correct. Or the previous record's scope snapshot <b>carries a count to restore</b>
+     * ({@link #restoreCounts}), which only a run that itself counted from the stream start can have written.
+     * Anything else - above all a record materialised on demand over a backbone, whose snapshots exist but
+     * carry no counts because the counting elements never ran - produces a count that reflects only this
+     * run's records: a plausible number, wrong on exactly the field that identifies events. Records later in
+     * the same run stay consistent with the first (the count runs on within the run), so one determination
+     * covers the whole range.
      */
     private Set<String> indicativeCountElements(final StepDataStore sourceStore, final RecordRange range) {
         final Set<String> counters = new HashSet<>();
@@ -378,7 +408,10 @@ public class ReprocessDriver {
             return Set.of();
         }
         final List<Long> parts = sourceStore.getPartIndices();
-        final boolean atStreamStart = !parts.isEmpty()
+        // The store's first part is only the stream's first part if nothing before it is missing: a backbone
+        // that started at a later part leaves the earlier parts uncaptured, and their records count too.
+        final boolean atStreamStart = lowerPartsHeld
+                && !parts.isEmpty()
                 && range.partIndex() == parts.getFirst()
                 && range.firstRecord() == sourceStore.getFirstRecordIndex(range.partIndex());
         if (atStreamStart) {
