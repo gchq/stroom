@@ -86,6 +86,7 @@ import stroom.task.api.SimpleTaskContextFactory;
 import stroom.task.api.TaskContext;
 import stroom.task.api.TaskContextFactory;
 import stroom.task.shared.TaskResource;
+import stroom.util.io.TempDirProvider;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.Guice;
@@ -107,6 +108,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mockito;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -266,6 +268,8 @@ class TestAgentModeTools {
             bind(NodeService.class).toInstance(Mockito.mock(NodeService.class));
             bind(ResultStoreManager.class).toInstance(Mockito.mock(ResultStoreManager.class));
             bind(CodeChangeStepper.class).toInstance(Mockito.mock(CodeChangeStepper.class));
+            // The stepping store volume kept sessions are sized by (SteppingNodeCap).
+            bind(TempDirProvider.class).toInstance(() -> Path.of(System.getProperty("java.io.tmpdir")));
             bind(ElasticIndexTemplates.class).toInstance(Mockito.mock(ElasticIndexTemplates.class));
             bind(ElasticEsql.class).toInstance(Mockito.mock(ElasticEsql.class));
             bind(ElasticEql.class).toInstance(Mockito.mock(ElasticEql.class));

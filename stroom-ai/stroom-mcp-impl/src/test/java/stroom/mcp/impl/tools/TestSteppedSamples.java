@@ -196,14 +196,19 @@ class TestSteppedSamples {
         final PipelineStepping.Outputs stopped = new PipelineStepping.Outputs(Map.of("7:1", "<Events/>"), Map.of(),
                 true);
         final SteppedSamples.Sample notKept = new SteppedSamples.Sample(stopped, "Stepped ...", List.of(), 4, false,
-                false, 5);
+                false, 5, false);
         assertThat(notKept.cutNote()).contains("4 of the 5 records chosen were not stepped")
                 .contains("A call made again steps the records from the start again.")
                 .doesNotContain("carry on");
         final SteppedSamples.Sample sessionNotKept = new SteppedSamples.Sample(stopped, "Stepped ...", List.of(), 4,
-                true, false, 5);
+                true, false, 5, false);
         assertThat(sessionNotKept.cutNote()).contains("to carry on: the records stepped are kept for this session.")
                 .doesNotContain("capture of it carries on");
+        assertThat(sessionNotKept.cutNote()).doesNotContain("Low temp space");
+        final SteppedSamples.Sample lowSpace = new SteppedSamples.Sample(stopped, "Stepped ...", List.of(), 4, true,
+                false, 5, true);
+        assertThat(lowSpace.cutNote()).contains("kept for this session. Low temp space on this node: stepping "
+                                                + "sessions aren't kept between calls.");
         final SteppedSamples.Sample head = new SteppedSamples.Sample(stopped, null, List.of(), 0, false);
         assertThat(head.cutNote()).contains("the values above come from 1 records");
         assertThat(new SteppedSamples.Sample(new PipelineStepping.Outputs(Map.of(), Map.of(), false), null,

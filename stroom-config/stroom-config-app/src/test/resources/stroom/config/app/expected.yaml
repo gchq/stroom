@@ -130,6 +130,9 @@ appConfig:
     sideCalls:
       modelRef: null
       reasoningEffort: "low"
+    stepping:
+      maxKeptSessionsOnNode: 0
+      tempReservePercent: 20
     suggestFollowUps: true
     toolGroupThreshold: 24
     unattendedAfter: "PT10M"

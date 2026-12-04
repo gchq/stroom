@@ -224,8 +224,8 @@ class StepSampleTool extends AbstractBuiltInTool {
                                    final Map<String, String> draftCode,
                                    final Integer maxRecords,
                                    final Integer recordsPerStream) {
-        return sampled(call, context, pipelineUuid, streamIds, draftCode, maxRecords, recordsPerStream, false)
-                .result();
+        return stepping.noteLowTempSpace(new LinkedHashMap<>(sampled(call, context, pipelineUuid, streamIds,
+                draftCode, maxRecords, recordsPerStream, false).result()));
     }
 
     /// As [#stepSample], keeping what each record stepped wrote at the pipeline's output element when asked:
@@ -473,7 +473,6 @@ class StepSampleTool extends AbstractBuiltInTool {
             progress.nowAndThen("Stepping stream " + streamId + " " + which + ": " + (state.stepped - start)
                                 + " of up to " + limit + " records stepped");
             if (PipelineStepping.timeIsUp()) {
-                walk.keepSession();
                 stopped(walked, searching, walk);
                 return;
             }

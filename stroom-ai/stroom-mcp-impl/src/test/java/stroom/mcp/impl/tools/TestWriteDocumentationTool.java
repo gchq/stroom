@@ -169,7 +169,7 @@ class TestWriteDocumentationTool {
         final List<Map<String, Object>> notReached = List.of(Map.of("stream", 7, "part", 29, "record", 4));
         Mockito.when(world.sections.takeCuts(any())).thenReturn(List.of(), List.of(new SteppedSamples.Sample(
                 new PipelineStepping.Outputs(Map.of("7:1", "<Events/>"), Map.of(), true), "Stepped ...", notReached,
-                5, true, true, 7)), List.of());
+                5, true, true, 7, false)), List.of());
         final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
                 "markdown", "# Acme\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
 

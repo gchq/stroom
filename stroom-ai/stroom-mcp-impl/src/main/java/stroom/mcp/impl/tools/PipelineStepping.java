@@ -75,6 +75,8 @@ import jakarta.inject.Provider;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -378,8 +380,8 @@ class PipelineStepping {
     }
 
     /// As [#open(SteppedPipeline, long, Map, String)], for a call that can be made again to carry on: the walk
-    /// carries on in the stepping session the call's chat or MCP session kept from its last walk of the stream with
-    /// the same code, and keeps its own when cut by the call's time ([SteppingWalks.Walk#keepSession()]), for
+    /// carries on in the stepping session the call's chat or MCP session kept from its last walk of the stream
+    /// (whatever code it stepped with), and keeps its own when it ends ([SteppingWalks.Walk#keepsSession()]), for
     /// [KeptSteppingSessions#IDLE_EXPIRY].
     ///
     /// @param context   The call's context.
@@ -555,7 +557,8 @@ class PipelineStepping {
     }
 
     /// Each record at the locations given, its output and input at the element, the locations of one stream stepped
-    /// in one session (Stroom captures the stream once for them), in the order given, until the call's time is up.
+    /// in one session (Stroom captures the stream once for them), in stream order ([#inStreamOrder(List)]), until the
+    /// call's time is up.
     /// The records a source type group's pipeline passes over are left out, counted.
     ///
     /// @param pipeline  The pipeline.
@@ -572,9 +575,10 @@ class PipelineStepping {
 
     /// As [#outputsAt(SteppedPipeline, List, String, Map)], for a call that can be made again to carry on: each
     /// stream's locations are stepped in the stepping session the call's chat or MCP session kept from its last walk
-    /// of the stream with the same code, and the session of the stream the call's time ran out in is kept
-    /// ([#open(ToolCallContext, SteppedPipeline, long, Map, String)]), so a call made again for the locations left
-    /// carries on in Stroom's capture of it.
+    /// of the stream, and each stream's session is kept ([#open(ToolCallContext, SteppedPipeline, long, Map,
+    /// String)]), so a call made again for the locations left carries on in Stroom's capture of it. The locations are
+    /// stepped in stream order ([#inStreamOrder(List)]), so each stream is walked once; the count stepped is of
+    /// that order.
     ///
     /// Each stream's locations are followed, in the same walk (one capture), by up to `share` of its first records
     /// not stepped already (kinds of event its locations don't tell apart, e.g. by a field's value), the records a
@@ -597,13 +601,34 @@ class PipelineStepping {
         return located(context, pipeline, locations, element, code, share);
     }
 
-    // The locations stepped, in sessions kept for the call's chat or MCP session where a context is given.
+    /// Locations in stream order: each stream's together, the streams in the order of their first location, and a
+    /// stream's by part then record (a sort that keeps equal locations in the order given), so a walk of each stream
+    /// steps all of its locations in one capture, onwards through the stream (seen 2026-12-04: locations of
+    /// streams A, B, A captured A twice in one call).
+    ///
+    /// @param locations The locations, in any order.
+    /// @return They, in stream order.
+    static List<StepLocation> inStreamOrder(final List<StepLocation> locations) {
+        final Map<Long, Integer> streamOrder = new HashMap<>();
+        for (final StepLocation location : locations) {
+            streamOrder.putIfAbsent(location.getMetaId(), streamOrder.size());
+        }
+        return locations.stream()
+                .sorted(Comparator.<StepLocation>comparingInt(location -> streamOrder.get(location.getMetaId()))
+                        .thenComparingLong(StepLocation::getPartIndex)
+                        .thenComparingLong(StepLocation::getRecordIndex))
+                .toList();
+    }
+
+    // The locations stepped, in stream order, in sessions kept for the call's chat or MCP session where a context is
+    // given.
     private Located located(final ToolCallContext context,
                             final SteppedPipeline pipeline,
-                            final List<StepLocation> locations,
+                            final List<StepLocation> given,
                             final String element,
                             final Map<String, String> code,
                             final int share) {
+        final List<StepLocation> locations = inStreamOrder(given);
         final Map<String, String> outputs = new LinkedHashMap<>();
         final Map<String, String> inputs = new LinkedHashMap<>();
         final PassedOverRecords passedOver = passedOver(pipeline);
@@ -632,7 +657,6 @@ class PipelineStepping {
                     final StepLocation location = locations.get(i);
                     if (timeIsUp()) {
                         // Kept, so a call made again for the records left carries on in it.
-                        walk.keepSession();
                         return new Located(new Outputs(outputs, inputs, true, passedOver.count()), i, List.of(),
                                 walk.keepsSession(), filled[0]);
                     }
@@ -1053,9 +1077,26 @@ class PipelineStepping {
                + timeLimit(context).map(limit -> limit.toSeconds() + " s").orElse("none") + ") ran out.";
     }
 
+    /// @return True if this node has too little temp space to keep stepping sessions between calls now.
+    boolean keepsNone() {
+        return steppingWalks.keepsNone();
+    }
+
+    /// Adds `stepping_note` ([KeptSteppingSessions#LOW_TEMP_SPACE]) to a stepping call's result where this node has
+    /// too little temp space to keep stepping sessions between calls.
+    ///
+    /// @param result The call's result.
+    /// @return The result.
+    Map<String, Object> noteLowTempSpace(final Map<String, Object> result) {
+        if (keepsNone()) {
+            result.put("stepping_note", KeptSteppingSessions.LOW_TEMP_SPACE);
+        }
+        return result;
+    }
+
     /// The advice of a stepping call whose stepping session is kept ([#open(ToolCallContext, SteppedPipeline, long,
     /// Map, String)]).
-    static final String CARRIES_ON = "Call again with the same pipeline and draft_code within "
+    static final String CARRIES_ON = "Call again with the same pipeline (draft_code may change) within "
                                      + KeptSteppingSessions.IDLE_EXPIRY.toMinutes() + " minutes: the stepping "
                                      + "session is kept, so Stroom's capture of the stream carries on from where it "
                                      + "got to.";

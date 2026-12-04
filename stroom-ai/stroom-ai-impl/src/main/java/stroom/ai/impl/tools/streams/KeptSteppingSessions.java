@@ -19,37 +19,35 @@ package stroom.ai.impl.tools.streams;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
-import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeMap;
+import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 
-/// Stepping sessions kept between the calls of a chat or MCP session, so a call cut by its time limit can be made
-/// again and carry on: Stroom's stepping session goes on capturing the stream on its own thread after the call has
-/// returned, and a step in the same session waits on that capture rather than starting another from the stream's
-/// first part.
+/// Stepping sessions kept between the calls of a chat or MCP session, so a later call carries on in Stroom's capture
+/// of a stream rather than capturing it again from its first part: Stroom's stepping session goes on capturing the
+/// stream on its own thread after the call has returned, and a step in the same session waits on that capture (or
+/// reads what it has stored) rather than starting another.
 ///
-/// A session is kept for one place, a tool session's walk of one stream through one pipeline (and child stream), and
-/// for the code it was stepped with. It is taken back by the next walk of the same place with the same code; a walk
-/// with other code ends it. One not taken back within [#IDLE_EXPIRY] is ended, a tool session keeps at most
-/// [#MAX_PER_SESSION] and the node at most [#MAX_ON_NODE], the oldest ended first, so captures don't pile up.
+/// A session is kept for one place, a tool session's walk of one stream through one pipeline (and child stream),
+/// after every walk of it, whether the walk found its records or was cut by the call's time, and whatever code it
+/// stepped with: each step sends its code, and Stroom reprocesses a changed element's records from the capture it
+/// has (measured 2026-12-04: 43 ms for an XSLT edit to a record in part 29 of a large stream). It is taken back by
+/// the next walk of the same place. One not taken back within [#IDLE_EXPIRY] is ended, a tool session keeps at most
+/// [#MAX_PER_SESSION] and the node at most its [SteppingNodeCap] (from the stepping store's free temp space, read at
+/// each keep), the oldest ended first, so captures don't pile up; with no room for one, none is kept.
 ///
 /// Each session is kept with what ends it, as the user whose session it is: Stroom ends only the user's own stepping
 /// sessions (keyed by the very identity that made them), and reaps any left idle itself. A kept session's capture runs
@@ -65,75 +63,80 @@ public class KeptSteppingSessions {
     public static final Duration IDLE_EXPIRY = Duration.ofMinutes(10);
     /// The most sessions one chat or MCP session keeps.
     public static final int MAX_PER_SESSION = 2;
-    /// The most sessions kept on this node, of every chat and MCP session.
-    public static final int MAX_ON_NODE = 4;
+    /// What a stepping call says when the node has too little temp space to keep its sessions.
+    public static final String LOW_TEMP_SPACE = "Low temp space on this node: stepping sessions aren't kept between "
+                                                + "calls.";
 
     private final InstantSource clock;
+    // The most sessions kept on this node now.
+    private final IntSupplier nodeCap;
     // Each kept session, by its place.
     private final Map<Place, Kept> kept = new LinkedHashMap<>();
 
-    /// Kept by the system clock.
+    /// Kept by the system clock, at most as many on the node as there is temp space for.
+    ///
+    /// @param nodeCap The most sessions kept on this node, read at each keep.
     @Inject
-    public KeptSteppingSessions() {
-        this(InstantSource.system());
+    public KeptSteppingSessions(final SteppingNodeCap nodeCap) {
+        this(InstantSource.system(), nodeCap::get);
     }
 
-    /// @param clock The clock idle sessions are timed by, for tests.
-    KeptSteppingSessions(final InstantSource clock) {
+    /// @param clock   The clock idle sessions are timed by, for tests.
+    /// @param nodeCap The most sessions kept on this node, read at each keep.
+    KeptSteppingSessions(final InstantSource clock, final IntSupplier nodeCap) {
         this.clock = clock;
+        this.nodeCap = nodeCap;
     }
 
-    /// Takes back the session kept for a place, if it was kept for the same code; ends one kept for other code, and
-    /// any kept past [#IDLE_EXPIRY].
+    /// Takes back the session kept for a place, and ends any kept past [#IDLE_EXPIRY].
     ///
     /// @param place Where the walk is.
-    /// @param code  The code the walk steps with, by element id, or null for the saved code.
     /// @return The kept session, now the walk's to end or keep again, or empty to start a session.
-    public Optional<Kept> take(final Place place, final Map<String, String> code) {
+    public Optional<Kept> take(final Place place) {
         final List<Kept> ended = new ArrayList<>();
         final Optional<Kept> taken;
         synchronized (this) {
             ended.addAll(expire());
-            final Kept found = kept.remove(place);
-            if (found == null) {
-                taken = Optional.empty();
-            } else if (found.codeDigest().equals(digest(code))) {
-                taken = Optional.of(found);
-            } else {
-                // Stepped with other code now: the capture kept is of no use to it.
-                ended.add(found);
-                taken = Optional.empty();
-            }
+            taken = Optional.ofNullable(kept.remove(place));
         }
         endAll(ended);
         return taken;
     }
 
-    /// Keeps a walk's session for the next walk of the same place with the same code, ending the oldest past
-    /// [#MAX_PER_SESSION] for the tool session and past [#MAX_ON_NODE] in all, and any kept past [#IDLE_EXPIRY].
+    /// Keeps a walk's session for the next walk of the same place, ending the oldest past [#MAX_PER_SESSION] for the
+    /// tool session and past the node's cap in all (the walk's own too where the cap is 0), and any kept past
+    /// [#IDLE_EXPIRY].
     ///
     /// @param place       Where the walk was.
-    /// @param code        The code it stepped with, by element id, or null for the saved code.
     /// @param sessionUuid Its stepping session.
     /// @param end         Ends the stepping session, as the user whose session it is.
-    public void keep(final Place place,
-                     final Map<String, String> code,
-                     final String sessionUuid,
-                     final Runnable end) {
+    /// @return True if the session is kept; false if it was ended at once, the node having no room for one.
+    public boolean keep(final Place place,
+                        final String sessionUuid,
+                        final Runnable end) {
         Objects.requireNonNull(sessionUuid, "sessionUuid");
         Objects.requireNonNull(end, "end");
+        final int onNode = Math.max(0, nodeCap.getAsInt());
         final List<Kept> ended = new ArrayList<>();
+        final boolean keptNow;
         synchronized (this) {
             ended.addAll(expire());
             final Kept replaced = kept.remove(place);
             if (replaced != null && !replaced.sessionUuid().equals(sessionUuid)) {
                 ended.add(replaced);
             }
-            kept.put(place, new Kept(sessionUuid, digest(code), clock.instant(), end));
+            kept.put(place, new Kept(sessionUuid, clock.instant(), end));
             ended.addAll(oldestPast(MAX_PER_SESSION, other -> other.toolSession().equals(place.toolSession())));
-            ended.addAll(oldestPast(MAX_ON_NODE, other -> true));
+            ended.addAll(oldestPast(onNode, other -> true));
+            keptNow = kept.containsKey(place);
         }
         endAll(ended);
+        return keptNow;
+    }
+
+    /// @return True if the node has too little temp space to keep any session now ([#LOW_TEMP_SPACE]).
+    public boolean keepsNone() {
+        return nodeCap.getAsInt() <= 0;
     }
 
     /// @return The places with a session kept, for tests.
@@ -175,22 +178,6 @@ public class KeptSteppingSessions {
         }
     }
 
-    // The code's SHA-256, by element id in order; empty code is the saved code, as null is.
-    private static String digest(final Map<String, String> code) {
-        try {
-            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            for (final Map.Entry<String, String> entry : new TreeMap<>(NullSafe.map(code)).entrySet()) {
-                digest.update(entry.getKey().getBytes(StandardCharsets.UTF_8));
-                digest.update((byte) 0);
-                digest.update(NullSafe.string(entry.getValue()).getBytes(StandardCharsets.UTF_8));
-                digest.update((byte) 0);
-            }
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (final NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available", e);
-        }
-    }
-
 
     // --------------------------------------------------------------------------------
 
@@ -215,10 +202,9 @@ public class KeptSteppingSessions {
     /// A kept session.
     ///
     /// @param sessionUuid The stepping session's id.
-    /// @param codeDigest  The digest of the code it stepped with.
     /// @param keptAt      When it was kept.
     /// @param end         Ends it, as the user whose session it is.
-    public record Kept(String sessionUuid, String codeDigest, Instant keptAt, Runnable end) {
+    public record Kept(String sessionUuid, Instant keptAt, Runnable end) {
 
         /// Ends the stepping session, logging, not throwing, a failure: Stroom reaps it once idle.
         public void endSession() {

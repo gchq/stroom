@@ -42,6 +42,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -55,10 +56,12 @@ import java.util.Optional;
 /// Seen: 500 records stepped with a fresh session a step ran 500 captures of the same stream at once and held
 /// Stroom's CPU at 100%. So every step of a walk is in one session, and the session is ended when the walk ends,
 /// however it ends; except that a walk of a chat or MCP session ([#open(PipelineDoc, long, Map, Duration, String,
-/// ToolSession)]) cut by its call's time keeps its session ([KeptSteppingSessions]) for the session's next walk of the
-/// same stream, whose steps then wait on the capture already made and still going rather than start another from the
-/// stream's first part (seen 2026-12-03: a record in part 29 of a large stream was never reached, each call's
-/// capture starting again from part 0 and cut at the same place).
+/// ToolSession)]) keeps its session ([KeptSteppingSessions]) for the session's next walk of the same stream, whatever
+/// code that steps with, whose steps then read the capture already made (or wait on it, still going) rather than
+/// start another from the stream's first part (seen 2026-12-03: a record in part 29 of a large stream was never
+/// reached, each call's capture starting again from part 0 and cut at the same place; seen 2026-12-04: the record
+/// after a found one, or the same record with edited code, captured again from part 0). A cancelled walk ends its
+/// session.
 public class SteppingWalks {
 
     /// How long each step request waits for the step before answering, so it can be asked for again.
@@ -71,11 +74,11 @@ public class SteppingWalks {
     // Ends a kept session as the user whose it is; null to end it as whoever ends it (tests).
     private final Provider<SecurityContext> securityContextProvider;
 
-    /// Keeping no session between walks but those of its own, and ending them as the user ending them.
+    /// Keeping no session between walks, each walk ending its own.
     ///
     /// @param steppingServiceProvider Steps the pipelines, as the user.
     public SteppingWalks(final Provider<SteppingService> steppingServiceProvider) {
-        this(steppingServiceProvider, new KeptSteppingSessions(), null);
+        this(steppingServiceProvider, new KeptSteppingSessions(InstantSource.system(), () -> 0), null);
     }
 
     /// @param steppingServiceProvider Steps the pipelines, as the user.
@@ -122,9 +125,9 @@ public class SteppingWalks {
     }
 
     /// As [#open(PipelineDoc, long, Map, Duration, String)], for a call of a chat or MCP session: the walk carries on
-    /// in the session kept by the session's last walk of the same stream through the same pipeline with the same code,
-    /// if one was kept ([Walk#resumed()]), and keeps its own when cut by the call's time or asked to
-    /// ([Walk#keepSession()]), for the next.
+    /// in the session kept by the session's last walk of the same stream through the same pipeline, whatever code
+    /// that stepped with, if one was kept ([Walk#resumed()]), and keeps its own when it ends ([Walk#keepsSession()]),
+    /// for the next, unless cancelled.
     ///
     /// @param pipeline        The pipeline, as saved.
     /// @param streamId        The stream to walk.
@@ -144,6 +147,12 @@ public class SteppingWalks {
                 : new Place(toolSession, pipeline.getUuid(), streamId, childStreamType);
         return new Walk(steppingServiceProvider.get(), pipeline, streamId, code, timeLimit, childStreamType,
                 keptSessions, place, NullSafe.get(securityContextProvider, Provider::get));
+    }
+
+    /// @return True if this node has too little temp space to keep stepping sessions between calls now, so each
+    /// walk ends its own ([KeptSteppingSessions#LOW_TEMP_SPACE]).
+    public boolean keepsNone() {
+        return keptSessions.keepsNone();
     }
 
     /// The errors one step met, each element's and the pipeline's own, as triage markers.
@@ -219,8 +228,8 @@ public class SteppingWalks {
         // The session kept by an earlier call that the walk carries on in, or null.
         private final Kept taken;
         private String sessionUuid;
-        // True to keep the session when the walk ends, rather than end it.
-        private boolean keep;
+        // True to keep the session when the walk ends, rather than end it: false once the call is cancelled.
+        private boolean keep = true;
         // How far Stroom's capture had got, as the last unfinished step said, or null.
         private StepLocation progress;
 
@@ -244,7 +253,7 @@ public class SteppingWalks {
             this.securityContext = securityContext;
             this.taken = place == null
                     ? null
-                    : keptSessions.take(place, code).orElse(null);
+                    : keptSessions.take(place).orElse(null);
             this.sessionUuid = NullSafe.get(taken, Kept::sessionUuid);
         }
 
@@ -254,16 +263,15 @@ public class SteppingWalks {
             return taken != null;
         }
 
-        /// @return True if the walk's session is kept when it ends, for the next call to carry on in.
+        /// @return True if the walk's session is kept when it ends, for the next call of its chat or MCP session to
+        /// carry on in: a walk opened for one, not cancelled, on a node with temp space to keep it
+        /// ([KeptSteppingSessions#keepsNone()]).
         public boolean keepsSession() {
-            return keep && place != null && sessionUuid != null;
-        }
-
-        /// Keeps the walk's session when it ends, for the next call of its chat or MCP session to carry on in (a
-        /// call that stopped for its time between steps). Does nothing for a walk opened without a session to keep
-        /// it for. A step cut by the call's time keeps it without being asked.
-        public void keepSession() {
-            keep = true;
+            return keep
+                   && place != null
+                   && sessionUuid != null
+                   && !Thread.currentThread().isInterrupted()
+                   && !keptSessions.keepsNone();
         }
 
         /// @return How far Stroom's capture of the stream had got when a step was last unfinished, if it said.
@@ -321,18 +329,18 @@ public class SteppingWalks {
                 try {
                     ToolDeadline.check();
                 } catch (final ToolTimeoutException e) {
-                    if (!Thread.currentThread().isInterrupted()) {
-                        // Out of the call's time: the capture goes on, for the next call to carry on from.
-                        keep = true;
+                    if (Thread.currentThread().isInterrupted()) {
+                        // Cancelled: the session is ended. Out of the call's time, the capture goes on, for the next
+                        // call to carry on from.
+                        keep = false;
                     }
                     throw e;
                 }
                 if (System.currentTimeMillis() > stopAtMs) {
-                    keep = true;
                     throw new IllegalStateException(place == null
                             ? "Stepping did not finish in time; try fewer records or a smaller stream"
                             : "Stepping did not finish in time; the stepping session is kept, so a call made again "
-                              + "with the same code carries on from where Stroom's capture of the stream got to");
+                              + "carries on from where Stroom's capture of the stream got to");
                 }
                 result = steppingService.step(request(stepType, location, stepCode));
                 noteSession(result);
@@ -376,8 +384,13 @@ public class SteppingWalks {
             if (sessionUuid == null) {
                 return;
             }
-            if (keepsSession()) {
-                keptSessions.keep(place, code, sessionUuid, ender(sessionUuid));
+            if (Thread.currentThread().isInterrupted()) {
+                // Cancelled between steps.
+                keep = false;
+            }
+            if (keep && place != null) {
+                // Ended at once where the node has no temp space to keep it.
+                keptSessions.keep(place, sessionUuid, ender(sessionUuid));
                 return;
             }
             terminate(sessionUuid);

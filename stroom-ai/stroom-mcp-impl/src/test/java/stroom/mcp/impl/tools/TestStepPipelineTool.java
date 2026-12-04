@@ -77,6 +77,18 @@ class TestStepPipelineTool {
     }
 
     @Test
+    void aStepSaysSessionsAreNotKeptWhenTheNodeIsLowOnTempSpace() {
+        world.records(10, "<Events/>");
+        Mockito.when(world.steppingWalks.keepsNone()).thenReturn(true);
+
+        assertThat(step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7}").get("stepping_note"))
+                .isEqualTo("Low temp space on this node: stepping sessions aren't kept between calls.");
+
+        Mockito.when(world.steppingWalks.keepsNone()).thenReturn(false);
+        assertThat(step("{\"pipeline_uuid\": \"p-1\", \"stream_id\": 7}")).doesNotContainKey("stepping_note");
+    }
+
+    @Test
     void theFirstOrLastRecordIsSteppedByName() {
         world.records(10, "<Events/>");
 

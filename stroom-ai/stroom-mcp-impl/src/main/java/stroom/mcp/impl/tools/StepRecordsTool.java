@@ -51,6 +51,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -268,7 +270,8 @@ class StepRecordsTool extends AbstractBuiltInTool {
         stepping.checkCanStep();
         final String childType = PipelineStepping.childType(call);
         stepping.checkDrafts(call, context, pipelineUuid, draftCode);
-        final List<Location> stepped = locations.subList(0, Math.min(locations.size(), maxSampleRecords));
+        final List<Location> stepped = inStreamOrder(locations.subList(0, Math.min(locations.size(),
+                maxSampleRecords)));
         final List<Long> streams = new ArrayList<>(new TreeSet<>(locations.stream().map(Location::stream).toList()));
         final SteppedPipeline pipeline = stepping.load(pipelineUuid);
         pipeline.refuseMistyped();
@@ -280,10 +283,28 @@ class StepRecordsTool extends AbstractBuiltInTool {
             stepping.audit(context, streams, "Stepped records through " + pipeline.name() + " with the " + NAME
                                              + " tool");
         }
-        return verdict(context, pipeline, stepped, draftCode, walked);
+        return stepping.noteLowTempSpace(verdict(context, pipeline, stepped, draftCode, walked));
     }
 
-    // Each location stepped, until the call's time is up.
+    /// Locations in stream order: each stream's together, the streams in the order of their first location, and a
+    /// stream's by part then record (a sort that keeps equal locations in the order given), so each stream is walked
+    /// once, in one capture, onwards through it (seen 2026-12-04: locations of streams A, B, A captured A twice).
+    ///
+    /// @param locations The locations, in any order.
+    /// @return They, in stream order.
+    static List<Location> inStreamOrder(final List<Location> locations) {
+        final Map<Long, Integer> streamOrder = new HashMap<>();
+        for (final Location location : locations) {
+            streamOrder.putIfAbsent(location.stream(), streamOrder.size());
+        }
+        return locations.stream()
+                .sorted(Comparator.<Location>comparingInt(location -> streamOrder.get(location.stream()))
+                        .thenComparingLong(Location::part)
+                        .thenComparingLong(Location::record))
+                .toList();
+    }
+
+    // Each location stepped, in the order given (stream order), until the call's time is up.
     private Walked walk(final ToolCallContext context,
                         final SteppedPipeline pipeline,
                         final List<Location> locations,
@@ -304,7 +325,6 @@ class StepRecordsTool extends AbstractBuiltInTool {
                 for (final Location location : locations.subList(at, end)) {
                     if (PipelineStepping.timeIsUp()) {
                         // Kept, so a call made again for the records left carries on in it.
-                        walk.keepSession();
                         walked.cut(walk);
                         break;
                     }

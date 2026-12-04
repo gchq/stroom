@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.processing.ErrorTriage;
+import stroom.ai.impl.tools.streams.KeptSteppingSessions;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.streams.SteppingWalks.Walk;
 import stroom.ai.impl.tools.streams.StreamSummaries;
@@ -150,7 +151,9 @@ class StepPipelineTool extends AbstractBuiltInTool {
                     ? PipelineStepping.CANCELLED
                     : "The step ran past this session's time limit for a call ("
                       + PipelineStepping.timeLimit(context).map(limit -> limit.toSeconds() + " s").orElse("none")
-                      + "). " + PipelineStepping.CARRIES_ON);
+                      + "). " + (stepping.keepsNone()
+                              ? KeptSteppingSessions.LOW_TEMP_SPACE + " " + PipelineStepping.STARTS_AGAIN
+                              : PipelineStepping.CARRIES_ON));
         } catch (final AiChatRunManager.WaitingForUserException e) {
             // A form waits for the user: the call is made again with the answer.
             throw e;
@@ -234,7 +237,7 @@ class StepPipelineTool extends AbstractBuiltInTool {
         out.put("draft_code_used", PipelineStepping.draftCodeUsed(draftCode));
         out.put("elements", outputs);
         out.putAll(stepping.triage(markers, pipeline, null));
-        return out;
+        return stepping.noteLowTempSpace(out);
     }
 
     // The record argument: an index, or first or last.

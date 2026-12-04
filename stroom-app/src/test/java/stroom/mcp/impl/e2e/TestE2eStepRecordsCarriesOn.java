@@ -17,6 +17,7 @@
 package stroom.mcp.impl.e2e;
 
 import stroom.ai.impl.AiConfig;
+import stroom.ai.impl.AiSteppingConfig;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.test.ConfigMapperSpy;
 import stroom.util.config.AbstractConfigUtil;
@@ -42,7 +43,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 ///
 /// The first call is cut before the capture reaches the record, and says where the capture had got to; the stepping
 /// session is kept, so the capture goes on after the call returns, and the calls made again carry on from where it
-/// got to until the record is stepped.
+/// got to until the record is stepped. The session is still kept once the record is found, so the next record, and
+/// the same record with edited code, are each stepped in one call.
 class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
 
     private static final String BUILD = "e2e-carries-on";
@@ -54,6 +56,8 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
     private static final Duration CALL_TIME = Duration.ofSeconds(1);
     // The longest the calls made again may take, in all, to reach the record.
     private static final Duration RETRYING = Duration.ofMinutes(3);
+    // The most stepping sessions kept on the node, set so the test doesn't depend on the machine's free temp space.
+    private static final int KEPT_ON_NODE = 4;
 
     @Inject
     private ConfigMapperSpy configMapperSpy;
@@ -103,6 +107,25 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
                 .containsEntry("verdict", "clean")
                 .doesNotContainKey("records_not_reached");
         assertThat(number(again.get("records_stepped"))).isEqualTo(1);
+
+        // The session is kept after a walk that found its record too (seen 2026-12-04: the next record captured the
+        // stream again from part 0), so the next record is stepped in one call.
+        final Map<String, Object> next = json("step_records", args("pipeline_uuid", pipelineUuid,
+                "locations", List.of(Map.of("stream", stream, "part", PARTS - 1, "record", 101))));
+        dump("step_records, the next record", next);
+        assertThat(next).as("the next record, in one call: %s", next).doesNotContainKey("records_not_reached");
+        assertThat(number(next.get("records_stepped"))).isEqualTo(1);
+
+        // And across a code edit: Stroom reprocesses the record with the new code from the capture it has.
+        final Map<String, Object> edited = json("step_pipeline", args("pipeline_uuid", pipelineUuid,
+                "stream_id", stream, "part", PARTS - 1, "record", 101,
+                "draft_code", Map.of("translationFilter", CSV_XSLT.replace("<Generator>e2e-translation</Generator>",
+                        "<Generator>e2e-edited</Generator>"))));
+        dump("step_pipeline, the next record with edited code", edited);
+        assertThat(edited).as("the edited code's step, in one call: %s", edited).containsKey("elements");
+        assertThat(String.valueOf(map(map(edited, "elements"), "translationFilter").get("output")))
+                .contains("<Generator>e2e-edited</Generator>")
+                .doesNotContain("e2e-translation");
     }
 
     // The stream's parts, each a CSV with its header line and as many records.
@@ -126,7 +149,8 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
         return parts;
     }
 
-    // Gives each call this long for stepping, besides the margin kept for its work after.
+    // Gives each call this long for stepping, besides the margin kept for its work after; and keeps sessions whatever
+    // the test machine's temp space (by default none are kept with too little: SteppingNodeCap).
     private void withCallTimeLimit(final Duration stepping) {
         configMapperSpy.setConfigValueMapper(AiConfig.class, config -> {
             final PropertyPath path = Objects.requireNonNullElse(config.getBasePath(),
@@ -134,7 +158,8 @@ class TestE2eStepRecordsCarriesOn extends AbstractE2eTest {
             return AbstractConfigUtil.mutateTree(config, path, Map.of(path.merge("workspace"),
                     new AiWorkspaceConfig(null, null, null, null, null, null,
                             StroomDuration.of(stepping.plusSeconds(10)), null, null, null, null, null, null, null,
-                            null, null, null, null)));
+                            null, null, null, null),
+                    path.merge("stepping"), new AiSteppingConfig(KEPT_ON_NODE, null)));
         });
     }
 }

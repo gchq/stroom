@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.sample.SurveyDoc;
+import stroom.ai.impl.tools.streams.KeptSteppingSessions;
 import stroom.docref.DocRef;
 import stroom.docstore.shared.AbstractDoc;
 import stroom.documentation.shared.DocumentationDoc;
@@ -139,7 +140,7 @@ class SteppedSamples {
                 SurveySteps.MOST_RECORDS, states.isEmpty() || sampleStreamTexts == null
                         ? null
                         : sampleStreamTexts.get().costs());
-        final List<StepLocation> chosen = plan.locations();
+        final List<StepLocation> chosen = PipelineStepping.inStreamOrder(plan.locations());
         final String key = key(pipeline, streamIds, element, code, cap, chosen);
         final String session = context.session().id();
         final Kept earlier = key == null
@@ -170,7 +171,7 @@ class SteppedSamples {
         final boolean cut = all.stopped();
         final Sample sample = new Sample(all, plan.said(), more.notReached(), cut
                 ? chosen.size() - stepped - more.notReached().size()
-                : 0, cut && key != null, more.sessionKept(), chosen.size());
+                : 0, cut && key != null, more.sessionKept(), chosen.size(), stepping.keepsNone());
         if (key != null) {
             keep(session, key, new Kept(sample, stepped, clock.getAsLong()));
         }
@@ -274,14 +275,16 @@ class SteppedSamples {
     ///                    are kept for the session).
     /// @param sessionKept True if the stepping session of the stream it stopped in is kept too, so Stroom's capture
     ///                    of it carries on.
-    /// @param chosen      How many records were chosen to step.
+    /// @param chosen       How many records were chosen to step.
+    /// @param lowTempSpace True if the node had too little temp space to keep stepping sessions between calls.
     record Sample(PipelineStepping.Outputs outputs,
                   String said,
                   List<Map<String, Object>> notReached,
                   int notTried,
                   boolean carriesOn,
                   boolean sessionKept,
-                  int chosen) {
+                  int chosen,
+                  boolean lowTempSpace) {
 
         /// Records stepped that aren't a survey's.
         ///
@@ -295,7 +298,7 @@ class SteppedSamples {
                final List<Map<String, Object>> notReached,
                final int notTried,
                final boolean carriesOn) {
-            this(outputs, said, notReached, notTried, carriesOn, false, outputs.outputs().size());
+            this(outputs, said, notReached, notTried, carriesOn, false, outputs.outputs().size(), false);
         }
 
         /// @return What a section says of records the call's time cut short, ending with a blank line; empty for
@@ -334,6 +337,9 @@ class SteppedSamples {
                         : ".");
             } else {
                 note.append("A call made again steps the records from the start again.");
+            }
+            if (lowTempSpace) {
+                note.append(' ').append(KeptSteppingSessions.LOW_TEMP_SPACE);
             }
             return note.append("\n\n").toString();
         }

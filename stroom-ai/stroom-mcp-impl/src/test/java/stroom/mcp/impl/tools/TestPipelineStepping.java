@@ -101,6 +101,34 @@ class TestPipelineStepping {
     }
 
     @Test
+    void documentationSteppingWalksEachStreamOnceWhateverTheOrderOfItsLocations() {
+        // Seen 2026-12-04: locations of streams A, B, A captured A twice in one call.
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
+
+        final PipelineStepping stepping = world.stepping();
+        final PipelineStepping.Located located = stepping.outputsAt(world.context(),
+                stepping.load(SteppingWorld.UUID), List.of(new StepLocation(2L, 29L, 0L), new StepLocation(3L, 5L,
+                        0L), new StepLocation(2L, 30L, 0L), new StepLocation(2L, 1L, 4L)), "translationFilter",
+                null, 0);
+
+        assertThat(world.opened).extracting(Map.Entry::getKey).containsExactly(2L, 3L);
+        assertThat(world.steps).containsExactly("REFRESH 1:4", "REFRESH 29:0", "REFRESH 30:0", "REFRESH 5:0");
+        assertThat(located.stepped()).isEqualTo(4);
+    }
+
+    @Test
+    void locationsInStreamOrderKeepTheStreamsFirstOrderAndSortEachByPartThenRecord() {
+        final List<StepLocation> sorted = PipelineStepping.inStreamOrder(List.of(new StepLocation(9L, 2L, 1L),
+                new StepLocation(4L, 0L, 3L), new StepLocation(9L, 0L, 8L), new StepLocation(9L, 0L, 8L),
+                new StepLocation(4L, 0L, 1L)));
+
+        assertThat(sorted).extracting(location -> location.getMetaId() + ":" + location.getPartIndex() + ":"
+                                                  + location.getRecordIndex())
+                .containsExactly("9:0:8", "9:0:8", "9:2:1", "4:0:1", "4:0:3");
+        assertThat(PipelineStepping.inStreamOrder(List.of())).isEmpty();
+    }
+
+    @Test
     void locationsTheCallsTimeRunsOutBeforeAreSaidAndTheStreamsSessionKept() {
         // For write_documentation's survey records (decided by the user, 2026-12-03): a record deep in a stream the
         // call's time runs out before is said, with how far Stroom's capture had got, and the stream's stepping

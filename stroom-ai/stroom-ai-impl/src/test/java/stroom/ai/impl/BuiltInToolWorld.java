@@ -131,6 +131,7 @@ import stroom.task.api.SimpleTaskContextFactory;
 import stroom.task.api.TaskContext;
 import stroom.task.api.TaskContextFactory;
 import stroom.task.shared.TaskResource;
+import stroom.util.io.TempDirProvider;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 import stroom.util.shared.UserRef;
@@ -681,6 +682,8 @@ public final class BuiltInToolWorld implements AutoCloseable {
                 bind(NodeService.class).toInstance(nodeService);
                 bind(ResultStoreManager.class).toInstance(Mockito.mock(ResultStoreManager.class));
                 bind(CodeChangeStepper.class).toInstance(Mockito.mock(CodeChangeStepper.class));
+                // The stepping store volume kept sessions are sized by (SteppingNodeCap).
+                bind(TempDirProvider.class).toInstance(() -> Path.of(System.getProperty("java.io.tmpdir")));
                 bind(ElasticIndexTemplates.class).toInstance(elasticIndexTemplates);
                 bind(ElasticEsql.class).toInstance(elasticEsql);
                 bind(ElasticEql.class).toInstance(elasticEql);

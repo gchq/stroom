@@ -40,6 +40,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
 import java.time.Duration;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,7 +54,11 @@ class TestSteppingWalks {
     private static final Map<String, String> CODE = Map.of("translationFilter", "<xsl:stylesheet/>");
 
     private final SteppingService steppingService = Mockito.mock(SteppingService.class);
-    private final SteppingWalks walks = new SteppingWalks(() -> steppingService);
+    // The most sessions kept on the node, read at each keep (the temp space there is room for).
+    private int nodeCap = 4;
+    private final KeptSteppingSessions keptSessions = new KeptSteppingSessions(InstantSource.system(),
+            () -> nodeCap);
+    private final SteppingWalks walks = new SteppingWalks(() -> steppingService, keptSessions, null);
     private final PipelineDoc pipeline = PipelineDoc.builder().uuid("p").name("P").build();
 
     @Test
@@ -141,7 +146,7 @@ class TestSteppingWalks {
         }
         Mockito.verify(steppingService, Mockito.never()).terminateStepping(Mockito.any());
 
-        // The next call of the chat carries on in the session, and ends it when done.
+        // The next call of the chat carries on in the session, and keeps it again for the next.
         try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
             assertThat(walk.resumed()).isTrue();
             walk.refresh(deep);
@@ -150,41 +155,104 @@ class TestSteppingWalks {
         Mockito.verify(steppingService, Mockito.times(2)).step(requests.capture());
         assertThat(requests.getAllValues()).extracting(PipelineStepRequest::getSessionUuid)
                 .containsExactly(null, "s1");
+        assertThat(ended()).isEmpty();
+    }
+
+    @Test
+    void aWalkThatFindsItsRecordKeepsItsSessionForTheNextRecord() {
+        // Seen 2026-12-04: the record after one found in part 29 of a large stream was captured again from part 0,
+        // a walk that found its record having ended its session.
+        Mockito.when(steppingService.step(Mockito.any()))
+                .thenReturn(result("s1", true, "<out/>"))
+                .thenReturn(result("s1", true, "<next/>"));
+
+        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
+            walk.refresh(new StepLocation(7L, 29L, 594L));
+            assertThat(walk.keepsSession()).isTrue();
+        }
+        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
+            assertThat(walk.resumed()).isTrue();
+            walk.refresh(new StepLocation(7L, 29L, 595L));
+        }
+
+        final ArgumentCaptor<PipelineStepRequest> requests = ArgumentCaptor.forClass(PipelineStepRequest.class);
+        Mockito.verify(steppingService, Mockito.times(2)).step(requests.capture());
+        // The second record's step is in the first's session: no capture started again.
+        assertThat(requests.getAllValues()).extracting(PipelineStepRequest::getSessionUuid)
+                .containsExactly(null, "s1");
+        assertThat(ended()).isEmpty();
+        assertThat(keptSessions.places()).containsExactly(new KeptSteppingSessions.Place(CHAT, "p", 7, null));
+    }
+
+    @Test
+    void aWalkWithChangedCodeCarriesOnInTheSessionKeptSendingItsCode() {
+        // Stroom reprocesses a changed element's records from the capture the session has (measured 2026-12-04:
+        // 43 ms for an XSLT edit), so an edit doesn't capture the stream again.
+        final Map<String, String> edited = Map.of("translationFilter", "<xsl:stylesheet version=\"3.0\"/>");
+        Mockito.when(steppingService.step(Mockito.any()))
+                .thenReturn(result("s1", true, "<out/>"))
+                .thenReturn(result("s1", true, "<edited/>"));
+        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
+            walk.first();
+        }
+
+        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, edited, Duration.ofMinutes(2), null, CHAT)) {
+            assertThat(walk.resumed()).isTrue();
+            walk.first();
+        }
+
+        final ArgumentCaptor<PipelineStepRequest> requests = ArgumentCaptor.forClass(PipelineStepRequest.class);
+        Mockito.verify(steppingService, Mockito.times(2)).step(requests.capture());
+        assertThat(requests.getAllValues()).extracting(PipelineStepRequest::getSessionUuid)
+                .containsExactly(null, "s1");
+        assertThat(requests.getAllValues()).extracting(PipelineStepRequest::getCode)
+                .containsExactly(CODE, edited);
+        assertThat(ended()).isEmpty();
+    }
+
+    @Test
+    void withNoTempSpaceOnTheNodeAWalkEndsItsSessionAndKeepsAgainOnceSpaceIsFreed() {
+        Mockito.when(steppingService.step(Mockito.any()))
+                .thenReturn(result("s1", true, "<out/>"))
+                .thenReturn(result("s2", true, "<out/>"))
+                .thenReturn(result("s2", true, "<out/>"));
+        nodeCap = 0;
+        assertThat(walks.keepsNone()).isTrue();
+        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
+            walk.first();
+            assertThat(walk.keepsSession()).isFalse();
+        }
+        assertThat(ended()).containsExactly("s1");
+
+        nodeCap = 2;
+        assertThat(walks.keepsNone()).isFalse();
+        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
+            assertThat(walk.resumed()).isFalse();
+            walk.first();
+            assertThat(walk.keepsSession()).isTrue();
+        }
+        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
+            assertThat(walk.resumed()).isTrue();
+            walk.first();
+        }
         assertThat(ended()).containsExactly("s1");
     }
 
     @Test
-    void aWalkOfOtherCodeEndsTheSessionKeptAndStartsItsOwn() {
-        Mockito.when(steppingService.step(Mockito.any()))
-                .thenReturn(incomplete("s1", null))
-                .thenReturn(result("s2", true, "<out/>"));
-        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
-            assertThatThrownBy(() -> ToolDeadline.run(Duration.ZERO, walk::first))
-                    .isInstanceOf(ToolTimeoutException.class);
-        }
-
-        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, Map.of("translationFilter", "<other/>"),
-                Duration.ofMinutes(2), null, CHAT)) {
-            assertThat(walk.resumed()).isFalse();
-            walk.first();
-        }
-
-        assertThat(ended()).containsExactly("s1", "s2");
-    }
-
-    @Test
-    void aWalkThatStoppedBetweenStepsKeepsItsSessionWhenAsked() {
+    void aWalkCancelledBetweenStepsEndsItsSession() {
+        // A tool that sees the call cancelled (its thread interrupted) between steps rethrows; the walk still ends.
         Mockito.when(steppingService.step(Mockito.any())).thenReturn(result("s1", true, "<out/>"));
 
         try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
             walk.first();
-            walk.keepSession();
+            Thread.currentThread().interrupt();
+            assertThat(walk.keepsSession()).isFalse();
+        } finally {
+            assertThat(Thread.interrupted()).isTrue();
         }
 
-        Mockito.verify(steppingService, Mockito.never()).terminateStepping(Mockito.any());
-        try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
-            assertThat(walk.resumed()).isTrue();
-        }
+        assertThat(ended()).containsExactly("s1");
+        assertThat(keptSessions.places()).isEmpty();
     }
 
     @Test
@@ -198,19 +266,24 @@ class TestSteppingWalks {
             ((Runnable) inv.getArgument(1)).run();
             return null;
         }).when(securityContext).asUser(Mockito.any(UserIdentity.class), Mockito.any(Runnable.class));
-        final SteppingWalks asUsers = new SteppingWalks(() -> steppingService, new KeptSteppingSessions(),
+        final SteppingWalks asUsers = new SteppingWalks(() -> steppingService, keptSessions,
                 () -> securityContext);
-        Mockito.when(steppingService.step(Mockito.any())).thenReturn(incomplete("s1", null));
+        Mockito.when(steppingService.step(Mockito.any()))
+                .thenReturn(incomplete("s1", null))
+                .thenReturn(result("s2", true, "<out/>"))
+                .thenReturn(result("s3", true, "<out/>"));
         try (final SteppingWalks.Walk walk = asUsers.open(pipeline, 7, CODE, Duration.ofMinutes(2), null, CHAT)) {
             assertThatThrownBy(() -> ToolDeadline.run(Duration.ZERO, walk::first))
                     .isInstanceOf(ToolTimeoutException.class);
         }
         Mockito.verify(steppingService, Mockito.never()).terminateStepping(Mockito.any());
 
-        // Other code: the kept session is ended, as its owner.
-        try (final SteppingWalks.Walk walk = asUsers.open(pipeline, 7, Map.of(), Duration.ofMinutes(2), null,
-                CHAT)) {
-            assertThat(walk.resumed()).isFalse();
+        // Two more streams walked: the chat's cap ends the oldest, as its owner.
+        for (final long stream : List.of(8L, 9L)) {
+            try (final SteppingWalks.Walk walk = asUsers.open(pipeline, stream, CODE, Duration.ofMinutes(2), null,
+                    CHAT)) {
+                walk.first();
+            }
         }
 
         Mockito.verify(securityContext).asUser(Mockito.eq(owner), Mockito.any(Runnable.class));
@@ -233,7 +306,10 @@ class TestSteppingWalks {
             walk.first();
         }
 
-        assertThat(ended()).containsExactlyInAnyOrder("s1", "s2");
+        assertThat(ended()).containsExactly("s1");
+        assertThat(keptSessions.take(new KeptSteppingSessions.Place(CHAT, "p", 7, null)))
+                .map(KeptSteppingSessions.Kept::sessionUuid)
+                .contains("s2");
     }
 
     @Test
@@ -241,7 +317,6 @@ class TestSteppingWalks {
         Mockito.when(steppingService.step(Mockito.any())).thenReturn(incomplete("s1", null));
 
         try (final SteppingWalks.Walk walk = walks.open(pipeline, 7, CODE, Duration.ofMinutes(2))) {
-            walk.keepSession();
             assertThatThrownBy(() -> ToolDeadline.run(Duration.ZERO, walk::first))
                     .isInstanceOf(ToolTimeoutException.class);
             assertThat(walk.keepsSession()).isFalse();

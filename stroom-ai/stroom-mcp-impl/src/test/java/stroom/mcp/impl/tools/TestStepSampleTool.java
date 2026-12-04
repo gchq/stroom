@@ -499,8 +499,8 @@ class TestStepSampleTool {
         assertThat(String.valueOf(result.get("hint"))).startsWith("Stopped after 1 records before this session's "
                                                                   + "time limit for a call (10 s) ran out. The "
                                                                   + "verdict is of those records only.");
-        // Stopped between steps: the stream's session is kept for a call made again to carry on in.
-        Mockito.verify(world.walks.getFirst()).keepSession();
+        // Stopped between steps: the stream's session, kept after every walk, is asked whether it is kept.
+        Mockito.verify(world.walks.getFirst()).keepsSession();
         Mockito.verify(world.buildRecords, Mockito.never()).recordPassed(any(), anyString(), any(), any());
     }
 

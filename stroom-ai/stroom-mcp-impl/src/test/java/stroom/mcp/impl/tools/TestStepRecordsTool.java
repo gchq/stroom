@@ -236,6 +236,39 @@ class TestStepRecordsTool {
     }
 
     @Test
+    void locationsOfStreamsGivenInTurnAreSteppedStreamByStreamSoEachIsWalkedOnce() {
+        // Seen 2026-12-04: [A p29, B p5, A p30] walked A, then B, then A again, capturing A twice in one call.
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
+
+        final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": ["
+                                                       + "{\"stream\": 2, \"part\": 30, \"record\": 1}, "
+                                                       + "{\"stream\": 3, \"part\": 5, \"record\": 1}, "
+                                                       + "{\"stream\": 2, \"part\": 29, \"record\": 594}, "
+                                                       + "{\"stream\": 2, \"part\": 29, \"record\": 7}]}");
+
+        assertThat(world.opened).extracting(Map.Entry::getKey).containsExactly(2L, 3L);
+        assertThat(world.steps).containsExactly("REFRESH 29:7", "REFRESH 29:594", "REFRESH 30:1", "REFRESH 5:1");
+        assertThat(result.get("records_stepped")).isEqualTo(4);
+    }
+
+    @Test
+    void stepRecordsSaysSessionsAreNotKeptWhenTheNodeIsLowOnTempSpace() {
+        world.stepper = (stream, at) -> SteppingWorld.step(stream, at.getPartIndex(), at.getRecordIndex(), AN_EVENT);
+        Mockito.when(world.steppingWalks.keepsNone()).thenReturn(true);
+
+        final Map<String, Object> result = stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": ["
+                                                       + "{\"stream\": 7, \"record\": 0}]}");
+
+        assertThat(result.get("records_stepped")).isEqualTo(1);
+        assertThat(result.get("stepping_note")).isEqualTo("Low temp space on this node: stepping sessions aren't "
+                                                          + "kept between calls.");
+
+        Mockito.when(world.steppingWalks.keepsNone()).thenReturn(false);
+        assertThat(stepRecords("{\"pipeline_uuid\": \"p-1\", \"locations\": [{\"stream\": 7, \"record\": 0}]}"))
+                .doesNotContainKey("stepping_note");
+    }
+
+    @Test
     void aRecordThatGivesNoEventIsFlaggedAndItsShapeIsNotClean() {
         world.stepper = (stream, at) -> SteppingWorld.step(stream, 0, at.getRecordIndex(), at.getRecordIndex() == 0
                 ? AN_EVENT
