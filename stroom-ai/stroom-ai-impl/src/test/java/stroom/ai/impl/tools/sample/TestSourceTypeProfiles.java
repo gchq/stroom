@@ -157,6 +157,27 @@ class TestSourceTypeProfiles {
         assertThat(SourceTypeProfiles.envelopes(Map.of(), value -> true)).isEmpty();
     }
 
+    @Test
+    void anEnvelopeWhoseRecordsSpanLinesIsSaidToBeMultiLine() {
+        // XML fragments one a line share a Data Splitter with other lines; written over several lines they don't.
+        final SourceTypeProfiles profiles = new SourceTypeProfiles("source");
+        final Shapes.RecordObserver observer = profiles.observer();
+        observer.added(Map.of("source", "Pretty"), "<Event>\n  <a>1</a>\n</Event>", "xml fragments", 1, 0, 0, null);
+        observer.added(Map.of("source", "Pretty"), "<Event>\n  <a>2</a>\n</Event>", "xml fragments", 1, 0, 1, null);
+        observer.added(Map.of("source", "OneLine"), "<Event><a>1</a></Event>", "xml fragments", 1, 1, 0, null);
+        observer.added(Map.of("source", "Lines"), "Lines,x", "delimited", 1, 2, 0, null);
+        final Map<String, Map<String, Object>> summarised = SourceTypeProfiles.summarise(SourceTypeProfiles.merge(
+                null, profiles.toState(Map.of())), List.of("Pretty", "OneLine", "Lines").stream()
+                .map(name -> new SourceTypeRows.Row(name, SourceTypeRows.VALUE, name))
+                .toList());
+
+        assertThat(summarised.get("Pretty")).containsEntry(SourceTypeProfiles.ENVELOPE, "xml fragments")
+                .containsEntry(SourceTypeProfiles.ENVELOPE_MULTI_LINE, true);
+        assertThat(summarised.get("OneLine")).containsEntry(SourceTypeProfiles.ENVELOPE, "xml fragments")
+                .doesNotContainKey(SourceTypeProfiles.ENVELOPE_MULTI_LINE);
+        assertThat(summarised.get("Lines")).doesNotContainKey(SourceTypeProfiles.ENVELOPE_MULTI_LINE);
+    }
+
     private static Map<String, Object> counted(final List<Map<String, Object>> records, final long stream) {
         final SourceTypeProfiles profiles = new SourceTypeProfiles("source");
         profiles.streamCreated(stream, 1_762_732_800_000L);

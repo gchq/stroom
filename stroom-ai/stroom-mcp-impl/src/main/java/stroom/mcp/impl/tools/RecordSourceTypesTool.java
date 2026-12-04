@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.sample.FeedSampling.SurveyRecord;
+import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.SourceTypeReading;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
@@ -116,6 +117,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     static final String PATTERNS_QUESTION = "Use these patterns, or one source type per value?";
     static final String ITEMS_QUESTION = "Use these list items, or one source type per value?";
     // Where a form's message says the rest of its rows are.
+    // Envelopes whose records need a parser of their own, not a Data Splitter's line at a time.
+    private static final Set<String> MULTI_LINE_STRUCTURED = Set.of(SampleProfiler.JSON_ARRAY,
+            SampleProfiler.JSON_OBJECT, SampleProfiler.XML);
     private static final String ROWS_IN_THE_CHAT = "all are in the table shown in the chat";
 
     private final SurveyDocuments surveyDocuments;
@@ -1408,25 +1412,43 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
 
     /// @param groupTypes The source types of a group.
     /// @param profiles   Each source type's profile.
-    /// @return A warning where the group's source types are written in different envelope formats (one pipeline
-    /// parses one), naming each one's; empty where they share one, or none is told.
+    /// @return A warning where one pipeline can't parse the group's source types' envelopes together: some written
+    /// a record a line (delimited, text, syslog, key=value, one-line JSON or XML), which one Data Splitter reads,
+    /// and some in a multi-line structured envelope (a JSON array or wrapping object, an XML document, XML written
+    /// over several lines), which needs a parser of its own; or two such structured envelopes. Empty where all are
+    /// lines (decided by the user, 2026-12-04: structured events in a mixed feed are one a line), they share one
+    /// envelope, or none is told.
     static Optional<String> mixedEnvelopes(final List<String> groupTypes,
                                            final Map<String, Map<String, Object>> profiles) {
-        final Map<String, List<String>> byEnvelope = new LinkedHashMap<>();
+        final Map<String, List<String>> lines = new LinkedHashMap<>();
+        final Map<String, List<String>> structured = new LinkedHashMap<>();
         for (final String name : groupTypes) {
-            if (profiles.getOrDefault(name, Map.of()).get(SourceTypeProfiles.ENVELOPE)
-                    instanceof final String envelope) {
-                byEnvelope.computeIfAbsent(envelope, k -> new ArrayList<>()).add(name);
+            final Map<String, Object> profile = profiles.getOrDefault(name, Map.of());
+            if (profile.get(SourceTypeProfiles.ENVELOPE) instanceof final String envelope) {
+                final boolean multiLine = Boolean.TRUE.equals(profile.get(SourceTypeProfiles.ENVELOPE_MULTI_LINE));
+                if (MULTI_LINE_STRUCTURED.contains(envelope)) {
+                    structured.computeIfAbsent(envelope, k -> new ArrayList<>()).add(name);
+                } else if (multiLine && SampleProfiler.XML_FRAGMENTS.equals(envelope)) {
+                    structured.computeIfAbsent(envelope + " over several lines", k -> new ArrayList<>()).add(name);
+                } else {
+                    lines.computeIfAbsent(envelope, k -> new ArrayList<>()).add(name);
+                }
             }
         }
-        if (byEnvelope.size() < 2) {
+        if (structured.isEmpty() || (lines.isEmpty() && structured.size() < 2)) {
             return Optional.empty();
         }
         final List<String> said = new ArrayList<>();
-        byEnvelope.forEach((envelope, names) -> said.add(names + " in " + envelope));
-        return Optional.of("The group's source types are written in different envelope formats (" + String.join("; ",
-                said) + "): one pipeline can't parse both. Make them separate groups, one a build: call " + NAME
-                           + " again with " + SCOPE_ARG + " naming those of one format.");
+        lines.forEach((envelope, names) -> said.add(names + " in " + envelope));
+        structured.forEach((envelope, names) -> said.add(names + " in " + envelope));
+        return Optional.of("The group's source types are written in envelopes one pipeline can't parse together ("
+                           + String.join("; ", said) + "). Records a line of any format (delimited, text, syslog, "
+                           + "key=value, one-line JSON or XML) share a group's Data Splitter; a JSON array, "
+                           + "pretty-printed JSON or an XML document needs a parser of its own, and a pipeline's "
+                           + "parser is fixed. Make them separate groups (call " + NAME + " again with " + SCOPE_ARG
+                           + " naming those of one kind); where a stream holds both kinds, the feed must be split "
+                           + "first: by stream (a processor filter on stream metadata) or upstream into separate "
+                           + "feeds.");
     }
 
     private static Map<String, Object> written(final String feed,

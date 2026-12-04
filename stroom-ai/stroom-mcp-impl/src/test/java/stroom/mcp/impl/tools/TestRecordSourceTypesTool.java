@@ -63,10 +63,54 @@ class TestRecordSourceTypesTool {
 
         assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of("sap:audit", "app:json", "unseen"), profiles))
                 .hasValueSatisfying(warning -> assertThat(warning).contains("[sap:audit] in delimited",
-                        "[app:json] in json array", "one pipeline can't parse both", "separate groups"));
+                        "[app:json] in json array", "one pipeline can't parse together", "separate groups"));
         assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of("app:json", "app:other", "unseen"), profiles))
                 .isEmpty();
         assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of(), profiles)).isEmpty();
+    }
+
+    @Test
+    void aGroupOfLineEnvelopesIsNotWarnedOfAsOneDataSplitterReadsThem() {
+        // Decided 2026-12-04: structured events in a mixed feed are one a line, so one Data Splitter carries
+        // delimited lines, text lines and one-line JSON or XML alike.
+        final Map<String, Map<String, Object>> profiles = Map.of(
+                "sap:audit", Map.of(SourceTypeProfiles.ENVELOPE, "delimited"),
+                "app:json", Map.of(SourceTypeProfiles.ENVELOPE, "json lines"),
+                "app:xml", Map.of(SourceTypeProfiles.ENVELOPE, "xml fragments"),
+                "os:syslog", Map.of(SourceTypeProfiles.ENVELOPE, "syslog rfc3164"),
+                "fw:kv", Map.of(SourceTypeProfiles.ENVELOPE, "key=value"),
+                "app:mixed", Map.of(SourceTypeProfiles.ENVELOPE, "mixed lines"),
+                "app:text", Map.of(SourceTypeProfiles.ENVELOPE, "unknown text"));
+
+        assertThat(RecordSourceTypesTool.mixedEnvelopes(List.copyOf(profiles.keySet()), profiles)).isEmpty();
+    }
+
+    @Test
+    void aGroupMixingLinesWithMultiLineStructuredEnvelopesIsWarnedOfWithHowToSplitIt() {
+        final Map<String, Map<String, Object>> profiles = Map.of(
+                "sap:audit", Map.of(SourceTypeProfiles.ENVELOPE, "delimited"),
+                "app:json", Map.of(SourceTypeProfiles.ENVELOPE, "json lines"),
+                "app:array", Map.of(SourceTypeProfiles.ENVELOPE, "json array"),
+                "app:wrapped", Map.of(SourceTypeProfiles.ENVELOPE, "json object"),
+                "app:document", Map.of(SourceTypeProfiles.ENVELOPE, "xml"),
+                "app:pretty", Map.of(SourceTypeProfiles.ENVELOPE, "xml fragments",
+                        SourceTypeProfiles.ENVELOPE_MULTI_LINE, true));
+
+        for (final String structured : List.of("app:array", "app:wrapped", "app:document", "app:pretty")) {
+            assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of("sap:audit", "app:json", structured),
+                    profiles)).as(structured).hasValueSatisfying(warning -> assertThat(warning)
+                    .contains("[" + structured + "] in " + profiles.get(structured).get(SourceTypeProfiles.ENVELOPE),
+                            "[sap:audit] in delimited", "[app:json] in json lines", "Data Splitter", "parser",
+                            "processor filter on stream metadata", "separate feeds"));
+        }
+        assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of("sap:audit", "app:pretty"), profiles))
+                .hasValueSatisfying(warning -> assertThat(warning).contains("xml fragments over several lines"));
+        // Two structured envelopes, each with its own parser: warned of too.
+        assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of("app:array", "app:document"), profiles))
+                .hasValueSatisfying(warning -> assertThat(warning).contains("[app:array] in json array",
+                        "[app:document] in xml"));
+        // One structured envelope alone: nothing to say.
+        assertThat(RecordSourceTypesTool.mixedEnvelopes(List.of("app:array", "unseen"), profiles)).isEmpty();
     }
 
     private static final String PAIR = "system + event>logger_name";

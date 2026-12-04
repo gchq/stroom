@@ -68,6 +68,11 @@ public final class SourceTypeProfiles {
     public static final String ENVELOPES = "envelopes";
     /// A source type's summary key for its envelope format, where the feed's source types' differ.
     public static final String ENVELOPE = "envelope";
+    /// A source type's summary key, beside [#ENVELOPE]: true where most of its records span more than one line (XML
+    /// fragments written over several lines, say), so its envelope is not one a Data Splitter reads a line at a time.
+    public static final String ENVELOPE_MULTI_LINE = "envelope_multi_line";
+    // A value's key for the records read in an envelope that span more than one line.
+    private static final String MULTI_LINE_RECORDS = "multi_line_records";
     /// The suggested categories.
     public static final String SECURITY_AUDIT = "security audit";
     /// Operational traffic.
@@ -226,7 +231,8 @@ public final class SourceTypeProfiles {
         return new Observation(size, own, found == null
                 ? ""
                 : found, held.named(), held.failed(), allFields, SourceTypeFields.shapeKey(fieldsOf, field), naming,
-                message.isEmpty(), template, level(all, message), signals(all, message));
+                message.isEmpty(), template, level(all, message), signals(all, message),
+                text != null && text.indexOf('\n') >= 0);
     }
 
     /// Counts a record read, from what it shows ([#observe]).
@@ -286,6 +292,9 @@ public final class SourceTypeProfiles {
         }
         if (format != null) {
             count(profile, ENVELOPES, format, 1, 20);
+            if (seen.multiLine()) {
+                add(profile, MULTI_LINE_RECORDS, 1);
+            }
         }
     }
 
@@ -484,6 +493,9 @@ public final class SourceTypeProfiles {
                 // The feed's records come in more than one envelope: each source type's said, as a group's pipeline
                 // parses one (decided 2026-12-04).
                 summary.put(ENVELOPE, envelope);
+                if (2 * number(profile.get(MULTI_LINE_RECORDS)) > number(profile.get("records"))) {
+                    summary.put(ENVELOPE_MULTI_LINE, true);
+                }
             }
             if (covered.containsKey(name) && covered.get(name).size() > 1) {
                 summary.put("values", covered.get(name).subList(0, Math.min(20, covered.get(name).size())));
@@ -838,6 +850,7 @@ public final class SourceTypeProfiles {
     /// @param template    Its message's template.
     /// @param level       Its level, or null.
     /// @param signals     The signals it shows.
+    /// @param multiLine   Whether its text spans more than one line.
     public record Observation(long size,
                               List<String> fields,
                               String value,
@@ -849,7 +862,8 @@ public final class SourceTypeProfiles {
                               boolean noMessage,
                               String template,
                               String level,
-                              List<String> signals) {
+                              List<String> signals,
+                              boolean multiLine) {
 
     }
 
