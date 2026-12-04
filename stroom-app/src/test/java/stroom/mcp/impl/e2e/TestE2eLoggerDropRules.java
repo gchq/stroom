@@ -86,6 +86,8 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
                 "patterns", "exact"));
         json("record_source_types", args("build", build, "feed", feed, "patterns", "exact", "reviewed",
                 shown.get("review_id"), "group", "Platform all"));
+        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        json("survey_feed", args("feed", feed, "build", build));
         json(CATALOGUE, args("build", build, "stream_ids", raw));
         assertThat(proposedText(build, raw, catalogue())).contains("\"recorded\":true");
 

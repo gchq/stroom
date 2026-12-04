@@ -91,7 +91,9 @@ class TestE2eSourceTypes extends AbstractE2eTest {
 
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         assertThat(shown).containsEntry("status", "needs_review").containsEntry("field", "sourcetype");
-        assertThat((String) shown.get("table")).contains("PegaSecurityEvent", "security audit");
+        // Listed from the census of the whole sample (decided by the user, 2026-12-04: field-only, so no profile's
+        // suggested category before the group is chosen).
+        assertThat((String) shown.get("table")).contains("PegaSecurityEvent", "stream(s) of the sample");
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
                 "reviewed", shown.get("review_id"), "group", "PEGA db"));
         assertThat(formMessages()).anySatisfy(message -> assertThat(message).contains(SCOPE_FORM, "one group"));
@@ -101,9 +103,6 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(rows.get("PegaDB")).containsEntry("match", "= PegaDB");
         assertThat((double) rows.get("PegaDB").get("share_percent")).isBetween(40.0, 50.0);
         assertThat(number(rows.get("PegaSecurityEvent").get("records_read"))).isGreaterThan(100L);
-        assertThat(rows.get("PegaSecurityEvent")).containsEntry("suggested_category", "security audit");
-        assertThat(rows.get("PegaClusterHeartbeat")).containsEntry("suggested_category", "diagnostic noise");
-        assertThat(rows.get("PegaDB")).containsEntry("suggested_category", "operational");
         // Every source type parked until a source type group translates it: the scope's say so, naming the group
         // the user named; the rest are left for a later build.
         assertThat(rows.values()).allSatisfy(row -> assertThat(row).containsEntry("status", "parked"));
@@ -146,8 +145,9 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(rows).containsOnlyKeys("SharePoint", "ExchangeOnline", "AzureActiveDirectory", "MicrosoftTeams",
                 "OneDrive");
         assertThat(rows.values()).allSatisfy(row -> assertThat(row).containsEntry("status", "parked"));
-        assertThat(rows.get("SharePoint")).containsEntry("suggested_category", "security audit");
-        assertThat(rows.get("AzureActiveDirectory")).containsEntry("suggested_category", "security audit");
+        // Counted by the census of the whole sample (2,000 records): no profile before a group is chosen.
+        assertThat(rows.values().stream().mapToLong(row -> number(row.get("records_read"))).sum())
+                .isEqualTo(2_000L);
         assertThat((String) written.get("table")).contains("ExchangeOnline");
         final Map<String, Object> status = json("build_status", args("build", build));
         assertThat(stepState(status, "source_types")).isEqualTo("done");
@@ -207,6 +207,9 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         // One group of two source types, its name the suggestion the user kept.
         assertThat(strings(written, "scope")).containsExactlyInAnyOrderElementsOf(scope);
         assertThat(written).containsEntry("group", "PEGA security and alerts");
+        // The census came first; the survey then reads the sample for the group (decided by the user, 2026-12-04).
+        assertThat(ids(json("survey_feed", args("feed", feed, "build", build)), "streams_read"))
+                .containsExactly(first, second);
 
         // A stream that arrives once the scope is chosen is surveyed through it: only the scope's records are read
         // and make kinds; the others are counted by source type, and the scope's share of the feed is said.
@@ -285,12 +288,15 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         final Map<String, Object> afresh = json("survey_feed", args("feed", feed, "build", build));
         dump("survey_feed afresh", afresh);
         assertThat(afresh).doesNotContainKey("carried_on_from");
-        assertThat(ids(afresh, "streams_read")).as("the streams the assessment read, read again").isNotEmpty();
+        // The streams the assessment read, read again: by the census first (decided by the user, 2026-12-04).
+        assertThat(map(afresh, "census")).containsEntry("complete", true)
+                .containsEntry("read", "2 of the 2 stream(s) of the build's sample read");
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
                 "reviewed", shown.get("review_id"), "group", "PEGA security"));
         assertThat(strings(written, "scope")).containsExactly("PegaSecurityEvent");
         assertThat(map(written, "registry").get("uuid")).isNotEqualTo(registryUuid);
+        assertThat(ids(json("survey_feed", args("feed", feed, "build", build)), "streams_read")).hasSize(2);
         // Data the feed receives since: upload_sample takes no feed outside a build, so as Stroom's receiver
         // stores it. The build's own survey doc is carried on from.
         final long later = send(feed, slice("pega/pega-2.json", 1000, 1000));

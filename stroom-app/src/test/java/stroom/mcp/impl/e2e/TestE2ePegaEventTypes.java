@@ -95,6 +95,8 @@ class TestE2ePegaEventTypes extends AbstractE2eTest {
                 "patterns", "exact", "reviewed", shown.get("review_id"), "group", GROUP));
         dump("record_source_types", scoped);
         assertThat(strings(scoped, "scope")).containsExactlyInAnyOrderElementsOf(SCOPE);
+        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        json("survey_feed", args("feed", FEED, "build", BUILD));
 
         // ### The draft's seed, one event type per logger: those whose records are several are warned first, and
         // can't be confirmed so.

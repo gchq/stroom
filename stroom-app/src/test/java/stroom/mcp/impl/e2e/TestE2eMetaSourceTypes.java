@@ -129,6 +129,8 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
                 shown.get("rows"), "group", "Directory"));
         dump("record_source_types", written);
         assertThat(strings(written, "scope")).containsExactly("AD DS");
+        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        json("survey_feed", args("feed", FEED, "build", build));
 
         cataloguedAsSeeded(build, streams);
         final Map<String, Object> draft = agreed("draft_translation_mapping", args("stream_ids", streams,

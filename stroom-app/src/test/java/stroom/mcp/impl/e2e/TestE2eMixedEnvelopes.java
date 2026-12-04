@@ -108,10 +108,10 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", FEED, "build", BUILD, "stream_ids",
                 List.of(first, second), "source_type_field", FIELD));
         dump("survey_feed " + BUILD, surveyed);
-        assertThat(String.valueOf(surveyed.get("per_stream"))).doesNotContain("skipped");
-        assertThat(number(surveyed.get("records_read"))).isEqualTo(240);
-        assertThat(map(surveyed, "formats")).containsOnlyKeys("json array", "delimited");
-        assertThat(String.valueOf(surveyed.get("shapes"))).contains("Event=AU", "action=");
+        // The census first (decided by the user, 2026-12-04): every record's source type, in each part's envelope.
+        assertThat(map(surveyed, "census")).containsEntry("complete", true);
+        assertThat(list(map(surveyed, "census"), "values").stream()
+                .mapToLong(value -> number(value.get("records"))).sum()).isEqualTo(240);
         final Map<String, Object> sources = map(surveyed, "source_types");
         assertThat(map(sources, "records_read_by_value")).containsOnlyKeys(SAP, APP);
         assertThat(map(sources, "formats_by_value")).containsEntry(SAP, "delimited")
@@ -129,6 +129,13 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
                 shown.get("rows"), "group", "SAP audit"));
         assertThat(strings(written, "scope")).containsExactly(sapRow);
         assertThat(written).doesNotContainKey("warning");
+        // The group's survey: its records in their own envelope, the JSON source type's passed over.
+        final Map<String, Object> group = json("survey_feed", args("feed", FEED, "build", BUILD, "stream_ids",
+                List.of(first, second)));
+        dump("survey_feed group " + BUILD, group);
+        assertThat(String.valueOf(group.get("per_stream"))).doesNotContain("skipped");
+        assertThat(number(group.get("records_read"))).isEqualTo(130);
+        assertThat(String.valueOf(group.get("shapes"))).contains("Event=AU").doesNotContain("action=");
 
         // Surveyed within the group's scope: its parts read in its format, the JSON source type's passed over.
         final long third = storeParts(FEED, List.of(Map.entry(Map.of("Feed", FEED), jsonArray(110, 20)),
@@ -168,8 +175,9 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", LINES_FEED, "build",
                 LINES_SAP_BUILD, "stream_ids", streams, "source_type_field", LINES_FIELD));
         dump("survey_feed " + LINES_SAP_BUILD, surveyed);
-        assertThat(String.valueOf(surveyed.get("per_stream"))).doesNotContain("skipped");
-        assertThat(number(surveyed.get("records_read"))).isEqualTo(total);
+        assertThat(map(surveyed, "census")).containsEntry("complete", true);
+        assertThat(list(map(surveyed, "census"), "values").stream()
+                .mapToLong(value -> number(value.get("records"))).sum()).isEqualTo(total);
         final Map<String, Object> sources = map(surveyed, "source_types");
         assertThat(map(sources, "records_read_by_value")).containsOnlyKeys(SM20, APP);
         final Map<String, Object> shown = json("record_source_types", args("build", LINES_SAP_BUILD, "feed",

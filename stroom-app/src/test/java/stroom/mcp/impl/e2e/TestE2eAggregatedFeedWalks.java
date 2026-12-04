@@ -381,6 +381,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 "PowerBI"), group);
         assertThat(strings(written, "scope")).containsExactly("AzureActiveDirectory", "PowerBI");
         assertThat(strings(written, "unseen_source_types")).containsExactly("PowerBI");
+        json("survey_feed", args("feed", feed, "build", build));
 
         // The group's rules end in a hand-written catch-all writing a real event: flagged catch_all (never inferred
         // from a rule with no conditions), so its records are logged as caught by it.
@@ -465,9 +466,9 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", first));
         assertThat(map(surveyed, "source_types")).as("the source type field found: %s", surveyed.get("source_types"))
                 .containsEntry("field", family.field());
-        // Each shape says the source types its records are of (seen in chat 177: a group's translation checked with
-        // another source type's value).
-        assertThat(list(surveyed, "shapes")).allSatisfy(shape -> assertThat(shape).containsKey("source_types"));
+        // The source type census first (decided by the user, 2026-12-04): the whole sample's values, no shapes yet.
+        assertThat(map(surveyed, "census")).containsEntry("complete", true);
+        assertThat(surveyed).doesNotContainKey("shapes");
         final Map<String, Object> shown = json("record_source_types", args("build", first, "feed", feed,
                 "system_name", tag, "environment", "Prod"));
         assertThat(shown).containsEntry("status", "needs_review");
@@ -478,6 +479,11 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 shown.get("rows"), "group", firstName));
         assertThat(strings(written, "scope")).containsExactly(firstType);
         assertThat(written).containsEntry("group", firstName);
+        // Then the survey of the group: each shape says the source types its records are of (seen in chat 177: a
+        // group's translation checked with another source type's value).
+        final Map<String, Object> groupSurveyed = json("survey_feed", args("feed", feed, "build", first));
+        assertThat(list(groupSurveyed, "shapes")).isNotEmpty()
+                .allSatisfy(shape -> assertThat(shape).containsKey("source_types"));
 
         cataloguedAsSeeded(first, List.of(stream), userField(family.firstRules()));
         final int placedBefore = client.forms().size();
@@ -549,6 +555,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         final Map<String, Object> secondScoped = json("record_source_types", args("build", second, "feed", feed,
                 "reviewed", shownAgain.get("review_id"), "rows", shownAgain.get("rows"), "group", secondName));
         assertThat(strings(secondScoped, "scope")).containsExactlyElementsOf(secondTypes);
+        json("survey_feed", args("feed", feed, "build", second));
         // The second group's build starts with a catalogue of its own, empty: the first group's event types (whose
         // conditions read the first group's records) are not its own (seen in the PEGA walk, 2026-12-03). The
         // feed's notes are carried in, the shared notes and the first group's catalogue as promoted.
@@ -743,6 +750,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
                 "reviewed", shown.get("review_id"), "rows", shown.get("rows"), "group", firstName));
         assertThat(scoped).containsEntry("group", firstName).containsKey("joins");
         assertThat(strings(scoped, "scope")).containsExactly(firstType);
+        json("survey_feed", args("feed", feed, "build", third));
         // The group's pipeline copied first, before the group is saved (seen in eval case 61: the agent copied it
         // before build_translation_xslt): a new version, whatever the order, its names the only thing the user is
         // asked; build_translation_xslt then changes the new version's XSLT, asking nothing.

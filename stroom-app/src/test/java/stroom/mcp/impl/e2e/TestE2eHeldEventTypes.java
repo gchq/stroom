@@ -72,6 +72,8 @@ class TestE2eHeldEventTypes extends AbstractE2eTest {
         final Map<String, Object> scoped = json("record_source_types", args("build", BUILD, "feed", FEED,
                 "patterns", "exact", "reviewed", shown.get("review_id"), "group", GROUP));
         assertThat(strings(scoped, "scope")).containsExactly(APP);
+        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        json("survey_feed", args("feed", FEED, "build", BUILD));
 
         // ### The evidence: the held field tells the scope's records apart, spelt as a nested object's would be;
         // neither time, nor the source type field (one value in the scope).

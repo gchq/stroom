@@ -102,6 +102,8 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 "system_name", "PEGA", "environment", "Prod", "reviewed", shown.get("review_id"), "group",
                 "PEGA security"));
         assertThat(scoped).containsEntry("group", "PEGA security");
+        // The census first, then the survey of the group (decided by the user, 2026-12-04).
+        json("survey_feed", args("feed", FEED, "build", BUILD));
 
         // The group and its source types are the scope's: none given. The wrapper's entries make the feed's
         // common module; its helpers are made with it.
@@ -187,6 +189,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 FEED));
         json("record_source_types", args("build", SECOND_BUILD, "feed", FEED, "reviewed",
                 shownAgain.get("review_id"), "group", "PEGA integration"));
+        json("survey_feed", args("feed", FEED, "build", SECOND_BUILD));
 
         // It reuses the feed's common module, promoted beside the feed.
         surveyAndCatalogue(SECOND_BUILD);
@@ -264,6 +267,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 NAMES_FEED, "environment", "Prod"));
         json("record_source_types", args("build", NAMES_BUILD, "feed", NAMES_FEED, "environment", "Prod",
                 "reviewed", shown.get("review_id"), "group", "PEGA app"));
+        json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_BUILD));
 
         // Unnamed: one name for the group, or each source type's own, offered.
         final Map<String, Object> unnamed = json("draft_translation_mapping", args("build", NAMES_BUILD,
@@ -322,6 +326,7 @@ class TestE2eSourceTypeGroups extends AbstractE2eTest {
                 "feed", NAMES_FEED));
         json("record_source_types", args("build", NAMES_SECOND_BUILD, "feed", NAMES_FEED, "reviewed",
                 shownAgain.get("review_id"), "group", "PEGA integration"));
+        json("survey_feed", args("feed", NAMES_FEED, "build", NAMES_SECOND_BUILD));
         surveyAndCatalogue(NAMES_SECOND_BUILD);
         final Map<String, Object> integration = agreed("build_translation_xslt", args("build", NAMES_SECOND_BUILD,
                 "feeds", List.of(NAMES_FEED), "schema_version", VERSION, "stream_ids", List.of(stream), "mapping",
