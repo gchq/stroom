@@ -104,8 +104,10 @@ class SurveySamples {
     static final int FLOOR = 20;
     /// The hours of the period offered unless the user says otherwise.
     static final int DEFAULT_HOURS = 24;
-    /// The most streams listed to spread a sample over in memory: past them, one is found in each slice of time.
+    /// The streams of a scope listed in a page, to spread a sample over in memory.
     static final int MOST_LISTED = 10_000;
+    /// The most streams of a scope listed, page by page, to spread a sample over.
+    static final int MOST_PAGED = 1_000_000;
     /// The most streams whose Raw Size is averaged for a scope's average size.
     static final int SIZED = 100;
     /// The streams measured for their size where none has a Raw Size.
@@ -197,58 +199,51 @@ class SurveySamples {
         }
     }
 
-    /// Up to `most` of a scope's streams, spread evenly over its time: every one when it holds no more. Listed
-    /// whole and spread in memory where it holds up to [#MOST_LISTED]; past that, one found in each of `most`
-    /// slices of its time.
+    /// Up to `most` of a scope's streams, spread evenly over its time: every one when it holds no more. Its streams
+    /// are listed once, a page of [#MOST_LISTED] at a time, and spread in memory (review #17, 2026-12-04: a scope of
+    /// more was searched again for each of `most` slices of its time, a meta query a slice).
     ///
     /// @param finder   Finds streams, as the user (survey_feed's, which stops when the call's time is up).
     /// @param live     The scope's streams there to read.
     /// @param most     The most to pick.
-    /// @param fromMs   The scope's start, or null for its oldest stream's time.
-    /// @param toMs     The scope's end, or null for its newest stream's time.
     /// @param progress Where how it is getting on is said.
     /// @return The streams picked, oldest first.
     static List<Meta> pick(final FeedSampling.StreamFinder finder,
                            final ExpressionOperator live,
                            final int most,
-                           final Long fromMs,
-                           final Long toMs,
                            final Consumer<String> progress) {
-        final List<Meta> listed = finder.find(live, MOST_LISTED + 1, false).stream()
-                .filter(FeedSampling::isAvailable)
-                .toList();
-        if (listed.size() <= MOST_LISTED) {
-            return spread(listed, most);
-        }
-        final List<Meta> newest = finder.find(live, 1, true);
-        final long start = fromMs != null
-                ? fromMs
-                : listed.getFirst().getCreateMs();
-        final long end = toMs != null
-                ? toMs + 1
-                : (newest.isEmpty()
-                        ? listed.getLast().getCreateMs()
-                        : newest.getFirst().getCreateMs()) + 1;
-        final long width = Math.max(1, (end - start) / most);
-        final Map<Long, Meta> picked = new LinkedHashMap<>();
-        for (int slice = 0; slice < most; slice++) {
-            final long lo = start + slice * width;
-            final long hi = slice == most - 1
-                    ? end
-                    : lo + width;
-            final ExpressionOperator within = ExpressionOperator.builder().op(Op.AND)
+        return spread(listed(finder, live, progress), most);
+    }
+
+    // A scope's streams there to read, oldest first: listed a page at a time, each page from the newest time the last
+    // reached (the streams of that time again, those listed already passed over), until a page comes back short,
+    // adds none, or [#MOST_PAGED] are listed.
+    private static List<Meta> listed(final FeedSampling.StreamFinder finder,
+                                     final ExpressionOperator live,
+                                     final Consumer<String> progress) {
+        final Map<Long, Meta> all = new LinkedHashMap<>();
+        ExpressionOperator page = live;
+        while (true) {
+            final List<Meta> rows = finder.find(page, MOST_LISTED, false);
+            int added = 0;
+            long reached = Long.MIN_VALUE;
+            for (final Meta meta : rows) {
+                if (all.putIfAbsent(meta.getId(), meta) == null) {
+                    added++;
+                }
+                reached = Math.max(reached, meta.getCreateMs());
+            }
+            if (rows.size() < MOST_LISTED || added == 0 || all.size() >= MOST_PAGED) {
+                break;
+            }
+            progress.accept("Listing the sample's streams: " + all.size() + " so far");
+            page = ExpressionOperator.builder().op(Op.AND)
                     .addOperator(live)
-                    .addDateTerm(MetaFields.CREATE_TIME, Condition.BETWEEN, FeedSampling.iso(lo) + ","
-                                                                            + FeedSampling.iso(hi))
+                    .addDateTerm(MetaFields.CREATE_TIME, Condition.GREATER_THAN_OR_EQUAL_TO,
+                            FeedSampling.iso(reached))
                     .build();
-            finder.find(within, 1, false).stream()
-                    .filter(FeedSampling::isAvailable)
-                    .findFirst()
-                    .ifPresent(meta -> picked.putIfAbsent(meta.getId(), meta));
-            progress.accept("Finding streams spread over the sample's time: " + picked.size() + " of up to " + most
-                            + " found");
         }
-        return picked.values().stream().sorted(Comparator.comparingLong(Meta::getCreateMs)).toList();
+        return all.values().stream().filter(FeedSampling::isAvailable).toList();
     }
 
     /// Up to `most` streams spread evenly over their time: the first in each of `most` equal slices of it (the newest

@@ -20,8 +20,12 @@ import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.meta.api.MetaService;
 import stroom.meta.shared.Meta;
+import stroom.meta.shared.MetaFields;
 import stroom.meta.shared.Status;
+import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.util.shared.NullSafe;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -104,25 +108,37 @@ class TestSurveySamples {
     }
 
     @Test
-    void aScopeTooBigToListHasOneStreamFoundInEachSliceOfItsTime() {
+    void aScopeOfMoreStreamsThanAPageIsListedPageByPageAndSpreadInMemory() {
+        // Review #17 (2026-12-04): a scope of more than a page was searched again for each slice of its time.
         final List<Meta> many = new ArrayList<>();
-        for (int i = 0; i <= SurveySamples.MOST_LISTED; i++) {
-            many.add(meta(i + 1, START + i * 1_000L));
+        for (int i = 0; i < SurveySamples.MOST_LISTED * 2 + 500; i++) {
+            // Two streams a second: a page ends part-way through a second's streams.
+            many.add(meta(i + 1, START + i / 2 * 1_000L));
         }
-        final List<String> searches = new ArrayList<>();
+        final List<Integer> limits = new ArrayList<>();
         final List<Meta> picked = SurveySamples.pick((expression, limit, newestFirst) -> {
-            searches.add(String.valueOf(limit));
-            if (limit > 1) {
-                return many;
-            }
-            // A slice's search, or the newest: a stream of its own.
-            return List.of(many.get(Math.min(many.size() - 1, searches.size() * 10)));
-        }, ExpressionOperator.builder().build(), 5, START, START + 100_000L, said -> {
+            limits.add(limit);
+            final long from = createdFrom(expression);
+            return many.stream().filter(meta -> meta.getCreateMs() >= from).limit(limit).toList();
+        }, ExpressionOperator.builder().build(), 5, said -> {
         });
 
-        assertThat(picked).hasSize(5);
-        // The listing, the newest, then a search a slice.
-        assertThat(searches).hasSize(2 + 5);
+        // Three pages, each a search, and no search a slice.
+        assertThat(limits).containsExactly(SurveySamples.MOST_LISTED, SurveySamples.MOST_LISTED,
+                SurveySamples.MOST_LISTED);
+        assertThat(picked).hasSize(5).isEqualTo(SurveySamples.spread(many, 5));
+        assertThat(picked.getLast()).isEqualTo(many.getLast());
+    }
+
+    // The time a page's search starts from: its create time term's, or none.
+    private static long createdFrom(final ExpressionOperator expression) {
+        for (final ExpressionItem item : NullSafe.list(expression.getChildren())) {
+            if (item instanceof final ExpressionTerm term && MetaFields.CREATE_TIME.getFldName().equals(
+                    term.getField())) {
+                return Instant.parse(term.getValue()).toEpochMilli();
+            }
+        }
+        return Long.MIN_VALUE;
     }
 
     @Test

@@ -1151,7 +1151,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final int asked = choice.streams();
             final int read = Math.min(asked, ceiling);
             progress.say("Picking " + read + " streams of feed '" + feed + "' spread over its life");
-            final List<Meta> picked = SurveySamples.pick(this::find, live, read, null, null, finding(progress));
+            final List<Meta> picked = SurveySamples.pick(this::find, live, read, finding(progress));
             kept.put(SurveySamples.COUNT, picked.size());
             kept.put(SurveySamples.IN_SCOPE, whole.streams());
             kept.put(SurveySamples.RECOMMENDED, SurveySamples.cap(whole.streams(), whole.averageBytes(),
@@ -1330,7 +1330,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         long inWindow = found.size();
         final int beingWritten;
         if (found.size() > SurveySamples.MOST_LISTED) {
-            // Too many to list: one found in each slice of the window's time, those there to read only.
+            // Too many to list at once: listed a page at a time and spread in memory, those there to read only.
             final ExpressionOperator live = ExpressionOperator.builder().op(Op.AND)
                     .addOperator(window.terms(feedTerms))
                     .addOperator(FeedSampling.available())
@@ -1338,7 +1338,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             inWindow = samples == null
                     ? -1
                     : samples.count(live);
-            found = SurveySamples.pick(this::find, live, most, window.fromMs(), window.toMs(), finding(progress));
+            found = SurveySamples.pick(this::find, live, most, finding(progress));
             beingWritten = 0;
         } else {
             beingWritten = (int) found.stream().filter(meta -> !FeedSampling.isAvailable(meta)).count();
