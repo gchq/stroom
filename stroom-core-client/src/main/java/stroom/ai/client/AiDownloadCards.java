@@ -41,9 +41,9 @@ import java.util.List;
 /// any text is.
 final class AiDownloadCards {
 
-    /// The attribute of a download button naming the offer.
+    /// The attribute of a card or download button naming the offer: a click anywhere on a card downloads its file.
     static final String OFFER_ATTRIBUTE = "data-ai-download-offer";
-    /// The attribute of a download button naming the file of the offer (from 0), or [#ALL].
+    /// The attribute of a card or download button naming the file of the offer (from 0), or [#ALL].
     static final String FILE_ATTRIBUTE = "data-ai-download-file";
     /// The file attribute's value of the Download all button.
     static final String ALL = "all";
@@ -178,7 +178,10 @@ final class AiDownloadCards {
                     Attribute.title("Download " + name),
                     new Attribute(OFFER_ATTRIBUTE, offerId),
                     new Attribute(FILE_ATTRIBUTE, String.valueOf(index)));
-        }, Attribute.className(CARD_CLASS));
+        }, Attribute.className(CARD_CLASS + " ai-download-file"),
+                Attribute.title("Download " + name),
+                new Attribute(OFFER_ATTRIBUTE, offerId),
+                new Attribute(FILE_ATTRIBUTE, String.valueOf(index)));
     }
 
     private static JSONArray files(final JSONObject offer) {

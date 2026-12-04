@@ -3541,6 +3541,15 @@ a.ai-stroom-link::after {
     background-color: var(--control__background-color, transparent);
 }
 
+/* A file's card downloads its file wherever it is clicked. */
+.ai-download-file {
+    cursor: pointer;
+}
+
+.ai-download-file:hover {
+    background-color: var(--row__background-color--hovered);
+}
+
 .ai-download-icon {
     flex: 0 0 auto;
     width: 24px;

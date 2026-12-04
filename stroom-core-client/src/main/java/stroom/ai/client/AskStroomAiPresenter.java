@@ -643,6 +643,15 @@ public class AskStroomAiPresenter
                     }
                     return;
                 }
+                // Downloading a file an answer offers: its card clicked anywhere, or its button (and Download all).
+                // A click on a card while text is selected is the end of selecting its name, not a download.
+                final Element download = ElementUtil.findParent(target, element ->
+                        element.hasAttribute(AiDownloadCards.OFFER_ATTRIBUTE), 6);
+                if (download != null && (download.getTagName().equalsIgnoreCase("button") || !hasSelection())) {
+                    onDownloadFiles(download, download.getAttribute(AiDownloadCards.OFFER_ATTRIBUTE),
+                            download.getAttribute(AiDownloadCards.FILE_ATTRIBUTE));
+                    return;
+                }
                 final Element button = ElementUtil.findParent(target, element ->
                         element.getTagName().equalsIgnoreCase("button"), 5);
                 if (button != null) {
@@ -655,13 +664,6 @@ public class AskStroomAiPresenter
                     if (NullSafe.isNonBlankString(attachmentIdStr)) {
                         final String desc = button.getAttribute("data-attachment-desc");
                         onViewAttachmentData(Integer.parseInt(attachmentIdStr), desc);
-                        return;
-                    }
-
-                    // Downloading files an answer offers (its cards).
-                    final String downloadOffer = button.getAttribute(AiDownloadCards.OFFER_ATTRIBUTE);
-                    if (NullSafe.isNonBlankString(downloadOffer)) {
-                        onDownloadFiles(button, downloadOffer, button.getAttribute(AiDownloadCards.FILE_ATTRIBUTE));
                         return;
                     }
 
