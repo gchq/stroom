@@ -610,7 +610,8 @@ class TestSurveyFeedToolSample {
         final Map<String, Object> state = surveyState(result);
         assertThat(JsonValues.listOrEmpty(state.get("streams_read"))).isEmpty();
         assertThat(map(state.get(SurveyDoc.CENSUS))).containsEntry("complete", true)
-                .containsEntry(SourceTypeCensus.LOCATED_PROFILED, true).containsEntry(SourceTypeCensus.NOT_PROFILED, 0L);
+                .containsEntry(SourceTypeCensus.LOCATED_PROFILED, true)
+                .containsEntry(SourceTypeCensus.NOT_PROFILED, 0L);
         assertThat(JsonValues.maps(map(map(map(state.get(SurveyDoc.CENSUS)).get("values")).get("rare"))
                 .get("locations"))).containsExactly(Map.of("stream", 4L, "part", 0L, "record", 40L));
         // Profiled before the group is chosen (decided by the user, 2026-12-04): the candidates' values from their
