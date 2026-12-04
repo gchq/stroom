@@ -300,6 +300,13 @@ class TestSurveyFeedToolSample {
                 .containsEntry("how", SurveySamples.PINNED);
         assertThat(world.records().surveySample(BUILD, FEED).orElseThrow())
                 .containsEntry(SurveySamples.KIND, SurveySamples.ALL);
+
+        // Pinned as they were: a stream arriving later is the feed's later data, not the sample's.
+        hourly(16);
+        final Map<String, Object> later = json(call(build(""), user.context()));
+
+        assertThat(ids(later.get("streams_read"))).isEmpty();
+        assertThat(later).containsEntry("saturated", true);
     }
 
     @Test

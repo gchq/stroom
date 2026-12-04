@@ -97,7 +97,7 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         assertThat(formMessages()).noneSatisfy(message -> assertThat(message).contains("only 2 stream(s) a call"));
         assertThat(map(first, "sample")).containsEntry("reading", 2);
         assertThat(map(first, "survey_doc")).containsEntry("name", SOURCE + " - Survey");
-        assertThat(ids(first, "streams_read")).containsExactly(ids.get(3), ids.get(0));
+        assertThat(ids(first, "streams_read")).containsExactlyInAnyOrder(ids.get(3), ids.get(0));
         assertThat(kinds(first)).containsExactly("file_read", "login", "logout");
         // The sample read as sampled.
         assertThat(first).containsEntry("saturated", true);

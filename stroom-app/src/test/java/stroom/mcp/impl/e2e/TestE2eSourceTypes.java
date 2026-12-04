@@ -212,8 +212,12 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         // and make kinds; the others are counted by source type, and the scope's share of the feed is said.
         final String laterText = slice("pega/pega-1.json", 1500, 1500);
         final long later = upload(feed, laterText);
-        final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
+        // The build's sample was the feed's streams then (decided by the user, 2026-12-04): the user widens it to
+        // every stream, which replaces it, said.
+        final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build, "max_streams",
+                3));
         dump("survey_feed through the scope", surveyed);
+        assertThat(surveyed).containsKey("sample_replaced");
         final long inScope = count(laterText, scope);
         assertThat(number(surveyed.get("records_read"))).isEqualTo(inScope);
         assertThat(ids(surveyed, "streams_read")).containsExactly(later);
@@ -290,7 +294,10 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         // Data the feed receives since: upload_sample takes no feed outside a build, so as Stroom's receiver
         // stores it. The build's own survey doc is carried on from.
         final long later = send(feed, slice("pega/pega-2.json", 1000, 1000));
-        final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
+        // The build's sample was the feed's streams then (decided by the user, 2026-12-04): widened to every
+        // stream, which replaces it.
+        final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build, "max_streams",
+                3));
         assertThat(ids(surveyed, "streams_read")).containsExactly(later);
 
         // Promoted, the registry's working copy is written back over the one beside the feed; the survey doc

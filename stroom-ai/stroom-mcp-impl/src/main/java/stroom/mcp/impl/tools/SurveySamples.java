@@ -449,7 +449,7 @@ class SurveySamples {
                 .addOperator(FeedSampling.notDeleted())
                 .build();
         final List<Meta> found = new ArrayList<>();
-        if (ALL.equals(kept.kind())) {
+        if (ALL.equals(kept.kind()) && kept.ids().isEmpty()) {
             found.addAll(finder.find(feedTerms, MOST_LISTED, false));
         } else {
             for (int i = 0; i < kept.ids().size(); i += IDS_A_FIND) {

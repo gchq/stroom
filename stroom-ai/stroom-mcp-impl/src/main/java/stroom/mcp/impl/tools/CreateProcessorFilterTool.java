@@ -736,12 +736,12 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final Map.Entry<String, Map<String, Object>> only = samples.entrySet().iterator().next();
         final SurveySamples.Kept kept = SurveySamples.Kept.of(only.getValue());
         final String said = "the build's survey sample of feed " + only.getKey() + ": " + kept.said();
-        if (SurveySamples.ALL.equals(kept.kind())) {
+        if (SurveySamples.ALL.equals(kept.kind()) && kept.ids().isEmpty()) {
             // Every one of the feed's streams (a feed the build made, or one of few streams): the feed's, from its
             // first.
             return Optional.of(new BuildSample(List.of(), only.getKey(), FeedSampling.iso(0), null, said));
         }
-        if (SurveySamples.STREAMS.equals(kept.kind())) {
+        if (SurveySamples.STREAMS.equals(kept.kind()) || SurveySamples.ALL.equals(kept.kind())) {
             if (kept.ids().isEmpty()) {
                 return Optional.empty();
             }

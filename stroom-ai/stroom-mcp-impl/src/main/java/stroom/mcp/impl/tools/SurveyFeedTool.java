@@ -1026,8 +1026,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
         final List<Long> unreadableNow = unreadable(reading.perStream);
         if (windowRead != null) {
+            // The coverage as noteScope said it, its scope kept with the sample's coverage.
+            final Object scopeCoverage = result.get("coverage");
             noteWindow(result, windowRead, reading.streamsRead().size(), unreadableNow);
             forgetWindowOnceRead(build, feed, windowRead, reading);
+            if (scopeCoverage != null && windowRead.kept() != null) {
+                result.put("coverage", scopeCoverage);
+            }
             noteSampleRead(result, windowRead, state, reading.stopped());
         } else if (sampleKept != null) {
             // Streams of the sample named by id: what the sample came to, as for a call reading on through it.
@@ -1126,14 +1131,19 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 return new CallSample(before, null);
             }
             if (madeBy(build, feed)) {
-                // The build's own feed: its uploaded samples, every one of them.
-                return new CallSample(pinAll(build, feed, request.streamType()), null);
+                // The build's own feed: its uploaded samples, every one of them, those uploaded later too.
+                return new CallSample(pinAll(build, feed, request.streamType(), List.of()), null);
             }
             progress.say("Counting the streams of feed '" + feed + "'");
             whole = samples.measure(live);
             if (whole.streams() >= 0 && whole.streams() <= SurveySamples.FLOOR) {
-                // Few enough to read every one: no sample to choose.
-                return new CallSample(pinAll(build, feed, request.streamType()), null);
+                // Few enough to read every one: no sample to choose. Pinned as they are now: a stream arriving later
+                // is the feed's later data, as for any sample.
+                return new CallSample(pinAll(build, feed, request.streamType(), find(ExpressionOperator.builder()
+                        .op(Op.AND)
+                        .addOperator(feedTerms(feed, request.streamType()))
+                        .addOperator(FeedSampling.notDeleted())
+                        .build(), SurveySamples.FLOOR + 1, false)), null);
             }
             final SurveySamples.Scope period = samples.measure(ExpressionOperator.builder().op(Op.AND)
                     .addOperator(live)
@@ -1177,13 +1187,20 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 request.to(), null, () -> null));
     }
 
-    // Every stream of the feed, pinned as the build's sample: a feed the build made, or one of few streams.
-    private SurveySamples.Kept pinAll(final String build, final String feed, final String streamType) {
+    // Every stream of the feed, pinned as the build's sample: a feed the build made (its streams as they are at each
+    // call, no ids), or one of few streams (those there now, by id).
+    private SurveySamples.Kept pinAll(final String build,
+                                      final String feed,
+                                      final String streamType,
+                                      final List<Meta> streams) {
         final Map<String, Object> kept = new LinkedHashMap<>();
         kept.put(SurveySamples.KIND, SurveySamples.ALL);
         kept.put(SurveySamples.HOW, SurveySamples.PINNED);
         kept.put(SurveySamples.SAID, SurveySamples.ALL_SAID);
         kept.put(SurveySamples.STREAM_TYPE, streamType);
+        if (!streams.isEmpty()) {
+            kept.put(SurveySamples.IDS, streams.stream().map(Meta::getId).toList());
+        }
         buildRecords.get().rememberSurveySample(build, feed, kept);
         return SurveySamples.Kept.of(kept);
     }
@@ -1242,7 +1259,17 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     ? Math.min(choice.streams(), ceiling)
                     : SurveySamples.cap(period, sampling));
             progress.say("Picking up to " + most + " streams of feed '" + feed + "' created in " + window.said());
-            picked = SurveySamples.pick(this::find, inWindow, most, finding(progress));
+            final List<Meta> spread = SurveySamples.pick(this::find, inWindow, most, finding(progress));
+            // The period's streams still being written are its too: read once written, as a window's were (seen
+            // in the live-data review, 2026-12-02).
+            final List<Meta> writing = find(ExpressionOperator.builder().op(Op.AND)
+                    .addOperator(notDeletedTerms(feed, request.streamType()))
+                    .addOperator(window.terms(feedTerms))
+                    .build(), SurveySamples.MOST_LISTED, true).stream()
+                    .filter(meta -> !FeedSampling.isAvailable(meta))
+                    .toList();
+            picked = new ArrayList<>(spread);
+            picked.addAll(writing);
             kept.put(SurveySamples.COUNT, picked.size());
             kept.put(SurveySamples.IN_SCOPE, period.streams() < 0
                     ? picked.size()
@@ -1275,7 +1302,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                       final String feed,
                                       final String build) {
         final List<Long> outside = chosen.stream()
-                .filter(meta -> SurveySamples.ALL.equals(sample.kind())
+                .filter(meta -> SurveySamples.ALL.equals(sample.kind()) && sample.ids().isEmpty()
                         ? !feed.equalsIgnoreCase(meta.getFeedName())
                         : !sample.ids().contains(meta.getId()))
                 .map(Meta::getId)
@@ -1308,6 +1335,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return ExpressionOperator.builder().op(Op.AND)
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
                 .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
+                .build();
+    }
+
+    // The feed's streams of the type, deleted ones left out (those still being written in).
+    private static ExpressionOperator notDeletedTerms(final String feed, final String streamType) {
+        return ExpressionOperator.builder().op(Op.AND)
+                .addOperator(feedTerms(feed, streamType))
+                .addOperator(FeedSampling.notDeleted())
                 .build();
     }
 
@@ -1801,6 +1836,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         states.add(state);
         states.add(result);
         final SampleGate.Progress progress = SampleGate.progress(kept, states, live);
+        // A build's scope over an aggregated feed's source types, said after the coverage (noteScope), stays said.
+        final String before = result.get("coverage") instanceof final String said
+                ? said
+                : "";
+        final int scopeAt = before.indexOf(" (within the scope: ");
+        final String scopeSaid = scopeAt < 0
+                ? ""
+                : before.substring(scopeAt);
         final Map<String, Object> sample = new LinkedHashMap<>(result.get(SAMPLE) instanceof final Map<?, ?> said
                 ? JsonValues.mapOrEmpty(said)
                 : kept.reply());
@@ -1811,14 +1854,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
         if (progress.stoppedEarly()) {
             result.put("saturated", true);
-            result.put("coverage", "covered as far as the user chose: " + progress.readSaid());
+            result.put("coverage", "covered as far as the user chose: " + progress.readSaid() + scopeSaid);
             result.put("hint", "The user stopped the build's sample early: go on with the plan (build_status).");
         } else if (progress.left().isEmpty() && !stopped) {
             result.put("saturated", true);
-            result.put("coverage", "covered: " + progress.readSaid());
+            result.put("coverage", "covered: " + progress.readSaid() + scopeSaid);
         } else {
             result.put("saturated", false);
-            result.put("coverage", "NOT COVERED: " + progress.readSaid());
+            result.put("coverage", "NOT COVERED: " + progress.readSaid() + scopeSaid);
             final List<Long> toRead = progress.left().stream()
                     .filter(id -> !progress.shortOf().contains(id) && !progress.beingWritten().contains(id))
                     .toList();
