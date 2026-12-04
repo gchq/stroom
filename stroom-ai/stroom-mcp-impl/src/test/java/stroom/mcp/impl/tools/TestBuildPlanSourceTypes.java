@@ -90,6 +90,22 @@ class TestBuildPlanSourceTypes {
         assertThat(state(status(), "surveyed")).isEqualTo("done");
     }
 
+    // Decided by the user (2026-12-04): a feed the user chooses to translate whole has no source types step, and is
+    // surveyed once the census is done and the whole sample read.
+    @Test
+    void aFeedChosenWholeHasNoSourceTypesStepAndIsSurveyedOnceRead() {
+        surveyed(Map.of("field", "sourcetype", "whole_feed", Map.of("by", "user")));
+        facts.survey.put("streams_read", List.of());
+        facts.survey.put("census", Map.of("field", "sourcetype", "complete", true));
+        Map<String, Object> result = status();
+        assertThat(state(result, "source_types")).isEqualTo("not needed");
+        assertThat(state(result, "surveyed")).isEqualTo("to do");
+
+        facts.survey.put("streams_read", List.of(1L));
+        result = status();
+        assertThat(state(result, "surveyed")).isEqualTo("done");
+    }
+
     @Test
     void theStepIsDoneOnceTheRegistryIsWrittenAndTheScopeChosen() {
         surveyed(Map.of("field", "sourcetype"));

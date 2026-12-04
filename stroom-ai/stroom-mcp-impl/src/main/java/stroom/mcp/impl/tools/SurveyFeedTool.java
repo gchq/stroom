@@ -222,6 +222,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     /// What the result says of a step written as an XML entity.
     static final String ESCAPED_STEP_NOTE = "source_type_field's '&gt;' was read as the step '>': write '>' plainly.";
     static final String AGGREGATED_ARG = "aggregated";
+    static final String WHOLE_FEED_ARG = "whole_feed";
     static final String FIND_ARG = "find";
     /// The most of a feed's streams, newest first, a call with `find` picks from (those surveyed before left out).
     static final int FIND_STREAMS = 500;
@@ -489,6 +490,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                         .addBooleanProperty(AGGREGATED_ARG, "True when the user says the feed aggregates several "
                                                             + "sources: the survey looks harder for the field "
                                                             + "that tells them apart, and asks the user.")
+                        .addBooleanProperty(WHOLE_FEED_ARG, "True when the user chooses to translate an "
+                                                            + "aggregated feed whole, in no source type group: "
+                                                            + "after the census the survey reads every record.")
                         .addStringProperty(SurveyWindow.FROM_ARG, "A window of time to survey instead of a spread over "
                                                                   + "the feed's life (ISO, e.g. "
                                                                   + "2026-11-22T00:00:00Z; to= its end). With "
@@ -580,6 +584,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 stringArg(call, ACCEPT_ARG),
                 stringArg(call, SOURCE_TYPE_FIELD_ARG),
                 "true".equalsIgnoreCase(NullSafe.string(stringArg(call, AGGREGATED_ARG)).strip()),
+                "true".equalsIgnoreCase(NullSafe.string(stringArg(call, WHOLE_FEED_ARG)).strip()),
                 NullSafe.isBlankString(stringArg(call, FIND_ARG))
                         ? null
                         : stringArg(call, FIND_ARG).strip(),
@@ -919,8 +924,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final Heads heads = new Heads(reading -> peekRecords(reading, limits, peeked), candidateRead, streams);
         // An aggregated feed's source type field first: the kinds of event are told apart within its source types.
         final PartAttributes attributes = new PartAttributes(streamReader);
-        final SourceDecision sources = decideSources(call, context, request, feed, keptSources, heads,
-                new Asked(streams.stream().map(Meta::getId).toList(), limits.maxParts(), attributes));
+        final SourceDecision sources = withWholeFeed(decideSources(call, context, request, feed, keptSources, heads,
+                new Asked(streams.stream().map(Meta::getId).toList(), limits.maxParts(), attributes)),
+                request.wholeFeed());
         if (sources.early() != null) {
             return sources.early();
         }
@@ -931,6 +937,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         // An aggregated feed in a build with a sample, its group not chosen yet: the source type census reads the
         // whole sample for the field's values first (decided by the user, 2026-12-04), and the full survey then reads
         // it for the chosen group only.
+        // The user chose to translate the feed whole, no group (decided by the user, 2026-12-04): once the census is
+        // done, the survey reads every record of the sample, no scope, in the same call.
+        final boolean wholeFeed = sources.field() != null && (request.wholeFeed() || !sources.changed()
+                                                                                    && keptSources.get(
+                SourceTypeProfiles.WHOLE_FEED) != null);
+        Map<String, Object> censusCarried = null;
         if (build != null && sampleKept != null && sources.field() != null
             && !(scope != null && scope.field().equals(sources.field()) && !sources.changed())) {
             // The sample's streams as found for this call, not found again (the call's time may be up by now).
@@ -940,8 +952,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final Map<String, Object> censusKinds = givenKinds == null && !"user".equals(keptKinds.get("by"))
                     ? SurveyDoc.kindsWithinSourceTypes(sources.field())
                     : null;
-            return census(context, progress, new Census(feed, sampleKept, sampleNow, sources, attributes, state,
-                    peeked, kept, limits, censusKinds));
+            final Census census = new Census(feed, sampleKept, sampleNow, sources, attributes, state, peeked, kept,
+                    limits, censusKinds);
+            final Map<String, Object> next = readCensus(context, progress, census);
+            if (!wholeFeed || !SourceTypeCensus.complete(next)) {
+                return censusReply(context, census, next);
+            }
+            censusCarried = next;
         }
         final Map<String, Object> kinds;
         if (givenKinds != null) {
@@ -1090,6 +1107,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         if (kinds != null) {
             result.put(SurveyDoc.KIND_FIELDS, kinds);
         }
+        if (censusCarried != null) {
+            result.put(SurveyDoc.CENSUS, censusCarried);
+        }
         if (kindsChanged) {
             result.put("kind_field_changed", "The user's kind field differs from the one the survey kept ("
                                              + keptKinds.get("fields") + "): the survey started afresh, every "
@@ -1119,10 +1139,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
     // The source type census (SourceTypeCensus): the sample's streams it hasn't done with read field-only, on the
     // survey's workers and to the survey's depth, as far as the call's time allows; each stream's values counted
-    // into the census kept in the survey state. Nothing else of the survey changes: no shapes, kinds or profiles.
-    private Map<String, Object> census(final ToolCallContext context,
-                                       final CallProgress progress,
-                                       final Census census) {
+    // into the census, which is returned. Nothing else of the survey changes: no shapes or kinds.
+    private Map<String, Object> readCensus(final ToolCallContext context,
+                                           final CallProgress progress,
+                                           final Census census) {
         final String field = census.sources().field();
         final Map<String, Object> before = SourceTypeCensus.of(census.state(), field);
         final List<Meta> live = census.streams().stream()
@@ -1143,8 +1163,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 throw new ToolTimeoutException();
             }
         }
-        final Map<String, Object> next = SourceTypeCensus.next(before, field, counted, unreadable,
-                live.stream().map(Meta::getId).toList());
+        return SourceTypeCensus.next(before, field, counted, unreadable, live.stream().map(Meta::getId).toList());
+    }
+
+    // A census call's reply, the census kept in the survey state: how far it has read, and what to do next.
+    private Map<String, Object> censusReply(final ToolCallContext context,
+                                            final Census census,
+                                            final Map<String, Object> next) {
+        final String field = census.sources().field();
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", census.feed());
         result.put("streams_read", List.of());
@@ -2326,7 +2352,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             return sourcesChosen(field, REGISTRY);
         }
         final Map<String, Object> decision = new LinkedHashMap<>();
-        for (final String key : List.of(SourceTypeProfiles.FIELD, "aggregated", SourceTypeProfiles.BY, "at")) {
+        for (final String key : List.of(SourceTypeProfiles.FIELD, "aggregated", SourceTypeProfiles.BY, "at",
+                SourceTypeProfiles.WHOLE_FEED)) {
             if (sources.get(key) != null) {
                 decision.put(key, sources.get(key));
             }
@@ -2490,7 +2517,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         if (keptField != null || keptNone && !request.aggregated()) {
             final Map<String, Object> decision = new LinkedHashMap<>();
             for (final String key : List.of(SourceTypeProfiles.FIELD, "aggregated", SourceTypeProfiles.BY, "at",
-                    SourceTypeProfiles.ROWS_PROPOSED)) {
+                    SourceTypeProfiles.ROWS_PROPOSED, SourceTypeProfiles.WHOLE_FEED)) {
                 if (kept.get(key) != null) {
                     decision.put(key, kept.get(key));
                 }
@@ -2569,6 +2596,17 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return answered(request.build(), feed, new SourceDecision(SourceTypeReadings.withRowsProposed(
                 sourcesChosen(field.get(), "user"), field.get(), heads.get(), taken.orElse(null)), field.get(), null,
                 false));
+    }
+
+    // The source type decision with the user's choice to translate the feed whole kept in it (whole_feed), where the
+    // call gives it and there is a source type field.
+    private static SourceDecision withWholeFeed(final SourceDecision sources, final boolean wholeFeed) {
+        if (!wholeFeed || sources.field() == null || sources.decision() == null) {
+            return sources;
+        }
+        final Map<String, Object> decision = new LinkedHashMap<>(sources.decision());
+        decision.put(SourceTypeProfiles.WHOLE_FEED, entry("by", "user", "at", SurveyDoc.at(Instant.now())));
+        return new SourceDecision(decision, sources.field(), sources.early(), sources.changed());
     }
 
     // The survey's own source types, else the user's answer to its form kept as they gave it, which the survey
@@ -4793,6 +4831,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                            String acceptAsIs,
                            String sourceTypeField,
                            boolean aggregated,
+                           boolean wholeFeed,
                            String find,
                            boolean maxStreamsGiven,
                            String from,

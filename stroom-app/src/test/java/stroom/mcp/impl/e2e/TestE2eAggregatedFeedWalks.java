@@ -174,7 +174,10 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         createFeed("walk-whole-src", feed);
         final long stream = upload(feed, text);
         json("start_build", args("build", build, "feeds", List.of(feed)));
-        final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build));
+        // The user chooses to translate the feed whole, in no group (decided by the user, 2026-12-04): after the
+        // census, every record of the sample is surveyed, no source type scope.
+        final Map<String, Object> surveyed = json("survey_feed", args("feed", feed, "build", build, "whole_feed",
+                true));
         assertThat(map(surveyed, "source_types")).as("the source type field confirmed: %s",
                 surveyed.get("source_types")).containsEntry("field", "Workload");
         // A record whose values hold \u2028 (four of them) is one record, as Stroom reads it (seen in chat 176:
@@ -271,7 +274,7 @@ class TestE2eAggregatedFeedWalks extends AbstractE2eTest {
         // Translated whole, with a catch-all keeping the rest as Unknown.
         final String build = "walk-newrow";
         json("start_build", args("build", build, "feeds", List.of(feed)));
-        json("survey_feed", args("feed", feed, "build", build));
+        json("survey_feed", args("feed", feed, "build", build, "whole_feed", true));
         final Map<String, Object> rules = new LinkedHashMap<>(TestE2eSourceTypeGroups.jsonValue(
                 AZURE_FIRST_RULES));
         cataloguedAsSeeded(build, List.of(stream));

@@ -1051,7 +1051,8 @@ class StroomBuildFacts implements BuildFacts {
                 .findFirst()
                 .ifPresent(sources -> {
                     final Map<String, Object> said = new LinkedHashMap<>();
-                    for (final String key : List.of(SourceTypeProfiles.FIELD, "aggregated", SourceTypeProfiles.SCOPE)) {
+                    for (final String key : List.of(SourceTypeProfiles.FIELD, "aggregated", SourceTypeProfiles.SCOPE,
+                            SourceTypeProfiles.WHOLE_FEED)) {
                         if (sources.get(key) != null) {
                             said.put(key, sources.get(key));
                         }

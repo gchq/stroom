@@ -611,6 +611,28 @@ class TestSurveyFeedToolSample {
         Mockito.verify(streamReader, Mockito.never()).readHead(anyLong(), anyInt(), anyInt());
     }
 
+    // Decided by the user (2026-12-04): an aggregated feed the user chooses to translate whole is surveyed with no
+    // source type scope once the census is done (in the same call), every record of the sample read; values never
+    // seen go to the catch-all in processing.
+    @Test
+    void aFeedChosenWholeIsSurveyedWithNoScopeOnceTheCensusIsDone() {
+        hourly(3);
+        metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()), false, 1)));
+
+        final Map<String, Object> result = json(call(build(", \"source_type_field\": \"src\", "
+                                                           + "\"whole_feed\": true"), BuildToolCalls.context()));
+
+        assertThat(map(result.get(SurveyDoc.CENSUS))).containsEntry("complete", true);
+        assertThat(ids(result.get("streams_read"))).containsExactly(1L, 2L, 3L);
+        assertThat(((Number) result.get("records_read")).intValue()).isEqualTo(120);
+        assertThat(String.valueOf(result.get("shapes"))).contains("vpn_only", "proxy_only");
+        assertThat(result).doesNotContainKey("scope");
+        final Map<String, Object> state = surveyState(result);
+        assertThat(map(state.get("source_types"))).containsKey("whole_feed").doesNotContainKey("scope");
+        assertThat(SourceTypeCensus.holdsSurveyBack(state)).isFalse();
+    }
+
     // The census carries on across calls: a stream a call's time cut short is read again by the next.
     @Test
     void theCensusCarriesOnAcrossCallsReadingAgainAStreamCutShort() {

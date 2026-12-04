@@ -330,8 +330,10 @@ final class SourceTypeCensus {
         if (!Boolean.TRUE.equals(census.get(COMPLETE))) {
             return true;
         }
-        final boolean scoped = JsonValues.mapOrEmpty(surveyState.get(SourceTypeProfiles.STATE_KEY))
-                                       .get(SourceTypeProfiles.SCOPE) != null;
+        // The group chosen, or the whole feed (no group): the survey reads the sample for it after the census.
+        final Map<String, Object> sources = JsonValues.mapOrEmpty(surveyState.get(SourceTypeProfiles.STATE_KEY));
+        final boolean scoped = sources.get(SourceTypeProfiles.SCOPE) != null
+                               || sources.get(SourceTypeProfiles.WHOLE_FEED) != null;
         // Read for the group: a stream find= read for one source type is not.
         final List<String> group = SampleGate.scopeTypes(surveyState);
         final Map<String, Object> readFor = JsonValues.mapOrEmpty(surveyState.get(SurveyDoc.SCOPE_READ));

@@ -60,6 +60,9 @@ public final class SourceTypeProfiles {
     /// The survey state's key for the rows proposed for a combination of readings ([SourceTypeCombinations#propose]),
     /// as the registry keeps rows: kept when the user confirms the combination, for record_source_types to propose.
     public static final String ROWS_PROPOSED = "rows_proposed";
+    /// The key for the user's choice to translate the aggregated feed whole, in no source type group (`by`, `at`):
+    /// the survey reads every record of the sample, no scope (decided by the user, 2026-12-04).
+    public static final String WHOLE_FEED = "whole_feed";
     /// The state's key for each stream's scale: its parts' bytes over the bytes of its records read.
     public static final String STREAM_SCALE = "stream_scale";
     /// A value's key for the envelope formats its records were read in (the format of the parts they were in:

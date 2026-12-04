@@ -2531,7 +2531,11 @@ public class BuildPlan {
         final boolean aggregated = said.get(SourceTypeProfiles.FIELD) != null || registry
                                    || (!Boolean.FALSE.equals(said.get("aggregated"))
                                        && facts.registryBeside(sources));
-        if (!aggregated) {
+        // The user chose to translate the feed whole, in no group (decided by the user, 2026-12-04): no source types
+        // step.
+        final boolean whole = said.get(SourceTypeProfiles.WHOLE_FEED) != null
+                              && said.get(SourceTypeProfiles.SCOPE) == null;
+        if (!aggregated || whole) {
             return null;
         }
         // The scope is in the survey state once surveyed; record_source_types before the build's survey keeps it in
