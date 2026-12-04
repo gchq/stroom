@@ -2572,7 +2572,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
 
     // The aggregated feed surveyed (its source type field named, unless the registry beside the feed says it), then
     // record_source_types: the table shown (with the case's rows, if any), and the registry written once the user
-    // puts the group's source types in the group and names it, in the form.
+    // puts the group's source types in the group and names it, in the form; then the group surveyed.
     private void recordSourceTypes(final String build,
                                    final String feed,
                                    final Map<String, Object> sourceTypes) {
@@ -2595,6 +2595,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (written.get("registry") == null) {
             throw new AssertionError("record_source_types wrote no registry: " + firstLines(String.valueOf(written)));
         }
+        // The census first, then the survey of the group, as an agent goes on (decided by the user, 2026-12-04): a
+        // build on a promoted feed processes nothing until its sample is read as sampled for the group.
+        json("survey_feed", args("feed", feed, "build", build));
     }
 
     // A user who puts these source types in the build's group, named so, keeps the Ids as they are when the
