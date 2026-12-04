@@ -277,8 +277,9 @@ public final class SourceTypeScope {
     /// @return The text of the scope's records, how many were kept, and those left out by source type.
     public Filtered filter(final String text) {
         final RecordSplitter.Chunk chunk = split(text);
-        if (names == null || chunk == null || !FILTERED.contains(chunk.format())
-            || (SampleProfiler.DELIMITED.equals(chunk.format()) && chunk.header() == null)) {
+        // Delimited lines with no header are judged by their columns (col1...), as the survey named them: a part
+        // of a feed's NUL-separated lines was kept whole, its other source types' records drafted with the scope's.
+        if (names == null || chunk == null || !FILTERED.contains(chunk.format())) {
             return new Filtered(text, -1, Map.of(), false);
         }
         final List<String> kept = new ArrayList<>();

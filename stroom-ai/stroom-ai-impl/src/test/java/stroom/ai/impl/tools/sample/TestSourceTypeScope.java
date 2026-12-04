@@ -149,6 +149,29 @@ class TestSourceTypeScope {
     }
 
     @Test
+    void delimitedLinesWithNoHeaderAreJudgedByTheirColumns() {
+        // A part of a feed's NUL-separated lines (no header, its columns col1...), the survey's source type field
+        // one of them: its records judged one by one, not the part kept whole with another source type's records.
+        final StringBuilder nul = new StringBuilder();
+        for (int i = 0; i < 12; i++) {
+            nul.append(String.join("\u0000", i % 3 == 0
+                    ? "SM21"
+                    : "SM20", "2026120" + (i % 9), "USER" + i, "AU" + i % 4, "Logon\u001fterminal T" + i))
+                    .append('\n');
+        }
+        final SourceTypeScope byColumn = SourceTypeScope.of(sources("col1", scope("b1", List.of("SM20"), null)),
+                "b1", List.of()).orElseThrow();
+
+        final SourceTypeScope.Filtered rows = byColumn.filter(nul.toString());
+
+        assertThat(rows.filtered()).isTrue();
+        assertThat(rows.kept()).isEqualTo(8);
+        assertThat(rows.passedOver()).containsExactly(Map.entry(SourceTypeScope.UNMATCHED, 4));
+        // Written back as read, as a header line's records are: each separator its sentinel.
+        assertThat(rows.text().lines()).hasSize(8).allSatisfy(line -> assertThat(line).startsWith("SM20␀"));
+    }
+
+    @Test
     void aTextOfOneJsonLineIsReadAsARecord() {
         // One JSON line alone reads as a delimited header: still a record of a source type.
         assertThat(MAIL.filter(line("/var/log/secure", "x")).passedOver()).containsExactly(Map.entry("secure", 1));
