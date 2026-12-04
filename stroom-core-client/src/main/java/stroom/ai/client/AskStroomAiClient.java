@@ -44,6 +44,7 @@ import stroom.ai.shared.AskStroomAiResource;
 import stroom.ai.shared.AskStroomAiResponse;
 import stroom.ai.shared.CompactAiChatRequest;
 import stroom.ai.shared.DeleteAiMemoryRequest;
+import stroom.ai.shared.DownloadAiFilesRequest;
 import stroom.ai.shared.DownloadChatHistoryRequest;
 import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.GetAiMcpPromptRequest;
@@ -1023,6 +1024,23 @@ public class AskStroomAiClient {
         restFactory
                 .create(RESOURCE)
                 .method(res -> res.downloadChatHistory(request))
+                .onSuccess(consumer)
+                .onFailure(errorHandler)
+                .taskMonitorFactory(taskMonitorFactory)
+                .exec();
+    }
+
+    /// @param request            The chat, the offer, and the file of it (or all of them).
+    /// @param consumer           Given the file to download, or the messages saying why it can't be.
+    /// @param errorHandler       Told of a failure.
+    /// @param taskMonitorFactory Shows the download being made.
+    void downloadFiles(final DownloadAiFilesRequest request,
+                       final Consumer<ResourceGeneration> consumer,
+                       final RestErrorHandler errorHandler,
+                       final TaskMonitorFactory taskMonitorFactory) {
+        restFactory
+                .create(RESOURCE)
+                .method(res -> res.downloadFiles(request))
                 .onSuccess(consumer)
                 .onFailure(errorHandler)
                 .taskMonitorFactory(taskMonitorFactory)

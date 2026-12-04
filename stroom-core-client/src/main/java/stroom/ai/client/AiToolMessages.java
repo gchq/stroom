@@ -41,6 +41,8 @@ final class AiToolMessages {
     static final String DEV_TOOLS = "dev_tools";
     // The charts a tool result keeps for the chat to draw at their markers in an answer, by id.
     static final String CHARTS = "charts";
+    // The files a tool result offers for download, for the chat to show as cards at the offer's marker.
+    static final String DOWNLOADS = "downloads";
 
     private AiToolMessages() {
         // Static only.
@@ -397,6 +399,22 @@ final class AiToolMessages {
                 : null;
         return text != null
                 ? text.stringValue()
+                : null;
+    }
+
+    /// @param resultJson A tool result message's JSON.
+    /// @param id         An offer's id, as its marker in an answer gives it ([stroom.ai.shared.AiDownloadMarkers]).
+    /// @return The offer of files for download the result keeps (its `downloads`) if it has that id, else null.
+    static JSONObject downloadOffer(final String resultJson, final String id) {
+        if (resultJson == null || id == null || !resultJson.contains(id)) {
+            return null;
+        }
+        final JSONValue downloads = getValue(resultJson, DOWNLOADS);
+        final JSONObject offer = downloads != null
+                ? downloads.isObject()
+                : null;
+        return offer != null && id.equals(text(offer, "id"))
+                ? offer
                 : null;
     }
 

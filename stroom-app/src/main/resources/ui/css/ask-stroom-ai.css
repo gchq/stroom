@@ -3521,3 +3521,81 @@ a.ai-stroom-link::after {
     padding: 2px 12px 2px 0;
     vertical-align: middle;
 }
+
+/* Files an answer offers for download (offer_downloads): a card per file, and Download all for two or more. */
+.ai-downloads {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0;
+    max-width: 480px;
+}
+
+.ai-download-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--ai-border-color, rgba(128, 128, 128, 0.35));
+    border-radius: 6px;
+    background-color: var(--control__background-color, transparent);
+}
+
+.ai-download-icon {
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+}
+
+.ai-download-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ai-download-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--control__text-color);
+}
+
+.ai-download-detail {
+    font-size: var(--ai-font-size--meta);
+    color: var(--text-color--secondary);
+}
+
+.ai-download-status {
+    font-size: var(--ai-font-size--meta);
+    color: var(--icon-colour__red);
+}
+
+.ai-download-status:empty {
+    display: none;
+}
+
+.ai-download-button {
+    flex: 0 0 auto;
+}
+
+.ai-download-all-row {
+    border: none;
+    background-color: transparent;
+    padding: 0;
+}
+
+.ai-download-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border: 1px solid var(--control__border-color);
+    border-radius: 4px;
+    background-color: var(--control__background-color, transparent);
+    color: var(--control__text-color);
+    cursor: pointer;
+}
+
+.ai-download-all .svg-image {
+    width: 16px;
+    height: 16px;
+}

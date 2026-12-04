@@ -33,6 +33,7 @@ import stroom.ai.shared.AiChatStatus;
 import stroom.ai.shared.AiContextUsage;
 import stroom.ai.shared.AiCreateExtraction;
 import stroom.ai.shared.AiCreateVisualisation;
+import stroom.ai.shared.AiDownloadMarkers;
 import stroom.ai.shared.AiMcpPrompt;
 import stroom.ai.shared.AiMcpPromptArgument;
 import stroom.ai.shared.AiMemory;
@@ -50,6 +51,7 @@ import stroom.ai.shared.AskStroomAiConfig.DockType;
 import stroom.ai.shared.AskStroomAiContext;
 import stroom.ai.shared.AskStroomAiRequest;
 import stroom.ai.shared.CompactAiChatRequest;
+import stroom.ai.shared.DownloadAiFilesRequest;
 import stroom.ai.shared.DownloadChatHistoryRequest;
 import stroom.ai.shared.EditAiMessageRequest;
 import stroom.ai.shared.GetAiMcpPromptRequest;
@@ -119,6 +121,7 @@ import stroom.task.client.TaskMonitor;
 import stroom.task.client.TaskMonitorFactory;
 import stroom.util.client.ClipboardUtil;
 import stroom.util.client.CopiedFlash;
+import stroom.util.shared.Message;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.diff.LineDiff;
 import stroom.visualisation.shared.VisualisationDoc;
@@ -192,6 +195,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 public class AskStroomAiPresenter
         extends MyPresenter<AskStroomAiView, AskStroomAiProxy>
@@ -649,6 +653,13 @@ public class AskStroomAiPresenter
                     if (NullSafe.isNonBlankString(attachmentIdStr)) {
                         final String desc = button.getAttribute("data-attachment-desc");
                         onViewAttachmentData(Integer.parseInt(attachmentIdStr), desc);
+                        return;
+                    }
+
+                    // Downloading files an answer offers (its cards).
+                    final String downloadOffer = button.getAttribute(AiDownloadCards.OFFER_ATTRIBUTE);
+                    if (NullSafe.isNonBlankString(downloadOffer)) {
+                        onDownloadFiles(button, downloadOffer, button.getAttribute(AiDownloadCards.FILE_ATTRIBUTE));
                         return;
                     }
 
@@ -5597,10 +5608,109 @@ public class AskStroomAiPresenter
     // block, drawn as one the model wrote would be, and copied whole), or a short note where no result shown keeps
     // it: the model never retypes a chart (seen in chat 197: 46,000 characters).
     private String withCharts(final String answer) {
-        if (!AiChartMarkers.hasMarker(answer)) {
-            return answer;
+        final String charted = AiChartMarkers.hasMarker(answer)
+                ? AiChartMarkers.expand(answer, this::chartOf)
+                : answer;
+        // An offer of files for download kept as its marker, on lines of its own, for its cards to be put in
+        // once the answer is HTML (withDownloadCards); a note where no result shown keeps it.
+        return AiDownloadMarkers.replace(charted, id -> downloadOfferOf(id) == null
+                ? null
+                : "\n\n" + AiDownloadMarkers.marker(id) + "\n\n");
+    }
+
+    // The offer of files for download a tool result shown in the chat keeps, or null if none does.
+    private JSONObject downloadOfferOf(final String id) {
+        for (final AiChatMessage msg : renderedMessages.values()) {
+            if (msg.getMessageType() == AiMessageType.TOOL_RESULT) {
+                final JSONObject offer = AiToolMessages.downloadOffer(msg.getMessage(), id);
+                if (offer != null) {
+                    return offer;
+                }
+            }
         }
-        return AiChartMarkers.expand(answer, this::chartOf);
+        return null;
+    }
+
+    // An answer's HTML with each offer's marker (a paragraph of its own) as the offer's cards (AiDownloadCards).
+    private String withDownloadCards(final String html) {
+        if (!AiDownloadMarkers.hasMarker(html)) {
+            return html;
+        }
+        // Read once, start to end, so nothing in the cards put in (a file's name) is read as a marker.
+        final StringBuilder sb = new StringBuilder();
+        int from = 0;
+        int at = html.indexOf(AiDownloadMarkers.PREFIX);
+        while (at >= 0) {
+            final int end = html.indexOf(AiDownloadMarkers.SUFFIX, at);
+            if (end < 0) {
+                break;
+            }
+            final String id = html.substring(at + AiDownloadMarkers.PREFIX.length(), end);
+            final JSONObject offer = downloadOfferOf(id);
+            if (offer != null) {
+                // The marker's own paragraph is replaced by the cards, else the marker alone.
+                final boolean paragraph = html.startsWith("<p>", at - 3) && html.startsWith("</p>", end + 1);
+                final int start = paragraph
+                        ? at - 3
+                        : at;
+                final int stop = paragraph
+                        ? end + 5
+                        : end + 1;
+                sb.append(html, from, start).append(AiDownloadCards.cards(id, offer));
+                from = stop;
+            }
+            at = html.indexOf(AiDownloadMarkers.PREFIX, end);
+        }
+        return sb.append(html.substring(from)).toString();
+    }
+
+    // An answer's Markdown as "Copy as Markdown" copies it: each offer of files as a plain list of their names.
+    private String withDownloadsAsList(final String markdown) {
+        return AiDownloadMarkers.replace(markdown, id -> {
+            final JSONObject offer = downloadOfferOf(id);
+            return offer == null
+                    ? null
+                    : AiDownloadMarkers.asList(AiDownloadCards.names(offer));
+        });
+    }
+
+    // Downloads a file of an offer, or all of them, saying on its card why if it is refused.
+    private void onDownloadFiles(final Element button, final String offerId, final String file) {
+        if (currentChat == null) {
+            return;
+        }
+        final Integer index;
+        try {
+            index = AiDownloadCards.ALL.equals(file)
+                    ? null
+                    : Integer.valueOf(file);
+        } catch (final NumberFormatException e) {
+            return;
+        }
+        // By ElementUtil's class name, which an svg element (a button's icon) has as no string.
+        final Element card = ElementUtil.findParent(button, AiDownloadCards.CARD_CLASS, 4);
+        final Element status = card == null
+                ? null
+                : ElementUtil.findChild(card, AiDownloadCards.STATUS_CLASS);
+        showDownloadStatus(status, "");
+        askStroomAiClient.downloadFiles(new DownloadAiFilesRequest(currentChat.getId(), offerId, index),
+                result -> {
+                    if (result != null && result.getResourceKey() == null) {
+                        showDownloadStatus(status, NullSafe.list(result.getMessageList()).stream()
+                                .map(Message::getMessage)
+                                .collect(Collectors.joining(" ")));
+                    } else {
+                        ExportFileCompleteUtil.onSuccess(locationManager, this, result);
+                    }
+                },
+                error -> showDownloadStatus(status, "The download failed: " + error.getMessage()),
+                this);
+    }
+
+    private static void showDownloadStatus(final Element status, final String text) {
+        if (status != null) {
+            status.setInnerText(text);
+        }
     }
 
     // The Mermaid block of a chart a tool result shown in the chat keeps, or null if none does. The results came with
@@ -5654,8 +5764,10 @@ public class AskStroomAiPresenter
         final boolean assistant = cssClass.contains("ai-message--assistant");
         // An answer's Mermaid timelines drawn by the chat's own renderer, of escaped text only; any other block
         // stays as the converter made it.
+        // An answer's offers of files for download shown as cards (AiDownloadCards), their names escaped.
         final SafeHtml markdownHtml = assistant
-                ? SafeHtmlUtils.fromTrustedString(AiMermaidCharts.drawCharts(convertedHtml.asString()))
+                ? SafeHtmlUtils.fromTrustedString(withDownloadCards(AiMermaidCharts.drawCharts(
+                        convertedHtml.asString())))
                 : convertedHtml;
         final boolean error = cssClass.contains("ai-message--error");
 
@@ -5710,7 +5822,9 @@ public class AskStroomAiPresenter
                     button(footer, SvgImage.COPY,
                             iconButtonClassName("ai-message-copy-icon"),
                             Attribute.title("Copy as Markdown"),
-                            new Attribute("data", markdownText));
+                            new Attribute("data", assistant
+                                    ? withDownloadsAsList(markdownText)
+                                    : markdownText));
                     if (assistant) {
                         button(footer, SvgImage.COPY_TEXT,
                                 iconButtonClassName("ai-message-copy-icon"),
