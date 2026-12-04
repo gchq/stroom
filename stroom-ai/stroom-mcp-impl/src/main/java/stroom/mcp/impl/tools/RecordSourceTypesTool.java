@@ -301,9 +301,19 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                   + "': survey_feed build='" + build + "' feed='" + feed + "' finds it and asks the "
                                   + "user (or source_type_field= as they said), then call " + NAME + " again.");
         }
-        final Map<String, Long> values = SourceTypeProfiles.valueCounts(sources);
-        final Rows proposed = rows(call, context, feed, field, values, sources, before,
-                noValue(field, sources, values));
+        // The source type census of the build's sample (decided by the user, 2026-12-04): every value it found is
+        // listed, so the census is finished first.
+        final Map<String, Object> census = SourceTypeCensus.of(survey, field);
+        if (!census.isEmpty() && !SourceTypeCensus.complete(census)) {
+            throw new ToolRefusal("The source type census of feed '" + feed + "' hasn't read the build's sample yet ("
+                                  + SourceTypeCensus.progressSaid(census) + "): call survey_feed build='" + build
+                                  + "' feed='" + feed + "' until it has, then " + NAME + " lists every source type "
+                                  + "it found. Nothing was written.");
+        }
+        final Map<String, Long> values = censusValues(census, SourceTypeProfiles.valueCounts(sources));
+        final Rows proposed = rows(call, context, feed, field, values, sources, before, census.isEmpty()
+                ? noValue(field, sources, values)
+                : SourceTypeCensus.noValueRecords(census));
         if (proposed.early() != null) {
             return proposed.early();
         }
@@ -316,7 +326,9 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             throw new ToolRefusal("These rows can't be used: " + String.join("; ", problems) + ". Nothing was "
                                   + "written.");
         }
-        final Map<String, Map<String, Object>> profiles = profiles(sources, before, rows.rows());
+        final Map<String, Map<String, Object>> profiles = census.isEmpty()
+                ? profiles(sources, before, rows.rows())
+                : SourceTypeCensus.overlay(profiles(sources, before, rows.rows()), census, rows.rows());
         final String table = table(feed, field, rows.rows(), profiles, statuses(before));
         final boolean assessment = buildRecords.kind(build).filter(StartOnboardingTool.ASSESSMENT::equals)
                 .isPresent();
@@ -360,6 +372,15 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             result.put("field", field);
             result.put("table", table);
             result.put("review_id", Consent.reviewId(table));
+            final List<String> rare = rows.rows().stream()
+                    .map(SourceTypeRows.Row::name)
+                    .filter(name -> Boolean.TRUE.equals(profiles.getOrDefault(name, Map.of()).get("rare")))
+                    .toList();
+            if (!rare.isEmpty()) {
+                // Seen in user testing (2026-12-04): rare source types, found in a few records of a large sample,
+                // went unnoticed.
+                result.put("rare_source_types", rare);
+            }
             // The rows as confirmed, for the next call to give back, so the user isn't asked about them again.
             result.put(ROWS_ARG, rows.rows().stream().map(SourceTypeReadings::written).toList());
             if (!edits.confirmations().isEmpty()) {
@@ -374,7 +395,11 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                + "the user chooses in a form which source types go in this build's one source type "
                                + "group (one pipeline; any number of them, e.g. those of one kind of system) and "
                                + "keeps or changes its name; the rest are parked for later builds. Suggest; don't "
-                               + "choose for them." + groupsSaid(registryGroups(before)));
+                               + "choose for them." + (result.containsKey("rare_source_types")
+                    ? " Point out the rare source types (" + String.join(", ", JsonValues.strings(result.get(
+                    "rare_source_types"))) + "): seen in very few records or streams of the sample, they are easily "
+                      + "missed."
+                    : "") + groupsSaid(registryGroups(before)));
             return result;
         }
         final Optional<Scope> scope = scope(call, context, feed, registry, profiles);
@@ -1386,10 +1411,12 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     .toList();
             lines.add("| " + cell(row.name()) + " | " + cell(row.said()) + " | " + cell(read == 0
                     ? JsonValues.text(profile.getOrDefault("rests_on", "not seen"))
-                    : "about " + JsonValues.text(profile.get("share_percent")) + "% (" + read + " read"
-                      + (read < SourceTypeProfiles.FEW_RECORDS
-                    ? "; from only " + read + " records"
-                    : "") + ")") + " | " + cell(formatsSaid(profile)) + " | " + cell(String.join(", ", kinds))
+                    : Boolean.TRUE.equals(profile.get("census"))
+                            ? censusSaid(profile, read)
+                            : "about " + JsonValues.text(profile.get("share_percent")) + "% (" + read + " read"
+                              + (read < SourceTypeProfiles.FEW_RECORDS
+                            ? "; from only " + read + " records"
+                            : "") + ")") + " | " + cell(formatsSaid(profile)) + " | " + cell(String.join(", ", kinds))
                       + " | " + cell(String.join(", ", signals))
                       + " | " + cell(profile.get("suggested_category") == null
                     ? "-"
@@ -1397,6 +1424,26 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                       + cell(statuses.getOrDefault(row.name(), "-")) + " |");
         }
         return String.join("\n", lines);
+    }
+
+    // A source type's records as the census of the build's sample counted them, flagged where rare.
+    private static String censusSaid(final Map<String, Object> profile, final long records) {
+        return "about " + JsonValues.text(profile.get("share_percent")) + "% (" + records + " in "
+               + number(profile.get("streams_seen")) + " stream(s) of the sample" + (Boolean.TRUE.equals(
+                profile.get("rare"))
+                ? "; RARE"
+                : "") + ")";
+    }
+
+    // The values the census counted, with any the survey's own counts hold that it didn't (a source type found
+    // outside the sample, find=); the survey's counts alone where there is no census.
+    private static Map<String, Long> censusValues(final Map<String, Object> census, final Map<String, Long> counted) {
+        if (census.isEmpty()) {
+            return counted;
+        }
+        final Map<String, Long> out = new LinkedHashMap<>(SourceTypeCensus.valueCounts(census));
+        counted.forEach(out::putIfAbsent);
+        return out;
     }
 
     // A source type's formats as the table and the form say them: its envelope format first, where the feed's source

@@ -1091,6 +1091,52 @@ class TestRecordSourceTypesTool {
         surveyed("file_path", values);
     }
 
+    // Decided by the user (2026-12-04): the source types are listed from the census of the whole sample, once it is
+    // complete; rare ones flagged.
+    @Test
+    void theSourceTypesAreListedFromTheCompleteCensusRareOnesFlagged() {
+        // The survey's own counts: a first look at the newest streams, which never met SharePoint.
+        surveyed("Workload", new LinkedHashMap<>(Map.of("Exchange", Map.of("records", 100))));
+        census(false);
+
+        final Map<String, Object> refused = once(BuildToolCalls.context(), Map.of());
+
+        assertThat(String.valueOf(refused.get("error"))).contains("The source type census of feed 'PEGA' hasn't "
+                                                                  + "read the build's sample yet",
+                "survey_feed build='pega-v2' feed='PEGA'");
+
+        census(true);
+        final Map<String, Object> shown = once(BuildToolCalls.context(), Map.of());
+
+        assertThat(shown).containsEntry("status", "needs_review");
+        assertThat(String.valueOf(shown.get("table"))).contains("| Exchange |", "(900 in 10 stream(s) of the sample)",
+                "| SharePoint |", "(3 in 1 stream(s) of the sample; RARE)");
+        assertThat(JsonValues.strings(shown.get("rare_source_types"))).containsExactly("SharePoint");
+        assertThat(String.valueOf(shown.get("hint"))).contains("Point out the rare source types (SharePoint)");
+    }
+
+    // The survey's census of Workload over the build's sample: Exchange in every stream, SharePoint in one.
+    private void census(final boolean complete) {
+        final Map<String, Object> survey = SurveyDoc.readState(surveyDocuments.load(BUILD, FEED).orElseThrow()
+                .text());
+        final Map<String, Object> values = new LinkedHashMap<>();
+        values.put("Exchange", Map.of("records", 900, "streams", 10, "stream_ids", List.of(1, 2, 3, 4, 5, 6, 7,
+                8, 9, 10)));
+        values.put("SharePoint", Map.of("records", 3, "streams", 1, "stream_ids", List.of(7)));
+        final Map<String, Object> census = new LinkedHashMap<>();
+        census.put("field", "Workload");
+        census.put("values", values);
+        census.put("records", 903);
+        census.put("streams_read", List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));
+        census.put("of", complete
+                ? 10
+                : 20);
+        census.put("complete", complete);
+        survey.put(SurveyDoc.CENSUS, census);
+        Mockito.when(surveyDocuments.load(BUILD, FEED)).thenReturn(Optional.of(new SurveyRecord("s",
+                "PEGA - Survey", SurveyDoc.render(survey))));
+    }
+
     private void surveyed(final String field, final Map<String, Object> values) {
         final Map<String, Object> sources = new LinkedHashMap<>();
         sources.put(SourceTypeProfiles.FIELD, field);

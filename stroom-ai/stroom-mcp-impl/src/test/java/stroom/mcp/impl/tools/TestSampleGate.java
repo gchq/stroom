@@ -157,6 +157,26 @@ class TestSampleGate {
                                                  + "as a call can");
     }
 
+    // Decided by the user (2026-12-04): find= reads for one source type, outside the sample or in it, and changes
+    // neither the sample nor its gate.
+    @Test
+    void aStreamFindReadForOneSourceTypeIsNotReadAsSampledForTheGroup() {
+        final Map<String, Object> state = state(List.of(1L, 2L, 3L, 4L, 5L));
+        state.put(SurveyDoc.SCOPE_READ, Map.of("5", List.of("Security")));
+
+        assertThat(SampleGate.progress(SAMPLE, List.of(state), live(1, 5)).left()).containsExactly(5L);
+
+        // The group is that source type alone: read for it.
+        state.put("source_types", Map.of("scope", Map.of("source_types", List.of("Security"))));
+        assertThat(SampleGate.progress(SAMPLE, List.of(state), live(1, 5)).open()).isTrue();
+        // The group's survey read it for the whole group since.
+        state.put("source_types", Map.of("scope", Map.of("source_types", List.of("Database", "Security"))));
+        assertThat(SampleGate.progress(SAMPLE, List.of(state), live(1, 5)).open()).isFalse();
+        final Map<String, Object> again = state(List.of(5L));
+        again.put(SurveyDoc.SCOPE_READ, Map.of("5", List.of("Database", "Security")));
+        assertThat(SampleGate.progress(SAMPLE, List.of(state, again), live(1, 5)).open()).isTrue();
+    }
+
     @Test
     void nothingSurveyedLeavesEveryStream() {
         final List<Map<String, Object>> none = new ArrayList<>();

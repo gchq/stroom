@@ -329,4 +329,18 @@ class TestSurveySamples {
         return Meta.builder().id(id).feedName("F").typeName("Raw Events").status(Status.UNLOCKED).createMs(createMs)
                 .build();
     }
+
+    // Decided by the user (2026-12-04): the first source type form's candidates are read from as many of the
+    // sample's streams as 5% of its reading budget holds, at least 3, no more than it has.
+    @Test
+    void theCandidatesStreamsAreAShareOfTheSamplesBudget() {
+        // 1,000 MB: 50 MB at 2 MB a head.
+        assertThat(SurveySamples.candidateStreams(2_000_000, 1_000, 1_000)).isEqualTo(25);
+        assertThat(SurveySamples.candidateStreams(2_000_000, 1_000, 10)).isEqualTo(10);
+        // Large heads, a small budget: never fewer than 3.
+        assertThat(SurveySamples.candidateStreams(2_000_000, 5, 50)).isEqualTo(3);
+        assertThat(SurveySamples.candidateStreams(2_000_000, 5, 2)).isEqualTo(2);
+        // A head size that can't be told is taken as 1 byte, not divided by.
+        assertThat(SurveySamples.candidateStreams(0, 1, 40)).isEqualTo(40);
+    }
 }

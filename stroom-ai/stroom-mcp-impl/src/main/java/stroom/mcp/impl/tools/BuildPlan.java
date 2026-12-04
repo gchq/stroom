@@ -1261,8 +1261,10 @@ public class BuildPlan {
                 .map(doc -> String.valueOf(doc.get("name")))
                 .map(StroomBuildFacts::surveyFeed)
                 .toList();
+        // An aggregated feed's source type census before its group is chosen, and the survey of the group after it
+        // (decided by the user, 2026-12-04): not surveyed until both are done.
         done.put(SURVEYED, (surveyed || !facts.unreadableSurveys(build).isEmpty()) && perFeed.unsurveyed().isEmpty()
-                           && staleSurveys.isEmpty()
+                           && staleSurveys.isEmpty() && !SourceTypeCensus.holdsSurveyBack(surveyState)
                 ? Boolean.TRUE
                 : hasMapping(xslts, "translation") || !translation.isEmpty()
                         ? null
@@ -1815,9 +1817,17 @@ public class BuildPlan {
                 }
                 continue;
             }
+            final Optional<Map<String, Object>> state = facts.surveyState(List.of(doc));
+            if (state.filter(SourceTypeCensus::holdsSurveyBack).isPresent()) {
+                // The source type census before the group is chosen, then the survey of the group (decided by the
+                // user, 2026-12-04): surveyed once the census is done and, once a group is chosen, its records read.
+                unsurveyed.add(feed);
+                uncovered.add(feed);
+                continue;
+            }
             surveyedFeeds.add(feed);
-            final boolean saturated = facts.surveyState(List.of(doc))
-                    .map(state -> JsonValues.truthy(state.get("saturated")))
+            final boolean saturated = state
+                    .map(read -> JsonValues.truthy(read.get("saturated")))
                     .orElse(false);
             if (!saturated) {
                 uncovered.add(feed);

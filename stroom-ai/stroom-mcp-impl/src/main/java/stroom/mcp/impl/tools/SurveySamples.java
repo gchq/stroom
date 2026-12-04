@@ -121,6 +121,10 @@ class SurveySamples {
     /// The fewest streams a sample is recommended to read, whatever the budget: a feed of no more has no sample
     /// chosen (its every stream is read).
     static final int FLOOR = 20;
+    /// The share of a sample's reading budget the first source type form's candidates are read from, in percent.
+    static final int CANDIDATE_SHARE_PERCENT = 5;
+    /// The fewest streams the first source type form's candidates are read from, where a sample holds them.
+    static final int CANDIDATE_FLOOR = 3;
     /// The hours of the period offered unless the user says otherwise.
     static final int DEFAULT_HOURS = 24;
     /// The streams of a scope listed in a page, to spread a sample over in memory.
@@ -329,6 +333,20 @@ class SurveySamples {
             }
         }
         return kept.stream().sorted().map(byTime::get).toList();
+    }
+
+    /// How many of a build's sample's streams the first source type form's candidates are read from (decided by the
+    /// user, 2026-12-04, in place of a fixed 5): as many as [#CANDIDATE_SHARE_PERCENT] of the sample's reading
+    /// budget holds at what each head costs, at least [#CANDIDATE_FLOOR], no more than the sample holds.
+    ///
+    /// @param headBytes About what one stream's head costs to read, in bytes.
+    /// @param budgetMb  The sample's reading budget, in megabytes of text.
+    /// @param streams   The sample's streams.
+    /// @return How many streams.
+    static int candidateStreams(final long headBytes, final int budgetMb, final int streams) {
+        final long share = budgetMb * BYTES_A_MB * CANDIDATE_SHARE_PERCENT / 100;
+        final long bySize = Math.max(CANDIDATE_FLOOR, share / Math.max(1, headBytes));
+        return (int) Math.max(0, Math.min(bySize, streams));
     }
 
     /// The streams a sample is recommended to read: as many as the reading budget holds at their cost (their

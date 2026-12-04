@@ -18,11 +18,14 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.sample.FeedSampling;
+import stroom.ai.impl.tools.sample.SourceTypeProfiles;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.meta.shared.Meta;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,7 +41,9 @@ import java.util.TreeSet;
 /// but doesn't hold the gate shut (it can't be read). A stream a call's time cut short ([SurveyDoc#CUT_SHORT]) is
 /// still to read until a later call reads it to the survey's depth; one calls in a row read no further of is read as
 /// far as a call can ([SurveyDoc#AS_FAR_AS_A_CALL_CAN]): said with how far it was read, and, as an unreadable one,
-/// not holding the gate shut (decided by the user, 2026-12-04).
+/// not holding the gate shut (decided by the user, 2026-12-04). A stream read for some source types only (survey_feed
+/// find=, which reads for one) isn't read as sampled for the build's group: find= changes neither the sample nor its
+/// gate (decided by the user, 2026-12-04).
 final class SampleGate {
 
     // The most stream ids a reason names.
@@ -61,6 +66,8 @@ final class SampleGate {
         final Set<Long> unreadable = new TreeSet<>();
         final Set<Long> cutShort = new TreeSet<>();
         final Map<Long, Map<String, Object>> asFarAsCan = new TreeMap<>();
+        final Map<String, Set<String>> readFor = new LinkedHashMap<>();
+        List<String> scope = List.of();
         for (final Map<String, Object> state : states) {
             if (state == null) {
                 continue;
@@ -75,7 +82,15 @@ final class SampleGate {
             asFarAsCan.keySet().removeAll(streams);
             asFarAsCan.putAll(byStream(state.get(SurveyDoc.AS_FAR_AS_A_CALL_CAN)));
             read.addAll(streams);
+            JsonValues.mapOrEmpty(state.get(SurveyDoc.SCOPE_READ)).forEach((id, signed) -> readFor
+                    .computeIfAbsent(id, k -> new TreeSet<>()).addAll(JsonValues.strings(signed)));
+            final List<String> types = scopeTypes(state);
+            if (!types.isEmpty()) {
+                scope = types;
+            }
         }
+        final List<String> groupTypes = scope;
+        read.removeIf(id -> !readForGroup(readFor.get(String.valueOf(id)), groupTypes));
         read.removeAll(shortOf);
         read.removeAll(unreadable);
         read.removeAll(cutShort);
@@ -125,6 +140,25 @@ final class SampleGate {
             }
         });
         return out;
+    }
+
+    /// @param state A survey state, or a call's result.
+    /// @return The source types of the build's scope it holds; empty for none.
+    static List<String> scopeTypes(final Map<String, Object> state) {
+        return JsonValues.strings(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(state.get(
+                SourceTypeProfiles.STATE_KEY)).get(SourceTypeProfiles.SCOPE)).get("source_types"));
+    }
+
+    /// @param signed     What a stream was read for ([SurveyDoc#SCOPE_READ]'s entry), or null when it says nothing
+    ///                   (read for every source type).
+    /// @param groupTypes The source types of the build's scope; empty when none is chosen.
+    /// @return Whether it was read for the build's group: for every source type, or for each of the scope's (a stream
+    ///         find= read for one source type is not, unless the scope is that one alone).
+    static boolean readForGroup(final Set<String> signed, final List<String> groupTypes) {
+        if (signed == null || signed.isEmpty() || signed.contains(SourceTypeScope.ALL)) {
+            return true;
+        }
+        return !groupTypes.isEmpty() && signed.containsAll(groupTypes);
     }
 
     /// @param ids Stream ids as a state keeps them, or null.

@@ -79,6 +79,10 @@ public final class SurveyDoc {
     /// of them ([#CUT_SHORT]'s `stalls`). By stream id, each with how far it was read: said, and no longer holding
     /// the sample's gate shut, as a stream Stroom can't read doesn't.
     public static final String AS_FAR_AS_A_CALL_CAN = "read_as_far_as_a_call_can";
+    /// The key, in a survey_feed call's result and the state, for an aggregated feed's source type census (decided
+    /// by the user, 2026-12-04): the source type field's values counted over the whole of the build's sample before
+    /// the user chooses the build's group. A call's census takes the place of the one kept (it is made from it).
+    public static final String CENSUS = "census";
     /// The state's key for the fields that tell the kinds of event apart: `fields` (a list; [KindFields#ONE_KIND]
     /// alone for one kind) and `by` (`user` or `tool`); or, for an aggregated feed, `by` [#WITHIN_SOURCE_TYPES],
     /// `fields` empty and `within` the source type field ([#kindsWithinSourceTypes(String)]).
@@ -396,6 +400,9 @@ public final class SurveyDoc {
             merged.put(STOPPED_STREAMS, sortedUnion(before, new ArrayList<>(stopped)));
         }
         mergeUnreadable(merged, result, resultStreams);
+        if (result.get(CENSUS) instanceof final Map<?, ?> census) {
+            merged.put(CENSUS, census);
+        }
         mergeByStream(merged, result, resultStreams, CUT_SHORT);
         mergeByStream(merged, result, resultStreams, AS_FAR_AS_A_CALL_CAN);
         if (result.get(FEWER_STREAMS) != null) {

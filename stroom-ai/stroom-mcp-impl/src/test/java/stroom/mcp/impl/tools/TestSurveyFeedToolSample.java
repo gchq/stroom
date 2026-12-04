@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
@@ -426,18 +427,23 @@ class TestSurveyFeedToolSample {
         hourly(50);
         metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
                 .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()), false, 1)));
+        // Decided by the user (2026-12-04): as many streams as 5% of the sample's budget holds (1 MB of 20 MB, at
+        // 100 KB a head: 10), not a fixed 5; the form says its values are an indication only.
+        sampling(20, 1_000);
+        Mockito.when(streamReader.partSize(anyLong(), eq(0))).thenReturn(100_000L);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "none"));
 
         call(build(", \"latest_hours\": 24, \"aggregated\": true"), user.context());
 
         assertThat(user.shown()).isNotEmpty();
-        assertThat(user.shown().getFirst()).contains("5 streams spread over the build's sample (the 24 hours to the "
-                                                     + "newest stream")
-                .doesNotContain("feed's life");
+        assertThat(user.shown().getFirst()).contains("10 streams spread over the build's sample (the 24 hours to the "
+                                                     + "newest stream", "These values are an indication only",
+                        "put to you before the source types are recorded")
+                .doesNotContain("feed's life", "you can ask for more streams");
         // The first heads read are the candidates': the period's oldest (27) and newest (50) among them.
         final ArgumentCaptor<Long> read = ArgumentCaptor.forClass(Long.class);
         Mockito.verify(streamReader, Mockito.atLeastOnce()).readHead(read.capture(), anyInt(), anyInt());
-        final List<Long> first = read.getAllValues().stream().distinct().limit(5).toList();
+        final List<Long> first = read.getAllValues().stream().distinct().limit(10).toList();
         assertThat(first).contains(27L, 50L);
     }
 
@@ -565,6 +571,75 @@ class TestSurveyFeedToolSample {
             return new StreamReader.RawHead("time=2020-03-04T10:00:00Z action=login user=u" + id + " part="
                                             + invocation.getArgument(1) + "\n", false, 2);
         });
+    }
+
+    // Decided by the user (2026-12-04): once the user confirms the source type field, the census reads the field of
+    // every record of the whole sample (no shapes, kinds or profiles), counting each value's records and streams; a
+    // value in one stream's records only (here, its last) is found and flagged rare. The source types step comes next.
+    @Test
+    void theSourceTypeCensusReadsTheFieldOfTheWholeSampleBeforeAnythingElse() {
+        hourly(6);
+        metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()) + (meta.getId() == 6
+                        ? "{\"src\":\"rare\",\"rare_only\":\"y\",\"stream\":6}\n"
+                        : ""), false, 1)));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "src"));
+
+        final Map<String, Object> result = json(call(build(", \"aggregated\": true"), user.context()));
+
+        assertThat(user.shown().getFirst()).contains("indication only");
+        assertThat(ids(result.get("streams_read"))).isEmpty();
+        assertThat(result).doesNotContainKey("shapes").containsEntry("saturated", false);
+        final Map<String, Object> census = map(result.get(SurveyDoc.CENSUS));
+        assertThat(census).containsEntry("field", "src").containsEntry("complete", true)
+                .containsEntry("values_found", 3);
+        assertThat(JsonValues.maps(census.get("values"))).contains(
+                Map.of("value", "vpn", "records", 120, "streams", 6, "rare", false),
+                Map.of("value", "rare", "records", 1, "streams", 1, "rare", true));
+        assertThat((String) result.get("hint")).contains("call record_source_types build='acme-v1' "
+                                                         + "feed='ACME-VPN'");
+        final Map<String, Object> state = surveyState(result);
+        assertThat(JsonValues.listOrEmpty(state.get("streams_read"))).isEmpty();
+        assertThat(map(state.get(SurveyDoc.CENSUS))).containsEntry("complete", true);
+        assertThat(map(state.get("source_types"))).containsEntry("field", "src");
+
+        // Called again before the group is chosen: nothing more is read, and the source types step is next.
+        Mockito.clearInvocations(streamReader);
+        final Map<String, Object> again = json(call(build(""), BuildToolCalls.context()));
+
+        assertThat(map(again.get(SurveyDoc.CENSUS))).containsEntry("complete", true);
+        Mockito.verify(streamReader, Mockito.never()).readHead(anyLong(), anyInt(), anyInt());
+    }
+
+    // The census carries on across calls: a stream a call's time cut short is read again by the next.
+    @Test
+    void theCensusCarriesOnAcrossCallsReadingAgainAStreamCutShort() {
+        hourly(3);
+        metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()), false, 1)));
+        final AtomicBoolean slow = new AtomicBoolean(true);
+        Mockito.when(streamReader.partCount(3L)).thenReturn(2);
+        Mockito.when(streamReader.readHead(eq(3L), anyInt(), anyInt())).thenAnswer(invocation -> {
+            if (slow.get() && (int) invocation.getArgument(1) == 0) {
+                while (ToolDeadline.remaining().filter(left -> !left.isZero()).isPresent()) {
+                    Thread.sleep(10);
+                }
+            }
+            return new StreamReader.RawHead(aggregated(3L), false, 2);
+        });
+        json(call(build(", \"source_type_field\": \"src\""), BuildToolCalls.context(Duration.ofMillis(500))));
+        final Map<String, Object> cut = json(call(build(""), BuildToolCalls.context(Duration.ofMillis(500))));
+
+        assertThat(map(cut.get(SurveyDoc.CENSUS))).containsEntry("complete", false);
+        assertThat((String) map(cut.get(SurveyDoc.CENSUS)).get("read")).contains("stream(s) [3] cut short");
+        assertThat((String) cut.get("hint")).contains("again to read on");
+
+        slow.set(false);
+        final Map<String, Object> read = json(call(build(""), BuildToolCalls.context()));
+
+        assertThat(map(read.get(SurveyDoc.CENSUS))).containsEntry("complete", true);
+        assertThat(JsonValues.maps(map(read.get(SurveyDoc.CENSUS)).get("values")))
+                .contains(Map.of("value", "vpn", "records", 80, "streams", 3, "rare", false));
     }
 
     // An aggregated feed's record: its source in "src", each source with fields of its own.

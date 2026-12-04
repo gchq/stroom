@@ -168,6 +168,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     /// The most streams the source type candidates are read from by default: the first of those picked, spread over
     /// the feed's life (newest, oldest, the middle...), so sources that write only now and then are seen.
     static final int CANDIDATE_STREAMS = 5;
+    // The most source type values a census reply lists (every one is in the survey state, and record_source_types
+    // lists them all).
+    private static final int CENSUS_VALUES_SAID = 30;
     /// What streams picked from the whole feed are spread over, in words.
     static final String FEED_LIFE = "the feed's life";
     /// The most records the source type candidates are read from by default, shared by their streams: the records a
@@ -904,8 +907,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         // A pipeline described in place whose translation a pre-processor feeds: each stream read where the
         // translation reads it, its records stepped there, as the head the survey reads.
         peeked.putAll(translationInputHeads(context, build, streams));
+        // In the build's sample, the candidates' streams are as many as a share of its reading budget holds (decided
+        // by the user, 2026-12-04): an indication, the census reading the field of the whole sample after.
+        final Integer bySize = windowRead != null && windowRead.pinned()
+                ? SurveySamples.candidateStreams(candidateBytes(streams, limits), sampling().getSurveyBudgetMb(),
+                streams.size())
+                : null;
         final CandidateRead candidateRead = candidateRead(request, streams, spreadOver(chosen, windowRead),
-                chosen.isEmpty() && !exhausted, windowRead != null);
+                chosen.isEmpty() && !exhausted, windowRead != null, bySize);
         final Heads heads = new Heads(reading -> peekRecords(reading, limits, peeked), candidateRead, streams);
         // An aggregated feed's source type field first: the kinds of event are told apart within its source types.
         final PartAttributes attributes = new PartAttributes(streamReader);
@@ -917,6 +926,18 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         if (sources.changed() && state != null) {
             // Another field (or none): the source types counted by the old one go.
             state.remove(SourceTypeProfiles.STATE_KEY);
+        }
+        // An aggregated feed in a build with a sample, its group not chosen yet: the source type census reads the
+        // whole sample for the field's values first (decided by the user, 2026-12-04), and the full survey then reads
+        // it for the chosen group only.
+        if (build != null && sampleKept != null && sources.field() != null
+            && !(scope != null && scope.field().equals(sources.field()) && !sources.changed())) {
+            // The sample's streams as found for this call, not found again (the call's time may be up by now).
+            final List<Meta> sampleNow = windowRead != null && windowRead.kept() != null
+                    ? windowRead.live()
+                    : SurveySamples.streamsOf(this::find, feed, sampleKept);
+            return census(context, progress, new Census(feed, sampleKept, sampleNow, sources, attributes, state,
+                    peeked, kept, limits));
         }
         final Map<String, Object> kinds;
         if (givenKinds != null) {
@@ -1090,6 +1111,170 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             buildRecords.get().forgetSourceTypeAnswer(build, feed);
         }
         return withSourcesSaid(keptResult, build, feed);
+    }
+
+    // The source type census (SourceTypeCensus): the sample's streams it hasn't done with read field-only, on the
+    // survey's workers and to the survey's depth, as far as the call's time allows; each stream's values counted
+    // into the census kept in the survey state. Nothing else of the survey changes: no shapes, kinds or profiles.
+    private Map<String, Object> census(final ToolCallContext context,
+                                       final CallProgress progress,
+                                       final Census census) {
+        final String field = census.sources().field();
+        final Map<String, Object> before = SourceTypeCensus.of(census.state(), field);
+        final List<Meta> live = census.streams().stream()
+                .filter(FeedSampling::isAvailable)
+                .toList();
+        final Set<Long> done = SourceTypeCensus.done(before);
+        final List<Meta> toRead = live.stream().filter(meta -> !done.contains(meta.getId())).toList();
+        final Map<Long, SourceTypeCensus.StreamCount> counted = new LinkedHashMap<>();
+        final Set<Long> unreadable = new TreeSet<>();
+        if (!toRead.isEmpty()) {
+            progress.say("Counting the source types of " + toRead.size() + " stream(s) of the build's sample of "
+                         + census.feed() + " (by " + field + ")");
+            final Reading reading = read(context, progress, census.feed(), toRead, census.limits(), census.peeked(),
+                    null, StreamScopes.fieldOnly(new Shapes(List.of(), 1)), new SurveyFormats(seededFormat(
+                            census.state(), null, Map.of())), any -> false, true,
+                    (read, meta, fetch) -> countSourceTypes(read, meta, fetch, census, counted, unreadable));
+            if (counted.isEmpty() && unreadable.isEmpty() && reading.stopped()) {
+                throw new ToolTimeoutException();
+            }
+        }
+        final Map<String, Object> next = SourceTypeCensus.next(before, field, counted, unreadable,
+                live.stream().map(Meta::getId).toList());
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("feed", census.feed());
+        result.put("streams_read", List.of());
+        result.put("records_read", 0);
+        result.put("saturated", false);
+        result.put(SurveyDoc.CENSUS, next);
+        if (census.sources().decision() != null) {
+            result.put(SourceTypeProfiles.STATE_KEY, new LinkedHashMap<>(census.sources().decision()));
+        }
+        result.put(SAMPLE, census.sample().reply());
+        final boolean complete = SourceTypeCensus.complete(next);
+        final String build = census.records().build();
+        result.put("coverage", "NOT COVERED: the source type census reads the build's sample first ("
+                               + SourceTypeCensus.progressSaid(next) + "), then the survey reads it for the build's "
+                               + "group");
+        result.put("hint", complete
+                ? "The source type census has read the build's sample: call record_source_types build='" + build
+                  + "' feed='" + census.feed() + "' to show the user every source type it found (rare ones "
+                  + "flagged) and ask which go in this build's group; then " + NAME + " reads the sample for that "
+                  + "group."
+                : "The source type census (only the field " + field + " of each record) has read "
+                  + SourceTypeCensus.progressSaid(next) + ": call " + NAME + " build='" + build + "' feed='"
+                  + census.feed() + "' again to read on. record_source_types waits for it.");
+        final Map<String, Object> keptResult = keep(context, census.records(), result, Map.of());
+        if (census.sources().decision() != null) {
+            buildRecords.get().forgetSourceTypeAnswer(build, census.feed());
+        }
+        // The reply says the census, not its state (each value's streams kept for record_source_types).
+        final Map<String, Object> said = new LinkedHashMap<>();
+        said.put("field", field);
+        said.put("complete", complete);
+        said.put("read", SourceTypeCensus.progressSaid(next));
+        final List<Map<String, Object>> values = SourceTypeCensus.listed(next);
+        said.put("values_found", values.size());
+        said.put("values", values.subList(0, Math.min(CENSUS_VALUES_SAID, values.size())));
+        keptResult.put(SurveyDoc.CENSUS, said);
+        return withSourcesSaid(keptResult, build, census.feed());
+    }
+
+    // One stream read for the census: each part's records (its head as the survey splits it, and windows further in
+    // where the survey reads them) counted by the field's value, and the envelope format of the part.
+    private void countSourceTypes(final Reading reading,
+                                  final Meta meta,
+                                  final StreamFetch fetch,
+                                  final Census census,
+                                  final Map<Long, SourceTypeCensus.StreamCount> counted,
+                                  final Set<Long> unreadable) {
+        reading.peeked.remove(meta.getId());
+        final String field = census.sources().field();
+        final Map<String, Long> values = new LinkedHashMap<>();
+        final Map<String, Map<String, Long>> envelopes = new LinkedHashMap<>();
+        int parts = 0;
+        long records = 0;
+        int windows = 0;
+        boolean cut = fetch.timedOut();
+        for (final PartFetch fetched : fetch.fetched()) {
+            if (fetched.unreadable() != null) {
+                reading.perStream.add(entry("stream", meta.getId(), "part", fetched.part(), "error",
+                        fetched.unreadable()));
+                if (parts == 0) {
+                    unreadable.add(meta.getId());
+                    return;
+                }
+                break;
+            }
+            final RecordSplitter.Chunk chunk = fetched.chunk();
+            if (chunk == null) {
+                continue;
+            }
+            parts++;
+            if (reading.firstChunk == null && !chunk.records().isEmpty()) {
+                reading.firstChunk = chunk;
+            }
+            final Map<String, Object> partFields = SourceTypeMeta.isMeta(field)
+                    ? census.attributes().fields(field, meta.getId(), fetched.part())
+                    : Map.of();
+            records += countValues(chunk, field, partFields, values, envelopes);
+            if (fetched.truncated() && windowable(chunk)) {
+                if (timeIsUp()) {
+                    cut = true;
+                    continue;
+                }
+                final List<StreamReader.Window> more;
+                try {
+                    more = streamReader.readWindows(meta.getId(), fetched.part(), fetched.headBytes(), WINDOWS,
+                            WINDOW_CHARS);
+                } catch (final StreamReadException e) {
+                    continue;
+                }
+                for (final StreamReader.Window window : more) {
+                    if (timeIsUp()) {
+                        cut = true;
+                        break;
+                    }
+                    final RecordSplitter.Chunk split;
+                    try {
+                        split = RecordSplitter.splitAs(chunk.format(), chunk.header() == null
+                                ? window.text()
+                                : chunk.header() + "\n" + window.text(), census.limits().maxRecords() * SPLIT_MORE,
+                                false);
+                    } catch (final RuntimeException e) {
+                        continue;
+                    }
+                    if (!split.format().equals(chunk.format()) || !Objects.equals(split.header(), chunk.header())) {
+                        continue;
+                    }
+                    windows++;
+                    records += countValues(split, field, partFields, values, envelopes);
+                }
+            }
+        }
+        if (fetch.timedOut()) {
+            reading.stop();
+        }
+        reading.recordsRead += records;
+        reading.perStream.add(entry("stream", meta.getId(), "records", records));
+        counted.put(meta.getId(), new SourceTypeCensus.StreamCount(values, envelopes, parts, records, windows, cut));
+    }
+
+    // A part's records counted by the field's value (no value under SourceTypeCensus.NO_VALUE), and by the part's
+    // envelope format; how many there were.
+    private static int countValues(final RecordSplitter.Chunk chunk,
+                                   final String field,
+                                   final Map<String, Object> partFields,
+                                   final Map<String, Long> values,
+                                   final Map<String, Map<String, Long>> envelopes) {
+        final int size = chunk.records().size();
+        for (int index = 0; index < size; index++) {
+            final String value = Objects.requireNonNullElse(SourceTypeFields.valueOf(SourceTypeMeta.withPart(
+                    chunk.parsedAt(index), partFields), field), SourceTypeCensus.NO_VALUE);
+            values.merge(value, 1L, Long::sum);
+            envelopes.computeIfAbsent(value, k -> new LinkedHashMap<>()).merge(chunk.format(), 1L, Long::sum);
+        }
+        return size;
     }
 
     // The streams of a build's sample a call's time cut short and calls still make progress on (CutShort): to read
@@ -2059,6 +2244,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             counted.put(SourceTypeProfiles.SCOPE, surveyed.sources().get(SourceTypeProfiles.SCOPE));
         }
         result.put(SourceTypeProfiles.STATE_KEY, counted);
+        noteFoundOutsideSample(result, build, feed, reading.streamsRead());
         final Search search = new Search(row, named, older, shapes.passedOver());
         final Map<String, Object> found = found(search, reading, rowProfile(surveyed.sources(), counts, rows, row),
                 counts);
@@ -2083,6 +2269,26 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return registryField(build, feed).orElseThrow(() -> new ToolRefusal(
                 "No source type field is known for feed '" + feed + "': survey it with build='" + build + "' first "
                 + "(the survey finds the field and asks the user), then " + FIND_ARG + "."));
+    }
+
+    // find= reads outside the build's sample too (decided by the user, 2026-12-04): the streams it read outside it
+    // are said, and neither the sample nor its gate changes (a stream read for one source type isn't read as sampled
+    // for the group: SampleGate).
+    private void noteFoundOutsideSample(final Map<String, Object> result,
+                                        final String build,
+                                        final String feed,
+                                        final List<Long> read) {
+        final Optional<SurveySamples.Kept> sample = buildRecords.get().surveySample(build, feed)
+                .map(SurveySamples.Kept::of);
+        if (sample.isEmpty() || SurveySamples.ALL.equals(sample.get().kind()) && sample.get().ids().isEmpty()) {
+            return;
+        }
+        final List<Long> outside = read.stream().filter(id -> !sample.get().ids().contains(id)).toList();
+        if (!outside.isEmpty()) {
+            result.put("outside_sample", "Stream(s) " + SampleGate.named(outside) + " are outside the build's sample ("
+                                         + sample.get().said() + "): their records count into this source type's "
+                                         + "profile; the sample and its processing gate stay as they were.");
+        }
     }
 
     // The source type decision the survey keeps (its field, who chose it, when), or the registry's field.
@@ -2304,7 +2510,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 .toList());
         offered.add(SourceTypeFields.NOT_AGGREGATED);
         final Optional<String> answer = consent.answer(call, context, NAME, sourceIntro(feed, candidates,
-                heads.said(), heads.canReadMore()), SOURCE_FIELD_QUESTION, options, heads.readMore(), offered);
+                heads.said(), heads.canReadMore(), heads.read().indication()), SOURCE_FIELD_QUESTION, options,
+                heads.readMore(), offered);
         if (answer.isEmpty()) {
             return new SourceDecision(null, null, needsSourceTypeField(consent.whyInChat(context, NAME,
                     SOURCE_FIELD_QUESTION), feed, candidates, heads), false);
@@ -2419,12 +2626,20 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     private static String sourceIntro(final String feed,
                                       final List<SourceTypeFields.Candidate> candidates,
                                       final String read,
-                                      final boolean more) {
+                                      final boolean more,
+                                      final boolean indication) {
         final List<String> lines = new ArrayList<>();
         candidates.forEach(candidate -> lines.add(SourceTypeReadings.said(candidate)));
-        return "Feed '" + feed + "' looks like it aggregates several sources: the records of each value of this "
-               + "field differ in their fields or messages, and each holds kinds of event of its own:\n"
-               + String.join("\n", lines) + "\nRead from " + read + " so far" + (more
+        final String intro = "Feed '" + feed + "' looks like it aggregates several sources: the records of each value "
+                             + "of this field differ in their fields or messages, and each holds kinds of event of "
+                             + "its own:\n" + String.join("\n", lines) + "\nRead from " + read + " so far";
+        if (indication) {
+            // Decided by the user (2026-12-04): a quick look, labelled as one; every value is counted after.
+            return intro + ". These values are an indication only: once you confirm the field, the survey reads it "
+                   + "in every record of the build's sample, which will find more values, and every value found is "
+                   + "put to you before the source types are recorded.";
+        }
+        return intro + (more
                 ? ": you can ask for more streams or records to be read before answering"
                 : "") + ". Confirmed, the survey profiles each source type, and the build's source types step "
                + "lists them for you to choose the source types of this build's group.";
@@ -2480,14 +2695,18 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // values). Wider as max_records_per_stream (each stream's) says, and, outside a build's sample, max_streams (the
     // records still shared): the user asked for more to be read before answering. In a build, max_streams is its
     // sample's.
+    // In the build's sample, as many streams as `bySize` says, spread over it (SurveySamples.candidateStreams).
     private static CandidateRead candidateRead(final Request request,
                                                final List<Meta> streams,
                                                final String spreadOver,
                                                final boolean moreStreams,
-                                               final boolean byTime) {
-        final int most = request.maxStreamsGiven() && !byTime
-                ? request.maxStreams()
-                : CANDIDATE_STREAMS;
+                                               final boolean byTime,
+                                               final Integer bySize) {
+        final int most = bySize != null
+                ? bySize
+                : request.maxStreamsGiven() && !byTime
+                        ? request.maxStreams()
+                        : CANDIDATE_STREAMS;
         final List<Meta> read = byTime
                 ? SurveySamples.spread(streams, most)
                 : List.copyOf(streams.subList(0, Math.min(most, streams.size())));
@@ -2496,10 +2715,27 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final int perStream = request.maxRecords() != null
                 ? request.maxRecords()
                 : Math.max(1, CANDIDATE_RECORDS / Math.max(1, read.size()));
-        final boolean widened = read.size() > CANDIDATE_STREAMS || request.maxRecords() != null
-                                                                   && request.maxRecords() > byDefault;
+        final boolean widened = bySize == null && read.size() > CANDIDATE_STREAMS || request.maxRecords() != null
+                                                                                 && request.maxRecords() > byDefault;
         return new CandidateRead(read, perStream, spreadOver, widened, moreStreams || read.size() < streams.size(),
-                byTime);
+                byTime, bySize != null);
+    }
+
+    // About what reading a candidate stream's head costs, in bytes: its first part's size up to the most read of a
+    // part, averaged over a few streams spread over them (the most read where a size can't be told).
+    private long candidateBytes(final List<Meta> streams, final Limits limits) {
+        long sum = 0;
+        int counted = 0;
+        for (final Meta meta : SurveySamples.spread(streams, SurveySamples.MEASURED)) {
+            final long size = partSize(meta.getId(), 0);
+            sum += size > 0
+                    ? Math.min(size, limits.maxChars())
+                    : limits.maxChars();
+            counted++;
+        }
+        return counted == 0
+                ? limits.maxChars()
+                : Math.max(1, sum / counted);
     }
 
     // What the streams the candidates are read from were picked spread over, in words: the feed's life, a window, or
@@ -3173,6 +3409,24 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                          final SurveyFormats format,
                          final Predicate<Reading> enough,
                          final boolean readAhead) {
+        return read(context, progress, feed, streams, limits, peeked, profiles, scopes, format, enough, readAhead,
+                (reading, meta, fetch) -> mergeStream(reading, meta, shapes, limits, fetch));
+    }
+
+    // As above, each stream merged as `merge` says: into the shapes, or (the source type census) its field's values
+    // counted.
+    private Reading read(final ToolCallContext context,
+                         final CallProgress progress,
+                         final String feed,
+                         final List<Meta> streams,
+                         final Limits limits,
+                         final Map<Long, RawHead> peeked,
+                         final SourceTypeProfiles profiles,
+                         final StreamScopes scopes,
+                         final SurveyFormats format,
+                         final Predicate<Reading> enough,
+                         final boolean readAhead,
+                         final StreamMerge merge) {
         final Reading reading = new Reading(format);
         reading.peeked.putAll(peeked);
         reading.scopes = scopes;
@@ -3214,12 +3468,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                         }
                         format.settleOverLines();
                     }
-                    if (mergeHeld(reading, held, shapes, limits, format, enough)) {
+                    if (mergeHeld(reading, held, merge, format, enough)) {
                         break;
                     }
                     continue;
                 }
-                mergeStream(reading, meta, shapes, limits, asSurvey(fetch, format));
+                merge.merge(reading, meta, asSurvey(fetch, format));
                 if (reading.stopped() || enough.test(reading)) {
                     break;
                 }
@@ -3227,7 +3481,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             if (!held.isEmpty()) {
                 // Fewer lines than decide a format in all the streams read: decided over those there are.
                 format.settleOverLines();
-                mergeHeld(reading, held, shapes, limits, format, enough);
+                mergeHeld(reading, held, merge, format, enough);
             }
         } finally {
             auditLog.streamsViewed(context.session(), reading.streamsRead(), "Surveyed the kinds of event in "
@@ -3257,13 +3511,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // read already); true if the reading is to end (stopped, or it has enough).
     private boolean mergeHeld(final Reading reading,
                               final List<Map.Entry<Meta, StreamFetch>> held,
-                              final Shapes shapes,
-                              final Limits limits,
+                              final StreamMerge merge,
                               final SurveyFormats format,
                               final Predicate<Reading> enough) {
         try {
             for (final Map.Entry<Meta, StreamFetch> entry : held) {
-                mergeStream(reading, entry.getKey(), shapes, limits, asSurvey(entry.getValue(), format));
+                merge.merge(reading, entry.getKey(), asSurvey(entry.getValue(), format));
                 if (enough.test(reading)) {
                     return true;
                 }
@@ -4598,12 +4851,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     /// @param moreStreams True when a call could read the candidates from more streams.
     /// @param inSample    True when they are a window's or the build's sample's: max_streams names the sample, so
     ///                    the candidates are widened by max_records_per_stream only.
+    /// @param indication  True when they are the build's sample's, as many as a share of its reading budget holds:
+    ///                    an indication only, the source type census reading the field of the whole sample after.
     record CandidateRead(List<Meta> streams,
                          int perStream,
                          String spreadOver,
                          boolean widened,
                          boolean moreStreams,
-                         boolean inSample) {
+                         boolean inSample,
+                         boolean indication) {
 
     }
 
@@ -4635,8 +4891,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             return readSaid(count, readFrom, read.spreadOver(), picked);
         }
 
-        // True when a call could read more for the candidates: more streams, or further into those read.
+        // True when a call could read more for the candidates: more streams, or further into those read. Never in the
+        // build's sample: the census reads the field of all of it once the user answers.
         private boolean canReadMore() {
+            if (read.indication()) {
+                return false;
+            }
             get();
             return read.moreStreams() || readFrom.size() < read.streams().size() || cut;
         }
@@ -4761,17 +5021,34 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         private final SourceTypeScope reader;
         private final Map<Long, List<String>> readAgain;
         private final SourceTypeProfiles profiles;
+        // True for the source type census: its streams' records are split, never signed.
+        private final boolean fieldOnly;
 
         private StreamScopes(final Shapes shapes,
                              final SourceTypeScope scope,
                              final SourceTypeScope reader,
                              final Map<Long, List<String>> readAgain,
                              final SourceTypeProfiles profiles) {
+            this(shapes, scope, reader, readAgain, profiles, false);
+        }
+
+        private StreamScopes(final Shapes shapes,
+                             final SourceTypeScope scope,
+                             final SourceTypeScope reader,
+                             final Map<Long, List<String>> readAgain,
+                             final SourceTypeProfiles profiles,
+                             final boolean fieldOnly) {
             this.shapes = shapes;
             this.scope = scope;
             this.reader = reader;
             this.readAgain = readAgain;
             this.profiles = profiles;
+            this.fieldOnly = fieldOnly;
+        }
+
+        // What the source type census reads streams through: no scope, no shapes signed, no profiles.
+        private static StreamScopes fieldOnly(final Shapes shapes) {
+            return new StreamScopes(shapes, null, null, Map.of(), null, true);
         }
 
         // Sets the shapes to read a stream through what it is read for.
@@ -4866,6 +5143,28 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     /// @param attributes Their parts' meta attributes, read once each.
     private record Asked(List<Long> streams, int maxParts, PartAttributes attributes) {
 
+    }
+
+    // What a source type census call works from: the feed, the build's sample and its streams now, the source type
+    // decision, the parts' meta attributes, the survey state, the heads read already, where the survey is kept, and
+    // how far each stream is read.
+    private record Census(String feed,
+                          SurveySamples.Kept sample,
+                          List<Meta> streams,
+                          SourceDecision sources,
+                          PartAttributes attributes,
+                          Map<String, Object> state,
+                          Map<Long, RawHead> peeked,
+                          SurveyRecords records,
+                          Limits limits) {
+
+    }
+
+    // How a read stream is merged: into the survey's shapes, or into the source type census.
+    @FunctionalInterface
+    private interface StreamMerge {
+
+        void merge(Reading reading, Meta meta, StreamFetch fetch);
     }
 
     private record WindowsRead(int windows, int records, int newShapes, List<List<Long>> ranges, boolean timedOut) {
@@ -4976,7 +5275,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             // A stream read again for source types it wasn't read for before is read with no observer.
             final boolean readAgain = scopes.readAgain.containsKey(id);
             return fetchStream(id, peeked.get(id), limits, scopes.scoped(id), format, formats.arrays(),
-                    scopes.shapes, readAgain
+                    scopes.fieldOnly
+                            ? null
+                            : scopes.shapes, readAgain
                             ? null
                             : observer);
         }

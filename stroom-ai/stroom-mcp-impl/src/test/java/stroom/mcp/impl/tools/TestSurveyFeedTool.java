@@ -1275,6 +1275,40 @@ class TestSurveyFeedTool {
         assertThat(SurveyDoc.readFor(state, 12L)).containsExactly("Security");
     }
 
+    // Decided by the user (2026-12-04): find= reads outside the build's sample, says so, and changes neither the
+    // sample nor its gate.
+    @Test
+    @SuppressWarnings("unchecked")
+    void findReadsOutsideTheBuildsSampleSaysSoAndLeavesTheSampleAndItsGate() {
+        sampleFeedInABuild();
+        newestFirst(12, 11, 10);
+        stream(12, "ACME-VPN", 3_000, sourceLines(30, "Database", "Integration"), false);
+        stream(11, "ACME-VPN", 2_000, sourceLines(30, "Security", "Database"), false);
+        stream(10, "ACME-VPN", 1_000, sourceLines(30, "Security"), false);
+        final Map<String, Object> sample = Map.of(SurveySamples.KIND, SurveySamples.STREAMS, SurveySamples.COUNT,
+                2, SurveySamples.SAID, "2 streams spread over the feed's life", SurveySamples.IDS, List.of(10, 11));
+        world.records().rememberSurveySample("acme-v1", "ACME-VPN", sample);
+        final SurveyFeedTool finder = withRegistry(registry("source", sourceRows()));
+
+        final Map<String, Object> result = json(finder.execute(BuildToolCalls.call(SurveyFeedTool.NAME,
+                "{\"feed\": \"ACME-VPN\", \"build\": \"acme-v1\", \"find\": \"Security\"}"),
+                BuildToolCalls.context()));
+
+        assertThat(result.get("streams_read")).isEqualTo(List.of(12, 11));
+        assertThat((String) result.get("outside_sample")).startsWith("Stream(s) [12] are outside the build's "
+                                                                     + "sample (2 streams spread over the feed's "
+                                                                     + "life)");
+        final Map<String, Object> keptAfter = new LinkedHashMap<>(world.records().surveySample("acme-v1",
+                "ACME-VPN").orElseThrow());
+        keptAfter.remove("at");
+        assertThat(keptAfter).isEqualTo(sample);
+        // Stream 11, in the sample, was read for Security alone: not read as sampled.
+        final SampleGate.Progress progress = SampleGate.progress(SurveySamples.Kept.of(sample),
+                List.of(surveyState()), List.of(meta(10, "ACME-VPN", 1_000), meta(11, "ACME-VPN", 2_000)));
+        assertThat(progress.read()).isEmpty();
+        assertThat(progress.open()).isFalse();
+    }
+
     @Test
     void findMatchesAsTheRegistryDoesTheFirstRowWinning() {
         // Database records match both rows: the narrower first row takes them, so they aren't the wider row's.

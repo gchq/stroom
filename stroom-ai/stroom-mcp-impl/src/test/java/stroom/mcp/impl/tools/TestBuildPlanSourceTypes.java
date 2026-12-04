@@ -61,6 +61,35 @@ class TestBuildPlanSourceTypes {
                 .isGreaterThan(steps.indexOf("converter"));
     }
 
+    // Decided by the user (2026-12-04): the source type census reads the whole sample before the source types step,
+    // and the survey then reads the sample for the chosen group (before, the survey counted done after its first call
+    // and the source types followed it, listing what that call had read).
+    @Test
+    void theCensusComesBeforeTheSourceTypesAndTheGroupsSurveyAfterThem() {
+        surveyed(Map.of("field", "sourcetype"));
+        facts.survey.put("streams_read", List.of());
+        facts.survey.put("census", Map.of("field", "sourcetype", "complete", false));
+        Map<String, Object> result = status();
+        assertThat(state(result, "surveyed")).isEqualTo("to do");
+        assertThat(JsonValues.map(result.get("next")).get("step")).isEqualTo("surveyed");
+
+        facts.survey.put("census", Map.of("field", "sourcetype", "complete", true));
+        result = status();
+        assertThat(state(result, "surveyed")).isEqualTo("done");
+        assertThat(JsonValues.map(result.get("next")).get("step")).isEqualTo("source_types");
+
+        // The group chosen: the survey reads the sample for it next, then the catalogue.
+        facts.docs.add(FakeBuildFacts.doc("Documentation", "r", "ACME - Source types"));
+        facts.survey.put("source_types", Map.of("field", "sourcetype", "scope", Map.of("source_types",
+                List.of("PegaDB"))));
+        result = status();
+        assertThat(state(result, "source_types")).isEqualTo("done");
+        assertThat(JsonValues.map(result.get("next")).get("step")).isEqualTo("surveyed");
+
+        facts.survey.put("streams_read", List.of(1L));
+        assertThat(state(status(), "surveyed")).isEqualTo("done");
+    }
+
     @Test
     void theStepIsDoneOnceTheRegistryIsWrittenAndTheScopeChosen() {
         surveyed(Map.of("field", "sourcetype"));
