@@ -56,7 +56,7 @@ ARG UBI_IMAGE_TAG="redhat/ubi10-minimal:10.2-1794227009@sha256:f0c7b9ae9914fcf18
 # Used only for building our two custom JREs
 # IMPORTANT - If you change this, copy the tag+sha into container_build/docker_java/Dockerfile
 # so they can both use the same base.
-FROM eclipse-temurin:25.0.5.1_2-jdk-ubi10-minimal@sha256:d9f1eda186c16a82fb75fb6c6c5777b4378ee3da7dca9518ac97f144de0e8c39 AS jdk_base_stage
+FROM eclipse-temurin:27.0.1.0-jdk-ubi10-minimal@sha256:58d2e07a17faf69868f34611e3693088df3f217fc2f920bc7bb062e032e648ad AS jdk_base_stage
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 
