@@ -1027,8 +1027,13 @@ when the session ends (`McpWorkspaces`). The areas are:
   the message below", every row kept, columns `value` (or `value_1`...), with its profile; it shows in the chat as
   an attachment. Its profile message says it is the pasted list, to join with rather than copy into a query. The
   question keeps the full list in the turn it is asked; in later turns the list is replaced by "(list of N values,
-  saved as /attachments/<id>.md)", the text round it kept. Edited questions and messages that steer a run are not
-  read for lists.
+  saved as /attachments/<id>.md)", the text round it kept. A message that steers a run is read for lists the same
+  way: its lists are saved before it, the run picks them up as attached while it worked (path, and that it is the
+  list in the message that follows; `PastedLists.savedNote`), the message is given in full in that turn and with the
+  note in later ones; a queued steer taken back as the run finishes takes its lists back too (it is then asked as a
+  question, which saves them again). An edited question replaces its earlier version's lists
+  (`AskStroomAIService.pastedListsOf`: those saved after the message the user sent before it): they are deleted and
+  the edited text's are saved, so none is duplicated or left holding values the user took out.
 * `/outputs/` - large tool results, files tools write with `out`, and the agent's own files; the only area the
   agent can write.
 * `/documents/` - document content too large to give in full, saved by `read_document`,
