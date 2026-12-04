@@ -194,6 +194,27 @@ class TestStroomBuildFacts {
                 .containsExactly(100L, 101L, 102L, 103L, 104L);
     }
 
+    // Decided by the user (2026-12-04): the plan's surveyed step waits for a feed's source type census; the state the
+    // plan reads (combined over the build's surveys) says so (seen in the e2e walks: the combined state left the census
+    // out, and the plan went on to the catalogue with no survey of the group).
+    @Test
+    void theSurveyStateThePlanReadsSaysACensusHoldsTheSurveyBack() {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("feed", "ACME");
+        result.put("streams_read", List.of());
+        result.put(SurveyDoc.CENSUS, Map.of("field", "src", "complete", false));
+        final String text = SurveyDoc.render(SurveyDoc.merge(null, result, Map.of(), 2, "2026-12-04T00:00:00Z"));
+        final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
+        Mockito.when(documentAccess.read(new DocRef(DocumentationDoc.TYPE, "s1"), DocumentationDoc.class))
+                .thenReturn(Optional.of(DocumentationDoc.builder().uuid("s1").name("ACME" + StroomBuildFacts.SURVEY)
+                        .data(text).build()));
+        final StroomBuildFacts facts = new StroomBuildFacts(null, null, documentAccess,
+                Mockito.mock(StreamReader.class), null, null, null, null, null, null, null, null, null);
+
+        assertThat(SourceTypeCensus.holdsSurveyBack(facts.surveyState(List.of(Map.of("uuid", "s1")))
+                .orElseThrow())).isTrue();
+    }
+
     @Test
     void theSurveyStateThePlanReadsPicksItsStreamsWithinTheInjectedBudget() {
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();

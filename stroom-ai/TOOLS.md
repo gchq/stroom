@@ -4314,6 +4314,13 @@ source type `parked`) and promotion, the registry going beside the feed (its las
 find it; the survey doc stays in the build). The user may then onboard its source types, one source type group (any
 number of source types) a build.
 
+**An aggregated feed's census, then its group's survey** (decided by the user, 2026-12-04;
+`SourceTypeCensus.holdsSurveyBack`): while a feed's survey holds a source type census not yet complete, the
+`surveyed` step is to do (survey_feed carries the census on); complete, it is done and `source_types` is next; once the
+group is chosen, `surveyed` is to do again until the survey has read a stream for the group (a stream `find` read for
+one source type doesn't count), so the catalogue reads the group's survey. Before, `surveyed` was done after the first
+survey call and the source types listed what that call had read.
+
 **One open build per aggregated feed** (`SourceTypeRegistries.refuseOpenBuild`, decided 2026-11-12), checked by an
 assessment here (given `feed`, or the one feed its `stream_ids` are in), by an onboarding given `stream_ids` (for
 their feeds), by `start_build` for each of its `feeds`, by `record_source_types`, by `build_translation_xslt group=`
@@ -5055,7 +5062,12 @@ couldn't read is said and doesn't count against it; one still being written does
 [...]`. A stream a part of which couldn't be split into records is read in part and short of the sample
 (`short_of_sample`, kept in the survey state until it is read again in full): it never counts as read (seen in user
 testing, 2026-12-04: a part skipped as another format was said read whole), and the hint says the survey doesn't read
-it again and the user may stop the sample early. `accept_as_is`
+it again and the user may stop the sample early. A stream the call's time cut short (a part, or windows, left) is
+still to read (`cut_short`, by stream id with how far it was read: `parts`, `records`, `windows`, `stalls`): the next
+call reads it again, and it counts once read to the depth; read again with no more of its parts, records or windows
+by two calls in a row, it is read as far as a call can (`read_as_far_as_a_call_can`, with its depth), said in the
+coverage and, as an unreadable one, not holding the gate shut (decided by the user, 2026-12-04; `CutShort`). With
+nothing left the sample is covered even when the call was stopped by its time. `accept_as_is`
 in a build with a sample stops it early: kept with the sample (`stopped_early`: `at`, `read`, `of`), so nothing read
 since, nor a stream deleted, undoes it (`coverage`: `covered as far as the user chose: they stopped the build's sample
 early (...)`). The plan's `covered` step and create_processor_filter's gate are that verdict (`BuildFacts.sampleVerdict`;
@@ -5171,7 +5183,12 @@ kept still reads (see `SurveyDoc` under "Sample analysis").
 **Aggregated feeds.** With a build, the heads of the first 5 streams picked (spread over the feed's life) are also
 read for a source type field, 4,000 records between them by default (`max_streams` and `max_records_per_stream`
 read more, as the user asks; the form, shown again over the wider reading, and `candidates_read_from` say what was
-read) (`SourceTypeFields`): one field (at any depth, e.g. `event.Workload`) whose values tell apart records that differ in
+read). In a build's sample (decided by the user, 2026-12-04) the heads are of as many of its streams as 5% of its
+reading budget (`ai.sampling.surveyBudgetMb`) holds at what a head costs (the first part's size up to the most read of
+a part, averaged over 3 streams), at least 3, spread over the sample (`SurveySamples.candidateStreams`), 4,000
+records still shared; the form says its values are an indication only, that the census will read the field in every
+record of the sample and find more, and that every value found is put to the user before the source types are
+recorded (no offer to read more first) (`SourceTypeFields`): one field (at any depth, e.g. `event.Workload`) whose values tell apart records that differ in
 their fields or their message's format or template, each value holding kinds of event of its own (a kind field's
 values are each one shape, so a kind field isn't taken); hosts, users, sessions and messages never, addresses and
 times by their values. Chosen by values and shapes alone, never by a product's names. A candidate is put to the user
@@ -5275,7 +5292,27 @@ gives `source_type`, `match`, `found`, `records_found`, `streams_read`, `records
 `streams_holding` (each `stream`, `created`, `records`), `values_held` (the five commonest values, when none was
 found) and the row's `profile` now; the hint says, plainly, where they were found, that the streams given held none,
 to call again to carry on (time out, or older streams left), or that none was found and the source type may not have
-arrived yet. `record_source_types` offers it for rows the survey hasn't met (`unseen_source_types`).
+arrived yet. `record_source_types` offers it for rows the survey hasn't met (`unseen_source_types`). With the build's
+sample, `find` still reads outside it (decided by the user, 2026-12-04): `outside_sample` names the streams read that
+aren't the sample's, and neither the sample nor its gate changes (a stream read for one row isn't read as sampled for
+the group, `SampleGate.readForGroup`; nor is it the group's survey for the plan's surveyed step).
+
+**The source type census (2026-12-04).** In a build with a sample, once the source type field is confirmed (or kept)
+and until the build's group is chosen, a call reads no shapes, kinds or profiles: it reads the whole sample at the
+survey's depth (each part's head as the survey splits it, up to 20 parts, and the windows further in where the survey
+reads them), only far enough into each record to read the field (held readings and meta attributes included),
+counting each value's records, the streams it was seen in and the envelope format of the parts it was read from
+(`SourceTypeCensus`, kept in the survey state as `census`). It runs on the survey's workers within the call's time
+and carries on call by call; a stream the call's time cut short has its counts held apart and is read again by the
+next call while calls make progress on it, and after two calls in a row with none it is counted as read as far as a
+call can (`CutShort`); a stream Stroom can't read is said. The reply's `census` gives `field`, `complete`, `read` (how
+far: `12 of the 40 stream(s) of the build's sample read`, with any cut short, read as far as a call can or
+unreadable), `values_found` and the commonest 30 `values` (each `value`, `records`, `streams`, `rare`); `streams_read`
+stays empty and `coverage` says the census comes first. Complete, the hint says to call `record_source_types`, which
+waits for it; a later call before the group is chosen reads nothing more. Once the group is chosen the survey reads the
+sample for it alone (the scope's records; the others counted by source type and passed over). A rare value is one
+seen in fewer than 20 records, or in one stream of at least 5 read (`SourceTypeCensus.rare`). Streams still being
+written don't hold the census back (they are read once written, by the group's survey).
 
 **The survey doc stays in its build.** Promotion leaves a build's survey doc in the workspace (decided 2026-11-13;
 nothing asks where it goes), so a later build or survey of the feed starts its survey afresh; a later build still
@@ -5293,7 +5330,15 @@ Processing · write · checks View and Edit · confirms itself · chat group bui
 `SourceTypeRegistries`, `SourceTypeRegistry`, `SourceTypeRows`, `SourceTypeProfiles`, `SurveyDocuments`, `Consent`,
 `BuildPlan`
 
-The plan's `source_types` step for an aggregated feed. Rows come from the values the survey counted: a value each,
+The plan's `source_types` step for an aggregated feed. Where the survey holds a source type census of the build's
+sample (decided by the user, 2026-12-04; survey_feed's "The source type census"), the step waits for it: refused,
+nothing written, until it is complete (naming how far it has read and `survey_feed build=... feed=...`); then the
+values are the census's (with any the survey's own counts hold that it didn't, as `find` reads), its no-value records
+the `(no value)` row's, and each row's profile has the census laid over it (`SourceTypeCensus.overlay`: `records_read`,
+`share_percent` and `streams_seen` over the whole sample, `rare`, and the commonest envelope where the values come in
+more than one; kinds, signals and the suggested category stay the survey's own, where it has them). The table's
+Records cell says `about 0.3% (3 in 1 stream(s) of the sample; RARE)`; `rare_source_types` names the rare rows and the
+hint asks the agent to point them out. Rows come from the values the survey counted: a value each,
 or, where the values are many structured ones or share containers (paths, URLs, dotted names), anchored patterns a
 container, narrower before wider, a common root's own values kept as rows of their own; patterns are put to the user
 (`Use these patterns` / `One source type per value`). Where the values are lists (at least two, and 30% of them, hold
@@ -6156,7 +6201,9 @@ survey_feed, which asks the user for one in its form. `stream_ids` all read whol
 they are. Two scopes. Given neither, a
 translation pipeline (not an indexing one) processes the build's whole survey sample (decided by the user,
 2026-12-03; `survey_feed`'s "The build's sample"): every stream of the feed (a sample of `all`) as a feed scope from
-its first stream, a number of streams as their `stream_ids`, a period as a feed scope
+its first stream, a number of streams as their `stream_ids`, a period spread over (more streams than the sample
+reads, `SurveySamples.Kept.spread`) as exactly its sampled `stream_ids` (decided by the user, 2026-12-04: the feed
+over the period would process streams the survey never read), a period whose every stream is sampled as a feed scope
 over its ends (`created_after` the millisecond after the latest hours' start, which they leave out; `created_before`
 its end), allowed by the survey-window rule below as it starts with the survey's; the form and reply say `sample`
 (`the build's survey sample of feed ACME: 25 streams spread over the feed's life`). A build with samples of several

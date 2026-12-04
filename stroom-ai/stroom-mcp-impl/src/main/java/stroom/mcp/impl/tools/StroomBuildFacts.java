@@ -1029,6 +1029,11 @@ class StroomBuildFacts implements BuildFacts {
                     .forEach(readWhole::add);
         }
         survey.put(READ_WHOLE, new ArrayList<>(readWhole));
+        // An aggregated feed's source type census not done, or its group not read yet (decided by the user,
+        // 2026-12-04): the plan's surveyed step reads it (SourceTypeCensus.holdsSurveyBack).
+        if (states.stream().anyMatch(SourceTypeCensus::holdsSurveyBack)) {
+            survey.put(SourceTypeCensus.HOLDS_SURVEY_BACK, true);
+        }
         // Where the records were read: at the translation's input only where every survey read them there.
         if (states.stream().allMatch(state -> SurveyDoc.AT_TRANSLATION_INPUT.equals(state.get(SurveyDoc.READ_AT)))) {
             survey.put(SurveyDoc.READ_AT, SurveyDoc.AT_TRANSLATION_INPUT);

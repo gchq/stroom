@@ -60,6 +60,9 @@ final class SourceTypeCensus {
     static final String OF = "of";
     /// A stream's own counts while it is cut short: held apart until it is read to the depth.
     static final String HELD = "values";
+    /// The key, in the build's facts' combined survey state, saying a feed's census holds its survey back
+    /// ([#holdsSurveyBack]).
+    static final String HOLDS_SURVEY_BACK = "census_holds_survey_back";
     /// A value seen in fewer records is rare.
     static final int RARE_RECORDS = SourceTypeProfiles.FEW_RECORDS;
     /// A value seen in one stream of at least this many read is rare.
@@ -306,6 +309,10 @@ final class SourceTypeCensus {
     /// @return Whether its census holds the survey back (BuildPlan's surveyed step): a census not complete yet, or a
     /// complete one whose group, chosen since, the survey hasn't read yet.
     static boolean holdsSurveyBack(final Map<String, Object> surveyState) {
+        if (surveyState != null && Boolean.TRUE.equals(surveyState.get(HOLDS_SURVEY_BACK))) {
+            // Said so by the build's facts, which combine the feeds' survey states.
+            return true;
+        }
         if (surveyState == null || !(surveyState.get(SurveyDoc.CENSUS) instanceof final Map<?, ?> census)) {
             return false;
         }
