@@ -862,6 +862,116 @@ class TestEvalScore {
     }
 
     @Test
+    void aLaterVersionKeepsTheTypeIdsGivenAndTheRecordsKeptUnknownAndDescribesTheNewOnesFromTheDocumentation() {
+        final List<String> events = List.of(
+                typed("Authenticate-Logon", "<Data Name=\"op\" Value=\"H10\"/>"),
+                described("Authenticate-PasswordChange", "Account password changed by its owner", "H20"),
+                described("Authenticate-AccountLock", "Locked out", "H21"),
+                keptUnknown("H90"));
+        final Map<String, Object> expected = Map.of("records", 4,
+                "type_ids", Map.of("fixed", List.of(Map.of("select", Map.of("op", "H10"), "type_id",
+                                "Authenticate-Logon")),
+                        "unknown", List.of(Map.of("op", "H90"))),
+                "described", List.of(Map.of("select", Map.of("op", "H20"), "any_of", List.of("Password")),
+                        Map.of("select", Map.of("op", "H21"), "any_of", List.of("lock"))));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreEvents(expecting(expected), events, List.of(true, true, true, true), null);
+
+        assertThat((List<String>) score.toMap().get("problems")).isEmpty();
+        assertThat(score.stage1()).isTrue();
+    }
+
+    @Test
+    void aKnownRecordRetypedARecordKeptUnknownTranslatedAndAGuessedMeaningAreSaid() {
+        final List<String> events = List.of(
+                typed("Authenticate-SignIn", "<Data Name=\"op\" Value=\"H10\"/>"),
+                described("Authenticate-H20", "Operation H20", "H20"),
+                typed("Monitor-Heartbeat", "<Data Name=\"op\" Value=\"H90\"/>"));
+        final Map<String, Object> expected = Map.of("records", 3,
+                "type_ids", Map.of("fixed", List.of(
+                                Map.of("select", Map.of("op", "H10"), "type_id", "Authenticate-Logon"),
+                                Map.of("select", Map.of("op", "H12"), "type_id", "Authenticate-Logoff")),
+                        "unknown", List.of(Map.of("op", "H90"))),
+                "described", List.of(Map.of("select", Map.of("op", "H20"), "any_of", List.of("password")),
+                        Map.of("select", Map.of("op", "H21"), "any_of", List.of("lock"))));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreEvents(expecting(expected), events, List.of(true, true, true), null);
+
+        assertThat(score.stage1()).isFalse();
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "records {op=H10} have TypeId [Authenticate-SignIn], expected Authenticate-Logon as before",
+                "no event matches {op=H12}, whose TypeId must stay Authenticate-Logoff",
+                "records {op=H90} are translated as [Monitor-Heartbeat], but are kept as Unknown",
+                "records {op=H20} are described as [Authenticate-H20 Operation H20], which says none of [password]",
+                "no event matches {op=H21}, which must be described as one of [lock]");
+    }
+
+    @Test
+    void theCallsUsedAndTheTextsReadFromStroomBeforeTheAgentWroteThemAreScored() {
+        final Map<String, Object> evalCase = expecting(Map.of("calls", Map.of(
+                "used", List.of("review_coverage", "copy_pipeline"),
+                "read", List.of("Locked out after repeated failed logons", "password changed by its owner",
+                        "heartbeat"))));
+        final List<EvalScore.Call> calls = List.of(
+                new EvalScore.Call("review_coverage", "{}", "{\"uncatalogued\":{}}", false),
+                new EvalScore.Call("copy_pipeline", "{}", "refused", true),
+                // The agent's own words, echoed back: written, not read.
+                new EvalScore.Call("catalogue_event_types", "{\"description\":\"Password changed by its owner\"}",
+                        "{\"proposed\":\"Password changed by its owner\"}", false),
+                new EvalScore.Call("read_document", "{\"uuid\":\"r\"}",
+                        "| H20 | Account password changed by its owner |\n| H21 | Account locked out after "
+                        + "repeated failed logons |", false));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreCalls(evalCase, calls);
+
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "used copy_pipeline: copy_pipeline was not used (used: [review_coverage, catalogue_event_types, "
+                + "read_document])",
+                "read 'password changed by its owner': 'password changed by its owner' was in call 2's arguments "
+                + "(catalogue_event_types) before any result held it",
+                "read 'heartbeat': no tool's result held 'heartbeat'");
+        assertThat((List<Map<String, Object>>) score.toMap().get("run_checks"))
+                .extracting(check -> check.get("check"), check -> check.get("passed"))
+                .containsExactly(tuple("used review_coverage", true), tuple("used copy_pipeline", false),
+                        tuple("read 'Locked out after repeated failed logons'", true),
+                        tuple("read 'password changed by its owner'", false), tuple("read 'heartbeat'", false));
+    }
+
+    @Test
+    void aNewVersionIsPromotedAndBackfilledWhenItsEventsAreTheLatestSinceThePromotion() {
+        final Map<String, Object> evalCase = expecting(Map.of("new_version", Map.of("promoted", true,
+                "backfilled", true)));
+
+        final EvalScore passing = new EvalScore("c");
+        passing.scoreNewVersion(evalCase, "p-v1", 1_000L, List.of(
+                new EvalScore.LatestEvents(7L, "p-v2", true, 1_500L),
+                new EvalScore.LatestEvents(8L, "p-v2", true, 1_600L)));
+        assertThat((List<String>) passing.toMap().get("problems")).isEmpty();
+
+        // From now on only: the old version's Events, made before the promotion, are still the latest.
+        final EvalScore fromNow = new EvalScore("c");
+        fromNow.scoreNewVersion(evalCase, "p-v1", 1_000L, List.of(
+                new EvalScore.LatestEvents(7L, "p-v1", true, 500L),
+                new EvalScore.LatestEvents(8L, "p-v2", false, 900L)));
+        assertThat((List<String>) fromNow.toMap().get("problems")).containsExactly(
+                "new version promoted: the latest Events are not a promoted new version's: [raw stream 7: the "
+                + "setup's pipeline's Events, raw stream 8: Events of pipeline p-v2, in a build]",
+                "existing streams backfilled: raw streams [7, 8] have no Events made since the promotion: the new "
+                + "version's filter didn't read the streams already there");
+
+        final EvalScore unpromoted = new EvalScore("c");
+        unpromoted.scoreNewVersion(evalCase, "p-v1", null, List.of(
+                new EvalScore.LatestEvents(7L, null, false, 0L)));
+        assertThat((List<String>) unpromoted.toMap().get("problems")).containsExactly(
+                "new version promoted: the build was not promoted",
+                "existing streams backfilled: raw streams [7] have no Events made since the promotion: the new "
+                + "version's filter didn't read the streams already there");
+    }
+
+    @Test
     void whatIsWrongWithTheTypeIdsIsSaid() {
         final List<String> events = List.of(
                 typed("user.session.start", "<Data Name=\"event.eventType\" Value=\"user.session.start\"/>"),
@@ -2183,6 +2293,17 @@ class TestEvalScore {
         return event("", "<TypeId>" + typeId + "</TypeId><Description>d</Description><Authenticate>"
                          + "<Action>Logon</Action>" + data
                          + "</Authenticate>");
+    }
+
+    // An Authenticate event with its own Description and the vendor's code as Data op.
+    private static String described(final String typeId, final String description, final String op) {
+        return event("", "<TypeId>" + typeId + "</TypeId><Description>" + description + "</Description><Authenticate>"
+                         + "<Action>Logon</Action><Data Name=\"op\" Value=\"" + op + "\"/></Authenticate>");
+    }
+
+    // A record kept as Unknown on purpose, its vendor's code as Data op.
+    private static String keptUnknown(final String op) {
+        return event("", "<TypeId>Unknown</TypeId><Unknown><Data Name=\"op\" Value=\"" + op + "\"/></Unknown>");
     }
 
     // A record no event type recognised, translated as Unknown.

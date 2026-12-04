@@ -117,6 +117,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -223,6 +224,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final String AGENTS = "AGENTS";
     // The most streams a reprocess_streams call (or a wait_for_processing call here) takes.
     private static final int REPROCESS_BATCH = 10;
+    // promote_build's choice of a new version's filter reading the feed's existing streams too.
+    private static final String BACKFILL = "Everything (backfill): existing streams too";
+    // The folder builds work in: a pipeline under it is in a build, not production.
+    private static final String WORKSPACE = "MCP Workspace";
     // A later stream with no planned create time ([#storeLaterStreams]).
     private static final long NOT_PLANNED = -1L;
 
@@ -314,14 +319,25 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         promote(build + "-feed", Map.of("Feed", FEEDS));
         final EvalScore score = new EvalScore((String) from.get("id"));
         final Built built = build(from, score, build, feed, null, raws);
-        if (!promotes(from)) {
-            promote(build, DESTINATIONS);
-        }
+        final Map<String, Object> promoted = promotes(from)
+                ? null
+                : promote(build, DESTINATIONS);
         // The case's later data, for its own build alone: stored in the promoted feed once the setup is built, as
         // a stream received after it.
         final List<Long> later = new ArrayList<>();
         for (final String sample : EvalCases.later(evalCase)) {
             later.add(storeParts(feed, List.of(Map.entry(Map.of("Feed", feed), sample))));
+        }
+        if (Boolean.TRUE.equals(EvalCases.map(evalCase.get("setup")).get("process_later"))) {
+            // Production at work: the promoted build's filters enabled, as the user would, and the later data
+            // translated by the promoted pipeline, so what it doesn't recognise is in the Error streams.
+            if (promoted == null) {
+                throw new IllegalStateException(evalCase.get("id") + ": process_later needs a setup the runner "
+                                                + "promotes, not one that promotes itself");
+            }
+            enablePromotedFilters(promoted);
+            processAll();
+            flushIndexShards();
         }
         if (!score.passed()) {
             throw new AssertionError("The setup, case " + from.get("id") + "'s reference, failed: " + score.summary());
@@ -2185,6 +2201,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 : null;
         // The setup's group, joined: changed in a new version of its pipeline.
         final boolean joins = setup != null && group != null && group.equalsIgnoreCase(setup.built().group());
+        // A feed of no groups whose promoted translation changes (`new_version`): a new version of the setup's
+        // pipeline, copied into the build, as is its indexing pipeline.
+        final boolean newVersion = setup != null && group == null && Boolean.TRUE.equals(reference.get(
+                "new_version"));
         if (sourceTypes != null) {
             recordSourceTypes(build, feed, sourceTypes);
         } else if (setup != null || stored != null) {
@@ -2195,9 +2215,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             // nothing readable (damaged lines) is kept in the build's record, and cataloguing goes on without it.
             McpTestClient.text(client.call("survey_feed", args("feed", feed, "build", build, "stream_ids", raws)));
         }
+        final Copied copied = newVersion
+                ? newVersionOf(score, build, setup)
+                : null;
         final String converter = (String) reference.get("converter");
-        final boolean dataSplitter = converter != null && "DATA_SPLITTER".equals(reference.getOrDefault(
-                "converter_type", "DATA_SPLITTER"));
+        // A new version's converter is the copy's, carried into the build with its pipeline.
+        final boolean dataSplitter = converter != null && copied == null && "DATA_SPLITTER".equals(
+                reference.getOrDefault("converter_type", "DATA_SPLITTER"));
         // The case's own Data Splitter saved in the build before its records are catalogued, as an agent saves it
         // (catalogue_event_types reads the records with the build's saved Data Splitter: cases 06, 07 and 09 name
         // fields only theirs gives); another type of converter is saved with the pipeline's.
@@ -2233,6 +2257,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             translation.putAll(args("group", group, "source_types", setup == null
                     ? sourceTypes.get("source_types")
                     : null, "feeds", List.of(feed)));
+        } else if (copied != null) {
+            // The new version's own XSLT, copied with its pipeline, rebuilt from the grown mapping.
+            translation.put("uuid", copied.xslt());
+            translation.put("change", "Event types found in the Error streams, from the vendor's documentation");
         } else {
             translation.put("name", eventsName(feed));
         }
@@ -2252,7 +2280,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         final List<Map<String, Object>> properties = new ArrayList<>();
         final String replaceParser = (String) reference.get("replace_parser");
-        if (converter != null) {
+        if (converter != null && copied == null) {
             final String converterUuid = splitterUuid != null
                     ? splitterUuid
                     : saveConverter(build, feed, reference, samples);
@@ -2274,10 +2302,13 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final String pipelineName;
         if (joins) {
             // The promoted group's pipeline, run in the build as its new version, under the names proposed.
-            final Map<String, Object> copied = agreed("copy_pipeline", args("build", build, "source_uuid",
+            final Map<String, Object> groupCopy = agreed("copy_pipeline", args("build", build, "source_uuid",
                     setup.built().pipeline(), "new_name", setup.built().pipelineName()));
-            pipeline = uuidOf(copied);
-            pipelineName = (String) copied.get("name");
+            pipeline = uuidOf(groupCopy);
+            pipelineName = (String) groupCopy.get("name");
+        } else if (copied != null) {
+            pipeline = copied.pipeline();
+            pipelineName = copied.name();
         } else {
             // A group's pipeline is named for its group.
             final Map<String, Object> made = agreed("create_pipeline", args("build", build, "name", group == null
@@ -2321,7 +2352,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 ? map(generated, "group")
                 : Map.of();
         final Indexed indexed = score.stage1()
-                ? index(build, feed, group, pipeline, events, score, setup)
+                ? index(build, feed, group, pipeline, events, score, setup, newVersion)
                 : null;
         // The group's XSLT, or the build's own for a build with no group.
         final String xslt = saved.get("xslt") != null
@@ -2337,8 +2368,26 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             if (setup == null && stored == null) {
                 destinations.put("Feed", FEEDS);
             }
-            promote(build, destinations);
+            if (newVersion) {
+                // The new version's filter reads the feed's existing streams too, as the case's user asks.
+                answering(choosing(BACKFILL, "Keep as is"));
+            }
+            final Map<String, Object> promoted = promote(build, destinations);
+            answering(choosing("Keep as is"));
+            if (newVersion) {
+                // Production at work: the promoted filters enabled, as the user would, and the feed processed.
+                enablePromotedFilters(promoted);
+                processAll();
+                flushIndexShards();
+                scoreNewVersion(evalCase, score, setup, client.called().subList(firstCall, client.called().size()));
+            }
         }
+        if (setup != null && sourceTypes == null) {
+            score.scoreLaterBuild(evalCase, null, setup.before(), snapshot(setup.built()), build, indexed == null
+                    ? null
+                    : indexed.index());
+        }
+        scoreCalls(evalCase, score, client.called().subList(firstCall, client.called().size()));
         score.scoreRuleNames(evalCase, ruleNames(xslt));
         final Built built = new Built(List.copyOf(raws), group, pipeline, pipelineName, xslt, indexed);
         if (sourceTypes != null) {
@@ -2365,6 +2414,53 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         score.scoreSurveyKinds(evalCase, replies(client.called().subList(firstCall, client.called().size()),
                 "survey_feed"));
         return built;
+    }
+
+    // A new version of a feed of no groups, as an agent starts one (`new_version`): what the promoted pipeline
+    // left to its catch-all grouped from the feed's Error streams by review_coverage, the vendor references kept
+    // beside it read, and the pipeline copied into the build as its new version (its XSLT and converter with it, its
+    // source notes carried in), under the names a new version is given.
+    private Copied newVersionOf(final EvalScore score, final String build, final Setup setup) {
+        final String promoted = setup.built().pipeline();
+        final Map<String, Object> review = json("review_coverage", args("pipeline_uuid", promoted, "follow_on",
+                false));
+        if (list(map(review, "uncatalogued"), "shapes").isEmpty()) {
+            score.problem("review_coverage found nothing the promoted pipeline's catch-all caught: "
+                          + firstLines(jsonOf(review)));
+        }
+        readReferencesNear(folderOf(promoted), setup.feed());
+        final Map<String, Object> copied = agreed("copy_pipeline", args("build", build, "source_uuid", promoted,
+                "new_name", setup.built().pipelineName() + "-V1.1"));
+        final String xslt = list(copied, "copied_documents").stream()
+                .filter(doc -> "XSLT".equals(doc.get("type")))
+                .map(doc -> (String) doc.get("uuid"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("The new version has no XSLT of its own: " + copied));
+        return new Copied(uuidOf(copied), (String) copied.get("name"), xslt);
+    }
+
+    // The vendor references kept beside a feed (`<feed> - Reference - <title>`), in the folder given or the nearest
+    // above it holding any, each read with read_document as an agent reads one.
+    private void readReferencesNear(final String folderPath, final String feed) {
+        final String prefix = feed + " - Reference - ";
+        String path = folderPath;
+        while (path != null && path.contains("/")) {
+            final Optional<ExplorerNode> folder = findFolder(path);
+            if (folder.isPresent()) {
+                final List<ExplorerNode> references = securityContext.asProcessingUserResult(() ->
+                                explorerNodeService.getChildren(folder.get().getDocRef()))
+                        .stream()
+                        .filter(node -> DocumentationDoc.TYPE.equals(node.getType())
+                                        && node.getName().startsWith(prefix))
+                        .toList();
+                if (!references.isEmpty()) {
+                    references.forEach(node -> McpTestClient.text(client.call("read_document", args("uuid",
+                            node.getUuid()))));
+                    return;
+                }
+            }
+            path = path.substring(0, path.lastIndexOf('/'));
+        }
     }
 
     /// The feed's source notes once a later build is done, for [EvalScore#scoreGroupCatalogues]: those promotion
@@ -2941,11 +3037,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                           final String eventsPipeline,
                           final List<Long> events,
                           final EvalScore score,
-                          final Setup setup) {
+                          final Setup setup,
+                          final boolean newVersion) {
         final Indexed before = setup != null
                 ? setup.built().indexed()
                 : null;
-        final boolean joins = before != null && group != null && group.equalsIgnoreCase(setup.built().group());
+        // The setup's indexing pipeline changed in a new version, into its index: a joined group's, or a new
+        // version's of a feed of no groups.
+        final boolean joins = before != null && (newVersion
+                                                 || group != null && group.equalsIgnoreCase(setup.built().group()));
         final String indexName;
         if (before == null) {
             indexName = feed + "-INDEX";
@@ -3044,7 +3144,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     // promote_build: the layout shown first (needs_review), then promoted once the user agrees in the form.
-    private void promote(final String build, final Map<String, Object> destinations) {
+    private Map<String, Object> promote(final String build, final Map<String, Object> destinations) {
         final Map<String, Object> review = json("promote_build", args("build", build, "destinations",
                 destinations));
         if (!"needs_review".equals(review.get("status"))) {
@@ -3055,6 +3155,106 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 destinations, "reviewed", review.get("review_id")));
         if (promoted.get("promoted") == null) {
             throw new AssertionError(build + " not promoted: " + firstLines(String.valueOf(promoted)));
+        }
+        return promoted;
+    }
+
+    /// Enables each processor filter a promotion's `user_actions` hand the user (`enable_processor_filter`), as the
+    /// user would in Stroom.
+    ///
+    /// @param promoted promote_build's answer once promoted.
+    /// @return The filters enabled.
+    List<Integer> enablePromotedFilters(final Map<String, Object> promoted) {
+        final List<Integer> enabled = new ArrayList<>();
+        for (final Map<String, Object> action : list(promoted, "user_actions")) {
+            if ("enable_processor_filter".equals(action.get("action")) && action.get("filter_id") != null) {
+                final int filterId = (int) number(action.get("filter_id"));
+                if (!enabled.contains(filterId)) {
+                    enabled.add(filterId);
+                    asUser(admin, () -> processorFilterService.setEnabled(filterId, true));
+                }
+            }
+        }
+        return enabled;
+    }
+
+    /// Scores a later build's new version ([EvalScore#scoreNewVersion]) once it is promoted and its filters enabled:
+    /// the latest Events stream of each raw stream of the case's later data, who wrote it and when, against the
+    /// setup's pipeline and the build's promotion (the first promote_build call among its calls that promoted it).
+    ///
+    /// @param evalCase The case.
+    /// @param score    Its score.
+    /// @param setup    What the case's setup left.
+    /// @param calls    The build's calls, in the order made.
+    void scoreNewVersion(final Map<String, Object> evalCase,
+                         final EvalScore score,
+                         final Setup setup,
+                         final List<McpTestClient.Called> calls) {
+        if (setup == null || EvalCases.map(EvalCases.map(evalCase.get("expected")).get("new_version")).isEmpty()) {
+            return;
+        }
+        final Long promotedMs = calls.stream()
+                .filter(call -> "promote_build".equals(call.tool()) && call.result() != null
+                                && !Boolean.TRUE.equals(call.result().isError())
+                                && callJson(call).get("promoted") != null)
+                .map(McpTestClient.Called::doneMs)
+                .findFirst()
+                .orElse(null);
+        final List<EvalScore.LatestEvents> latest = new ArrayList<>();
+        for (final long raw : setup.later()) {
+            final Meta events = childrenOf(raw).stream()
+                    .filter(meta -> "Events".equals(meta.getTypeName()))
+                    .max(Comparator.comparingLong(Meta::getId))
+                    .orElse(null);
+            if (events == null) {
+                latest.add(new EvalScore.LatestEvents(raw, null, false, 0L));
+                continue;
+            }
+            final String pipeline = events.getPipelineUuid();
+            final boolean production = pipeline != null && !folderOf(pipeline).contains(WORKSPACE);
+            latest.add(new EvalScore.LatestEvents(raw, pipeline, production, events.getCreateMs()));
+        }
+        score.scoreNewVersion(evalCase, setup.built().pipeline(), promotedMs, latest);
+    }
+
+    /// Scores a build's calls against the case's `expected.calls` ([EvalScore#scoreCalls]).
+    ///
+    /// @param evalCase The case.
+    /// @param score    Its score.
+    /// @param calls    The build's calls, in the order made.
+    static void scoreCalls(final Map<String, Object> evalCase,
+                           final EvalScore score,
+                           final List<McpTestClient.Called> calls) {
+        if (EvalCases.map(EvalCases.map(evalCase.get("expected")).get("calls")).isEmpty()) {
+            return;
+        }
+        score.scoreCalls(evalCase, calls.stream()
+                .map(call -> new EvalScore.Call(call.tool(), jsonOf(call.arguments()), callText(call),
+                        call.result() != null && Boolean.TRUE.equals(call.result().isError())))
+                .toList());
+    }
+
+    // A call's result as text: its structured content (as the harness keeps an agent's), else its text.
+    private static String callText(final McpTestClient.Called call) {
+        if (call.result() == null) {
+            return "";
+        }
+        if (call.result().structuredContent() != null) {
+            return jsonOf(call.result().structuredContent());
+        }
+        return McpTestClient.text(call.result());
+    }
+
+    // A call's result as JSON, or empty when it isn't.
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> callJson(final McpTestClient.Called call) {
+        if (call.result().structuredContent() instanceof final Map<?, ?> json) {
+            return (Map<String, Object>) json;
+        }
+        try {
+            return JsonUtil.readValue(McpTestClient.text(call.result()), Map.class);
+        } catch (final RuntimeException e) {
+            return Map.of();
         }
     }
 
@@ -3338,6 +3538,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @param name     Its name.
     /// @param pipeline Its indexing pipeline's UUID.
     record Indexed(String index, String name, String pipeline) {
+
+    }
+
+    /// A new version of a setup's pipeline, copied into a build.
+    ///
+    /// @param pipeline The copy's UUID.
+    /// @param name     Its name.
+    /// @param xslt     Its own translation XSLT's UUID.
+    record Copied(String pipeline, String name, String xslt) {
 
     }
 

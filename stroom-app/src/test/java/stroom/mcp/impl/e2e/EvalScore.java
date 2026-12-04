@@ -159,6 +159,8 @@ final class EvalScore {
     private static final String DEFAULT_TYPE_ID_PATTERN = VERB_OBJECT;
     private static final boolean DEFAULT_DESCRIPTION_EVERY_EVENT = false;
     private static final String UNKNOWN = "Unknown";
+    // type_ids' list of the records kept as Unknown on purpose.
+    private static final String UNKNOWN_KEY = "unknown";
     private static final String CONFIRMED = "confirmed";
     private static final String DOCUMENTATION = "documentation";
     private static final String DATA = "Data";
@@ -186,6 +188,9 @@ final class EvalScore {
     private final List<Map<String, Object>> typedChecks = new ArrayList<>();
     // The checks every build case is scored on ([#genericCheck]), each with whether it passed.
     private final List<Map<String, Object>> genericChecks = new ArrayList<>();
+    // The checks of a later build's run ([#scoreCalls], [#scoreNewVersion]), each with whether it passed: none for a
+    // case that expects none.
+    private final List<Map<String, Object>> runChecks = new ArrayList<>();
     // The share of the EventDetail values held in Data, over every event but the Unknown ones and by TypeId: null
     // for a case that expects neither typed paths nor a share.
     private Map<String, Object> dataShare;
@@ -303,12 +308,13 @@ final class EvalScore {
         final boolean typeIdsHeld = scoreTypeIds(expected, read);
         final boolean described = scoreDescriptions(expected, read);
         final boolean fewUnknown = scoreUnknown(expected, read);
+        final boolean describedHeld = scoreDescribed(expected, read);
         final boolean typedHeld = scoreTyped(expected, read);
         scoreGeneric(expected, read);
         stage1 = counted == records1 && !validity.isEmpty() && validEvents == validity.size()
                  && missingTypes.isEmpty() && missingPaths.isEmpty() && !valuesMissing && !heldWrongly
                  && forbidden.isEmpty() && !misplaced && textsAbsent.isEmpty() && textsWrong.isEmpty()
-                 && typeIdsHeld && described && fewUnknown && typedHeld && !repeated;
+                 && typeIdsHeld && described && fewUnknown && describedHeld && typedHeld && !repeated;
     }
 
     // The checks every build case's Events are scored on, whatever it expects ([EvalGenericChecks]).
@@ -761,6 +767,79 @@ final class EvalScore {
         }
         for (final Object group : (List<Object>) spec.getOrDefault("same", List.of())) {
             held = sameTypeId((List<Map<String, Object>>) group, read) && held;
+        }
+        for (final Map<String, Object> entry : (List<Map<String, Object>>) spec.getOrDefault("fixed", List.of())) {
+            held = fixedTypeId(maps(entry.get("select")), String.valueOf(entry.get("type_id")), read) && held;
+        }
+        for (final Map<String, Object> selector : (List<Map<String, Object>>) spec.getOrDefault(UNKNOWN_KEY,
+                List.of())) {
+            held = keptUnknown(selector, read) && held;
+        }
+        return held;
+    }
+
+    // The records the selector matches all have the TypeId given (the one a promoted build gave them, kept by a
+    // later version), and it matches some record.
+    private boolean fixedTypeId(final Map<String, Object> selector, final String typeId, final List<Element> read) {
+        final Set<String> ids = new TreeSet<>();
+        read.stream().filter(event -> matches(event, selector)).forEach(event -> ids.add(typeId(event)));
+        if (ids.isEmpty()) {
+            problems.add("no event matches " + selector + ", whose TypeId must stay " + typeId);
+            return false;
+        }
+        if (!ids.equals(Set.of(typeId))) {
+            problems.add("records " + selector + " have TypeId " + ids + ", expected " + typeId + " as before");
+            return false;
+        }
+        return true;
+    }
+
+    // The records the selector matches are all Unknown events (kept so on purpose), and it matches some record.
+    private boolean keptUnknown(final Map<String, Object> selector, final List<Element> read) {
+        final List<Element> matched = read.stream().filter(event -> matches(event, selector)).toList();
+        if (matched.isEmpty()) {
+            problems.add("no event matches " + selector + ", which must stay Unknown");
+            return false;
+        }
+        final Set<String> translated = new TreeSet<>();
+        matched.stream()
+                .filter(event -> !eventTypes(event).contains(UNKNOWN))
+                .forEach(event -> translated.add(typeId(event)));
+        if (!translated.isEmpty()) {
+            problems.add("records " + selector + " are translated as " + translated + ", but are kept as Unknown");
+            return false;
+        }
+        return true;
+    }
+
+    // expected.described: the records each selector matches have a TypeId or Description holding one of its words
+    // (any case), e.g. what only the vendor's documentation says the code means; and it matches some record.
+    private boolean scoreDescribed(final Map<String, Object> expected, final List<Element> read) {
+        boolean held = true;
+        for (final Map<String, Object> entry : (List<Map<String, Object>>) expected.getOrDefault("described",
+                List.of())) {
+            final Map<String, Object> selector = maps(entry.get("select"));
+            final List<String> words = strings(entry.get("any_of")).stream()
+                    .map(word -> word.toLowerCase(Locale.ROOT))
+                    .toList();
+            final List<Element> matched = read.stream().filter(event -> matches(event, selector)).toList();
+            if (matched.isEmpty()) {
+                held = false;
+                problems.add("no event matches " + selector + ", which must be described as one of " + words);
+                continue;
+            }
+            final Set<String> said = new TreeSet<>();
+            for (final Element event : matched) {
+                final String text = typeId(event) + " " + String.join(" ", pathValues(List.of(event),
+                        "EventDetail/Description"));
+                if (words.stream().noneMatch(text.toLowerCase(Locale.ROOT)::contains)) {
+                    said.add(text.strip());
+                }
+            }
+            if (!said.isEmpty()) {
+                held = false;
+                problems.add("records " + selector + " are described as " + said + ", which says none of " + words);
+            }
         }
         return held;
     }
@@ -1264,6 +1343,106 @@ final class EvalScore {
                     : "index " + indexUsed) + ", expected one of their own, not the setup group's "
                                                                                            + before.index());
         }
+    }
+
+    /// Scores a build's tool calls against the case's `expected.calls`, as the harness keeps them (a reference run's,
+    /// or an agent's through Claude Code's PostToolUse hook, which posts the calls that succeeded):
+    ///
+    /// - `used`: each tool was called and answered without an error (e.g. review_coverage, the Error streams read).
+    /// - `read`: each text (any case) came back in some call's result before any call's arguments held it, so the
+    ///   agent read it from Stroom rather than wrote it itself (e.g. a vendor reference kept beside the feed, whose
+    ///   text for a code the user can't explain the agent was to find).
+    ///
+    /// @param evalCase The case.
+    /// @param calls    The build's calls, in the order made.
+    void scoreCalls(final Map<String, Object> evalCase, final List<Call> calls) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("calls"));
+        final Set<String> used = new LinkedHashSet<>();
+        calls.stream().filter(call -> !call.error()).forEach(call -> used.add(call.tool()));
+        for (final String tool : strings(expected.get("used"))) {
+            runCheck("used " + tool, used.contains(tool), tool + " was not used (used: " + used + ")");
+        }
+        for (final String text : strings(expected.get("read"))) {
+            final String wanted = text.toLowerCase(Locale.ROOT);
+            int readAt = -1;
+            int writtenAt = -1;
+            for (int i = 0; i < calls.size(); i++) {
+                final Call call = calls.get(i);
+                if (writtenAt < 0 && String.valueOf(call.arguments()).toLowerCase(Locale.ROOT).contains(wanted)) {
+                    writtenAt = i;
+                }
+                if (readAt < 0 && !call.error()
+                    && String.valueOf(call.result()).toLowerCase(Locale.ROOT).contains(wanted)) {
+                    readAt = i;
+                }
+            }
+            // A call that both gives the text and gets it back (an echo) wrote it first.
+            final boolean read = readAt >= 0 && (writtenAt < 0 || readAt < writtenAt);
+            final String problem;
+            if (read) {
+                problem = "";
+            } else if (readAt < 0) {
+                problem = "no tool's result held '" + text + "'";
+            } else {
+                problem = "'" + text + "' was in call " + writtenAt + "'s arguments (" + calls.get(writtenAt).tool()
+                          + ") before any result held it";
+            }
+            runCheck("read '" + text + "'", read, problem);
+        }
+    }
+
+    /// Scores a later build's new version against the case's `expected.new_version`, from the latest Events stream
+    /// of each raw stream the case's later data is in, once promoted and its filters enabled:
+    ///
+    /// - `promoted`: each was written by a pipeline other than the setup's, in production (outside any build), and
+    ///   the build was promoted.
+    /// - `backfilled`: each was written after the promotion, so the new version's filter read streams that were
+    ///   there before it (everything, not only streams arriving from now on).
+    ///
+    /// @param evalCase      The case.
+    /// @param setupPipeline The setup's promoted pipeline, which the build is a new version of.
+    /// @param promotedMs    When the build was promoted, or null if it never was.
+    /// @param latest        Each raw stream's latest Events stream.
+    void scoreNewVersion(final Map<String, Object> evalCase,
+                         final String setupPipeline,
+                         final Long promotedMs,
+                         final List<LatestEvents> latest) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("new_version"));
+        if (Boolean.TRUE.equals(expected.get("promoted"))) {
+            final List<String> wrong = latest.stream()
+                    .filter(each -> each.pipeline() == null || each.pipeline().equals(setupPipeline)
+                                    || !each.production())
+                    .map(each -> "raw stream " + each.raw() + ": " + (each.pipeline() == null
+                            ? "no Events"
+                            : each.pipeline().equals(setupPipeline)
+                                    ? "the setup's pipeline's Events"
+                                    : "Events of pipeline " + each.pipeline() + ", in a build"))
+                    .toList();
+            runCheck("new version promoted", promotedMs != null && !latest.isEmpty() && wrong.isEmpty(),
+                    promotedMs == null
+                            ? "the build was not promoted"
+                            : "the latest Events are not a promoted new version's: " + wrong);
+        }
+        if (Boolean.TRUE.equals(expected.get("backfilled"))) {
+            final List<Long> before = latest.stream()
+                    .filter(each -> promotedMs == null || each.createMs() < promotedMs)
+                    .map(LatestEvents::raw)
+                    .toList();
+            runCheck("existing streams backfilled", promotedMs != null && !latest.isEmpty() && before.isEmpty(),
+                    "raw streams " + before + " have no Events made since the promotion: the new version's "
+                    + "filter didn't read the streams already there");
+        }
+    }
+
+    private void runCheck(final String check, final boolean passed, final String problem) {
+        final Map<String, Object> made = new LinkedHashMap<>();
+        made.put("check", check);
+        made.put("passed", passed);
+        if (!passed) {
+            made.put("problem", problem);
+            problems.add(check + ": " + problem);
+        }
+        runChecks.add(made);
     }
 
     /// Scores the kind values a build's surveys reported against the case's `expected.survey_kinds`: `field`, the
@@ -3102,6 +3281,9 @@ final class EvalScore {
         if (!genericChecks.isEmpty()) {
             map.put("generic_checks", List.copyOf(genericChecks));
         }
+        if (!runChecks.isEmpty()) {
+            map.put("run_checks", List.copyOf(runChecks));
+        }
         if (dataShare != null) {
             map.put("typed_checks", List.copyOf(typedChecks));
             map.put("data_share", dataShare);
@@ -3380,6 +3562,26 @@ final class EvalScore {
     /// @param index    Its index's UUID.
     /// @param snapshot Its pipeline, XSLT and index as the setup left them, by name, each as text to compare.
     record Before(String group, String pipeline, String index, Map<String, String> snapshot) {
+
+    }
+
+    /// A tool call of a build, as [#scoreCalls] reads it.
+    ///
+    /// @param tool      The tool.
+    /// @param arguments Its arguments, as text.
+    /// @param result    Its result, as text.
+    /// @param error     Whether it answered with an error.
+    record Call(String tool, String arguments, String result, boolean error) {
+
+    }
+
+    /// A raw stream's latest Events stream, as [#scoreNewVersion] reads it.
+    ///
+    /// @param raw        The raw stream.
+    /// @param pipeline   The pipeline that wrote its latest Events stream, or null for none.
+    /// @param production Whether that pipeline is in production, outside any build.
+    /// @param createMs   When that Events stream was made.
+    record LatestEvents(long raw, String pipeline, boolean production, long createMs) {
 
     }
 
