@@ -17,171 +17,115 @@
 package stroom.ai.client;
 
 import stroom.ai.client.AskStroomAiConfigPresenter.AskStroomAiConfigView;
-import stroom.ai.client.AskStroomAiPresenter.DockBehaviour;
 import stroom.ai.shared.AskStroomAiConfig;
 import stroom.ai.shared.TableAnalysisConfig;
-import stroom.alert.client.event.AlertEvent;
-import stroom.security.client.api.ClientSecurityContext;
-import stroom.security.shared.AppPermission;
-import stroom.task.client.TaskMonitorFactory;
 import stroom.widget.popup.client.event.ShowPopupEvent;
 import stroom.widget.popup.client.presenter.PopupSize;
 import stroom.widget.popup.client.presenter.PopupType;
-import stroom.widget.tab.client.presenter.TabBar;
-import stroom.widget.tab.client.presenter.TabData;
-import stroom.widget.tab.client.presenter.TabDataImpl;
 
 import com.google.inject.Inject;
 import com.google.web.bindery.event.shared.EventBus;
-import com.gwtplatform.mvp.client.LayerContainer;
 import com.gwtplatform.mvp.client.MyPresenterWidget;
 import com.gwtplatform.mvp.client.View;
 
-import java.util.Objects;
-import java.util.function.Consumer;
-
+/// The Configure Stroom AI dialog: the settings that apply to everyone (table analysis, and how long to wait for
+/// an attached table to download), for administrators only. Each user's own settings are on the Stroom AI tab of
+/// User Preferences ([AiUserPreferencesTab]).
 public class AskStroomAiConfigPresenter
         extends MyPresenterWidget<AskStroomAiConfigView> {
 
-    private static final TabData GENERAL = new TabDataImpl("General");
-    private static final TabData TABLE_ANALYSIS = new TabDataImpl("Table Analysis");
-
-    // ---------------------------------------------------------------------
+    /// The caption of the dialog.
+    public static final String CAPTION = "Configure Stroom AI";
 
     private final AskStroomAiClient askStroomAiClient;
-    private final AiConfigGeneralPresenter generalPresenter;
     private final AiConfigTableAnalysisPresenter tableAnalysisPresenter;
-    private final ClientSecurityContext clientSecurityContext;
 
-    // ---------------------------------------------------------------------
+    // The settings as loaded, to tell whether the administrator changed them.
+    private String loadedTableAnalysis;
+    private long loadedAttachmentDownloadTimeoutMs;
 
     @Inject
     public AskStroomAiConfigPresenter(final EventBus eventBus,
                                       final AskStroomAiConfigView view,
                                       final AskStroomAiClient askStroomAiClient,
-                                      final ClientSecurityContext clientSecurityContext,
-                                      final AiConfigGeneralPresenter generalPresenter,
                                       final AiConfigTableAnalysisPresenter tableAnalysisPresenter) {
         super(eventBus, view);
         this.askStroomAiClient = askStroomAiClient;
-        this.clientSecurityContext = clientSecurityContext;
-        this.generalPresenter = generalPresenter;
         this.tableAnalysisPresenter = tableAnalysisPresenter;
-
-        addTab(GENERAL, generalPresenter);
-        addTab(TABLE_ANALYSIS, tableAnalysisPresenter);
-        view.getTabBar().selectTab(GENERAL);
-        switchTab(GENERAL);
+        view.setContent(tableAnalysisPresenter.getView());
+        view.setOnRevertToDefault(this::revertToDefault);
     }
 
-    @Override
-    protected void onBind() {
-        super.onBind();
-        registerHandler(getView().getTabBar().addSelectionHandler(e ->
-                switchTab(e.getSelectedItem())));
+    /// Shows Stroom's own defaults in the form, in place of the settings everyone uses now. Nothing is saved until
+    /// the administrator presses OK, when the changed settings are saved as they would be after any edit; Cancel
+    /// leaves the settings as they were.
+    void revertToDefault() {
+        tableAnalysisPresenter.read(new TableAnalysisConfig(), null);
     }
 
-    // ---------------------------------------------------------------------
-
-    private void addTab(final TabData tabData, final MyPresenterWidget<?> presenterWidget) {
-        getView().getTabBar().addTab(tabData);
-    }
-
-    private void switchTab(final TabData tabData) {
-        getView().getTabBar().selectTab(tabData);
-        if (Objects.equals(GENERAL, tabData)) {
-            getView().getLayerContainer().show(generalPresenter);
-        } else if (Objects.equals(TABLE_ANALYSIS, tabData)) {
-            getView().getLayerContainer().show(tableAnalysisPresenter);
-        }
-    }
-
-    // ---------------------------------------------------------------------
-
-    public void show(final AskStroomAiConfig currentConfig,
-                     final Consumer<AskStroomAiConfig> configConsumer,
-                     final DockBehaviour snapshotDockBehaviour,
-                     final Consumer<DockBehaviour> dockBehaviourConsumer) {
-
-        // Wire the dock behaviour callback through to the General sub-presenter.
-        generalPresenter.setDockBehaviourChangeHandler(dockBehaviourConsumer);
-
-        final boolean isAdmin = clientSecurityContext.hasAppPermission(AppPermission.MANAGE_PROPERTIES_PERMISSION);
-        getView().setRestoreFromDefaults(this::onRestoreFromDefaults);
-        getView().allowSetDefaults(isAdmin);
-        getView().setOnSetDefaults(isAdmin ? this::onSetDefaults
-                : null);
-
+    /// Shows the dialog. Changes are saved, as the defaults everyone uses, when the administrator presses OK.
+    public void show() {
         ShowPopupEvent.builder(this)
                 .popupType(PopupType.OK_CANCEL_DIALOG)
                 .popupSize(PopupSize.resizable(650, 840))
-                .caption("Configure Ask Stroom AI")
+                .caption(CAPTION)
                 .onShow(e -> {
-                    read(currentConfig, snapshotDockBehaviour);
-                    generalPresenter.getView().focus();
+                    read();
+                    tableAnalysisPresenter.getView().focus();
                 })
                 .onHideRequest(e -> {
                     if (e.isOk()) {
-                        final AskStroomAiConfig config = write();
-                        dockBehaviourConsumer.accept(generalPresenter.getDockBehaviour());
-                        configConsumer.accept(config);
-                    } else {
-                        if (dockBehaviourConsumer != null && snapshotDockBehaviour != null) {
-                            dockBehaviourConsumer.accept(snapshotDockBehaviour);
-                        }
+                        saveIfChanged();
                     }
                     e.hide();
                 })
                 .fire();
     }
 
+    private void read() {
+        // Read again, as another administrator may have changed them since they were loaded.
+        askStroomAiClient.refreshSettings(() -> askStroomAiClient.getDefaultConfig(defaults -> {
+            final TableAnalysisConfig tableConfig = defaults.getTableAnalysis() != null
+                    ? defaults.getTableAnalysis()
+                    : new TableAnalysisConfig();
+            tableAnalysisPresenter.read(tableConfig, defaults);
+            loadedTableAnalysis = tableAnalysisPresenter.write().toString();
+            loadedAttachmentDownloadTimeoutMs = tableAnalysisPresenter.getAttachmentDownloadTimeoutMs();
+        }, this), this);
+    }
+
+    private void saveIfChanged() {
+        if (loadedTableAnalysis == null) {
+            // Never loaded, so there is nothing to save.
+            return;
+        }
+        final TableAnalysisConfig tableConfig = tableAnalysisPresenter.write();
+        if (!tableConfig.toString().equals(loadedTableAnalysis)) {
+            askStroomAiClient.setTableAnalysisConfig(tableConfig, done -> {
+            }, this);
+        }
+        final long timeoutMs = tableAnalysisPresenter.getAttachmentDownloadTimeoutMs();
+        if (timeoutMs != loadedAttachmentDownloadTimeoutMs) {
+            // Only the timeout changes: the other defaults are written back as they are.
+            askStroomAiClient.getDefaultConfig(defaults -> {
+                final AskStroomAiConfig config = defaults.copy()
+                        .tableAnalysisConfig(null)
+                        .attachmentDownloadTimeoutMs(timeoutMs)
+                        .build();
+                askStroomAiClient.setDefaultAskStroomAIConfig(config, done -> {
+                }, this);
+            }, this);
+        }
+    }
+
     // ---------------------------------------------------------------------
-
-    private void onRestoreFromDefaults(final TaskMonitorFactory taskMonitorFactory) {
-        askStroomAiClient.getDefaultConfig(config -> {
-            read(config, new DockBehaviour(config.getDockType(), config.getDockLocation()));
-        }, taskMonitorFactory);
-    }
-
-    private void onSetDefaults(final TaskMonitorFactory taskMonitorFactory) {
-        final AskStroomAiConfig config = write();
-        askStroomAiClient.setDefaultAskStroomAIConfig(config, success ->
-                AlertEvent.fireInfo(AskStroomAiConfigPresenter.this, "Default config updated", null),
-                taskMonitorFactory);
-    }
-
-    private void read(final AskStroomAiConfig config,
-                      final DockBehaviour dockBehaviour) {
-        generalPresenter.read(config, dockBehaviour);
-        final TableAnalysisConfig tableConfig = config != null
-                ? config.getTableAnalysis()
-                : null;
-        tableAnalysisPresenter.read(
-                tableConfig != null ? tableConfig : new TableAnalysisConfig(),
-                config);
-    }
-
-    private AskStroomAiConfig write() {
-        final AskStroomAiConfig.Builder builder = AskStroomAiConfig.builder();
-        generalPresenter.write(builder);
-        builder.tableAnalysisConfig(tableAnalysisPresenter.write());
-        builder.attachmentDownloadTimeoutMs(tableAnalysisPresenter.getAttachmentDownloadTimeoutMs());
-        return builder.build();
-    }
-
-    // ---------------------------------------------------------------------
-
 
     public interface AskStroomAiConfigView extends View {
 
-        TabBar getTabBar();
+        /// @param view The settings to show.
+        void setContent(View view);
 
-        LayerContainer getLayerContainer();
-
-        void setRestoreFromDefaults(Consumer<TaskMonitorFactory> handler);
-
-        void allowSetDefaults(boolean allow);
-
-        void setOnSetDefaults(Consumer<TaskMonitorFactory> handler);
+        /// @param onRevertToDefault What the Revert To Default button does.
+        void setOnRevertToDefault(Runnable onRevertToDefault);
     }
 }

@@ -1,0 +1,289 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.sample.SurveyDoc;
+import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.docref.DocRef;
+import stroom.documentation.shared.DocumentationDoc;
+import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.XsltDoc;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
+
+import jakarta.inject.Inject;
+import jakarta.inject.Provider;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/// The inputs a build's outputs and decisions were made from, by digest (decided by the user, 2026-12-01): each
+/// output keeps the digests of the inputs it read when it was made, in the build's record
+/// ([BuildRecords#INPUT_DIGESTS]), and one check ([#changed]) names the first input that changed since, so the plan
+/// reopens only the step that makes that output again.
+///
+/// The outputs, and the inputs each is judged by:
+///
+/// * the catalogue (the event types confirmed into the source notes): the survey;
+/// * a pipeline's documentation: the pipeline's code, and for an events pipeline, whose Field mapping steps the
+///   survey's examples, the survey too (its mapping and XSLT are judged by the Field mapping's own mark,
+///   [BuildChecks]);
+/// * a pipeline's evaluation report: its code;
+/// * an index plan: the build's translation mappings, which make the Events it indexes;
+/// * a translation saved from a mapping (build_translation_xslt): the catalogue's content, which its rules follow
+///   (decided by the user, 2026-12-02).
+///
+/// The user's go-ahead with a survey as it is stands with the survey itself, until reading on finds a new kind of
+/// event (SurveyDoc). Outputs made before their inputs were kept are not judged.
+class InputDigests {
+
+    /// The survey: the kinds of event (shape signatures) the build's survey docs found.
+    static final String SURVEY = "survey";
+    /// A pipeline's code, as [EventsFreshness#codeDigest] digests it.
+    static final String CODE = "code";
+    /// The build's translation mappings, as their XSLTs keep them.
+    static final String MAPPING = "mapping";
+    /// The catalogue, as an output.
+    static final String CATALOGUE = "catalogue";
+    /// The catalogue's content, as an input: its event types, catch-all and scope, whatever their counts.
+    static final String CATALOGUE_CONTENT = "catalogue content";
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(InputDigests.class);
+
+    private final Provider<BuildRecords> recordsProvider;
+    private final Provider<WriteGuard> guardProvider;
+    private final DocumentAccess documentAccess;
+    private final Provider<EventsFreshness> freshnessProvider;
+
+    /// @param recordsProvider   The builds' records, where the digests are kept.
+    /// @param guardProvider     Finds a build's documents, and the build a pipeline is in.
+    /// @param documentAccess    Reads the survey docs and XSLTs, as the user.
+    /// @param freshnessProvider Digests a pipeline's code.
+    @Inject
+    InputDigests(final Provider<BuildRecords> recordsProvider,
+                 final Provider<WriteGuard> guardProvider,
+                 final DocumentAccess documentAccess,
+                 final Provider<EventsFreshness> freshnessProvider) {
+        this.recordsProvider = recordsProvider;
+        this.guardProvider = guardProvider;
+        this.documentAccess = documentAccess;
+        this.freshnessProvider = freshnessProvider;
+    }
+
+    /// @param pipelineUuid A pipeline.
+    /// @return The output that is its documentation.
+    static String documentation(final String pipelineUuid) {
+        return "documentation " + pipelineUuid;
+    }
+
+    /// @param pipelineUuid A pipeline.
+    /// @return The output that is its evaluation report.
+    static String evaluation(final String pipelineUuid) {
+        return "evaluation " + pipelineUuid;
+    }
+
+    /// @param xsltUuid A translation XSLT.
+    /// @return The output that is the translation it holds.
+    static String translation(final String xsltUuid) {
+        return "translation " + xsltUuid;
+    }
+
+    /// @param indexName An index.
+    /// @return The output that is the build's plan for it.
+    static String indexPlan(final String indexName) {
+        return "index plan " + indexName;
+    }
+
+    /// Keeps the digests of the inputs an output is made from now, in place of those kept before. A convenience:
+    /// an output whose inputs can't be kept is still made, and is then not judged.
+    ///
+    /// @param build        The build, or null (nothing kept).
+    /// @param output       The output ([#CATALOGUE], [#documentation], ...).
+    /// @param pipelineUuid The pipeline whose code is an input, or null.
+    /// @param inputs       The inputs it is made from ([#SURVEY], [#CODE], [#MAPPING]).
+    void record(final String build, final String output, final String pipelineUuid, final List<String> inputs) {
+        if (NullSafe.isBlankString(build)) {
+            return;
+        }
+        try {
+            final Map<String, String> now = now(build, pipelineUuid, inputs);
+            if (!now.isEmpty()) {
+                recordsProvider.get().rememberInputDigests(build, output, now);
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Inputs of {} not kept in build {}: {}", output, build,
+                    e.getMessage()), e);
+        }
+    }
+
+    /// The one staleness check: which input of an output changed since it was made.
+    ///
+    /// @param build        The build, or null.
+    /// @param output       The output.
+    /// @param pipelineUuid The pipeline whose code is an input, or null.
+    /// @return The first input kept with it whose digest is not what it is now; empty when none changed, none were
+    /// kept, or they can't be read now.
+    Optional<Changed> changed(final String build, final String output, final String pipelineUuid) {
+        if (NullSafe.isBlankString(build)) {
+            return Optional.empty();
+        }
+        try {
+            final Map<String, String> kept = recordsProvider.get().inputDigests(build, output);
+            if (kept.isEmpty()) {
+                return Optional.empty();
+            }
+            return firstChanged(kept, now(build, pipelineUuid, List.copyOf(kept.keySet())))
+                    .map(input -> new Changed(input, said(input)));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Inputs of {} in build {} not checked: {}", output, build,
+                    e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    /// @param pipelineUuid A pipeline.
+    /// @return The build it is in; empty when none.
+    Optional<String> buildOf(final String pipelineUuid) {
+        try {
+            return guardProvider.get().buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No build found for pipeline {}: {}", pipelineUuid,
+                    e.getMessage()), e);
+            return Optional.empty();
+        }
+    }
+
+    /// @param kept The digests an output was made from, by input.
+    /// @param now  The digests of those inputs now; an input missing can't be judged.
+    /// @return The first input kept whose digest differs now.
+    static Optional<String> firstChanged(final Map<String, String> kept, final Map<String, String> now) {
+        return kept.entrySet().stream()
+                .filter(entry -> now.containsKey(entry.getKey()))
+                .filter(entry -> !entry.getValue().equals(now.get(entry.getKey())))
+                .map(Map.Entry::getKey)
+                .findFirst();
+    }
+
+    /// @param input An input.
+    /// @return What changed, in words, as a staleness check says it.
+    static String said(final String input) {
+        return switch (input) {
+            case SURVEY -> "the survey (it found new kinds of event since)";
+            case CODE -> "the pipeline's current code";
+            case MAPPING -> "the translation's current mapping";
+            case CATALOGUE_CONTENT -> "the catalogue was confirmed again with other event types or ways";
+            default -> input;
+        };
+    }
+
+    /// @param states Survey states.
+    /// @return The digest of the kinds of event they found, as survey_feed counts them: their shape signatures, in
+    /// order, a shape whose text template widens known ones taken as those ([SurveyDoc#kindsOf]).
+    static String surveyDigest(final List<Map<String, Object>> states) {
+        // The kinds of event as survey_feed counts them: a known kind's template widened since is the same kind.
+        final Set<String> signatures = new TreeSet<>();
+        states.forEach(state -> JsonValues.mapOrEmpty(state.get("shapes")).forEach((signature, shape) ->
+                signatures.addAll(SurveyDoc.kindsOf(String.valueOf(signature), JsonValues.mapOrEmpty(shape)))));
+        return XsltCode.sha256(String.join("\n", signatures));
+    }
+
+    /// @param catalogue A catalogue, or null.
+    /// @return The digest of what it says: its event types, catch-all and scope, leaving out the counts a check
+    /// keeps on it (the shapes its catch-all caught, the feeds it was checked against), which a survey read on
+    /// changes; null for none.
+    static String catalogueDigest(final Catalogue catalogue) {
+        if (catalogue == null) {
+            return null;
+        }
+        final Map<String, Object> json = new LinkedHashMap<>(catalogue.toJson());
+        json.remove(Catalogue.CHECKED_FEEDS);
+        final Map<String, Object> catchAll = new LinkedHashMap<>(JsonValues.mapOrEmpty(json.get("catch_all")));
+        catchAll.remove("caught");
+        json.put("catch_all", catchAll);
+        return XsltCode.sha256(ToolJson.dumpsSortedKeys(json));
+    }
+
+    // Each input's digest now; an input that can't be read is left out.
+    private Map<String, String> now(final String build, final String pipelineUuid, final List<String> inputs) {
+        final Map<String, String> now = new LinkedHashMap<>();
+        for (final String input : inputs) {
+            switch (input) {
+                case SURVEY -> now.put(SURVEY, surveyDigest(surveyStates(build)));
+                case MAPPING -> now.put(MAPPING, mappingDigest(build));
+                case CATALOGUE_CONTENT -> NullSafe.consume(catalogueDigest(SourceNotes.catalogue(
+                        TranslationBuilds.notesInBuild(guardProvider.get(), documentAccess, build))),
+                        digest -> now.put(CATALOGUE_CONTENT, digest));
+                case CODE -> {
+                    if (pipelineUuid != null) {
+                        freshnessProvider.get().codeDigest(pipelineUuid).ifPresent(digest -> now.put(CODE, digest));
+                    }
+                }
+                default -> LOGGER.debug("Unknown input {}", input);
+            }
+        }
+        return now;
+    }
+
+    // The survey states of the build's survey docs.
+    private List<Map<String, Object>> surveyStates(final String build) {
+        return guardProvider.get().folderContents(build).stream()
+                .filter(doc -> DocumentationDoc.TYPE.equals(doc.type())
+                               && StroomBuildFacts.isSurvey(doc.name()))
+                .map(doc -> documentAccess.read(doc.docRef(), DocumentationDoc.class)
+                        .map(read -> SurveyDoc.readState(BuildRecords.bodyText(read)))
+                        .orElse(null))
+                .filter(state -> state != null)
+                .toList();
+    }
+
+    // The digest of the translation mappings the build's XSLTs keep, by XSLT.
+    private String mappingDigest(final String build) {
+        final Map<String, String> mappings = new TreeMap<>();
+        guardProvider.get().folderContents(build).stream()
+                .filter(doc -> XsltDoc.TYPE.equals(doc.type()))
+                .forEach(doc -> documentAccess.read(doc.docRef(), XsltDoc.class)
+                        .flatMap(xslt -> KeptMapping.readMapping(xslt.getDescription()))
+                        .filter(kept -> KeptMapping.TRANSLATION.equals(kept.kind()))
+                        .ifPresent(kept -> mappings.put(doc.uuid(), XsltCode.sha256(ToolJson.dumpsSortedKeys(
+                                kept.payload())))));
+        return XsltCode.sha256(mappings.toString());
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An input of an output that changed since it was made.
+    ///
+    /// @param input The input ([#SURVEY], [#CODE], [#MAPPING]).
+    /// @param said  It in words.
+    record Changed(String input, String said) {
+
+    }
+}

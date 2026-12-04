@@ -1,0 +1,421 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueOrder;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.TimelineRoles;
+import stroom.ai.impl.tools.catalogue.TypeIds;
+import stroom.ai.impl.tools.catalogue.Way;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
+import stroom.ai.impl.tools.generation.MappingError;
+import stroom.ai.impl.tools.generation.ModelReader;
+import stroom.ai.impl.tools.sample.ToolJson;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+
+/// The agent's proposals to a catalogue of event types (`catalogue_event_types` `proposals=`), applied by TypeId:
+/// `add` a new event type, `change` the keys given of one (the rest kept), `remove` one. The catalogue is never sent
+/// whole (seen: 304 kinds in one build). Each proposal is read laxly ([EventType#read]), and one that can't be
+/// applied (not read, a TypeId that isn't Verb-Object (a drop rule's that isn't a short label), an add of a TypeId
+/// already there, a change or remove of one not there, the user's basis claimed) is refused with why. A drop is the
+/// user's word only, relayed by the agent:
+/// an event type proposed with `drop: true` has the user's basis (`user_confirmed`), and is still put to the user in
+/// its form. An event type proposed or changed is the agent's until
+/// the user confirms it in a form: its status is `proposed` whatever the proposal says. The event types are kept in
+/// the catalogue's order, more specific first ([CatalogueOrder]); a catalogue whose event types change has its
+/// catch-all put to the user again, as what it takes has changed, unless the check finds no record shape uncatalogued
+/// it wasn't confirmed for (kept confirmed by catalogue_event_types: decided by the user 2026-11-27).
+final class CatalogueProposals {
+
+    /// A proposal's operation.
+    static final String OP = "op";
+    /// Adds an event type.
+    static final String ADD = "add";
+    /// Changes the keys given of an event type.
+    static final String CHANGE = "change";
+    /// Removes an event type.
+    static final String REMOVE = "remove";
+    /// A proposal's TypeId.
+    static final String TYPE_ID = "type_id";
+
+    // Said of a change or remove naming a TypeId the catalogue doesn't hold: plainly not recorded, and how to send it
+    // (seen in a PEGA chat, 2026-12-03: event types never recorded, sent as changes, were lost without the agent
+    // knowing).
+    private static final String NOT_IN_CATALOGUE_START = "'";
+    private static final String NOT_IN_CATALOGUE_END = "' is NOT in the catalogue (it was never recorded, or was "
+                                                       + "removed), so nothing of it is recorded: send it as op: add "
+                                                       + "with all its keys";
+    private static final List<String> OPS = List.of(ADD, CHANGE, REMOVE, CatalogueAcrossGroups.ADOPT);
+    private static final String STATUS = "status";
+    private static final String RECOGNISED_BY = "recognised_by";
+    // The most dropped ways a note shows of one event type.
+    private static final int MAX_DROPPED_SHOWN = 5;
+    private static final String BASIS = "basis";
+
+    private CatalogueProposals() {
+        // Static only.
+    }
+
+    /// @param catalogue The catalogue so far.
+    /// @param proposals The proposals, in the order given.
+    /// @return The catalogue with every proposal that could be applied, and those refused with why.
+    static Applied apply(final Catalogue catalogue, final List<Map<?, ?>> proposals) {
+        return apply(catalogue, proposals, Set.of());
+    }
+
+    /// As [#apply(Catalogue, List)], some of the proposals left out (refused for the problems they bring, say), the
+    /// others keeping their places among the proposals.
+    ///
+    /// @param catalogue The catalogue so far.
+    /// @param proposals The proposals, in the order given.
+    /// @param left      The places (from 0) of the proposals left out.
+    /// @return The catalogue with every other proposal that could be applied, those refused with why, and the TypeId
+    /// each applied proposal is of.
+    static Applied apply(final Catalogue catalogue, final List<Map<?, ?>> proposals, final Set<Integer> left) {
+        return apply(catalogue, proposals, left, List.of());
+    }
+
+    /// As [#apply(Catalogue, List, Set)], an `op: adopt` taking another source type group's event type of the feed
+    /// ([CatalogueAcrossGroups#adopted]) as the add it stands for.
+    ///
+    /// @param catalogue The catalogue so far.
+    /// @param proposals The proposals, in the order given.
+    /// @param left      The places (from 0) of the proposals left out.
+    /// @param others    The other source type groups' catalogues of the feed, for an adopt.
+    /// @return The catalogue with every other proposal that could be applied, those refused with why, and the TypeId
+    /// each applied proposal is of.
+    static Applied apply(final Catalogue catalogue,
+                         final List<Map<?, ?>> proposals,
+                         final Set<Integer> left,
+                         final List<GroupCatalogues.Other> others) {
+        final List<EventType> types = new ArrayList<>(catalogue.eventTypes());
+        final List<Refused> refused = new ArrayList<>();
+        final Map<Integer, String> appliedTypeIds = new LinkedHashMap<>();
+        boolean changed = false;
+        for (int i = 0; i < proposals.size(); i++) {
+            if (left.contains(i)) {
+                continue;
+            }
+            final Map<?, ?> proposal = proposals.get(i);
+            final String op = ToolText.str(proposal.get(OP)).strip().toLowerCase(Locale.ROOT);
+            final String typeId = text(proposal.get(TYPE_ID));
+            final int count = types.size();
+            final String why = switch (op) {
+                case ADD -> added(types, proposal);
+                case CHANGE -> changedIn(types, typeId, proposal);
+                case REMOVE -> removed(types, typeId);
+                case CatalogueAcrossGroups.ADOPT -> adoptedInto(types, proposal, others);
+                default -> "op is one of " + String.join(", ", OPS) + ", not '" + ToolText.str(proposal.get(OP))
+                           + "'";
+            };
+            if (why == null) {
+                changed = true;
+                // An add's TypeId as the catalogue holds it (a drop rule given none is named for it).
+                appliedTypeIds.put(i, (ADD.equals(op) || CatalogueAcrossGroups.ADOPT.equals(op))
+                                      && types.size() > count
+                        ? types.getLast().typeId()
+                        : typeId);
+            } else {
+                refused.add(new Refused(i, typeId, why));
+            }
+        }
+        if (!changed) {
+            return new Applied(catalogue, refused, appliedTypeIds);
+        }
+        final Catalogue.CatchAll catchAll = catalogue.catchAll().confirmed()
+                ? new Catalogue.CatchAll(EventType.PROPOSED, catalogue.catchAll().allowUnknown(),
+                catalogue.catchAll().translation())
+                : catalogue.catchAll();
+        return new Applied(new Catalogue(CatalogueOrder.ordered(types), catchAll, catalogue.scope(),
+                catalogue.checkedFeeds()), refused, appliedTypeIds);
+    }
+
+    /// The ways of recognising its records that a change's recognised_by dropped from each event type (decided by the
+    /// user 2026-12-03, eval case 140): a change replaces each key it gives, recognised_by the whole list, by design;
+    /// an agent sending only a new way loses the others without knowing it.
+    ///
+    /// @param before    The catalogue before the proposals.
+    /// @param after     The catalogue they made.
+    /// @param proposals The proposals.
+    /// @return A note per event type whose change dropped ways (none where none did), in the proposals' order.
+    static List<String> droppedWays(final Catalogue before, final Catalogue after, final List<Map<?, ?>> proposals) {
+        final List<String> out = new ArrayList<>();
+        final List<String> seen = new ArrayList<>();
+        for (final Map<?, ?> proposal : proposals) {
+            final String typeId = text(proposal.get(TYPE_ID));
+            if (!CHANGE.equalsIgnoreCase(ToolText.str(proposal.get(OP)).strip()) || typeId == null
+                || !proposal.containsKey(RECOGNISED_BY) || seen.contains(typeId.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            seen.add(typeId.toLowerCase(Locale.ROOT));
+            final int was = at(before.eventTypes(), typeId);
+            final int is = at(after.eventTypes(), typeId);
+            if (was < 0 || is < 0) {
+                continue;
+            }
+            final List<Way> had = before.eventTypes().get(was).recognisedBy();
+            final List<Map<String, Object>> has = after.eventTypes().get(is).recognisedBy().stream()
+                    .map(Way::toJson)
+                    .toList();
+            final List<Map<String, Object>> dropped = had.stream()
+                    .map(Way::toJson)
+                    .filter(way -> !has.contains(way))
+                    .toList();
+            if (!dropped.isEmpty()) {
+                out.add(after.eventTypes().get(is).typeId() + ": " + dropped.size() + " of its " + had.size()
+                        + " ways dropped by this change (send them in recognised_by to keep them): "
+                        + ToolJson.dumpsCompact(dropped.stream().limit(MAX_DROPPED_SHOWN).toList())
+                        + (dropped.size() > MAX_DROPPED_SHOWN
+                        ? " and " + (dropped.size() - MAX_DROPPED_SHOWN) + " more"
+                        : ""));
+            }
+        }
+        return out;
+    }
+
+    // An event type added; why not, or null.
+    private static String added(final List<EventType> types, final Map<?, ?> proposal) {
+        final Map<String, Object> json = keys(proposal);
+        final String claimed = claimedBasis(json);
+        if (claimed != null) {
+            return claimed;
+        }
+        json.put(STATUS, EventType.PROPOSED);
+        dropsAsTheUsers(json);
+        rolesAsGiven(json);
+        final ModelReader reader = new ModelReader();
+        final EventType read = EventType.read(reader, json, List.of());
+        if (read == null || !reader.errors().isEmpty()) {
+            return said(reader.errors());
+        }
+        // A drop rule writes no event: its TypeId a plain label, its title's (or its description's first words)
+        // where none is given (seen in testing: 'Drop-PEGAOperational' made up to pass as Verb-Object).
+        final EventType type = read.typeId() == null || read.typeId().isBlank()
+                ? read.withTypeId(TypeIds.defaultFor(read))
+                : read;
+        final String problem = type.drop()
+                ? TypeIds.dropProblem(type.typeId())
+                : TypeIds.problem(type.typeId());
+        if (problem != null) {
+            return problem;
+        }
+        if (at(types, type.typeId()) >= 0) {
+            return "type_id '" + type.typeId() + "' is already in the catalogue (each event type has its own): "
+                   + "op: change changes it; another event type needs another TypeId";
+        }
+        types.add(type);
+        return null;
+    }
+
+    // Another group's event type adopted, with the proposal's own keys over it; why not, or null.
+    private static String adoptedInto(final List<EventType> types,
+                                      final Map<?, ?> proposal,
+                                      final List<GroupCatalogues.Other> others) {
+        try {
+            return added(types, CatalogueAcrossGroups.adopted(proposal, others));
+        } catch (final IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
+    // An event type's keys changed, those not given kept; why not, or null.
+    private static String changedIn(final List<EventType> types, final String typeId, final Map<?, ?> proposal) {
+        final int at = at(types, typeId);
+        if (at < 0) {
+            return missing(typeId);
+        }
+        final Map<String, Object> given = keys(proposal);
+        final String claimed = claimedBasis(given);
+        if (claimed != null) {
+            return claimed;
+        }
+        given.remove(TYPE_ID);
+        given.remove(STATUS);
+        final EventType existing = types.get(at);
+        final Map<String, Object> json = new LinkedHashMap<>(existing.toJson());
+        json.putAll(given);
+        dropsAsTheUsers(json);
+        if (given.containsKey(EventType.TIMELINE_ROLE)) {
+            rolesAsGiven(json);
+        }
+        final ModelReader reader = new ModelReader();
+        final EventType read = EventType.read(reader, json, List.of());
+        if (read == null || !reader.errors().isEmpty()) {
+            return said(reader.errors());
+        }
+        // Changed, it is the agent's again until the user confirms it; the same as it was, it stays as it was.
+        final Map<String, Object> proposed = new LinkedHashMap<>(read.toJson());
+        proposed.put(STATUS, existing.status());
+        final boolean same = Objects.equals(proposed, existing.toJson());
+        json.put(STATUS, same
+                ? existing.status()
+                : EventType.PROPOSED);
+        types.set(at, EventType.read(new ModelReader(), json, List.of()));
+        return null;
+    }
+
+    // An event type removed; why not, or null.
+    private static String removed(final List<EventType> types, final String typeId) {
+        final int at = at(types, typeId);
+        if (at < 0) {
+            return missing(typeId);
+        }
+        types.remove(at);
+        return null;
+    }
+
+    private static String missing(final String typeId) {
+        return typeId == null
+                ? "give type_id: the event type the proposal is of"
+                : NOT_IN_CATALOGUE_START + typeId + NOT_IN_CATALOGUE_END;
+    }
+
+    // A timeline role a proposal gives is the user's answer (asked in the set's form): kept as given, never filled in
+    // again from the schema.
+    private static void rolesAsGiven(final Map<String, Object> json) {
+        if (json.get(EventType.TIMELINE_ROLE) != null) {
+            json.put(EventType.TIMELINE_ROLE_FROM, TimelineRoles.FROM_GIVEN);
+        } else {
+            json.remove(EventType.TIMELINE_ROLE_FROM);
+        }
+    }
+
+    // A drop is the user's word: its basis the user's.
+    private static void dropsAsTheUsers(final Map<String, Object> json) {
+        if (isDrop(json)) {
+            json.put(BASIS, EventType.USER_CONFIRMED);
+        }
+    }
+
+    private static boolean isDrop(final Map<String, Object> json) {
+        return Boolean.TRUE.equals(json.get("drop")) || "true".equalsIgnoreCase(String.valueOf(json.get("drop")));
+    }
+
+    // The user's basis is given only by the user's form (or with the user's drop): never in another proposal.
+    private static String claimedBasis(final Map<String, Object> json) {
+        return EventType.USER_CONFIRMED.equals(json.get(BASIS)) && !isDrop(json)
+                ? "basis user_confirmed is the user's, given when they confirm an event type in its form: propose it "
+                  + "as agent_knowledge, documentation or draft"
+                : null;
+    }
+
+    // The proposal's keys, as the catalogue holds them: all but op.
+    private static Map<String, Object> keys(final Map<?, ?> proposal) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        proposal.forEach((key, value) -> {
+            if (!OP.equals(String.valueOf(key))) {
+                out.put(String.valueOf(key), value);
+            }
+        });
+        return out;
+    }
+
+    // Where the event type of a TypeId is, compared ignoring case (as titles are); -1 when it isn't there.
+    private static int at(final List<EventType> types, final String typeId) {
+        if (typeId == null) {
+            return -1;
+        }
+        for (int i = 0; i < types.size(); i++) {
+            if (typeId.equalsIgnoreCase(types.get(i).typeId())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static String said(final List<MappingError> errors) {
+        final List<String> out = new ArrayList<>();
+        errors.forEach(error -> out.add((error.dotted().isEmpty()
+                ? ""
+                : error.dotted() + ": ") + error.message()));
+        return out.isEmpty()
+                ? "it can't be read as an event type"
+                : String.join("; ", out);
+    }
+
+    private static String text(final Object value) {
+        return value == null || ToolText.str(value).isBlank()
+                ? null
+                : ToolText.str(value).strip();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The proposals applied.
+    ///
+    /// @param catalogue The catalogue with those that could be applied.
+    /// @param refused   Those that couldn't, with why.
+    /// @param typeIds   The TypeId each applied proposal is of, by its place among the proposals.
+    record Applied(Catalogue catalogue, List<Refused> refused, Map<Integer, String> typeIds) {
+
+        /// Checks the parts given.
+        Applied {
+            refused = List.copyOf(refused);
+            typeIds = Collections.unmodifiableMap(new TreeMap<>(typeIds));
+        }
+
+        /// @param catalogue The catalogue with those that could be applied.
+        /// @param refused   Those that couldn't, with why.
+        Applied(final Catalogue catalogue, final List<Refused> refused) {
+            this(catalogue, refused, Map.of());
+        }
+
+        /// @return The TypeIds of the change and remove proposals refused because the catalogue doesn't hold them.
+        List<String> notInCatalogue() {
+            return refused.stream()
+                    .filter(one -> one.typeId() != null && one.why().endsWith(NOT_IN_CATALOGUE_END))
+                    .map(Refused::typeId)
+                    .toList();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A proposal that couldn't be applied.
+    ///
+    /// @param index  Its place among the proposals, from 0.
+    /// @param typeId Its TypeId, or null when it gave none.
+    /// @param why    Why.
+    record Refused(int index, String typeId, String why) {
+
+        /// @return It as JSON.
+        Map<String, Object> toJson() {
+            final Map<String, Object> out = new LinkedHashMap<>();
+            out.put("proposal", index);
+            if (typeId != null) {
+                out.put(TYPE_ID, typeId);
+            }
+            out.put("why", why);
+            return out;
+        }
+    }
+}

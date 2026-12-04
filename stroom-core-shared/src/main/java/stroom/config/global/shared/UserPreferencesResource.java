@@ -17,6 +17,7 @@
 package stroom.config.global.shared;
 
 import stroom.ui.config.shared.UserPreferences;
+import stroom.ui.config.shared.UserPreferencesSectionRequest;
 import stroom.util.shared.ResourcePaths;
 import stroom.util.shared.RestResource;
 
@@ -45,6 +46,15 @@ public interface UserPreferencesResource
             operationId = "fetchUserPreferences")
     UserPreferences fetch();
 
+    /// @return The default preferences: for each one, the default set by an administrator, else the built-in one.
+    ///         The Stroom AI settings are not among them, as their defaults are kept in the Stroom AI configuration.
+    @GET
+    @Path("default")
+    @Operation(
+            summary = "Fetch the default user preferences.",
+            operationId = "fetchDefaultUserPreferences")
+    UserPreferences fetchDefault();
+
     @POST
     @Operation(
             summary = "Update user preferences",
@@ -64,4 +74,42 @@ public interface UserPreferencesResource
             summary = "Resets preferences to the defaults",
             operationId = "resetToDefaultUserPreferences")
     UserPreferences resetToDefaultUserPreferences();
+
+    /// Makes the values of one section of the preferences given the default for everyone who has not chosen
+    /// their own, leaving the other sections' defaults as they are. The caller's own values of that section are
+    /// cleared, as they are now the default. Needs the Manage Properties permission. Not for the Stroom AI
+    /// section, whose defaults are kept in the Stroom AI configuration.
+    ///
+    /// @param request The section, and the preferences to take its values from.
+    /// @return The caller's preferences afterwards.
+    @POST
+    @Path("setSectionAsDefault")
+    @Operation(
+            summary = "Sets one section of the default preferences for all users",
+            operationId = "setUserPreferencesSectionAsDefault")
+    UserPreferences setSectionAsDefault(UserPreferencesSectionRequest request);
+
+    /// Clears the caller's own values of one section of the preferences, so that they follow the default,
+    /// leaving their other sections as they are.
+    ///
+    /// @param request The section.
+    /// @return The caller's preferences afterwards.
+    @POST
+    @Path("resetSectionToDefault")
+    @Operation(
+            summary = "Resets one section of the user's preferences to the default",
+            operationId = "resetUserPreferencesSectionToDefault")
+    UserPreferences resetSectionToDefault(UserPreferencesSectionRequest request);
+
+    /// Clears every user's own values of one section of the preferences, so that everyone follows the default
+    /// for it, leaving their other sections as they are. Needs the Manage Properties permission.
+    ///
+    /// @param request The section.
+    /// @return How many users' preference records were changed.
+    @POST
+    @Path("resetSectionForAllUsers")
+    @Operation(
+            summary = "Resets one section of every user's preferences to the default",
+            operationId = "resetUserPreferencesSectionForAllUsers")
+    Integer resetSectionForAllUsers(UserPreferencesSectionRequest request);
 }

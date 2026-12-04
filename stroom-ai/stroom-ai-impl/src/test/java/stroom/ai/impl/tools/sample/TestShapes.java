@@ -1,0 +1,665 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.ai.impl.tools.sample;
+
+import stroom.ai.impl.tools.ToolRefusal;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class TestShapes {
+
+    @Test
+    void aKindFieldInsideAHeldJsonStringSignsTheRecordsByItsValue() {
+        final Shapes shapes = new Shapes();
+        shapes.useKindFields(List.of("event.logger_name"));
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(IntStream.range(0, 4)
+                .mapToObj(i -> "{\"host\": \"h\", \"event\": \"{\\\"logger_name\\\": \\\"L" + (i % 2)
+                               + "\\\"}\"}")
+                .collect(Collectors.joining("\n")));
+
+        assertThat(shapes.signature(chunk, 0)).isEqualTo("fields:event,host | event.logger_name=L0");
+        assertThat(shapes.signature(chunk, 1)).isEqualTo("fields:event,host | event.logger_name=L1");
+    }
+
+    @Test
+    void aRecordPreparedBeforehandIsSignedAsItWouldBeWhenAdded() {
+        final RecordSplitter.Chunk json = RecordSplitter.split(IntStream.range(0, 6)
+                .mapToObj(i -> "{\"action\": \"a" + (i % 3) + "\", \"user\": \"u" + i + "\"}")
+                .collect(Collectors.joining("\n")));
+        final Shapes prepared = new Shapes();
+        final Shapes direct = new Shapes();
+        final Map<Integer, Shapes.Prepared> before = prepared.prepare(json, List.of(0, 1, 2, 3, 4, 5), null);
+        for (int i = 0; i < 6; i++) {
+            assertThat(before.get(i).signature()).isEqualTo(direct.signature(json, i));
+            prepared.add(json, i, 1L, 0, 0, before.get(i));
+            direct.add(json, i, 1L, 0, 0);
+        }
+        assertThat(prepared.shapes()).isEqualTo(direct.shapes());
+
+        // A text template widens with the records before it: never signed beforehand.
+        final RecordSplitter.Chunk text = RecordSplitter.split("Accepted password for alice from 10.0.0.1\n"
+                                                               + "Accepted password for bob from 10.0.0.2\n");
+        assertThat(new Shapes().prepare(text, List.of(0, 1), null).values())
+                .allSatisfy(one -> assertThat(one.signature()).isNull());
+    }
+
+    @Test
+    void aPartWhoseRecordsHoldNoneOfTheKindFieldsIsSignedByItsOwnNames() {
+        // A feed of JSON arrays and delimited lines (decided 2026-12-04: each part signed within its own format):
+        // the JSON records' kind field is no column of the delimited lines.
+        final Shapes shapes = new Shapes();
+        shapes.useKindFields(List.of("action"));
+        final RecordSplitter.Chunk json = RecordSplitter.split("{\"action\": \"login\", \"user\": \"u1\"}\n"
+                                                               + "{\"action\": \"logout\", \"user\": \"u2\"}\n");
+        final RecordSplitter.Chunk delimited = RecordSplitter.split(IntStream.range(0, 12)
+                .mapToObj(i -> "u" + i + ";AU" + (i % 3))
+                .collect(Collectors.joining("\n", "User;Event\n", "\n")));
+
+        assertThat(shapes.signature(json, 0)).endsWith("| action=login");
+        assertThat(shapes.signature(delimited, 0)).isEqualTo("row:Event=AU0");
+        assertThat(shapes.prepare(delimited, List.of(1), null).get(1).signature()).isEqualTo("row:Event=AU1");
+    }
+
+    private static final String SSH = """
+            <38>1 2026-09-28T13:00:00.000Z bastion sshd 812 - - Accepted publickey for frank from 192.0.2.44 port \
+            50122 ssh2
+            <38>1 2026-09-28T13:02:10.000Z bastion sshd 815 - - Failed password for invalid user admin from \
+            192.0.2.99 port 40022 ssh2
+            <38>1 2026-09-28T13:04:55.000Z bastion sshd 820 - - Accepted password for grace from 192.0.2.45 port \
+            50410 ssh2
+            <38>1 2026-09-28T13:05:00.000Z bastion sshd 821 - - Accepted password for henry from 192.0.2.46 port \
+            50411 ssh2""";
+
+    private static Shapes shapesOf(final RecordSplitter.Chunk chunk, final List<String> known) {
+        final Shapes shapes = new Shapes(known, 2);
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1);
+        }
+        return shapes;
+    }
+
+    private static Shapes shapesOf(final String text) {
+        return shapesOf(RecordSplitter.split(text), List.of());
+    }
+
+    private static Map<String, Integer> counts(final Shapes shapes) {
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        shapes.shapes().forEach((signature, shape) -> counts.put(signature, (Integer) shape.get("count")));
+        return counts;
+    }
+
+    private static String json(final Object... records) {
+        return ToolJson.dumps(List.of(records));
+    }
+
+    @Test
+    void aTemplateWidensAnotherWhereItHasAMergedWordForOneOfItsWords() {
+        final String root = "text:CRON|session opened for user root by <n>";
+
+        assertThat(Shapes.widens("text:CRON|session opened for user <*> by <n>", root)).isTrue();
+        assertThat(Shapes.widens("text:CRON|session <*> for user <*> by <n>", root)).isTrue();
+        // Not itself, not the other way round, not another word, nor another length.
+        assertThat(Shapes.widens(root, root)).isFalse();
+        assertThat(Shapes.widens(root, "text:CRON|session opened for user <*> by <n>")).isFalse();
+        assertThat(Shapes.widens("text:CRON|session closed for user <*> by <n>", root)).isFalse();
+        assertThat(Shapes.widens("text:CRON|session opened for user <*> by <n> now", root)).isFalse();
+        assertThat(Shapes.widens(null, root)).isFalse();
+    }
+
+    @Test
+    void syslogMessagesGroupByTemplateAcrossUsers() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(SSH);
+
+        final Shapes shapes = shapesOf(chunk, List.of());
+
+        assertThat(chunk.format()).isEqualTo("syslog rfc5424");
+        final Map<String, Integer> templates = new LinkedHashMap<>();
+        counts(shapes).forEach((signature, count) -> templates.put(signature.split("\\|", 2)[1], count));
+        assertThat(templates).isEqualTo(Map.of("Accepted <*> for <*> from <ip> port <n> <n>", 3,
+                "Failed password for invalid user admin from <ip> port <n> <n>", 1));
+    }
+
+    @Test
+    void linesDifferingInABracketedLabelAreShapesOfTheirOwn() {
+        // Seen in testing (2026-11-12): a mail gateway's [SEGTrap], [SEGDeliver] and [SEGQuarantine] lines, 89% of
+        // its records, surveyed as one shape, the label a wildcard.
+        final String lines = String.join("\n",
+                "Nov  9 00:02:23 svr01.example.com msw 2026-11-09 00:01:23.1 [1080890] [required] [SEGTrap] "
+                + "id=\"q1\"; subject=\"Test\"; recipients=\"a@x.com\"",
+                "Nov  9 00:02:24 svr01.example.com msw 2026-11-09 00:01:24.1 [1080891] [required] [SEGDeliver] "
+                + "id=\"q2\"; subject=\"Test\"; recipients=\"a@x.com\"",
+                "Nov  9 00:02:25 svr01.example.com msw 2026-11-09 00:01:25.1 [1080892] [required] [SEGTrap] "
+                + "id=\"q3\"; subject=\"Other\"; recipients=\"b@x.com\"",
+                "Nov  9 00:02:26 svr01.example.com msw 2026-11-09 00:01:26.1 [1080893] [required] [SEGQuarantine] "
+                + "id=\"q4\"; subject=\"Test\"; recipients=\"a@x.com\"") + "\n";
+
+        final Map<String, Integer> counts = counts(shapesOf(lines));
+
+        assertThat(counts.keySet()).hasSize(3).noneMatch(signature -> signature.contains(Shapes.WILD + " id="));
+        assertThat(counts.keySet()).anyMatch(signature -> signature.contains("[SEGTrap]"))
+                .anyMatch(signature -> signature.contains("[SEGDeliver]"))
+                .anyMatch(signature -> signature.contains("[SEGQuarantine]"));
+    }
+
+    @Test
+    void aPartsFieldsAreLaidOverItsRecordsForTheScopeAndTheSourceValuesNeverForTheirShapes() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split("{\"a\": \"x\", \"action\": \"login\"}\n"
+                                                                + "{\"a\": \"y\", \"action\": \"login\"}\n");
+        final Shapes plain = new Shapes();
+        plain.add(chunk, 0, 1L, 0);
+        final Shapes shapes = new Shapes();
+        final Map<String, Object> seen = new LinkedHashMap<>();
+        shapes.observe((parsed, text, format, stream, part, record, observed) -> seen.put(stream + ":" + part,
+                parsed.get("meta:Role")));
+        shapes.keepSourceValues(parsed -> SourceTypeFields.valueOf(parsed, "meta:Role"));
+        shapes.usePartFields((stream, part) -> part == 0
+                ? Map.of("meta:Role", "Directory")
+                : Map.of());
+        shapes.scope(parsed -> "Directory".equals(SourceTypeFields.valueOf(parsed, "meta:Role")));
+
+        shapes.at(1L, 1);
+        assertThat(shapes.inScope(chunk, 0)).isFalse();
+        shapes.at(1L, 0);
+        assertThat(shapes.inScope(chunk, 0)).isTrue();
+        shapes.add(chunk, 0, 1L, 0);
+        shapes.add(chunk, 1, 1L, 1);
+
+        assertThat(shapes.passedOver()).isEqualTo(1);
+        assertThat(seen).containsEntry("1:0", "Directory").containsEntry("1:1", null);
+        // Signed as its records are, the part's field no field of theirs.
+        assertThat(shapes.shapes().keySet()).isEqualTo(plain.shapes().keySet());
+        assertThat(shapes.shapes().values()).singleElement().satisfies(shape -> assertThat(shape)
+                .containsEntry(Shapes.SOURCE_VALUES, List.of("Directory")));
+    }
+
+    @Test
+    void maskingHidesVariableParts() {
+        assertThat(Shapes.mask("user \"Bob Smith\" from 10.1.2.3:443 took 250ms id 0x1f2e3d4c5b6a7980"))
+                .containsExactly("user", "<s>", "from", "<ip>", "took", "<n>", "id", "<hex>");
+    }
+
+    @Test
+    void jsonGroupsByFieldsAndNamingValues() {
+        final String text = json(SampleProfiler.map("ts", "t", "user", "a", "action", "login"),
+                SampleProfiler.map("ts", "t", "user", "b", "action", "login"),
+                SampleProfiler.map("ts", "t", "user", "a", "action", "logout"),
+                SampleProfiler.map("ts", "t", "path", "/x", "action", "read"));
+
+        final Shapes shapes = shapesOf(text);
+
+        assertThat(shapes.shapes()).hasSize(3);
+        assertThat(shapes.shapes().get("fields:action,ts,user | action=login")).containsEntry("count", 2);
+    }
+
+    // Syslog shipped as JSON, whose body is an app prefix, a byte order mark and a JSON log record.
+    private static Map<String, Object> wrapped(final String logger, final String message, final String host) {
+        final Map<String, Object> record = SampleProfiler.map("timestamp", "t", "loggerName", logger, "level",
+                "INFO", "message", message);
+        return SampleProfiler.map("timestamp", "t", "hostname", host, "facility", 1L, "severity", 6L, "priority",
+                14L, "version", 1L, "body", "keycloak 1234 " + logger + " - ﻿" + ToolJson.dumps(record));
+    }
+
+    @Test
+    void wrappedMessagesAreUnwrappedToTheKindOfEvent() {
+        final String text = json(
+                wrapped("org.keycloak.events", "type=\"LOGIN\", realmId=r1, userId=u1, ipAddress=192.0.2.1", "kc-1"),
+                wrapped("org.keycloak.events", "type=\"LOGIN\", realmId=r1, userId=u2, ipAddress=192.0.2.2", "kc-2"),
+                wrapped("org.keycloak.events", "type=\"LOGIN_ERROR\", realmId=r1, error=\"invalid_user_credentials\"",
+                        "kc-1"),
+                wrapped("org.infinispan.CLUSTER", "ISPN000094: Received new cluster view 42", "kc-1"),
+                wrapped("org.infinispan.CLUSTER", "ISPN000094: Received new cluster view 43", "kc-1"));
+
+        final Map<String, Integer> kinds = new LinkedHashMap<>();
+        counts(shapesOf(text)).forEach((signature, count) -> kinds.put(signature.split(" > body: ", 2)[1], count));
+
+        final String prefix = "json:level,loggerName,message,timestamp | ";
+        assertThat(kinds).isEqualTo(Map.of(
+                prefix + "loggerName=org.keycloak.events > message: kv:type=LOGIN", 2,
+                prefix + "loggerName=org.keycloak.events > message: kv:type=LOGIN_ERROR", 1,
+                // A logger names these, so their free text isn't split further.
+                prefix + "loggerName=org.infinispan.CLUSTER", 2));
+    }
+
+    @Test
+    void freeTextBodiesAreMaskedWhenNothingElseNamesThem() {
+        final String text = json(SampleProfiler.map("host", "a", "message", "Accepted password for frank from "
+                                                                            + "192.0.2.44"),
+                SampleProfiler.map("host", "b", "message", "Accepted password for grace from 192.0.2.45"),
+                SampleProfiler.map("host", "a", "message", "Disk /dev/sda1 is 91% full"));
+
+        final Shapes shapes = shapesOf(text);
+
+        assertThat(counts(shapes).values()).containsExactlyInAnyOrder(1, 2);
+        assertThat(shapes.shapes()).containsKey("fields:host,message > message: text:|Accepted password for <*> "
+                                                + "from <ip>");
+    }
+
+    @Test
+    void delimitedGroupsByNamingOrLowVarietyColumns() {
+        final String named = "time,user,action\n" + IntStream.range(0, 8)
+                .mapToObj(i -> "2026-09-28 08:0" + i + ":00,u" + i + "," + "abababab".charAt(i))
+                .collect(Collectors.joining("\n"));
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(named);
+
+        final Shapes shapes = shapesOf(chunk, List.of());
+
+        assertThat(chunk.namingColumns()).containsExactly("action");
+        assertThat(shapes.shapes().keySet()).containsExactlyInAnyOrder("row:action=a", "row:action=b");
+        final List<String> rows = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            rows.add("2026-09-28T16:0" + i + ":00Z,user" + i + "," + (i % 2 == 0
+                    ? "usb"
+                    : "net") + ",/src,/dst");
+        }
+        final RecordSplitter.Chunk unnamed = RecordSplitter.split(String.join("\n", rows));
+        assertThat(unnamed.header()).isNull();
+        assertThat(unnamed.namingColumns()).isNotEmpty();
+        assertThat(shapesOf(unnamed, List.of()).shapes()).hasSize(2);
+    }
+
+    @Test
+    void xmlAndKeyValueRecords() {
+        final RecordSplitter.Chunk xml = RecordSplitter.split("<audit xmlns=\"urn:x\"><entry><op>read</op><path>/a"
+                                                              + "</path></entry><entry><op>delete</op><path>/b"
+                                                              + "</path></entry><entry><op>read</op><path>/c</path>"
+                                                              + "</entry></audit>");
+
+        assertThat(xml.format()).isEqualTo("xml");
+        assertThat(shapesOf(xml, List.of()).shapes()).hasSize(2);
+        final String kv = IntStream.range(0, 3).mapToObj(i -> "2026-09-28T15:00:0" + i + "Z fw01 action="
+                                                              + List.of("allow", "deny", "allow").get(i)
+                                                              + " src=10.0.0." + i + " dst=8.8.8.8 dport=53")
+                .collect(Collectors.joining("\n"));
+        final RecordSplitter.Chunk pairs = RecordSplitter.split(kv);
+        assertThat(pairs.format()).isEqualTo("key=value");
+        assertThat(shapesOf(pairs, List.of()).shapes()).hasSize(2);
+    }
+
+    @Test
+    void knownShapesAreRecognised() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(SSH);
+        final List<String> known = new ArrayList<>(shapesOf(chunk, List.of()).shapes().keySet());
+
+        final Shapes again = shapesOf(chunk, known);
+
+        assertThat(again.shapes().values()).allMatch(shape -> (boolean) shape.get("known"));
+    }
+
+    @Test
+    void theKindOfEventInsideFreeTextIsReadByItsNamingPairs() {
+        // Seen in production: Secret Server's audit events, every one an identical Windows event but for the
+        // message in Data ("Event: [User] Action: [Login]"); the survey found one kind of event where there were
+        // 32.
+        final String line = "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><System><EventID>"
+                            + "1000</EventID></System><EventData><Data>Sep 27 2026 23:48:10 - User: domain.com\\"
+                            + "Patel, Priya - [[SecretServer]] Event: [%s] Action: [%s] By User: domain.com\\"
+                            + "priya.patel (Item Id: 219); Source IP: 192.0.2.45</Data></EventData></Event>";
+        final List<String> lines = new ArrayList<>();
+        for (final String[] kind : List.of(new String[]{"User", "Login"}, new String[]{"User", "Login Failed"},
+                new String[]{"Secret", "View"}, new String[]{"User", "Login"})) {
+            lines.add(String.format(line, kind[0], kind[1]));
+        }
+
+        final Map<String, Integer> found = counts(shapesOf(String.join("\n", lines)));
+
+        assertThat(found).hasSize(3);
+        assertThat(found.keySet()).anyMatch(k -> k.endsWith("Data: kv:Action=Login Failed, Event=User"));
+        // Free text that names nothing isn't masked into a shape of its own (only a field named as a message is).
+        final String plain = IntStream.range(0, 3).mapToObj(n -> "<Event><Id>1</Id><Data>The quick brown fox "
+                                                                 + "number " + n + " jumped over the lazy dog</Data>"
+                                                                 + "</Event>")
+                .collect(Collectors.joining("\n"));
+        assertThat(shapesOf(plain).shapes().keySet()).containsExactly("fields:Data,Id");
+    }
+
+    @Test
+    void cefRecordsAreGroupedByTheirHeader() {
+        // Masked as text, CEF lines of 5 kinds came out as 3 shapes, one per count of extension keys, the signature
+        // ids masked as numbers.
+        final List<String[]> kinds = List.of(new String[]{"1001", "User authenticated"},
+                new String[]{"1002", "Authentication failed"}, new String[]{"2001", "Web request allowed \\| proxy"});
+        final List<String> lines = new ArrayList<>();
+        for (int n = 0; n < 12; n++) {
+            final String[] kind = kinds.get(n % 3);
+            lines.add(String.format("<134>Oct  2 09:00:%02d swg01 CEF:0|Acme|SecureGateway|5.2|%s|%s|3|suser=u%d ",
+                    n, kind[0], kind[1], n) + IntStream.range(0, n % 4).mapToObj(i -> "k" + i + "=v")
+                              .collect(Collectors.joining(" ")));
+        }
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(String.join("\n", lines));
+
+        assertThat(chunk.format()).isEqualTo("cef");
+        assertThat(shapesOf(chunk, List.of()).shapes().keySet()).containsExactlyInAnyOrder(
+                "cef:Acme|SecureGateway|1001|User authenticated", "cef:Acme|SecureGateway|1002|Authentication failed",
+                "cef:Acme|SecureGateway|2001|Web request allowed | proxy");
+        assertThat(Shapes.cefHeader("no header here")).isNull();
+        assertThat(Shapes.cefHeader("CEF:0|Acme|only|three")).isNull();
+    }
+
+    static List<String> pythonSurveyed() {
+        return List.copyOf(SampleFixtures.pythonSurvey().keySet());
+    }
+
+    @ParameterizedTest
+    @MethodSource("pythonSurveyed")
+    void everySampleIsProfiledSplitAndSurveyedAsRecorded(final String name) {
+        // The recorded results, over the formats sources send, the evaluation cases' samples and the heads of
+        // each a survey of a big stream reads: the same formats, records and kinds of event.
+        final Map<String, Object> python = SampleFixtures.pythonSurvey().get(name);
+        final String text = SampleFixtures.corpusText(name);
+        final boolean truncated = name.endsWith(":head");
+
+        if (python.containsKey("profile_format")) {
+            final Map<String, Object> profile = SampleProfiler.profile(text);
+            assertThat(profile.get("format")).as(name).isEqualTo(python.get("profile_format"));
+            assertThat(String.valueOf(profile.get("records"))).as(name)
+                    .isEqualTo(String.valueOf(python.get("profile_records")));
+        } else {
+            // Text that starts as JSON and isn't: refused, as recorded.
+            assertThatThrownBy(() -> SampleProfiler.profile(text)).as(name).isInstanceOf(ToolRefusal.class);
+        }
+        if (!python.containsKey("split_format")) {
+            // A JSON line among JSON lines that doesn't parse: the split fails, and the survey says it couldn't
+            // split the part.
+            assertThatThrownBy(() -> RecordSplitter.split(text, RecordSplitter.MAX_RECORDS, truncated)).as(name)
+                    .isInstanceOf(RuntimeException.class);
+            return;
+        }
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text, RecordSplitter.MAX_RECORDS, truncated);
+        assertThat(chunk.format()).as(name).isEqualTo(python.get("split_format"));
+        assertThat((long) chunk.records().size()).as(name).isEqualTo(python.get("split_records"));
+        if (python.containsKey("shapes")) {
+            final Map<String, Object> shapes = new LinkedHashMap<>();
+            shapesOf(chunk, List.of()).shapes().forEach((signature, shape) -> shapes.put(signature,
+                    ((Integer) shape.get("count")).longValue()));
+            assertThat(shapes).as(name).isEqualTo(python.get("shapes"));
+        }
+    }
+
+    @Test
+    void examplesSayWhereTheyAreAndShareIsAPercentage() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split("{\"a\": 1}\n{\"a\": 2}\n{\"a\": 3}\n");
+        final Shapes shapes = new Shapes(List.of(), 2);
+        assertThat(shapes.add(chunk, 0, 7, 1)).isTrue();
+        assertThat(shapes.add(chunk, 1, 7, 1)).isFalse();
+        shapes.add(chunk, 2, 8, 1);
+
+        final Map<String, Object> shape = shapes.shapes().get("fields:a");
+
+        assertThat(shape).containsEntry("count", 3).containsEntry("streams", List.of(7L, 8L));
+        assertThat((List<?>) shape.get("examples")).hasSize(2);
+        assertThat(((Map<?, ?>) ((List<?>) shape.get("examples")).get(1)).get("location"))
+                .isEqualTo(SampleProfiler.map("stream", 7L, "part", 1, "record", 1));
+        assertThat(Shapes.share(Map.of("a", 2, "b", 1), "a")).isEqualTo(66.7);
+        assertThat(Shapes.share(Map.of(), "a")).isEqualTo(0.0);
+    }
+
+    @Test
+    void aRelayedLineIsSignedByTheSourcesOwnProgram() {
+        // A relay's header before each source's line: signed by the source's program, not the relay's whole line.
+        final String text = SSH.lines()
+                .map(line -> "<13>Nov  9 10:00:01 relay01 " + line)
+                .collect(Collectors.joining("\n"));
+
+        final Map<String, Integer> counts = counts(shapesOf(text));
+
+        assertThat(counts.keySet()).allSatisfy(signature -> assertThat(signature).startsWith("text:sshd|"));
+        assertThat(counts.values()).containsExactlyInAnyOrder(3, 1);
+    }
+
+    @Test
+    void aMessageFieldHoldingTheEndOfAnRfc5424HeaderIsSignedByItsAppAndMessage() {
+        // A shipper's JSON: the header read up to the host, the rest one value, with no naming pairs in it.
+        final String text = json(
+                SampleProfiler.map("timestamp", "t", "hostname", "h", "body",
+                        "mailer 11886 - [journald PRIORITY=\"6\" _PID=\"11886\"] delivered 3 messages to alice"),
+                SampleProfiler.map("timestamp", "t", "hostname", "h", "body",
+                        "mailer 11890 - [journald PRIORITY=\"6\" _PID=\"11890\"] delivered 12 messages to bob"),
+                SampleProfiler.map("timestamp", "t", "hostname", "h", "body",
+                        "indexer 11892 - [journald PRIORITY=\"6\" _PID=\"11892\"] indexed 40 messages"));
+
+        final Map<String, Integer> counts = counts(shapesOf(text));
+
+        assertThat(counts).hasSize(2);
+        assertThat(counts.keySet()).anySatisfy(signature -> assertThat(signature)
+                .endsWith("body: text:mailer|delivered <n> messages to <*>"));
+    }
+
+    @Test
+    void jsonEncodedTwiceIsSignedAsJson() {
+        final String text = json(
+                SampleProfiler.map("ts", "t", "message", ToolJson.dumps(ToolJson.dumps(SampleProfiler.map(
+                        "action", "login", "user", "a")))),
+                SampleProfiler.map("ts", "t", "message", ToolJson.dumps(ToolJson.dumps(SampleProfiler.map(
+                        "action", "logout", "user", "b")))));
+
+        assertThat(counts(shapesOf(text)).keySet()).containsExactlyInAnyOrder(
+                "fields:message,ts > message: json:action,user | action=login",
+                "fields:message,ts > message: json:action,user | action=logout");
+    }
+
+    @Test
+    void kindFieldsChosenOnceSignEveryPartAlike() {
+        // Seen in testing: a CSV mail log's kind columns chosen afresh in each part (msg_act; then msg_act with
+        // direction; then none, past eight values), 16 kinds from 3, and the survey never covered.
+        final Shapes shapes = new Shapes(List.of(), 1);
+        shapes.useKindFields(List.of("msg_act"));
+        addAll(shapes, csv(i -> List.of("allow", "quarantine", "reject").get(i % 3), i -> "inbound"));
+        addAll(shapes, csv(i -> List.of("allow", "quarantine", "reject").get(i % 3),
+                i -> i % 2 == 0 ? "inbound" : "outbound"));
+        addAll(shapes, csv(i -> List.of("allow", "quarantine", "reject", "drop", "defer", "bounce", "encrypt",
+                "redirect", "tag").get(i % 9), i -> "inbound"));
+
+        assertThat(shapes.shapes().keySet()).containsExactlyInAnyOrder("row:msg_act=allow",
+                "row:msg_act=quarantine", "row:msg_act=reject", "row:msg_act=drop", "row:msg_act=defer",
+                "row:msg_act=bounce", "row:msg_act=encrypt", "row:msg_act=redirect", "row:msg_act=tag");
+    }
+
+    @Test
+    void oneKindChosenSignsEveryRecordAlike() {
+        final Shapes shapes = new Shapes(List.of(), 1);
+        shapes.useKindFields(List.of(KindFields.ONE_KIND));
+        addAll(shapes, csv(i -> List.of("allow", "quarantine").get(i % 2), i -> "inbound"));
+
+        assertThat(shapes.shapes().keySet()).containsExactly("row:all");
+    }
+
+    @Test
+    void aKindFieldChosenForJsonReplacesTheFieldsNamedLikeKinds() {
+        // A message id named like a kind field (msg_id), one a message: not a kind once the kind field is chosen.
+        final Shapes shapes = new Shapes(List.of(), 1);
+        shapes.useKindFields(List.of("verdict"));
+        final String text = json(
+                SampleProfiler.map("msg_id", "a1", "verdict", "allow"),
+                SampleProfiler.map("msg_id", "b2", "verdict", "allow"),
+                SampleProfiler.map("msg_id", "c3", "verdict", "block"));
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text);
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1L);
+        }
+
+        assertThat(shapes.shapes().keySet()).containsExactlyInAnyOrder("fields:msg_id,verdict | verdict=allow",
+                "fields:msg_id,verdict | verdict=block");
+    }
+
+    @Test
+    void recordsOutsideABuildsScopeArePassedOverButStillObserved() {
+        final String text = "{\"source\": \"db\", \"event\": \"select\"}\n"
+                            + "{\"source\": \"web\", \"event\": \"get\"}\n"
+                            + "{\"source\": \"db\", \"event\": \"update\"}\n"
+                            + "{\"source\": \"web\", \"event\": \"post\"}\n";
+        final Shapes shapes = new Shapes();
+        final List<Long> observed = new ArrayList<>();
+        shapes.observe((parsed, record, format, stream, part, index, seen) -> observed.add(index));
+        shapes.scope(parsed -> parsed != null && "db".equals(parsed.get("source")));
+        shapes.keepSourceValues(parsed -> parsed == null
+                ? null
+                : String.valueOf(parsed.get("source")));
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text);
+
+        final List<Boolean> added = new ArrayList<>();
+        for (int i = 0; i < chunk.records().size(); i++) {
+            added.add(shapes.add(chunk, i, 7L, 0, 10));
+        }
+
+        assertThat(added).containsExactly(true, false, true, false);
+        assertThat(shapes.inScope(chunk, 1)).isFalse();
+        assertThat(shapes.passedOver()).isEqualTo(2);
+        // The source type profiles count every record, where it is.
+        assertThat(observed).containsExactly(10L, 11L, 12L, 13L);
+        assertThat(String.join(" ", shapes.shapes().keySet())).contains("event=select", "event=update")
+                .doesNotContain("event=get", "event=post");
+        assertThat(shapes.shapes().values()).allSatisfy(shape -> assertThat(shape.get(Shapes.SOURCE_VALUES))
+                .isEqualTo(List.of("db")));
+    }
+
+    private static void addAll(final Shapes shapes, final String text) {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(text);
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1L);
+        }
+    }
+
+    // A CSV mail log of 54 rows: its kind in msg_act and a direction, each by the row's index.
+    private static String csv(final IntFunction<String> act,
+                              final IntFunction<String> direction) {
+        final List<String> lines = new ArrayList<>(List.of("timestamp,sender,subject,msg_act,direction"));
+        for (int i = 0; i < 54; i++) {
+            lines.add("2026-11-11T08:" + String.format("%02d", i) + ":04Z,u" + i + "@example.com,Subject " + i + ","
+                      + act.apply(i) + "," + direction.apply(i));
+        }
+        return String.join("\n", lines) + "\n";
+    }
+
+    @Test
+    void anExampleKeptWrittenAgainIsTheSameRecordAsItsTextAsTheStreamHoldsIt() {
+        // Survey docs kept before 2026-11-30 hold a JSON array's examples written again by ToolJson.dumps; a survey
+        // since reads them as the stream holds them, and must not take one record for two.
+        final String asHeld = "{\"user\": \"José\", \"n\": 1}";
+
+        assertThat(Shapes.exampleKey(asHeld)).isEqualTo(Shapes.exampleKey(ToolJson.dumps(ToolJson.loads(asHeld))));
+        assertThat(Shapes.exampleKey("user=bob")).isEqualTo("user=bob");
+        assertThat(Shapes.exampleKey("{cut")).isEqualTo("{cut");
+    }
+
+    @Test
+    void jsonLinesAmongMixedLinesAreSignedByTheirKindValues() {
+        // Seen in testing (2026-12-03): a feed of log text and JSON lines, its JSON lines with as many keys signed
+        // as one masked text, so records of different loggers made one shape.
+        final Shapes shapes = new Shapes();
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(mixedWithJson(8));
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1);
+        }
+        final List<String> jsonSignatures = IntStream.range(0, chunk.records().size())
+                .filter(i -> chunk.records().get(i).startsWith("{"))
+                .mapToObj(i -> shapes.signature(chunk, i))
+                .distinct()
+                .toList();
+
+        assertThat(chunk.format()).isEqualTo(SampleProfiler.MIXED_LINES);
+        assertThat(jsonSignatures).hasSize(8).allMatch(signature -> signature.startsWith("fields:")
+                                                                     && signature.contains("logger_name=com.example"));
+    }
+
+    @Test
+    void jsonAfterATextPrefixAmongMixedLinesIsSignedByItsFields() {
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            lines.add("<13>Oct 11 22:14:" + (10 + i) + " host1 app[42]: user=alice action=login");
+            lines.add("2026-12-01 10:00:" + (10 + i) + ",123 INFO Something happened number " + i);
+            lines.add("2026-12-01 10:00:" + (10 + i) + ",123 INFO {\"event_type\":\"" + (i % 2 == 0
+                    ? "create"
+                    : "delete") + "\",\"id\":" + i + "}");
+        }
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(String.join("\n", lines) + "\n");
+        final Shapes shapes = new Shapes();
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1);
+        }
+
+        assertThat(chunk.records().stream().filter(record -> record.endsWith("}")).toList()).hasSize(20);
+        assertThat(shapes.shapes().keySet())
+                .contains("json:event_type,id | event_type=create", "json:event_type,id | event_type=delete");
+    }
+
+    @Test
+    void aBraceInTextThatIsNotJsonIsMaskedAsText() {
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            lines.add("<13>Oct 11 22:14:" + (10 + i) + " host1 app[42]: user=alice action=login");
+            lines.add("2026-12-01 10:00:" + (10 + i) + ",123 INFO Template {name} not found");
+            lines.add("{\"broken\": " + i);
+        }
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(String.join("\n", lines) + "\n");
+        final Shapes shapes = new Shapes();
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1);
+        }
+
+        assertThat(shapes.shapes().keySet()).noneMatch(signature -> signature.startsWith("json:")
+                                                                    || signature.startsWith("fields:"));
+    }
+
+    // Lines of syslog, log text and JSON objects, the JSON lines' logger_name one of `loggers` values.
+    static String mixedWithJson(final int loggers) {
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            lines.add("<13>Oct 11 22:14:" + (10 + i) + " host1 app[42]: user=alice action=login");
+            lines.add("2026-12-01 10:00:" + (10 + i) + ",123 INFO Something happened number " + i);
+        }
+        for (int i = 0; i < 40; i++) {
+            lines.add("{\"timestamp\":\"2026-12-01T10:00:" + (10 + i % 50) + "Z\",\"level\":\"INFO\","
+                      + "\"logger_name\":\"com.example.app.Component" + (i % loggers) + ".Worker\","
+                      + "\"thread\":\"t-" + i + "\",\"message\":\"step " + i + " done\"}");
+        }
+        return String.join("\n", lines) + "\n";
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aShapeKeepsARecordInEachOfAFewStreamsAsItsLocations() {
+        final RecordSplitter.Chunk chunk = RecordSplitter.split("{\"action\": \"login\", \"user\": \"a\"}\n"
+                                                                + "{\"action\": \"login\", \"user\": \"b\"}\n");
+        final Shapes shapes = new Shapes(List.of(), 2);
+        for (long stream = 1; stream <= 5; stream++) {
+            for (int i = 0; i < chunk.records().size(); i++) {
+                shapes.add(chunk, i, stream, 0, 10);
+            }
+        }
+
+        final Map<String, Object> shape = shapes.shapes().values().iterator().next();
+
+        // One a stream (its first record there), up to the most.
+        assertThat((List<Map<String, Object>>) shape.get(Shapes.LOCATIONS)).hasSize(Shapes.LOCATIONS_A_SHAPE)
+                .containsExactly(Map.of("stream", 1L, "part", 0, "record", 10),
+                        Map.of("stream", 2L, "part", 0, "record", 10),
+                        Map.of("stream", 3L, "part", 0, "record", 10));
+    }
+}

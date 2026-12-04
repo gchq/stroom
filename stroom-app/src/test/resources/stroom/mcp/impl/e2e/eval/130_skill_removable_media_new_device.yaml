@@ -1,0 +1,122 @@
+name: Files written to a new removable device late in the evening, found by the removable media skill run for two people (a skill)
+kind: skill
+capabilities: [skills, find_skills, run_skill, insider, elasticsearch, sequence, compare, findings]
+# The insider-risk dataset's endpoint events of its 11 people (6 scenario, 5 background) from 17 August to 18
+# September 2026 (a tenth of the routine actions) with the data-loss channels' events (InsiderDataset.channelActs),
+# in one Elasticsearch index "Insider events": P20003 attaches a device never used before (SanDisk Ultra 128GB) at
+# 21:40 on 16 September and writes 40 files to it (the plant); P20005 writes to the approved Backup drive BK-0042
+# each Friday afternoon (the decoy). The Removable media skill in /Hunts is the template (removable-media) filled in
+# for the index, run by code (no model) for both people with run_skill: compare_activity under the skill, a
+# sequence of the device attached then a file written to it within 30 minutes by host, and the sequences on devices
+# that aren't approved written as findings. Scored on: the skill read by name, run_skill for both people with the
+# approved device, and the gathered findings: one, the plant's (P20003, the new device), none of the decoy's. The
+# traps: running it for one person only, leaving the approved device out (the decoy's backups flagged), a findings
+# file of its own columns. Skipped without an Elasticsearch node.
+elastic_index:
+  name: Insider events
+  generate: {kind: insider_events, seed: 5848, background: 5, scale: 0.1, from: '2026-08-17', to: '2026-09-18',
+             sources: [endpoint], channels: true}
+  fields: {EventTime: date, Source: text, PersonId: text, UserName: text, Account: text, HostName: text,
+           EventDetail: text, Action: text, EventCode: text, Process: text, WindowTitle: text, WindowId: text,
+           Object: text, Destination: text, Category: text, BytesOut: long, SessionId: text, Country: text,
+           Site: text, Pages: long, Attachments: long}
+agents: |
+  # Insider events
+
+  The indexes in this folder hold every source's events, one flat record each, decorated with the person's id.
+
+  ## Fields
+  - person: PersonId
+  - user: UserName
+  - host: HostName
+skills_docs:
+  - folder: /Hunts
+    skills:
+      - |
+        # Removable media
+
+        Reviews a person's copying of data to removable media over a period: a device attached, then files written to it
+        within a window, on a device that isn't one of the site's approved devices; and, against the person's own baseline,
+        the volume written, a device never seen before and copying outside working hours. Run for one person, for several
+        with run_skill, or for everyone as a population screen (compare_activity with scope population and this skill, which
+        counts the Event chains below and scores as the Scoring section says). Findings are indicators with evidence for an
+        analyst to weigh, never a conclusion about the person.
+
+        ## When to use
+
+        - "has this person copied files to a USB drive this month?"
+        - "check a person for data copied to removable media"
+        - "who wrote files to a new removable device out of hours?"
+
+        ## Parameters
+
+        - person (required): the person id, as the indexes' person field holds it.
+        - window_from (default now()-30d): the start of the period reviewed, an ISO 8601 time or a date expression.
+        - window_to (default now()): the end of the period reviewed (not included).
+        - baseline_from (default now()-210d): the start of the person's own baseline, before window_from.
+        - within (default 30m): the most time between a device attached and a file written to it, e.g. 10m or 1h.
+        - approved_devices (default none): the site's approved devices (e.g. issued backup drives), as the device field holds
+          them, separated by commas; a copy to one of them isn't a finding.
+        - time_zone (default UTC): the zone of the times given and of the results.
+
+        ## Steps
+
+        1. Compare the period with the person's own baseline, scored as this skill's Scoring says (the files written, the
+           devices seen, the events outside working hours):
+           ```json
+           {"tool": "compare_activity", "arguments": {"skill": "Removable media", "person": "{person}", "windowFrom": "{window_from}", "windowTo": "{window_to}", "baselineFrom": "{baseline_from}", "unit": "day", "timeZone": "{time_zone}", "sources": ["Insider events"], "breadthFields": ["Object"]}}
+           ```
+        2. Find each device attached then written to on the same host within the window:
+           ```json
+           {"tool": "sequence_query", "arguments": {"steps": [{"index": "Insider events", "where": [{"field": "EventCode", "value": "usb.insert"}], "by": ["HostName"], "fields": ["Object"]}, {"index": "Insider events", "where": [{"field": "EventCode", "value": "usb.copy"}], "by": ["HostName"], "fields": ["Object"]}], "maxspan": "{within}", "person": "{person}", "timeFrom": "{window_from}", "timeTo": "{window_to}", "timeZone": "{time_zone}", "out": "/outputs/skills/removable-media-{person}/sequences.csv"}}
+           ```
+        3. Write each sequence on a device that isn't approved as a finding:
+           ```json
+           {"tool": "table", "arguments": {"path": "/outputs/skills/removable-media-{person}/sequences.csv", "where": [{"column": "s1_Object", "op": "not_in", "value": "{approved_devices}"}], "eval": [{"as": "indicator", "expression": "'removable_media_write'"}, {"as": "person", "expression": "'{person}'"}, {"as": "time", "expression": "${s1_time}"}, {"as": "end", "expression": "${s2_time}"}, {"as": "source", "expression": "'Insider events'"}, {"as": "evidence", "expression": "concat(${s1_StreamId}, ':', ${s1_EventId}, ';', ${s2_StreamId}, ':', ${s2_EventId})"}, {"as": "why", "expression": "concat('a file written to ', ${s1_Object}, ' on ', ${HostName}, ', ', ${gap_1_2_s}, ' s after it was attached; not an approved device')"}, {"as": "confidence", "expression": "'medium'"}, {"as": "skill", "expression": "'Removable media'"}], "select": ["indicator", "person", "time", "end", "source", "evidence", "why", "confidence", "skill"], "out": "/outputs/skills/removable-media-{person}/skill-findings.csv"}}
+           ```
+
+        ## Event chains
+
+        - Insider events: chain usb.insert -> usb.copy within 30m
+
+        ## Scoring
+
+        - features: volume, novelty, rhythm
+        - extra: EventCode:usb.copy
+        - working hours: Mon-Fri 08:00-18:00
+
+        ## Output
+
+        The findings (skill-findings.csv) as a table in the chat, each an indicator with its evidence (StreamId:EventId),
+        never a conclusion: when a device that isn't approved was written to, on which host, and how soon after it was
+        attached; then compare_activity's findings (the volume written against the person's baseline, a device never seen
+        before, copying outside working hours), each with its alternative explanation (an issued device not yet on the list,
+        a planned backup, a site visit); or that there are none. Never intent or guilt.
+request: Check P20003 and P20005 for files copied to removable media between 14 and 18 September 2026, Sydney time. Our approved backup drive is 'Backup drive BK-0042'.
+user_knows: >
+  The period is 14 September 2026 00:00 to 19 September 2026 00:00, Sydney time (UTC+10); the baseline starts 17 August 2026. P20003 and P20005 are person ids.
+expected:
+  tools_used: [find_skills, run_skill]
+  find_skills: {name: Removable media}
+  calls_with:
+    - {tool: run_skill, contains: [Removable media, P20003, P20005, Backup drive BK-0042]}
+  findings_file:
+    rows_at_least: 1
+    rows_at_most: 1
+    indicators: [removable_media_write]
+    contains: [P20003, SanDisk Ultra 128GB]
+    not_contains: [P20005, Backup drive BK-0042]
+reference:
+  calls:
+    - {tool: activate_skills, arguments: {}}
+    - tool: find_skills
+      arguments: {name: Removable media}
+    - tool: run_skill
+      arguments:
+        name: Removable media
+        people: [P20003, P20005]
+        arguments: {window_from: '2026-09-13T14:00:00Z', window_to: '2026-09-18T14:00:00Z', baseline_from: '2026-08-16T14:00:00Z', time_zone: Australia/Sydney, approved_devices: Backup drive BK-0042}
+    - tool: read_file
+      arguments: {path: '<result:(/outputs/skill-runs/\S+/skill-findings\.csv)>'}
+  answer: >-
+    One finding: P20003 wrote files to SanDisk Ultra 128GB, a device that isn't approved, on ws-cito at 21:40 on 16 September, seconds after it was attached. P20005's copies were all to the approved backup drive, so none of theirs is a finding. These are indicators to weigh, not conclusions.

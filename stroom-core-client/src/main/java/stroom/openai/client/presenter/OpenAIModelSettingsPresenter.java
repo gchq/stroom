@@ -28,6 +28,7 @@ import stroom.entity.client.presenter.ReadOnlyChangeHandler;
 import stroom.http.client.presenter.HttpClientConfigPresenter;
 import stroom.item.client.SelectionBox;
 import stroom.openai.client.presenter.OpenAIModelSettingsPresenter.OpenAIModelSettingsView;
+import stroom.openai.shared.ListModelIdsRequest;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.openai.shared.OpenAIModelResource;
 import stroom.util.shared.NullSafe;
@@ -40,9 +41,9 @@ import com.google.web.bindery.event.shared.EventBus;
 import com.gwtplatform.mvp.client.HasUiHandlers;
 import com.gwtplatform.mvp.client.View;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettingsView, OpenAIModelDoc>
         implements OpenAIModelSettingsUiHandlers {
@@ -53,6 +54,11 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
     private final CredentialClient credentialClient;
     private final Provider<HttpClientConfigPresenter> httpClientSettingsPresenterProvider;
     private HttpClientConfig httpClientConfiguration;
+    // Whether the user has chosen an API key since the model was read: until they have, the server lists the
+    // models with the saved key, which the screen may not show (or not yet).
+    private boolean apiKeyChanged;
+    // The latest request for the model IDs, so an earlier one answering late is ignored.
+    private int modelIdsRequest;
 
     @Inject
     public OpenAIModelSettingsPresenter(
@@ -76,13 +82,19 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
 
     @Override
     public void onTestModel() {
-        final OpenAIModelDoc model = onWrite(OpenAIModelDoc.builder().uuid(UUID.randomUUID().toString()).build());
+        // The model being edited, with the settings as they are on screen: the server checks the user may edit
+        // this model before connecting with them.
+        final OpenAIModelDoc model = onWrite(getEntity());
         restFactory
                 .create(OPEN_AI_MODEL_RESOURCE)
                 .method(res -> res.validateModel(model))
                 .onSuccess(result -> {
                     if (result.isOk()) {
                         AlertEvent.fireInfo(this, "Model Validation Successful", result.getMessage(), null);
+                    } else if (result.getDetail() != null) {
+                        // What failed, with more in the detail (the models the endpoint serves, say).
+                        AlertEvent.fireError(this, "Model Validation Failed: " + result.getMessage(),
+                                result.getDetail(), null);
                     } else {
                         AlertEvent.fireError(this, "Model Validation Failed", result.getMessage(), null);
                     }
@@ -92,7 +104,51 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
     }
 
     @Override
+    public void onApiKeyChanged() {
+        apiKeyChanged = true;
+    }
+
+    @Override
+    public void onModelIdFocus() {
+        // Only someone who can edit the model may have Stroom ask its endpoint, and only they need suggestions.
+        if (isReadOnly() || getEntity() == null) {
+            return;
+        }
+        final ListModelIdsRequest request = new ListModelIdsRequest(onWrite(getEntity()), apiKeyChanged);
+        final int thisRequest = ++modelIdsRequest;
+        restFactory
+                .create(OPEN_AI_MODEL_RESOURCE)
+                .method(res -> res.listModelIds(request))
+                .onSuccess(response -> {
+                    if (thisRequest == modelIdsRequest) {
+                        getView().setModelIdSuggestions(response.getModelIds(),
+                                describe(response.getModelIds(), response.getMessage()));
+                    }
+                })
+                .onFailure(error -> {
+                    if (thisRequest == modelIdsRequest) {
+                        getView().setModelIdSuggestions(List.of(), describe(List.of(), error.getMessage()));
+                    }
+                })
+                .taskMonitorFactory(this)
+                .exec();
+    }
+
+    // What to show under the model ID field: why no models are suggested, or what was said of those that are.
+    private static String describe(final List<String> modelIds, final String message) {
+        if (NullSafe.isBlankString(message)) {
+            return null;
+        }
+        return NullSafe.isEmptyCollection(modelIds)
+                ? "No models suggested: " + message
+                : message;
+    }
+
+    @Override
     protected void onRead(final DocRef docRef, final OpenAIModelDoc model, final boolean readOnly) {
+        apiKeyChanged = false;
+        modelIdsRequest++;
+        getView().setModelIdSuggestions(List.of(), null);
         getView().setBaseUrl(model.getBaseUrl());
         if (model.getApiKeyName() != null) {
             credentialClient.getCredentialByName(model.getApiKeyName(), credential ->
@@ -104,6 +160,9 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
         getView().setMaxContextWindowTokens(model.getMaxContextWindowTokens());
         getView().setReasoningEffort(model.getReasoningEffort());
         getView().setEmbeddingModelDimensions(model.getEmbeddingModelDimensions());
+        getView().setToolsEnabled(model.isToolsEnabled());
+        getView().setKeepReasoning(model.isShowReasoning());
+        getView().setMaxToolDefinitions(model.getMaxToolDefinitions());
 
         httpClientConfiguration = model.getHttpClientConfiguration();
         if (httpClientConfiguration == null) {
@@ -130,6 +189,9 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
                 .maxContextWindowTokens(getView().getMaxContextWindowTokens())
                 .reasoningEffort(getView().getReasoningEffort())
                 .embeddingModelDimensions(getView().getEmbeddingModelDimensions())
+                .toolsEnabled(getView().isToolsEnabled())
+                .showReasoning(getView().isKeepReasoning())
+                .maxToolDefinitions(getView().getMaxToolDefinitions())
                 .httpClientConfiguration(httpClientConfiguration)
                 .build();
     }
@@ -157,6 +219,12 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
 
         void setModelId(String modelId);
 
+        /// Sets the model IDs to suggest for the model ID field, and anything to say of them under it.
+        ///
+        /// @param modelIds The model IDs, in the order to suggest them; empty for none.
+        /// @param message  Why none (or only some) are suggested, or null to say nothing.
+        void setModelIdSuggestions(List<String> modelIds, String message);
+
         int getMaxContextWindowTokens();
 
         void setMaxContextWindowTokens(int maxContextWindowTokens);
@@ -168,5 +236,17 @@ public class OpenAIModelSettingsPresenter extends DocPresenter<OpenAIModelSettin
         int getEmbeddingModelDimensions();
 
         void setEmbeddingModelDimensions(int embeddingModelDimensions);
+
+        boolean isToolsEnabled();
+
+        void setToolsEnabled(boolean toolsEnabled);
+
+        boolean isKeepReasoning();
+
+        void setKeepReasoning(boolean keepReasoning);
+
+        int getMaxToolDefinitions();
+
+        void setMaxToolDefinitions(int maxToolDefinitions);
     }
 }

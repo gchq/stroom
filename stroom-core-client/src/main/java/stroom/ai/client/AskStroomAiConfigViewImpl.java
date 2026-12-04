@@ -17,20 +17,18 @@
 package stroom.ai.client;
 
 import stroom.ai.client.AskStroomAiConfigPresenter.AskStroomAiConfigView;
-import stroom.task.client.TaskMonitorFactory;
+import stroom.svg.shared.SvgImage;
 import stroom.widget.button.client.Button;
-import stroom.widget.tab.client.presenter.TabBar;
 
 import com.google.gwt.event.dom.client.ClickEvent;
 import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
 import com.google.gwt.uibinder.client.UiHandler;
+import com.google.gwt.user.client.ui.SimplePanel;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
-import com.gwtplatform.mvp.client.LayerContainer;
+import com.gwtplatform.mvp.client.View;
 import com.gwtplatform.mvp.client.ViewImpl;
-
-import java.util.function.Consumer;
 
 public class AskStroomAiConfigViewImpl
         extends ViewImpl
@@ -39,22 +37,16 @@ public class AskStroomAiConfigViewImpl
     private final Widget widget;
 
     @UiField
-    TabBar tabBar;
+    SimplePanel content;
     @UiField
-    LayerContainer layerContainer;
-    @UiField
-    Button restoreFromDefaults;
-    @UiField
-    Button setDefaults;
+    Button revertToDefault;
 
-    private Consumer<TaskMonitorFactory> onRestoreFromDefaultsHandler;
-    private Consumer<TaskMonitorFactory> onSetDefaultsHandler;
+    private Runnable onRevertToDefault;
 
     @Inject
     public AskStroomAiConfigViewImpl(final Binder binder) {
         widget = binder.createAndBindUi(this);
-        restoreFromDefaults.setVisible(true);
-        setDefaults.setVisible(false);
+        revertToDefault.setIcon(SvgImage.UNDO);
     }
 
     @Override
@@ -63,41 +55,19 @@ public class AskStroomAiConfigViewImpl
     }
 
     @Override
-    public TabBar getTabBar() {
-        return tabBar;
+    public void setContent(final View view) {
+        content.setWidget(view.asWidget());
     }
 
     @Override
-    public LayerContainer getLayerContainer() {
-        return layerContainer;
+    public void setOnRevertToDefault(final Runnable onRevertToDefault) {
+        this.onRevertToDefault = onRevertToDefault;
     }
 
-    @Override
-    public void setRestoreFromDefaults(final Consumer<TaskMonitorFactory> handler) {
-        this.onRestoreFromDefaultsHandler = handler;
-    }
-
-    @Override
-    public void allowSetDefaults(final boolean allow) {
-        setDefaults.setVisible(allow);
-    }
-
-    @Override
-    public void setOnSetDefaults(final Consumer<TaskMonitorFactory> handler) {
-        this.onSetDefaultsHandler = handler;
-    }
-
-    @UiHandler("restoreFromDefaults")
-    public void onRestoreFromDefaultsClick(final ClickEvent event) {
-        if (onRestoreFromDefaultsHandler != null) {
-            onRestoreFromDefaultsHandler.accept(restoreFromDefaults);
-        }
-    }
-
-    @UiHandler("setDefaults")
-    public void onSetDefaultsClick(final ClickEvent event) {
-        if (onSetDefaultsHandler != null) {
-            onSetDefaultsHandler.accept(setDefaults);
+    @UiHandler("revertToDefault")
+    void onClickRevertToDefault(final ClickEvent event) {
+        if (onRevertToDefault != null) {
+            onRevertToDefault.run();
         }
     }
 

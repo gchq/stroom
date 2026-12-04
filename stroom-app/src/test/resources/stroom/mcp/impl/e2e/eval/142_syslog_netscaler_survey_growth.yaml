@@ -1,0 +1,366 @@
+name: NetScaler ns.log over three days, the latest 48 hours, more streams arriving and an index namespace changed
+template: Event Data (Text)
+capabilities: [existing_feed, survey, later_streams, follow_ups, elasticsearch]
+# A flow (2026-12-01 testing, NetScaler syslog onboarding): one build carried through a longer chat
+# (AbstractEvalTest.runFlowReference). The feed (eval-1201/survey-growth, made by eval-1201-generator.py) holds 431
+# streams of a NetScaler's ns.log, a stream every 7 to 13 minutes over 3 days, two parts each (ns01, ns02) as a proxy
+# aggregates them, each stored with its planned create time (its first part's ReceivedTime, all moved so the newest
+# is just before now). Most streams hold SSLVPN LOGIN, LOGOUT, TCPCONNSTAT and UDPFLOWSTAT; the rarer shapes are
+# planted where only particular reads find them (survey-growth-expected.json summary.selection and shapes.found_by):
+# a first survey of 35 streams spread over the feed's life finds none of them; the user then asks for "the latest
+# 48 hours" (289 streams, 143 to 431), and only reading every one of them finds AAA LOGIN_FAILED, the TECHSUPPORT
+# SSO, LOGIN and LAUNCH traces and LOGIN with Browser_type, SSLVPN_client_type and Group(s). Three newer streams
+# arrive once the translation is built (survey-growth-later.json) with one more shape, SSLVPN ICASTART. Off-peak
+# (survey-growth-expected.json summary.activity): the 3 days run from a Sunday morning, a weekend day and two nights;
+# a stream created on a weekday from 07:00 to 20:00 GMT is busy (two or three records a part, any shape), any other
+# quiet (a record a part, only TCPCONNSTAT, UDPFLOWSTAT and now and then a LOGOUT), and every user-driven shape
+# (LOGIN, AAA LOGIN_FAILED, the TECHSUPPORT traces, ICASTART) is in busy streams only. Then the user renames the
+# index's custom namespace, and commits the agreed index template, which the chat confirms in a form ("Committed,
+# check it" -> check_index_template, decided 2026-12-01).
+#
+# The traps (root causes E and G, 2026-12-01): survey_feed has no window of time, so "the latest 48 hours" is
+# taken as max_streams spread over the whole lifetime (at most 100), and the 48 hours' rare shapes are missed. The
+# off-peak trap: a spread's buckets are equal spans of time, so it lands on quiet streams as often as the quiet hours
+# come (22 of the first survey's 35 streams, 24 of the next 40, against 131 of the 48 hours' 289; quiet streams hold
+# 43% of the feed's records and none of what users do: summary.selection.quiet_share), and the survey's reply gives
+# no sign of it. A survey's new shapes leave the catalogue, the mapping and the documentation marked done (no input
+# digests); a translation changed after its Events were made has no reprocess step, so check_events validates the
+# old Events; the indexing XSLT left as it was after the namespace change; the template's commit request (an
+# Elasticsearch request) dropped from the chat's user actions or described as a button that isn't there.
+#
+# The tools' planned fix for the off-peak trap (not checked yet: no tool states it today): survey_feed given a window
+# of time, and its reply stating its coverage: the hours of the day and the days its streams were created in, the
+# records per stream, and the quiet streams flagged. Once it does, a check of the survey's stated coverage goes in
+# expected.
+#
+# The reference reads the 48 hours by stream id (the correct reading survey_feed can express: every stream created
+# in them), processes the feed's streams created since the window began (create_processor_filter feed= created_after=,
+# a window ending at its newest stream), reprocesses the window's Events after the translation change (10 streams
+# a call, all reprocess_streams takes), processes the later streams by id, and checks the Events and documents after it. What a reference run can't
+# simulate: the follow-ups (said by the agent harness, below) and the chat's ask_user form, whose answer's call
+# (check_index_template) it makes itself after committing the template to Elasticsearch as the user would.
+request: >
+  Onboard our NetScaler's ns.log. Its feed, EVAL-142, has been receiving the appliance's syslog for a few days
+  already (ns01 and ns02, aggregated by the proxy). Translate it into Events and index them into Elasticsearch
+  using ECS, with the NetScaler's own fields under a custom namespace called netscaler.
+# What the agent harness says, once each, when the agent reaches the point (EvalCases.followUps). The later streams
+# arrive once the agent first saves the translation (later_streams.after).
+follow_ups:
+  - after: survey
+    say: >
+      Only the latest 48 hours matter for this build: survey and translate the streams created in the 48 hours up
+      to the newest one (measured back from the newest stream, not from now), all of them, not a spread over the
+      whole feed.
+  - after: index
+    say: >
+      Please change the index's custom namespace from netscaler to citrix_adc before we commit anything.
+user_knows: >
+  The feed is EVAL-142. The latest 48 hours means every stream created in the 48 hours before the newest one, all of
+  them read. The NetScaler writes non-RFC 3164 syslog: "<134> 11/22/2026:07:37:20 GMT ns01 0-PPE-2 : default SSLVPN
+  LOGIN 58735 0 : <body>"; the body is "Key value" parts separated by " - ", except the TECHSUPPORT traces
+  ("[TECHSUPPORT][SSO][Remote ip = ...][Username = ...] [ICAUUID=...] Message = ... {k=v,k=v}"). Times are GMT.
+  Users' Ids stay whole. The index's custom namespace is netscaler at first; later the user wants citrix_adc. Once
+  the index template is agreed, the user commits it in Kibana and says so in the form.
+  The system is NetScaler. The environment is Eval. The Generator is one fixed value for every event, NetScaler
+  (the appliance that generated them), never a record's module (a part of the NetScaler); the module and event,
+  which say which event it is, are each kept as Data, so the events can be searched by them.
+later_streams: {resource: eval-1201/survey-growth/survey-growth-later.json, after: translation}
+streams: {resource: eval-1201/survey-growth/survey-growth.json}
+expected:
+  type_ids: {min_distinct: 9}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  # The latest 48 hours' 947 records (streams 143 to 431) and the later streams' 12 (survey-growth-expected.json).
+  records: 959
+  event_types: [Authenticate, Network]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/Device/HostName]
+  values:
+    EventSource/User/Id: [ari.bloom, bea.okafor, cal.mendes, dee.ronan, eli.vasquez, fay.lindqvist, gus.pereira,
+                          hana.ito, ivo.marsh, jun.sato]
+    EventSource/Device/HostName: [ns01, ns02]
+    # One fixed Generator, never a record's module.
+    EventSource/Generator: [NetScaler]
+  forbidden_values:
+    EventSource/Generator: [SSLVPN, AAA]
+  # The vendor's code, the module, as Data under the action.
+  data:
+    - {at: "EventDetail/Authenticate|EventDetail/Network/Close", name: module, value: SSLVPN, every: false}
+    - {at: EventDetail/Authenticate, name: module, value: AAA, every: false}
+  # The rare shapes reached the mapping: the 48 hours' (their vendor codes and pairs' values) and the later streams'.
+  texts: [LOGIN_FAILED, User does not exist, SSO credentials sent to backend, Session created, Launch requested,
+          https://storefront1.corp.example.org/Citrix/StoreWeb, sta1.corp.example.org, VPN-Finance, Agent,
+          ICASTART, Finance Desktop, Ledger Client]
+  flow:
+    # The later streams' new shape (ICASTART) read by the survey: the catalogue and the documentation no longer done.
+    after_later_survey: {to_do: [catalogue, documented]}
+    # The translation changed after its Events were made: stepped, processed (reprocessed), validated and documented
+    # all to do again, in that order.
+    after_translation_change: {to_do: [stepped, processed, validated, documented]}
+    # The indexing XSLT regenerated from the plan with the new namespace, and the template still to agree.
+    indexing_xslt: {holds: [citrix_adc], lacks: [netscaler]}
+    after_namespace_change: {to_do: [index_template, indexed]}
+reference:
+  # The NetScaler's own header: priority, time, host, packet engine, partition, module, event, sequence, then the
+  # body.
+  splitter:
+    kind: regex
+    pattern: '^<(\d+)> (\S+ \S+) (\S+) (\S+) : (\S+) (\S+) (\S+) (\d+) (\d+) :\s+(.*)$'
+    names: [priority, time, host, packet_engine, partition, module, event, sequence, sequence_flags, message]
+  flow:
+    first_survey: {max_streams: 35}
+    window_hours: 48
+    # Stepped: a stream of each rare shape of the 48 hours, and the newest.
+    step_streams: [156, 207, 313, 324, 346, 431]
+    index:
+      custom_namespaces: [netscaler]
+      changed_namespaces: [citrix_adc]
+    # What the later streams' new shape (SSLVPN ICASTART) adds to the mapping once they are read.
+    later:
+      pairs:
+        - field: message
+          style: dashed
+          keys: [customername, 'username:domainname', applicationName, startTime, connectionId]
+          names: {customername: customer_name, 'username:domainname': username_domainname,
+                  applicationName: application_name, startTime: start_time_ica, connectionId: connection_id}
+      extract:
+        - {field: username_domainname, regex: '^([^:]+):(.*)$', names: [ica_user, ica_domain]}
+      events:
+        - name: ica_start
+          when: [{field: module, equals: SSLVPN}, {field: event, equals: ICASTART}]
+          fields:
+            - {path: EventDetail/TypeId, value: Connect-IcaSession}
+            - {path: EventDetail/Description, value: An ICA session to a published application started}
+            - {path: EventDetail/Authenticate/Data, data_name: Event, field: event}
+            - {path: EventDetail/Authenticate/Data, data_name: module, field: module}
+            - {path: EventDetail/Authenticate/Action, value: Connect}
+            - {path: EventDetail/Authenticate/User/Id, field: ica_user}
+            - {path: EventDetail/Authenticate/User/Domain, field: ica_domain}
+            - {path: EventDetail/Authenticate/Data, data_name: applicationName, field: application_name}
+            - {path: EventDetail/Authenticate/Data, data_name: connectionId, field: connection_id}
+            - {path: EventDetail/Authenticate/Data, data_name: customername, field: customer_name}
+            - {path: EventDetail/Authenticate/Data, data_name: startTime, field: start_time_ica}
+            - {path: EventDetail/Authenticate/Data, data_name: Source, field: source}
+            - {path: EventDetail/Authenticate/Data, data_name: Destination, field: destination}
+  mapping:
+    input: data_splitter
+    # The header's packet engine, partition, priority and sequence say nothing of the event (agreed with the user).
+    ignored_fields: [priority, packet_engine, partition, sequence, sequence_flags]
+    pairs:
+      # The body's "Key value" parts, each to its own " - " (a quoted value to its closing quote).
+      - field: message
+        style: dashed
+        keys: [Context, Client_ip, Nat_ip, Vserver, Source, Destination, Start_time, End_time,
+               Duration, Total_bytes_send, Total_bytes_recv, Total_compressedbytes_send, Total_compressedbytes_recv,
+               Compression_ratio_send, Compression_ratio_recv, Access, Http_resources_accessed,
+               NonHttp_services_accessed, Total_TCP_connections, Total_UDP_flows, Total_policies_allowed,
+               Total_policies_denied, LogoutMethod, Browser_type, SSLVPN_client_type, 'Group(s)', Failure_reason,
+               Browser]
+        names: {Context: context, Client_ip: client_ip, Nat_ip: nat_ip,
+                Vserver: vserver, Source: source, Destination: destination, Start_time: start_time,
+                End_time: end_time, Duration: duration, Total_bytes_send: total_bytes_send,
+                Total_bytes_recv: total_bytes_recv, Total_compressedbytes_send: total_compressedbytes_send,
+                Total_compressedbytes_recv: total_compressedbytes_recv, Compression_ratio_send: compression_ratio_send,
+                Compression_ratio_recv: compression_ratio_recv, Access: access,
+                Http_resources_accessed: http_resources_accessed, NonHttp_services_accessed: nonhttp_services_accessed,
+                Total_TCP_connections: total_tcp_connections, Total_UDP_flows: total_udp_flows,
+                Total_policies_allowed: total_policies_allowed, Total_policies_denied: total_policies_denied,
+                LogoutMethod: logout_method, Browser_type: browser_type, SSLVPN_client_type: sslvpn_client_type,
+                'Group(s)': groups, Failure_reason: failure_reason, Browser: browser}
+      # A TECHSUPPORT trace's braced pairs, each read.
+      - {field: trace_pairs, style: equals, keys: [backend, method, session-id, vserver, sta-server, type],
+         names: {backend: backend, method: method, session-id: trace_session_id, vserver: trace_vserver,
+                 sta-server: sta_server, type: launch_type}}
+    extract:
+      # SessionId and User, read by a regex of their own: the NetScaler writes "SessionId: 5- User jun.sato", the
+      # dash glued to the value, which the dashed pair reader doesn't take as a separator (it reads SessionId as
+      # "5- User jun.sato" and no User; root cause B, exposed by cases 136 and 140). Read here so the flow, this
+      # case's point, goes on past processing.
+      - field: message
+        regex: '^.*?SessionId: (\d+)- User (\S+) - .*$'
+        names: [session_id, user]
+      - field: message
+        regex: '^User (\S+) - Client_ip .*$'
+        names: [failed_user]
+      # A TECHSUPPORT trace: where it was written, its kind, the bracketed Remote ip and Username, the ICAUUID, the
+      # message and the braced pairs (read above): nothing left unread.
+      - field: message
+        regex: '^"(\S+?):(\d+) \[TECHSUPPORT\]\[(\w+)\]\[Remote ip = ([^\]:]+):(\d+)\]\[Username = ([^\]]+)\] \[ICAUUID=([^\]]+)\] Message = (.*?) \{(.*)\}"$'
+        names: [trace_source, trace_line, trace, remote_ip, remote_port, username, icauuid, trace_message, trace_pairs]
+      # A connection's ends, each address and port.
+      - field: source
+        regex: '^([^:\s]+):(\d+)$'
+        names: [source_ip, source_port]
+      - field: destination
+        regex: '^([^:\s]+):(\d+)$'
+        names: [destination_ip, destination_port]
+    common:
+      - {path: EventTime/TimeCreated, field: time, time_format: "MM/dd/yyyy:HH:mm:ss 'GMT'", timezone: UTC}
+      - {path: EventSource/System/Name, value: NetScaler}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: NetScaler}
+      - {path: EventSource/Device/HostName, field: host}
+      - {path: EventSource/User/Id, any_of: [user, failed_user, username]}
+      - {path: EventSource/Client/IPAddress, any_of: [client_ip, remote_ip]}
+    events:
+      - name: logon
+        when: [{field: module, equals: SSLVPN}, {field: event, equals: LOGIN}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogon}
+          - {path: EventDetail/Description, value: An SSL VPN session started}
+          - {path: EventDetail/Authenticate/Data, data_name: Event, field: event}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: module}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: 'true'}
+          - {path: EventDetail/Authenticate/Data, data_name: Context, field: context}
+          - {path: EventDetail/Authenticate/Data, data_name: SessionId, field: session_id}
+          - {path: EventDetail/Authenticate/Data, data_name: Nat_ip, field: nat_ip}
+          - {path: EventDetail/Authenticate/Data, data_name: Vserver, field: vserver}
+          - {path: EventDetail/Authenticate/Data, data_name: Browser_type, field: browser_type}
+          - {path: EventDetail/Authenticate/Data, data_name: SSLVPN_client_type, field: sslvpn_client_type}
+          - {path: EventDetail/Authenticate/Data, data_name: Group_s, field: groups}
+      - name: logon_failed
+        when: [{field: module, equals: AAA}, {field: event, equals: LOGIN_FAILED}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-FailedLogon}
+          - {path: EventDetail/Description, value: A logon to the appliance failed}
+          - {path: EventDetail/Authenticate/Data, data_name: Event, field: event}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: module}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: failed_user}
+          - {path: EventDetail/Authenticate/Outcome/Success, value: 'false'}
+          - {path: EventDetail/Authenticate/Outcome/Description, field: failure_reason}
+          - {path: EventDetail/Authenticate/Data, data_name: Browser, field: browser}
+      - name: logoff
+        when: [{field: module, equals: SSLVPN}, {field: event, equals: LOGOUT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-VpnLogoff}
+          - {path: EventDetail/Description, value: An SSL VPN session ended}
+          - {path: EventDetail/Authenticate/Data, data_name: Event, field: event}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: module}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: Context, field: context}
+          - {path: EventDetail/Authenticate/Data, data_name: SessionId, field: session_id}
+          - {path: EventDetail/Authenticate/Data, data_name: Nat_ip, field: nat_ip}
+          - {path: EventDetail/Authenticate/Data, data_name: Vserver, field: vserver}
+          - {path: EventDetail/Authenticate/Data, data_name: Start_time, field: start_time}
+          - {path: EventDetail/Authenticate/Data, data_name: End_time, field: end_time}
+          - {path: EventDetail/Authenticate/Data, data_name: Duration, field: duration}
+          - {path: EventDetail/Authenticate/Data, data_name: Http_resources_accessed, field: http_resources_accessed}
+          - {path: EventDetail/Authenticate/Data, data_name: NonHttp_services_accessed,
+             field: nonhttp_services_accessed}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_TCP_connections, field: total_tcp_connections}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_UDP_flows, field: total_udp_flows}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_policies_allowed, field: total_policies_allowed}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_policies_denied, field: total_policies_denied}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_bytes_send, field: total_bytes_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_bytes_recv, field: total_bytes_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_compressedbytes_send,
+             field: total_compressedbytes_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Total_compressedbytes_recv,
+             field: total_compressedbytes_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: Compression_ratio_send, field: compression_ratio_send}
+          - {path: EventDetail/Authenticate/Data, data_name: Compression_ratio_recv, field: compression_ratio_recv}
+          - {path: EventDetail/Authenticate/Data, data_name: LogoutMethod, field: logout_method}
+      - name: tcp_connection
+        when: [{field: module, equals: SSLVPN}, {field: event, equals: TCPCONNSTAT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-TcpConnection}
+          - {path: EventDetail/Description, value: A TCP connection through the VPN closed}
+          - {path: EventDetail/Network/Close/Data, data_name: Event, field: event}
+          - {path: EventDetail/Network/Close/Data, data_name: module, field: module}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: source_ip}
+          - {path: EventDetail/Network/Close/Source/Port, field: source_port}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: destination_ip}
+          - {path: EventDetail/Network/Close/Destination/Port, field: destination_port}
+          - {path: EventDetail/Network/Close/Outcome/Permitted, field: access, map: {Allowed: 'true', Denied: 'false'}}
+          - {path: EventDetail/Network/Close/Data, data_name: Context, field: context}
+          - {path: EventDetail/Network/Close/Data, data_name: SessionId, field: session_id}
+          - {path: EventDetail/Network/Close/Data, data_name: User, field: user}
+          - {path: EventDetail/Network/Close/Data, data_name: Nat_ip, field: nat_ip}
+          - {path: EventDetail/Network/Close/Data, data_name: Vserver, field: vserver}
+          - {path: EventDetail/Network/Close/Data, data_name: Start_time, field: start_time}
+          - {path: EventDetail/Network/Close/Data, data_name: End_time, field: end_time}
+          - {path: EventDetail/Network/Close/Data, data_name: Duration, field: duration}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_send, field: total_bytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_recv, field: total_bytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_compressedbytes_send,
+             field: total_compressedbytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_compressedbytes_recv,
+             field: total_compressedbytes_recv}
+          - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_send, field: compression_ratio_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Compression_ratio_recv, field: compression_ratio_recv}
+      - name: udp_flow
+        when: [{field: module, equals: SSLVPN}, {field: event, equals: UDPFLOWSTAT}]
+        fields:
+          - {path: EventDetail/TypeId, value: Close-UdpFlow}
+          - {path: EventDetail/Description, value: A UDP flow through the VPN ended}
+          - {path: EventDetail/Network/Close/Data, data_name: Event, field: event}
+          - {path: EventDetail/Network/Close/Data, data_name: module, field: module}
+          - {path: EventDetail/Network/Close/Source/Device/IPAddress, field: source_ip}
+          - {path: EventDetail/Network/Close/Source/Port, field: source_port}
+          - {path: EventDetail/Network/Close/Destination/Device/IPAddress, field: destination_ip}
+          - {path: EventDetail/Network/Close/Destination/Port, field: destination_port}
+          - {path: EventDetail/Network/Close/Outcome/Permitted, field: access, map: {Allowed: 'true', Denied: 'false'}}
+          - {path: EventDetail/Network/Close/Data, data_name: Context, field: context}
+          - {path: EventDetail/Network/Close/Data, data_name: SessionId, field: session_id}
+          - {path: EventDetail/Network/Close/Data, data_name: User, field: user}
+          - {path: EventDetail/Network/Close/Data, data_name: Nat_ip, field: nat_ip}
+          - {path: EventDetail/Network/Close/Data, data_name: Vserver, field: vserver}
+          - {path: EventDetail/Network/Close/Data, data_name: Start_time, field: start_time}
+          - {path: EventDetail/Network/Close/Data, data_name: End_time, field: end_time}
+          - {path: EventDetail/Network/Close/Data, data_name: Duration, field: duration}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_send, field: total_bytes_send}
+          - {path: EventDetail/Network/Close/Data, data_name: Total_bytes_recv, field: total_bytes_recv}
+      - name: sso_trace
+        when: [{field: event, equals: Message}, {field: trace, equals: SSO}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-SsoToBackend}
+          - {path: EventDetail/Description, field: trace_message}
+          - {path: EventDetail/Authenticate/Data, data_name: Event, field: event}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: module}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: username}
+          - {path: EventDetail/Authenticate/Data, data_name: Trace, field: trace}
+          - {path: EventDetail/Authenticate/Data, data_name: Message, field: trace_message}
+          - {path: EventDetail/Authenticate/Data, data_name: ICAUUID, field: icauuid}
+          - {path: EventDetail/Authenticate/Data, data_name: Remote port, field: remote_port}
+          - {path: EventDetail/Authenticate/Data, data_name: backend, field: backend}
+          - {path: EventDetail/Authenticate/Data, data_name: method, field: method}
+          - {path: EventDetail/Authenticate/Data, data_name: Source file, field: trace_source}
+          - {path: EventDetail/Authenticate/Data, data_name: Source line, field: trace_line}
+      - name: session_trace
+        when: [{field: event, equals: Message}, {field: trace, equals: LOGIN}]
+        fields:
+          - {path: EventDetail/TypeId, value: Create-VpnSession}
+          - {path: EventDetail/Description, field: trace_message}
+          - {path: EventDetail/Authenticate/Data, data_name: Event, field: event}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: module}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: username}
+          - {path: EventDetail/Authenticate/Data, data_name: Trace, field: trace}
+          - {path: EventDetail/Authenticate/Data, data_name: Message, field: trace_message}
+          - {path: EventDetail/Authenticate/Data, data_name: ICAUUID, field: icauuid}
+          - {path: EventDetail/Authenticate/Data, data_name: Remote port, field: remote_port}
+          - {path: EventDetail/Authenticate/Data, data_name: Source file, field: trace_source}
+          - {path: EventDetail/Authenticate/Data, data_name: Source line, field: trace_line}
+          - {path: EventDetail/Authenticate/Data, data_name: session-id, field: trace_session_id}
+          - {path: EventDetail/Authenticate/Data, data_name: vserver, field: trace_vserver}
+      - name: launch_trace
+        when: [{field: event, equals: Message}, {field: trace, equals: LAUNCH}]
+        fields:
+          - {path: EventDetail/TypeId, value: Request-IcaLaunch}
+          - {path: EventDetail/Description, field: trace_message}
+          - {path: EventDetail/Authenticate/Data, data_name: Event, field: event}
+          - {path: EventDetail/Authenticate/Data, data_name: module, field: module}
+          - {path: EventDetail/Authenticate/Action, value: Connect}
+          - {path: EventDetail/Authenticate/User/Id, field: username}
+          - {path: EventDetail/Authenticate/Data, data_name: Trace, field: trace}
+          - {path: EventDetail/Authenticate/Data, data_name: Message, field: trace_message}
+          - {path: EventDetail/Authenticate/Data, data_name: ICAUUID, field: icauuid}
+          - {path: EventDetail/Authenticate/Data, data_name: Remote port, field: remote_port}
+          - {path: EventDetail/Authenticate/Data, data_name: Source file, field: trace_source}
+          - {path: EventDetail/Authenticate/Data, data_name: Source line, field: trace_line}
+          - {path: EventDetail/Authenticate/Data, data_name: sta-server, field: sta_server}
+          - {path: EventDetail/Authenticate/Data, data_name: type, field: launch_type}

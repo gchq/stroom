@@ -1,0 +1,82 @@
+# A customer service's SOAP requests (eval-1201/xml-awkward/soap.xml, made by eval-1201-generator.py): one whole
+# soapenv:Envelope a line, each declaring its own namespaces (soapenv, wsse in the Header, cus in the Body), so the file
+# has no single root. The caller is the WS-Security UsernameToken's Username; the Body's UpdatePreferences holds a
+# CustomerId, an element whose text is JSON (PreferencesJson: channel, optIn and a topics array) and, in some, a
+# rich-text Note of mixed content ("Call back <b>after 5pm</b> please"). The records carry no time of their own: the
+# time Stroom received them is theirs. The whole envelopes (soap.xml) rather than the fragments (soap-fragments.xml),
+# whose Header and Body are separate records: a fragment's Body can't be told whose it is.
+# The traps (2026-12-01 testing): the elements outside the envelope's namespace (wsse, cus) not found; the JSON element
+# written whole, or only its first topic; the Note cut at its markup (its first text node, "Call back") or dropped.
+name: SOAP requests whose element holds JSON and whose note is mixed content (one Envelope a line)
+template: Event Data (XML)
+capabilities: [format_recognition, nesting, held_json]
+request: >
+  Onboard our customer service's SOAP request log (a file of it on my disk): one SOAP envelope per line, each an
+  UpdatePreferences request. Keep who made it, the customer, every preference set (the PreferencesJson element holds
+  them as JSON) and the note when there is one. Index the events.
+user_knows: >
+  The caller is the WS-Security UsernameToken's Username. PreferencesJson is JSON: channel, optIn and topics, a list
+  of topics each wanted on its own. The Note is rich text: its words are what matter, bold or not. The records have no
+  time in them: the time Stroom received them will do. The system is Customer Service.
+  The environment is Eval.
+expected:
+  # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
+  # and, once catalogue_event_types confirms one, its checks.
+  type_ids: {min_distinct: 1}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  event_types: [Update]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/User/Id, EventDetail/TypeId, EventDetail/Update/After/Object/Id]
+  records: 32
+  values:
+    EventSource/User/Id: ["ari.bloom", "bea.okafor", "cal.mendes", "eli.vasquez", "fay.lindqvist", "gus.pereira", "hana.ito", "ivo.marsh", "jun.sato"]
+    EventDetail/Update/After/Object/Id: ["C53700", "C71904", "C48501", "C53972"]
+  # The rich-text note kept as its text, its <b> words in place.
+  texts: ["Call back after 5pm please", "Call back before noon please", "Call back on Fridays please"]
+  # The preferences JSON whole, and a note cut at its markup: in no event.
+  forbidden_texts: ["{\"channel\":\"email\",\"optIn\":true,\"topics\":[\"security\",\"billing\"]}", "Call back"]
+  # Every value of a record with a note and two topics, each in its event: each topic a Data of its own.
+  repeated_values:
+    - {select: {text: "C53700"}, values: ["fay.lindqvist", "C53700", "email", "true", "Call back after 5pm please", "security", "billing"]}
+    - {select: {text: "C53700"}, name: topic, values: ["security", "billing"]}
+files:
+  - {name: customer-service-soap.xml, resource: eval-1201/xml-awkward/soap.xml}
+reference:
+  # The XMLFragmentParser's wrapper as profile_sample gives it: each envelope declares its own namespaces.
+  converter_type: XML_FRAGMENT
+  converter: profile
+  replace_parser: XMLFragmentParser
+  mapping:
+    input: xml_fragments
+    xml_namespace: http://schemas.xmlsoap.org/soap/envelope/
+    record: Envelope
+    # The Header's and Body's elements are in namespaces of their own (wsse, cus): read by xpaths with *: steps. The
+    # JSON element's text, taken out by an extraction, is held JSON: its keys are fields (preferences.channel).
+    extract:
+      - {xpath: "Body/*:UpdatePreferences/*:PreferencesJson", regex: '^(.+)$', names: [preferences], flags: s}
+    json_fields: [preferences]
+    common:
+      # No time in the records: the time Stroom received them (the user's choice).
+      - {path: EventTime/TimeCreated, meta: ReceivedTime, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
+      - {path: EventSource/System/Name, value: Customer Service}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: SOAP}
+      # The records don't name the server: the service's name.
+      - {path: EventSource/Device/Name, value: customer-service}
+      - {path: EventSource/User/Id, xpath: "Header/*:Security/*:UsernameToken/*:Username"}
+    events:
+      - name: preferences updated
+        when: [{xpath: "local-name(Body/*[1])", equals: UpdatePreferences}]
+        fields:
+          - {path: EventDetail/TypeId, value: Update-CustomerPreferences}
+          - {path: EventDetail/Description, value: A customer's contact preferences were updated}
+          # The vendor's code, the operation, as Data.
+          - {path: EventDetail/Update/Data, data_name: Operation, xpath: "local-name(Body/*[1])"}
+          - {path: EventDetail/Update/After/Object/Type, value: Customer preferences}
+          - {path: EventDetail/Update/After/Object/Id, xpath: "Body/*:UpdatePreferences/*:CustomerId"}
+          # The JSON's keys, each a Data by its key; each topic a Data of its own.
+          - {path: EventDetail/Update/After/Object/Data, data_name: channel, field: preferences.channel}
+          - {path: EventDetail/Update/After/Object/Data, data_name: optIn, field: preferences.optIn}
+          - {path: EventDetail/Update/After/Object/Data, data_name: topic, field: preferences.topics, repeat: true}
+          # The rich-text note as its words: the element's string value, its markup's text in place.
+          - {path: EventDetail/Update/After/Object/Data, data_name: Note, xpath: "string(Body/*:UpdatePreferences/*:Note)"}

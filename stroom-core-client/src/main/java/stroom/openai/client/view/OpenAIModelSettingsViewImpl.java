@@ -23,6 +23,7 @@ import stroom.openai.client.presenter.OpenAIModelSettingsPresenter.OpenAIModelSe
 import stroom.openai.client.presenter.OpenAIModelSettingsUiHandlers;
 import stroom.svg.shared.SvgImage;
 import stroom.widget.button.client.Button;
+import stroom.widget.tickbox.client.view.CustomCheckBox;
 import stroom.widget.valuespinner.client.ValueSpinner;
 
 import com.google.gwt.event.dom.client.ClickEvent;
@@ -30,23 +31,32 @@ import com.google.gwt.event.logical.shared.ValueChangeEvent;
 import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
 import com.google.gwt.uibinder.client.UiHandler;
+import com.google.gwt.user.client.ui.Label;
+import com.google.gwt.user.client.ui.SuggestBox;
 import com.google.gwt.user.client.ui.TextBox;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
 import com.gwtplatform.mvp.client.ViewWithUiHandlers;
+
+import java.util.List;
 
 public class OpenAIModelSettingsViewImpl
         extends ViewWithUiHandlers<OpenAIModelSettingsUiHandlers>
         implements OpenAIModelSettingsView, ReadOnlyChangeHandler {
 
     private final Widget widget;
+    private final ModelIdSuggestOracle modelIdSuggestOracle = new ModelIdSuggestOracle();
+    // Whether the model ID field has focus, so suggestions that arrive after the user has moved on aren't shown.
+    private boolean modelIdFocused;
 
     @UiField
     TextBox baseUrl;
     @UiField
     SelectionBox<Credential> apiKey;
+    @UiField(provided = true)
+    SuggestBox modelId;
     @UiField
-    TextBox modelId;
+    Label modelIdMessage;
     @UiField
     ValueSpinner maxContextWindowTokens;
     @UiField
@@ -57,16 +67,37 @@ public class OpenAIModelSettingsViewImpl
     ValueSpinner embeddingModelDimensions;
     @UiField
     Button setHttpClientConfig;
+    @UiField
+    CustomCheckBox toolsEnabled;
+    @UiField
+    CustomCheckBox keepReasoning;
+    @UiField
+    ValueSpinner maxToolDefinitions;
 
     @Inject
     public OpenAIModelSettingsViewImpl(final Binder binder) {
+        modelId = new SuggestBox(modelIdSuggestOracle);
+        // Styled as the form's other text fields.
+        modelId.addStyleName("gwt-TextBox");
         widget = binder.createAndBindUi(this);
+        // Fetching the suggestions is the presenter's, on focus, not on every keystroke; clicking an already
+        // focused field shows them again.
+        modelId.getValueBox().addFocusHandler(event -> {
+            modelIdFocused = true;
+            if (getUiHandlers() != null) {
+                getUiHandlers().onModelIdFocus();
+            }
+        });
+        modelId.getValueBox().addBlurHandler(event -> modelIdFocused = false);
+        modelId.getValueBox().addClickHandler(event -> showModelIdSuggestions());
         testModel.setIcon(SvgImage.OK);
 
         maxContextWindowTokens.setMin(0L);
         maxContextWindowTokens.setMax(Integer.MAX_VALUE);
         embeddingModelDimensions.setMin(0L);
         embeddingModelDimensions.setMax(Integer.MAX_VALUE);
+        maxToolDefinitions.setMin(0L);
+        maxToolDefinitions.setMax(Integer.MAX_VALUE);
     }
 
     @Override
@@ -100,6 +131,18 @@ public class OpenAIModelSettingsViewImpl
     }
 
     @Override
+    public void setModelIdSuggestions(final List<String> modelIds, final String message) {
+        modelIdSuggestOracle.setModelIds(modelIds);
+        modelIdMessage.setText(message == null
+                ? ""
+                : message);
+        modelIdMessage.setVisible(message != null && !message.isEmpty());
+        if (modelIdFocused) {
+            showModelIdSuggestions();
+        }
+    }
+
+    @Override
     public int getMaxContextWindowTokens() {
         return maxContextWindowTokens.getIntValue();
     }
@@ -130,6 +173,36 @@ public class OpenAIModelSettingsViewImpl
     }
 
     @Override
+    public boolean isToolsEnabled() {
+        return toolsEnabled.getValue();
+    }
+
+    @Override
+    public void setToolsEnabled(final boolean toolsEnabled) {
+        this.toolsEnabled.setValue(toolsEnabled);
+    }
+
+    @Override
+    public boolean isKeepReasoning() {
+        return keepReasoning.getValue();
+    }
+
+    @Override
+    public void setKeepReasoning(final boolean keepReasoning) {
+        this.keepReasoning.setValue(keepReasoning);
+    }
+
+    @Override
+    public int getMaxToolDefinitions() {
+        return maxToolDefinitions.getIntValue();
+    }
+
+    @Override
+    public void setMaxToolDefinitions(final int maxToolDefinitions) {
+        this.maxToolDefinitions.setValue(maxToolDefinitions);
+    }
+
+    @Override
     public void onReadOnly(final boolean readOnly) {
         baseUrl.setEnabled(!readOnly);
         apiKey.setEnabled(!readOnly);
@@ -137,6 +210,18 @@ public class OpenAIModelSettingsViewImpl
         maxContextWindowTokens.setEnabled(!readOnly);
         reasoningEffort.setEnabled(!readOnly);
         embeddingModelDimensions.setEnabled(!readOnly);
+        toolsEnabled.setEnabled(!readOnly);
+        keepReasoning.setEnabled(!readOnly);
+        maxToolDefinitions.setEnabled(!readOnly);
+    }
+
+    // Shows every suggestion, whatever is in the field, filtering again as the user types.
+    private void showModelIdSuggestions() {
+        if (modelId.isEnabled() && !modelIdSuggestOracle.getModelIds().isEmpty()
+            && !modelId.isSuggestionListShowing()) {
+            modelIdSuggestOracle.showAllOnce();
+            modelId.showSuggestionList();
+        }
     }
 
     private void fireChange() {
@@ -152,6 +237,9 @@ public class OpenAIModelSettingsViewImpl
 
     @UiHandler("apiKey")
     public void onApiKeyValueChange(@SuppressWarnings("unused") final ValueChangeEvent<Credential> e) {
+        if (getUiHandlers() != null) {
+            getUiHandlers().onApiKeyChanged();
+        }
         fireChange();
     }
 
@@ -172,6 +260,21 @@ public class OpenAIModelSettingsViewImpl
 
     @UiHandler("embeddingModelDimensions")
     public void onEmbeddingModelDimensionsValueChange(final ValueChangeEvent<Long> event) {
+        fireChange();
+    }
+
+    @UiHandler("toolsEnabled")
+    public void onToolsEnabledValueChange(final ValueChangeEvent<Boolean> event) {
+        fireChange();
+    }
+
+    @UiHandler("keepReasoning")
+    public void onKeepReasoningValueChange(final ValueChangeEvent<Boolean> event) {
+        fireChange();
+    }
+
+    @UiHandler("maxToolDefinitions")
+    public void onMaxToolDefinitionsValueChange(final ValueChangeEvent<Long> event) {
         fireChange();
     }
 

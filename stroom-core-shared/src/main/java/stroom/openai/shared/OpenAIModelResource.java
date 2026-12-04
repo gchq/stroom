@@ -65,6 +65,31 @@ public interface OpenAIModelResource extends RestResource, DirectRestService, Fe
             @Parameter(description = "openAIModelDoc", required = true) OpenAIModelDoc openAIModelDoc);
 
     @POST
+    @Path("/listModelIds")
+    @Operation(
+            summary = "List the IDs of the models the model's endpoint serves, to suggest for its model ID",
+            operationId = "listOpenAIModelIds")
+    ListModelIdsResponse listModelIds(
+            @Parameter(description = "request", required = true) ListModelIdsRequest request);
+
+    @POST
+    @Path("/testMcpToolServer")
+    @Operation(
+            summary = "Connect to an MCP tool server and list the tools it would offer",
+            operationId = "testMcpToolServer")
+    OpenAIModelTestResponse testMcpToolServer(
+            @Parameter(description = "request", required = true) TestMcpToolServerRequest request);
+
+    @POST
+    @Path("/listMcpTools")
+    @Operation(
+            summary = "Connect to an MCP tool server and list all its tools, with their documentation and whether "
+                      + "its tool policies enable them",
+            operationId = "listMcpTools")
+    ListMcpToolsResponse listMcpTools(
+            @Parameter(description = "request", required = true) TestMcpToolServerRequest request);
+
+    @POST
     @Path("/getDefaultHttpClientConfig")
     @Operation(
             summary = "Get default HTTP client configuration",

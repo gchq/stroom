@@ -1,0 +1,80 @@
+name: An SAP-like security audit export and an application's JSON lines in parts of one feed's streams, the JSON lines group
+template: Event Data (Text)
+capabilities: [aggregated_feeds, source_types, mixed_envelopes, held_json, later_builds]
+# Case 147's feed, its SAP audit group built and promoted first: now the application's JSON lines, a group of their
+# own (decided by the user, 2026-12-04: a format per source type; structured events in a mixed feed one a line). The
+# group's Data Splitter reads the SAP lines' columns and keeps every other line whole (catch_all), so the JSON lines
+# are the 'unparsed' field, parsed in the XSLT as held JSON; the group tells its records by the source type read
+# inside that line, as the survey read it. The traps: a JSON template whose parser fails on every SAP line; a
+# Data Splitter with no catch-all, every JSON line an error; the JSON lines passed over as of no source type (the
+# group's source type read only at the record's top); the SAP lines translated by the App group.
+setup: {from_case: 147}
+request: >
+  The SAP audit group of feed EVAL-147 is onboarded already. Now onboard the application's JSON log in the same feed
+  as a new group called "App", and index its events.
+user_knows: >
+  The feed is EVAL-147. Each stream's parts are either the SAP security audit export (NUL-separated lines, already
+  onboarded as the SAP audit group) or the application's JSON log, one JSON object a line, its sourcetype app:json.
+  This build's group is called App and holds app:json only; the SAP records being passed over is expected, not
+  errors. In a JSON line: time is when it happened (UTC), action is login, logout or export, user is who did it,
+  client_ip where from, file the file exported. The system is the Acme application; the environment is Eval; the
+  device is app-01.
+expected:
+  records: 36
+  event_types: [Authenticate, Export]
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  type_ids: {min_distinct: 3}
+  paths: [EventTime/TimeCreated, EventSource/User/Id]
+  values:
+    EventSource/User/Id: [alice, bob, carol, dave]
+  # The SAP records: none translated by the App group.
+  forbidden_texts: [SM20, JSMITH, SAP_ADMIN, Logon successful, Transaction]
+  catalogue: {catch_all_confirmed: true, no_overlaps: true, no_condition_on_source_type_field: true}
+  source_types:
+    field: sourcetype | col1
+    group:
+      name: App
+      values: [app:json]
+      others: [SM20]
+    groups: [SAP audit, App]
+    pipeline: new
+    passed_over: 60
+reference:
+  source_types:
+    group: App
+    source_types: [app:json]
+  splitter: {kind: alternatives, catch_all: true, parts: [{kind: regex, variant: delimited, pattern: '^([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)\␀([^\␀\n]*)$', names: [col1, col2, col3, col4, col5, col6, col7, col8, col9]}]}
+  readers:
+    - {type: FindReplaceFilter, find: '\u0000', replacement: '\u2400', why: NUL separates the SAP fields}
+    - {type: FindReplaceFilter, find: '\u001f', replacement: '\u241F', why: US separates the SAP message's parameters}
+  mapping:
+    input: data_splitter
+    # Each JSON line kept whole by the catch-all, read as held JSON.
+    json_fields: [unparsed]
+    common:
+      - {path: EventTime/TimeCreated, field: unparsed.time, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
+      - {path: EventSource/System/Name, value: Acme application}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: app:json}
+      - {path: EventSource/Device/Name, value: app-01}
+      - {path: EventSource/User/Id, field: unparsed.user}
+      - {path: EventSource/Client/IPAddress, field: unparsed.client_ip}
+    events:
+      - name: logon
+        when: [{field: unparsed.action, equals: login}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: unparsed.user}
+      - name: logoff
+        when: [{field: unparsed.action, equals: logout}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: unparsed.user}
+      - name: export
+        when: [{field: unparsed.action, equals: export}]
+        fields:
+          - {path: EventDetail/TypeId, value: Export-File}
+          - {path: EventDetail/Export/Source/File/Name, field: unparsed.file}

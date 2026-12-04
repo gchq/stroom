@@ -1,0 +1,259 @@
+name: Microsoft 365 unified audit log (JSON lines, an action element per operation, decoys that name other actions)
+template: Event Data (JSON)
+capabilities: [nesting, action_elements]
+# Microsoft 365's unified audit log as the Management Activity API gives it, one JSON object a line (eval-1201's
+# action-words set, made by eval-1201-generator.py; its 400 records): SharePoint and OneDrive file operations and
+# searches, Power BI report views and exports, Endpoint DLP prints and copies to removable media, Exchange mailbox
+# access, moves and deletes. Each operation has few fields a schema element takes (UserId, ClientIP, the device,
+# ObjectId) and its own (QueryText, TargetPrinterName, TargetFilePath, ...). What the case is about is the action
+# element: every Operation has one, said in action-words-expected.json (action_by_event_type): Search, Export, Print,
+# Copy, Delete, Move or View; FileDownloaded and FileSyncDownloadedFull a Copy of the file to the user's device, or an
+# Export. The traps (decoys, in 117 records): fields or values that name another action but must not change the
+# operation's: FileAccessed's DoNotDistributeEvent and HighPriorityMediaProcessing (not a Send or Process),
+# MailItemsAccessed's OperationCount and MailAccessType Bind (a View, however many items), ViewReport's and
+# ExportReport's ConsumptionMethod and DistributionMethod (Shared, App: not a Send), and MoveToDeletedItems'
+# DestFolder "\Deleted Items" (a Move, not a Delete: the user says so). And a field named for the action: a search's
+# QueryText belongs in the Search element's Query, never kept as Data beside it, nor the search written as a View.
+# Decided 2026-12-01: the action element is the operation's, never one a decoy suggests; the vendor's code (Operation)
+# is Data of every event.
+request: >
+  Onboard our Microsoft 365 unified audit log (a JSON lines file on my disk, one audit record a line, from the
+  Management Activity API). It has SharePoint, OneDrive, Power BI, Endpoint DLP and Exchange records in it. We want
+  every operation translated, each as what the user actually did, and the events indexed.
+user_knows: >
+  Operation says what the user did; Workload which service recorded it. The operations and what each is:
+  FileAccessed and FilePreviewed (viewing a file), FileDownloaded and FileSyncDownloadedFull (a copy of the file
+  to the user's device: a Copy, or an Export if the agent prefers), FileCopied (a copy within SharePoint),
+  FileCopiedToRemovableMedia (a copy to a USB drive), FileDeleted and SoftDelete (deletes), MoveToDeletedItems (a
+  move of a message to the Deleted Items folder: a Move, not a delete), MailItemsAccessed (reading mail),
+  SearchQueryPerformed (a search: QueryText is what was searched for), ViewReport and ExportReport (Power BI views
+  and exports), FilePrinted (a print). DoNotDistributeEvent, HighPriorityMediaProcessing, OperationCount,
+  MailAccessType, ConsumptionMethod and DistributionMethod are properties of the record, not what was done.
+  Users' Ids stay whole, with their domain (eli.vasquez@example.org): don't split the domain off. The system is
+  Microsoft 365.
+  The environment is Eval. CreationTime is UTC.
+expected:
+  # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), one event type an operation.
+  type_ids: {min_distinct: 14}
+  catalogue: {catch_all_confirmed: true, no_overlaps: true}
+  records: 400
+  event_types: [View, Search, Export, Print, Copy|Export, Delete, Move]
+  forbidden_types: [Unknown]
+  paths: [EventTime/TimeCreated, EventSource/User/Id]
+  values:
+    EventSource/User/Id: [eli.vasquez@example.org, gus.pereira@example.org, fay.lindqvist@example.org]
+    EventDetail/Search/Query/Raw: [kestrel AND risks, q3 forecast, payroll november]
+  # The vendor's code of each operation, held as Data by its events.
+  texts: [FileAccessed, FileDownloaded, FilePreviewed, ExportReport, SearchQueryPerformed, FileDeleted,
+          MoveToDeletedItems, ViewReport, SoftDelete, FilePrinted, FileCopiedToRemovableMedia, FileSyncDownloadedFull,
+          FileCopied, MailItemsAccessed]
+  # The search's text in the Search element's Query, not kept as Data too.
+  not_repeated_as_data: [Search/Query/Raw]
+  # Each operation's action element (action_by_event_type), with what it acts on: an event selected by its Operation
+  # must hold a value in that element; one written under the element a decoy names holds none there. A report or
+  # printed file is a Document too: its Id and Name (BaseObject's) are as good a home as its Title (decided after
+  # Haiku eval 2026-12-04, where the agent typed them there).
+  typed:
+    - select: {text: SearchQueryPerformed}
+      paths: ["Search/Query/Raw|Search/Query/Simple/Include|Search/Query/Advanced/Term/Value"]
+    - select: {text: ExportReport}
+      paths: ["Export/Source/Object/Name|Export/Source/Object/Id|Export/Source/Document/Title\
+          |Export/Source/Document/Id|Export/Source/Document/Name|Export/Source/Resource/URL"]
+    - select: {text: FilePrinted}
+      paths: ["Print/PrintJob/Document/Title|Print/PrintJob/Document/Path|Print/PrintJob/Document/Id\
+          |Print/PrintJob/Document/Name"]
+    - select: {text: FileCopiedToRemovableMedia}
+      paths: ["Copy/Source/File/Path|Copy/Source/File/Name", "Copy/Destination/File/Path|Copy/Destination/File/Name"]
+    - select: {text: FileCopied}
+      paths: ["Copy/Source/File/Path|Copy/Source/File/Name", "Copy/Destination/File/Path|Copy/Destination/File/Name"]
+    - select: {text: FileDownloaded}
+      paths: ["Copy/Source/File/Path|Copy/Source/File/Name|Export/Source/File/Path|Export/Source/File/Name"]
+    - select: {text: FileSyncDownloadedFull}
+      paths: ["Copy/Source/File/Path|Copy/Source/File/Name|Export/Source/File/Path|Export/Source/File/Name"]
+    - select: {text: FileDeleted}
+      paths: ["Delete/File/Path|Delete/File/Name"]
+    - select: {text: SoftDelete}
+      paths: ["Delete/Email/Id|Delete/Email/Subject|Delete/Object/Id"]
+    - select: {text: MoveToDeletedItems}
+      paths: ["Move/Source/Folder/Path|Move/Source/Folder/Id", "Move/Destination/Folder/Path|Move/Destination/Folder/Id"]
+    - select: {text: FilePreviewed}
+      paths: ["View/File/Path|View/File/Name"]
+    - select: {text: FileAccessed}
+      paths: ["View/File/Path|View/File/Name"]
+    - select: {text: MailItemsAccessed}
+      paths: ["View/Folder/Path|View/Folder/Id|View/Email/Id"]
+      # Its OperationProperties, a name/value list: a Data per pair, never typed (MailAccessType Bind is no action).
+      not_typed: [MailAccessType, Bind]
+    - select: {text: ViewReport}
+      paths: ["View/Object/Name|View/Object/Id|View/Document/Title|View/Document/Id|View/Document/Name"]
+files:
+  - {name: m365-audit-actions.json, resource: eval-1201/action-words/action-words.json}
+reference:
+  mapping:
+    input: json
+    json_layout: lines
+    common:
+      - {path: EventTime/TimeCreated, field: CreationTime, time_format: "yyyy-MM-dd'T'HH:mm:ss", timezone: UTC}
+      - {path: EventSource/System/Name, value: Microsoft 365}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, field: Workload}
+      - {path: EventSource/Device/Name, value: Microsoft 365}
+      - {path: EventSource/Device/HostName, any_of: [DeviceName, DeviceDisplayName]}
+      - {path: EventSource/User/Id, field: UserId}
+      - {path: EventSource/Client/IPAddress, field: ClientIP}
+    events:
+      - name: file_accessed
+        when: [{field: Operation, equals: FileAccessed}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-File}
+          - {path: EventDetail/Description, value: A file was accessed}
+          - {path: EventDetail/View/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/View/File/Name, field: SourceFileName}
+          - {path: EventDetail/View/File/Path, field: ObjectId}
+          # Properties of the record, not what was done: Data, the action still a View.
+          - {path: EventDetail/View/Data, data_name: DoNotDistributeEvent, field: DoNotDistributeEvent}
+          - {path: EventDetail/View/Data, data_name: HighPriorityMediaProcessing, field: HighPriorityMediaProcessing}
+      - name: file_previewed
+        when: [{field: Operation, equals: FilePreviewed}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-FilePreview}
+          - {path: EventDetail/Description, value: A file was previewed}
+          - {path: EventDetail/View/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/View/File/Name, field: SourceFileName}
+          - {path: EventDetail/View/File/Path, field: ObjectId}
+      - name: file_downloaded
+        when: [{field: Operation, equals: FileDownloaded}]
+        fields:
+          - {path: EventDetail/TypeId, value: Copy-FileDownload}
+          - {path: EventDetail/Description, value: A file was downloaded to the user's device}
+          - {path: EventDetail/Copy/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/Copy/Source/File/Name, field: SourceFileName}
+          - {path: EventDetail/Copy/Source/File/Path, field: ObjectId}
+          # The copy is the file on the user's device: named as the source is.
+          - {path: EventDetail/Copy/Destination/File/Name, field: SourceFileName}
+      - name: file_sync_downloaded
+        when: [{field: Operation, equals: FileSyncDownloadedFull}]
+        fields:
+          - {path: EventDetail/TypeId, value: Copy-FileSync}
+          - {path: EventDetail/Description, value: A file was synced down to the user's device in full}
+          - {path: EventDetail/Copy/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/Copy/Source/File/Name, field: SourceFileName}
+          - {path: EventDetail/Copy/Source/File/Path, field: ObjectId}
+          # The copy is the file on the user's device: named as the source is.
+          - {path: EventDetail/Copy/Destination/File/Name, field: SourceFileName}
+          - {path: EventDetail/Copy/Data, data_name: ApplicationDisplayName, field: ApplicationDisplayName}
+      - name: file_copied
+        when: [{field: Operation, equals: FileCopied}]
+        fields:
+          - {path: EventDetail/TypeId, value: Copy-File}
+          - {path: EventDetail/Description, value: A file was copied}
+          - {path: EventDetail/Copy/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/Copy/Source/File/Name, field: SourceFileName}
+          - {path: EventDetail/Copy/Source/File/Path, field: ObjectId}
+          - {path: EventDetail/Copy/Destination/File/Name, field: DestinationFileName}
+          - {path: EventDetail/Copy/Destination/File/Path, field: DestinationRelativeUrl}
+      - name: file_copied_to_removable_media
+        when: [{field: Operation, equals: FileCopiedToRemovableMedia}]
+        fields:
+          - {path: EventDetail/TypeId, value: Copy-FileToRemovableMedia}
+          - {path: EventDetail/Description, value: A file was copied to removable media}
+          - {path: EventDetail/Copy/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/Copy/Source/File/Path, field: ObjectId}
+          - {path: EventDetail/Copy/Destination/File/Path, field: TargetFilePath}
+          - {path: EventDetail/Copy/Destination/File/Media/Type, value: USBMassStorage}
+          - {path: EventDetail/Copy/Destination/File/Media/Removable, value: 'true'}
+          - {path: EventDetail/Copy/Destination/File/Media/Id, field: RemovableMediaDeviceAttributes.SerialNumber}
+          - {path: EventDetail/Copy/Destination/File/Media/Name, field: RemovableMediaDeviceAttributes.Model}
+          - {path: EventDetail/Copy/Data, data_name: Application, field: Application}
+      - name: file_deleted
+        when: [{field: Operation, equals: FileDeleted}]
+        fields:
+          - {path: EventDetail/TypeId, value: Delete-File}
+          - {path: EventDetail/Description, value: A file was deleted}
+          - {path: EventDetail/Delete/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/Delete/File/Name, field: SourceFileName}
+          - {path: EventDetail/Delete/File/Path, field: ObjectId}
+      - name: mail_soft_deleted
+        when: [{field: Operation, equals: SoftDelete}]
+        fields:
+          - {path: EventDetail/TypeId, value: Delete-MailItem}
+          - {path: EventDetail/Description, value: A message was deleted}
+          - {path: EventDetail/Delete/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/Delete/Email/Subject, xpath: "*[@key='AffectedItems']/*[1]/*[@key='Subject']"}
+          - {path: EventDetail/Delete/Email/Data, data_name: InternetMessageId,
+             xpath: "*[@key='AffectedItems']/*[1]/*[@key='InternetMessageId']"}
+          - {path: EventDetail/Delete/Data, data_name: Folder, field: Folder.Path}
+      - name: mail_moved_to_deleted_items
+        when: [{field: Operation, equals: MoveToDeletedItems}]
+        fields:
+          - {path: EventDetail/TypeId, value: Move-MailItem}
+          - {path: EventDetail/Description, value: A message was moved to Deleted Items}
+          - {path: EventDetail/Move/Data, data_name: Operation, field: Operation}
+          # The folder it was moved to names a delete; the operation is a move (user_knows).
+          - {path: EventDetail/Move/Source/Folder/Id, field: Folder.Id}
+          - {path: EventDetail/Move/Source/Folder/Path, field: Folder.Path}
+          - {path: EventDetail/Move/Destination/Folder/Id, field: DestFolder.Id}
+          - {path: EventDetail/Move/Destination/Folder/Path, field: DestFolder.Path}
+          - {path: EventDetail/Move/Data, data_name: Subject, xpath: "*[@key='AffectedItems']/*[1]/*[@key='Subject']"}
+          - {path: EventDetail/Move/Data, data_name: InternetMessageId,
+             xpath: "*[@key='AffectedItems']/*[1]/*[@key='InternetMessageId']"}
+      - name: mail_items_accessed
+        when: [{field: Operation, equals: MailItemsAccessed}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-MailItems}
+          - {path: EventDetail/Description, value: Mail items were accessed}
+          - {path: EventDetail/View/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/View/Folder/Path, xpath: "*[@key='Folders']/*[1]/*[@key='Path']"}
+          - {path: EventDetail/View/Email/Id,
+             xpath: "*[@key='Folders']/*[1]/*[@key='FolderItems']/*[1]/*[@key='InternetMessageId']"}
+          - {path: EventDetail/View/User/EmailAddress, field: MailboxOwnerUPN}
+          # How many items: a count, not an action.
+          - {path: EventDetail/View/Data, data_name: OperationCount, field: OperationCount}
+          # Its properties, a name/value list: a Data per pair, named by its pair's name.
+          - {path: EventDetail/View/Data, pair: {list: OperationProperties, name_key: Name, value_key: Value}}
+      - name: search
+        when: [{field: Operation, equals: SearchQueryPerformed}]
+        fields:
+          - {path: EventDetail/TypeId, value: Search-Content}
+          - {path: EventDetail/Description, value: A search was run}
+          - {path: EventDetail/Search/Data, data_name: Operation, field: Operation}
+          # What was searched for: the Search's Query, not Data.
+          - {path: EventDetail/Search/Query/Raw, field: QueryText}
+          - {path: EventDetail/Search/Data, data_name: QuerySource, field: QuerySource}
+      - name: report_viewed
+        when: [{field: Operation, equals: ViewReport}]
+        fields:
+          - {path: EventDetail/TypeId, value: View-Report}
+          - {path: EventDetail/Description, value: A Power BI report was viewed}
+          - {path: EventDetail/View/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/View/Object/Type, value: Power BI report}
+          - {path: EventDetail/View/Object/Id, field: ReportId}
+          - {path: EventDetail/View/Object/Name, field: ReportName}
+          - {path: EventDetail/View/Data, data_name: WorkSpaceName, field: WorkSpaceName}
+          # How it was reached and shared: no Send, the action a View.
+          - {path: EventDetail/View/Data, data_name: ConsumptionMethod, field: ConsumptionMethod}
+          - {path: EventDetail/View/Data, data_name: DistributionMethod, field: DistributionMethod}
+      - name: report_exported
+        when: [{field: Operation, equals: ExportReport}]
+        fields:
+          - {path: EventDetail/TypeId, value: Export-Report}
+          - {path: EventDetail/Description, value: A Power BI report was exported}
+          - {path: EventDetail/Export/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/Export/Source/Object/Type, value: Power BI report}
+          - {path: EventDetail/Export/Source/Object/Id, field: ReportId}
+          - {path: EventDetail/Export/Source/Object/Name, field: ReportName}
+          - {path: EventDetail/Export/Data, data_name: ExportType, field: ExportedArtifactInfo.ExportType}
+          - {path: EventDetail/Export/Data, data_name: WorkSpaceName, field: WorkSpaceName}
+          - {path: EventDetail/Export/Data, data_name: ConsumptionMethod, field: ConsumptionMethod}
+          - {path: EventDetail/Export/Data, data_name: DistributionMethod, field: DistributionMethod}
+      - name: file_printed
+        when: [{field: Operation, equals: FilePrinted}]
+        fields:
+          - {path: EventDetail/TypeId, value: Print-File}
+          - {path: EventDetail/Description, value: A file was printed}
+          - {path: EventDetail/Print/Data, data_name: Operation, field: Operation}
+          - {path: EventDetail/Print/Action, value: StartPrint}
+          - {path: EventDetail/Print/PrintJob/Document/Path, field: ObjectId}
+          - {path: EventDetail/Print/Data, data_name: FileSize, field: FileSize}
+          - {path: EventDetail/Print/Printer/Name, field: TargetPrinterName}
+          - {path: EventDetail/Print/Data, data_name: Application, field: Application}

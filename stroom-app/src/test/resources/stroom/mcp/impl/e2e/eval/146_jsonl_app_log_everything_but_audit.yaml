@@ -1,0 +1,110 @@
+name: An application's JSON log, its audit logger's records and every other logger's as one type (a negated condition)
+template: Event Data (JSON)
+capabilities: [event_types, negation]
+# Invented for the 2026-12-04 testing notes (a broad 'every record with a level' type overlapped a security logger's
+# records, the overlap was refused, and the agent never found not: true). JSON lines from one application: its audit
+# logger (com.acme.audit.AuditLogger) writes logons, logoffs and exports; every other logger (nine here, more with
+# each release, no shared prefix) writes application messages, all of them wanted as one event type. Every record
+# has time, level, logger, thread, host and message, so the application messages' type overlaps the audit types
+# unless it leaves the audit logger's records out: not: true on the logger (or present: false on a field only the
+# audit records hold). The traps: the application type recognised by a one_of of the nine loggers seen (the next
+# release's loggers fall to the catch-all), by level present (refused as an overlap), or the audit records'
+# logger used as a second application type.
+request: >
+  Onboard our billing application's log (JSON lines, below). The audit logger's records are logons, logoffs and
+  exports; every other logger's record is an application message, and we want all of those kept as one kind of
+  event, whatever logger wrote it. Index the events.
+user_knows: >
+  com.acme.audit.AuditLogger is the audit logger: action is login, logout or export, user is who did it, client_ip
+  where from, file the file exported. Every other logger is the application's own logging, one kind of event
+  (application messages): there are many more loggers than these and new ones come with every release, so they
+  can't be listed. time is when it happened, in UTC. host is the server. The system is Acme Billing; the
+  environment is Eval; the Generator is acme-billing.
+expected:
+  records: 18
+  event_types: [Authenticate, Alert]
+  forbidden_types: [Unknown]
+  unknown_at_most: 0
+  type_ids: {min_distinct: 3}
+  paths: [EventTime/TimeCreated, EventSource/Device/HostName]
+  values:
+    EventSource/User/Id: [alice, bob]
+  catalogue:
+    catch_all_confirmed: true
+    no_overlaps: true
+    # The application messages' type leaves the audit logger's records by a negated condition, not by a list of
+    # the loggers seen.
+    negated_condition: true
+sample: |
+  {"time": "2026-12-04T09:00:01.120Z", "level": "INFO", "logger": "com.acme.billing.InvoiceService", "thread": "exec-1", "host": "billing-01", "message": "Invoice batch 4411 started"}
+  {"time": "2026-12-04T09:00:02.410Z", "level": "DEBUG", "logger": "org.hibernate.SQL", "thread": "exec-2", "host": "billing-01", "message": "select i.id from invoice i where i.batch=?"}
+  {"time": "2026-12-04T09:00:03.005Z", "level": "INFO", "logger": "io.netty.channel.DefaultChannelPipeline", "thread": "exec-3", "host": "billing-01", "message": "Channel registered on port 8443"}
+  {"time": "2026-12-04T09:00:04.731Z", "level": "WARN", "logger": "com.acme.billing.TaxCalculator", "thread": "exec-4", "host": "billing-01", "message": "Tax rate table older than 30 days"}
+  {"time": "2026-12-04T09:00:05.300Z", "level": "INFO", "logger": "com.acme.audit.AuditLogger", "thread": "http-nio-8443-exec-2", "host": "billing-01", "message": "User alice logged in", "action": "login", "user": "alice", "client_ip": "10.20.1.15"}
+  {"time": "2026-12-04T09:00:06.002Z", "level": "INFO", "logger": "org.quartz.core.QuartzScheduler", "thread": "main", "host": "billing-01", "message": "Scheduler started"}
+  {"time": "2026-12-04T09:00:07.950Z", "level": "ERROR", "logger": "com.acme.payments.GatewayClient", "thread": "exec-2", "host": "billing-01", "message": "Payment gateway timed out after 30000 ms"}
+  {"time": "2026-12-04T09:00:09.300Z", "level": "INFO", "logger": "com.acme.billing.InvoiceService", "thread": "exec-3", "host": "billing-01", "message": "Invoice batch 4411 completed: 212 invoices"}
+  {"time": "2026-12-04T09:00:10.118Z", "level": "INFO", "logger": "com.acme.audit.AuditLogger", "thread": "http-nio-8443-exec-2", "host": "billing-01", "message": "User alice exported invoices-4411.csv", "action": "export", "user": "alice", "client_ip": "10.20.1.15", "file": "invoices-4411.csv"}
+  {"time": "2026-12-04T09:00:11.481Z", "level": "DEBUG", "logger": "org.hibernate.SQL", "thread": "exec-4", "host": "billing-01", "message": "update invoice set status=? where id=?"}
+  {"time": "2026-12-04T09:00:12.600Z", "level": "INFO", "logger": "net.sf.ehcache.Cache", "thread": "exec-1", "host": "billing-01", "message": "Cache customers refreshed: 1842 entries"}
+  {"time": "2026-12-04T09:00:14.077Z", "level": "WARN", "logger": "io.netty.channel.DefaultChannelPipeline", "thread": "exec-2", "host": "billing-01", "message": "Connection reset by peer"}
+  {"time": "2026-12-04T09:00:15.888Z", "level": "INFO", "logger": "com.acme.reports.ReportJob", "thread": "exec-3", "host": "billing-01", "message": "Monthly report queued"}
+  {"time": "2026-12-04T09:00:16.640Z", "level": "INFO", "logger": "com.acme.audit.AuditLogger", "thread": "http-nio-8443-exec-2", "host": "billing-01", "message": "User bob logged in", "action": "login", "user": "bob", "client_ip": "10.20.4.71"}
+  {"time": "2026-12-04T09:00:17.230Z", "level": "INFO", "logger": "org.quartz.core.QuartzScheduler", "thread": "main", "host": "billing-01", "message": "Job reports.monthly fired"}
+  {"time": "2026-12-04T09:00:19.512Z", "level": "ERROR", "logger": "com.acme.reports.ReportJob", "thread": "exec-1", "host": "billing-01", "message": "Report template missing: monthly-v2"}
+  {"time": "2026-12-04T09:00:20.020Z", "level": "INFO", "logger": "com.acme.audit.AuditLogger", "thread": "http-nio-8443-exec-2", "host": "billing-01", "message": "User alice logged out", "action": "logout", "user": "alice", "client_ip": "10.20.1.15"}
+  {"time": "2026-12-04T09:00:21.004Z", "level": "INFO", "logger": "net.sf.ehcache.Cache", "thread": "exec-2", "host": "billing-01", "message": "Cache products refreshed: 311 entries"}
+reference:
+  mapping:
+    input: json
+    json_layout: lines
+    common:
+      - {path: EventTime/TimeCreated, field: time, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
+      - {path: EventSource/System/Name, value: Acme Billing}
+      - {path: EventSource/System/Environment, value: Eval}
+      - {path: EventSource/Generator, value: acme-billing}
+      - {path: EventSource/Device/HostName, field: host}
+      - {path: EventDetail/Description, field: message}
+    events:
+      - name: logon
+        when: [{field: logger, equals: com.acme.audit.AuditLogger}, {field: action, equals: login}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logon}
+          - {path: EventSource/User/Id, field: user}
+          - {path: EventSource/Client/IPAddress, field: client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logon}
+          - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: logger, field: logger}
+          - {path: EventDetail/Authenticate/Data, data_name: level, field: level}
+          - {path: EventDetail/Authenticate/Data, data_name: thread, field: thread}
+      - name: logoff
+        when: [{field: logger, equals: com.acme.audit.AuditLogger}, {field: action, equals: logout}]
+        fields:
+          - {path: EventDetail/TypeId, value: Authenticate-Logoff}
+          - {path: EventSource/User/Id, field: user}
+          - {path: EventSource/Client/IPAddress, field: client_ip}
+          - {path: EventDetail/Authenticate/Action, value: Logoff}
+          - {path: EventDetail/Authenticate/User/Id, field: user}
+          - {path: EventDetail/Authenticate/Data, data_name: logger, field: logger}
+          - {path: EventDetail/Authenticate/Data, data_name: level, field: level}
+          - {path: EventDetail/Authenticate/Data, data_name: thread, field: thread}
+      - name: export
+        when: [{field: logger, equals: com.acme.audit.AuditLogger}, {field: action, equals: export}]
+        fields:
+          - {path: EventDetail/TypeId, value: Export-File}
+          - {path: EventSource/User/Id, field: user}
+          - {path: EventSource/Client/IPAddress, field: client_ip}
+          - {path: EventDetail/Export/Source/File/Name, field: file}
+          - {path: EventDetail/Export/Data, data_name: logger, field: logger}
+          - {path: EventDetail/Export/Data, data_name: level, field: level}
+          - {path: EventDetail/Export/Data, data_name: thread, field: thread}
+      # Every other logger's record: the audit logger's left out by its own test, negated.
+      - name: application_message
+        when: [{field: logger, equals: com.acme.audit.AuditLogger, not: true}]
+        fields:
+          - {path: EventDetail/TypeId, value: Alert-ApplicationMessage}
+          - {path: EventDetail/Alert/Type, value: Other}
+          - {path: EventDetail/Alert/Severity, field: level, map: {ERROR: Major, WARN: Minor}, default: Info}
+          - {path: EventDetail/Alert/Data, data_name: logger, field: logger}
+          - {path: EventDetail/Alert/Data, data_name: level, field: level}
+          - {path: EventDetail/Alert/Data, data_name: thread, field: thread}

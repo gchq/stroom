@@ -17,10 +17,9 @@
 package stroom.config.global.impl.dao;
 
 import stroom.config.global.impl.UserPreferencesDao;
+import stroom.config.global.impl.UserPreferencesJson;
 import stroom.config.global.impl.db.GlobalConfigDbConnProvider;
 import stroom.db.util.JooqUtil;
-import stroom.ui.config.shared.AceEditorTheme;
-import stroom.ui.config.shared.Theme;
 import stroom.ui.config.shared.UserPreferences;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LogUtil;
@@ -30,7 +29,9 @@ import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 import static stroom.config.impl.db.jooq.tables.Preferences.PREFERENCES;
 
@@ -57,47 +58,10 @@ class UserPreferencesDaoImpl implements UserPreferencesDao {
     }
 
     private Optional<UserPreferences> fetch(final String userUuid) {
-        final Optional<String> optionalDat = JooqUtil.contextResult(connProvider, context ->
-                context
-                        .select(PREFERENCES.DAT)
-                        .from(PREFERENCES)
-                        .where(PREFERENCES.USER_UUID.eq(userUuid))
-                        .fetchOptional()
-                        .map(r -> r.get(PREFERENCES.DAT)));
-
-        return optionalDat.map(dataJson -> {
+        return fetchJson(userUuid).map(dataJson -> {
             try {
-                UserPreferences userPreferences = JsonUtil.readValue(dataJson, UserPreferences.class);
-
-                // In case any users have old values in the json that don't map to our current enums
-                // give them default values instead.
-                boolean hasChanged = false;
-                String stroomThemeName = userPreferences.getTheme();
-                if (!Theme.isValidTheme(stroomThemeName)) {
-                    LOGGER.warn("User preferences for user '{}' contains invalid Stroom theme name '{}', " +
-                                    "changing it to default theme '{}'",
-                            userUuid, stroomThemeName, UserPreferences.DEFAULT_THEME_NAME);
-                    stroomThemeName = UserPreferences.DEFAULT_THEME_NAME;
-                    hasChanged = true;
-                }
-
-                String editorThemeName = userPreferences.getEditorTheme();
-                if (!AceEditorTheme.isValidThemeName(editorThemeName)) {
-                    final String defaultTheme = UserPreferences.getDefaultEditorTheme(stroomThemeName);
-                    LOGGER.warn("User preferences for user '{}' contains invalid editor theme name '{}', " +
-                                    "changing it to default theme '{}'",
-                            userUuid, editorThemeName, defaultTheme);
-                    editorThemeName = defaultTheme;
-                    hasChanged = true;
-                }
-                if (hasChanged) {
-                    userPreferences = userPreferences.copy()
-                            .theme(stroomThemeName)
-                            .editorTheme(editorThemeName)
-                            .build();
-                }
-
-                return userPreferences;
+                return UserPreferencesJson.withValidThemes(
+                        JsonUtil.readValue(dataJson, UserPreferences.class), userUuid);
             } catch (final RuntimeException e) {
                 LOGGER.error("Error de-serialising user preferences for userUuid '{}': {}. JSON:\n{}",
                         userUuid, LogUtil.exceptionMessage(e), dataJson, e);
@@ -106,6 +70,57 @@ class UserPreferencesDaoImpl implements UserPreferencesDao {
         });
     }
 
+    private Optional<String> fetchJson(final String userUuid) {
+        return JooqUtil.contextResult(connProvider, context ->
+                context
+                        .select(PREFERENCES.DAT)
+                        .from(PREFERENCES)
+                        .where(PREFERENCES.USER_UUID.eq(userUuid))
+                        .fetchOptional()
+                        .map(r -> r.get(PREFERENCES.DAT)));
+    }
+
+    @Override
+    public Optional<String> fetchJson(final UserRef userRef) {
+        return fetchJson(userRef.getUuid());
+    }
+
+    @Override
+    public Optional<String> fetchDefaultJson() {
+        return fetchJson(DEFAULT_PREFERENCES);
+    }
+
+    @Override
+    public int updateJson(final UserRef userRef, final String json) {
+        return updateJson(userRef, userRef.getUuid(), json);
+    }
+
+    @Override
+    public int updateDefaultJson(final UserRef userRef, final String json) {
+        return updateJson(userRef, DEFAULT_PREFERENCES, json);
+    }
+
+    @Override
+    public int updateAllUsersJson(final UserRef userRef, final UnaryOperator<String> change) {
+        final List<String> userUuids = JooqUtil.contextResult(connProvider, context ->
+                context
+                        .select(PREFERENCES.USER_UUID)
+                        .from(PREFERENCES)
+                        .where(PREFERENCES.USER_UUID.ne(DEFAULT_PREFERENCES))
+                        .fetch(PREFERENCES.USER_UUID));
+        int changed = 0;
+        for (final String userUuid : userUuids) {
+            final String json = fetchJson(userUuid).orElse(null);
+            if (json != null) {
+                final String changedJson = change.apply(json);
+                if (changedJson != null && !changedJson.equals(json)) {
+                    changed += updateJson(userRef, userUuid, changedJson);
+                }
+            }
+        }
+        LOGGER.info("Changed {} user preference record(s)", changed);
+        return changed;
+    }
 
     @Override
     public int update(final UserRef userRef,
@@ -121,8 +136,13 @@ class UserPreferencesDaoImpl implements UserPreferencesDao {
     private int update(final UserRef userRef,
                        final String userUuid,
                        final UserPreferences userPreferences) {
+        return updateJson(userRef, userUuid, JsonUtil.writeValueAsString(userPreferences, true));
+    }
+
+    private int updateJson(final UserRef userRef,
+                           final String userUuid,
+                           final String dat) {
         try {
-            final String dat = JsonUtil.writeValueAsString(userPreferences, true);
             final long now = System.currentTimeMillis();
 
             return JooqUtil.contextResult(connProvider, context -> {
