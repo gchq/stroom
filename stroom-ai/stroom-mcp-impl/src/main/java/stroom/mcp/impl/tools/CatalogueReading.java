@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.processing.TranslationInputText;
+import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SplitterSpec;
@@ -41,10 +42,14 @@ import jakarta.inject.Provider;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /// How [CatalogueEventTypesTool] reads the scope's records, as processing will: the sample streams, the Data
@@ -137,23 +142,32 @@ class CatalogueReading {
             if (cover == null && !states.isEmpty() && !streams.isEmpty()) {
                 // Streams kept (or the build's own): the survey's kinds of event they don't hold read from their
                 // examples.
-                cover = SampleCover.over(states, streams, null, null, false, List.of());
+                cover = SampleCover.over(states, streams, null, false, List.of(), location -> true);
             }
         }
         if (streams.isEmpty()) {
             throw new ToolRefusal("No sample streams: upload the samples first, or give stream_ids");
         }
-        final Map<String, Object> sampleSaid = cover == null
-                ? null
-                : cover.said();
         // A pipeline described in place whose translation a pre-processor feeds: its records read where the
         // translation reads them (decided with the user 2026-11-25), stepped; else the streams as they are.
         final Optional<TranslationInputs.At> at = inputs == null
                 ? Optional.empty()
                 : inputs.get().forBuild(calling.build());
-        final SampleStreamTexts.Texts texts = at.isPresent()
-                ? translationInputs(calling, at.get(), streams)
-                : withExamples(sampleStreamTexts.read(streams), cover);
+        final SampleStreamTexts.Texts texts;
+        if (at.isPresent()) {
+            texts = translationInputs(calling, at.get(), streams);
+        } else {
+            final SampleStreamTexts.Texts read = sampleStreamTexts.read(streams);
+            // The survey's kinds of event the streams hold only past what was read of them: read from their
+            // examples too (review #12, 2026-12-04).
+            if (cover != null) {
+                cover = SampleCover.after(states, cover, readAt(read));
+            }
+            texts = withExamples(read, cover);
+        }
+        final Map<String, Object> sampleSaid = cover == null
+                ? null
+                : cover.said();
         final Optional<SourceTypeScope> scope = builds.scope(calling.build());
         final SampleStreamTexts.Scoped scoped = scope.map(found -> sampleStreamTexts.scoped(texts, found))
                 .orElse(null);
@@ -200,6 +214,51 @@ class CatalogueReading {
                 ? null
                 : scoped.said(), derived.evidenceRecords(), derived.given(), streamsCut, derived.checks(),
                 sampleSaid);
+    }
+
+    /// Whether a survey's location (stream, part, record) is within what was read of its stream: its part read (a
+    /// stream of one part by its name alone), whole, or holding that many records from its start. A part's records
+    /// are counted only as far as the record asked for.
+    ///
+    /// @param read The streams' texts, as read.
+    /// @return The test of a location.
+    static Predicate<List<Long>> readAt(final SampleStreamTexts.Texts read) {
+        final Map<List<Long>, String> parts = new HashMap<>();
+        read.texts().forEach((name, text) -> SampleStreamTexts.partOf(name).ifPresent(part ->
+                parts.put(List.of(part.stream(), (long) part.part()), text)));
+        final Set<List<Long>> cut = new HashSet<>();
+        read.cut().forEach(part -> cut.add(List.of(part.stream(), (long) part.part())));
+        read.skipped().forEach(skipped -> SampleStreamTexts.partOf(skipped.name()).ifPresent(part ->
+                cut.add(List.of(part.stream(), (long) part.part()))));
+        final Map<List<Long>, Integer> counted = new HashMap<>();
+        return location -> {
+            final List<Long> part = location.subList(0, 2);
+            final String text = parts.get(part);
+            if (text == null) {
+                return false;
+            }
+            if (!cut.contains(part)) {
+                return true;
+            }
+            final long record = location.get(2);
+            final Integer known = counted.get(part);
+            if (known != null && known > record) {
+                return true;
+            }
+            final int records = splitCount(text, (int) Math.min(Integer.MAX_VALUE - 1, record + 1));
+            counted.merge(part, records, Math::max);
+            return records > record;
+        };
+    }
+
+    // The records of a text read, counted up to the most asked for; none where it can't be split.
+    private static int splitCount(final String text, final int most) {
+        try {
+            return RecordSplitter.split(text, most, false).records().size();
+        } catch (final RuntimeException e) {
+            LOGGER.debug("A part read can't be split to count its records: {}", e.getMessage());
+            return 0;
+        }
     }
 
     // The streams' texts, and the examples' records of the kinds of event they don't hold (SampleCover.Read).

@@ -185,8 +185,9 @@ class TestSampleCover {
     }
 
     @Test
-    void aShapeHeldOnlyByStreamsLeftOutIsReadFromItsExamplesInTheStreamsGiven() {
-        // c is in stream 2 (given, past the budget) and has an example in stream 7 (not given): read from 2 only.
+    void aShapeHeldOnlyByStreamsLeftOutIsReadFromItsExamples() {
+        // c is in stream 2 (given, past the budget) and has an example in stream 7 (not given): read from both
+        // (decided by the user 2026-12-04: examples of streams given or not).
         final Map<String, Object> state = state("F", Map.of(
                 "a", shape(List.of(1L), List.of()),
                 "c", shape(List.of(2L), List.of(7L))));
@@ -196,9 +197,46 @@ class TestSampleCover {
 
         assertThat(read.streams()).containsExactly(1L);
         assertThat(read.leftOut()).containsExactly(2L);
-        assertThat(read.examples()).containsOnlyKeys(2L);
+        assertThat(read.examples()).containsOnlyKeys(2L, 7L);
         assertThat(read.leftOutSaid()).endsWith("; the kinds of event only they hold are read from their survey "
                                                 + "examples");
+    }
+
+    @Test
+    void aShapeInNoStreamGivenIsReadFromItsExamplesAndSaid() {
+        // Review #12 / 2026-12-04: the plan passes its stream ids; a rarer kind the survey found elsewhere was never
+        // read.
+        final Map<String, Object> state = state("F", Map.of(
+                "a", shape(List.of(1L), List.of()),
+                "b", shape(List.of(4L), List.of()),
+                "c", shape(List.of(), List.of(5L))));
+
+        final SampleCover.Read read = SampleCover.within(List.of(state), List.of(1L), null);
+
+        assertThat(read.streams()).containsExactly(1L);
+        assertThat(read.fromExamples()).isEqualTo(2);
+        assertThat(read.examples()).containsOnlyKeys(4L, 5L);
+        assertThat((String) read.said().get("said")).isEqualTo("1 stream(s) read for 1 of the 3 kinds of event the "
+                                                              + "survey found; 2 rarer kind(s) read from their survey "
+                                                              + "examples only");
+    }
+
+    @Test
+    void aStreamReadOnlyToItsShareHoldsNoShapeLocatedPastIt() {
+        // Review #12: stream 1's record 1 (b's) wasn't read, so b is read from its location as an example.
+        final Map<String, Object> a = shape(List.of(), List.of());
+        a.put("locations", List.of(Map.of("stream", 1L, "part", 0, "record", 0)));
+        final Map<String, Object> state = state("F", Map.of("a", a, "b", shape(List.of(1L), List.of())));
+        final SampleCover.Read picked = SampleCover.within(List.of(state), null, null);
+
+        final SampleCover.Read read = SampleCover.after(List.of(state), picked,
+                location -> location.get(2) < 1);
+
+        assertThat(picked.held()).isEqualTo(2);
+        assertThat(read.streams()).containsExactly(1L);
+        assertThat(read.held()).isEqualTo(1);
+        assertThat(read.fromExamples()).isEqualTo(1);
+        assertThat(read.examples()).isEqualTo(Map.of(1L, Map.of(0, Set.of(1L))));
     }
 
     @Test
@@ -231,7 +269,8 @@ class TestSampleCover {
                 "b", shape(List.of(), List.of(6L)),
                 "c", new LinkedHashMap<>(Map.of("count", 1, "streams", List.of(9)))));
 
-        final SampleCover.Read read = SampleCover.over(List.of(state), List.of(5L), null, null, false, List.of());
+        final SampleCover.Read read = SampleCover.over(List.of(state), List.of(5L), null, false, List.of(),
+                location -> true);
 
         assertThat(read.held()).isEqualTo(1);
         assertThat(read.fromExamples()).isEqualTo(1);

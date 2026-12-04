@@ -30,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /// The fewest of a survey's streams that hold every kind of event (shape) it found (decided by the user,
 /// 2026-12-03): a greedy set cover over each shape's locations (a record in each of a few streams, and its examples'),
@@ -92,9 +93,23 @@ final class SampleCover {
                 }
             }
         }
-        return over(states, picked, given, costs == null
+        return over(states, picked, costs == null
                 ? null
-                : costs.budget(), picking.full() || !leftOut.isEmpty(), leftOut);
+                : costs.budget(), picking.full() || !leftOut.isEmpty(), leftOut, location -> true);
+    }
+
+    /// What is read once the streams are: a shape is held by a stream read only where one of its locations is within
+    /// what was read of it (review #12, decided by the user 2026-12-04: a stream read only to its share holds the
+    /// shapes of its records past it no more than a stream not read); the others are read from their examples.
+    ///
+    /// @param states The build's survey states (one a feed).
+    /// @param read   What [#within] picked.
+    /// @param readAt Whether a location (stream, part, record) is within what was read of its stream.
+    /// @return What is read.
+    static Read after(final List<Map<String, Object>> states,
+                      final Read read,
+                      final Predicate<List<Long>> readAt) {
+        return over(states, read.streams(), read.budget(), read.full(), read.leftOut(), readAt);
     }
 
     // The greedy cover of the shapes within the budget, its costs taken from it: the streams picked, and whether the
@@ -124,33 +139,40 @@ final class SampleCover {
     }
 
     /// The streams read, and a few examples of each of the survey's shapes they don't hold, read from where the
-    /// survey found them.
+    /// survey found them, in any stream (decided by the user 2026-12-04: of streams given or not).
     ///
     /// @param states  The build's survey states (one a feed).
     /// @param streams The streams read.
-    /// @param given   The streams given (examples are read only from them), or null for any.
     /// @param budget  The budget, in characters, or null without one.
     /// @param full    True if the budget held no more streams.
     /// @param leftOut The streams given and left out.
+    /// @param readAt  Whether a location (stream, part, record) of a stream read is within what is read of it.
     /// @return What is read.
     static Read over(final List<Map<String, Object>> states,
                      final List<Long> streams,
-                     final List<Long> given,
                      final Long budget,
                      final boolean full,
-                     final List<Long> leftOut) {
+                     final List<Long> leftOut,
+                     final Predicate<List<Long>> readAt) {
         final Map<String, Set<Long>> shapes = shapeStreams(states);
         shapes.values().removeIf(Set::isEmpty);
         final Map<String, List<List<Long>>> locations = shapeLocations(states);
         final Map<Long, Map<Integer, Set<Long>>> examples = new TreeMap<>();
+        int held = 0;
         int fromExamples = 0;
         int unread = 0;
         for (final Map.Entry<String, Set<Long>> shape : shapes.entrySet()) {
-            if (shape.getValue().stream().anyMatch(streams::contains)) {
+            final List<List<Long>> located = locations.getOrDefault(shape.getKey(), List.of());
+            final boolean inRead = located.isEmpty()
+                    // A shape kept before shapes kept locations: held by the streams it was seen in.
+                    ? shape.getValue().stream().anyMatch(streams::contains)
+                    : located.stream().anyMatch(location -> streams.contains(location.getFirst())
+                                                            && readAt.test(location));
+            if (inRead) {
+                held++;
                 continue;
             }
-            final List<List<Long>> found = locations.getOrDefault(shape.getKey(), List.of()).stream()
-                    .filter(location -> given == null || given.contains(location.getFirst()))
+            final List<List<Long>> found = located.stream()
                     .limit(EXAMPLES_A_SHAPE)
                     .toList();
             if (found.isEmpty()) {
@@ -162,7 +184,7 @@ final class SampleCover {
                     .computeIfAbsent(location.get(1).intValue(), part -> new TreeSet<>())
                     .add(location.get(2)));
         }
-        return new Read(List.copyOf(streams), held(shapes, streams), shapes.size(), fromExamples, unread, examples,
+        return new Read(List.copyOf(streams), held, shapes.size(), fromExamples, unread, examples,
                 List.copyOf(leftOut), budget, full);
     }
 
@@ -222,12 +244,6 @@ final class SampleCover {
                     : 0L;
             found.add(List.of(stream.longValue(), part, record.longValue()));
         }
-    }
-
-    private static int held(final Map<String, Set<Long>> shapes, final List<Long> streams) {
-        return (int) shapes.values().stream()
-                .filter(held -> held.stream().anyMatch(streams::contains))
-                .count();
     }
 
     // A shape's streams: those of its locations and its examples (only its examples of the scope's records, with a

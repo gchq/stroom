@@ -134,8 +134,9 @@ class TestCatalogueEventTypesTool {
                                 "record", 5))),
                         "kv:action=reset", Map.of("count", 1, "locations", List.of(Map.of("stream", 6, "part", 0,
                                 "record", 7)))))));
+        // Both read whole: a stream holds a kind of event only where it was read (review #12, 2026-12-04).
         Mockito.when(sampleStreamTexts.read(List.of(9L, 6L))).thenReturn(new SampleStreamTexts.Texts(
-                Map.of("stream 9", sample()), List.of()));
+                Map.of("stream 9", sample(), "stream 6", sample()), List.of()));
 
         final Map<String, Object> listed = call(Map.of("build", BUILD), plain());
 
