@@ -91,9 +91,10 @@ class TestE2eSourceTypes extends AbstractE2eTest {
 
         final Map<String, Object> shown = json("record_source_types", args("build", build, "feed", feed));
         assertThat(shown).containsEntry("status", "needs_review").containsEntry("field", "sourcetype");
-        // Listed from the census of the whole sample (decided by the user, 2026-12-04: field-only, so no profile's
-        // suggested category before the group is chosen).
-        assertThat((String) shown.get("table")).contains("PegaSecurityEvent", "stream(s) of the sample");
+        // Listed from the census of the whole sample, each profiled before the group is chosen from the first form's
+        // candidate streams, saying what it rests on (decided by the user, 2026-12-04).
+        assertThat((String) shown.get("table")).contains("PegaSecurityEvent", "security audit",
+                "stream(s) of the sample", "profiled from");
         final Map<String, Object> written = json("record_source_types", args("build", build, "feed", feed,
                 "reviewed", shown.get("review_id"), "group", "PEGA db"));
         assertThat(formMessages()).anySatisfy(message -> assertThat(message).contains(SCOPE_FORM, "one group"));
@@ -103,6 +104,9 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(rows.get("PegaDB")).containsEntry("match", "= PegaDB");
         assertThat((double) rows.get("PegaDB").get("share_percent")).isBetween(40.0, 50.0);
         assertThat(number(rows.get("PegaSecurityEvent").get("records_read"))).isGreaterThan(100L);
+        assertThat(rows.get("PegaSecurityEvent")).containsEntry("suggested_category", "security audit");
+        assertThat(rows.get("PegaClusterHeartbeat")).containsEntry("suggested_category", "diagnostic noise");
+        assertThat(rows.get("PegaDB")).containsEntry("suggested_category", "operational");
         // Every source type parked until a source type group translates it: the scope's say so, naming the group
         // the user named; the rest are left for a later build.
         assertThat(rows.values()).allSatisfy(row -> assertThat(row).containsEntry("status", "parked"));
@@ -145,7 +149,9 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         assertThat(rows).containsOnlyKeys("SharePoint", "ExchangeOnline", "AzureActiveDirectory", "MicrosoftTeams",
                 "OneDrive");
         assertThat(rows.values()).allSatisfy(row -> assertThat(row).containsEntry("status", "parked"));
-        // Counted by the census of the whole sample (2,000 records): no profile before a group is chosen.
+        assertThat(rows.get("SharePoint")).containsEntry("suggested_category", "security audit");
+        assertThat(rows.get("AzureActiveDirectory")).containsEntry("suggested_category", "security audit");
+        // Counted by the census of the whole sample (2,000 records).
         assertThat(rows.values().stream().mapToLong(row -> number(row.get("records_read"))).sum())
                 .isEqualTo(2_000L);
         assertThat((String) written.get("table")).contains("ExchangeOnline");
