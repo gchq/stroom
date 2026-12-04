@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.sample.SurveyDoc;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -136,6 +137,48 @@ class TestSourceTypeCensus {
         assertThat(laid.get("Never")).containsEntry("records_read", 0L);
         assertThat(SourceTypeCensus.envelopeByValue(census)).containsExactlyInAnyOrderEntriesOf(Map.of("vpn",
                 "json lines", "sap", "delimited"));
+    }
+
+    // Decided by the user (2026-12-04): the census keeps the first few records of each value where it found them, in
+    // the shape locations' form (stream, part, record), to profile a value the first look didn't see.
+    @Test
+    void theFirstFewRecordsOfEachValueAreLocated() {
+        final List<List<Long>> many = new ArrayList<>();
+        for (long record = 0; record < 7; record++) {
+            many.add(List.of(1L, 0L, record));
+        }
+        final Map<String, Object> first = SourceTypeCensus.next(Map.of(), FIELD, Map.of(1L,
+                new SourceTypeCensus.StreamCount(Map.of("vpn", 7L, "rare", 1L), Map.of(), 1, 8, 0, false,
+                        Map.of("vpn", many, "rare", List.of(List.of(1L, 2L, 40L))))), Set.of(), List.of(1L, 2L));
+
+        assertThat(JsonValues.maps(map(map(first.get(SourceTypeCensus.VALUES)).get("vpn")).get(
+                SourceTypeCensus.LOCATIONS))).hasSize(SourceTypeCensus.LOCATIONS_KEPT);
+        assertThat(JsonValues.maps(map(map(first.get(SourceTypeCensus.VALUES)).get("rare")).get(
+                SourceTypeCensus.LOCATIONS))).containsExactly(Map.of("stream", 1L, "part", 2L, "record", 40L));
+
+        // A later stream's records add none past the first few.
+        final Map<String, Object> second = SourceTypeCensus.next(first, FIELD, Map.of(2L,
+                new SourceTypeCensus.StreamCount(Map.of("rare", 1L), Map.of(), 1, 1, 0, false,
+                        Map.of("rare", List.of(List.of(2L, 0L, 3L))))), Set.of(), List.of(1L, 2L));
+        assertThat(JsonValues.maps(map(map(second.get(SourceTypeCensus.VALUES)).get("rare")).get(
+                SourceTypeCensus.LOCATIONS))).hasSize(2);
+    }
+
+    // Each row says what its profile rests on: profiled before the group from a few records, or not at all.
+    @Test
+    void eachRowSaysWhatItsProfileRestsOn() {
+        final Map<String, Object> census = SourceTypeCensus.next(Map.of(), FIELD, Map.of(1L, count(Map.of("vpn",
+                300L, "odd", 14L), false)), Set.of(), List.of(1L));
+        final List<SourceTypeRows.Row> rows = List.of(new SourceTypeRows.Row("VPN", SourceTypeRows.VALUE, "vpn"),
+                new SourceTypeRows.Row("Odd", SourceTypeRows.VALUE, "odd"));
+        final Map<String, Map<String, Object>> profiles = Map.of("Odd", Map.of("records_read", 5, "streams_seen",
+                1, "suggested_category", "security audit"));
+
+        final Map<String, Map<String, Object>> laid = SourceTypeCensus.overlay(profiles, census, rows);
+
+        assertThat(laid.get("Odd")).containsEntry(SourceTypeCensus.PROFILE_BASIS, "profiled from 5 of 14 records, "
+                                                                                  + "1 stream(s)");
+        assertThat(laid.get("VPN")).containsEntry(SourceTypeCensus.PROFILE_BASIS, "not profiled");
     }
 
     @Test

@@ -331,7 +331,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Map<String, Map<String, Object>> profiles = census.isEmpty()
                 ? profiles(sources, before, rows.rows())
                 : SourceTypeCensus.overlay(profiles(sources, before, rows.rows()), census, rows.rows());
-        final String table = table(feed, field, rows.rows(), profiles, statuses(before));
+        final String table = table(feed, field, rows.rows(), profiles, statuses(before))
+                             + notProfiledSaid(census);
         final boolean assessment = buildRecords.kind(build).filter(StartOnboardingTool.ASSESSMENT::equals)
                 .isPresent();
         final Map<String, Object> registry = registry(call, build, feed, field, sources, before, rows.rows(),
@@ -1420,12 +1421,35 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                             ? "; from only " + read + " records"
                             : "") + ")") + " | " + cell(formatsSaid(profile)) + " | " + cell(String.join(", ", kinds))
                       + " | " + cell(String.join(", ", signals))
-                      + " | " + cell(profile.get("suggested_category") == null
-                    ? "-"
-                    : profile.get("suggested_category") + " (" + profile.get("confidence") + ")") + " | "
+                      + " | " + cell(suggestedSaid(profile)) + " | "
                       + cell(statuses.getOrDefault(row.name(), "-")) + " |");
         }
         return String.join("\n", lines);
+    }
+
+    // A source type's suggested category as the table says it, with what its profile rests on where the census
+    // counted the sample (decided by the user, 2026-12-04: profiled before the group from a few of its records).
+    private static String suggestedSaid(final Map<String, Object> profile) {
+        final Object basis = profile.get(SourceTypeCensus.PROFILE_BASIS);
+        if (profile.get("suggested_category") == null) {
+            return basis == null
+                    ? "-"
+                    : "- (" + basis + ")";
+        }
+        return profile.get("suggested_category") + " (" + profile.get("confidence") + (basis == null
+                ? ""
+                : "; " + basis) + ")";
+    }
+
+    // The census's values past the most profiled before the group, said under the table; empty for none.
+    private static String notProfiledSaid(final Map<String, Object> census) {
+        final long more = census.get(SourceTypeCensus.NOT_PROFILED) instanceof final Number number
+                ? number.longValue()
+                : 0;
+        return more == 0
+                ? ""
+                : "\n\nNot profiled: " + more + " more value(s), past the most profiled before the group is "
+                  + "chosen (ai.sampling.censusProfiledValues); the group's survey profiles its own.";
     }
 
     // A source type's records as the census of the build's sample counted them, flagged where rare.

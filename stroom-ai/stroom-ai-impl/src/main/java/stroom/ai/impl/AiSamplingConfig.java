@@ -52,6 +52,8 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
     public static final int DEFAULT_SURVEY_MAX_STREAMS = 1_000;
     /// The megabytes of text catalogue_event_types reads of a build's sample unless configured.
     public static final int DEFAULT_CATALOGUE_BUDGET_MB = 25;
+    /// The values of an aggregated feed's source type census profiled from their located records unless configured.
+    public static final int DEFAULT_CENSUS_PROFILED_VALUES = 50;
     // The fewest megabytes and streams those may be set to.
     static final int MIN_SURVEY_BUDGET_MB = 1;
     static final int MIN_CATALOGUE_BUDGET_MB = 1;
@@ -63,6 +65,7 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
     private final int surveyBudgetMb;
     private final int surveyMaxStreams;
     private final int catalogueBudgetMb;
+    private final int censusProfiledValues;
 
     public AiSamplingConfig() {
         maxCharsPerStream = DEFAULT_MAX_CHARS_PER_STREAM;
@@ -71,6 +74,7 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
         surveyBudgetMb = DEFAULT_SURVEY_BUDGET_MB;
         surveyMaxStreams = DEFAULT_SURVEY_MAX_STREAMS;
         catalogueBudgetMb = DEFAULT_CATALOGUE_BUDGET_MB;
+        censusProfiledValues = DEFAULT_CENSUS_PROFILED_VALUES;
     }
 
     /// @param maxCharsPerStream The most characters of a stream's sample, or null for the default.
@@ -110,13 +114,34 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
     /// @param surveyMaxStreams  The most streams a survey's sample reads, or null for the default.
     /// @param catalogueBudgetMb The megabytes of text catalogue_event_types reads of a build's sample, or null for
     ///                          the default.
+    public AiSamplingConfig(final Integer maxCharsPerStream,
+                            final Integer maxEventChars,
+                            final Integer surveyWorkers,
+                            final Integer surveyBudgetMb,
+                            final Integer surveyMaxStreams,
+                            final Integer catalogueBudgetMb) {
+        this(maxCharsPerStream, maxEventChars, surveyWorkers, surveyBudgetMb, surveyMaxStreams, catalogueBudgetMb,
+                null);
+    }
+
+    /// @param maxCharsPerStream The most characters of a stream's sample, or null for the default.
+    /// @param maxEventChars     The longest event sampled, or null for the default.
+    /// @param surveyWorkers     The streams survey_feed reads at once, or null for the default.
+    /// @param surveyBudgetMb    The megabytes of text a survey's recommended sample is sized to, or null for the
+    ///                          default.
+    /// @param surveyMaxStreams  The most streams a survey's sample reads, or null for the default.
+    /// @param catalogueBudgetMb The megabytes of text catalogue_event_types reads of a build's sample, or null for
+    ///                          the default.
+    /// @param censusProfiledValues The values of a source type census profiled from their located records before the
+    ///                             build's group is chosen, or null for the default.
     @JsonCreator
     public AiSamplingConfig(@JsonProperty("maxCharsPerStream") final Integer maxCharsPerStream,
                             @JsonProperty("maxEventChars") final Integer maxEventChars,
                             @JsonProperty("surveyWorkers") final Integer surveyWorkers,
                             @JsonProperty("surveyBudgetMb") final Integer surveyBudgetMb,
                             @JsonProperty("surveyMaxStreams") final Integer surveyMaxStreams,
-                            @JsonProperty("catalogueBudgetMb") final Integer catalogueBudgetMb) {
+                            @JsonProperty("catalogueBudgetMb") final Integer catalogueBudgetMb,
+                            @JsonProperty("censusProfiledValues") final Integer censusProfiledValues) {
         // Never below the least that still samples something: sampling can't be turned off.
         this.maxCharsPerStream = Math.max(MIN_MAX_CHARS_PER_STREAM,
                 Objects.requireNonNullElse(maxCharsPerStream, DEFAULT_MAX_CHARS_PER_STREAM));
@@ -130,6 +155,8 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
                 Objects.requireNonNullElse(surveyMaxStreams, DEFAULT_SURVEY_MAX_STREAMS));
         this.catalogueBudgetMb = Math.max(MIN_CATALOGUE_BUDGET_MB,
                 Objects.requireNonNullElse(catalogueBudgetMb, DEFAULT_CATALOGUE_BUDGET_MB));
+        this.censusProfiledValues = Math.max(0, Objects.requireNonNullElse(censusProfiledValues,
+                DEFAULT_CENSUS_PROFILED_VALUES));
     }
 
     /// @return The most characters of whole events read from one stream in a call, shared by the parts read.
@@ -208,6 +235,20 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
         return catalogueBudgetMb;
     }
 
+    /// @return How many values of an aggregated feed's source type census that the first look didn't see are
+    /// profiled from their located records (up to 5 each) before the user chooses the build's group.
+    @Min(0)
+    @JsonPropertyDescription("How many values of an aggregated feed's source type field, counted over the build's "
+                             + "whole sample by survey_feed's census, are profiled from a few of their records (up "
+                             + "to 5 each, read where the census found them) before the user chooses the build's "
+                             + "source type group, where the first look at the feed didn't see them: the rarest "
+                             + "first. Past it, record_source_types says how many more weren't profiled. At least "
+                             + "0.")
+    @JsonProperty("censusProfiledValues")
+    public int getCensusProfiledValues() {
+        return censusProfiledValues;
+    }
+
     @Override
     public String toString() {
         return "AiSamplingConfig{" +
@@ -217,6 +258,7 @@ public class AiSamplingConfig extends AbstractConfig implements IsStroomConfig {
                ", surveyBudgetMb=" + surveyBudgetMb +
                ", surveyMaxStreams=" + surveyMaxStreams +
                ", catalogueBudgetMb=" + catalogueBudgetMb +
+               ", censusProfiledValues=" + censusProfiledValues +
                '}';
     }
 }

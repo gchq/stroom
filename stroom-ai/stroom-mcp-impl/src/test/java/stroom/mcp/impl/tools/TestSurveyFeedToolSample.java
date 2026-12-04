@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.workspace.ToolDeadline;
@@ -75,6 +76,8 @@ class TestSurveyFeedToolSample {
     private static final long NEWEST = Instant.parse("2020-03-04T12:00:00Z").toEpochMilli();
     // Each stream's Raw Size: with a 5 MB budget, 25 streams are recommended.
     private static final String RAW_SIZE = "200000";
+    // A record of a source seen once, its own fields.
+    private static final String RARE = "{\"src\":\"rare\",\"rare_only\":\"y\",\"stream\":4}\n";
 
     private final BuildWorld world = new BuildWorld();
     private final StreamReader streamReader = Mockito.mock(StreamReader.class);
@@ -580,9 +583,15 @@ class TestSurveyFeedToolSample {
     void theSourceTypeCensusReadsTheFieldOfTheWholeSampleBeforeAnythingElse() {
         hourly(6);
         metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
-                .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()) + (meta.getId() == 6
-                        ? "{\"src\":\"rare\",\"rare_only\":\"y\",\"stream\":6}\n"
+                .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()) + (meta.getId() == 4
+                        ? RARE
                         : ""), false, 1)));
+        // Stream 4 isn't among the first form's 3 candidate streams (1, 3 and 6): its rare value's record is read
+        // again where the census located it, to profile it.
+        final SampleStreamTexts texts = Mockito.mock(SampleStreamTexts.class);
+        Mockito.when(texts.readRecords(any())).thenReturn(new SampleStreamTexts.Texts(Map.of("stream 4", RARE),
+                List.of()));
+        tool.setSampleStreamTexts(() -> texts);
         final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("answer", "src"));
 
         final Map<String, Object> result = json(call(build(", \"aggregated\": true"), user.context()));
@@ -600,8 +609,17 @@ class TestSurveyFeedToolSample {
                                                          + "feed='ACME-VPN'");
         final Map<String, Object> state = surveyState(result);
         assertThat(JsonValues.listOrEmpty(state.get("streams_read"))).isEmpty();
-        assertThat(map(state.get(SurveyDoc.CENSUS))).containsEntry("complete", true);
-        assertThat(map(state.get("source_types"))).containsEntry("field", "src");
+        assertThat(map(state.get(SurveyDoc.CENSUS))).containsEntry("complete", true)
+                .containsEntry(SourceTypeCensus.LOCATED_PROFILED, true).containsEntry(SourceTypeCensus.NOT_PROFILED, 0L);
+        assertThat(JsonValues.maps(map(map(map(state.get(SurveyDoc.CENSUS)).get("values")).get("rare"))
+                .get("locations"))).containsExactly(Map.of("stream", 4L, "part", 0L, "record", 40L));
+        // Profiled before the group is chosen (decided by the user, 2026-12-04): the candidates' values from their
+        // heads, the rare one from its located record; marked so the group's survey replaces them.
+        final Map<String, Object> sources = map(state.get("source_types"));
+        assertThat(sources).containsEntry("field", "src").containsEntry(SourceTypeProfiles.BEFORE_GROUP, true);
+        assertThat(map(sources.get("values"))).containsKeys("vpn", "proxy", "rare");
+        assertThat(((Number) map(map(sources.get("values")).get("rare")).get("records")).longValue()).isEqualTo(1);
+        Mockito.verify(texts).readRecords(Map.of(4L, Map.of(0, Set.of(40L))));
 
         // Called again before the group is chosen: nothing more is read, and the source types step is next.
         Mockito.clearInvocations(streamReader);

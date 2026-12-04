@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.JsonValues;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -188,5 +189,29 @@ class TestSourceTypeProfiles {
             profiles.add(records.get(i), text, stream, 0, i);
         }
         return SourceTypeProfiles.merge(null, profiles.toState(Map.of(stream + ":0", bytes * 10)));
+    }
+
+    // Decided by the user (2026-12-04): counts made before the group is chosen (the first look and a few located
+    // records) add up with each other, and the group's own survey replaces them.
+    @Test
+    void countsMadeBeforeTheGroupAreReplacedByTheGroupsSurvey() {
+        final Map<String, Object> before = new LinkedHashMap<>(Map.of("field", "src", "records", 10,
+                "values", Map.of("rare", Map.of("records", 10)), SourceTypeProfiles.BEFORE_GROUP, true));
+        final Map<String, Object> more = Map.of("records", 5, "values", Map.of("rare", Map.of("records", 5)),
+                SourceTypeProfiles.BEFORE_GROUP, true);
+
+        final Map<String, Object> added = SourceTypeProfiles.merge(before, more);
+        assertThat(added).containsEntry("records", 15L);
+
+        // A find before the group (no scope) adds up too.
+        assertThat(SourceTypeProfiles.merge(added, Map.of("records", 1, "values", Map.of("vpn", Map.of("records",
+                1))))).containsEntry("records", 16L);
+
+        final Map<String, Object> group = Map.of("records", 3, "values", Map.of("vpn", Map.of("records", 3)),
+                "scope", Map.of("source_types", List.of("vpn")));
+        final Map<String, Object> replaced = SourceTypeProfiles.merge(added, group);
+        assertThat(replaced).containsEntry("records", 3).doesNotContainKey(SourceTypeProfiles.BEFORE_GROUP)
+                .containsEntry("field", "src");
+        assertThat(JsonValues.mapOrEmpty(replaced.get("values"))).containsOnlyKeys("vpn");
     }
 }

@@ -63,6 +63,12 @@ public final class SourceTypeProfiles {
     /// The key for the user's choice to translate the aggregated feed whole, in no source type group (`by`, `at`):
     /// the survey reads every record of the sample, no scope (decided by the user, 2026-12-04).
     public static final String WHOLE_FEED = "whole_feed";
+    /// The key marking counts made before the build's group (or whole feed) was chosen (decided by the user,
+    /// 2026-12-04): the first form's candidate streams, and a few records of each value read where the census found
+    /// them. The survey of the group, or of the whole feed, replaces them ([#merge]).
+    public static final String BEFORE_GROUP = "before_group";
+    // The keys of the counts themselves, replaced as a whole.
+    private static final List<String> COUNTS = List.of("records", "bytes", "fields", "values", "stream_scale");
     /// The state's key for each stream's scale: its parts' bytes over the bytes of its records read.
     public static final String STREAM_SCALE = "stream_scale";
     /// A value's key for the envelope formats its records were read in (the format of the parts they were in:
@@ -341,6 +347,13 @@ public final class SourceTypeProfiles {
         final Map<String, Object> out = kept == null
                 ? new LinkedHashMap<>()
                 : new LinkedHashMap<>(kept);
+        if (Boolean.TRUE.equals(out.get(BEFORE_GROUP)) && !Boolean.TRUE.equals(call.get(BEFORE_GROUP))
+            && (call.get(SCOPE) != null || call.get(WHOLE_FEED) != null || out.get(SCOPE) != null
+                || out.get(WHOLE_FEED) != null) && call.get(VALUES) != null) {
+            // The survey of the group (or the whole feed) replaces the counts made before it was chosen.
+            COUNTS.forEach(out::remove);
+            out.remove(BEFORE_GROUP);
+        }
         call.forEach((key, value) -> {
             if (value instanceof final Map<?, ?> map && out.get(key) instanceof final Map<?, ?> before
                 && !SCOPE.equals(key)) {

@@ -1113,6 +1113,10 @@ class TestRecordSourceTypesTool {
                 "| SharePoint |", "(3 in 1 stream(s) of the sample; RARE)");
         assertThat(JsonValues.strings(shown.get("rare_source_types"))).containsExactly("SharePoint");
         assertThat(String.valueOf(shown.get("hint"))).contains("Point out the rare source types (SharePoint)");
+        // What each row's profile rests on (decided by the user, 2026-12-04): Exchange profiled from the survey's
+        // first look, SharePoint not at all, and the values past the most profiled said.
+        assertThat(String.valueOf(shown.get("table"))).contains("profiled from 100 of 900 records",
+                "- (not profiled)", "Not profiled: 2 more value(s)");
     }
 
     // The survey's census of Workload over the build's sample: Exchange in every stream, SharePoint in one.
@@ -1132,6 +1136,7 @@ class TestRecordSourceTypesTool {
                 ? 10
                 : 20);
         census.put("complete", complete);
+        census.put("not_profiled", 2);
         survey.put(SurveyDoc.CENSUS, census);
         Mockito.when(surveyDocuments.load(BUILD, FEED)).thenReturn(Optional.of(new SurveyRecord("s",
                 "PEGA - Survey", SurveyDoc.render(survey))));

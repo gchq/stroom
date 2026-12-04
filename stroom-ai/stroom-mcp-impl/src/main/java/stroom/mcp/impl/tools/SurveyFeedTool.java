@@ -108,8 +108,11 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongFunction;
+import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
@@ -168,6 +171,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     /// The most streams the source type candidates are read from by default: the first of those picked, spread over
     /// the feed's life (newest, oldest, the middle...), so sources that write only now and then are seen.
     static final int CANDIDATE_STREAMS = 5;
+    // A text's name as SampleStreamTexts names it: `stream <id>` or `stream <id> part <part>`.
+    private static final Pattern TEXT_NAME = Pattern.compile("stream (\\d+)(?: part (\\d+))?");
     // The most source type values a census reply lists (every one is in the survey state, and record_source_types
     // lists them all).
     private static final int CENSUS_VALUES_SAID = 30;
@@ -278,6 +283,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // Chooses a build's sample (and keeps how fast surveys read); none in tests that make the tool themselves, whose
     // builds are surveyed as before samples were chosen.
     private SurveySamples samples;
+    // Reads records where the source type census located them; none in tests that make the tool themselves.
+    private Provider<SampleStreamTexts> sampleStreamTexts;
 
     @Inject
     SurveyFeedTool(final StreamReader streamReader,
@@ -335,6 +342,16 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     @Inject
     void setSurveySamples(final SurveySamples samples) {
         this.samples = samples;
+    }
+
+    /// Reads records where the source type census located them (set by injection; none in tests that make the tool
+    /// themselves): the values the first look at an aggregated feed didn't see are profiled from a few of their
+    /// records before the user chooses the build's group (decided by the user, 2026-12-04).
+    ///
+    /// @param texts Reads a sample's records at their locations.
+    @Inject
+    void setSampleStreamTexts(final Provider<SampleStreamTexts> texts) {
+        this.sampleStreamTexts = texts;
     }
 
     @Override
@@ -953,10 +970,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     ? SurveyDoc.kindsWithinSourceTypes(sources.field())
                     : null;
             final Census census = new Census(feed, sampleKept, sampleNow, sources, attributes, state, peeked, kept,
-                    limits, censusKinds);
+                    limits, censusKinds, heads);
             final Map<String, Object> next = readCensus(context, progress, census);
             if (!wholeFeed || !SourceTypeCensus.complete(next)) {
-                return censusReply(context, census, next);
+                return censusReply(context, census, next, profileBeforeGroup(census, next));
             }
             censusCarried = next;
         }
@@ -1169,7 +1186,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // A census call's reply, the census kept in the survey state: how far it has read, and what to do next.
     private Map<String, Object> censusReply(final ToolCallContext context,
                                             final Census census,
-                                            final Map<String, Object> next) {
+                                            final Map<String, Object> next,
+                                            final Map<String, Object> profiled) {
         final String field = census.sources().field();
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", census.feed());
@@ -1177,8 +1195,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         result.put("records_read", 0);
         result.put("saturated", false);
         result.put(SurveyDoc.CENSUS, next);
-        if (census.sources().decision() != null) {
-            result.put(SourceTypeProfiles.STATE_KEY, new LinkedHashMap<>(census.sources().decision()));
+        if (census.sources().decision() != null || profiled != null) {
+            final Map<String, Object> sources = new LinkedHashMap<>(Objects.requireNonNullElse(
+                    census.sources().decision(), Map.of()));
+            if (profiled != null) {
+                sources.putAll(profiled);
+            }
+            result.put(SourceTypeProfiles.STATE_KEY, sources);
         }
         result.put(SAMPLE, census.sample().reply());
         if (census.kinds() != null) {
@@ -1235,6 +1258,130 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return out;
     }
 
+    // The source types profiled before the user chooses the build's group (decided by the user, 2026-12-04), with the
+    // survey's own profiling: the records of the first form's candidate streams, read already; and, once the census
+    // is complete, a few records of each value they didn't hold, read where the census located them (each part read
+    // once), the rarest first, up to ai.sampling.censusProfiledValues values. Marked as made before the group: the
+    // group's own survey replaces them. Null when nothing was profiled.
+    private Map<String, Object> profileBeforeGroup(final Census census, final Map<String, Object> next) {
+        final SourceTypeProfiles profiles = new SourceTypeProfiles(census.sources().field());
+        final Set<String> seen = new LinkedHashSet<>(SourceTypeProfiles.valueCounts(JsonValues.mapOrEmpty(
+                census.state() == null
+                        ? null
+                        : census.state().get(SourceTypeProfiles.STATE_KEY))).keySet());
+        boolean any = false;
+        if (census.heads() != null && census.heads().peekedAlready()) {
+            for (final SourceValueCounts.Head head : census.heads().streamHeads) {
+                if (head.chunk() == null) {
+                    continue;
+                }
+                final long stream = head.stream().getId();
+                profiles.streamCreated(stream, head.stream().getCreateMs());
+                any |= profileRecords(profiles, head.chunk(), census, new At(stream, 0, index -> index), seen, null);
+            }
+        }
+        if (SourceTypeCensus.complete(next) && next.get(SourceTypeCensus.LOCATED_PROFILED) == null) {
+            any |= profileLocated(profiles, census, next, seen);
+        }
+        if (!any) {
+            return null;
+        }
+        final Map<String, Object> out = profiles.toState(partSizes(profiles));
+        out.put(SourceTypeProfiles.BEFORE_GROUP, true);
+        return out;
+    }
+
+    // The values of the census no profile holds yet, profiled from the records it located for them (the rarest
+    // first, up to the most profiled); the census says how many weren't. True if any record was profiled.
+    private boolean profileLocated(final SourceTypeProfiles profiles,
+                                   final Census census,
+                                   final Map<String, Object> next,
+                                   final Set<String> seen) {
+        final List<String> todo = SourceTypeCensus.valueCounts(next).entrySet().stream()
+                .filter(entry -> !seen.contains(entry.getKey()))
+                .sorted(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .toList();
+        final int most = Math.max(0, sampling().getCensusProfiledValues());
+        final Set<String> taken = new LinkedHashSet<>(todo.subList(0, Math.min(most, todo.size())));
+        next.put(SourceTypeCensus.LOCATED_PROFILED, true);
+        next.put(SourceTypeCensus.NOT_PROFILED, todo.size() - taken.size());
+        if (taken.isEmpty() || sampleStreamTexts == null) {
+            return false;
+        }
+        // Each part read once, for every record located in it.
+        final Map<Long, Map<Integer, Set<Long>>> where = new TreeMap<>();
+        JsonValues.mapOrEmpty(next.get(SourceTypeCensus.VALUES)).forEach((value, said) -> {
+            if (taken.contains(value)) {
+                JsonValues.maps(JsonValues.mapOrEmpty(said).get(SourceTypeCensus.LOCATIONS)).forEach(at -> where
+                        .computeIfAbsent(((Number) at.get("stream")).longValue(), k -> new TreeMap<>())
+                        .computeIfAbsent(((Number) at.get("part")).intValue(), k -> new TreeSet<>())
+                        .add(((Number) at.get("record")).longValue()));
+            }
+        });
+        final SampleStreamTexts.Texts texts;
+        try {
+            texts = sampleStreamTexts.get().readRecords(where);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Located records of feed {} not read: {}", census.feed(),
+                    e.getMessage()));
+            return false;
+        }
+        boolean any = false;
+        for (final Map.Entry<String, String> text : texts.texts().entrySet()) {
+            final Matcher named = TEXT_NAME.matcher(text.getKey());
+            if (!named.matches()) {
+                continue;
+            }
+            final long stream = Long.parseLong(named.group(1));
+            final int part = named.group(2) == null
+                    ? 0
+                    : Integer.parseInt(named.group(2));
+            final List<Long> indexes = new ArrayList<>(where.getOrDefault(stream, Map.of()).getOrDefault(part,
+                    Set.of()));
+            final RecordSplitter.Chunk chunk;
+            try {
+                chunk = RecordSplitter.split(text.getValue(), Math.max(1, indexes.size()) * SPLIT_MORE, false);
+            } catch (final RuntimeException e) {
+                continue;
+            }
+            any |= profileRecords(profiles, chunk, census, new At(stream, part, index -> index < indexes.size()
+                    ? indexes.get((int) index)
+                    : -1), null, taken);
+        }
+        return any;
+    }
+
+    // A chunk's records counted into the profiles, each with its part's meta laid over it: those of the values to
+    // profile only (or every one, where null); each value counted noted in `seen` (where given). True if any was.
+    private static boolean profileRecords(final SourceTypeProfiles profiles,
+                                          final RecordSplitter.Chunk chunk,
+                                          final Census census,
+                                          final At at,
+                                          final Set<String> seen,
+                                          final Set<String> only) {
+        final String field = census.sources().field();
+        final Map<String, Object> partFields = SourceTypeMeta.isMeta(field)
+                ? census.attributes().fields(field, at.stream(), at.part())
+                : Map.of();
+        boolean any = false;
+        for (int index = 0; index < chunk.records().size(); index++) {
+            final Map<String, Object> parsed = SourceTypeMeta.withPart(chunk.parsedAt(index), partFields);
+            final String value = Objects.requireNonNullElse(SourceTypeFields.valueOf(parsed, field),
+                    SourceTypeCensus.NO_VALUE);
+            if (only != null && !only.contains(value)) {
+                continue;
+            }
+            profiles.add(profiles.observe(parsed, chunk.records().get(index)), chunk.format(), at.stream(),
+                    at.part(), at.record().applyAsLong(index));
+            if (seen != null) {
+                seen.add(value);
+            }
+            any = true;
+        }
+        return any;
+    }
+
     // One stream read for the census: each part's records (its head as the survey splits it, and windows further in
     // where the survey reads them) counted by the field's value, and the envelope format of the part.
     private void countSourceTypes(final Reading reading,
@@ -1247,6 +1394,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final String field = census.sources().field();
         final Map<String, Long> values = new LinkedHashMap<>();
         final Map<String, Map<String, Long>> envelopes = new LinkedHashMap<>();
+        final Map<String, List<List<Long>>> located = new LinkedHashMap<>();
         int parts = 0;
         long records = 0;
         int windows = 0;
@@ -1272,7 +1420,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final Map<String, Object> partFields = SourceTypeMeta.isMeta(field)
                     ? census.attributes().fields(field, meta.getId(), fetched.part())
                     : Map.of();
-            records += countValues(chunk, field, partFields, values, envelopes);
+            final List<Long> leftOut = fetched.leftOut();
+            records += countValues(chunk, field, partFields, new Counts(values, envelopes, located), index -> List.of(
+                    meta.getId(), (long) fetched.part(), inPart(index, leftOut)));
             if (fetched.truncated() && windowable(chunk)) {
                 if (timeIsUp()) {
                     cut = true;
@@ -1303,7 +1453,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                         continue;
                     }
                     windows++;
-                    records += countValues(split, field, partFields, values, envelopes);
+                    final long firstRecord = window.firstLine() - (chunk.header() == null
+                            ? 0
+                            : 1);
+                    records += countValues(split, field, partFields, new Counts(values, envelopes, located),
+                            index -> List.of(meta.getId(), (long) fetched.part(), firstRecord + index));
                 }
             }
         }
@@ -1312,22 +1466,29 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
         reading.recordsRead += records;
         reading.perStream.add(entry("stream", meta.getId(), "records", records));
-        counted.put(meta.getId(), new SourceTypeCensus.StreamCount(values, envelopes, parts, records, windows, cut));
+        counted.put(meta.getId(), new SourceTypeCensus.StreamCount(values, envelopes, parts, records, windows, cut,
+                located));
     }
 
     // A part's records counted by the field's value (no value under SourceTypeCensus.NO_VALUE), and by the part's
-    // envelope format; how many there were.
+    // envelope format, the first few of each value's located (stream, part, record in the part, as `at` gives it);
+    // how many there were.
     private static int countValues(final RecordSplitter.Chunk chunk,
                                    final String field,
                                    final Map<String, Object> partFields,
-                                   final Map<String, Long> values,
-                                   final Map<String, Map<String, Long>> envelopes) {
+                                   final Counts counts,
+                                   final LongFunction<List<Long>> at) {
         final int size = chunk.records().size();
         for (int index = 0; index < size; index++) {
             final String value = Objects.requireNonNullElse(SourceTypeFields.valueOf(SourceTypeMeta.withPart(
                     chunk.parsedAt(index), partFields), field), SourceTypeCensus.NO_VALUE);
-            values.merge(value, 1L, Long::sum);
-            envelopes.computeIfAbsent(value, k -> new LinkedHashMap<>()).merge(chunk.format(), 1L, Long::sum);
+            counts.values().merge(value, 1L, Long::sum);
+            counts.envelopes().computeIfAbsent(value, k -> new LinkedHashMap<>()).merge(chunk.format(), 1L,
+                    Long::sum);
+            final List<List<Long>> located = counts.located().computeIfAbsent(value, k -> new ArrayList<>());
+            if (located.size() < SourceTypeCensus.LOCATIONS_KEPT) {
+                located.add(at.apply(index));
+            }
         }
         return size;
     }
@@ -5215,7 +5376,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
     // What a source type census call works from: the feed, the build's sample and its streams now, the source type
     // decision, the parts' meta attributes, the survey state, the heads read already, where the survey is kept, how
-    // far each stream is read, and the kinds within the source types (null where the user chose a kind field).
+    // far each stream is read, the kinds within the source types (null where the user chose a kind field), and the
+    // first form's candidate heads (read already where the field was just confirmed).
     private record Census(String feed,
                           SurveySamples.Kept sample,
                           List<Meta> streams,
@@ -5225,7 +5387,20 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                           Map<Long, RawHead> peeked,
                           SurveyRecords records,
                           Limits limits,
-                          Map<String, Object> kinds) {
+                          Map<String, Object> kinds,
+                          Heads heads) {
+
+    }
+
+    // Where a chunk's records are: their stream, part, and each one's index in the part by its index in the chunk.
+    private record At(long stream, int part, LongUnaryOperator record) {
+
+    }
+
+    // One stream's census counts as they are made: each value's records, envelopes, and first locations.
+    private record Counts(Map<String, Long> values,
+                          Map<String, Map<String, Long>> envelopes,
+                          Map<String, List<List<Long>>> located) {
 
     }
 

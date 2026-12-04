@@ -69,6 +69,18 @@ final class SourceTypeCensus {
     static final int RARE_ONE_STREAM_OF = 5;
     /// The stream ids kept for a value.
     static final int IDS_KEPT = 50;
+    /// The records of each value whose location the census keeps (`locations`: `stream`, `part`, `record`, as
+    /// shape locations give them): a few of its records found again, to profile a value the first look didn't
+    /// see, and for the catalogue to read a rare value's examples from later.
+    static final int LOCATIONS_KEPT = 5;
+    /// Each value's located records' key.
+    static final String LOCATIONS = "locations";
+    /// A profile's key for what it rests on, e.g. `profiled from 5 of 14 records, 1 stream(s)`.
+    static final String PROFILE_BASIS = "profile_basis";
+    /// The key for how many values had no profile made before the group, past the most profiled.
+    static final String NOT_PROFILED = "not_profiled";
+    /// The key saying the values the first look didn't see have been profiled from their located records.
+    static final String LOCATED_PROFILED = "located_profiled";
     /// What a record with no value of the field is counted under.
     static final String NO_VALUE = "";
 
@@ -135,7 +147,7 @@ final class SourceTypeCensus {
             if (!count.cut()) {
                 cut.remove(id);
                 read.add(entry.getKey());
-                records += add(values, entry.getKey(), count.values(), count.envelopes());
+                records += add(values, entry.getKey(), count);
                 continue;
             }
             final CutShort.Judged judged = CutShort.judge(CutShort.entry(cut.get(id)), depth);
@@ -143,7 +155,7 @@ final class SourceTypeCensus {
                 // As far as a call can: its counts as read, said with its depth.
                 cut.remove(id);
                 asFar.put(id, judged.entry());
-                records += add(values, entry.getKey(), count.values(), count.envelopes());
+                records += add(values, entry.getKey(), count);
             } else {
                 final Map<String, Object> held = new LinkedHashMap<>(judged.entry());
                 held.put(HELD, new LinkedHashMap<>(count.values()));
@@ -166,6 +178,11 @@ final class SourceTypeCensus {
         }
         if (!notReadable.isEmpty()) {
             out.put(UNREADABLE, new ArrayList<>(notReadable));
+        }
+        for (final String key : List.of(LOCATED_PROFILED, NOT_PROFILED)) {
+            if (before.get(key) != null) {
+                out.put(key, before.get(key));
+            }
         }
         final Set<Long> done = done(out);
         out.put(OF, sample.size());
@@ -294,6 +311,15 @@ final class SourceTypeCensus {
             final long count = records.getOrDefault(row.name(), 0L);
             final long seenIn = Math.max(streams.getOrDefault(row.name(), Set.of()).size(),
                     mostStreams.getOrDefault(row.name(), 0L));
+            // What the profile rests on: the records profiled (before the group, a first look and a few located
+            // records) of those the census counted.
+            final long profiled = number(profile.get("records_read"));
+            if (count > 0) {
+                profile.put(PROFILE_BASIS, profiled == 0
+                        ? "not profiled"
+                        : "profiled from " + Math.min(profiled, count) + " of " + count + " records, "
+                          + number(profile.get("streams_seen")) + " stream(s)");
+            }
             profile.put("records_read", count);
             profile.put("share_percent", ToolText.round(100.0 * count / total, 1));
             profile.put("streams_seen", seenIn);
@@ -352,10 +378,10 @@ final class SourceTypeCensus {
     // A stream's counts added to the values; the records added.
     private static long add(final Map<String, Map<String, Object>> values,
                             final long stream,
-                            final Map<String, Long> counts,
-                            final Map<String, Map<String, Long>> envelopes) {
+                            final StreamCount count) {
+        final Map<String, Map<String, Long>> envelopes = count.envelopes();
         long added = 0;
-        for (final Map.Entry<String, Long> entry : counts.entrySet()) {
+        for (final Map.Entry<String, Long> entry : count.values().entrySet()) {
             final Map<String, Object> value = values.computeIfAbsent(entry.getKey(), k -> new LinkedHashMap<>());
             value.put(RECORDS, number(value.get(RECORDS)) + entry.getValue());
             value.put("streams", number(value.get("streams")) + 1);
@@ -369,6 +395,18 @@ final class SourceTypeCensus {
             envelopes.getOrDefault(entry.getKey(), Map.of()).forEach((envelope, n) -> kept.put(envelope,
                     number(kept.get(envelope)) + n));
             value.put(SourceTypeProfiles.ENVELOPES, kept);
+            final List<Object> locations = new ArrayList<>(JsonValues.listOrEmpty(value.get(LOCATIONS)));
+            for (final List<Long> at : count.located().getOrDefault(entry.getKey(), List.of())) {
+                if (locations.size() >= LOCATIONS_KEPT) {
+                    break;
+                }
+                final Map<String, Object> location = new LinkedHashMap<>();
+                location.put("stream", at.get(0));
+                location.put("part", at.get(1));
+                location.put("record", at.get(2));
+                locations.add(location);
+            }
+            value.put(LOCATIONS, locations);
             added += entry.getValue();
         }
         return added;
@@ -398,12 +436,30 @@ final class SourceTypeCensus {
     /// @param records   Its records counted.
     /// @param windows   The windows read further into its parts.
     /// @param cut       True when the call's time cut it short.
+    /// @param located   The first few of each value's records, each `[stream, part, record in the part]`.
     record StreamCount(Map<String, Long> values,
                        Map<String, Map<String, Long>> envelopes,
                        int parts,
                        long records,
                        int windows,
-                       boolean cut) {
+                       boolean cut,
+                       Map<String, List<List<Long>>> located) {
 
+        /// A stream's counts with no records located.
+        ///
+        /// @param values    The records of each value.
+        /// @param envelopes Each value's records by envelope.
+        /// @param parts     The parts read.
+        /// @param records   The records counted.
+        /// @param windows   The windows read.
+        /// @param cut       True when the call's time cut it short.
+        StreamCount(final Map<String, Long> values,
+                    final Map<String, Map<String, Long>> envelopes,
+                    final int parts,
+                    final long records,
+                    final int windows,
+                    final boolean cut) {
+            this(values, envelopes, parts, records, windows, cut, Map.of());
+        }
     }
 }
