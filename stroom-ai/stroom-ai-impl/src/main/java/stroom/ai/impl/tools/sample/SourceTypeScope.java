@@ -327,6 +327,15 @@ public final class SourceTypeScope {
         return SourceTypeMeta.isMeta(field);
     }
 
+    /// @param value A value of the source type field.
+    /// @return True if a record of it is in the scope: its row (the first that matches it) is one of the scope's.
+    public boolean valueInScope(final String value) {
+        return names == null || SourceTypeRows.first(rows, value)
+                .map(SourceTypeRows.Row::name)
+                .filter(names::contains)
+                .isPresent();
+    }
+
     /// The scope's share of the records the survey read: the records of its source types (by the rows) over all.
     ///
     /// @param sources The survey state's `source_types`.

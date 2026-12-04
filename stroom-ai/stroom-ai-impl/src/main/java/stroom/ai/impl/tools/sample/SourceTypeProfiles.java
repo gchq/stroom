@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -61,6 +62,12 @@ public final class SourceTypeProfiles {
     public static final String ROWS_PROPOSED = "rows_proposed";
     /// The state's key for each stream's scale: its parts' bytes over the bytes of its records read.
     public static final String STREAM_SCALE = "stream_scale";
+    /// A value's key for the envelope formats its records were read in (the format of the parts they were in:
+    /// JSON array, delimited...), each with its records: a source type's format is its commonest (decided by the
+    /// user, 2026-12-04: a format per source type).
+    public static final String ENVELOPES = "envelopes";
+    /// A source type's summary key for its envelope format, where the feed's source types' differ.
+    public static final String ENVELOPE = "envelope";
     /// The suggested categories.
     public static final String SECURITY_AUDIT = "security audit";
     /// Operational traffic.
@@ -143,58 +150,142 @@ public final class SourceTypeProfiles {
     /// @param stream The stream it is in.
     /// @param part   The part it is in.
     /// @param record Its index in the part.
-    @SuppressWarnings("unchecked")
     public void add(final Map<String, Object> parsed,
                     final String text,
                     final long stream,
                     final int part,
                     final long record) {
+        add(observe(parsed, text), null, stream, part, record);
+    }
+
+    /// @return These profiles as the observer of a survey's shapes: each record counted as it is added, what it
+    /// shows read beforehand where the survey's workers read it ([Shapes#prepare]).
+    public Shapes.RecordObserver observer() {
+        return new Shapes.RecordObserver() {
+            @Override
+            public void added(final Map<String, Object> parsed,
+                              final String text,
+                              final String format,
+                              final long streamId,
+                              final int part,
+                              final long record,
+                              final Object observed) {
+                SourceTypeProfiles.this.add(observed instanceof final Observation seen
+                        ? seen
+                        : SourceTypeProfiles.this.observe(parsed, text), format, streamId, part, record);
+            }
+
+            @Override
+            public Object observe(final Map<String, Object> parsed, final String text) {
+                return SourceTypeProfiles.this.observe(parsed, text);
+            }
+        };
+    }
+
+    /// What a record shows its source type's profile, read from it alone (its value, held message, fields, kinds,
+    /// level and signals): the costly part of counting it, which changes nothing here, so a survey's workers read it
+    /// beside the stream (decided 2026-12-04: it took about 1.1 s a 3 MB stream on the call's own thread), and it is
+    /// counted in stream order ([#add(Observation, String, long, int, long)]).
+    ///
+    /// @param parsed The record's fields (flattened), or null for a record with none.
+    /// @param text   Its text.
+    /// @return What it shows.
+    public Observation observe(final Map<String, Object> parsed, final String text) {
         final long size = text == null
                 ? 0
                 : text.getBytes(StandardCharsets.UTF_8).length + 1L;
-        records++;
-        bytes += size;
-        streamBytes.computeIfAbsent(stream + ":" + part, k -> new long[1])[0] += size;
         final Map<String, Object> fieldsOf = parsed == null
                 ? Map.of()
                 : parsed;
         // A part's meta attribute laid over its records (a source type field) is no field of theirs.
-        fieldsOf.keySet().stream().filter(name -> !SourceTypeMeta.isMeta(name))
-                .forEach(name -> countCapped(fields, name, 1, MAX_FIELDS * 2));
+        final List<String> own = fieldsOf.keySet().stream().filter(name -> !SourceTypeMeta.isMeta(name)).toList();
         final String found = SourceTypeFields.valueOf(parsed, field);
-        final String value = found == null
+        final SourceTypeFields.Held held = SourceTypeFields.held(fieldsOf);
+        final Map<String, Object> all = new LinkedHashMap<>(fieldsOf);
+        final String messageField = SourceTypeFields.messageField(fieldsOf);
+        held.fields().forEach((name, inner) -> all.put(JsonFieldNames.join(messageField, name), inner));
+        final List<String> allFields = all.keySet().stream().filter(name -> !name.equals(field)).toList();
+        final String message = messageField == null
                 ? ""
-                : found;
+                : String.valueOf(fieldsOf.get(messageField));
+        final List<Map.Entry<String, String>> naming = new ArrayList<>();
+        for (final String name : all.keySet()) {
+            if (name.equals(field) || !KindFields.namedLikeKinds(ToolText.lastPart(name, '.'))) {
+                continue;
+            }
+            final String value = SourceTypeFields.valueOf(all, name);
+            if (value != null && value.length() <= 60) {
+                naming.add(Map.entry(name, value));
+            }
+        }
+        final String template = held.format().equals(SourceTypeFields.XML)
+                ? held.named()
+                : held.template().isEmpty()
+                        ? SourceTypeFields.template(message)
+                        : held.template();
+        return new Observation(size, own, found == null
+                ? ""
+                : found, held.named(), held.failed(), allFields, SourceTypeFields.shapeKey(fieldsOf, field), naming,
+                message.isEmpty(), template, level(all, message), signals(all, message));
+    }
+
+    /// Counts a record read, from what it shows ([#observe]).
+    ///
+    /// @param seen   What it shows.
+    /// @param format The format of the part it was read from (its envelope: JSON array, delimited...), or null
+    ///               when not told.
+    /// @param stream The stream it is in.
+    /// @param part   The part it is in.
+    /// @param record Its index in the part.
+    @SuppressWarnings("unchecked")
+    public void add(final Observation seen,
+                    final String format,
+                    final long stream,
+                    final int part,
+                    final long record) {
+        records++;
+        bytes += seen.size();
+        streamBytes.computeIfAbsent(stream + ":" + part, k -> new long[1])[0] += seen.size();
+        seen.fields().forEach(name -> countCapped(fields, name, 1, MAX_FIELDS * 2));
+        final String value = seen.value();
         final Map<String, Object> profile = values.containsKey(value) || values.size() < MAX_VALUES
                 ? values.computeIfAbsent(value, k -> new LinkedHashMap<>())
                 : values.computeIfAbsent(OTHER, k -> new LinkedHashMap<>());
         add(profile, "records", 1);
-        add(profile, "bytes", size);
+        add(profile, "bytes", seen.size());
         count(profile, "streams", String.valueOf(stream), 1, MAX_STREAMS);
         final long createdMs = created.getOrDefault(stream, 0L);
         if (createdMs > 0) {
             count(profile, "days", DAY.format(Instant.ofEpochMilli(createdMs)), 1, 400);
         }
-        final SourceTypeFields.Held held = SourceTypeFields.held(fieldsOf);
-        count(profile, "formats", held.named(), 1, 20);
-        if (held.failed()) {
-            count(profile, "failed", held.named(), 1, 20);
+        count(profile, "formats", seen.heldFormat(), 1, 20);
+        if (seen.failed()) {
+            count(profile, "failed", seen.heldFormat(), 1, 20);
         }
-        final Map<String, Object> all = new LinkedHashMap<>(fieldsOf);
-        final String messageField = SourceTypeFields.messageField(fieldsOf);
-        held.fields().forEach((name, inner) -> all.put(JsonFieldNames.join(messageField, name), inner));
-        all.keySet().stream().filter(name -> !name.equals(field))
-                .forEach(name -> count(profile, "fields", name, 1, MAX_FIELDS));
-        count(profile, "shapes", SourceTypeFields.shapeKey(fieldsOf, field), 1, MAX_SHAPES);
-        final String message = messageField == null
-                ? ""
-                : String.valueOf(fieldsOf.get(messageField));
-        kinds(profile, all, held, message);
-        levels(profile, all, message);
-        signals(profile, all, message);
+        seen.allFields().forEach(name -> count(profile, "fields", name, 1, MAX_FIELDS));
+        count(profile, "shapes", seen.shapeKey(), 1, MAX_SHAPES);
+        boolean named = false;
+        for (final Map.Entry<String, String> entry : seen.naming()) {
+            final Map<String, Object> naming = map(profile, "naming");
+            if (naming.containsKey(entry.getKey()) || naming.size() < MAX_KIND_FIELDS) {
+                count(naming, entry.getKey(), entry.getValue(), 1, MAX_KINDS);
+                named = true;
+            }
+        }
+        if (!named || !seen.noMessage()) {
+            count(profile, "templates", seen.template(), 1, MAX_KINDS);
+        }
+        if (seen.level() != null) {
+            count(profile, "levels", seen.level(), 1, MAX_LEVELS);
+        }
+        final Map<String, Object> signals = map(profile, "signals");
+        seen.signals().forEach(signal -> add(signals, signal, 1));
         final List<Object> examples = (List<Object>) profile.computeIfAbsent("examples", k -> new ArrayList<>());
         if (examples.size() < EXAMPLES) {
             examples.add(SampleProfiler.map("stream", stream, "part", part, "record", record));
+        }
+        if (format != null) {
+            count(profile, ENVELOPES, format, 1, 20);
         }
     }
 
@@ -278,6 +369,61 @@ public final class SourceTypeProfiles {
     }
 
     /// @param state The survey state's source types.
+    /// @return Each value's envelope format (the commonest its records were read in), for the values whose format
+    /// is known.
+    public static Map<String, String> envelopeByValue(final Map<String, Object> state) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        JsonValues.mapOrEmpty(state.get(VALUES)).forEach((value, profile) -> {
+            final String commonest = commonest(JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(profile).get(ENVELOPES)));
+            if (commonest != null && !OTHER.equals(value)) {
+                out.put(String.valueOf(value), commonest);
+            }
+        });
+        return out;
+    }
+
+    /// @param state The survey state's source types.
+    /// @return True if the survey read its source types' records in more than one envelope format.
+    public static boolean mixedEnvelopes(final Map<String, Object> state) {
+        final Set<String> seen = new TreeSet<>();
+        JsonValues.mapOrEmpty(state.get(VALUES)).values().forEach(profile -> seen.addAll(
+                JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(profile).get(ENVELOPES)).keySet()));
+        return seen.size() > 1;
+    }
+
+    /// @param state   The survey state's source types.
+    /// @param counted Whether a value is counted (a build's scope's, say).
+    /// @return The records of the counted values read in each envelope format, commonest first.
+    public static Map<String, Long> envelopes(final Map<String, Object> state,
+                                              final Predicate<String> counted) {
+        final Map<String, Long> sums = new LinkedHashMap<>();
+        JsonValues.mapOrEmpty(state.get(VALUES)).forEach((value, profile) -> {
+            if (!OTHER.equals(value) && counted.test(String.valueOf(value))) {
+                JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(profile).get(ENVELOPES))
+                        .forEach((format, n) -> sums.merge(format, number(n), Long::sum));
+            }
+        });
+        final Map<String, Long> out = new LinkedHashMap<>();
+        sums.entrySet().stream()
+                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                .forEach(entry -> out.put(entry.getKey(), entry.getValue()));
+        return out;
+    }
+
+    // The key of a count map's commonest entry (the first of equals), or null for none.
+    private static String commonest(final Map<String, Object> counts) {
+        String best = null;
+        long most = 0;
+        for (final Map.Entry<String, Object> entry : counts.entrySet()) {
+            if (number(entry.getValue()) > most) {
+                best = entry.getKey();
+                most = number(entry.getValue());
+            }
+        }
+        return best;
+    }
+
+    /// @param state The survey state's source types.
     /// @return True if the survey met more values than it keeps one by one: the rest counted together, so a value
     /// outside those kept may have been seen.
     public static boolean valuesCapped(final Map<String, Object> state) {
@@ -326,12 +472,19 @@ public final class SourceTypeProfiles {
         final long totalBytes = Math.max(1, number(state.get("bytes")));
         final Map<String, Object> scale = JsonValues.mapOrEmpty(state.get(STREAM_SCALE));
         final Set<String> common = commonFields(state);
+        final boolean mixed = mixedEnvelopes(state);
         final Map<String, Map<String, Object>> out = new LinkedHashMap<>();
         summed.forEach((name, profile) -> {
             if ("(unmatched)".equals(name) && profile.isEmpty()) {
                 return;
             }
             final Map<String, Object> summary = summary(profile, total, totalBytes, scale, common);
+            final String envelope = commonest(JsonValues.mapOrEmpty(profile.get(ENVELOPES)));
+            if (mixed && envelope != null) {
+                // The feed's records come in more than one envelope: each source type's said, as a group's pipeline
+                // parses one (decided 2026-12-04).
+                summary.put(ENVELOPE, envelope);
+            }
             if (covered.containsKey(name) && covered.get(name).size() > 1) {
                 summary.put("values", covered.get(name).subList(0, Math.min(20, covered.get(name).size())));
             }
@@ -569,51 +722,24 @@ public final class SourceTypeProfiles {
         return 100.0 * debug / all;
     }
 
-    private void kinds(final Map<String, Object> profile,
-                       final Map<String, Object> all,
-                       final SourceTypeFields.Held held,
-                       final String message) {
-        boolean named = false;
-        for (final Map.Entry<String, Object> entry : all.entrySet()) {
-            final String name = entry.getKey();
-            if (name.equals(field) || !KindFields.namedLikeKinds(ToolText.lastPart(name, '.'))) {
-                continue;
-            }
-            final String value = SourceTypeFields.valueOf(all, name);
-            if (value != null && value.length() <= 60) {
-                final Map<String, Object> naming = map(profile, "naming");
-                if (naming.containsKey(name) || naming.size() < MAX_KIND_FIELDS) {
-                    count(naming, name, value, 1, MAX_KINDS);
-                    named = true;
-                }
-            }
-        }
-        if (!named || !message.isEmpty()) {
-            count(profile, "templates", held.format().equals(SourceTypeFields.XML)
-                    ? held.named()
-                    : held.template().isEmpty()
-                            ? SourceTypeFields.template(message)
-                            : held.template(), 1, MAX_KINDS);
-        }
-    }
-
-    private static void levels(final Map<String, Object> profile, final Map<String, Object> all, final String message) {
+    // A record's level: its level field's value, else a level word at its message's start; null for none.
+    private static String level(final Map<String, Object> all, final String message) {
         for (final String name : all.keySet()) {
             if (LEVEL_FIELD.matcher(name).find()) {
                 final String value = SourceTypeFields.valueOf(all, name);
                 if (value != null && value.length() <= 20) {
-                    count(profile, "levels", value.toUpperCase(Locale.ROOT), 1, MAX_LEVELS);
-                    return;
+                    return value.toUpperCase(Locale.ROOT);
                 }
             }
         }
         final Matcher word = LEVEL_WORD.matcher(ToolText.head(message, 200));
-        if (word.find()) {
-            count(profile, "levels", word.group(1), 1, MAX_LEVELS);
-        }
+        return word.find()
+                ? word.group(1)
+                : null;
     }
 
-    private void signals(final Map<String, Object> profile, final Map<String, Object> all, final String message) {
+    // The signals a record shows.
+    private List<String> signals(final Map<String, Object> all, final String message) {
         boolean actor = ACTOR_TEXT.matcher(message).find();
         boolean client = ADDRESS.matcher(message).find();
         final StringBuilder words = new StringBuilder(ToolText.head(message, 2000));
@@ -633,20 +759,21 @@ public final class SourceTypeProfiles {
             }
         }
         final String text = words.toString();
-        final Map<String, Object> signals = map(profile, "signals");
-        bump(signals, "actor", actor);
-        bump(signals, "client_address", client);
-        bump(signals, "outcome", OUTCOME.matcher(text).find());
-        bump(signals, "access_words", ACCESS.matcher(text).find());
-        bump(signals, "sql", SQL.matcher(message).find());
-        bump(signals, "timings", TIMING.matcher(message).find());
-        bump(signals, "heartbeats", HEARTBEAT.matcher(text).find());
-        bump(signals, "network_words", NETWORK_WORDS.matcher(text).find());
+        final List<String> seen = new ArrayList<>();
+        addIf(seen, "actor", actor);
+        addIf(seen, "client_address", client);
+        addIf(seen, "outcome", OUTCOME.matcher(text).find());
+        addIf(seen, "access_words", ACCESS.matcher(text).find());
+        addIf(seen, "sql", SQL.matcher(message).find());
+        addIf(seen, "timings", TIMING.matcher(message).find());
+        addIf(seen, "heartbeats", HEARTBEAT.matcher(text).find());
+        addIf(seen, "network_words", NETWORK_WORDS.matcher(text).find());
+        return seen;
     }
 
-    private static void bump(final Map<String, Object> signals, final String signal, final boolean seen) {
-        if (seen) {
-            add(signals, signal, 1);
+    private static void addIf(final List<String> seen, final String signal, final boolean shown) {
+        if (shown) {
+            seen.add(signal);
         }
     }
 
@@ -696,6 +823,35 @@ public final class SourceTypeProfiles {
 
     // --------------------------------------------------------------------------------
 
+
+    /// What a record shows its source type's profile ([#observe]): read from the record alone.
+    ///
+    /// @param size        Its bytes, with its line end.
+    /// @param fields      Its own fields' names (not a part's meta attributes).
+    /// @param value       Its source type field's value ("" for none).
+    /// @param heldFormat  Its held message's format, named.
+    /// @param failed      Whether its held message failed to parse.
+    /// @param allFields   Its fields and its held message's, but the source type field.
+    /// @param shapeKey    Its shape.
+    /// @param naming      Its fields named like kind fields, with their values.
+    /// @param noMessage   Whether it has no message.
+    /// @param template    Its message's template.
+    /// @param level       Its level, or null.
+    /// @param signals     The signals it shows.
+    public record Observation(long size,
+                              List<String> fields,
+                              String value,
+                              String heldFormat,
+                              boolean failed,
+                              List<String> allFields,
+                              String shapeKey,
+                              List<Map.Entry<String, String>> naming,
+                              boolean noMessage,
+                              String template,
+                              String level,
+                              List<String> signals) {
+
+    }
 
     /// A category suggested for a source type.
     ///

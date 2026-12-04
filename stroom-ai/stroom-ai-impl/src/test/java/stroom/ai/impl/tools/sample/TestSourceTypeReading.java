@@ -150,6 +150,17 @@ class TestSourceTypeReading {
     }
 
     @Test
+    void readingsTriedInTurnMayNameAFieldOnlyAnotherEnvelopesRecordsHave() {
+        // A feed of JSON arrays (sourcetype) and delimited lines (LogType): the records read may all be JSON.
+        final List<Map<String, Object>> records = List.of(Map.of("sourcetype", "app:json", "user", "u1"));
+
+        assertThat(SourceTypeReading.asRecordsSpellIt("SOURCETYPE | LogType", records))
+                .hasValue("sourcetype | LogType");
+        assertThat(SourceTypeReading.asRecordsSpellIt("LogType | Other", records)).isEmpty();
+        assertThat(SourceTypeReading.asRecordsSpellIt("LogType", records)).isEmpty();
+    }
+
+    @Test
     void aReadingIsSaidForPeople() {
         assertThat(SourceTypeReading.of("event>payload>logger_name | event>xml:#root").said())
                 .contains("logger_name inside payload inside the held field event")

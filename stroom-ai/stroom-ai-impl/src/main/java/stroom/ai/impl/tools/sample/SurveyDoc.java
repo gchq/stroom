@@ -85,6 +85,9 @@ public final class SurveyDoc {
     /// The state's key for the user's going ahead with the survey as it is (`at`, `streams_read`): covered as far
     /// as they chose, until reading on finds a new kind of event.
     public static final String ACCEPTED = "accepted";
+    /// The state's key for the records read in each envelope format, where a survey read more than one (each part
+    /// is read in its own format: decided 2026-12-04, a format per source type).
+    public static final String FORMATS = "formats";
     /// The state's key for where its records were read, when not as the parser reads them:
     /// [#AT_TRANSLATION_INPUT] for a pipeline described in place (or copied) whose translation a pre-processor
     /// feeds. A survey of the raw records no longer counts for such a build (decided 2026-11-25).
@@ -340,9 +343,19 @@ public final class SurveyDoc {
                 : SampleProfiler.map("feed", result.get("feed"), "format", result.get("format"),
                         "streams_read", new ArrayList<>(), "surveys", new ArrayList<>(),
                         "shapes", new LinkedHashMap<String, Object>());
+        // The survey's format is its first call's, but a call within a build's scope reads its group's (decided
+        // 2026-12-04: a format per source type), which a group's pipeline parses.
         merged.put("format", JsonValues.truthy(merged.get("format"))
+                             && !(result.get("scope") instanceof Map<?, ?> && JsonValues.truthy(result.get("format")))
                 ? merged.get("format")
                 : result.get("format"));
+        if (result.get(FORMATS) instanceof final Map<?, ?> formats) {
+            // Each envelope format's records read, where the survey read more than one.
+            final Map<String, Object> counted = new LinkedHashMap<>(JsonValues.mapOrEmpty(merged.get(FORMATS)));
+            formats.forEach((format, records) -> counted.merge(String.valueOf(format), records,
+                    (a, b) -> ((Number) a).longValue() + ((Number) b).longValue()));
+            merged.put(FORMATS, counted);
+        }
         merged.put("time_range", JsonValues.truthy(result.get("time_range"))
                 ? result.get("time_range")
                 : merged.get("time_range"));

@@ -112,6 +112,51 @@ class TestSourceTypeProfiles {
         assertThat(SourceTypeProfiles.noValueRecords(Map.of())).isZero();
     }
 
+    @Test
+    void aRecordObservedBeforehandCountsAsOneObservedWhenAdded() {
+        // The survey's workers observe records beside their streams; the call's thread adds them in order.
+        final List<Map<String, Object>> records = TestSourceTypeFields.wrapped(60);
+        final SourceTypeProfiles direct = new SourceTypeProfiles("source");
+        final SourceTypeProfiles observed = new SourceTypeProfiles("source");
+        final Shapes.RecordObserver observer = observed.observer();
+        for (int i = 0; i < records.size(); i++) {
+            final String text = ToolJson.dumps(records.get(i));
+            direct.add(records.get(i), text, 1, 0, i);
+            observer.added(records.get(i), text, null, 1, 0, i, observer.observe(records.get(i), text));
+        }
+
+        assertThat(observed.toState(Map.of())).isEqualTo(direct.toState(Map.of()));
+    }
+
+    @Test
+    void eachSourceTypesEnvelopeFormatIsKeptAndSaidOnlyWhereTheyDiffer() {
+        final SourceTypeProfiles profiles = new SourceTypeProfiles("source");
+        final Shapes.RecordObserver observer = profiles.observer();
+        observer.added(Map.of("source", "Security"), "{}", "json array", 1, 0, 0, null);
+        observer.added(Map.of("source", "Security"), "{}", "json array", 1, 0, 1, null);
+        observer.added(Map.of("source", "Database"), "Database,x", "delimited", 1, 1, 0, null);
+        final Map<String, Object> state = SourceTypeProfiles.merge(null, profiles.toState(Map.of()));
+
+        assertThat(SourceTypeProfiles.mixedEnvelopes(state)).isTrue();
+        assertThat(SourceTypeProfiles.envelopeByValue(state)).containsExactly(Map.entry("Security", "json array"),
+                Map.entry("Database", "delimited"));
+        assertThat(SourceTypeProfiles.envelopes(state, "Database"::equals)).containsExactly(
+                Map.entry("delimited", 1L));
+        assertThat(SourceTypeProfiles.summarise(state, ROWS).get("Security"))
+                .containsEntry(SourceTypeProfiles.ENVELOPE, "json array");
+
+        // One envelope: nothing said, as before.
+        final SourceTypeProfiles one = new SourceTypeProfiles("source");
+        one.observer().added(Map.of("source", "Security"), "{}", "json lines", 1, 0, 0, null);
+        final Map<String, Object> oneState = SourceTypeProfiles.merge(null, one.toState(Map.of()));
+        assertThat(SourceTypeProfiles.mixedEnvelopes(oneState)).isFalse();
+        assertThat(SourceTypeProfiles.summarise(oneState, ROWS).get("Security"))
+                .doesNotContainKey(SourceTypeProfiles.ENVELOPE);
+        // Records added with no format told keep none.
+        assertThat(SourceTypeProfiles.envelopeByValue(counted(TestSourceTypeFields.wrapped(6), 1))).isEmpty();
+        assertThat(SourceTypeProfiles.envelopes(Map.of(), value -> true)).isEmpty();
+    }
+
     private static Map<String, Object> counted(final List<Map<String, Object>> records, final long stream) {
         final SourceTypeProfiles profiles = new SourceTypeProfiles("source");
         profiles.streamCreated(stream, 1_762_732_800_000L);

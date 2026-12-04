@@ -35,6 +35,45 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestShapes {
 
+    @Test
+    void aRecordPreparedBeforehandIsSignedAsItWouldBeWhenAdded() {
+        final RecordSplitter.Chunk json = RecordSplitter.split(IntStream.range(0, 6)
+                .mapToObj(i -> "{\"action\": \"a" + (i % 3) + "\", \"user\": \"u" + i + "\"}")
+                .collect(Collectors.joining("\n")));
+        final Shapes prepared = new Shapes();
+        final Shapes direct = new Shapes();
+        final Map<Integer, Shapes.Prepared> before = prepared.prepare(json, List.of(0, 1, 2, 3, 4, 5), null);
+        for (int i = 0; i < 6; i++) {
+            assertThat(before.get(i).signature()).isEqualTo(direct.signature(json, i));
+            prepared.add(json, i, 1L, 0, 0, before.get(i));
+            direct.add(json, i, 1L, 0, 0);
+        }
+        assertThat(prepared.shapes()).isEqualTo(direct.shapes());
+
+        // A text template widens with the records before it: never signed beforehand.
+        final RecordSplitter.Chunk text = RecordSplitter.split("Accepted password for alice from 10.0.0.1\n"
+                                                               + "Accepted password for bob from 10.0.0.2\n");
+        assertThat(new Shapes().prepare(text, List.of(0, 1), null).values())
+                .allSatisfy(one -> assertThat(one.signature()).isNull());
+    }
+
+    @Test
+    void aPartWhoseRecordsHoldNoneOfTheKindFieldsIsSignedByItsOwnNames() {
+        // A feed of JSON arrays and delimited lines (decided 2026-12-04: each part signed within its own format):
+        // the JSON records' kind field is no column of the delimited lines.
+        final Shapes shapes = new Shapes();
+        shapes.useKindFields(List.of("action"));
+        final RecordSplitter.Chunk json = RecordSplitter.split("{\"action\": \"login\", \"user\": \"u1\"}\n"
+                                                               + "{\"action\": \"logout\", \"user\": \"u2\"}\n");
+        final RecordSplitter.Chunk delimited = RecordSplitter.split(IntStream.range(0, 12)
+                .mapToObj(i -> "u" + i + ";AU" + (i % 3))
+                .collect(Collectors.joining("\n", "User;Event\n", "\n")));
+
+        assertThat(shapes.signature(json, 0)).endsWith("| action=login");
+        assertThat(shapes.signature(delimited, 0)).isEqualTo("row:Event=AU0");
+        assertThat(shapes.prepare(delimited, List.of(1), null).get(1).signature()).isEqualTo("row:Event=AU1");
+    }
+
     private static final String SSH = """
             <38>1 2026-09-28T13:00:00.000Z bastion sshd 812 - - Accepted publickey for frank from 192.0.2.44 port \
             50122 ssh2
@@ -124,7 +163,8 @@ class TestShapes {
         plain.add(chunk, 0, 1L, 0);
         final Shapes shapes = new Shapes();
         final Map<String, Object> seen = new LinkedHashMap<>();
-        shapes.observe((parsed, text, stream, part, record) -> seen.put(stream + ":" + part, parsed.get("meta:Role")));
+        shapes.observe((parsed, text, format, stream, part, record, observed) -> seen.put(stream + ":" + part,
+                parsed.get("meta:Role")));
         shapes.keepSourceValues(parsed -> SourceTypeFields.valueOf(parsed, "meta:Role"));
         shapes.usePartFields((stream, part) -> part == 0
                 ? Map.of("meta:Role", "Directory")
@@ -463,7 +503,7 @@ class TestShapes {
                             + "{\"source\": \"web\", \"event\": \"post\"}\n";
         final Shapes shapes = new Shapes();
         final List<Long> observed = new ArrayList<>();
-        shapes.observe((parsed, record, stream, part, index) -> observed.add(index));
+        shapes.observe((parsed, record, format, stream, part, index, seen) -> observed.add(index));
         shapes.scope(parsed -> parsed != null && "db".equals(parsed.get("source")));
         shapes.keepSourceValues(parsed -> parsed == null
                 ? null

@@ -223,6 +223,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // How often a wait for a worker's stream looks at the call's stop, and how long the workers are waited for to
     // end once the call does.
     private static final Duration STOP_POLL = Duration.ofMillis(100);
+    // The characters of a part read to tell whether it begins as a JSON array.
+    private static final int PROBE_CHARS = 1000;
     private static final Duration WORKERS_END = Duration.ofSeconds(10);
     /// The most characters read of a part, asked for.
     static final int MAX_CHARS = 5_000_000;
@@ -917,7 +919,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 ? null
                 : new SourceTypeProfiles(sources.field());
         if (profiles != null) {
-            shapes.observe(profiles::add);
+            shapes.observe(profiles.observer());
             keepSourceValues(shapes, sources.field(), attributes);
         }
         // The scope chosen for another field, or before the field changed, isn't this survey's.
@@ -939,7 +941,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final long readFrom = System.currentTimeMillis();
         final Reading reading = read(context, progress, feed, streams.stream()
                 .filter(meta -> !continuing.contains(meta.getId()))
-                .toList(), shapes, limits, peeked, profiles, scopes, done -> false, true);
+                .toList(), shapes, limits, peeked, profiles, scopes, new SurveyFormats(seededFormat(state,
+                scopes.scope, keptSources)), done -> false, true);
         if (samples != null) {
             // How fast this node reads, for the time a sample form estimates.
             samples.paced(reading.bytesRead, System.currentTimeMillis() - readFrom);
@@ -969,9 +972,6 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
         // Read now: an earlier survey's note that nothing was readable no longer holds.
         buildRecords.get().forgetUnreadableSurvey(request.build(), feed);
-        if (reading.format == null && state != null) {
-            reading.format = String.valueOf(state.get("format"));
-        }
         final List<SurveyDepth.Part> depth = limits.whole()
                 ? deepen(call, context, request, feed, reading, shapes, pending, earlier)
                 : List.of();
@@ -1827,7 +1827,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         final Limits limits = limits(request, named);
         // The streams named are read whole; the feed's until the row has as many records as a shape keeps examples.
         final Reading reading = read(context, CallProgress.of(context), feed, streams, shapes, limits, Map.of(),
-                profiles, scopes, done -> !named && done.recordsRead >= request.examples(), false);
+                profiles, scopes, new SurveyFormats(null), done -> !named && done.recordsRead >= request.examples(),
+                false);
         if (reading.firstChunk() == null) {
             if (reading.stopped()) {
                 throw new ToolTimeoutException();
@@ -2341,6 +2342,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 .limit(20)
                 .forEach(entry -> top.put(entry.getKey(), entry.getValue()));
         said.put("records_read_by_value", top);
+        if (SourceTypeProfiles.mixedEnvelopes(state)) {
+            // Source types in envelopes of more than one format: each one's, as one pipeline parses one.
+            final Map<String, String> envelopes = SourceTypeProfiles.envelopeByValue(state);
+            final Map<String, String> byValue = new LinkedHashMap<>();
+            top.keySet().stream().filter(envelopes::containsKey).forEach(value -> byValue.put(value,
+                    envelopes.get(value)));
+            said.put("formats_by_value", byValue);
+        }
         said.put("registry", "the build's source types step: record_source_types build='" + build + "' feed='"
                              + feed + "' profiles each source type and writes the registry, '"
                              + SourceTypeRegistry.docName(feed) + "'");
@@ -2908,23 +2917,23 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                          final Map<Long, RawHead> peeked,
                          final SourceTypeProfiles profiles,
                          final StreamScopes scopes,
+                         final SurveyFormats format,
                          final Predicate<Reading> enough,
                          final boolean readAhead) {
-        final Reading reading = new Reading();
+        final Reading reading = new Reading(format);
         reading.peeked.putAll(peeked);
         reading.scopes = scopes;
         progress.say("Reading the head of " + streams.size() + " stream" + (streams.size() != 1
                 ? "s"
                 : "") + " of " + feed);
         int n = 0;
-        final SurveyFormat format = new SurveyFormat();
         final List<Map.Entry<Meta, StreamFetch>> held = new ArrayList<>();
         // Streams read and split by workers, a few ahead, and merged into the shapes here in stream order, so the
         // survey is the same however many workers read (asked for by the user, 2026-12-03: a 24-hour window of 1,000
         // streams read one at a time).
         // A read that stops once it has enough (find) reads no stream ahead it might not need.
-        try (StreamFetches fetches = new StreamFetches(streams, Map.copyOf(reading.peeked), limits, scopes,
-                readAhead)) {
+        try (StreamFetches fetches = new StreamFetches(streams, Map.copyOf(reading.peeked), limits, scopes, format,
+                profiles, readAhead)) {
             for (final Meta meta : streams) {
                 n++;
                 // A head read already (to choose the kind fields) is surveyed, however late.
@@ -2940,7 +2949,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                     + reading.recordsRead + " records read so far");
                 final StreamFetch fetch = fetches.next();
                 if (!format.settled()) {
-                    // Held until the survey's format is decided over its lines together (SurveyFormat).
+                    // Held until the line format of weak parts is decided over the lines together (SurveyFormats).
                     held.add(Map.entry(meta, fetch));
                     final RecordSplitter.Chunk sure = surelyFormatted(fetch);
                     if (sure != null) {
@@ -2967,7 +2976,6 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 format.settleOverLines();
                 mergeHeld(reading, held, shapes, limits, format, enough);
             }
-            reading.readAsSurvey = format.readAs();
         } finally {
             auditLog.streamsViewed(context.session(), reading.streamsRead(), "Surveyed the kinds of event in "
                                                                 + reading.streamsRead().size() + " stream(s) of "
@@ -2976,17 +2984,30 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         return reading;
     }
 
+    // The survey's format as kept in its state, seeding the call's (SurveyFormats): within a build's scope, the
+    // envelope format the scope's source types were read in (a group's pipeline parses one); else the format the
+    // survey kept; null for none yet.
+    private static String seededFormat(final Map<String, Object> state,
+                                       final SourceTypeScope scope,
+                                       final Map<String, Object> keptSources) {
+        if (scope != null) {
+            return SourceTypeProfiles.envelopes(keptSources, scope::valueInScope).keySet().stream()
+                    .findFirst()
+                    .orElse(null);
+        }
+        return state != null && state.get("format") instanceof final String format && !format.isBlank()
+                ? format
+                : null;
+    }
+
     // The streams held until the survey's format was decided, merged in order as it reads them (every one: each was
     // read already); true if the reading is to end (stopped, or it has enough).
     private boolean mergeHeld(final Reading reading,
                               final List<Map.Entry<Meta, StreamFetch>> held,
                               final Shapes shapes,
                               final Limits limits,
-                              final SurveyFormat format,
+                              final SurveyFormats format,
                               final Predicate<Reading> enough) {
-        if (reading.firstChunk() == null && reading.format == null) {
-            reading.format = format.format();
-        }
         try {
             for (final Map.Entry<Meta, StreamFetch> entry : held) {
                 mergeStream(reading, entry.getKey(), shapes, limits, asSurvey(entry.getValue(), format));
@@ -3000,10 +3021,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
     }
 
-    // A stream's first part with records whose format is told surely (SurveyFormat.weak), or null.
+    // A stream's first part with records whose format is told surely (SurveyFormats.weak), or null.
     private static RecordSplitter.Chunk surelyFormatted(final StreamFetch fetch) {
         return withRecords(fetch).stream()
-                .filter(chunk -> !SurveyFormat.weak(chunk))
+                .filter(chunk -> !SurveyFormats.weak(chunk))
                 .findFirst()
                 .orElse(null);
     }
@@ -3016,12 +3037,13 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 .toList();
     }
 
-    // A stream's parts, each too short to tell its own format read as the survey's (SurveyFormat.asSurvey).
-    private static StreamFetch asSurvey(final StreamFetch fetch, final SurveyFormat format) {
+    // A stream's parts, each too short to tell its own format read as the decided line format
+    // (SurveyFormats.asLines); the rest each in its own.
+    private static StreamFetch asSurvey(final StreamFetch fetch, final SurveyFormats format) {
         final List<PartFetch> parts = fetch.fetched().stream()
                 .map(part -> part.chunk() == null
                         ? part
-                        : part.withChunk(format.asSurvey(part.chunk())))
+                        : part.withChunk(format.asLines(part.chunk())))
                 .toList();
         return new StreamFetch(fetch.parts(), fetch.chosen(), parts, fetch.timedOut(), fetch.detected());
     }
@@ -3032,11 +3054,18 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     // testing: an OpenWebUI audit stream of 787 parts was read through its first 20 only, and the kinds of event
     // only in its later parts could never be seen). Lines are split by the format detected before in the call
     // where they read the same way (RecordSplitter.splitFor).
+    // Where the survey's first stream began as a JSON array (SurveyFormats.arrays), a part is read as its whole
+    // events at once, not its head read first and the part read again (decided 2026-12-04: a 3 MB array was read
+    // twice). Outside a build's scope, the records the survey will read are signed and profiled here as far as each
+    // record alone tells (Shapes.prepare), so a worker does that work beside its stream.
     private StreamFetch fetchStream(final long streamId,
                                     final RawHead peekedHead,
                                     final Limits limits,
                                     final boolean scoped,
-                                    final RecordSplitter.Detected known) {
+                                    final RecordSplitter.Detected known,
+                                    final boolean arrays,
+                                    final Shapes shapes,
+                                    final Shapes.RecordObserver observer) {
         int parts = peekedHead != null
                 ? peekedHead.parts()
                 : partCount(streamId);
@@ -3051,11 +3080,16 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 timedOut = true;
                 break;
             }
+            final Sampled asArray = arrays && !(i == 0 && peekedHead != null)
+                    ? arrayAtOnce(streamId, part, parts, limits)
+                    : null;
             RawHead head;
             try {
-                head = i == 0 && peekedHead != null
-                        ? peekedHead
-                        : streamReader.readHead(streamId, part, limits.maxChars());
+                head = asArray != null
+                        ? asArray.head()
+                        : i == 0 && peekedHead != null
+                                ? peekedHead
+                                : streamReader.readHead(streamId, part, limits.maxChars());
             } catch (final StreamReadException e) {
                 // A feed's oldest streams are read too, and the likeliest to be on a volume Stroom can no longer
                 // read: said for that stream, the rest of the survey still made.
@@ -3074,7 +3108,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             // Where the head ends in the part, in bytes, and how many of its records it read through; the lines
             // left out of a sample read a line at a time.
             Sampled sampled = new Sampled(head, -1, -1, List.of(), List.of());
-            if (head.truncated() && startsAsArray(head.text())) {
+            if (asArray != null) {
+                sampled = asArray;
+            } else if (head.truncated() && startsAsArray(head.text())) {
                 // One JSON array cut by the read: its whole events read instead, one too long to sample left out
                 // (seen in user testing: a newline-free array cut inside a \\u escape).
                 sampled = wholeEvents(streamId, part, head, limits, PartSampler.Mode.JSON_ARRAY);
@@ -3099,7 +3135,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             } catch (final RuntimeException e) {
                 // A part this detector cannot split.
                 fetched.add(new PartFetch(part, head.truncated(), headBytes, headRecords, sampled.leftOut(),
-                        sampled.notes(), null, "could not split records: " + e.getMessage(), null, List.of()));
+                        sampled.notes(), null, "could not split records: " + e.getMessage(), null, List.of(),
+                        Map.of()));
                 continue;
             }
             if (detected == null && !split.chunk().records().isEmpty()) {
@@ -3111,9 +3148,48 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     : "stream " + streamId;
             fetched.add(new PartFetch(part, head.truncated(), headBytes, headRecords, sampled.leftOut(),
                     sampled.notes(), split.chunk(), null, null,
-                    StroomInput.sentinelsInValues(Map.of(named, head.text()))));
+                    StroomInput.sentinelsInValues(Map.of(named, head.text())),
+                    prepared(split.chunk(), head.truncated(), limits, scoped, shapes, observer)));
         }
         return new StreamFetch(parts, chosen, fetched, timedOut, detected);
+    }
+
+    // A part read as its whole events at once where it is a JSON array cut by the read, as a head cut so would be
+    // read again (wholeEvents); null where it isn't one, or is read whole (then read as a head, as before).
+    // Its first characters are read first, so a part of another format (a feed of more than one) isn't read twice.
+    private Sampled arrayAtOnce(final long streamId, final int part, final int parts, final Limits limits) {
+        final PartSampler.Sample sample;
+        try {
+            if (!startsAsArray(streamReader.readHead(streamId, part, PROBE_CHARS).text())) {
+                return null;
+            }
+            sample = streamReader.samplePart(streamId, part, new PartSampler.Limits(limits.maxEventChars(),
+                    limits.maxChars()));
+        } catch (final RuntimeException e) {
+            // Read as a head instead, which says why it can't be read.
+            return null;
+        }
+        if (sample == null || sample.mode() != PartSampler.Mode.JSON_ARRAY || sample.whole()) {
+            return null;
+        }
+        return new Sampled(new RawHead(sample.text(), true, parts), -1, -1, List.of(),
+                sample.said(limits.maxEventChars()));
+    }
+
+    // What the survey will read of a part's records, read beforehand as far as each record alone tells
+    // (Shapes.prepare), by index: none within a build's scope (whose picks depend on the scope's records).
+    private static Map<Integer, Shapes.Prepared> prepared(final RecordSplitter.Chunk chunk,
+                                                          final boolean truncated,
+                                                          final Limits limits,
+                                                          final boolean scoped,
+                                                          final Shapes shapes,
+                                                          final Shapes.RecordObserver observer) {
+        if (shapes == null || scoped || chunk.records().isEmpty()) {
+            return Map.of();
+        }
+        return shapes.prepare(chunk, picks(chunk, limits, truncated && windowable(chunk), false, shapes).stream()
+                .map(Long::intValue)
+                .toList(), observer);
     }
 
     // One stream's parts, each up to its own budget of records (asked for by the user: a source can write different
@@ -3167,50 +3243,17 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             // A part of no whole record, said in its note, tells no format (seen in testing, 2026-12-03: a head of
             // one record longer than the read was called CEF, and the survey's format with it).
             final boolean noFormat = chunk.records().isEmpty() && chunk.note() != null;
-            if (reading.format != null && !chunk.format().equals(reading.format) && !noFormat) {
-                reading.perStream.add(entry("stream", meta.getId(), "part", part, "note",
-                        "reads as " + chunk.format() + ", not " + reading.format + "; skipped"));
-                continue;
-            }
+            // Every part is read in its own format (decided by the user, 2026-12-04: a format per source type):
+            // before, a part of another format than the survey's first was skipped, and a source type writing
+            // another envelope (delimited lines among JSON arrays) never seen.
             if (reading.firstChunk == null && !noFormat) {
-                // The format decided over the survey's lines together (SurveyFormat), its first part read as it.
-                reading.format = chunk.format();
                 reading.firstChunk = chunk;
             }
             if (holdsLineBreaks(chunk)) {
                 reading.quotedNewlinesIn.add(meta.getId());
             }
             final boolean windowed = fetched.truncated() && windowable(chunk);
-            final List<Long> picks;
-            if (limits.whole()) {
-                // In order from the part's start, so reading it deeper goes on from there; the windows (a quarter of
-                // the budget) a first look further in.
-                final int inOrder = Math.min(chunk.records().size(), windowed
-                        ? budget - budget / WINDOW_SHARE
-                        : budget);
-                picks = LongStream.range(0, scoped
-                        ? throughScope(chunk, shapes, 0, inOrder)
-                        : inOrder).boxed().toList();
-            } else if (scoped) {
-                // As below, the records read spread over as many more as the scope's share of the head asks, so
-                // about the budget of them are the scope's.
-                final int want = windowed
-                        ? Math.max(1, budget / 2)
-                        : budget;
-                final int spread = scopeSpread(chunk, shapes, want);
-                picks = windowed
-                        ? RecordPicks.headAndSpread(Math.min(chunk.records().size(), spread), spread)
-                        : RecordPicks.headAndSpread(chunk.records().size(), spread);
-            } else {
-                // A part bigger than its head: the head takes at most half the records, the windows spread to its
-                // end the rest. A head holding more records than are read: a block at its start and the rest spread
-                // over it (RecordPicks). Seen in testing: a 20,000-record stream's head filled all 10,000, no window
-                // was read, and a kind of record only near its end was never seen.
-                picks = windowed
-                        ? RecordPicks.headAndSpread(Math.min(chunk.records().size(), Math.max(1, budget / 2)),
-                                Math.max(1, budget / 2))
-                        : RecordPicks.headAndSpread(chunk.records().size(), budget);
-            }
+            final List<Long> picks = picks(chunk, limits, windowed, scoped, shapes);
             int partRead = 0;
             for (final long index : picks) {
                 // Only the scope's records count as read: the others are passed over (counted by source type).
@@ -3218,7 +3261,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     partRead++;
                 }
                 // Where the record is in the part, past the lines left out before it.
-                if (shapes.add(chunk, (int) index, meta.getId(), part, inPart(index, leftOut) - index)) {
+                if (shapes.add(chunk, (int) index, meta.getId(), part, inPart(index, leftOut) - index,
+                        fetched.prepared().get((int) index))) {
                     newHere++;
                 }
             }
@@ -3231,6 +3275,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 newHere += read.newShapes();
                 ranges = read.ranges();
             }
+            reading.formats.read(chunk.format(), partRead);
             // Every record of the part read: its whole text was read, and split into fewer records than the most.
             final boolean partWhole = !fetched.truncated() && chunk.records().size() < most
                                       && picks.size() == chunk.records().size();
@@ -3277,6 +3322,48 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
         entry.putAll(FeedSampling.charsetEntry(streamReader.charsetReport(meta.getId())));
         reading.perStream.add(entry);
+    }
+
+    // The records of a part read: in order from its start when the survey reads streams whole, else a block at its
+    // start and the rest spread over it (RecordPicks), within a build's scope over as many more as its share asks.
+    // The same whoever asks (the call's thread, or a worker reading ahead: see StreamFetches).
+    private static List<Long> picks(final RecordSplitter.Chunk chunk,
+                                    final Limits limits,
+                                    final boolean windowed,
+                                    final boolean scoped,
+                                    final Shapes shapes) {
+        final int budget = limits.maxRecords();
+        final List<Long> picks;
+        if (limits.whole()) {
+            // In order from the part's start, so reading it deeper goes on from there; the windows (a quarter of
+            // the budget) a first look further in.
+            final int inOrder = Math.min(chunk.records().size(), windowed
+                    ? budget - budget / WINDOW_SHARE
+                    : budget);
+            picks = LongStream.range(0, scoped
+                    ? throughScope(chunk, shapes, 0, inOrder)
+                    : inOrder).boxed().toList();
+        } else if (scoped) {
+            // As below, the records read spread over as many more as the scope's share of the head asks, so
+            // about the budget of them are the scope's.
+            final int want = windowed
+                    ? Math.max(1, budget / 2)
+                    : budget;
+            final int spread = scopeSpread(chunk, shapes, want);
+            picks = windowed
+                    ? RecordPicks.headAndSpread(Math.min(chunk.records().size(), spread), spread)
+                    : RecordPicks.headAndSpread(chunk.records().size(), spread);
+        } else {
+            // A part bigger than its head: the head takes at most half the records, the windows spread to its
+            // end the rest. A head holding more records than are read: a block at its start and the rest spread
+            // over it (RecordPicks). Seen in testing: a 20,000-record stream's head filled all 10,000, no window
+            // was read, and a kind of record only near its end was never seen.
+            picks = windowed
+                    ? RecordPicks.headAndSpread(Math.min(chunk.records().size(), Math.max(1, budget / 2)),
+                            Math.max(1, budget / 2))
+                    : RecordPicks.headAndSpread(chunk.records().size(), budget);
+        }
+        return picks;
     }
 
     // How many parts a stream has; 1 when it can't be told (its first part's head then tells).
@@ -3700,19 +3787,24 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         saturated = saturated && !(wholeOnly && !partly.isEmpty()) && !reading.stopped();
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("feed", outcome.feed());
-        result.put("format", reading.format);
+        result.put("format", reading.format());
         result.put("time_range", outcome.span());
         result.put("streams_read", readIds);
         if (!partly.isEmpty()) {
             result.put(SurveyDoc.STREAMS_IN_PART, partly);
         }
         result.put("records_read", reading.recordsRead);
-        if (reading.readAsSurvey > 0) {
-            result.put("format_note", reading.readAsSurvey + " part(s) of fewer than " + SurveyFormat.FORMAT_LINES
-                                      + " lines, too few to tell their own format, read as " + reading.format
-                                      + ", the format of the survey's lines together");
+        if (reading.formats.mixed()) {
+            // Records of more than one envelope format, each part read in its own (decided 2026-12-04).
+            result.put(SurveyDoc.FORMATS, reading.formats.formats());
         }
-        if (RecordSplitter.XML.equals(reading.format) && NullSafe.isNonEmptyString(reading.firstChunk.root())) {
+        if (reading.formats.readAs() > 0) {
+            result.put("format_note", reading.formats.readAs() + " part(s) of fewer than "
+                                      + SurveyFormats.FORMAT_LINES + " lines, too few to tell their own format, read "
+                                      + "as " + reading.formats.lineFormat() + ", the format of the survey's lines "
+                                      + "together");
+        }
+        if (RecordSplitter.XML.equals(reading.format()) && NullSafe.isNonEmptyString(reading.firstChunk.root())) {
             // An XML document's root, with its namespace, which its records (the examples) inherit.
             result.put("records_in", reading.firstChunk.root().lines().findFirst().orElse(""));
         }
@@ -4379,7 +4471,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     : scope::inScope);
             shapes.observe(profiles == null
                     ? null
-                    : profiles::add);
+                    : profiles.observer());
         }
 
         // Whether a stream is read through a scope: its budget is of the scope's records.
@@ -4392,12 +4484,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     private static final class Reading {
 
         private final List<Map<String, Object>> perStream = new ArrayList<>();
+        // The formats the call reads its records as (SurveyFormats).
+        private final SurveyFormats formats;
         private long recordsRead;
-        // The parts read as the survey's format, too short to tell their own (SurveyFormat).
-        private int readAsSurvey;
         // The bytes of the parts' heads read.
         private long bytesRead;
-        private String format;
         private RecordSplitter.Chunk firstChunk;
         private boolean stopped;
         // Streams whose delimited records hold a quoted value over several lines.
@@ -4412,6 +4503,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         private final Map<Long, RawHead> peeked = new LinkedHashMap<>();
         // What each stream is read for (a build's scope), or null.
         private StreamScopes scopes;
+
+        private Reading(final SurveyFormats formats) {
+            this.formats = formats;
+        }
+
+        // The survey's format.
+        private String format() {
+            return formats.format();
+        }
 
         private void stop() {
             stopped = true;
@@ -4467,22 +4567,29 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         private final UserRef user;
         private final StroomInput.Sentinels sentinels;
         private final TaskContext task;
+        // What the rest are split by, learnt from the first stream with records (on this thread, before any worker
+        // starts), and what the survey's records are counted by.
+        private final SurveyFormats formats;
+        private final Shapes.RecordObserver observer;
         private ExecutorService pool;
         private int next;
         private int submitted;
-        // Whether a part with records has told the line format the rest are split by (null for text not of lines).
-        private boolean settled;
-        private RecordSplitter.Detected known;
 
         private StreamFetches(final List<Meta> streams,
                               final Map<Long, RawHead> peeked,
                               final Limits limits,
                               final StreamScopes scopes,
+                              final SurveyFormats formats,
+                              final SourceTypeProfiles profiles,
                               final boolean readAhead) {
             this.streams = streams;
             this.peeked = peeked;
             this.limits = limits;
             this.scopes = scopes;
+            this.formats = formats;
+            this.observer = profiles == null
+                    ? null
+                    : profiles.observer();
             this.workers = readAhead
                     ? NullSafe.getOrElse(aiConfigProvider.get(), AiConfig::getSampling,
                             AiSamplingConfig::getSurveyWorkers, AiSamplingConfig.DEFAULT_SURVEY_WORKERS)
@@ -4503,15 +4610,15 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         // The next stream, fetched.
         private StreamFetch next() {
             final int index = next++;
-            if (!settled || workers <= 1) {
-                final StreamFetch fetch = fetch(index, known);
-                settle(fetch);
+            if (!formats.told() || workers <= 1) {
+                final StreamFetch fetch = fetch(index, formats.known());
+                learn(fetch);
                 submitted = Math.max(submitted, next);
                 return fetch;
             }
             while (submitted < streams.size() && submitted <= index + workers) {
                 final int at = submitted++;
-                final RecordSplitter.Detected format = known;
+                final RecordSplitter.Detected format = formats.known();
                 final Optional<Duration> left = ToolDeadline.remaining();
                 final StroomInput.Sentinels own = sentinels == null
                         ? null
@@ -4535,7 +4642,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             if (!sentinels.held().equals(fetched.given())) {
                 // A sentinel chosen by an earlier stream since this one was given to its worker: read again here, as
                 // it would have been read in turn, so which worker finished first never matters.
-                return fetch(index, known);
+                return fetch(index, formats.known());
             }
             sentinels.adopt(fetched.sentinels().chosen());
             return fetch;
@@ -4543,18 +4650,22 @@ class SurveyFeedTool extends AbstractBuiltInTool {
 
         private StreamFetch fetch(final int index, final RecordSplitter.Detected format) {
             final long id = streams.get(index).getId();
-            return fetchStream(id, peeked.get(id), limits, scopes.scoped(id), format);
+            // A stream read again for source types it wasn't read for before is read with no observer.
+            final boolean readAgain = scopes.readAgain.containsKey(id);
+            return fetchStream(id, peeked.get(id), limits, scopes.scoped(id), format, formats.arrays(),
+                    scopes.shapes, readAgain
+                            ? null
+                            : observer);
         }
 
-        // The line format the rest are split by, once a stream's part has given records.
-        private void settle(final StreamFetch fetch) {
-            if (settled) {
-                return;
-            }
-            if (fetch.fetched().stream().anyMatch(part -> part.chunk() != null && !part.chunk().records().isEmpty())) {
-                settled = true;
-                known = fetch.detected();
-            }
+        // What the rest are split by, once a stream's part has given records.
+        private void learn(final StreamFetch fetch) {
+            final Optional<RecordSplitter.Chunk> first = fetch.fetched().stream()
+                    .map(PartFetch::chunk)
+                    .filter(chunk -> chunk != null && !chunk.records().isEmpty())
+                    .findFirst();
+            formats.learn(first.isPresent(), fetch.detected(), first.map(chunk -> RecordSplitter.JSON_ARRAY.equals(
+                    chunk.format())).orElse(false));
         }
 
         private <T> T asUser(final Supplier<T> work) {
@@ -4660,17 +4771,19 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                              RecordSplitter.Chunk chunk,
                              String splitError,
                              String unreadable,
-                             List<String> sentinels) {
+                             List<String> sentinels,
+                             Map<Integer, Shapes.Prepared> prepared) {
 
+        // Read again (as the decided line format): what was read of its records before stands no longer.
         private PartFetch withChunk(final RecordSplitter.Chunk read) {
             return read == chunk
                     ? this
                     : new PartFetch(part, truncated, headBytes, headRecords, leftOut, notes, read, splitError,
-                            unreadable, sentinels);
+                            unreadable, sentinels, Map.of());
         }
 
         private static PartFetch unreadable(final int part, final String why) {
-            return new PartFetch(part, false, 0, 0, List.of(), List.of(), null, null, why, List.of());
+            return new PartFetch(part, false, 0, 0, List.of(), List.of(), null, null, why, List.of(), Map.of());
         }
     }
 }

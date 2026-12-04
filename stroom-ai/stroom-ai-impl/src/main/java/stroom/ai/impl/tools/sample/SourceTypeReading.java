@@ -256,7 +256,10 @@ public final class SourceTypeReading {
     /// @param spec    A reading the user gave.
     /// @param records The records, parsed.
     /// @return It with each reading's field spelt as the records spell it (matched ignoring case); empty when a
-    /// field is none of theirs. The reading as given where there are no records to check it against.
+    /// field is none of theirs. Of readings tried in order, one whose field none of the records has is kept as given
+    /// (the records read may all be of one envelope format, and another format names the source type otherwise:
+    /// readings spelt per format, decided 2026-12-04), so long as one of them is the records'. The reading as given
+    /// where there are no records to check it against.
     public static Optional<String> asRecordsSpellIt(final String spec, final List<Map<String, Object>> records) {
         final SourceTypeReading reading = of(spec);
         if (reading.isTuple()) {
@@ -276,18 +279,24 @@ public final class SourceTypeReading {
         final Set<String> names = new LinkedHashSet<>();
         records.forEach(record -> names.addAll(record.keySet()));
         final List<String> spelt = new ArrayList<>();
+        boolean found = false;
         for (final Path path : reading.paths()) {
             final String field = names.contains(path.field())
                     ? path.field()
                     : names.stream().filter(name -> name.equalsIgnoreCase(path.field())).findFirst()
                             .or(() -> deepField(path.field(), names))
                             .orElse(null);
-            if (field == null) {
+            if (field == null && reading.paths().size() == 1) {
                 return Optional.empty();
             }
-            spelt.add(path.withField(field).spec());
+            found = found || field != null;
+            spelt.add(field == null
+                    ? path.spec()
+                    : path.withField(field).spec());
         }
-        return Optional.of(String.join(OR, spelt));
+        return found
+                ? Optional.of(String.join(OR, spelt))
+                : Optional.empty();
     }
 
     /// @param record A record, parsed (flattened to dotted names), or null.

@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.generation.PairScanner;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +108,9 @@ public final class Shapes {
     // The fields that tell structured records' kinds apart, chosen once for the survey (KindFields), or null to
     // choose by name in each part as before.
     private List<String> kindFields;
+    // The part last signed on the adding thread, and its kind fields (kindFieldsFor).
+    private RecordSplitter.Chunk kindsChunk;
+    private List<String> kindsOfChunk;
     // Told of every record added (the source type profiles), or null.
     private RecordObserver observer;
     // The records that make shapes (a build's scope), or null for every one.
@@ -157,6 +161,7 @@ public final class Shapes {
     /// @param fields The kind fields ([KindFields]): empty or [KindFields#ONE_KIND] for one kind; null to choose
     ///               in each part.
     public void useKindFields(final List<String> fields) {
+        this.kindsChunk = null;
         this.kindFields = fields == null
                 ? null
                 : KindFields.oneKind(fields)
@@ -248,11 +253,87 @@ public final class Shapes {
     /// @return The record's signature: `row:...` for delimited records, `fields:...` for structured ones, `cef:...`
     /// for CEF, `text:<program>|<template>` for text.
     public String signature(final RecordSplitter.Chunk chunk, final int index) {
+        if (chunk != kindsChunk) {
+            kindsChunk = chunk;
+            kindsOfChunk = kindFieldsFor(chunk);
+        }
+        return sign(chunk, index, false, kindsOfChunk);
+    }
+
+    // The kind fields a part's records are signed by: none (chosen by name) for a part whose records hold none of
+    // them, as a part of another envelope format does (decided 2026-12-04: a feed's source types may write
+    // different envelopes, each signed within its own format; seen: the kind field `action` of a feed's JSON
+    // arrays laid over its delimited lines, which have no such column, signed every one of them alike).
+    private List<String> kindFieldsFor(final RecordSplitter.Chunk chunk) {
+        if (kindFields == null || kindFields.isEmpty()) {
+            return kindFields;
+        }
+        for (final Map<String, Object> parsed : chunk.parsed()) {
+            if (parsed != null && kindFields.stream().anyMatch(parsed::containsKey)) {
+                return kindFields;
+            }
+        }
+        return null;
+    }
+
+    /// What a survey's workers read of a record beside its stream, before it is added ([#add]): its signature where
+    /// that is told by the record alone (any but a text template, which widens with the records before it), and
+    /// what the observer reads of it ([RecordObserver#observe]) where the record's fields are its own (no part's
+    /// fields laid over them). Changes nothing here, so it can be read on any thread while records are added on
+    /// another (decided 2026-12-04: the survey's signing and profiling moved off the call's own thread).
+    ///
+    /// @param chunk    A part's records.
+    /// @param index    A record's index.
+    /// @param watching The observer the records will be added with, or null for none.
+    /// @return What was read of it.
+    public Prepared prepare(final RecordSplitter.Chunk chunk, final int index, final RecordObserver watching) {
+        return prepare(chunk, index, watching, kindFieldsFor(chunk));
+    }
+
+    /// What [#prepare(RecordSplitter.Chunk, int, RecordObserver)] reads of each of a part's records, the part's
+    /// kind fields told once.
+    ///
+    /// @param chunk    A part's records.
+    /// @param indices  The records' indices.
+    /// @param watching The observer the records will be added with, or null for none.
+    /// @return What was read of each, by index.
+    public Map<Integer, Prepared> prepare(final RecordSplitter.Chunk chunk,
+                                          final List<Integer> indices,
+                                          final RecordObserver watching) {
+        final List<String> kinds = kindFieldsFor(chunk);
+        final Map<Integer, Prepared> out = new HashMap<>();
+        for (final int index : indices) {
+            out.put(index, prepare(chunk, index, watching, kinds));
+        }
+        return out;
+    }
+
+    private Prepared prepare(final RecordSplitter.Chunk chunk,
+                             final int index,
+                             final RecordObserver watching,
+                             final List<String> kinds) {
+        String signature;
+        try {
+            signature = sign(chunk, index, true, kinds);
+        } catch (final TextTemplate e) {
+            signature = null;
+        }
+        final Object observed = watching == null || partFields != null
+                ? null
+                : watching.observe(chunk.parsedAt(index), chunk.records().get(index));
+        return new Prepared(signature, observed);
+    }
+
+    // A record's signature; stateless, a text template signed throws TextTemplate instead.
+    private String sign(final RecordSplitter.Chunk chunk,
+                        final int index,
+                        final boolean stateless,
+                        final List<String> kinds) {
         final Map<String, Object> parsed = chunk.parsedAt(index);
         if (RecordSplitter.DELIMITED.equals(chunk.format())
             || (!chunk.namingColumns().isEmpty() && parsed != null)) {
-            final List<String> columns = kindFields != null && parsed != null
-                    ? kindFields
+            final List<String> columns = kinds != null && parsed != null
+                    ? kinds
                     : chunk.namingColumns();
             if (columns.isEmpty()) {
                 return "row:all";
@@ -264,7 +345,7 @@ public final class Shapes {
             return "row:" + String.join(", ", values);
         }
         if (parsed != null) {
-            return "fields:" + fields(parsed, 0);
+            return "fields:" + fields(parsed, 0, stateless, kinds);
         }
         // A record of several lines is signed by its first: the entry, not its stack trace.
         final String record = chunk.records().get(index).split("\n", 2)[0];
@@ -284,10 +365,10 @@ public final class Shapes {
             // shape (seen in testing, 2026-12-03).
             final Map<String, Object> json = prefixedJson(parts[1]);
             if (json != null) {
-                return "json:" + fields(json, 0);
+                return "json:" + fields(json, 0, stateless, kinds);
             }
         }
-        return text(parts[0], parts[1]);
+        return text(parts[0], parts[1], stateless);
     }
 
     // The fields of the JSON object a message ends with, after a text prefix; null when it doesn't end with one.
@@ -314,14 +395,17 @@ public final class Shapes {
                 : key.substring(at + 1);
     }
 
-    private String fields(final Map<String, Object> parsed, final int depth) {
+    private String fields(final Map<String, Object> parsed,
+                          final int depth,
+                          final boolean stateless,
+                          final List<String> kinds) {
         final List<String> keys = new ArrayList<>(parsed.keySet());
         keys.sort(ToolText::compare);
         final List<String> naming = new ArrayList<>();
         for (final String key : keys) {
             final Object value = parsed.get(key);
-            final boolean kindField = depth == 0 && kindFields != null
-                    ? kindFields.contains(key)
+            final boolean kindField = depth == 0 && kinds != null
+                    ? kinds.contains(key)
                     : ToolText.search(NAMING, lastPart(key));
             if (kindField
                 && (value instanceof String || value instanceof Long || value instanceof Integer
@@ -356,7 +440,7 @@ public final class Shapes {
             drain = false;
         }
         if (message != null && depth < DEPTH) {
-            final String inner = inner((String) parsed.get(message), depth + 1, drain);
+            final String inner = inner((String) parsed.get(message), depth + 1, drain, stateless, kinds);
             if (inner != null) {
                 signature += " > " + message + ": " + inner;
             }
@@ -371,12 +455,16 @@ public final class Shapes {
 
     // The shape of a message field's content: JSON in it, naming key=value pairs, or (only when nothing else
     // names the event) its masked text.
-    private String inner(final String value, final int depth, final boolean drain) {
+    private String inner(final String value,
+                         final int depth,
+                         final boolean drain,
+                         final boolean stateless,
+                         final List<String> kinds) {
         final String text = ToolText.strip(value.replace("﻿", ""));
         final String decoded = SampleProfiler.decodedString(text);
         if (decoded != null) {
             // JSON encoded twice: a JSON string holding the JSON text.
-            return inner(decoded, depth, drain);
+            return inner(decoded, depth, drain, stateless, kinds);
         }
         final int start = text.indexOf('{');
         if (start >= 0) {
@@ -387,7 +475,7 @@ public final class Shapes {
                 // Not JSON.
             }
             if (json instanceof Map) {
-                return "json:" + fields(SampleProfiler.flatten(json), depth);
+                return "json:" + fields(SampleProfiler.flatten(json), depth, stateless, kinds);
             }
         }
         // Read by the one pair reader the draft and the checks read pairs by (2026-12-01).
@@ -405,10 +493,13 @@ public final class Shapes {
             return null;
         }
         final String[] parts = heldParts(text);
-        return text(parts[0], parts[1]);
+        return text(parts[0], parts[1], stateless);
     }
 
-    private String text(final String program, final String message) {
+    private String text(final String program, final String message, final boolean stateless) {
+        if (stateless) {
+            throw TextTemplate.INSTANCE;
+        }
         final List<String> tokens = mask(message);
         final List<List<String>> bucket = templates.computeIfAbsent(List.of(program, tokens.size()),
                 k -> new ArrayList<>());
@@ -510,24 +601,49 @@ public final class Shapes {
     /// @param part        The part it is in.
     /// @param firstRecord The index, in the part, of the chunk's first record.
     /// @return True if it started a shape not seen before (known ones included).
-    @SuppressWarnings("unchecked")
     public boolean add(final RecordSplitter.Chunk chunk,
                        final int index,
                        final long streamId,
                        final int part,
                        final long firstRecord) {
+        return add(chunk, index, streamId, part, firstRecord, null);
+    }
+
+    /// As [#add(RecordSplitter.Chunk, int, long, int, long)], with what was read of the record beforehand
+    /// ([#prepare]), the same as would be read of it now.
+    ///
+    /// @param chunk       Records read from a part.
+    /// @param index       The record's index among them.
+    /// @param streamId    The stream it is in.
+    /// @param part        The part it is in.
+    /// @param firstRecord The index, in the part, of the chunk's first record.
+    /// @param prepared    What was read of it beforehand, or null for nothing.
+    /// @return True if it started a shape not seen before (known ones included).
+    @SuppressWarnings("unchecked")
+    public boolean add(final RecordSplitter.Chunk chunk,
+                       final int index,
+                       final long streamId,
+                       final int part,
+                       final long firstRecord,
+                       final Prepared prepared) {
         at(streamId, part);
+        // What the observer read beforehand stands only for a record's own fields, with none of a part's laid over.
+        final Object observed = prepared == null || !atFields.isEmpty()
+                ? null
+                : prepared.observed();
         if (!inScope(chunk, index)) {
             // Outside the build's scope: counted by source type, never signed (a text template signed would widen
             // the scope's templates).
             passedOver++;
             if (observer != null) {
-                observer.added(view(chunk, index), chunk.records().get(index), streamId, part,
-                        firstRecord + index);
+                observer.added(view(chunk, index), chunk.records().get(index), chunk.format(), streamId, part,
+                        firstRecord + index, observed);
             }
             return false;
         }
-        final String signature = signature(chunk, index);
+        final String signature = prepared != null && prepared.signature() != null
+                ? prepared.signature()
+                : signature(chunk, index);
         final boolean isNew = !shapes.containsKey(signature);
         final Map<String, Object> shape = addShape(signature, false);
         shape.put("count", (int) shape.get("count") + 1);
@@ -554,7 +670,7 @@ public final class Shapes {
             }
         }
         if (observer != null) {
-            observer.added(view(chunk, index), text, streamId, part, firstRecord + index);
+            observer.added(view(chunk, index), text, chunk.format(), streamId, part, firstRecord + index, observed);
         }
         return isNew;
     }
@@ -719,9 +835,44 @@ public final class Shapes {
 
         /// @param parsed   The record's fields (flattened), or null for a record with none (text).
         /// @param text     The record's text.
+        /// @param format   The format of the part it was read from.
         /// @param streamId The stream it is in.
         /// @param part     The part it is in.
         /// @param record   Its index in the part.
-        void added(Map<String, Object> parsed, String text, long streamId, int part, long record);
+        /// @param observed What [#observe] read of it beforehand, or null for nothing.
+        void added(Map<String, Object> parsed,
+                   String text,
+                   String format,
+                   long streamId,
+                   int part,
+                   long record,
+                   Object observed);
+
+        /// What the observer reads of a record before it is added, on any thread: nothing by default.
+        ///
+        /// @param parsed The record's own fields (flattened), or null for a record with none.
+        /// @param text   The record's text.
+        /// @return What it read, or null for nothing.
+        default Object observe(final Map<String, Object> parsed, final String text) {
+            return null;
+        }
+    }
+
+    /// What was read of a record before it is added ([#prepare]).
+    ///
+    /// @param signature Its signature where the record alone tells it, else null.
+    /// @param observed  What the observer read of it, or null.
+    public record Prepared(String signature, Object observed) {
+
+    }
+
+    // A text template would be signed: not told by the record alone.
+    private static final class TextTemplate extends RuntimeException {
+
+        private static final TextTemplate INSTANCE = new TextTemplate();
+
+        private TextTemplate() {
+            super(null, null, false, false);
+        }
     }
 }
