@@ -21,8 +21,8 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.AiSamplingConfig;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolResult;
-import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.sample.FeedSampling;
 import stroom.ai.impl.tools.sample.PartSampler;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
@@ -198,8 +198,8 @@ class TestSurveyFeedToolEnvelopes {
     // A JSON array of an application's logins and logouts.
     private static String jsonArray(final int from, final int count) {
         return IntStream.range(from, from + count)
-                .mapToObj(i -> "{\"time\": \"2026-12-01T10:%02d:00Z\", \"sourcetype\": \"app:json\", \"action\": \"%s\", "
-                                       .formatted(i % 60, i % 2 == 0
+                .mapToObj(i -> ("{\"time\": \"2026-12-01T10:%02d:00Z\", \"sourcetype\": \"app:json\", "
+                                + "\"action\": \"%s\", ").formatted(i % 60, i % 2 == 0
                                                ? "login"
                                                : "logout")
                                + "\"user\": \"u" + i + "\"}")

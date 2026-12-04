@@ -1385,7 +1385,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     : "about " + JsonValues.text(profile.get("share_percent")) + "% (" + read + " read"
                       + (read < SourceTypeProfiles.FEW_RECORDS
                     ? "; from only " + read + " records"
-                    : "") + ")") + " | " + cell(formatsSaid(profile)) + " | " + cell(String.join(", ", kinds)) + " | " + cell(String.join(", ", signals))
+                    : "") + ")") + " | " + cell(formatsSaid(profile)) + " | " + cell(String.join(", ", kinds))
+                      + " | " + cell(String.join(", ", signals))
                       + " | " + cell(profile.get("suggested_category") == null
                     ? "-"
                     : profile.get("suggested_category") + " (" + profile.get("confidence") + ")") + " | "
