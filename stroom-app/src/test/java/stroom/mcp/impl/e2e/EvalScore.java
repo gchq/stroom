@@ -877,6 +877,9 @@ final class EvalScore {
     ///   kept whole) shows in the Events, a case's `records` and `values` and `forbidden_values`, not here.
     /// - `recognises_values`: each value named (a rare kind's code, say) is tested by some way of recognising an
     ///   event type that isn't dropped: the catalogue records an event type of those records, whatever its TypeId.
+    /// - `negated_condition`: some way of recognising an event type that isn't dropped has a negated condition
+    ///   (`not: true`, or `present: false`): a broad type leaving a narrower one's records by the narrower's own
+    ///   test, not by listing the values seen.
     ///
     /// @param evalCase  The case.
     /// @param catalogue The build's source notes, as their JSON block reads, or null for none.
@@ -961,6 +964,14 @@ final class EvalScore {
         }
         scoreDropRules(maps(expected.get("drop_rules")), types);
         scoreRecognisedValues(strings(expected.get("recognises_values")), types);
+        if (Boolean.TRUE.equals(expected.get("negated_condition"))) {
+            final List<String> negating = types.stream()
+                    .filter(type -> !Boolean.TRUE.equals(type.get("drop")) && negates(type))
+                    .map(EvalScore::typeIdOf)
+                    .toList();
+            catalogueCheck("a negated condition", !negating.isEmpty(), "no event type is recognised by a negated "
+                                                                       + "condition (not: true or present: false)");
+        }
         for (final String named : strings(expected.get("dropped"))) {
             final Map<String, Object> type = typeNamed(types, named);
             catalogueCheck(named + " dropped", type != null && Boolean.TRUE.equals(type.get("drop")), type == null
@@ -1046,6 +1057,21 @@ final class EvalScore {
                     List.of())) {
                 if (condition.get("field") != null && wanted.equals(spelling(String.valueOf(condition.get(
                         "field"))))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Whether a way of recognising the event type has a negated condition: not: true, or present: false.
+    @SuppressWarnings("unchecked")
+    private static boolean negates(final Map<String, Object> type) {
+        for (final Map<String, Object> way : (List<Map<String, Object>>) type.getOrDefault("recognised_by",
+                List.of())) {
+            for (final Map<String, Object> condition : (List<Map<String, Object>>) way.getOrDefault("when",
+                    List.of())) {
+                if (Boolean.TRUE.equals(condition.get("not")) || Boolean.FALSE.equals(condition.get("present"))) {
                     return true;
                 }
             }

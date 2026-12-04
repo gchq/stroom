@@ -973,6 +973,36 @@ class TestEvalScore {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aNegatedConditionIsFoundInATypeThatIsNotDropped() {
+        final Map<String, Object> evalCase = expecting(Map.of("catalogue", Map.of("negated_condition", true)));
+        final Map<String, Object> listing = Map.of("event_types", List.of(
+                Map.of("type_id", "Process-AppMessage", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "logger", "one_of", List.of("a", "b")))))),
+                Map.of("type_id", "Drop-Rest", "drop", true, "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "logger", "equals", "audit", "not", true)))))));
+        final Map<String, Object> negating = Map.of("event_types", List.of(
+                Map.of("type_id", "Process-AppMessage", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "logger", "equals", "audit", "not", true)))))));
+        final Map<String, Object> absent = Map.of("event_types", List.of(
+                Map.of("type_id", "Process-AppMessage", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "user", "present", false)))))));
+
+        final EvalScore listed = new EvalScore("c");
+        listed.scoreCatalogue(evalCase, listing, null);
+        final EvalScore negated = new EvalScore("c");
+        negated.scoreCatalogue(evalCase, negating, null);
+        final EvalScore byAbsence = new EvalScore("c");
+        byAbsence.scoreCatalogue(evalCase, absent, null);
+
+        // A drop rule's negation isn't the type's.
+        assertThat((List<String>) listed.toMap().get("problems")).containsExactly(
+                "no event type is recognised by a negated condition (not: true or present: false)");
+        assertThat((List<String>) negated.toMap().get("problems")).isEmpty();
+        assertThat((List<String>) byAbsence.toMap().get("problems")).isEmpty();
+    }
+
+    @Test
     void theSurveysReportTheKindValuesNamedByTheFieldsLastPart() {
         final Map<String, Object> evalCase = expecting(Map.of("survey_kinds", Map.of("field", "logger_name",
                 "values", List.of("Rule.Login", "Rule.Role_Grant", "Rule.Case_Reassign"))));

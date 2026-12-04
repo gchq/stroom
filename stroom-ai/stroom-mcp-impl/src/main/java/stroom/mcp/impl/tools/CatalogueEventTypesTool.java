@@ -381,7 +381,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         .addProperty(PROPOSALS_ARG, ArraySchema.builder()
                                 .description("Changes to the catalogue: {op: add|change|remove, type_id, ...the "
                                              + "event type's keys: title, description, event_detail, action, "
-                                             + "success, actor, recognised_by [{when: [conditions], names}], "
+                                             + "success, actor, recognised_by [{when: [conditions, each "
+                                             + "negated by not: true], names}], "
                                              + "placements [{path (below event_detail, or from "
                                              + "EventSource/), field or value, "
                                              + "transform, time_format, map, for_each...}: the mapping's fields "
@@ -1371,7 +1372,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!check.overlaps().isEmpty()) {
             said.add(check.overlaps().size() + " overlap(s): a record two event types recognise is refused. "
                      + "check.overlaps names the record, both TypeIds and the fields whose values tell their other "
-                     + "records apart: tighten one with a condition on them (op: change).");
+                     + "records apart: tighten one with a condition on them (op: change); where an overlap has a "
+                     + "fix, add its condition (not: true) to the broader type's ways.");
         }
         if (check.several().stream().anyMatch(CatalogueCheckResult.Several::blocking)) {
             said.add("An event type of the draft's seed may be several (check.several): split it into event types "
@@ -2078,7 +2080,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final List<String> said = new ArrayList<>();
         check.overlaps().stream().limit(5).forEach(overlap -> said.add("record " + overlap.record() + " is "
                                                                        + "recognised by " + String.join(" and ",
-                overlap.typeIds()) + " (an overlap)"));
+                overlap.typeIds()) + " (an overlap" + (overlap.fix() == null
+                ? ""
+                : ": " + overlap.fix().said()) + ")"));
         check.several().stream()
                 .filter(CatalogueCheckResult.Several::blocking)
                 .forEach(several -> said.add(several.typeId() + " may be several event types" + (several.byField()

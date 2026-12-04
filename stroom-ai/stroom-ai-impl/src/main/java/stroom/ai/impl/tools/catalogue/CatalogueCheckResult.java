@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.catalogue;
 
 import stroom.ai.impl.tools.catalogue.CatalogueValidation.Problem;
+import stroom.ai.impl.tools.sample.ToolJson;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -354,20 +355,36 @@ public record CatalogueCheckResult(Map<String, Count> counts,
 
 
     /// A record two (or more) event types recognise: refused, with the fields whose values tell their other records
-    /// apart, so one can be tightened.
+    /// apart, so one can be tightened, and the condition that tells them apart where one does.
     ///
     /// @param record        The first such record's index in the scope's records (from 0).
     /// @param text          Its text.
     /// @param typeIds       The two event types, in the catalogue's order.
     /// @param tellingFields The fields whose values tell the two types' other records apart, best first.
     /// @param records       How many records both recognise.
+    /// @param fix           The negated condition to add to the broader type, or null when none tells them apart.
     public record Overlap(int record, String text, List<String> typeIds, List<TellingField> tellingFields,
-                          int records) {
+                          int records, Fix fix) {
 
         /// Copies the lists.
         public Overlap {
             typeIds = List.copyOf(typeIds);
             tellingFields = List.copyOf(tellingFields);
+        }
+
+        /// An overlap with no condition found to tell the two apart.
+        ///
+        /// @param record        The first such record's index.
+        /// @param text          Its text.
+        /// @param typeIds       The two event types.
+        /// @param tellingFields The fields whose values tell their other records apart.
+        /// @param records       How many records both recognise.
+        public Overlap(final int record,
+                       final String text,
+                       final List<String> typeIds,
+                       final List<TellingField> tellingFields,
+                       final int records) {
+            this(record, text, typeIds, tellingFields, records, null);
         }
 
         Map<String, Object> toJson(final boolean full) {
@@ -376,10 +393,38 @@ public record CatalogueCheckResult(Map<String, Count> counts,
             out.put("text", excerpt(text, full));
             out.put("type_ids", typeIds);
             out.put("telling_fields", tellingFields.stream().map(TellingField::toJson).toList());
+            if (fix != null) {
+                out.put("fix", fix.toJson());
+            }
             if (full) {
                 out.put("records", records);
             }
             return out;
+        }
+
+        /// The condition that tells two overlapping event types apart: added to the broader one's every way, it
+        /// recognises none of the records they share, and still all of its own.
+        ///
+        /// @param typeId    The broader event type's TypeId.
+        /// @param condition The condition to add, negated (`not: true`).
+        public record Fix(String typeId, Map<String, Object> condition) {
+
+            /// Copies the condition.
+            public Fix {
+                condition = Collections.unmodifiableMap(new LinkedHashMap<>(condition));
+            }
+
+            /// @return It said for the agent: the type, and the condition to add to each of its ways.
+            public String said() {
+                return "add " + ToolJson.dumps(condition) + " to each way of " + typeId;
+            }
+
+            Map<String, Object> toJson() {
+                final Map<String, Object> out = new LinkedHashMap<>();
+                out.put("type_id", typeId);
+                out.put("add_condition", condition);
+                return out;
+            }
         }
     }
 

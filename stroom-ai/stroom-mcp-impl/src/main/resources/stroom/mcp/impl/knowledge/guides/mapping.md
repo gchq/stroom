@@ -65,8 +65,8 @@ The records are read as the build's latest mapping reads them (its extractions, 
 items), so the fields those give are fields conditions may test; before there is a mapping, give `reading` (its
 reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_each`...), kept for the calls after.
 
-- **Evidence** (call without proposals): `fields` that tell records apart (their values and counts; hosts, nodes,
-  severities and times left out), record `shapes` (fields present together, with counts), `examples` (rare records
+- **Evidence** (call without proposals): `fields` that tell records apart (their commonest values, then their
+  rarest, with counts; hosts, nodes, severities and times left out), record `shapes` (fields present together, with counts), `examples` (rare records
   always among them), and the `seed`: the draft's own rules as event types (`basis: draft`). The seed is for you to
   correct, not to take: add only what you keep. A logger, a file path or a program says where a record came from,
   not what happened: one logger often writes several event types, told apart by another field or its message.
@@ -122,17 +122,20 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
 - **Recognised by**: `recognised_by: [{when: [conditions], names: []}]`, each way an AND of conditions; a second way
   when the type is written two ways (two line formats, two loggers): one event type, not two. A condition is
   `{field, <one test>}`, the test one of `equals`, `one_of`, `starts_with`, `contains`, `matches` (XPath's regex: no
-  lookaround, at most 500 characters; prefer `starts_with` or `contains` over long values), `present`. A value that
-varies record by record (an id in a message: "Object 3f2a… has been modified") is never an `equals` or `one_of`:
-recognise what the records share, `starts_with` their fixed start, or `matches` with a named group for the part that
-varies; `not: true` for
-  the test not to hold (a missing field makes it hold). `names` names a `matches` regex's capture groups, fields the
-  translation may read. Fields as the draft names them (`event.component` inside a held JSON string; a key holding a
-  dot in brackets, `['log.level']`). Never the build's source type field: told by the records' other fields or
-  shape. Only the source's one event type (or a line format's) may have no conditions: every record.
+  lookaround, at most 500 characters; prefer `starts_with` or `contains` over long values), `present: true` or
+  `present: false` (the record lacks the field); and `not: true` with any test for it not to hold (a missing field
+  makes it hold): a broad type leaves a narrower one's records by the narrower's own test, negated. A value that
+  varies record by record (an id in a message: "Object 3f2a… has been modified") is never an `equals` or `one_of`:
+  recognise what the records share, `starts_with` their fixed start, or `matches` with a named group for the part that
+  varies. `names` names a `matches` regex's capture groups, fields the translation may read. Fields as the draft names
+  them (`event.component` inside a held JSON string; a key holding a dot in brackets, `['log.level']`); a field below
+  one holding JSON only some records hold is read once that field is in `json_fields`. The build's source type field
+  only in a group of several source types (said as `worth_a_look`); in a group of one, never: told by the records'
+  other fields or shape. Only the source's one event type (or a line format's) may have no conditions: every record.
 - **Proposals**: `[{op: add | change | remove, type_id, ...}]`, by TypeId, never the whole catalogue; `change` gives
   only the keys that change. Each call checks the whole catalogue: counts per event type and per way, `overlaps` (a
-  record two event types recognise: refused until one is tightened, by the `telling_fields` named),
+  record two event types recognise: refused until one is tightened, by the `telling_fields` named, or by its `fix`:
+  the condition, negated, to add to the broader type's ways),
   `uncatalogued` records by shape (the catch-all translates them as Unknown: propose types for those that are events
   of their own), `several` (a type whose records split by a field: split it, or say why it is one with
   `one_type_because`; blocking for the seed's), `problems` (a proposal bringing one is refused, nothing recorded),

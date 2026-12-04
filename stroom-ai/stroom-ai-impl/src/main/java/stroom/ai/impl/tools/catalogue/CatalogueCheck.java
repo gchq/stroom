@@ -1220,9 +1220,70 @@ public final class CatalogueCheck {
                         this::notToTell)
                         : List.of();
                 out.add(new Overlap(pair.getValue()[0], index.recordText(pair.getValue()[0]),
-                        List.of(keys.get(a), keys.get(b)), telling, pair.getValue()[1]));
+                        List.of(keys.get(a), keys.get(b)), telling, pair.getValue()[1], fix(a, b, telling)));
             }
             return out;
+        }
+
+        // The condition that tells two overlapping event types apart, added to the broader one (the one recognising
+        // more records), negated: one of the narrower's own equals or one_of tests, else a telling field's value in
+        // the shared records, whichever holds on every record they share and on none of the broader's own (2026-12-04:
+        // a broad 'level present' type overlapped a logger's, and the agent never found not: true). Null when none
+        // does.
+        private Overlap.Fix fix(final int a, final int b, final List<TellingField> telling) {
+            final boolean aBroader = byType.get(a).cardinality() >= byType.get(b).cardinality();
+            final int broader = aBroader
+                    ? a
+                    : b;
+            final int narrower = aBroader
+                    ? b
+                    : a;
+            final BitSet shared = (BitSet) byType.get(broader).clone();
+            shared.and(byType.get(narrower));
+            final BitSet own = (BitSet) byType.get(broader).clone();
+            own.andNot(byType.get(narrower));
+            final List<Map<String, Object>> candidates = new ArrayList<>();
+            final Set<String> tested = new HashSet<>();
+            types.get(broader).recognisedBy().forEach(way -> way.when().forEach(c -> tested.add(c.field())));
+            for (final Way way : types.get(narrower).recognisedBy()) {
+                for (final Condition c : way.when()) {
+                    if (c.field() != null && !c.not() && !tested.contains(c.field())
+                        && (c.equalTo() != null || c.oneOf() != null)) {
+                        final Map<String, Object> json = new LinkedHashMap<>();
+                        json.put("field", c.field());
+                        if (c.equalTo() != null) {
+                            json.put("equals", c.equalTo());
+                        } else {
+                            json.put("one_of", c.oneOf());
+                        }
+                        candidates.add(json);
+                    }
+                }
+            }
+            final int first = shared.nextSetBit(0);
+            for (final TellingField field : telling) {
+                final List<String> values = first < 0 || index.untold(field.field())
+                        ? List.of()
+                        : index.values(field.field()).get(first);
+                if (values.size() == 1) {
+                    candidates.add(new LinkedHashMap<>(Map.of("field", field.field(), "equals", values.getFirst())));
+                }
+            }
+            for (final Map<String, Object> candidate : candidates) {
+                final Condition test = Condition.fromJson(candidate);
+                if (!LocalCheck.evaluable(test) || index.untold(test.field())) {
+                    continue;
+                }
+                final BitSet holds = index.verdicts(test).holds();
+                final BitSet missed = (BitSet) shared.clone();
+                missed.andNot(holds);
+                if (missed.isEmpty() && !holds.intersects(own)) {
+                    final Map<String, Object> negated = new LinkedHashMap<>(candidate);
+                    negated.put("not", true);
+                    return new Overlap.Fix(keys.get(broader), negated);
+                }
+            }
+            return null;
         }
 
         // A field never offered to tell event types apart: the build's source type field.

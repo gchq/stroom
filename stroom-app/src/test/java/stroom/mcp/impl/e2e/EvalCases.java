@@ -108,7 +108,7 @@ final class EvalCases {
             "141_jsonl_m365_action_words",
             "142_syslog_netscaler_survey_growth",
             "143_jsonl_m365_import_through_common_module", "144_syslog_netscaler_search_and_view",
-            "145_mixed_lines_rare_loggers_latest_day");
+            "145_mixed_lines_rare_loggers_latest_day", "146_jsonl_app_log_everything_but_audit");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");

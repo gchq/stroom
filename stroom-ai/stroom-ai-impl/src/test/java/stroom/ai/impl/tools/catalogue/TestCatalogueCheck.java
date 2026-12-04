@@ -268,7 +268,10 @@ class TestCatalogueCheck {
         });
         @SuppressWarnings("unchecked") final Map<String, Object> first =
                 ((List<Map<String, Object>>) check.toJson().get("overlaps")).getFirst();
-        assertThat(first).containsOnlyKeys("record", "text", "type_ids", "telling_fields");
+        assertThat(first).containsOnlyKeys("record", "text", "type_ids", "telling_fields", "fix");
+        // The condition that tells them apart, negated, for the broader type (2026-12-04).
+        assertThat(first.get("fix")).isEqualTo(Map.of("type_id", "Process-SOAPResponse", "add_condition",
+                Map.of("field", "event.status", "equals", "Failure", "not", true)));
         assertThat(first.get("telling_fields")).asList().first().isEqualTo(Map.of("field", "event.status",
                 "Process-SOAPResponse", List.of("Success"), "Alert-SOAPFault", List.of("Failure")));
     }
@@ -405,6 +408,58 @@ class TestCatalogueCheck {
 
         assertThat(said).singleElement().asString()
                 .contains("(the records have event.message.json.actionName)");
+    }
+
+    @Test
+    void anOverlapNamesTheNegatedConditionThatTellsTheBroaderTypeApart() {
+        // 2026-12-04: a broad type (any record with a message) overlapped a logger's; the refusal named no fix, and
+        // the agent never found not: true.
+        final EventType security = type("Authenticate-Security", "Security event", EventType.AGENT_KNOWLEDGE,
+                way(equalsTo("event.logger_name", SECURITY)));
+        final EventType application = type("Process-Message", "Application message", EventType.AGENT_KNOWLEDGE,
+                way(Condition.fromJson(Map.of("field", "event.message", "present", true))));
+        final TranslationMapping reading = CatalogueSample.reading("json", null, null, null, null, null, null);
+        final CatalogueSample sample = CatalogueSample.read(reading, String.join("\n",
+                heldMessageLines(ToolJson::dumps)), null, LocalCheck.JSON_PARSER_CUT, null);
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(security, application), sample, null);
+
+        assertThat(check.overlaps()).singleElement().satisfies(overlap -> {
+            assertThat(overlap.fix().typeId()).isEqualTo("Process-Message");
+            assertThat(overlap.fix().condition()).containsExactly(Map.entry("field", "event.logger_name"),
+                    Map.entry("equals", SECURITY), Map.entry("not", true));
+            assertThat(overlap.fix().said()).isEqualTo("add {\"field\": \"event.logger_name\", \"equals\": \""
+                                                       + SECURITY + "\", \"not\": true} to each way of "
+                                                       + "Process-Message");
+        });
+        assertThat(ToolJson.dumps(check.toJson())).contains("\"fix\": {\"type_id\": \"Process-Message\"");
+        // The fix applied: no overlap, every record recognised once.
+        final EventType narrowed = type("Process-Message", "Application message", EventType.AGENT_KNOWLEDGE,
+                way(Condition.fromJson(Map.of("field", "event.message", "present", true)),
+                        Condition.fromJson(overlapFix(check))));
+        final CatalogueCheckResult fixed = CatalogueCheck.check(catalogue(security, narrowed), sample, null);
+        assertThat(fixed.overlaps()).isEmpty();
+        assertThat(fixed.counts().get("Process-Message").records()).isEqualTo(20);
+        assertThat(fixed.counts().get("Authenticate-Security").records()).isEqualTo(3);
+    }
+
+    @Test
+    void anOverlapOfTwoTypesNothingTellsApartNamesNoFix() {
+        final EventType one = type("Process-One", "One", EventType.AGENT_KNOWLEDGE,
+                way(Condition.fromJson(Map.of("field", "event.message", "present", true))));
+        final EventType two = type("Process-Two", "Two", EventType.AGENT_KNOWLEDGE,
+                way(Condition.fromJson(Map.of("field", "event.logger_name", "present", true))));
+        final CatalogueSample sample = CatalogueSample.read(CatalogueSample.reading("json", null, null, null, null,
+                null, null), String.join("\n", heldMessageLines(ToolJson::dumps)), null, LocalCheck.JSON_PARSER_CUT,
+                null);
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(one, two), sample, null);
+
+        assertThat(check.overlaps()).singleElement().satisfies(overlap -> assertThat(overlap.fix()).isNull());
+    }
+
+    private static Map<String, Object> overlapFix(final CatalogueCheckResult check) {
+        return check.overlaps().getFirst().fix().condition();
     }
 
     // 20 application records whose message is text, then 3 security records whose message holds their action.
