@@ -6869,7 +6869,8 @@ Content · read-only (records Events that pass as validated in the build record)
 Checks event XML two ways: against the event-logging XSD held in this Stroom (`EventChecks.validateEvents`, each
 error with its line, element path and message), and against quality rules beyond the schema
 (`EventChecks.checkEventQuality`: `TimeCreated` a full UTC timestamp; `EventSource/System/Name`, `Environment`,
-`Generator`, `Device` and `EventDetail/TypeId` present; exactly one action under `EventDetail`; no empty elements;
+`Generator`, `Device` and `EventDetail/TypeId` present (a missing Device, required by the schema, points to the
+event-logging guide's fact for a cloud service's events: the Device names the service); exactly one action under `EventDetail`; no empty elements;
 no identifier (`Id`, `HostName`, `IPAddress`, `MACAddress`, `Domain`, `EmailAddress`, `Port`) with a quote, full
 stop, comma or semicolon at an end (`stray_punctuation`: seen in the chat 163 review, every New-session user read as
 `frank.`); no value, an element's or a Data `Value`, that runs on into the next field (`over_captured`: a closing
@@ -7220,8 +7221,10 @@ either, over `/mcp` or on the chat's approval card.
   and back), so the template stays as it is. `readers` takes FindReplaceFilter, InvalidXMLCharFilterReader,
   BOMRemovalFilterInput, BadTextXMLFilterReader (their `*Element` properties only), inserted in order between what
   feeds the parser (Source, or a template's reader) and the parser; BOMRemovalFilterInput (bytes) goes first. A
-  FindReplaceFilter needs `find` and a non-empty `replacement` (an empty one silently deletes a separator); its
-  characters outside printable ASCII are written as `\uXXXX` (Stroom unescapes `find`/`replacement` with
+  FindReplaceFilter needs `find` and a non-empty `replacement` (an empty one silently deletes a separator), and its
+  `replacement` holds no Private Use Area character nor one that isn't printable, as written or as a `\uXXXX` escape
+  (refused, naming a printable Control Picture sentinel; `set_properties` on a FindReplaceFilter is checked the same,
+  `PipelineStructure.checkFindReplace`, since 2026-12-04); its characters outside printable ASCII are written as `\uXXXX` (Stroom unescapes `find`/`replacement` with
   unescapeJava while `escapeFind`/`escapeReplacement` are true), and a regex is written with `escapeFind` false
   (unescapeJava turns `\x00` into `x00` and `\d` into `d`; `escapeFind` true given with such a regex is refused).
   `split` (`{depth, count}`) sets splitDepth/splitCount on the pipeline's SplitFilter after the parser, or inserts
