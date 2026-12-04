@@ -108,6 +108,7 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     private VectorFields vectorFields;
     private Provider<ElasticEsql> elasticEsqlProvider;
     private ObjectArrays objectArrays;
+    private LuceneClauseLimit luceneClauseLimit;
 
     /// @param workspace The chats' workspaces, which the tool reads and writes.
     /// @param queryServiceProvider    Runs the query.
@@ -146,6 +147,13 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
     @Inject
     void setObjectArrays(final ObjectArrays objectArrays) {
         this.objectArrays = objectArrays;
+    }
+
+    /// @param luceneClauseLimit Refuses a query whose `in dictionary` condition on a Lucene index has more words than
+    ///                          a Lucene search may have clauses, which finds nothing.
+    @Inject
+    void setLuceneClauseLimit(final LuceneClauseLimit luceneClauseLimit) {
+        this.luceneClauseLimit = luceneClauseLimit;
     }
 
     /// @param elasticEsqlProvider Runs ES|QL on an Elastic Index, for the hint that an aggregation there is
@@ -259,6 +267,12 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
         final DocRef dataSource = queryService.getReferencedDataSource(query).orElse(null);
         final String sourceDocUuid = NullSafe.get(dataSource, DocRef::getUuid);
         final List<StroomQlSources.Source> sources = sources(query);
+        final Optional<String> tooManyWords = luceneClauseLimit == null
+                ? Optional.empty()
+                : luceneClauseLimit.refusal(sources);
+        if (tooManyWords.isPresent()) {
+            throw new WorkspaceException(tooManyWords.get());
+        }
         final Map<DocRef, Map<String, VectorFields.VectorField>> vectors = new LinkedHashMap<>();
         final Optional<String> misleading = misleading(queryService, sources, source ->
                 luceneTextFields == null

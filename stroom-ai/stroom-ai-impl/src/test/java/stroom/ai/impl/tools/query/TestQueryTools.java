@@ -47,6 +47,9 @@ import stroom.pipeline.shared.data.PipelineDataBuilder;
 import stroom.pipeline.shared.data.PipelineElement;
 import stroom.pipeline.shared.data.PipelineProperty;
 import stroom.pipeline.shared.data.PipelinePropertyValue;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.ConditionSet;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
@@ -437,6 +440,24 @@ class TestQueryTools {
         assertThat(run(validateTool(), "{\"query\":\"" + quoted.replace("\"", "\\\"") + "\"}"))
                 .startsWith("OK. The query is valid")
                 .contains("In select, \"User Id\" is that text in every row, not the field: write ${User Id}");
+    }
+
+    @Test
+    void validateStroomQlSaysADictionaryOverTheLuceneClauseLimitWouldFailWhenRun() {
+        final String query = "from \"Linux events\" where Host in dictionary \"Hosts\" select Host";
+        final DocRef hosts = new DocRef("Dictionary", "hosts-uuid", "Hosts");
+        Mockito.when(queryService.getReferencedDataSource(query)).thenReturn(Optional.of(LINUX));
+        Mockito.when(queryService.validateQuery(query)).thenReturn(new ValidateExpressionResult(true, query, false));
+        Mockito.when(stroomQlSources.of(query)).thenReturn(List.of(new StroomQlSources.Source(LINUX,
+                ExpressionOperator.builder().addTerm(ExpressionTerm.builder().field("Host")
+                        .condition(Condition.IN_DICTIONARY).docRef(hosts).build()).build(), false)));
+        final LuceneClauseLimit limit = Mockito.mock(LuceneClauseLimit.class);
+        Mockito.when(limit.refusal(Mockito.anyList())).thenReturn(Optional.of(LuceneClauseLimit.REFUSAL + "Host"));
+        final ValidateStroomQlTool tool = validateTool();
+        tool.setLuceneClauseLimit(limit, () -> stroomQlSources);
+
+        assertThat(run(tool, "{\"query\":\"" + query.replace("\"", "\\\"") + "\"}"))
+                .isEqualTo("The query parses, but is not valid to run. " + LuceneClauseLimit.REFUSAL + "Host");
     }
 
     @Test

@@ -31,6 +31,7 @@ import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.UserTimeZone;
 import stroom.query.api.datasource.FieldType;
@@ -255,6 +256,32 @@ class TestRunStroomQlTool {
                 ToolCalls.inChat(1, workspace)).text();
 
         assertThat(result).startsWith("Error: " + MisleadingSearches.REFUSAL + "tags IS_NOT_NULL");
+        Mockito.verify(queryService, Mockito.never()).search(Mockito.any());
+    }
+
+    @Test
+    void aDictionaryOverTheLuceneClauseLimitIsRefusedBeforeItRuns() {
+        final ChatWorkspace workspace = Mockito.mock(ChatWorkspace.class);
+        Mockito.when(workspace.limits()).thenReturn(new AiWorkspaceConfig());
+        Mockito.when(workspace.withTimeLimit(Mockito.any(Duration.class), Mockito.any()))
+                .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(1)).get());
+        Mockito.when(queryService.getReferencedDataSource(Mockito.anyString())).thenReturn(Optional.of(LUCENE));
+        final List<StroomQlSources.Source> sources = List.of(new StroomQlSources.Source(LUCENE,
+                ExpressionOperator.builder().addTerm(ExpressionTerm.builder().field("Host")
+                        .condition(Condition.IN_DICTIONARY).docRef(new DocRef("Dictionary", "d", "Hosts")).build())
+                        .build(), false));
+        Mockito.when(stroomQlSources.of(Mockito.anyString())).thenReturn(sources);
+        final LuceneClauseLimit limit = Mockito.mock(LuceneClauseLimit.class);
+        Mockito.when(limit.refusal(sources)).thenReturn(Optional.of(LuceneClauseLimit.REFUSAL + "Host in dictionary"));
+        final RunStroomQlTool tool = new RunStroomQlTool(workspace, () -> queryService, () -> stroomQlSources,
+                () -> Mockito.mock(ResourceStore.class), Mockito.mock(AgentSearches.class));
+        tool.setLuceneClauseLimit(limit);
+
+        final String result = tool.execute(ToolCalls.call(RunStroomQlTool.NAME,
+                        "{\"query\": \"from events where Host in dictionary Hosts select Host\"}"),
+                ToolCalls.inChat(1, workspace)).text();
+
+        assertThat(result).isEqualTo("Error: " + LuceneClauseLimit.REFUSAL + "Host in dictionary");
         Mockito.verify(queryService, Mockito.never()).search(Mockito.any());
     }
 

@@ -38,6 +38,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /// `validate_stroomql` - checks a StroomQL query without running it, as the query editor does before a rule is made
@@ -55,6 +56,8 @@ public class ValidateStroomQlTool extends AbstractWorkspaceTool {
     private final StroomQlUseCheck useCheck;
     private final Provider<QueryService> queryServiceProvider;
     private final AiAuditLog auditLog;
+    private LuceneClauseLimit luceneClauseLimit;
+    private Provider<StroomQlSources> stroomQlSourcesProvider;
 
     @Inject
     ValidateStroomQlTool(final ChatWorkspace workspace,
@@ -65,6 +68,16 @@ public class ValidateStroomQlTool extends AbstractWorkspaceTool {
         this.useCheck = useCheck;
         this.queryServiceProvider = queryServiceProvider;
         this.auditLog = auditLog;
+    }
+
+    /// @param luceneClauseLimit       Says when a query's `in dictionary` condition on a Lucene index has more words
+    ///                                than a Lucene search may have clauses, so finds nothing.
+    /// @param stroomQlSourcesProvider Reads the data sources a query searches, with their conditions.
+    @Inject
+    void setLuceneClauseLimit(final LuceneClauseLimit luceneClauseLimit,
+                              final Provider<StroomQlSources> stroomQlSourcesProvider) {
+        this.luceneClauseLimit = luceneClauseLimit;
+        this.stroomQlSourcesProvider = stroomQlSourcesProvider;
     }
 
     @Override
@@ -122,6 +135,12 @@ public class ValidateStroomQlTool extends AbstractWorkspaceTool {
                 ? "OK"
                 : "Invalid: " + NullSafe.get(result, ValidateExpressionResult::getString);
         auditLog.processedDocuments(context.session(), read, NAME, query, outcome, true);
+        final Optional<String> tooManyWords = ok
+                ? tooManyWords(query)
+                : Optional.empty();
+        if (tooManyWords.isPresent()) {
+            return ToolResult.text("The query parses, but is not valid to run. " + tooManyWords.get());
+        }
         if (ok) {
             return ToolResult.text("OK. The query is valid and reads " + DataSourceAccess.describe(dataSource)
                                    + (joined.isEmpty()
@@ -138,6 +157,19 @@ public class ValidateStroomQlTool extends AbstractWorkspaceTool {
                                + StroomQlErrorHints.appendTo(NullSafe.nonBlankStringElse(NullSafe.get(result,
                                 ValidateExpressionResult::getString), "the parser gave no reason"), query)
                                + "\nFix it and validate it again.");
+    }
+
+    // The refusal run_stroomql would give a query whose dictionary has more words than a Lucene search may have
+    // clauses; empty if it has none, or the query's sources can't be read.
+    private Optional<String> tooManyWords(final String query) {
+        if (luceneClauseLimit == null || stroomQlSourcesProvider == null) {
+            return Optional.empty();
+        }
+        try {
+            return luceneClauseLimit.refusal(stroomQlSourcesProvider.get().of(query));
+        } catch (final RuntimeException e) {
+            return Optional.empty();
+        }
     }
 
     @Override
