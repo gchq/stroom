@@ -140,8 +140,10 @@ class TestE2eMixedEnvelopes extends AbstractE2eTest {
         // Surveyed within the group's scope: its parts read in its format, the JSON source type's passed over.
         final long third = storeParts(FEED, List.of(Map.entry(Map.of("Feed", FEED), jsonArray(110, 20)),
                 Map.entry(Map.of("Feed", FEED), delimited(130, 20))));
-        final Map<String, Object> scoped = json("survey_feed", args("feed", FEED, "build", BUILD, "stream_ids",
-                List.of(third)));
+        // The build's sample was the feed's streams then (decided by the user, 2026-12-04): widened to every
+        // stream, which replaces it; the streams the group's survey read stay read.
+        final Map<String, Object> scoped = json("survey_feed", args("feed", FEED, "build", BUILD, "max_streams",
+                3));
         dump("survey_feed scoped " + BUILD, scoped);
         assertThat(String.valueOf(scoped.get("per_stream"))).doesNotContain("skipped");
         assertThat(scoped).containsEntry("format", "delimited");
