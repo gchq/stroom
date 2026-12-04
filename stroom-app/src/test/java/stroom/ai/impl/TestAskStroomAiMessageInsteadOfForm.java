@@ -164,29 +164,32 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
                         .contains("source_type_field"));
     }
 
-    // The user asks for more to be read before answering the source type field form: the agent, told how, calls
-    // survey_feed again reading deeper, and the form is shown again over the wider reading, then answered.
+    // The user asks for more to be read before answering the source type field form of a build's sample. Decided by
+    // the user (2026-12-04): that form's values are an indication only, and once the field is confirmed the census
+    // reads it in every record of the sample, so no wider reading is offered, in the form or to the agent. The agent
+    // answers the user in the chat and calls survey_feed again with the field they say there.
     @Test
-    void askedToReadMoreInsteadOfAnsweringTheSourceFormTheAgentReadsDeeperAndTheFormIsShownAgain() {
+    void askedToReadMoreInsteadOfAnsweringTheSourceFormNoWiderReadingIsOfferedAsTheWholeSampleIsRead() {
         typedMessage = READ_MORE;
         // More records than the candidates are read from by default (4,000).
         final String build = sampleInABuild(sample(4_200));
         final DocRef modelRef = asUser(user, this::fakeModel);
         final AiChat chat = asUser(user, () -> askStroomAIService.createChat());
         final String arguments = JsonUtil.writeValueAsString(Map.of("feed", FEED, "build", build), false);
-        final String deeper = JsonUtil.writeValueAsString(Map.of("feed", FEED, "build", build,
-                "max_records_per_stream", 10_000), false);
+        final String answered = JsonUtil.writeValueAsString(Map.of("feed", FEED, "build", build,
+                "source_type_field", "source"), false);
         model.callTool("survey_feed", arguments)
                 .callTool("survey_feed", arguments)
-                .callTool("survey_feed", deeper)
-                .answer("Surveyed, reading deeper.");
+                .callTool("survey_feed", answered)
+                .answer("Every record of the sample is read once you confirm the field: source, you said.");
 
         ask(chat, modelRef, "Survey the feed.");
 
-        assertThat(sourceForms).as("the source type field form, then again over the wider reading").hasSize(2);
-        assertThat(sourceForms.getFirst()).contains("the first 4,000 records of 1 stream", "so far: you can ask for "
-                                                    + "more streams or records to be read before answering");
-        assertThat(sourceForms.getLast()).contains("the first 4,200 records of 1 stream");
+        assertThat(sourceForms).as("the source type field form, shown once").hasSize(1);
+        assertThat(sourceForms.getFirst())
+                .contains("the first 4,000 records of 1 stream", "indication only",
+                        "reads it in every record of the build's sample")
+                .doesNotContain("you can ask for more streams or records");
         final Map<String, Object> after = model.agentRequests().stream()
                 .filter(request -> JsonUtil.writeValueAsString(request.get("messages"), false).contains(READ_MORE))
                 .findFirst()
@@ -196,10 +199,11 @@ class TestAskStroomAiMessageInsteadOfForm extends AbstractAiIntegrationTest {
         assertThat(String.valueOf(messages.get(lastIndexOf(messages, "tool")).get("content")))
                 .as("what the re-made survey_feed call tells the agent")
                 .containsIgnoringCase("sent a message instead")
-                .contains("call survey_feed again with max_records_per_stream over 4000");
+                .doesNotContain("max_records_per_stream")
+                .doesNotContain("To read more");
         final List<Map<String, Object>> last = messages(model.agentRequests().getLast());
         assertThat(String.valueOf(last.get(lastIndexOf(last, "tool")).get("content")))
-                .as("the deeper call, its form answered, surveyed the feed by the field chosen")
+                .as("the call with the field the user said in the chat surveyed the feed by it")
                 .contains("\"step\":\"source_types\"").doesNotContain("needs_source_type_field");
     }
 
