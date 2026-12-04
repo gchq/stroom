@@ -1037,7 +1037,8 @@ when the session ends (`McpWorkspaces`). The areas are:
   the edited text's are saved, so none is duplicated or left holding values the user took out. An unfinished earlier
   turn carried on (`ContextAssembler.turnSteps` with `laterTurn`) gives its steering messages' lists as notes too.
 * `/outputs/` - large tool results, files tools write with `out`, and the agent's own files; the only area the
-  agent can write.
+  agent can write. Files here can be offered to the user for download (`offer_downloads`); a write refused as the
+  chat is full lists the largest offered files.
 * `/documents/` - document content too large to give in full, saved by `read_document`,
   `document_documentation` and others under the document's UUID; read-only.
 * `/tabs/` - what the user saw in their attached tab when they asked, and `current_results` snapshots; read-only.
@@ -1150,6 +1151,77 @@ Deletes a file in `/outputs/`.
 
 * **Arguments**: `path`.
 * **Refuses**: a path outside `/outputs/`, or a file that isn't there.
+
+### `offer_downloads`
+
+Core · read-only · chat only · trusted · Classes: `OfferDownloadsTool`, `AiDownloads`, `DownloadConversion`,
+`DownloadNames`, `DownloadOffers`, `DownloadOffer`/`DownloadFile`/`DownloadSource`/`DownloadKind`
+(`stroom.ai.impl.downloads`); `stroom.ai.shared.AiDownloadMarkers`, `DownloadAiFilesRequest`
+(`stroom-core-shared`); in the chat, `AiDownloadCards` (`stroom.ai.client`)
+
+Offers files the agent produced to the user for download, as cards in the chat (decided by the user 2026-12-04, as
+ChatGPT does): until then a `run_stroomql` or `table` result lived only in the chat's workspace and the user could
+not get it. The offer is kept with the result (the TOOL_RESULT record's `downloads`), and the agent is given a
+marker, `[downloads:<id>]` (12 random hex digits), to put on a line of its own in its reply, where the chat shows a
+card per file (an icon, the name with its extension, its rows or sections, its size as it downloads, a download
+button) and, for two or more, Download all. The stored answer holds only the marker; "Copy as Markdown" and the
+chat's history download give the offer as a plain list of the files' names ("Files offered for download:" and a
+bullet each; `AiDownloadMarkers.asList`), and a marker whose offer isn't known shows "(Downloads not available.)".
+
+* **Arguments**: `files` (1 to 20), each `{path, name, as?}`, and an optional `bundle_name` (the zip's name,
+  default "Stroom AI downloads"). `path` is parsed with `WorkspacePath` and must be a file in `/outputs/` that is
+  there now (so `..`, `.`, percent-encoded, backslash and look-alike forms, and `/attachments/`, `/tabs/`,
+  `/documents/`, `/memories/`, are refused); a path listed twice is refused. `name` is descriptive ("Windows event
+  counts by hostname"); the tool makes it safe (`DownloadNames.sanitise`: path separators, control and format
+  characters and `\ : * ? " < > |` made spaces, runs of spaces one, leading dots and spaces and trailing ones
+  removed, 100 characters at most, "download" if nothing is left) and owns the extension (an extension the agent
+  put on is not repeated; any other stays part of the name); a name taken in the offer (ignoring case) becomes
+  "name (2).ext". No name: the file's own name without its extension.
+* **Kinds** (`DownloadConversion.kind`): `as` `table` (served as CSV; refused for a file that isn't a table) or
+  `document` (served as Markdown, `.md`); without `as`, a `.csv` or `.tsv` file, or a file that is only one
+  Markdown table (every non-blank line a row, the second the separator; e.g. a query's results), is a table;
+  `.json`, `.jsonl`, `.xml`, `.txt` (and `.xsl`, `.xslt`, `.xsd`) are served as they are with their own extension;
+  anything else is a document.
+* **Conversion** (streamed line by line, never held in memory; every file read as the workspace stores it, each
+  line ended with `\n`, so it reads the same on every node): a table to RFC 4180 CSV (`CSVPrinter`, CRLF, quoted
+  where needed), a Markdown table's cells with Stroom's `\|` escape undone (the only escape Stroom's writers use),
+  a CSV or TSV file's records written again (a file that can't be read as its format is refused). A document:
+  `[chart:<id>]` markers become their Mermaid blocks (`AiChartMarkers.expand`, from the chat's tool results); Stroom
+  links `](?action=...` are put on Stroom's public UI URL (`UriFactory.uiUri("")`); a reference to an `/outputs/`
+  file offered in the same offer (a bare path, a path in backticks, a link's target or text) becomes a relative
+  link to that file's download name (percent-encoded), the same whether the document is downloaded alone or in
+  the zip; other `/outputs/` paths are left as text and listed at the end ("Not included in this download: ...");
+  `[downloads:...]` markers are removed; fenced code blocks are left as they are. Sections are the headings
+  outside code blocks.
+* **The offer records**, per file: path, name, kind, the size of the file as it downloads (uncompressed, after
+  conversion: worked out by converting it to a counting stream), rows (tables, not the header) or sections
+  (documents), the SHA-256 of the stored file's lines, and its source document (UUID, type and name as they were;
+  none for a file the agent wrote itself). The result lists each file with its kind, rows or sections and size.
+* **Download** (`POST /ai/v1/downloadFiles`, `AskStroomAiResourceImpl.downloadFiles`, `AiDownloads.download`):
+  the request names the chat, the offer id and a file index or none for all; never a path. The offer is found in
+  that chat's own stored messages (an offer recorded for another chat is not served); only the chat's owner may
+  download (chats aren't shared); each file's recorded source, and the source the file has now, must still be one
+  the user can use (`SourceDocAccess`: Use for a data source, View otherwise), else it is refused naming it
+  ("you no longer have access to 'ACME-EVENTS', which it came from", or "couldn't be checked just now; try again");
+  a file removed, expired, or whose hash differs from the offer's is refused "No longer available: ask Stroom AI
+  again" (no frozen copies are kept). A refusal comes back as a `ResourceGeneration` with no key and an error
+  message, which the card shows. A file is converted into a `ResourceStore` temp file as `downloadChatHistory`'s
+  is; all of them into a zip named by the bundle, each entry converted as it is written. Each download is a Stroom
+  event (View: the chat, and per file its name, offer, path, size and sources; a refusal logged as a failure with
+  its reason).
+* **Chat full**: when a write is refused because the chat's workspace is full (`maxChatBytes`), the refusal also
+  lists the five largest files offered for download that are still there (name, size, path), so the user or agent
+  knows what to delete. Nothing is deleted for them: no automatic deletion, no remove button, no expiry beyond the
+  workspace's own retention (decided by the user).
+* **In the chat** (`AskStroomAiPresenter`): an answer's marker is kept on lines of its own through the Markdown
+  converter and its paragraph replaced by `AiDownloadCards.cards` (names escaped); icons are existing SVGs:
+  `table.svg` (CSV), `document/Documentation.svg` (Markdown), `pipeline/json.svg` (JSON, JSON Lines),
+  `pipeline/xml.svg` (XML), `pipeline/text.svg` (text), `file.svg` otherwise, `download.svg` on each button and
+  `pipeline/files.svg` on Download all. A click calls the endpoint and downloads the file as the chat's history
+  download does (`ExportFileCompleteUtil`), or shows the refusal on the card.
+* **Guidance**: one line in the chat's instructions: a result too large to show, or findings the user wants to
+  keep, are offered with `offer_downloads` and summarised in the answer, not written out as a long table; findings
+  go in a `.md` document.
 
 ## Data tools on workspace files
 
