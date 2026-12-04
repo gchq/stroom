@@ -530,7 +530,10 @@ public final class DraftMapping {
                                                           || text.startsWith(BYTE_ORDER_MARK + "[")
                 ? text.substring(BYTE_ORDER_MARK.length())
                 : text));
-        final Records read = recordsAsTheyAre(unmarked, given);
+        // The texts read as one sample: a text too short to show its field separators on its own (a part of one
+        // record) reads them as the others do (2026-12-04).
+        final Records read = StroomInput.together(List.copyOf(unmarked.values()), () ->
+                recordsAsTheyAre(unmarked, given));
         final String format = String.valueOf(read.info().get("format"));
         if (forEach == null || forEach.isBlank() || !(JSON_ARRAY.equals(format) || JSON_LINES.equals(format))
             || JsonValues.truthy(read.info().get("malformed_lines"))) {
@@ -631,7 +634,9 @@ public final class DraftMapping {
                 case SampleProfiler.XML, SampleProfiler.XML_FRAGMENTS -> elements.addAll(xmlElements(fmt, text));
                 default -> {
                     if (spec == null) {
-                        spec = SplitterDryRun.inferSpec(text).spec();
+                        // Inferred over all the texts, not the first alone (2026-12-04: a first text of one
+                        // record was read as a ',' header).
+                        spec = SplitterDryRun.inferSpec(List.copyOf(named.values())).spec();
                     }
                     if (spec != null) {
                         // Every record, not those spread over a long sample: a field only a few hold is still

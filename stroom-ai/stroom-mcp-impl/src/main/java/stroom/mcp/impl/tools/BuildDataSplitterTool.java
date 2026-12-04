@@ -244,8 +244,12 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         // One sentinel per build for a field separator, chosen across all the texts the first time (2026-12-02).
         final String build = SeparatorSentinels.buildOf(stringArg(call, BUILD_ARG),
                 plan.currentBuild(context));
-        return SeparatorSentinels.recording(buildRecords, build, feeds, List.copyOf(named.values()), () -> {
-            final Map<String, Object> result = new LinkedHashMap<>(build(call, context, named, streamIds));
+        final List<String> texts = List.copyOf(named.values());
+        return SeparatorSentinels.recording(buildRecords, build, feeds, texts, () -> {
+            // Every text read as one sample: one too short to show its field separators on its own reads them as
+            // the others do, as the pipeline's reader writes them (2026-12-04).
+            final Map<String, Object> result = new LinkedHashMap<>(StroomInput.together(texts, () ->
+                    build(call, context, named, streamIds)));
             final List<String> held = StroomInput.sentinelsInValues(named);
             if (!held.isEmpty()) {
                 result.put("sentinel_warnings", held);
@@ -274,7 +278,9 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         Map<String, Object> profiled = null;
         final SplitterSpec chosen;
         if (spec == null) {
-            final SplitterDryRun.Inferred inferred = infer(sample);
+            // Inferred over all the sample's texts, not the first alone (2026-12-04: a stream's first part of one
+            // record, its NULs taken out, gave a ',' header spec).
+            final SplitterDryRun.Inferred inferred = SplitterDryRun.inferSpec(read);
             if (inferred.spec() == null) {
                 return notInferred(context, inferred.profile(), saveAs, stringArg(call, BUILD_ARG));
             }
@@ -285,7 +291,7 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
         }
         final Optional<DataSplitterSchema.Crowded> crowded = DataSplitterSchema.crowded(SplitterXml.converter(chosen));
         if (crowded.isPresent()) {
-            throw new ToolRefusal(crowdedRefusal(chosen, crowded.get(), sample));
+            throw new ToolRefusal(crowdedRefusal(chosen, crowded.get(), read));
         }
         final Map<String, Object> result = new LinkedHashMap<>();
         final OptionalInt bufferSize = bufferSize(call, chosen, sample, others, streamIds, result);
@@ -393,7 +399,7 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
     // column, the dry run said every line parsed, and Stroom's schema error named only a line of the converter.
     private static String crowdedRefusal(final SplitterSpec spec,
                                          final DataSplitterSchema.Crowded crowded,
-                                         final String sample) {
+                                         final List<String> texts) {
         final String why = "The converter would put " + crowded.children() + " elements in one <"
                            + crowded.element() + ">, and Stroom's Data Splitter schema allows at most "
                            + DataSplitterSchema.MAX_CHILDREN + " in one element, so Stroom would refuse it. ";
@@ -401,9 +407,9 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
             return why + "Read the record with fewer named parts in one element. Positional columns (positional: "
                    + "true) are for a delimited record's own cells, not a body's.";
         }
-        final SplitterSpec inferred = sample == null
+        final SplitterSpec inferred = texts.isEmpty()
                 ? null
-                : SplitterDryRun.inferSpec(sample).spec();
+                : SplitterDryRun.inferSpec(texts).spec();
         if (inferred != null && "delimited".equals(inferred.kind()) && inferred.headerLine()) {
             return why + "The sample's first line names the columns: give header: true, which names any number of "
                    + "them from it.";
@@ -759,9 +765,5 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                                   + ToolText.repr(example) + "; or leave spec out and it is inferred from the "
                                   + "sample.");
         }
-    }
-
-    private static SplitterDryRun.Inferred infer(final String sample) {
-        return SplitterDryRun.inferSpec(sample);
     }
 }

@@ -25,6 +25,7 @@ import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -134,6 +135,12 @@ public final class SplitterDryRun {
     // A syslog record's structured data in brackets, read as a body where it holds the pairs (its message empty).
     private static final String BRACKETED = "(?s)^\\[(.*)\\]$";
     private static final String STRUCTURED = "structured";
+    // The formats of text read by no text converter: a sample of several texts in one of them is inferred from its
+    // first, as a joined sample isn't one document.
+    private static final Set<Object> CONVERTERLESS_FORMATS = Set.of(SampleProfiler.JSON_ARRAY,
+            SampleProfiler.JSON_OBJECT, SampleProfiler.XML, SampleProfiler.XML_FRAGMENTS);
+    // The records profiled to tell whether the first text is in one of them.
+    private static final int FORMAT_PROBE_RECORDS = 50;
     // White space between key=value pairs: any.
     private static final String WHITE_SPACE = "\\s";
     /// The variant of a header line giving the date of the lines after it.
@@ -1037,6 +1044,72 @@ public final class SplitterDryRun {
                 .build(), info);
     }
 
+    /// Infers a spec for a sample of several texts (a stream's parts, several streams), judged over all their lines
+    /// together: a text too short to tell its format (a part of one record) reads as the others do, its field
+    /// separators read as the pipeline's reader writes them ([StroomInput#together]). A later text's first line that
+    /// repeats the first text's (each file's header) is read once; where the texts read no one way together (files
+    /// of different headers), the spec is the text of the most lines'. A first text of JSON or XML, which needs no
+    /// text converter, is profiled alone, as [#inferSpec(String)] does.
+    ///
+    /// @param texts The texts, in order.
+    /// @return As [#inferSpec(String)].
+    public static Inferred inferSpec(final List<String> texts) {
+        final List<String> given = texts.stream().filter(Objects::nonNull).toList();
+        if (given.size() <= 1) {
+            return inferSpec(given.isEmpty()
+                    ? ""
+                    : given.getFirst());
+        }
+        return StroomInput.together(given, () -> {
+            final Object format = SampleProfiler.profile(given.getFirst(), FORMAT_PROBE_RECORDS).get("format");
+            if (CONVERTERLESS_FORMATS.contains(format)) {
+                return inferSpec(given.getFirst());
+            }
+            final Inferred together = inferSpec(joined(given));
+            if (together.spec() != null) {
+                return together;
+            }
+            // Texts that read no one way together (files of different headers, say): the text of the most lines,
+            // which tells its format best.
+            final String longest = given.stream()
+                    .max(Comparator.comparingLong(text -> text.chars().filter(c -> c == '\n').count()))
+                    .orElseThrow();
+            return inferSpec(longest);
+        });
+    }
+
+    // The texts' lines as one sample, a later text's first line left out where it repeats the first text's.
+    private static String joined(final List<String> texts) {
+        final String firstLine = firstLine(texts.getFirst());
+        final StringBuilder joined = new StringBuilder();
+        for (final String text : texts) {
+            String body = text;
+            if (joined.isEmpty()) {
+                joined.append(body);
+            } else {
+                if (firstLine != null && firstLine.equals(firstLine(body))) {
+                    final int end = body.indexOf('\n');
+                    body = end < 0
+                            ? ""
+                            : body.substring(end + 1);
+                }
+                joined.append(body);
+            }
+            if (!joined.isEmpty() && joined.charAt(joined.length() - 1) != '\n') {
+                joined.append('\n');
+            }
+        }
+        return joined.toString();
+    }
+
+    // A text's first line, or null for a text of none.
+    private static String firstLine(final String text) {
+        final List<String> lines = ToolText.nonBlankLines(text);
+        return lines.isEmpty()
+                ? null
+                : lines.getFirst();
+    }
+
     /// The key=value spec inferred for lines a profile found to be key=value pairs: as build_data_splitter infers
     /// it, so the profile can say which lines it wouldn't parse.
     ///
@@ -1068,6 +1141,23 @@ public final class SplitterDryRun {
         builder.singleQuotes(lines.subList(0, Math.min(50, lines.size())).stream()
                 .anyMatch(line -> line.contains("='")));
         return withWords(builder.build(), lines);
+    }
+
+    /// Whether delimited lines hold a quoted cell: one that starts and ends with a double quote, between delimiters
+    /// (or the line's ends). Quotes inside values that aren't quoted (`Report started - variant "DEFAULT"`) are no
+    /// sign of quoting: read with a quote character, such a value runs on and leaves content unmatched (seen
+    /// 2026-12-04).
+    ///
+    /// @param lines     The lines.
+    /// @param delimiter Their delimiter.
+    /// @return True if any line holds a quoted cell.
+    static boolean quotedCells(final List<String> lines, final String delimiter) {
+        final String between = delimiter == null || delimiter.isEmpty()
+                ? ","
+                : Pattern.quote(delimiter);
+        final Pattern quoted = Pattern.compile("(?:^|" + between + ")[ \\t]*\"[^\"]*+(?:\"\"[^\"]*+)*+\"[ \\t]*(?:"
+                                               + between + "|$)");
+        return lines.stream().anyMatch(line -> line.indexOf('"') >= 0 && quoted.matcher(line).find());
     }
 
     private static Inferred inferFormat(final String sample, final Map<String, Object> info) {
@@ -1104,8 +1194,8 @@ public final class SplitterDryRun {
         }
         if (delimited) {
             final boolean quotedNewlines = Boolean.TRUE.equals(info.get("quoted_newlines"));
-            final String quote = quotedNewlines || lines.subList(0, Math.min(50, lines.size())).stream()
-                    .anyMatch(line -> line.contains("\""))
+            final String quote = quotedNewlines || quotedCells(lines.subList(0, Math.min(50, lines.size())),
+                    (String) info.getOrDefault("delimiter", ","))
                     ? "\""
                     : null;
             final SplitterSpec.Builder builder = SplitterSpec.builder("delimited")
@@ -1615,8 +1705,12 @@ public final class SplitterDryRun {
     // sample as a spec's dry run spreads them, and the fields they hold. Kept for a few runs, as one check reads the
     // same sample several times.
     private static DryRun converterRun(final String converter, final String sample, final int maxRecords) {
+        // The sentinels in force are part of the key: they change how the sample reads.
+        final StroomInput.Sentinels inForce = StroomInput.inForce();
         final List<Object> key = List.of(converter.hashCode(), converter.length(), sample.hashCode(), sample.length(),
-                maxRecords);
+                maxRecords, inForce == null
+                        ? Map.of()
+                        : inForce.held());
         synchronized (CONVERTER_RUNS) {
             final DryRun kept = CONVERTER_RUNS.get(key);
             if (kept != null) {

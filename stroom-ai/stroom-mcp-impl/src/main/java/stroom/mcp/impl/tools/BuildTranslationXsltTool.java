@@ -1180,7 +1180,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             // Without the spec no record could be read, so nothing was checked: the rule for the rest went to the
             // user as "no sample records checked", logoffs and all. The spec is inferred, as build_data_splitter
             // does.
-            splitter = inferredSpec(samples.getFirst());
+            splitter = inferredSpec(samples);
             inferred = splitter != null;
             if (inferred) {
                 warnings.add("sample: read with the Data Splitter spec inferred from it (as build_data_splitter "
@@ -2371,9 +2371,10 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
-    private static SplitterSpec inferredSpec(final String sample) {
+    // Inferred over all the samples together, as build_data_splitter infers it.
+    private static SplitterSpec inferredSpec(final List<String> samples) {
         try {
-            return SplitterDryRun.inferSpec(sample).spec();
+            return SplitterDryRun.inferSpec(samples).spec();
         } catch (final ToolRefusal | IllegalArgumentException e) {
             return null;
         }

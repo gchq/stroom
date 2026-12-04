@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.sample;
 
+import stroom.ai.impl.tools.NulDelimitedFixtures;
 import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.workspace.PatternTimeoutException;
 import stroom.ai.impl.workspace.SafePattern;
@@ -675,5 +676,55 @@ class TestSplitterDryRun {
         assertThat(records).hasSize(9);
         assertThat(records).filteredOn(record -> "syslog".equals(record.get("variant"))).hasSize(6)
                 .allSatisfy(record -> assertThat(record).containsKeys("relay_host", "host", "user"));
+    }
+
+    @Test
+    void aSpecInferredFromTextsTogetherReadsAShortFirstTextAsTheOthers() {
+        // A stream's first part of one record (2026-12-04): alone, its NULs were taken out and a ',' header spec
+        // inferred from its message's commas.
+        final List<String> texts = List.of(NulDelimitedFixtures.part(0, 1, true),
+                NulDelimitedFixtures.part(1, 200, false), NulDelimitedFixtures.part(0, 2, true));
+
+        final SplitterSpec spec = SplitterDryRun.inferSpec(texts).spec();
+
+        assertThat(spec.kind()).isEqualTo("delimited");
+        assertThat(spec.delimiter()).isEqualTo("␀");
+        assertThat(spec.headerLine()).isFalse();
+        assertThat(spec.columns()).hasSize(15);
+        assertThat(spec.quote()).isNull();
+        final SplitterDryRun.DryRun first = StroomInput.together(texts, () ->
+                SplitterDryRun.dryRun(spec, texts.getFirst()));
+        assertThat(first.unmatchedLines()).isEmpty();
+        assertThat(first.records()).singleElement().satisfies(record -> {
+            assertThat(record).hasSize(15);
+            assertThat(record.get(spec.columns().getLast())).isEqualTo(NulDelimitedFixtures.ODD_MESSAGE);
+        });
+    }
+
+    @Test
+    void aQuoteIsInferredOnlyWhereValuesAreQuoted() {
+        // Quotes inside values that aren't quoted: read with a quote character, a value starting at one runs on
+        // to the next and leaves content unmatched.
+        final String unquoted = String.join("\n", "date,user,message,result",
+                "2026-12-01,alice,Report started - variant \"DEFAULT\" - 3 lines,ok",
+                "2026-12-01,bob,Logon failed - user locked \"try later\",fail",
+                "2026-12-02,carol,\"Quoted\" at the start of a word,ok",
+                "2026-12-02,dan,plain,ok") + "\n";
+        final String quoted = String.join("\n", "date,user,message,result",
+                "2026-12-01,alice,\"Head office, floor 2\",ok",
+                "2026-12-01,bob,\"Batch #42, approved\",ok",
+                "2026-12-02,carol,plain,ok") + "\n";
+
+        final SplitterSpec unquotedSpec = SplitterDryRun.inferSpec(unquoted).spec();
+        final SplitterSpec quotedSpec = SplitterDryRun.inferSpec(quoted).spec();
+
+        assertThat(unquotedSpec.quote()).isNull();
+        final SplitterDryRun.DryRun run = SplitterDryRun.dryRun(unquotedSpec, unquoted);
+        assertThat(run.unmatchedLines()).isEmpty();
+        assertThat(run.records()).hasSize(4).first().satisfies(record ->
+                assertThat(record).containsEntry("message", "Report started - variant \"DEFAULT\" - 3 lines"));
+        assertThat(quotedSpec.quote()).isEqualTo("\"");
+        assertThat(SplitterDryRun.dryRun(quotedSpec, quoted).records()).first().satisfies(record ->
+                assertThat(record).containsEntry("message", "Head office, floor 2"));
     }
 }

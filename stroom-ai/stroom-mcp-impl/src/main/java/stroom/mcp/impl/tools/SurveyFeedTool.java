@@ -3805,8 +3805,11 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 : partCount(streamId);
         List<Integer> chosen = PartSampler.spread(parts, limits.maxParts());
         final List<PartFetch> fetched = new ArrayList<>();
+        // The parts' heads, read first and split after, together: a part too short to show its field separators on
+        // its own (a part of one record) reads them as the stream's other parts do (2026-12-04).
+        final List<ReadPart> read = new ArrayList<>();
+        PartFetch unreadable = null;
         boolean timedOut = false;
-        RecordSplitter.Detected detected = null;
         for (int i = 0; i < chosen.size(); i++) {
             final int part = chosen.get(i);
             if (timeIsUp() && !(i == 0 && peekedHead != null)) {
@@ -3827,7 +3830,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             } catch (final StreamReadException e) {
                 // A feed's oldest streams are read too, and the likeliest to be on a volume Stroom can no longer
                 // read: said for that stream, the rest of the survey still made.
-                fetched.add(PartFetch.unreadable(part, "Stroom couldn't read it: " + e.getMessage()));
+                unreadable = PartFetch.unreadable(part, "Stroom couldn't read it: " + e.getMessage());
                 break;
             }
             if (head.parts() > parts) {
@@ -3862,10 +3865,40 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final long headRecords = sampled.bytesThrough() >= 0
                     ? sampled.recordsThrough()
                     : head.text().chars().filter(c -> c == '\n').count();
+            read.add(new ReadPart(part, head, sampled, headBytes, headRecords, most));
+        }
+        final int partCount = parts;
+        final RecordSplitter.Detected detected = StroomInput.together(read.stream().map(one -> one.head().text())
+                .toList(), () -> splitParts(streamId, partCount, read, known, limits, scoped, shapes, observer,
+                fetched));
+        if (unreadable != null) {
+            fetched.add(unreadable);
+        }
+        return new StreamFetch(parts, chosen, fetched, timedOut, detected);
+    }
+
+    // The parts read (fetchStream) split into records, each added to fetched: the line format the first split by,
+    // or null.
+    private RecordSplitter.Detected splitParts(final long streamId,
+                                               final int parts,
+                                               final List<ReadPart> read,
+                                               final RecordSplitter.Detected known,
+                                               final Limits limits,
+                                               final boolean scoped,
+                                               final Shapes shapes,
+                                               final Shapes.RecordObserver observer,
+                                               final List<PartFetch> fetched) {
+        RecordSplitter.Detected detected = null;
+        for (final ReadPart one : read) {
+            final int part = one.part();
+            final RawHead head = one.head();
+            final Sampled sampled = one.sampled();
+            final long headBytes = one.headBytes();
+            final long headRecords = one.headRecords();
             final RecordSplitter.Split split;
             try {
                 // More than are read, so those read can be spread over them (see mergeStream).
-                split = RecordSplitter.splitFor(head.text(), most, head.truncated(), known);
+                split = RecordSplitter.splitFor(head.text(), one.most(), head.truncated(), known);
             } catch (final RuntimeException e) {
                 // A part this detector cannot split.
                 fetched.add(new PartFetch(part, head.truncated(), headBytes, headRecords, sampled.leftOut(),
@@ -3885,7 +3918,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     StroomInput.sentinelsInValues(Map.of(named, head.text())),
                     prepared(split.chunk(), head.truncated(), limits, scoped, shapes, observer)));
         }
-        return new StreamFetch(parts, chosen, fetched, timedOut, detected);
+        return detected;
     }
 
     // A part read as its whole events at once where it is a JSON array cut by the read, as a head cut so would be
@@ -5614,6 +5647,12 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                            long recordsThrough,
                            List<Long> leftOut,
                            List<String> notes) {
+
+    }
+
+    // A part's head as read (fetchStream), before it is split: the part, its head, how it was sampled, where it ends
+    // (bytes), the records it read through, and the most records to split from it.
+    private record ReadPart(int part, RawHead head, Sampled sampled, long headBytes, long headRecords, int most) {
 
     }
 

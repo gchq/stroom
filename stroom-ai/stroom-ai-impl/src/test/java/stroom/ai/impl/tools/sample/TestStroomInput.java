@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.sample;
 
+import stroom.ai.impl.tools.NulDelimitedFixtures;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -251,5 +253,32 @@ class TestStroomInput {
                 .containsExactly(tuple(0x00, 0x241F),
                         tuple(0x1f, 0x2400));
         assertThat(sentinels.chosen()).containsExactly(Map.entry(0x1f, 0x2400));
+    }
+
+    @Test
+    void aShortTextReadsTheSentinelInForceAsThePipelinesReaderWritesIt() {
+        // A stream's first part of one record (2026-12-04): alone, its NULs can't be told to separate fields, and
+        // were taken out, the fields running together. The pipeline's reader writes the sentinel for every NUL.
+        final String shortPart = NulDelimitedFixtures.part(0, 1, true);
+        final StroomInput.Sentinels sentinels = new StroomInput.Sentinels(Map.of(0x00, 0x2400));
+
+        final String parsed = StroomInput.within(sentinels, () -> StroomInput.asParsed(shortPart));
+
+        assertThat(parsed).startsWith("20261201␀000000␀sapprd00_PRD_00␀100␀USER0000␀")
+                .endsWith("␀" + NulDelimitedFixtures.ODD_MESSAGE + "\n");
+    }
+
+    @Test
+    void textsReadTogetherJudgeTheSeparatorOverAllTheirLines() {
+        // Outside a build: the short part read beside the others, as one sample.
+        final String shortPart = NulDelimitedFixtures.part(0, 1, true);
+        final String longPart = NulDelimitedFixtures.part(1, 200, false);
+
+        final String parsed = StroomInput.together(List.of(shortPart, longPart), () ->
+                StroomInput.asParsed(shortPart));
+
+        assertThat(parsed).startsWith("20261201␀000000␀sapprd00_PRD_00␀");
+        // Alone, as before: nothing tells the NULs separate fields.
+        assertThat(StroomInput.asParsed(shortPart)).startsWith("20261201000000sapprd00_PRD_00");
     }
 }

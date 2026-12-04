@@ -40,7 +40,9 @@ import java.util.function.Supplier;
 /// Stroom does; where one stands between fields, a space in its place reads them.
 ///
 /// Within a build, one sentinel serves every text ([#within]): the one the build recorded for the separator, else
-/// the first chosen in the work in hand, as the pipeline's one reader writes it for every stream.
+/// the first chosen in the work in hand, as the pipeline's one reader writes it for every stream; and it is read so in
+/// every text that holds the separator, however short ([#together] judges texts read as one sample over all their
+/// lines).
 public final class StroomInput {
 
     /// The Unicode block a sentinel is taken from: Control Pictures, printable, XML 1.0-valid, in the BMP and no
@@ -136,6 +138,25 @@ public final class StroomInput {
         }
     }
 
+    /// Does work reading texts as one sample: which characters separate fields is judged over all their lines
+    /// together, not text by text, so a text too short to tell on its own (a part of one record) reads its separators
+    /// as the rest do, as the pipeline's one reader writes the sentinel for every stream. Within sentinels in force
+    /// ([#within]), those serve; else the work has its own.
+    ///
+    /// @param texts The texts the work reads.
+    /// @param work  The work.
+    /// @param <T>   The type of the result.
+    /// @return The work's result.
+    public static <T> T together(final List<String> texts, final Supplier<T> work) {
+        final Sentinels sentinels = IN_FORCE.get() == null
+                ? new Sentinels(Map.of())
+                : IN_FORCE.get();
+        return within(sentinels, () -> {
+            separators(texts);
+            return work.get();
+        });
+    }
+
     /// Tells, by shape, which of the characters Stroom's parser takes out separate fields: in most lines, a steady
     /// count per line, with fields on either side. Each gets a sentinel absent from every text: the Control Picture
     /// of the character first (␀ for NUL, ␟ for US), then the block's others; within sentinels in force ([#within]),
@@ -207,6 +228,16 @@ public final class StroomInput {
         final Set<Integer> taken = new HashSet<>(pinned.values());
         for (final Map.Entry<Integer, Integer> entry : removed.entrySet()) {
             final int c = entry.getKey();
+            final Integer inForce = pinned.get(c);
+            if (inForce != null) {
+                // The pipeline's reader writes the sentinel for every one, whatever this text's shape: a part of a
+                // record or two can't show a separator on its own (seen 2026-12-04: its fields ran together). Kept
+                // even where the values hold it: said, not changed.
+                final Shape shape = shape(lines, c);
+                found.add(new Separator(c, entry.getValue(), shape.lines(), shape.perLine(), inForce,
+                        holds(texts, inForce)));
+                continue;
+            }
             final Optional<Integer> sentinel = sentinel(c, texts, taken);
             Shape shape = shape(lines, c);
             // Confirmed by the profile: read with the sentinel in its place, the text is delimited by it. A
@@ -222,13 +253,6 @@ public final class StroomInput {
                     continue;
                 }
                 shape = ofParts.get();
-            }
-            final Integer inForce = pinned.get(c);
-            if (inForce != null) {
-                // The sentinel in force, even where the values hold it: said, not changed.
-                found.add(new Separator(c, entry.getValue(), shape.lines(), shape.perLine(), inForce,
-                        holds(texts, inForce)));
-                continue;
             }
             if (sentinel.isEmpty()) {
                 unresolved.add(c);

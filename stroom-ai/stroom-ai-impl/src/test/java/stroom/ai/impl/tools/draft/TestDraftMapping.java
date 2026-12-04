@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.GoldenFiles;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.NulDelimitedFixtures;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DataNames;
@@ -1968,5 +1969,22 @@ class TestDraftMapping extends DraftFixtures {
         final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
         JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
         return entries.stream().filter(entry -> field.equals(entry.get("field"))).toList();
+    }
+
+    @Test
+    void aShortFirstTextIsReadAsTheOthersItsFieldsSeparate() {
+        // The catalogue's evidence (2026-12-04): the spec inferred from the first text, a one-record part, read its
+        // NUL-separated fields run together as col1 and split its message at the commas.
+        final Map<String, String> named = new LinkedHashMap<>();
+        named.put("stream 1", NulDelimitedFixtures.part(0, 1, true));
+        named.put("stream 2", NulDelimitedFixtures.part(1, 200, false));
+        named.put("stream 3", NulDelimitedFixtures.part(0, 2, true));
+
+        final DraftMapping.Records records = DraftMapping.records(named, null);
+
+        assertThat(records.records()).hasSize(203).allSatisfy(record -> assertThat(record).hasSize(15));
+        assertThat(records.records().getFirst()).containsEntry("col1", "20261201")
+                .containsValue(NulDelimitedFixtures.ODD_MESSAGE);
+        assertThat(records.spec().delimiter()).isEqualTo("␀");
     }
 }

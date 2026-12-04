@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.NulDelimitedFixtures;
 import stroom.ai.impl.tools.draft.SplitterXml;
 import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.sample.RecordLengths;
@@ -629,6 +630,13 @@ class TestBuildDataSplitterTool {
         return map;
     }
 
+    private static Map<String, String> orderedOf(final String k1, final String v1, final String k2, final String v2,
+                                                 final String k3, final String v3) {
+        final Map<String, String> map = orderedOf(k1, v1, k2, v2);
+        map.put(k3, v3);
+        return map;
+    }
+
     @SuppressWarnings("unchecked")
     // A Data Splitter of one record a line.
     private static String lines() {
@@ -688,5 +696,30 @@ class TestBuildDataSplitterTool {
                 .containsEntry("host", "ns-gw01").containsEntry("cef_name", "APPFW_SQL")
                 .containsEntry("src", "203.0.113.16");
         assertThat(run.records().getLast()).containsEntry("program", "sshd").containsEntry("pid", "6522");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aShortFirstStreamIsReadAsTheOthersAreItsSeparatorsTheirs() {
+        // 2026-12-04: the first stream's first part held one record; alone, its NULs were taken out, a ',' header
+        // spec was inferred from its message, and an explicit ␀ spec found its line matched nothing.
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L, 8L, 9L))).thenReturn(new SampleStreamTexts.Texts(
+                orderedOf("stream 7", NulDelimitedFixtures.part(0, 1, true), "stream 8",
+                        NulDelimitedFixtures.part(1, 200, false), "stream 9", NulDelimitedFixtures.part(0, 2, true)),
+                List.of()));
+        final List<String> columns = IntStream.rangeClosed(1, 15).mapToObj(i -> "col" + i).toList();
+
+        final Map<String, Object> inferred = world.call(tool, Map.of("stream_ids", List.of(7, 8, 9)));
+        final Map<String, Object> given = world.call(tool, Map.of("stream_ids", List.of(7, 8, 9), "spec",
+                Map.of("kind", "delimited", "delimiter", "␀", "header", columns), "save_as", "ERP-SPLITTER",
+                "build", "erp-v1"));
+
+        assertThat((Map<String, Object>) inferred.get("spec")).containsEntry("delimiter", "␀")
+                .doesNotContainKey("quote").doesNotContainEntry("header", true);
+        assertThat((Map<String, Object>) inferred.get("stroom_check")).containsEntry("matches", true)
+                .containsEntry("records", 203);
+        assertThat(given.getOrDefault("unmatched_count", 0)).isEqualTo(0);
+        assertThat((Map<String, Object>) given.get("stroom_check")).containsEntry("matches", true);
+        assertThat(given).containsKey("saved").doesNotContainKey("not_saved");
     }
 }
