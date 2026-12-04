@@ -158,6 +158,7 @@ appConfig:
       maxKeptPagesBytes: 1073741824
       maxLinesPerRead: 500
       maxQueryLength: 10000
+      maxQueryResultFileBytes: 67108864
       maxQueryRows: 10000
       maxStreamStoreReads: 500
       maxToolArgumentBytes: 1048576

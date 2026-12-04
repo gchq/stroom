@@ -172,6 +172,19 @@ public final class SessionWorkspace {
         return fileId;
     }
 
+    /// Writes the results of a query (see [ChatWorkspace#writeQueryResult]).
+    ///
+    /// @param path          Where to write it; must be in a writable area.
+    /// @param content       A file holding the results.
+    /// @param sourceDocUuid The UUID of the data source the results came from, or null.
+    /// @return The file's id.
+    public int writeQueryResult(final WorkspacePath path, final Path content, final String sourceDocUuid) {
+        final int fileId = workspace.writeQueryResult(chatId, path, content, sourceDocUuid);
+        written.add(path);
+        release(path);
+        return fileId;
+    }
+
     /// Writes a page a population screen keeps for a re-screen (see [ChatWorkspace#writeKeptPage]).
     ///
     /// @param path    Where to write it; must be in a population screen's pages folder.

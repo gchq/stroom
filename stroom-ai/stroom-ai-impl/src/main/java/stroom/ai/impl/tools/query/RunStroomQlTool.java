@@ -657,7 +657,8 @@ public class RunStroomQlTool extends AbstractWorkspaceTool {
                     return zone.inZone(cell);
                 });
             }
-            workspace.write(out, resourceStore.getTempFile(resourceKey), sourceDocUuid);
+            // Held to the query results' file cap, so a query that groups can write all its rows.
+            workspace.writeQueryResult(out, resourceStore.getTempFile(resourceKey), sourceDocUuid);
         } finally {
             resourceStore.deleteTempFile(resourceKey);
         }

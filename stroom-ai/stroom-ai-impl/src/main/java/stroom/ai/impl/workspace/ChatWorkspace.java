@@ -200,6 +200,26 @@ public class ChatWorkspace {
         return store(chatId, path, content, sourceDocUuid);
     }
 
+    /// Writes the results of a query (run_stroomql), replacing any file already at the path: as [#write(int,
+    /// WorkspacePath, Path, String)], held to `maxQueryResultFileBytes` in place of `maxFileBytes` where that is
+    /// larger, so a query that groups can write up to `maxGroupedQueryRows` rows. The chat's and the user's caps
+    /// still apply.
+    ///
+    /// @param chatId        The chat.
+    /// @param path          Where to write it; must be in a writable area.
+    /// @param content       A file holding the results.
+    /// @param sourceDocUuid The UUID of the data source the results came from, or null.
+    /// @return The file's id.
+    public int writeQueryResult(final int chatId,
+                                final WorkspacePath path,
+                                final Path content,
+                                final String sourceDocUuid) {
+        checkWritable(path);
+        final AiWorkspaceConfig limits = limits();
+        return store(chatId, path, content, sourceDocUuid, AiAttachmentType.WORKSPACE_FILE,
+                Math.max(limits.getMaxFileBytes(), limits.getMaxQueryResultFileBytes()));
+    }
+
     /// Writes a page a population screen keeps for a re-screen, replacing any already at the path (decided by the user
     /// 2026-11-27): held apart from the chat's and the user's caps (`maxChatBytes`, `maxUserBytes`), as the screen
     /// caps the pages it keeps on its own (`maxKeptPagesBytes`); the file cap still applies. Only a path in a
@@ -335,6 +355,16 @@ public class ChatWorkspace {
                       final Path content,
                       final String sourceDocUuid,
                       final AiAttachmentType type) {
+        return store(chatId, path, content, sourceDocUuid, type, limits().getMaxFileBytes());
+    }
+
+    // As above, with the largest the file may be.
+    private int store(final int chatId,
+                      final WorkspacePath path,
+                      final Path content,
+                      final String sourceDocUuid,
+                      final AiAttachmentType type,
+                      final long maxFileBytes) {
         final long size;
         try {
             size = Files.size(content);
@@ -347,7 +377,7 @@ public class ChatWorkspace {
             throw new WorkspaceException(path + " is a page a population screen keeps for a re-screen, written "
                                          + "only by the screen. Write to another path.");
         }
-        checkLimits(chatId, existing.orElse(null), size);
+        checkLimits(chatId, existing.orElse(null), size, maxFileBytes);
         if (existing.isPresent()) {
             workspaceStore.replaceContent(existing.get(), path.path(), sourceDocUuid, content);
             LOGGER.debug(() -> "Replaced " + path + " in chatId=" + chatId);
@@ -400,8 +430,16 @@ public class ChatWorkspace {
 
     /// @throws WorkspaceException if writing a file of the size would go over a limit.
     void checkLimits(final int chatId, final Integer replacingFileId, final long newSize) {
+        checkLimits(chatId, replacingFileId, newSize, limits().getMaxFileBytes());
+    }
+
+    // As above, with the largest the file may be.
+    private void checkLimits(final int chatId,
+                             final Integer replacingFileId,
+                             final long newSize,
+                             final long maxFileBytes) {
         final AiWorkspaceConfig limits = limits();
-        checkFileLimit(newSize);
+        checkFileLimit(newSize, maxFileBytes);
         final long replacing = replacingFileId != null
                 ? workspaceDao.getSize(replacingFileId)
                 : 0;
@@ -424,10 +462,13 @@ public class ChatWorkspace {
 
     // The file cap, which every file is held to.
     private void checkFileLimit(final long newSize) {
-        final AiWorkspaceConfig limits = limits();
-        if (newSize > limits.getMaxFileBytes()) {
+        checkFileLimit(newSize, limits().getMaxFileBytes());
+    }
+
+    private static void checkFileLimit(final long newSize, final long maxFileBytes) {
+        if (newSize > maxFileBytes) {
             throw new WorkspaceException("The file would be " + newSize + " bytes, but files may be at most "
-                                         + limits.getMaxFileBytes() + " bytes. Write less, e.g. filter or "
+                                         + maxFileBytes + " bytes. Write less, e.g. filter or "
                                          + "summarise the data first.");
         }
     }

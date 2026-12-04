@@ -64,6 +64,7 @@ import stroom.security.api.SecurityContext;
 import stroom.test.common.util.db.DbTestModule;
 import stroom.test.common.util.db.DbTestUtil;
 import stroom.util.io.TempDirProvider;
+import stroom.util.json.JsonUtil;
 import stroom.util.shared.ErrorMessage;
 import stroom.util.shared.ResourceGeneration;
 import stroom.util.shared.ResourceKey;
@@ -83,6 +84,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatcher;
 import org.mockito.Mockito;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -93,6 +96,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestDataPipelineTools {
 
@@ -555,6 +559,69 @@ class TestDataPipelineTools {
         Mockito.clearInvocations(queryService);
         run(tool, "{\"query\":\"from x select a\"}");
         Mockito.verify(queryService, Mockito.atLeastOnce()).search(Mockito.any());
+    }
+
+    @Test
+    void aQueryResultMayBeLargerThanOtherFilesUpToTheQueryResultCap() throws Exception {
+        final QueryService queryService = Mockito.mock(QueryService.class);
+        final ResourceStore resourceStore = Mockito.mock(ResourceStore.class);
+        final QueryKey queryKey = new QueryKey("q1");
+        Mockito.when(queryService.getReferencedDataSource(Mockito.anyString()))
+                .thenReturn(Optional.of(new DocRef("View", "view-uuid")));
+        Mockito.when(queryService.search(Mockito.any())).thenReturn(response(queryKey, true, null));
+        final ResourceKey resourceKey = new ResourceKey("k", "results.md");
+        Mockito.when(queryService.downloadSearchResults(Mockito.any()))
+                .thenReturn(new ResourceGeneration(resourceKey, List.of()));
+        final Path results = tempDir.resolve("results.md");
+        final String table = "| Host | N |\n| --- | --- |\n| fw1 | 3 |\n| fw2 | 5 |\n";
+        Mockito.when(resourceStore.getTempFile(resourceKey)).thenAnswer(invocation -> {
+            if (!Files.exists(results)) {
+                Files.writeString(results, table);
+            }
+            return results;
+        });
+        final RunStroomQlTool tool = new RunStroomQlTool(workspace, () -> queryService,
+                () -> Mockito.mock(StroomQlSources.class), () -> resourceStore, Mockito.mock(AgentSearches.class));
+        Mockito.when(injectorSecurityContext.hasDocumentPermission(Mockito.any(), Mockito.any())).thenReturn(true);
+        final String query = "{\"query\":\"from \\\"My View\\\" group by Host select Host, count() as N\","
+                             + "\"out\":\"/outputs/hosts.md\"}";
+
+        // Over the file cap of other writes, within the query results' cap.
+        aiConfig = new AiConfig(null, null, null, null, null, null, null, null, null,
+                JsonUtil.readValue("{\"maxFileBytes\": 40, \"maxQueryResultFileBytes\": 4096}",
+                        AiWorkspaceConfig.class), null, null, null, null, null, null, null, null);
+        assertThat(run(tool, query)).startsWith("Ran the query. The results are in /outputs/hosts.md.");
+        assertThatThrownBy(() -> workspace.write(chatId, WorkspacePath.parse("/outputs/copy.md"), table, null))
+                .hasMessageContaining("files may be at most 40 bytes");
+
+        // Over the query results' cap too.
+        aiConfig = new AiConfig(null, null, null, null, null, null, null, null, null,
+                JsonUtil.readValue("{\"maxFileBytes\": 20, \"maxQueryResultFileBytes\": 40}",
+                        AiWorkspaceConfig.class), null, null, null, null, null, null, null, null);
+        Files.deleteIfExists(results);
+        assertThat(run(tool, query)).startsWith("Error: The file would be").contains("files may be at most 40 bytes");
+    }
+
+    @Test
+    void aMillionRowQueryResultIsStoredAndReadBackInChunks() throws IOException {
+        // A grouped result at maxGroupedQueryRows: about 36 MB, over maxFileBytes, within maxQueryResultFileBytes.
+        final Path results = tempDir.resolve("million.md");
+        try (final BufferedWriter writer = Files.newBufferedWriter(results)) {
+            writer.write("| Host | N |\n| --- | --- |\n");
+            for (int i = 0; i < 1_000_000; i++) {
+                writer.write("| host-" + i + ".example.com | " + (i % 997) + " |\n");
+            }
+        }
+        assertThat(Files.size(results)).isGreaterThan(new AiWorkspaceConfig().getMaxFileBytes());
+        final WorkspacePath path = WorkspacePath.parse("/outputs/queries/million.md");
+
+        workspace.writeQueryResult(chatId, path, results, null);
+        // Read back from the database, as another node would.
+        workspaceStore.deleteLocalCopy(workspace.find(chatId, path).orElseThrow());
+
+        assertThat(workspace.readLines(chatId, path, 1_000_001, 5))
+                .containsExactly("| host-999999.example.com | " + (999_999 % 997) + " |");
+        assertThat(Files.size(workspace.localFile(chatId, path))).isEqualTo(Files.size(results));
     }
 
     private PipelineTool pipeline() {
