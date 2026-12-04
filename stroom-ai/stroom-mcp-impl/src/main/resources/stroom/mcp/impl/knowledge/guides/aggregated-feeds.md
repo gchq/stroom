@@ -67,6 +67,10 @@ At promotion the survey doc always stays in the build (nobody is asked); the reg
 
 ## The source types step
 
+In a build with a sample, the survey first counts the source type field over the whole sample (the census: no
+shapes or kinds yet, a call at a time until it says complete); record_source_types waits for it, then lists every
+value, rare ones flagged. The survey then reads the sample for the chosen group.
+
 `record_source_types build= feed=` in two rounds, as `promote_build` is:
 
 1. The first call profiles each source type from the survey (size, message formats, fields, kinds, levels, signals

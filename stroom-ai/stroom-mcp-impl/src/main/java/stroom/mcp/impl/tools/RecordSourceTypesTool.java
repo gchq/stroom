@@ -179,7 +179,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 .name(NAME)
                 .description("The source types step of an aggregated feed (one whose records come from several "
                              + "sources, told apart by one field the survey confirmed with the user). The first "
-                             + "call profiles each source type from the build's survey (size, message formats, "
+                             + "call lists every source type the survey's census of the sample found (rare ones "
+                             + "flagged), profiled from the build's survey (size, message formats, "
                              + "fields, kinds, levels, signals of an audit trail or operational traffic, a "
                              + "suggested category) and returns a table to show the user (needs_review). Called "
                              + "again with reviewed=<its review_id> and group=<a name you suggest>, the user chooses "
