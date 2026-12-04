@@ -69,6 +69,8 @@ public final class RecordSplitter {
     private static final String RECORDS_PLACE = "{records}";
     // The lines profiled to tell whether a part's lines read as an earlier part's did.
     private static final int PROBE_LINES = 200;
+    // Fewer lines than this are too few for a profile to tell their own delimiter surely.
+    private static final int SHORT_LINES = 10;
     // The settings of a line format's profile that its records are split by: those of a later part's must be the
     // same for it to be split by the earlier part's.
     private static final List<String> SPLIT_SETTINGS = List.of(SplitterSpec.CONTINUATION, "record_start",
@@ -163,7 +165,7 @@ public final class RecordSplitter {
                         longerThanRead(trimmed)), null);
             }
         }
-        if (known != null && fits(lines, known)) {
+        if (known != null && (fits(lines, known) || cellsAsKnown(lines, known))) {
             try {
                 return new Split(splitLines(lines, known.info(), maxRecords, truncated), known);
             } catch (final RuntimeException e) {
@@ -204,6 +206,19 @@ public final class RecordSplitter {
             }
         }
         return true;
+    }
+
+    // Whether lines too few to profile surely are cells of an earlier part's headerless delimited lines: each holds
+    // its delimiter between as many cells. Seen 2026-12-04: a NUL-separated part of two records profiled as ','
+    // (its messages' commas), and its fields ran together.
+    private static boolean cellsAsKnown(final List<String> lines, final Detected known) {
+        if (lines.isEmpty() || lines.size() >= SHORT_LINES || !DELIMITED.equals(known.format())
+            || Boolean.TRUE.equals(known.info().get("has_header")) || known.info().get("header_directive") != null
+            || !(known.info().get("delimiter") instanceof final String delimiter) || delimiter.isEmpty()
+            || !(known.info().get("columns") instanceof final List<?> columns) || columns.size() < 2) {
+            return false;
+        }
+        return lines.stream().allMatch(line -> line.split(Pattern.quote(delimiter), -1).length == columns.size());
     }
 
     // Said of a head that holds no whole record: its first line runs past the read.

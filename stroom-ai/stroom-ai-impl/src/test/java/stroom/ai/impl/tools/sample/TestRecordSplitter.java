@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.sample;
 
+import stroom.ai.impl.tools.NulDelimitedFixtures;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -571,5 +573,25 @@ class TestRecordSplitter {
 
         assertThat(split.chunk().format()).isEqualTo(RecordSplitter.JSON_ARRAY);
         assertThat(split.detected()).isNull();
+    }
+
+    @Test
+    void aPartTooShortToProfileIsReadAsAnEarlierPartsHeaderlessCells() {
+        // 2026-12-04: a NUL-separated part of two records, its separators read, profiled as ',' (its messages'
+        // commas) and not as the earlier parts' format: the census counted its records as of no source type.
+        final String two = NulDelimitedFixtures.part(0, 2, true);
+        final String earlier = NulDelimitedFixtures.part(1, 200, false);
+
+        final RecordSplitter.Split split = StroomInput.together(List.of(two, earlier), () -> RecordSplitter.splitFor(
+                two, 1000, false, RecordSplitter.splitFor(earlier, 1000, false, null).detected()));
+
+        assertThat(split.chunk().parsed()).hasSize(2).allSatisfy(record -> assertThat(record).hasSize(15));
+        assertThat(split.chunk().parsed().getFirst()).containsEntry("col10", "Logon")
+                .containsEntry("col15", NulDelimitedFixtures.ODD_MESSAGE);
+        // Lines of another shape are profiled as their own.
+        final RecordSplitter.Split other = StroomInput.together(List.of(two, earlier), () -> RecordSplitter.splitFor(
+                "a,b\nc,d\n", 1000, false, RecordSplitter.splitFor(earlier, 1000, false, null).detected()));
+        assertThat(other.chunk().records()).hasSize(2);
+        assertThat(other.chunk().parsed().getFirst()).hasSize(2);
     }
 }

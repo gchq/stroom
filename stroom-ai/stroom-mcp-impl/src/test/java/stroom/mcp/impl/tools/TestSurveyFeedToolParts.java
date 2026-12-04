@@ -191,6 +191,11 @@ class TestSurveyFeedToolParts {
         assertThat(result.get("records_read")).isEqualTo(2603);
         // Its fields kept apart: no record read with them run together.
         assertThat(String.valueOf(result.get("shapes"))).doesNotContain("20261201000000sapprd");
+        // Read first, a stream whose first part holds two records: that part read as its other parts are.
+        final Map<String, Object> reversed = json(call("{\"stream_ids\": [13, 12, 11]}"));
+        assertThat(reversed.get("records_read")).isEqualTo(2603);
+        assertThat(String.valueOf(reversed.get("shapes"))).doesNotContain("20261201000000sapprd")
+                .doesNotContain("=terminal WS-9");
     }
 
     private static String events(final int part) {

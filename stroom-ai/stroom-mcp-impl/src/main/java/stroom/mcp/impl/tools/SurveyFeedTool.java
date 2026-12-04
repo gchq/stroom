@@ -3889,6 +3889,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                                                final Shapes.RecordObserver observer,
                                                final List<PartFetch> fetched) {
         RecordSplitter.Detected detected = null;
+        final RecordSplitter.Detected splitBy = known != null
+                ? known
+                : longestPartsFormat(read);
         for (final ReadPart one : read) {
             final int part = one.part();
             final RawHead head = one.head();
@@ -3898,7 +3901,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             final RecordSplitter.Split split;
             try {
                 // More than are read, so those read can be spread over them (see mergeStream).
-                split = RecordSplitter.splitFor(head.text(), one.most(), head.truncated(), known);
+                split = RecordSplitter.splitFor(head.text(), one.most(), head.truncated(), splitBy);
             } catch (final RuntimeException e) {
                 // A part this detector cannot split.
                 fetched.add(new PartFetch(part, head.truncated(), headBytes, headRecords, sampled.leftOut(),
@@ -3919,6 +3922,25 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     prepared(split.chunk(), head.truncated(), limits, scoped, shapes, observer)));
         }
         return detected;
+    }
+
+    // The line format of the stream's part of the most records, for its other parts to be split by where they read
+    // so (a part too short to tell its own, 2026-12-04: a NUL-separated part of two records profiled as ','); null
+    // for a stream of one part, or one whose part can't be split.
+    private static RecordSplitter.Detected longestPartsFormat(final List<ReadPart> read) {
+        if (read.size() < 2) {
+            return null;
+        }
+        final ReadPart longest = read.stream()
+                .max(Comparator.comparingLong(ReadPart::headRecords))
+                .orElseThrow();
+        try {
+            return RecordSplitter.splitFor(longest.head().text(), longest.most(), longest.head().truncated(), null)
+                    .detected();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The longest part wasn't split: {}", e.getMessage()));
+            return null;
+        }
     }
 
     // A part read as its whole events at once where it is a JSON array cut by the read, as a head cut so would be
