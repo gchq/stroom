@@ -1040,8 +1040,9 @@ class TestContextAssembler {
         // points to the guide, which holds the facts (the user, 2026-11-21).
         assertThat(ContextAssembler.TOOL_GUIDANCE)
                 .contains("- Combining data from two places, or \"X, then Y, within N\": get_instructions "
-                          + "guide=joins (StroomQL joins, sequence_query in the sequences group); let Stroom match "
-                          + "over all the rows, never by reading them.\n")
+                          + "guide=joins (StroomQL joins, sequence_query in the sequences group; a user's activity "
+                          + "over time: activity_timeline in the timelines group); let Stroom match over all the "
+                          + "rows, never by reading them.\n")
                 .doesNotContain("For \"X, then Y\" questions");
     }
 
@@ -1057,8 +1058,17 @@ class TestContextAssembler {
         // The pointer to the joins guide stays, without the tool.
         assertThat(without).doesNotContain("sequence_query").doesNotContain("sequences")
                 .isEqualTo(prompt.replace(ContextAssembler.SEQUENCE_GUIDANCE, ""))
-                .contains("get_instructions guide=joins (StroomQL joins); let Stroom match");
+                .contains("get_instructions guide=joins (StroomQL joins; a user's activity over time: "
+                          + "activity_timeline in the timelines group); let Stroom match");
         assertThat(ContextAssembler.withoutGuidanceForToolsNotOffered(null, name -> false)).isNull();
+        // activity_timeline too, as the /mcp server instructions name it: left out for a chat not offered it.
+        final String withoutTimeline = ContextAssembler.withoutGuidanceForToolsNotOffered(prompt,
+                name -> !ContextAssembler.TIMELINE_TOOL.equals(name));
+        assertThat(withoutTimeline).doesNotContain("activity_timeline").doesNotContain("timelines group")
+                .isEqualTo(prompt.replace(ContextAssembler.TIMELINE_GUIDANCE, ""))
+                .contains("(StroomQL joins, sequence_query in the sequences group); let Stroom match");
+        assertThat(ContextAssembler.withoutGuidanceForToolsNotOffered(prompt, name -> false))
+                .contains("get_instructions guide=joins (StroomQL joins); let Stroom match");
     }
 
     @Test

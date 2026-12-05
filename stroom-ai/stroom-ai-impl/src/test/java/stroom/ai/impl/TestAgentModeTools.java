@@ -377,10 +377,13 @@ class TestAgentModeTools {
         assertThat(offered(withIndex)).contains(ACTIVATE_SEQUENCES, "esql_query")
                 .doesNotContain("sequence_query");
         assertThat(systemPrompt(withIndex)).isEqualTo(systemPrompt)
-                .contains(ContextAssembler.SEQUENCE_GUIDANCE);
+                .contains(ContextAssembler.SEQUENCE_GUIDANCE)
+                .contains(ContextAssembler.TIMELINE_GUIDANCE);
         assertThat(offered(withoutIndex)).doesNotContain("sequence_query", ACTIVATE_SEQUENCES)
                 .contains("esql_query");
+        // activity_timeline reads only Elastic Indexes: its guidance goes with them.
         assertThat(systemPrompt(withoutIndex)).doesNotContain("sequence_query").doesNotContain("sequences")
+                .doesNotContain("activity_timeline")
                 .contains("For totals, top N and grouped questions on an Elastic Index, use esql_query")
                 .contains("- \"Query\" can mean two things.");
     }

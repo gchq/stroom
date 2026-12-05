@@ -112,7 +112,9 @@ Where a tool is offered:
   "Usable"), isn't offered: `activate_sequences` only to a user who can Use a data source. `activate_*` are
   not tools of their own: they are made by `ToolGroups` and are not in the tables.
 * **Usable**: a tool can say it has nothing to work on for the user (`StroomTool.isUsable`), and the chat then
-  doesn't offer it, nor the guidance that names it (`ContextAssembler.withoutGuidanceForToolsNotOffered`). Asked as
+  doesn't offer it, nor the guidance that names it (`ContextAssembler.withoutGuidanceForToolsNotOffered`: the joins
+  bullet's "sequence_query in the sequences group" and "a user's activity over time: activity_timeline in the
+  timelines group", the latter as the /mcp server instructions name it). Asked as
   the user when a run starts; a yes is kept for the rest of the chat (`BuiltInTools.isUsableInChat`), so its tools
   stay the same from question to question, and a no is asked again at the next run. Only `sequence_query` uses it:
   offered to a user who can Use at least one data source (Elastic and Lucene indexes looked at first, then the
@@ -751,7 +753,7 @@ YAML text: no change to the shared Markdown rendering. The model follows the ste
 * **Discovery** (`SkillCatalogue`): the Documentation docs named `SKILLS`, found by name (`DocFinder`), View
   checked for each; no other doc is read. Each is read again after 15 s, and parsed again only for a new version.
   When `find_skills` is offered, `McpAgentChat.withSkills` appends the list to the system prompt (its stable
-  part): a line a skill, `- name (folder) [near this context]: description` (descriptions cut at 200 characters),
+  part), its intro naming `find_skills` with its group ("skills group"): a line a skill, `- name (folder) [near this context]: description` (descriptions cut at 200 characters),
   those in the folder of the attached tab's document and the folders above it first, the most specific first;
   two of one name are told apart by folder, the nearer first. Over 50 skills or 6,000 characters it lists the near
   ones and those sharing words with the question (name, description, "When to use"), up to the size, then "… N

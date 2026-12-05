@@ -115,6 +115,13 @@ class TestSkillCatalogue {
     }
 
     @Test
+    void theIntroNamesTheGroupFindSkillsIsIn() {
+        // As the joins bullet names sequence_query's group, so the model knows which group to turn on.
+        assertThat(SkillCatalogue.INTRO).contains(SkillCatalogue.FIND_SKILLS + " name= (skills group; folder= "
+                                                  + "where two share a name)");
+    }
+
+    @Test
     void theListSaysHowTheUserFindsAndRunsSkillsInTheChat() {
         // Eval case 129: Haiku doesn't open the skills guide, so the chat's own list names the commands.
         final Prompt prompt = SkillCatalogue.prompt(catalogue.readable(List.of()), "how do I run a skill?");

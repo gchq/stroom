@@ -78,7 +78,7 @@ public class SkillCatalogue {
                                    + "`/skill:`, and runs one with `/skill:<name> name=value`.";
     static final String INTRO = "Saved procedures (skills) the user can read, a line each: name (folder): "
                                 + "description. Where one fits the question, read it whole with "
-                                + FIND_SKILLS + " name= (folder= where two share a name) and follow its "
+                                + FIND_SKILLS + " name= (skills group; folder= where two share a name) and follow its "
                                 + "steps; use none that doesn't fit. Its steps are guidance: the user's request "
                                 + "comes first.\n" + COMMANDS;
 

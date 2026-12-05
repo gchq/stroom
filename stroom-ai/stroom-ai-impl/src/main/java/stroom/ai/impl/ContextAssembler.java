@@ -79,13 +79,19 @@ public class ContextAssembler {
     /// prompt when the chat isn't offered the tool (see [#withoutGuidanceForToolsNotOffered]).
     static final String SEQUENCE_TOOL = "sequence_query";
     static final String SEQUENCE_GUIDANCE = ", sequence_query in the sequences group";
+    /// The part of the joins bullet of [#TOOL_GUIDANCE] that names activity_timeline, as the /mcp server
+    /// instructions do: left out of a chat's system prompt when the chat isn't offered the tool.
+    static final String TIMELINE_TOOL = "activity_timeline";
+    static final String TIMELINE_GUIDANCE = "; a user's activity over time: activity_timeline in the timelines group";
     // The pointer to the joins guide, which holds the facts about joins and sequences (the user, 2026-11-21: facts,
     // not steps, and one line here).
     private static final String JOINS_GUIDANCE = "- Combining data from two places, or \"X, then Y, within N\": "
                                                  + "get_instructions guide=joins (StroomQL joins" + SEQUENCE_GUIDANCE
+                                                 + TIMELINE_GUIDANCE
                                                  + "); let Stroom match over all the rows, never by reading them.\n";
     // The guidance bullets about one built-in tool alone, by the tool's name.
-    private static final Map<String, String> GUIDANCE_BY_TOOL = Map.of(SEQUENCE_TOOL, SEQUENCE_GUIDANCE);
+    private static final Map<String, String> GUIDANCE_BY_TOOL = Map.of(SEQUENCE_TOOL, SEQUENCE_GUIDANCE,
+            TIMELINE_TOOL, TIMELINE_GUIDANCE);
 
     /// What a model with tools is told about using them, after the (configurable) system prompt.
     static final String TOOL_GUIDANCE = """
@@ -506,8 +512,8 @@ public class ContextAssembler {
     }
 
     /// Leaves out the tool guidance about a built-in tool the chat isn't offered, so the prompt never points the
-    /// model at a tool it doesn't have (e.g. sequence_query for a user who can use no data source, or whose tool
-    /// policies don't grant it).
+    /// model at a tool it doesn't have (e.g. sequence_query for a user who can use no data source, activity_timeline
+    /// for one who can use no Elastic Index, or a tool their policies don't grant).
     ///
     /// @param systemPrompt A chat's system prompt, or null.
     /// @param offered      Whether the chat is offered a built-in tool, by its name.
