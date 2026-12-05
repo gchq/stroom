@@ -17,15 +17,21 @@
 package stroom.ai.impl.tools.query;
 
 import stroom.ai.api.ElasticDocumentPages;
+import stroom.ai.api.ElasticEsql;
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiWorkspaceConfig;
+import stroom.ai.impl.ToolGrants;
 import stroom.ai.impl.UserActions;
+import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.StroomTool;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolRunContext;
 import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
@@ -34,6 +40,8 @@ import stroom.ai.impl.tools.propose.ProposeQueryTool;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.validation.HeldSchemas;
 import stroom.ai.impl.workspace.ChatWorkspace;
+import stroom.ai.impl.workspace.SessionWorkspace;
+import stroom.ai.shared.AiToolCategory;
 import stroom.dashboard.shared.ValidateExpressionResult;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocDependencyService;
@@ -72,6 +80,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -240,6 +249,47 @@ class TestQueryTools {
         Mockito.clearInvocations(documents);
         assertThat(run(tool, "{\"data_source\":\"linux-uuid\"}")).doesNotContain("Arrays of objects");
         Mockito.verifyNoInteractions(documents);
+    }
+
+    @Test
+    void describeDataSourceNamesActivityTimelineOnlyWhereTheCallerIsOfferedIt() {
+        usable.add(MAIL.getUuid());
+        Mockito.when(queryService.findFields(Mockito.any())).thenReturn(new ResultPage<>(List.of(
+                QueryField.createKeyword("user.name"))));
+        final ElasticEsql esql = Mockito.mock(ElasticEsql.class);
+        Mockito.when(esql.esqlVersion(MAIL)).thenReturn(Optional.of("9.5.3"));
+        final StroomTool timeline = Mockito.mock(StroomTool.class);
+        Mockito.when(timeline.category()).thenReturn(AiToolCategory.SEARCH);
+        Mockito.when(timeline.isReadOnly()).thenReturn(true);
+        Mockito.when(timeline.isUsable()).thenReturn(true);
+        final BuiltInTools builtInTools = Mockito.mock(BuiltInTools.class);
+        Mockito.when(builtInTools.tool(DescribeDataSourceTool.TIMELINE_TOOL)).thenReturn(Optional.of(timeline));
+        final AtomicReference<ToolGrants> grants = new AtomicReference<>(ToolGrants.all());
+        final DescribeDataSourceTool tool = describeTool();
+        tool.setElasticEsql(() -> esql);
+        tool.setTimelineOffer(() -> builtInTools, grants::get);
+        final String arguments = "{\"data_source\":\"mail-uuid\"}";
+
+        // In the chat, with its group, so the model can turn the group on.
+        assertThat(run(tool, arguments)).contains("; one person's activity over time: activity_timeline "
+                                                  + "(timelines group).");
+        // Over /mcp, without one.
+        assertThat(tool.execute(new ToolCall("c1", DescribeDataSourceTool.NAME, arguments), overMcp())
+                .text()).contains("; one person's activity over time: activity_timeline.");
+        // A chat-only tool isn't offered over /mcp.
+        Mockito.when(timeline.isChatOnly()).thenReturn(true);
+        assertThat(tool.execute(new ToolCall("c1", DescribeDataSourceTool.NAME, arguments), overMcp())
+                .text()).contains("Aggregations on this index").doesNotContain("activity_timeline");
+        Mockito.when(timeline.isChatOnly()).thenReturn(false);
+        // Not offered: not granted by the user's policies, or not usable by them.
+        grants.set(ToolGrants.NONE);
+        assertThat(run(tool, arguments)).contains("Aggregations on this index").doesNotContain("activity_timeline");
+        grants.set(ToolGrants.all());
+        Mockito.when(timeline.isUsable()).thenReturn(false);
+        assertThat(run(tool, arguments)).contains("Aggregations on this index").doesNotContain("activity_timeline");
+        // No such tool.
+        Mockito.when(builtInTools.tool(DescribeDataSourceTool.TIMELINE_TOOL)).thenReturn(Optional.empty());
+        assertThat(run(tool, arguments)).doesNotContain("activity_timeline");
     }
 
     @Test
@@ -592,6 +642,16 @@ class TestQueryTools {
         Mockito.verify(auditLog).processedDocuments(Mockito.eq(ToolSession.chat(CHAT)),
                 Mockito.eq(List.of(WINDOWS, LINUX)), Mockito.eq(ProposeQueryTool.NAME), Mockito.eq(formatted),
                 Mockito.anyString(), Mockito.eq(true));
+    }
+
+    // The context of a call from an MCP client, with a workspace of its own.
+    private ToolCallContext overMcp() {
+        final SessionWorkspace sessionWorkspace = Mockito.mock(SessionWorkspace.class);
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .workspace(sessionWorkspace)
+                .userQuestions(UserQuestions.NONE)
+                .build();
     }
 
     private ListDataSourcesTool listTool() {

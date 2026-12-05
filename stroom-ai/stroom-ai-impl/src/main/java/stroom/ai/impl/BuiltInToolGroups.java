@@ -150,7 +150,7 @@ public final class BuiltInToolGroups {
 
     /// @param toolName A built-in tool's name.
     /// @return The group it is offered in, or empty if it is always offered.
-    static Optional<String> groupOf(final String toolName) {
+    public static Optional<String> groupOf(final String toolName) {
         return Optional.ofNullable(GROUP_BY_TOOL.get(toolName));
     }
 

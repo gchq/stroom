@@ -577,10 +577,27 @@ class TestEsqlQueryTool {
     @Test
     void describeDataSourceSteersAggregationsToEsqlQuery() {
         assertThat(DescribeDataSourceTool.esqlNote("9.5.3", List.of(QueryField.createKeyword("user.name"),
-                QueryField.createLong("bytes"))))
+                QueryField.createLong("bytes")), ""))
                 .isEqualTo("Aggregations on this index (Elasticsearch 9.5.3): use esql_query, which Elasticsearch "
                            + "answers itself, e.g. pipeline '| STATS n = COUNT(*), total = SUM(bytes) BY user.name "
                            + "| SORT total DESC | LIMIT 10'.\n");
+    }
+
+    @Test
+    void describeDataSourceSteersOnePersonsActivityOverTimeToActivityTimelineWhereItIsOffered() {
+        // Seen in eval runs (cases 113 and 127): the model explored the index first, then answered a timeline
+        // question with esql_query, the only tool the footer named.
+        assertThat(DescribeDataSourceTool.esqlNote("9.5.3", List.of(QueryField.createKeyword("user.name"),
+                QueryField.createLong("bytes")), "activity_timeline (timelines group)"))
+                .isEqualTo("Aggregations on this index (Elasticsearch 9.5.3): use esql_query, which Elasticsearch "
+                           + "answers itself, e.g. pipeline '| STATS n = COUNT(*), total = SUM(bytes) BY user.name "
+                           + "| SORT total DESC | LIMIT 10'; one person's activity over time: activity_timeline "
+                           + "(timelines group).\n");
+        // No example pipeline: the clause still follows.
+        assertThat(DescribeDataSourceTool.esqlNote("9.5.3", List.of(), "activity_timeline"))
+                .isEqualTo("Aggregations on this index (Elasticsearch 9.5.3): use esql_query, which Elasticsearch "
+                           + "answers itself; one person's activity over time: activity_timeline.\n");
+        assertThat(DescribeDataSourceTool.esqlNote("9.5.3", List.of(), null)).doesNotContain("activity_timeline");
     }
 
     @Test

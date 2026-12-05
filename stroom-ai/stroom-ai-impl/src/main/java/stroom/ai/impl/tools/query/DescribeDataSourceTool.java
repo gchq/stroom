@@ -18,7 +18,12 @@ package stroom.ai.impl.tools.query;
 
 import stroom.ai.api.ElasticEsql;
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.BuiltInToolGroups;
+import stroom.ai.impl.CurrentToolGrants;
+import stroom.ai.impl.ToolGrants;
 import stroom.ai.impl.tools.AbstractWorkspaceTool;
+import stroom.ai.impl.tools.BuiltInTools;
+import stroom.ai.impl.tools.StroomTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -66,6 +71,8 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     static final String FIELD_ARG = "field";
     /// The most fields given.
     static final int MAX_FIELDS = 1_000;
+    /// The tool an Elastic Index's footer points one person's activity over time to, where it is offered.
+    static final String TIMELINE_TOOL = "activity_timeline";
 
     private final DataSourceAccess dataSourceAccess;
     private final Provider<QueryService> queryServiceProvider;
@@ -75,6 +82,8 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
     private Provider<ElasticEsql> elasticEsqlProvider;
     private VectorFields vectorFields;
     private ObjectArrays objectArrays;
+    private Provider<BuiltInTools> builtInToolsProvider;
+    private CurrentToolGrants currentToolGrants;
 
     @Inject
     DescribeDataSourceTool(final ChatWorkspace workspace,
@@ -199,7 +208,7 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         sb.append(arraysNote(context, dataSource, values));
         if (ElasticIndexDoc.TYPE.equals(dataSource.getType()) && elasticEsqlProvider != null) {
             elasticEsqlProvider.get().esqlVersion(dataSource)
-                    .ifPresent(version -> sb.append(esqlNote(version, values)));
+                    .ifPresent(version -> sb.append(esqlNote(version, values, timelinePointer(context))));
         }
         sb.append(contextNote(context, dataSource));
         return ToolResult.text(sb.toString().stripTrailing());
@@ -399,17 +408,53 @@ public class DescribeDataSourceTool extends AbstractWorkspaceTool {
         return ObjectArrays.note(objectArrays.shape(dataSource, names, null, context.stopped()), names);
     }
 
+    /// @param builtInToolsProvider The built-in tools, to tell whether activity_timeline is offered.
+    /// @param currentToolGrants    What the user's tool policies grant them.
+    @com.google.inject.Inject(optional = true)
+    void setTimelineOffer(final Provider<BuiltInTools> builtInToolsProvider,
+                          final CurrentToolGrants currentToolGrants) {
+        this.builtInToolsProvider = builtInToolsProvider;
+        this.currentToolGrants = currentToolGrants;
+    }
+
+    // activity_timeline as an Elastic Index's footer names it: in the chat with its group, so the model can turn the
+    // group on; empty where the caller isn't offered it, by the rules the chat and /mcp offer a tool by (its
+    // policy grant, chat-only, and StroomTool#isUsable).
+    private String timelinePointer(final ToolCallContext context) {
+        if (builtInToolsProvider == null || currentToolGrants == null) {
+            return "";
+        }
+        final StroomTool tool = builtInToolsProvider.get().tool(TIMELINE_TOOL).orElse(null);
+        final ToolGrants grants = currentToolGrants.forCurrentUser();
+        final boolean chat = context.session().isChat();
+        if (tool == null || grants == null || (!chat && tool.isChatOnly())
+            || !grants.offers(tool.category(), tool.isReadOnly(), tool.hasReadOnlyCalls())
+            || !tool.isUsable()) {
+            return "";
+        }
+        return chat
+                ? TIMELINE_TOOL + BuiltInToolGroups.groupOf(TIMELINE_TOOL)
+                        .map(group -> " (" + group + " group)")
+                        .orElse("")
+                : TIMELINE_TOOL;
+    }
+
     /// The line for an Elastic Index whose cluster takes ES|QL: aggregations go to esql_query, with an example from
-    /// the index's own fields.
+    /// the index's own fields; and one person's activity over time to activity_timeline, where it is offered.
     ///
-    /// @param version The cluster's version.
-    /// @param fields  The index's fields.
+    /// @param version  The cluster's version.
+    /// @param fields   The index's fields.
+    /// @param timeline activity_timeline as the caller is offered it (with its group in the chat), or empty where
+    ///                 it isn't.
     /// @return The note, on a line of its own.
-    static String esqlNote(final String version, final List<QueryField> fields) {
+    static String esqlNote(final String version, final List<QueryField> fields, final String timeline) {
         return "Aggregations on this index (Elasticsearch " + version + "): use esql_query, which Elasticsearch "
                + "answers itself" + EsqlHints.examplePipeline(fields)
                        .map(pipeline -> ", e.g. pipeline '" + pipeline + "'")
-                       .orElse("") + ".\n";
+                       .orElse("")
+               + (NullSafe.isNonBlankString(timeline)
+                ? "; one person's activity over time: " + timeline
+                : "") + ".\n";
     }
 
     /// What a search of a Lucene or Elastic index through Stroom gets wrong without an error (found against Stroom

@@ -1818,7 +1818,10 @@ written from the doc, so a query never names another index.
   values and cut-offs in the query (EVAL for a conversion, WHERE after STATS for a threshold), not in its reply, so
   the rows are the answer (seen: Haiku summing bytes per user, then converting to MB and cutting at 150 MB in
   prose). `describe_data_source` gives an Elastic Index on a cluster taking ES|QL a line with an example
-  pipeline from its own fields (`EsqlHints`); `run_stroomql` gives, after an aggregation on an Elastic Index that
+  pipeline from its own fields (`EsqlHints`), ending with one person's activity over time to `activity_timeline`
+  where the caller is offered it (its policy grant, not chat-only over /mcp, `isUsable`), with "(timelines group)"
+  in the chat so the model can turn the group on (Haiku eval cases 113 and 127 explored the index, then answered a
+  timeline question with esql_query, the only tool the line named); `run_stroomql` gives, after an aggregation on an Elastic Index that
   translates exactly (`StroomQlToEsql`), the equivalent pipeline and how many documents Stroom read; the table tool
   notes when 1,000 rows or more of an Elastic Index were read only to be grouped.
 * **Refuses**: a doc that isn't an Elastic Index (a Lucene index or another data source: use `run_stroomql`); a
