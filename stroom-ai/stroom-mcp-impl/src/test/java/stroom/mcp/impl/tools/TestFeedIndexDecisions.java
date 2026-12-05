@@ -184,6 +184,21 @@ class TestFeedIndexDecisions {
     }
 
     @Test
+    void aLaterBuildOfAGroupWhoseIndexIsRecordedGetsNoFirstVersionNames() {
+        // Found by the e2e suite (2026-12-05): a later build of the promoted security group was proposed
+        // "<feed> <group> Indexing V1.0" again, beside the production pipeline of that name; its pipeline is a new
+        // version of the recorded one, named by copy_pipeline.
+        final String later = "pega-3";
+        when(groups.registry(later, List.of())).thenReturn(new SourceTypeGroups.Registry(FEED,
+                new SourceTypeRegistries.Found(null, false, state)));
+        when(groups.scopedGroup(later, List.of(FEED))).thenReturn(Optional.of(SECURITY));
+
+        assertThat(decisions.groupIndexingNames(later)).isEmpty();
+        // The group with no index recorded yet: its first indexing, named.
+        assertThat(decisions.groupIndexingNames(BUILD)).isPresent();
+    }
+
+    @Test
     void aGroupsFieldsOfItsOwnEndWithItsNameInLowerCase() {
         assertThat(FeedIndexDecisions.suffixOf("PEGA integration")).isEqualTo("pega_integration");
         assertThat(FeedIndexDecisions.suffixOf(" Mail / Audit (v2) ")).isEqualTo("mail_audit_v2");
