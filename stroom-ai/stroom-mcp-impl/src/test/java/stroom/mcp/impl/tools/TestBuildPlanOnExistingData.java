@@ -87,6 +87,31 @@ class TestBuildPlanOnExistingData {
         assertThat(state(done, "index_documented")).isEqualTo("not needed");
     }
 
+    // Eval case 152 (2026-12-05): the vendor documentation the user gave, which the new event types rest on, was
+    // never kept; promotion waits for it, and the plan's promotion step says so first.
+    @Test
+    void thePromotionStepSaysWhatPromotionWaitsFor() {
+        facts.docs = List.of(FakeBuildFacts.doc("Pipeline", "wc", "ACME-V1.0-Events copy", "working_copy_of",
+                        "prod-ev"), FakeBuildFacts.doc("XSLT", "x", "X"),
+                FakeBuildFacts.doc("Documentation", "d", "ACME-V1.0-Events"));
+        facts.names = Map.of("prod-ev", "ACME-V1.0-Events");
+        facts.stages = Map.of("wc", "translation");
+        facts.stepped = true;
+        final String warning = "Pipeline 'ACME-V1.0-Events copy': a warning promotion shows, not one it waits for";
+        final String notKept = "Source notes 'ACME - Source notes': event type(s) Authenticate-ForcedLogoff rest on "
+                               + "vendor documentation ... record_source_notes ..." + BuildChecks.BLOCKS;
+        facts.checks = List.of(warning, notKept);
+
+        final Map<String, Object> result = status();
+
+        assertThat(next(result).get("step")).isEqualTo("promoted");
+        assertThat(next(result).get(BuildPlan.PROMOTION_WAITS_FOR)).isEqualTo(List.of(notKept));
+        assertThat(result.get("before_promotion")).isEqualTo(List.of(warning, notKept));
+        // Nothing it waits for: not said.
+        facts.checks = List.of(warning);
+        assertThat(next(status()).containsKey(BuildPlan.PROMOTION_WAITS_FOR)).isFalse();
+    }
+
     @Test
     void aWorkingCopyIsDocumentedUnderTheProductionPipelinesName() {
         facts.docs = List.of(FakeBuildFacts.doc("Pipeline", "wc", "ACME-V1.0-Events copy", "working_copy_of",

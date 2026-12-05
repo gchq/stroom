@@ -248,6 +248,8 @@ public class BuildPlan {
             CATALOGUE + ":in_place_confirm", CATALOGUE + ":in_place_unread");
     // The steps before the translation, which a reference-only build keeps.
     private static final Set<String> SOURCE_STEPS = Set.of("feed", "samples", "converter");
+    /// The promotion step's key for the checks promotion waits for ([BuildChecks#BLOCKS]), to do first.
+    static final String PROMOTION_WAITS_FOR = "promotion_waits_for";
 
     private final BuildFacts facts;
     private final WriteGuard guard;
@@ -1757,6 +1759,14 @@ public class BuildPlan {
             }
             shown.put("then", call.then() + documentationAfterStep(nextStep, translation, documented)
                               + perFeedIndexing.after(nextStep));
+            if ("promoted".equals(nextStep)) {
+                // What promotion waits for, done first (the vendor documentation given kept, say: eval case 152).
+                final List<String> waits = checks.stream().filter(check -> check.endsWith(BuildChecks.BLOCKS))
+                        .toList();
+                if (!waits.isEmpty()) {
+                    shown.put(PROMOTION_WAITS_FOR, waits);
+                }
+            }
             shown.put("progress", progress(steps, nextStep));
             result.put("next", shown);
         } else if (onlyExistingData) {

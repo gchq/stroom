@@ -16,7 +16,13 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.FeedDocNames;
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.draft.GroupCatalogues;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
@@ -40,7 +46,8 @@ import java.util.regex.Pattern;
 /// record), a Documentation doc (for new pipelines), an Elasticsearch index template agreed and the sample indexed and
 /// verified (for indexing pipelines), a Field mapping section that matches the current mapping and XSLT, an XSLT
 /// that is what its mapping generates ([GeneratedDrift]), and an aggregated feed's modules it imports not edited by
-/// hand since the tools saved them (each said once, not holding promotion up).
+/// hand since the tools saved them (each said once, not holding promotion up); and the vendor documentation the
+/// catalogue's event types rest on kept with the source ([#documentationNotKept]), which promotion waits for.
 class BuildChecks {
 
     /// Said of a check promotion waits for, rather than one shown in the approval: documentation left behind by the
@@ -107,7 +114,60 @@ class BuildChecks {
                 check(doc, documented, problems, modulesSaid);
             }
         }
+        documentationNotKept(docs).ifPresent(problems::add);
         return problems;
+    }
+
+    /// The vendor documentation a build's catalogue rests on, not kept with the source: event types proposed from
+    /// documentation (basis `documentation`) while the source notes neither keep a document (record_source_notes
+    /// `documents`, the text the user pasted or attached, kept verbatim beside the feed) nor reference one (a Stroom
+    /// doc or web link the user named). The basis is the signal that documentation was given: recorded with each
+    /// event type as it is proposed, kept in the notes whatever the chat (a client of /mcp included), and set only
+    /// when the agent says the event type comes from documentation. Seen in eval case 152 (2026-12-05): the user
+    /// attached the vendor's event reference, the new event types were proposed from it, and it was never kept.
+    ///
+    /// @param docs A build's documents, as the plan lists them (`type`, `uuid`, `name`).
+    /// @return What to do, said as a check promotion waits for; empty when no event type rests on documentation, or
+    /// the notes keep or reference some.
+    Optional<String> documentationNotKept(final List<Map<String, Object>> docs) {
+        for (final Map<String, Object> doc : docs) {
+            final String name = String.valueOf(doc.get("name"));
+            if (!DocumentationDoc.TYPE.equals(doc.get("type"))
+                || !FeedDocNames.isNamed(name, FeedDocNames.SOURCE_NOTES)) {
+                continue;
+            }
+            final Map<String, Object> notes = documentAccess.read(new DocRef(DocumentationDoc.TYPE,
+                            String.valueOf(doc.get("uuid"))), DocumentationDoc.class)
+                    .map(found -> SourceNotes.readNotes(NullSafe.string(found.getData())))
+                    .orElse(null);
+            if (notes == null || !JsonValues.strings(notes.get("documents")).isEmpty()
+                || !JsonValues.strings(notes.get("references")).isEmpty()) {
+                continue;
+            }
+            final List<String> fromDocumentation = fromDocumentation(notes);
+            if (!fromDocumentation.isEmpty()) {
+                return Optional.of("Source notes '" + name + "': event type(s) "
+                                   + String.join(", ", fromDocumentation) + " rest on vendor documentation (basis "
+                                   + "documentation) the notes neither keep nor reference: record_source_notes "
+                                   + "build=<this build> with documents=[{title, "
+                                   + "text}] for text the user pasted or attached (kept verbatim beside the feed), or "
+                                   + "references=[...] for a Stroom doc or web link they named" + BLOCKS);
+            }
+        }
+        return Optional.empty();
+    }
+
+    // The TypeIds of the notes' event types proposed from documentation: the notes' own catalogue's, and each source
+    // type group's.
+    private static List<String> fromDocumentation(final Map<String, Object> notes) {
+        final List<Map<String, Object>> types = new ArrayList<>(JsonValues.maps(notes.get(SourceNotes.EVENT_TYPES)));
+        JsonValues.maps(notes.get(GroupCatalogues.CATALOGUES))
+                .forEach(entry -> types.addAll(JsonValues.maps(entry.get(SourceNotes.EVENT_TYPES))));
+        return types.stream()
+                .filter(type -> EventType.DOCUMENTATION.equals(type.get(EventType.BASIS)))
+                .map(type -> ToolText.str(type.get("type_id")))
+                .distinct()
+                .toList();
     }
 
     private void check(final Map<String, Object> doc,

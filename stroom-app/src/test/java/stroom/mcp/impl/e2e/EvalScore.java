@@ -1434,6 +1434,34 @@ final class EvalScore {
         }
     }
 
+    /// Scores the vendor documentation the user gave during the build (the case's `source_docs`, pasted or attached)
+    /// against the case's `expected.docs_kept`: when true, some Documentation doc beside the feed or in the build
+    /// holds the given text, as record_source_notes keeps a pasted or attached document verbatim (seen in eval case
+    /// 152, 2026-12-05: the new event types were proposed from the attached reference, which was never kept).
+    ///
+    /// @param evalCase The case.
+    /// @param texts    The text of each Documentation doc beside the feed and in the build.
+    void scoreDocsKept(final Map<String, Object> evalCase, final List<String> texts) {
+        if (!Boolean.TRUE.equals(maps(evalCase.get("expected")).get("docs_kept"))) {
+            return;
+        }
+        final String given = String.valueOf(Objects.requireNonNullElse(evalCase.get("source_docs"), ""));
+        runCheck("documentation given kept", !given.isBlank() && texts.stream().anyMatch(text -> holdsText(text,
+                given)), given.isBlank()
+                ? "the case gives no source_docs to look for"
+                : "no Documentation doc beside the feed or in the build holds the vendor documentation the user gave "
+                  + "(record_source_notes documents=[{title, text}] keeps it verbatim)");
+    }
+
+    /// @param text  A document's text.
+    /// @param given The text looked for.
+    /// @return True if the document holds it, however the whitespace between its words is laid out (a doc's lines
+    /// rewrapped or indented, a trailing line break left out).
+    static boolean holdsText(final String text, final String given) {
+        final String wanted = given.strip().replaceAll("\\s+", " ");
+        return !wanted.isEmpty() && text != null && text.replaceAll("\\s+", " ").contains(wanted);
+    }
+
     private void runCheck(final String check, final boolean passed, final String problem) {
         final Map<String, Object> made = new LinkedHashMap<>();
         made.put("check", check);

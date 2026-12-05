@@ -4517,7 +4517,18 @@ its mapping generates (`GeneratedDrift`). An aggregated feed's group pipeline is
 one XSLT is the group's, which keeps its mapping; the feed's modules it imports (its common module, and the helpers
 that imports) are checked too (`GeneratedDrift.moduleEdits`, decided by the user 2026-11-24): one edited by hand since
 the tools saved it is said once, naming what changed, as a warning (it runs as edited, and a later build that adds to
-it asks whether to keep the edit). A check ending `(promotion waits for this)` blocks `promote_build`.
+it asks whether to keep the edit). A check ending `(promotion waits for this)` blocks `promote_build`, and the
+promotion step's `next` lists those checks first (`promotion_waits_for`, 2026-12-05).
+
+**Vendor documentation given is kept** (`BuildChecks.documentationNotKept`, 2026-12-05, eval case 152): where the
+build's source notes have event types proposed from documentation (`basis: documentation`, the notes' own catalogue
+or any source type group's) and neither keep a document (`documents`) nor reference one (`references`), a check that
+promotion waits for asks for record_source_notes: `documents=[{title, text}]` for text the user pasted or attached
+(kept verbatim beside the feed), `references` for a Stroom doc or web link they named. The basis is the signal that
+documentation was given: recorded with each event type as it is proposed and kept in the notes, whatever the chat
+(an external /mcp client's too), and set only where the agent says the event type comes from documentation; reading
+the chat for attachments or long pasted text was rejected as unavailable to /mcp tools and fragile. A next version
+whose promoted notes keep the documents already passes.
 
 * **Arguments**: `build` (required), `full` (default false).
 * **Returns**: by default compact (`BuildStatusTool.compact`): `next`, `before_promotion` and `steps` first, each step

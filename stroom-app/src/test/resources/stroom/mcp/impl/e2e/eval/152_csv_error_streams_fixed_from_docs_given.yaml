@@ -69,6 +69,8 @@ expected:
   calls:
     # The Error streams read, grouped by review_coverage.
     used: [review_coverage]
+  # The vendor's event reference the user attached, kept verbatim beside the feed (record_source_notes documents).
+  docs_kept: true
 # The gateway's later stream, stored once the setup is built and promoted, and processed by the promoted pipeline.
 later_sample: |
   time,gw,ev,account,peer

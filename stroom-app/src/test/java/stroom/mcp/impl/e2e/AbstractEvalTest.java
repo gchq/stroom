@@ -2388,6 +2388,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     : indexed.index());
         }
         scoreCalls(evalCase, score, client.called().subList(firstCall, client.called().size()));
+        scoreDocsKept(evalCase, score, build);
         score.scoreRuleNames(evalCase, ruleNames(xslt));
         final Built built = new Built(List.copyOf(raws), group, pipeline, pipelineName, xslt, indexed);
         if (sourceTypes != null) {
@@ -3226,6 +3227,29 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             latest.add(new EvalScore.LatestEvents(raw, pipeline, production, events.getCreateMs()));
         }
         score.scoreNewVersion(evalCase, setup.built().pipeline(), promotedMs, latest);
+    }
+
+    /// Scores the vendor documentation the user gave as kept ([EvalScore#scoreDocsKept]): the text of every
+    /// Documentation doc under the eval feeds' folder (where promotion puts the source's documents) and in the
+    /// build's folder.
+    ///
+    /// @param evalCase The case.
+    /// @param score    Its score.
+    /// @param build    The build.
+    void scoreDocsKept(final Map<String, Object> evalCase, final EvalScore score, final String build) {
+        if (!Boolean.TRUE.equals(EvalCases.map(evalCase.get("expected")).get("docs_kept"))) {
+            return;
+        }
+        final List<String> texts = new ArrayList<>();
+        for (final String folder : List.of("System/" + FEEDS, "System/" + WORKSPACE + "/" + build)) {
+            final List<ExplorerNode> nodes = securityContext.asProcessingUserResult(() -> findFolder(folder)
+                    .map(found -> explorerNodeService.getDescendants(found.getDocRef()))
+                    .orElse(List.of()));
+            nodes.stream()
+                    .filter(node -> DocumentationDoc.TYPE.equals(node.getType()))
+                    .forEach(node -> texts.add(documentation(node.getUuid())));
+        }
+        score.scoreDocsKept(evalCase, texts);
     }
 
     /// Scores a build's calls against the case's `expected.calls` ([EvalScore#scoreCalls]).

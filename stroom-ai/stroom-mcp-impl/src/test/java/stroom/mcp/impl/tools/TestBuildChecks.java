@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocFinder;
@@ -74,6 +75,55 @@ class TestBuildChecks {
         assertThat(checks(Mockito.mock(GeneratedDrift.class)).checks(docs)).containsExactly(
                 "Pipeline 'Acme': no documentation (write_documentation)",
                 "Pipeline 'Other': no clean step_sample or step_records of its current code is recorded");
+    }
+
+    // Eval case 152 (2026-12-05): the user attached the vendor's event reference, the new event types were proposed
+    // from it (basis documentation), and it was never kept with the source.
+    @Test
+    void eventTypesFromDocumentationTheNotesDontKeepHoldPromotionUntilRecorded() {
+        final List<Map<String, Object>> docs = List.of(FakeBuildFacts.doc(DocumentationDoc.TYPE, "n",
+                "Acme - Source notes"));
+        final BuildChecks checks = checks(Mockito.mock(GeneratedDrift.class));
+        notes(Map.of("event_types", List.of(type("Authenticate-Logon", "draft"),
+                type("Authenticate-ForcedLogoff", "documentation"), type("Authenticate-Refused", "documentation"))));
+
+        assertThat(checks.documentationNotKept(docs)).hasValueSatisfying(said -> assertThat(said)
+                .startsWith("Source notes 'Acme - Source notes': event type(s) Authenticate-ForcedLogoff, "
+                            + "Authenticate-Refused rest on vendor documentation")
+                .contains("record_source_notes build=<this build> with documents=", "references=")
+                .endsWith(BuildChecks.BLOCKS));
+        assertThat(checks.checks(docs)).singleElement().asString().endsWith(BuildChecks.BLOCKS);
+
+        // Kept verbatim (documents), or referenced (a Stroom doc or web link): nothing to say.
+        notes(Map.of("event_types", List.of(type("Authenticate-ForcedLogoff", "documentation")), "documents",
+                List.of("Acme - Reference - Event codes")));
+        assertThat(checks.documentationNotKept(docs)).isEmpty();
+        notes(Map.of("event_types", List.of(type("Authenticate-ForcedLogoff", "documentation")), "references",
+                List.of("https://vendor.example/event-codes")));
+        assertThat(checks.documentationNotKept(docs)).isEmpty();
+        // No event type from documentation: nothing to keep.
+        notes(Map.of("event_types", List.of(type("Authenticate-Logon", "agent_knowledge"))));
+        assertThat(checks.documentationNotKept(docs)).isEmpty();
+        // A source type group's catalogue's event types count too.
+        notes(Map.of("catalogues", List.of(Map.of("group", "Messaging", "event_types",
+                List.of(type("Send-Mail", "documentation"))))));
+        assertThat(checks.documentationNotKept(docs)).hasValueSatisfying(said -> assertThat(said)
+                .contains("event type(s) Send-Mail rest on"));
+        // Notes without a block, or no notes doc: nothing to say.
+        world.docs.put("n", DocumentationDoc.builder().uuid("n").name("Acme - Source notes").data("# Notes")
+                .build());
+        assertThat(checks.documentationNotKept(docs)).isEmpty();
+        assertThat(checks.documentationNotKept(List.of(FakeBuildFacts.doc(PipelineDoc.TYPE, "p", "Acme"))))
+                .isEmpty();
+    }
+
+    private void notes(final Map<String, Object> block) {
+        world.docs.put("n", DocumentationDoc.builder().uuid("n").name("Acme - Source notes")
+                .data("# Acme source notes\n\n" + SourceNotes.block(block) + "\n").build());
+    }
+
+    private static Map<String, Object> type(final String typeId, final String basis) {
+        return Map.of("type_id", typeId, "basis", basis);
     }
 
     @Test

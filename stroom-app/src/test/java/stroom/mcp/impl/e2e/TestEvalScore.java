@@ -971,6 +971,52 @@ class TestEvalScore {
                 + "version's filter didn't read the streams already there");
     }
 
+    // Eval case 152 (2026-12-05): the vendor reference the user attached was used for the new event types and never
+    // kept beside the feed.
+    @Test
+    void theDocumentationTheUserGaveIsKeptWhenADocHoldsItsText() {
+        final String given = """
+                # Gateway event codes
+
+                | ev | Event |
+                | --- | --- |
+                | 311 | Session ended by an administrator |
+                """;
+        final Map<String, Object> evalCase = new LinkedHashMap<>(expecting(Map.of("docs_kept", true)));
+        evalCase.put("source_docs", given);
+
+        final EvalScore kept = new EvalScore("c");
+        // Kept verbatim within a doc of its own, its lines laid out otherwise.
+        kept.scoreDocsKept(evalCase, List.of("# Notes\n\nNothing here.", "# GW - Reference - Event codes\n\n"
+                                            + given.replace("\n\n", "\n").indent(2)));
+        assertThat((List<String>) kept.toMap().get("problems")).isEmpty();
+        assertThat((List<Map<String, Object>>) kept.toMap().get("run_checks"))
+                .extracting(check -> check.get("check"), check -> check.get("passed"))
+                .containsExactly(tuple("documentation given kept", true));
+
+        // Only part of it, or none: not kept.
+        final EvalScore partly = new EvalScore("c");
+        partly.scoreDocsKept(evalCase, List.of("| 311 | Session ended by an administrator |"));
+        assertThat((List<String>) partly.toMap().get("problems")).singleElement().asString()
+                .startsWith("documentation given kept: no Documentation doc beside the feed or in the build holds");
+        final EvalScore none = new EvalScore("c");
+        none.scoreDocsKept(evalCase, List.of());
+        assertThat((List<String>) none.toMap().get("problems")).hasSize(1);
+
+        // Asked for with no documentation given: a fault of the case.
+        final EvalScore noDocs = new EvalScore("c");
+        noDocs.scoreDocsKept(expecting(Map.of("docs_kept", true)), List.of(given));
+        assertThat((List<String>) noDocs.toMap().get("problems")).containsExactly(
+                "documentation given kept: the case gives no source_docs to look for");
+
+        // Not asked for: nothing scored.
+        final EvalScore unasked = new EvalScore("c");
+        unasked.scoreDocsKept(expecting(Map.of()), List.of());
+        assertThat(unasked.toMap()).doesNotContainKey("run_checks");
+        assertThat(EvalScore.holdsText(null, "x")).isFalse();
+        assertThat(EvalScore.holdsText("x", " \n ")).isFalse();
+    }
+
     @Test
     void whatIsWrongWithTheTypeIdsIsSaid() {
         final List<String> events = List.of(
