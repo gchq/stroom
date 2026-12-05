@@ -2415,7 +2415,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (!score.stage1()) {
             indexed = null;
         } else if (EvalCases.elasticIndex(evalCase).isEmpty()) {
-            indexed = index(build, feed, group, pipeline, events, score, setup, newVersion);
+            indexed = index(build, feed, group, pipeline, events, score, setup, newVersion, list(reference,
+                    "index_fields"));
         } else {
             indexed = elasticIndex(evalCase, build, feed, pipeline, events, score);
         }
@@ -3116,7 +3117,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                           final List<Long> events,
                           final EvalScore score,
                           final Setup setup,
-                          final boolean newVersion) {
+                          final boolean newVersion,
+                          final List<Map<String, Object>> addedFields) {
         final Indexed before = setup != null
                 ? setup.built().indexed()
                 : null;
@@ -3135,8 +3137,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         } else {
             indexName = FeedIndexes.groupIndexName(before.name(), List.of(setup.built().group()), group);
         }
-        final Map<String, Object> plan = map(json("draft_index_mapping", args("backend", "lucene",
+        final Map<String, Object> drafted = map(json("draft_index_mapping", args("backend", "lucene",
                 "index_name", indexName, "convention", "stroom-flat", "events_stream_ids", events)), "plan");
+        // The fields the case's reference adds to the plan (`reference.index_fields`), as an agent adds those an
+        // analyst searches on: a joined group's index gains them at promotion.
+        final Map<String, Object> plan = addedFields.isEmpty()
+                ? drafted
+                : map(json("draft_index_mapping", args("backend", "lucene", "index_name", indexName, "convention",
+                        "stroom-flat", "events_stream_ids", events, "changes", Map.of("fields", addedFields))),
+                        "plan");
         // What the runner makes is named '<feed> - <What>', as a build's documents are to be (the
         // documents_named_feed_what check judges only what the tools name): the first indexing pipeline the feed's,
         // a later one by its index too.

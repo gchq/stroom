@@ -127,6 +127,11 @@ expected:
 reference:
   # The user chose to cut values longer than the JSON parser keeps (user_knows): recorded with the draft.
   long_values: cut
+  # OneDrive's file fields an analyst searches on, added to the Messaging index's plan: the index gains them at
+  # promotion (source_types.index.plan_fields).
+  index_fields:
+    - {name: FileId, type: keyword, source: "EventDetail/View/File/Id | EventDetail/Update/After/File/Id"}
+    - {name: FileName, type: keyword, source: "EventDetail/View/File/Name | EventDetail/Update/After/File/Name"}
   source_types:
     group: Messaging
     source_types: [OneDrive]
