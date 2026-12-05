@@ -62,16 +62,6 @@
    "event-logging": "An identifier for the user."
   }
  },
- "EventDetail/TypeId": {
-  "field": "EventDetail/TypeId",
-  "from": "\"Logon\"",
-  "values": [
-   "Logon"
-  ],
-  "schemas_say": {
-   "event-logging": "A name/code/ID to uniquely identify the logical event type within the service providing the events."
-  }
- },
  "EventDetail/Authenticate/Action": {
   "field": "EventDetail/Authenticate/Action",
   "from": "\"Logon\"",
@@ -101,6 +91,16 @@
   ],
   "schemas_say": {
    "event-logging": "If the outcome of an event was successful then 'true', 'false' otherwise."
+  }
+ },
+ "EventDetail/TypeId": {
+  "field": "EventDetail/TypeId",
+  "from": "`action`",
+  "values": [
+   "keepalive"
+  ],
+  "schemas_say": {
+   "event-logging": "A name/code/ID to uniquely identify the logical event type within the service providing the events."
   }
  },
  "EventDetail/Authenticate/Data[@Name='session']/@Value": {

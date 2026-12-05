@@ -816,6 +816,91 @@ class TestEventFieldDocs {
                                                           + "/Data", "Type"))).containsExactly("6", "7");
     }
 
+    @Test
+    void theTypeIdAndDescriptionRowsSayEachEventTypesOwnTypeNotTheFirstOnesDescription() {
+        // Seen in chat 211: every event type's TypeId and Description rows said "The event type: View-MailItems",
+        // the description given for the first event type's row kept for the path all of them write.
+        final Descriptions given = new Descriptions(Map.of("EventDetail/TypeId", "The event type: View-Items, for "
+                                                                                 + "items read."), true);
+
+        final String text = EventFieldDocs.fieldMappingMarkdown(pairsMapping(), SCHEMA,
+                EventFieldDocs.sampledEvents(List.of(PAIRS_EVENTS)), FieldDocs.BY_EVENT_TYPE, given);
+
+        assertThat(text).doesNotContain("for items read")
+                .contains("| `EventDetail/TypeId` | The event type, View-Items. |",
+                        "| `EventDetail/TypeId` | The event type, Send-Mail. |",
+                        "| `EventDetail/Description` | What a Send-Mail event is, in words: the same text on every "
+                        + "one. |");
+        assertThat(given.wanted()).doesNotContainKeys("EventDetail/TypeId", "EventDetail/Description");
+    }
+
+    @Test
+    void theDataWrittenForEachPairOfANameValueListAreRowsReadFromTheList() {
+        // Seen in chat 211: each pair's Data shown "not in the mapping (added by hand, or by a later step)", and the
+        // list's own row with no value in the sampled events.
+        final String text = EventFieldDocs.fieldMappingMarkdown(pairsMapping(), SCHEMA,
+                EventFieldDocs.sampledEvents(List.of(PAIRS_EVENTS)), FieldDocs.BY_EVENT_TYPE, null);
+
+        assertThat(text).containsPattern("\\| `EventDetail/View/Data\\[@Name='IsThrottled']/@Value` \\|[^|]*\\| "
+                                         + "pair of `props` \\| `False`<br>`True` \\|")
+                .containsPattern("\\| `EventDetail/View/Data\\[@Name='AccessType']/@Value` \\|[^|]*\\| pair of "
+                                 + "`props` \\| `Bind` \\|")
+                .doesNotContain(NOT_IN_THE_MAPPING, "Data[@Name='props']");
+    }
+
+    @Test
+    void aListWhosePairsTheSampleNeverHadKeepsItsOwnRow() {
+        final String text = EventFieldDocs.fieldMappingMarkdown(pairsMapping(), SCHEMA,
+                EventFieldDocs.sampledEvents(List.of(PAIRS_EVENTS.replaceAll("<Data Name=\"(IsThrottled|AccessType)"
+                                                                            + "\" Value=\"[^\"]*\"/>", ""))),
+                FieldDocs.BY_EVENT_TYPE, null);
+
+        assertThat(text).contains("| `EventDetail/View/Data[@Name='props']/@Value` |")
+                .doesNotContain("pair of `props`");
+    }
+
+    @Test
+    void aSourceFieldsNoteIsSaidInTheRowOfEveryFieldReadFromIt() {
+        // Seen in chat 211: the user's choice to cut long values said under Errors alone.
+        final String text = EventFieldDocs.fieldMappingMarkdown(pairsMapping(), SCHEMA,
+                EventFieldDocs.sampledEvents(List.of(PAIRS_EVENTS)), FieldDocs.BY_EVENT_TYPE,
+                new Descriptions(Map.of("EventDetail/Send/Data[@Name='body']/@Value", "The mail's body"), false),
+                Map.of("body", "Cut to its first 10,000 characters where longer."));
+
+        assertThat(text).contains("| `EventDetail/Send/Data[@Name='body']/@Value` | The mail's body. Cut to its "
+                                  + "first 10,000 characters where longer. | `body` |");
+        assertThat(text.lines().filter(line -> line.contains("Cut to its first"))).hasSize(1);
+    }
+
+    private static final String PAIRS_EVENTS = """
+            <Events xmlns="event-logging:3"><Event><?stroom-mcp-rule view?><EventTime><TimeCreated>\
+            2026-11-10T00:00:00.000Z</TimeCreated></EventTime><EventDetail><TypeId>View-Items</TypeId>\
+            <Description>A user read items.</Description><View><Data Name="IsThrottled" Value="False"/>\
+            <Data Name="AccessType" Value="Bind"/></View></EventDetail></Event>\
+            <Event><?stroom-mcp-rule view?><EventTime><TimeCreated>2026-11-10T00:01:00.000Z</TimeCreated>\
+            </EventTime><EventDetail><TypeId>View-Items</TypeId><Description>A user read items.</Description>\
+            <View><Data Name="IsThrottled" Value="True"/></View></EventDetail></Event>\
+            <Event><?stroom-mcp-rule send?><EventTime><TimeCreated>2026-11-10T00:02:00.000Z</TimeCreated>\
+            </EventTime><EventDetail><TypeId>Send-Mail</TypeId><Description>A user sent mail.</Description>\
+            <Send><Data Name="body" Value="Hello"/></Send></EventDetail></Event></Events>""";
+
+    // Two event types: one writing a Data per pair of a name/value list, one a Data from a field.
+    private static TranslationMapping pairsMapping() {
+        return TranslationMapping.fromJson(Map.of("input", "json", "json_layout", "lines",
+                "common", List.of(Map.of("path", "EventTime/TimeCreated", "field", "time")),
+                "events", List.of(
+                        Map.of("name", "view", "when", List.of(Map.of("field", "op", "equals", "Read")),
+                                "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "View-Items"),
+                                        Map.of("path", "EventDetail/Description", "value", "A user read items."),
+                                        Map.of("path", "EventDetail/View/Data", "pair", Map.of("list", "props",
+                                                "name_key", "Name", "value_key", "Value")))),
+                        Map.of("name", "send", "when", List.of(Map.of("field", "op", "equals", "Send")),
+                                "fields", List.of(Map.of("path", "EventDetail/TypeId", "value", "Send-Mail"),
+                                        Map.of("path", "EventDetail/Description", "value", "A user sent mail."),
+                                        Map.of("path", "EventDetail/Send/Data", "field", "body", "data_name",
+                                                "body"))))));
+    }
+
     private static TranslationMapping golden(final String name) {
         return TranslationMapping.fromJson(FieldDocFixtures.goldenJson("fielddoc/" + name));
     }

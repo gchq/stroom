@@ -186,6 +186,26 @@ public final class EventFieldDocs {
                                               final List<XmlElement> observed,
                                               final String layout,
                                               final Descriptions described) {
+        return fieldMappingMarkdown(given, schema, observed, layout, described, Map.of());
+    }
+
+    /// [#fieldMappingMarkdown(TranslationMapping, EventSchema, List, String, Descriptions)], with what is said of
+    /// some source fields in the rows of every field read from them (the user's choice to cut long values, say:
+    /// seen in chat 211, said under Errors alone, so a reader of the body's row took its values as whole).
+    ///
+    /// @param given     The translation mapping.
+    /// @param schema    The event-logging schema.
+    /// @param observed  The sample's events, or null for no sample.
+    /// @param layout    [FieldDocs#BY_EVENT_TYPE] or [FieldDocs#COMPACT].
+    /// @param described The field descriptions, or null for none.
+    /// @param notes     A sentence for each source field it is said of, by the field's name; none for none.
+    /// @return The section's text, ending with a new line.
+    public static String fieldMappingMarkdown(final TranslationMapping given,
+                                              final EventSchema schema,
+                                              final List<XmlElement> observed,
+                                              final String layout,
+                                              final Descriptions described,
+                                              final Map<String, String> notes) {
         // The codes the generator keeps beside what a map with a default writes, as the XSLT has them.
         final MappedCodes.Kept keptCodes = MappedCodes.keep(given, schema);
         final TranslationMapping mapping = keptCodes.mapping();
@@ -237,7 +257,7 @@ public final class EventFieldDocs {
                 ? new Descriptions()
                 : described;
         final Context context = new Context(mapping, schema, rules, effective, sample, order, descriptions,
-                groups, keptCodes.mappedAt());
+                groups, keptCodes.mappedAt(), Map.copyOf(Objects.requireNonNullElse(notes, Map.of())));
         if (!FieldDocs.COMPACT.equals(layout)) {
             lines.addAll(byEventType(context));
             return String.join("\n", lines) + "\n";
@@ -502,22 +522,84 @@ public final class EventFieldDocs {
                         .filter(k -> !fields.containsKey(k))
                         .forEach(extra::add));
                 for (final FieldKey k : extra) {
+                    // A Data the generator writes for each pair of a name/value list, named by the pair's name: a
+                    // row of its own, read from the list (seen in chat 211: each pair's row "not in the mapping",
+                    // and the list's own row with no value).
+                    final FieldMapping pairs = pairsAt(fields, k);
+                    if (pairs != null) {
+                        rows.remove(FieldDocs.anyActionPath(FieldKey.of(pairs).xpath()));
+                    }
                     rows.computeIfAbsent(FieldDocs.anyActionPath(k.xpath()), x -> new ArrayList<>())
-                            .add(new Member(name, k, null));
+                            .add(new Member(name, k, pairs));
                 }
             }
         }
         for (final List<Member> members : rows.values()) {
+            final String typeSaid = typeDescription(c, members);
             if (names.size() == 1) {
                 final Member member = members.getFirst();
                 lines.add(row(c, member.key(), member.entry(), sample.eventsOf(member.name()),
-                        typeFrom(c, List.of(member), 1)));
+                        typeFrom(c, List.of(member), 1), typeSaid));
             } else {
-                lines.add(mergedRow(c, members, names.size()));
+                lines.add(mergedRow(c, members, names.size(), typeSaid));
             }
         }
         lines.add("");
         return lines;
+    }
+
+    // The entry writing a Data per pair of a name/value list at the key's path, where the key is one of its pairs
+    // (named by the pair, not by the list); null otherwise.
+    private static FieldMapping pairsAt(final Map<FieldKey, FieldMapping> fields, final FieldKey key) {
+        if (!JsonValues.truthy(key.name())) {
+            return null;
+        }
+        return fields.values().stream()
+                .filter(EventFieldDocs::writesPairs)
+                .filter(entry -> FieldKey.of(entry).path().equals(key.path()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static boolean writesPairs(final FieldMapping entry) {
+        return entry != null && entry.pair() != null && entry.pair().perPair();
+    }
+
+    // A row's source: a pair of a name/value list is read from the list; an entry's own else; not in the mapping
+    // where no entry writes it.
+    private static String sourceOf(final Context c, final FieldKey key, final FieldMapping entry) {
+        if (entry == null) {
+            return NOT_MAPPED;
+        }
+        if (writesPairs(entry) && !Objects.equals(key.name(), entry.dataName())) {
+            return "pair of `" + entry.pair().list() + "`";
+        }
+        return c.source(entry);
+    }
+
+    // The description of a TypeId or Description row whose value each event type writes as a constant, said by the
+    // tools: a description is kept one per path, so one the agent gave for the first event type's TypeId was every
+    // event type's (seen in chat 211: "The event type: View-MailItems" in all eight). Null for any other row, and
+    // for one read from the record: the agent describes those.
+    private static String typeDescription(final Context c, final List<Member> members) {
+        final String path = members.getFirst().key().path();
+        if (!TYPE_AND_DESCRIPTION.contains(path) || members.stream()
+                .anyMatch(m -> m.entry() == null || NullSafe.isBlankString(m.entry().value()))) {
+            return null;
+        }
+        final List<String> types = members.stream()
+                .map(m -> fixedTypeId(c, m.name()))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (TYPE_ID.equals(path)) {
+            return types.size() == 1
+                    ? "The event type, " + types.getFirst() + "."
+                    : "The event type: " + String.join(" or ", types) + ".";
+        }
+        return types.size() == 1
+                ? "What a " + types.getFirst() + " event is, in words: the same text on every one."
+                : "What the event type is, in words: one text for each event type.";
     }
 
     // How many elements each event type's rule types below its action element, and how many it keeps as Data
@@ -642,8 +724,9 @@ public final class EventFieldDocs {
         // The schema's words of the first rule's element, said of whichever the event has.
         final String said = described(c.schema(), key).replaceFirst("a Data element of \\w+",
                 "a Data element of the event's action element");
-        final List<String> cells = new ArrayList<>(List.of("`" + path + "`", c.described().of(path, source, values,
-                Descriptions.eventLogging(said), path, readFrom(entry), List.of(), null), source));
+        final List<String> cells = new ArrayList<>(List.of("`" + path + "`", withNotes(c, c.described().of(path,
+                source, values, Descriptions.eventLogging(said), path, readFrom(entry), List.of(), null),
+                readFrom(entry)), source));
         if (c.sample().sampled()) {
             cells.add(orWhyNone(FieldDocs.shown(values, true), sampled, byRule.size()) + (several
                     ? "\n(several per event)"
@@ -654,19 +737,22 @@ public final class EventFieldDocs {
 
     private static String row(final Context c, final FieldKey key, final FieldMapping entry,
                               final List<XmlElement> events) {
-        return row(c, key, entry, events, null);
+        return row(c, key, entry, events, null, null);
     }
 
-    // A field's row, its From cell the one given where it isn't null (a TypeId's, typeFrom).
+    // A field's row, its From cell the one given where it isn't null (a TypeId's, typeFrom), its description the
+    // one given where it isn't null (a TypeId's, typeDescription).
     private static String row(final Context c, final FieldKey key, final FieldMapping entry,
-                              final List<XmlElement> events, final String from) {
-        final String source = entry != null
-                ? c.source(entry)
-                : NOT_MAPPED;
+                              final List<XmlElement> events, final String from, final String description) {
+        final String source = sourceOf(c, key, entry);
         final Values values = valuesOf(events, key);
-        final List<String> cells = new ArrayList<>(List.of("`" + key.xpath() + "`", c.described().of(key.xpath(),
-                source, values.values(), Descriptions.eventLogging(described(c.schema(), key)), key.xpath(),
-                readFrom(entry), List.of(), null), from != null
+        final String said = description != null
+                ? description
+                : c.described().of(key.xpath(), source, values.values(),
+                        Descriptions.eventLogging(described(c.schema(), key)), key.xpath(), readFrom(entry),
+                        List.of(), null);
+        final List<String> cells = new ArrayList<>(List.of("`" + key.xpath() + "`", withNotes(c, said,
+                readFrom(entry)), from != null
                 ? from
                 : source));
         if (c.sample().sampled()) {
@@ -679,11 +765,14 @@ public final class EventFieldDocs {
 
     // A field of event types shown together: its paths and sources together, each source named by its type where
     // they differ or not every type writes it, and the values all of them got.
-    private static String mergedRow(final Context c, final List<Member> members, final int grouped) {
+    private static String mergedRow(final Context c,
+                                    final List<Member> members,
+                                    final int grouped,
+                                    final String description) {
         final FieldKey first = members.getFirst().key();
         final List<String[]> sources = members.stream()
                 .map(m -> new String[]{m.name(), m.entry() != null
-                        ? c.source(m.entry())
+                        ? sourceOf(c, m.key(), m.entry())
                         : "not in the mapping"})
                 .toList();
         final boolean same = sources.stream().map(s -> s[1]).distinct().count() == 1 && members.size() == grouped;
@@ -707,10 +796,13 @@ public final class EventFieldDocs {
         final String from = typeFrom(c, members, grouped);
         // Asked by the row's own path, not its first type's: seen, Process/Action's values asked as Authenticate/
         // Action's, and Create's and Delete's Object as View/Object.
-        final List<String> cells = new ArrayList<>(List.of(("`" + shown + "`").replace("\n", "`\n`"),
-                c.described().of(shown.replace("\n", " | "), source, values,
+        final String said = description != null
+                ? description
+                : c.described().of(shown.replace("\n", " | "), source, values,
                         Descriptions.eventLogging(described(c.schema(), first)), first.xpath(), names,
-                        new ArrayList<>(new LinkedHashSet<>(paths)), sources.stream().map(s -> s[1]).toList()),
+                        new ArrayList<>(new LinkedHashSet<>(paths)), sources.stream().map(s -> s[1]).toList());
+        final List<String> cells = new ArrayList<>(List.of(("`" + shown + "`").replace("\n", "`\n`"),
+                withNotes(c, said, names),
                 from != null
                         ? from
                         : source));
@@ -1029,6 +1121,23 @@ public final class EventFieldDocs {
         return names;
     }
 
+    // A row's description with what is said of the source fields it reads ([Context#notes]), each once.
+    private static String withNotes(final Context c, final String description, final List<String> names) {
+        final List<String> said = names.stream()
+                .filter(Objects::nonNull)
+                .map(c.notes()::get)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (said.isEmpty()) {
+            return description;
+        }
+        final String text = NullSafe.string(description).strip();
+        return (text.isEmpty()
+                ? ""
+                : sentence(text) + " ") + String.join(" ", said);
+    }
+
     static String described(final EventSchema schema, final FieldKey key) {
         return FieldDocs.schemaDescription(schema, key.xpath());
     }
@@ -1235,7 +1344,8 @@ public final class EventFieldDocs {
                            Map<String, Map<FieldKey, FieldMapping>> effective, Sample sample,
                            Comparator<FieldMapping> order, Descriptions described,
                            Map<FieldMapping, List<FieldMapping>> groups,
-                           Map<FieldMapping, String> mappedAt) {
+                           Map<FieldMapping, String> mappedAt,
+                           Map<String, String> notes) {
 
         // An entry's source: a group's field's names its items; a kept code says what it was mapped to.
         String source(final FieldMapping entry) {
