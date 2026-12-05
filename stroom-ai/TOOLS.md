@@ -5334,7 +5334,11 @@ aggregated (weaker separation is enough, and a field of one shape a value is off
 survey state (`source_types`); no kind field is then chosen or asked for feed-wide (see **Kind fields**). A field named for
 kinds of event (an event type, action, operation, `SourceTypeFields.mayName`) is never a candidate. Each record read
 is counted by its value (`SourceTypeProfiles`: records, bytes, days, streams, message formats and parse failures,
-fields, shapes, kinds, levels, signals); the result's `source_types` gives the field and the records read of each
+fields, shapes, kinds, levels, signals). A record's message is a field named like one (`message`, `msg`, `body`...)
+at any depth, else its longest free-text field of its own: free text inside an object it holds (a mail's body, a
+chat message's content) is a payload, not its message (`SourceTypeFields.messageField`, 2026-12-05, chat 211: audit
+records' mail and chat bodies profiled as their messages, "xml html", parse failures, heartbeat words); the result's
+`source_types` gives the field and the records read of each
 value, and names `record_source_types`. A survey with no build notes a likely field (`aggregated_feed`) and offers an
 assessment build (`no_build`). A build that then translates the feed whole, with no source type group, keeps the values
 the survey read with its mapping, and its XSLT logs a value outside them once a stream (`build_translation_xslt`, a
@@ -5574,7 +5578,12 @@ field, the feed's Environment and default System Name (as given, else the regist
 `system`), the feed's `modules` (helpers, common module), its shared `indexing` and `indexes` (`draft_index_mapping`,
 `promote_build`), the build's `scope`, and each row's match, System Name, status, decision, group, `group_xslt`,
 pipeline, output feed, `references` and profile. A registry recorded again (a later build) carries all of these
-over. The review is bound to the table (`Consent.wasReviewed`): other rows, or changed profiles, show it again.
+over. Its account names each status's source types, a parked or dropped one's with its reason (`Parked: A, B (left
+for a later build).`); a census row's Records cell is the census count (`29.5% (1764 of the 5986 records in the
+census of the build's sample)`), never an estimate below it, and its Message and Top kinds cells say what they count
+where fewer records were profiled (`of 1037 profiled: ...`); its Indexes section says of a translated group with no
+index recorded yet that its index is recorded when its build is promoted (2026-12-05, chat 211). build_translation_xslt
+fills a registry with no Environment from the one the user gave the build (`BuildRecords.system`). The review is bound to the table (`Consent.wasReviewed`): other rows, or changed profiles, show it again.
 Once the build's scope is recorded, a call that leaves it as it is shows neither the table nor the scope form, but
 writes the call's settings (System Names, Environment) and says the scope stands: its rows come to the registry's
 (rows it leaves out kept; exact-value rows in any order, as their order matches no record differently), it names the
@@ -9040,8 +9049,8 @@ tool generates two sections in it and keeps the version control:
   one is in a stream already taken, then those streams' first records (an even share a stream, stepped in the walk
   of its locations) up to 300 in all (`SurveySteps.MOST_RECORDS`), for the kinds of event one shape holds (told by a
   field's value); stream by stream so each stream is captured once, and none for filling alone; a group's pipeline's of its own source types (its shapes' examples of them). The section
-  starts by saying so: "Stepped records chosen from the build's survey: N records, one or two of each of the S kinds
-  of event (shapes) the survey found in the build's sample (the sample as survey_feed kept it, e.g. `the 24 hours
+  starts by saying so: "Stepped records chosen from the build's survey: N records, one or two of each of the S record
+  shapes (sets of fields) the survey found in the build's sample (the sample as survey_feed kept it, e.g. `the 24 hours
   to ..., 1,000 streams`; else the streams surveyed), from K of its streams, then those streams' first records, up to 300 in all." Without survey locations it steps
   the sample streams' first records as before (at most 200, `RECORDS`, spread over the streams); the indexing,
   CEF and reference sections always do (they read Events or reference streams, which the survey's locations are
@@ -9135,7 +9144,8 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
   in chats 184 to 186: 25 fields of 7,000 to 8,000 characters cut at 4,000, and the rest read back 30 times), a
   field's `from` past 1,000 characters cut to its first lines, saying how many more (a value each rule sets lists
   every rule: eval case 68's TypeId and Description, 300 lines each) (the rest follow once those are given; its hint asks for no code meaning the values or source notes don't show, and whose an Id is only where
-  its name or the notes say, 2026-11-22), each with where it comes from, sample values, `schemas_say` (the vendor notes and the schemas), `under`
+  its name or the notes say, 2026-11-22; no element or event type its from doesn't read, in British English,
+  2026-12-05, chat 211: user.name "the user in an Authorise", read from no Authorise path, and "organization"), each with where it comes from, sample values, `schemas_say` (the vendor notes and the schemas), `under`
   for a Data name, `was` for one whose source changed.
 * **Large, outside Stroom** (`DocumentationOutline`, 2026-11-20; cases 35, 36, 56: 73k–88k): `field_mapping` (or
   `reference_maps`) given by size and headings, written to the doc as generated, saved whole a line an entry to
@@ -9181,8 +9191,23 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
     rule's conditions (`event type Send-Item, recognised by `Operation` = Send`; a type's several rules joined with
     "or"; the catch-all `for the records no event type recognises`; a rule with no conditions `event type X`); a row
     of several event types names each line's rules (2026-11-22, chat 184: the From was the bare `"Send-Item"`;
-    `EventFieldDocs.typeFrom`). See `EventFieldDocs` and `IndexFieldDocs`
-    under "Field-mapping documentation and the CEF mapping".
+    `EventFieldDocs.typeFrom`). A TypeId or Description each event type writes as a constant is described by the
+    tool, never asked of the agent (`The event type, Send-Mail.`, `What a Send-Mail event is, in words: ...`;
+    2026-12-05, chat 211: a description is kept one per path, so the first type's "The event type: View-MailItems"
+    was all eight types'); one read from the record is still asked. The Data a `pair` entry writes for each pair
+    of a name/value list are a row per pair name, From `pair of `<list>``, in place of the list's own row (chat 211:
+    each shown "not in the mapping", the list's row with no value); the list's row stays where the sample had none
+    of its pairs. Where the user chose to cut long values (`long_values=cut`), the rows of the fields read from the
+    cut source fields say so (`Cut to its first 10,000 characters where longer, by the user's choice for long
+    values.`, `FieldMappingSections.longValueNotes`), not only Errors. An index's section: a field read from several
+    paths under action elements is common where they cover every action element the sample has, else under each
+    of theirs with that action's share (chat 211: under its first path's action with every event's share, the
+    sections' shares summing to 109%); one also read from outside them (the TypeId, EventSource) is placed by how
+    many events have it. A "Not indexed" list follows the tables: the paths the sample's Events have values at that
+    no index field reads, by action element with its TypeIds (`IndexFieldDocs.notIndexed`). The agreed template's
+    line says when it makes a data stream, and a keyword field whose sampled values are longer than its template's
+    `ignore_above` says how many in its row (`FieldMappingSections.ignoreAbove`). See `EventFieldDocs` and
+    `IndexFieldDocs` under "Field-mapping documentation and the CEF mapping".
   * **Field descriptions**: each field is described by what it means for this source (`Descriptions`): a
     `needs_descriptions` round asks for those not yet described. A Data name read from the same source under
     several elements is asked once (seen: 224 asked for one feed, its 18 Data names once per action element); a
