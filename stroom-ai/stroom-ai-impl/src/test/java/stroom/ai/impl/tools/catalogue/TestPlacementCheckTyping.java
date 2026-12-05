@@ -204,6 +204,37 @@ class TestPlacementCheckTyping {
         assertThat(check.worthALookOf("View-Resource")).isEmpty();
     }
 
+    @Test
+    void everyDataFieldToAccountForIsListedInTheSavedListing() {
+        // Chat 211: the list was cut at 12 and "... N more" in the saved listing too, and the agent read raw records
+        // some 12 times to find the rest it had to place or keep as Data.
+        final TranslationMapping reading = CatalogueSample.reading("json", null, null, null, null, null, null);
+        final List<String> lines = new ArrayList<>();
+        for (int n = 0; n < 4; n++) {
+            final Map<String, Object> event = new LinkedHashMap<>();
+            event.put("Operation", "Launch");
+            event.put("User", "u" + n);
+            for (int f = 0; f < 30; f++) {
+                event.put("Field" + f, "value" + f + "x" + n);
+            }
+            lines.add(ToolJson.dumps(Map.of("event", event)));
+        }
+        final EventType launch = type("View-Resource", "View", "event.Operation", "Launch", "event.User",
+                List.of(placement("Resource/Name", "event.Field0")));
+
+        final CatalogueCheckResult check = check(sample(reading, lines), CatalogueCheck.Drafted.NONE, launch);
+
+        assertThat(check.typing().get("View-Resource").toAccount().data()).hasSize(29)
+                .noneMatch(entry -> entry.contains("more"));
+        final String full = String.valueOf(check.toFullJson().get("typing"));
+        for (int f = 1; f < 30; f++) {
+            assertThat(full).contains("event.Field" + f + " (4/4");
+        }
+        final String shown = String.valueOf(check.toJson().get("typing"));
+        assertThat(shown).contains("… 17 more: the saved listing")
+                .contains("check.typing.View-Resource.to_account.data");
+    }
+
     private static CatalogueCheckResult bodyCheck(final EventType type, final CatalogueCheck.Drafted drafted) {
         final List<String> lines = new ArrayList<>();
         for (int n = 0; n < 6; n++) {

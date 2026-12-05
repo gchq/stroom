@@ -108,6 +108,46 @@ class TestCatalogueCheckResult {
         assertThat(actOn.split("EventSource/Door: Name", -1)).hasSize(2);
     }
 
+    @Test
+    void aShortListOfDataFieldsToAccountForIsShownWholeAndALongOneCutWithWhereTheRestIs() {
+        final Map<String, Typing> typing = new LinkedHashMap<>();
+        typing.put("View-Few", typingOf(dataFieldsOf(CatalogueCheckResult.DATA_FIELDS_SHOWN)));
+        typing.put("View-Many", typingOf(dataFieldsOf(30)));
+        final CatalogueCheckResult check = new CatalogueCheckResult(Map.of(), List.of(),
+                CatalogueCheckResult.Uncatalogued.NONE, CatalogueCheckResult.Unparsed.NONE, List.of(), List.of(),
+                List.of(), List.of("View-Few", "View-Many"), List.of(), typing);
+
+        final Map<String, Object> shown = JsonValues.mapOrEmpty(check.toJson().get("typing"));
+        assertThat(dataOf(shown, "View-Few")).hasSize(CatalogueCheckResult.DATA_FIELDS_SHOWN)
+                .noneMatch(entry -> String.valueOf(entry).contains("more"));
+        final List<?> many = dataOf(shown, "View-Many");
+        assertThat(many).hasSize(CatalogueCheckResult.DATA_FIELDS_CUT + 1);
+        assertThat(String.valueOf(many.getLast())).isEqualTo("… 18 more: the saved listing (the result's listing, "
+                                                             + "or proposed_listing) lists every one at "
+                                                             + "check.typing.View-Many.to_account.data");
+
+        final Map<String, Object> full = JsonValues.mapOrEmpty(check.toFullJson().get("typing"));
+        assertThat(dataOf(full, "View-Many")).hasSize(30);
+    }
+
+    private static List<?> dataOf(final Map<String, Object> typing, final String typeId) {
+        final Map<String, Object> toAccount = JsonValues.mapOrEmpty(JsonValues.mapOrEmpty(typing.get(typeId))
+                .get(CatalogueCheckResult.TO_ACCOUNT));
+        return (List<?>) toAccount.get("data");
+    }
+
+    private static List<String> dataFieldsOf(final int count) {
+        final List<String> out = new ArrayList<>();
+        for (int f = 0; f < count; f++) {
+            out.add("event.Field" + f + " (3/3, e.g. 'v')");
+        }
+        return out;
+    }
+
+    private static Typing typingOf(final List<String> data) {
+        return new Typing(0, data.size(), Map.of(), 0, new DataToAccount(data, List.of(), List.of()));
+    }
+
     // A check of 7 event types, each with Data fields to account for, with the problems and unplaced elements
     // the check of chat 185 found.
     private static CatalogueCheckResult sevenEventTypes() {

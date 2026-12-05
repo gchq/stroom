@@ -84,6 +84,11 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     public static final String ELEMENTS_ALL = "elements_all";
     /// The key of an event type's Data fields to account for, in its typing.
     public static final String TO_ACCOUNT = "to_account";
+    /// The most Data fields to account for the compact form lists whole: past it, the first [#DATA_FIELDS_CUT] and
+    /// how many more (the saved listing lists every one).
+    public static final int DATA_FIELDS_SHOWN = 20;
+    /// The Data fields to account for the compact form lists of a longer list.
+    public static final int DATA_FIELDS_CUT = 12;
 
     /// Copies the parts.
     public CatalogueCheckResult {
@@ -260,7 +265,7 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         }
         final Set<String> saidOnce = Set.copyOf(shared);
         final Map<String, Object> typed = new LinkedHashMap<>();
-        shown.forEach((typeId, one) -> typed.put(typeId, one.toJson(saidOnce)));
+        shown.forEach((typeId, one) -> typed.put(typeId, one.toJson(typeId, saidOnce, full)));
         if (!typed.isEmpty()) {
             out.put("typing", typed);
         }
@@ -724,8 +729,9 @@ public record CatalogueCheckResult(Map<String, Count> counts,
             fill = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(fill, Map.of())));
         }
 
-        // As JSON, the schema's elements said once for every event type ([#ELEMENTS_ALL]) left out.
-        Map<String, Object> toJson(final Set<String> saidOnce) {
+        // As JSON, the schema's elements said once for every event type ([#ELEMENTS_ALL]) left out, and a long list of
+        // Data fields to account for cut unless in full.
+        Map<String, Object> toJson(final String typeId, final Set<String> saidOnce, final boolean full) {
             final Map<String, Object> out = new LinkedHashMap<>();
             out.put("typed", typed);
             out.put("data", data);
@@ -736,7 +742,7 @@ public record CatalogueCheckResult(Map<String, Count> counts,
                 out.put("kept_as_data", kept);
             }
             if (toAccount != null) {
-                out.put(TO_ACCOUNT, toAccount.toJson(saidOnce));
+                out.put(TO_ACCOUNT, toAccount.toJson(typeId, saidOnce, full));
             }
             return out;
         }
@@ -752,8 +758,9 @@ public record CatalogueCheckResult(Map<String, Count> counts,
     /// element and in EventSource for the agent to judge by. Generic: no field is matched to an element by its name;
     /// the agent says what it knows of the source.
     ///
-    /// @param data   The fields, the event type's own first (capped), each with its fill rate and an example value,
-    ///               e.g. `event.Subject (3/3, e.g. 'Report 1')`.
+    /// @param data   Every one of the fields, the event type's own first, each with its fill rate and an example
+    ///               value, e.g. `event.Subject (3/3, e.g. 'Report 1')`: the compact form cuts a list longer than
+    ///               [#DATA_FIELDS_SHOWN], the saved listing never does (chat 211).
     /// @param homes  The schema's elements below the action element: those under the objects the event type writes,
     ///               then its action element's other children (capped), e.g. `Email: Id, Subject, From/EmailAddress`.
     /// @param arrays Those whose values are lists, with their items' keys (capped; chat 184: a team's members), the
@@ -768,10 +775,17 @@ public record CatalogueCheckResult(Map<String, Count> counts,
         }
 
         // As JSON, the elements said once for every event type left out (and the schema with them, when that is
-        // all).
-        Map<String, Object> toJson(final Set<String> saidOnce) {
+        // all), and a list longer than DATA_FIELDS_SHOWN cut unless in full, saying where every one is.
+        Map<String, Object> toJson(final String typeId, final Set<String> saidOnce, final boolean full) {
             final Map<String, Object> out = new LinkedHashMap<>();
-            out.put("data", data);
+            if (full || data.size() <= DATA_FIELDS_SHOWN) {
+                out.put("data", data);
+            } else {
+                final List<String> cut = new ArrayList<>(data.subList(0, DATA_FIELDS_CUT));
+                cut.add("… " + (data.size() - DATA_FIELDS_CUT) + " more: the saved listing (the result's listing, or "
+                        + "proposed_listing) lists every one at check.typing." + typeId + "." + TO_ACCOUNT + ".data");
+                out.put("data", cut);
+            }
             final List<String> own = homes.stream()
                     .filter(home -> !saidOnce.contains(home))
                     .toList();

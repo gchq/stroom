@@ -104,9 +104,8 @@ final class PlacementCheck {
     private static final int LEAVES_SHOWN = 8;
     // The most of a choice's members named where an element required below one of them is left empty.
     private static final int CHOICES_SHOWN = 20;
-    // What could be typed: the most Data fields listed, the longest example, the most groups of the schema's
-    // elements, and the most elements in one.
-    private static final int COULD_TYPE_FIELDS = 12;
+    // What could be typed: the longest example, the most groups of the schema's elements, and the most elements in
+    // one (every Data field is listed: the result shown cuts a long list, CatalogueCheckResult.DataToAccount).
     private static final int EXAMPLE_LENGTH = 30;
     private static final int HOME_GROUPS = 6;
     private static final int HOMES_SHOWN = 14;
@@ -1418,7 +1417,9 @@ final class PlacementCheck {
     // the event type's own first (filled in its records far more than in the source's records at large), so the
     // fields every record carries alike come last (seen in eval case 56: the list began with the twelve fields every
     // audit record holds, Id, OrganizationId, RecordType..., and the subject, folders and members the schema has
-    // homes for were cut off as "... more"); each with its fill rate and a short example value.
+    // homes for were cut off as "... more"); each with its fill rate and a short example value. Every one is listed
+    // (chat 211: the list cut at 12 in the saved listing too, the agent read raw records some 12 times to find the
+    // rest it had to account for); the result shown cuts a long list (CatalogueCheckResult.DataToAccount).
     private List<String> dataFields(final Set<String> data, final Set<String> codes, final BitSet recognised) {
         final int records = recognised.cardinality();
         final Map<String, Integer> fills = new LinkedHashMap<>();
@@ -1435,16 +1436,12 @@ final class PlacementCheck {
                 .sorted(Comparator.comparing((Map.Entry<String, Integer> entry) -> ownness.get(entry.getKey()))
                         .reversed()
                         .thenComparing(Map.Entry.<String, Integer>comparingByValue().reversed()))
-                .limit(COULD_TYPE_FIELDS)
                 .forEach(entry -> {
                     final List<String> example = values(entry.getKey(), recognised, false);
                     out.add(entry.getKey() + " (" + entry.getValue() + "/" + records + (example.isEmpty()
                             ? ""
                             : ", e.g. " + ToolText.repr(shortened(example.getFirst()))) + ")");
                 });
-        if (fills.size() > COULD_TYPE_FIELDS) {
-            out.add("… " + (fills.size() - COULD_TYPE_FIELDS) + " more");
-        }
         return out;
     }
 

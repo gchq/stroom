@@ -6012,7 +6012,10 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   reason given, a field no record has refused as a placement's is); either is an answer, nothing is refused or paused
   for them, and the user's form isn't told of them. `to_account` is the agent's, not the user's: `data`, the fields
   (the vendor's code aside, Data by design), the event type's own first (filled in its records far more than in the
-  source's at large), those every record carries last, at most 12, each with its fill rate and a short example value;
+  source's at large), those every record carries last, each with its fill rate and a short example value (every one
+  in the saved listing; in the result shown, up to 20 whole, a longer list its first 12 and `… N more` naming the
+  listing's `check.typing.<TypeId>.to_account.data`: 2026-12-05, chat 211, the list was cut at 12 in the listing too
+  and the agent read raw records some 12 times to find the rest);
   `schema`, the elements below the action element, those under each object the type writes first (e.g. `Email: Type,
   Id, Name, Subject, ...`), then the action element's other children (`Outcome: Success, ...`), the objects of a
   collection by name, then (2026-11-22) EventSource's elements nothing writes yet for the event type (the common

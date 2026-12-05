@@ -480,7 +480,7 @@ class TestPlacementCheck {
     }
 
     @Test
-    void theDataFieldsToAccountForAreCapped() {
+    void theDataFieldsToAccountForAreCappedInTheResultShownOnly() {
         final Map<String, Object> event = new LinkedHashMap<>();
         event.put("Operation", "FolderBind");
         event.put("UserId", "jo@acme.com");
@@ -491,14 +491,16 @@ class TestPlacementCheck {
         final CatalogueSample sample = CatalogueSample.read(READING, ToolJson.dumps(Map.of("event", event)), null,
                 LocalCheck.JSON_PARSER_CUT, null);
 
-        final Map<String, Object> toAccount = toAccount(CatalogueCheck.check(catalogue(view), sample, SCHEMA),
-                "View-Folder");
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(view), sample, SCHEMA);
+        final Map<String, Object> toAccount = toAccount(check, "View-Folder");
 
         final List<String> data = strings(toAccount.get("data"));
         assertThat(data).hasSize(13);
-        assertThat(data.getLast()).isEqualTo("… 18 more");
+        assertThat(data.getLast()).startsWith("… 18 more: the saved listing");
         assertThat(data.getFirst()).endsWith("…')");
-        assertThat(ToolJson.dumps(toAccount).length()).isLessThan(1_500);
+        assertThat(ToolJson.dumps(toAccount).length()).isLessThan(1_700);
+        // The listing saved whole lists every one (chat 211).
+        assertThat(check.typing().get("View-Folder").toAccount().data()).hasSize(30);
     }
 
     @Test
