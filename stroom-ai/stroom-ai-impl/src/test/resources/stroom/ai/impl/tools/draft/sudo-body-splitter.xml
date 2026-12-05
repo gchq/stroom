@@ -1,0 +1,27 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<dataSplitter xmlns="data-splitter:3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="data-splitter:3 file://data-splitter-v3.0.xsd" version="3.0">
+  <regex pattern="^\uFEFF" maxMatch="1" />
+  <regex id="blankLine" pattern="^(?:[^\S\n]*\n|[^\S\n]+$)" />
+  <split id="record" delimiter="\n">
+    <group id="fields">
+      <regex pattern="^(?:&lt;(\d+)&gt;)?([A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}) (\S+) (?:([^:\[ ]+)(?:\[(\d+)\])?: ?)?([^\n]*)$">
+        <data name="pri" value="$1" />
+        <data name="time" value="$2" />
+        <data name="host" value="$3" />
+        <data name="app" value="$4" />
+        <data name="pid" value="$5" />
+        <data name="message" value="$6" />
+        <group id="body" value="$6">
+          <regex pattern="^\s*(\S+)\s*:\s*TTY=(\S+)\s*;\s*PWD=(\S+)\s*;\s*USER=(\S+)\s*;\s*COMMAND=(.*)$">
+            <data name="user" value="$1" />
+            <data name="tty" value="$2" />
+            <data name="pwd" value="$3" />
+            <data name="run_as" value="$4" />
+            <data name="command" value="$5" />
+          </regex>
+        </group>
+      </regex>
+    </group>
+  </split>
+</dataSplitter>

@@ -1939,7 +1939,7 @@ public final class DraftMapping {
             return holding > 0 && read >= 0.8 * holding;
         }
 
-        // Whether a regex body's text holds pairs whose values its parts hold already, in four in five of the
+        // Whether a body's text holds pairs whose values its parts hold already, in four in five of the
         // records holding it: the pairs are read, under the names the body gives them. A pair whose value no part
         // holds (a part named like a header field, the header's value kept) is read from the text again.
         private boolean pairsReadByBody(final String name, final List<String> parts) {
@@ -1960,25 +1960,6 @@ public final class DraftMapping {
                 }
             }
             return holding > 0 && read >= 0.8 * holding;
-        }
-
-        // The fields a splitter spec reads further with a regex body, its parts' and bodies' too, each with the
-        // names the regex gives its groups.
-        private static Map<String, List<String>> regexBodies(final SplitterSpec at) {
-            final Map<String, List<String>> out = new LinkedHashMap<>();
-            if (at == null) {
-                return out;
-            }
-            if (at.body() != null && at.bodyField() != null && "regex".equals(at.body().kind())) {
-                out.put(at.bodyField(), at.body().names());
-            }
-            if (at.body() != null) {
-                out.putAll(regexBodies(at.body()));
-            }
-            (at.parts() == null
-                    ? List.<SplitterSpec>of()
-                    : at.parts()).forEach(part -> out.putAll(regexBodies(part)));
-            return out;
         }
 
         // Whether at least four in five of the values fit.
@@ -2117,10 +2098,10 @@ public final class DraftMapping {
                         : "are") + " the text the splitter read its key/value pairs from: they are fields "
                           + "already, so the text isn't read again or mapped.");
             }
-            // Nor text whose pairs a regex body of the splitter's reads already, by names of its own (eval case
-            // 07, 2026-12-06: a sudo message's TTY=, PWD=, USER= and COMMAND= read by the body as tty, pwd, run_as
+            // Nor text whose pairs a body of the splitter's reads already, by names of its own (eval case 07,
+            // 2026-12-06: a sudo message's TTY=, PWD=, USER= and COMMAND= read by the body's regex as tty, pwd, run_as
             // and command, then read again as TTY_2 ... COMMAND_2, every value written twice).
-            final Map<String, List<String>> bodies = regexBodies(spec);
+            final Map<String, List<String>> bodies = SplitterBodies.of(spec);
             final List<String> bodyRead = bodies.keySet().stream()
                     .filter(name -> !skipped.contains(name) && pairsReadByBody(name, bodies.get(name)))
                     .toList();
@@ -2129,7 +2110,7 @@ public final class DraftMapping {
                 out.addAll(bodyRead);
                 notes.add(reprs(bodyRead) + " " + (bodyRead.size() == 1
                         ? "is"
-                        : "are") + " the text the splitter's body regex reads into fields: its key/value pairs "
+                        : "are") + " the text the splitter's body reads into fields: its key/value pairs "
                           + "are fields already, so the text isn't read again or mapped.");
             }
             final Map<String, PairExtracts> paired = pairExtracts(values, skipped);

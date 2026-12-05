@@ -580,8 +580,31 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(String.valueOf(mapping)).doesNotContain("_2").doesNotContain("field=message");
         // Nor written whole beside its parts (DESIGN.md decision 15, 2026-12-02).
         assertThat(notes(draft)).noneMatch(note -> note.startsWith("'message' holds key/value pairs"))
-                .anyMatch(note -> note.startsWith("'message' is the text the splitter's body regex reads into fields"));
+                .anyMatch(note -> note.startsWith("'message' is the text the splitter's body reads into fields"));
         assertThat(generate(mapping, SCHEMA, "4.1.0").problems()).isEmpty();
+    }
+
+    @Test
+    void aBodyTheSavedDataSplitterReadsIsNotReadAgainForPairs() {
+        // Eval case 07 on Haiku (2026-12-06): catalogue_event_types read the build's saved Data Splitter (its XML,
+        // no spec), and its evidence listed every record shape with TTY_2, PWD_2, USER_2 and COMMAND_2 beside the
+        // body's tty, pwd, run_as and command.
+        final String sudo = """
+                <85>Sep 28 14:00:01 web02 sudo:    grace : TTY=pts/0 ; PWD=/home/grace ; USER=root ; \
+                COMMAND=/usr/bin/systemctl restart nginx
+                <85>Sep 28 14:10:44 web02 sudo:    henry : TTY=pts/1 ; PWD=/var/www ; USER=www-data ; \
+                COMMAND=/usr/bin/git pull
+                <85>Sep  8 09:03:07 web03 sudo:    grace : TTY=pts/0 ; PWD=/root ; USER=root ; \
+                COMMAND=/usr/bin/apt-get upgrade
+                """;
+        final Map<String, Object> draft = DraftMapping.draft(List.of(sudo), "sudo", "sudo", "Prod", null, null,
+                SplitterSpec.ofConverter(resource("sudo-body-splitter.xml")));
+
+        assertThat(JsonValues.strings(draft.get("fields_seen"))).contains("tty", "pwd", "run_as", "command")
+                .noneMatch(field -> field.endsWith("_2"));
+        assertThat(String.valueOf(mappingOf(draft))).doesNotContain("_2").doesNotContain("field=message");
+        assertThat(notes(draft))
+                .anyMatch(note -> note.startsWith("'message' is the text the splitter's body reads into fields"));
     }
 
     @Test
@@ -599,7 +622,7 @@ class TestDraftMapping extends DraftFixtures {
                 splitter);
 
         assertThat(JsonValues.strings(draft.get("fields_seen"))).contains("who", "action", "port");
-        assertThat(notes(draft)).noneMatch(note -> note.contains("the splitter's body regex reads into fields"));
+        assertThat(notes(draft)).noneMatch(note -> note.contains("the splitter's body reads into fields"));
     }
 
     @Test

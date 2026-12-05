@@ -20530,7 +20530,7 @@
    "records": 2,
    "kinds": [],
    "notes": [
-    "'message' is the text the splitter's body regex reads into fields: its key/value pairs are fields already, so the text isn't read again or mapped.",
+    "'message' is the text the splitter's body reads into fields: its key/value pairs are fields already, so the text isn't read again or mapped.",
     "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
     "Every record runs a command ('command'): drafted as Process (Action Execute, Type Application), the account it runs as in EventSource/RunAs. Check it, and split the program from its arguments (Process/Arguments) if you want them apart.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."

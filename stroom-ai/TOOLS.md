@@ -10922,8 +10922,10 @@ pipeline would, in `stroom-ai-impl`:
   (`IllegalArgumentException`); `pairExtracts` and `withPairs` turn a text field's key/value pairs (found by the
   values' shape, never by names) into one extract entry a key, named as the key is spelt (`Pairs.keyName`; decision
 11). A text the splitter reads further itself is not read for pairs again, and isn't mapped: a key_value body's
-  text whose keys are the record's fields with the same values (`pairsAlreadyRead`), and a regex body's text whose
-  pair values the body's own named groups hold, whatever they are named (`pairsReadByBody`; eval case 07 on Haiku,
+  text whose keys are the record's fields with the same values (`pairsAlreadyRead`), and a body's text whose pair
+  values the body's own named parts hold, whatever they are named (`pairsReadByBody`; the parts from a spec's regex
+  body, or from a saved Data Splitter's `<group value="$n">` beside the `<data value="$n">` it reads, `SplitterBodies`,
+  so catalogue_event_types reading the build's saved splitter reads alike; eval case 07 on Haiku,
   2026-12-06: a sudo message's `TTY=`, `PWD=`, `USER=` and `COMMAND=`, read by the body as `tty`, `pwd`, `run_as` and
   `command`, were read again as `TTY_2` ... `COMMAND_2`, every value written as Data twice). A pair whose value no
   field holds (a part named like a header field, the header's value kept) is still read from the text. The field homes are the
