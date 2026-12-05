@@ -20,9 +20,17 @@ package stroom.ai.impl.tools.workspace;
 import stroom.ai.api.AiService;
 import stroom.ai.impl.FakeTabWorkspace;
 import stroom.ai.impl.downloads.AiDownloads;
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadKind;
 import stroom.ai.impl.downloads.DownloadOffer;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
+import stroom.ai.impl.tools.ToolDefinition;
+import stroom.ai.impl.tools.ToolDescription;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.SourceDocAccess;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiDownloadMarkers;
@@ -102,12 +110,61 @@ class TestOfferDownloadsTool {
     }
 
     @Test
-    void itIsOnlyOfferedInTheChat() {
-        assertThat(tool.isChatOnly()).isTrue();
+    void itIsOfferedOverMcpTooButNeedsAWorkspace() {
+        assertThat(tool.isChatOnly()).isFalse();
         assertThat(tool.isReadOnly()).isTrue();
         assertThat(tool.readsUntrustedContent()).isFalse();
         assertThat(tool.execute(ToolCalls.call(OfferDownloadsTool.NAME, "{\"files\": []}"),
                 ToolCalls.outsideChat()).text()).contains("only");
+    }
+
+    @Test
+    void overMcpTheOfferIsMadeInTheSessionsWorkspaceAndTheFilesAreSaidToBeAttached() {
+        final ToolCallContext mcp = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, "mcp-session-1",
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .workspace(new SessionWorkspace(files.workspace(), CHAT))
+                .build();
+        final ToolResult result = tool.execute(ToolCalls.call(OfferDownloadsTool.NAME, "{\"files\": [{\"path\": "
+                                                              + "\"/outputs/queries/q.md\", \"name\": \"Event "
+                                                              + "counts\"}, {\"path\": \"/outputs/findings.md\", "
+                                                              + "\"name\": \"Findings\"}]}"), mcp);
+
+        final DownloadOffer offer = result.downloads();
+        assertThat(offer).isNotNull();
+        // The hidden chat holding the session's workspace.
+        assertThat(offer.chatId()).isEqualTo(CHAT);
+        assertThat(result.text())
+                .isEqualTo("Offered: each file is attached to this result as a resource link, which the client "
+                           + "reads whole (resources/read), as it downloads. Don't repeat their content in your "
+                           + "reply."
+                           + "\n- Event counts.csv: table, 1 row(s), 20B (from /outputs/queries/q.md)"
+                           + "\n- Findings.md: document, 1 section(s), 23B (from /outputs/findings.md)")
+                .doesNotContain("[downloads:", "zip");
+    }
+
+    @Test
+    void aFileTooLargeToReadWholeIsSaidNotToBeAttached() {
+        final DownloadFile large = new DownloadFile("/outputs/all.csv", "All.csv", DownloadKind.TABLE,
+                25L * 1024 * 1024, 3L, null, "h", null);
+        assertThat(OfferDownloadsTool.resultForClient(new DownloadOffer("0123456789ab", CHAT, null, List.of(large))))
+                .endsWith("\n- All.csv: table, 3 row(s), 25M (from /outputs/all.csv): not attached, All.csv is too "
+                          + "large to be read whole (25M as it downloads; at most 20M).");
+    }
+
+    @Test
+    void theChatSeesTheMarkerAndTheZipAnMcpClientNeither() {
+        final ToolDefinition definition = tool.definition();
+        assertThat(definition.description()).isEqualTo(ToolDescription.forChat(definition.about()));
+        assertThat(definition.description())
+                .startsWith("Offers files in /outputs/ to the user to download: gives a [downloads:<id>] line to "
+                            + "put in your reply, where the chat shows a card per file with a download button (and "
+                            + "Download all, a zip, for two or more). A table (a .csv or .tsv file");
+        final ToolDefinition general = definition.general();
+        assertThat(general.description())
+                .startsWith("Offers files to the user to download. A table (a .csv or .tsv file")
+                .doesNotContain("[downloads:", "zip", "card");
+        assertThat(general.parameters().properties()).containsOnlyKeys("files");
+        assertThat(definition.parameters().properties()).containsOnlyKeys("files", "bundle_name");
     }
 
     private ToolResult call(final String arguments) {

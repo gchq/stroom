@@ -182,7 +182,7 @@ always offered); **Requires**, **Unlocked by**, **Documents** (`permissions()`);
 | `list_visualisations` | The charting libraries installed, the chart kinds each draws, and the Visualisations in Stroom | content | yes | dashboards | | | View, Use | trusted |
 | `ls` | Lists the workspace's files | core | yes | | | | | |
 | `memory` | Reads and changes the user's and the chat's memory (Ask and Plan modes: `list` and `read` only; notes the user wrote are marked as theirs) | core | no | | | | | chat, trusted, ro calls |
-| `offer_downloads` | Offers files in the workspace's `/outputs/` to the user to download, as cards in the chat: tables as CSV, documents as Markdown, all as a zip | core | yes | | | | | chat, trusted |
+| `offer_downloads` | Offers files in the workspace's `/outputs/` to the user to download, as cards in the chat (tables as CSV, documents as Markdown, all as a zip), or over /mcp as resource links the client reads | core | yes | | | | | trusted |
 | `pipeline` | Chains data tools over workspace files | core | yes | | | | | |
 | `preview_extraction` | Tries a draft search extraction for the attached dashboard's table on some of its events, by stepping | content | yes | dashboards | Stepping, View Data | | View | chat, slot |
 | `processor_tasks` | Processing failures and why, backlogs, task lists and counts across the cluster | processing | yes | processing | Manage Processors | View Data | | |
@@ -1058,7 +1058,10 @@ run queries take the query time limit), and turns a bad path, missing file or ex
 the model can act on. Its results are bounded by the session's lines and characters per read (500 and 20,000 by
 default; `boundedLines` says how many more there were), with any line over 2,000 characters cut short. An `out`
 argument writes the whole result to a file instead, checked to be writable (only `/outputs/`), so a large result
-stays out of the conversation. Every file the call wrote is attached to its result as a resource. These tools say
+stays out of the conversation. Every file the call wrote is recorded with its result (`ToolResult.resources`), but
+is not given to an MCP client as a resource link: the text names it, it may be intermediate, large and unconverted,
+and the files meant for the user are offered with `offer_downloads`, which links them (decided 2026-12-05). These
+tools say
 they bound their own output (`boundsItsOutput()`), so their results are never themselves saved to the workspace in
 place of being returned. `ls`, `read_file`, `grep`, `wc`, `write_file`, `str_replace` and `delete_file` are not chat
 only: an MCP session has a workspace too.
@@ -1155,10 +1158,11 @@ Deletes a file in `/outputs/`.
 
 ### `offer_downloads`
 
-Core · read-only · chat only · trusted · Classes: `OfferDownloadsTool`, `AiDownloads`, `DownloadConversion`,
+Core · read-only · chat and /mcp · trusted · Classes: `OfferDownloadsTool`, `AiDownloads`, `DownloadConversion`,
 `DownloadNames`, `DownloadOffers`, `DownloadOffer`/`DownloadFile`/`DownloadSource`/`DownloadKind`
 (`stroom.ai.impl.downloads`); `stroom.ai.shared.AiDownloadMarkers`, `DownloadAiFilesRequest`
-(`stroom-core-shared`); in the chat, `AiDownloadCards` (`stroom.ai.client`)
+(`stroom-core-shared`); in the chat, `AiDownloadCards` (`stroom.ai.client`); over /mcp, `McpTools.content`,
+`McpResources` and `McpSession.keepOffer` (`stroom.mcp.impl`)
 
 Offers files the agent produced to the user for download, as cards in the chat (decided by the user 2026-12-04, as
 ChatGPT does): until then a `run_stroomql` or `table` result lived only in the chat's workspace and the user could
@@ -1210,6 +1214,21 @@ bullet each; `AiDownloadMarkers.asList`), and a marker whose offer isn't known s
   is; all of them into a zip named by the bundle, each entry converted as it is written. Each download is a Stroom
   event (View: the chat, and per file its name, offer, path, size and sources; a refusal logged as a failure with
   its reason).
+* **Over /mcp** (decided by the user 2026-12-05): the tool is offered to MCP clients too. The offer is checked and
+  made the same way, in the session's workspace (the hidden chat `McpWorkspaces` holds; `SessionWorkspace.chatId`),
+  but there are no cards, marker or zip: `bundle_name` is chat-only (left out of the MCP schema), and the
+  description's marker sentence is chat-only. The offer is kept in the session (`McpSession.keepOffer`, in memory,
+  the latest 50; it goes with the session, as its workspace does), not in a stored message. The result's text
+  says each file is attached as a resource link and lists them as in the chat; `McpTools.content` adds, after
+  the text, one MCP `resource_link` per file: `uri` `stroom://downloads/<offer id>/<name, percent-encoded>`,
+  `name` (the download name, with its extension), `mimeType` (`AiDownloads.mediaType`: `text/csv`, `text/markdown`,
+  and for a file served as it is `application/json`, `application/jsonl`, `application/xml`,
+  `application/xslt+xml` or `text/plain`), `size` (bytes as it downloads) and `description` ("table, 2 row(s),
+  40B"). The client reads it with `resources/read` (see MCP resources below), outside the model's context. A file
+  bigger than `AiDownloads.MAX_READ_BYTES` (20 MiB as it downloads, the default largest workspace file; the
+  chat's download has no cap) gets no link, and the text says so ("not attached, ... too large to be read
+  whole"). A file is read whole as text: every kind is text (tables, documents, and JSON, XML and text as they
+  are), so no blob is needed.
 * **Chat full**: when a write is refused because the chat's workspace is full (`maxChatBytes`), the refusal also
   lists the five largest files offered for download that are still there (name, size, path), so the user or agent
   knows what to delete. Nothing is deleted for them: no automatic deletion, no remove button, no expiry beyond the
@@ -11184,6 +11203,19 @@ The documents are served on `/mcp` as MCP resources (`McpResources`):
 | `stroom://guides` | The guides' index: each guide's URI and title |
 | `stroom://guide/{name}` | A working guide (also listed one resource per guide, for clients that don't read templates) |
 | `stroom://conventions/{name}` | A field convention profile |
+| `stroom://downloads/{offer}/{name}` | A file offered for download in this session (`offer_downloads`), as it downloads; not listed or templated, linked from the call's result |
+
+A file offered for download is read only by the session that offered it: the URI is parsed as an offer id (12 hex
+digits) and one file name (percent-decoded; `.`, `..`, a slash or backslash, a blank name or bad encoding is no file),
+the offer looked for among the session's own offers and the name among its files. Anything else, including another
+session's offer (even the same user's), is "Unknown resource: <uri>", the same as a URI never offered, so nothing
+says whether it exists. A file found is read by `AiDownloads.read`, with the chat download's checks (the hidden
+chat's owner only; the recorded and current sources' access; refused if removed or its hash has changed) and
+conversion (`DownloadConversion.convert`, the same document links: Stroom links absolutised, the offer's other
+files relative); a refusal is an MCP error carrying the chat's refusal text, and a file over
+`AiDownloads.MAX_READ_BYTES` is refused saying its size and the cap. Each read or refusal is a Stroom View event
+(`AiAuditLog.downloadRead`, type `AskStroomAi.readDownload`), naming the file as the chat's download event does
+(`AiAuditLog.downloadObject`).
 
 `/mcp` serves no MCP prompts. The workflows a client would have run from prompts are carried by the build
 instructions and by each build tool's result: `next` names the plan's next step and the one call that does it

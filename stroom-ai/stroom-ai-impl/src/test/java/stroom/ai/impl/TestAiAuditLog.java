@@ -16,6 +16,9 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadKind;
+import stroom.ai.impl.downloads.DownloadSource;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.docref.DocRef;
@@ -174,6 +177,39 @@ class TestAiAuditLog {
         final DefaultXMLValidator validator = new DefaultXMLValidator(SchemaLocator.getSchemaLocation(),
                 new ExceptionAndLoggingErrorHandler(), ValidationExceptionBehaviourMode.THROW);
         assertThatCode(() -> validator.validate(new DefaultEventSerializer().serialize(event(action.getValue()))))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testADownloadReadOverMcpNamesTheFileAsTheChatsDownloadDoes() {
+        final ToolSession session = new ToolSession(ToolSession.Kind.MCP, "s1",
+                new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "Claude Desktop"));
+        final DownloadFile file = new DownloadFile("/outputs/q.md", "Counts.csv", DownloadKind.TABLE, 40, 2L, null,
+                "h", List.of(new DownloadSource("i1", "Index", "ACME-EVENTS")));
+
+        auditLog.downloadRead(session, 42, "0123456789ab", file, null);
+        auditLog.downloadRead(session, 42, "0123456789ab", file, "Counts.csv: No longer available");
+
+        final ArgumentCaptor<ViewEventAction> action = ArgumentCaptor.forClass(ViewEventAction.class);
+        Mockito.verify(eventLoggingService, Mockito.times(2)).log(Mockito.eq(AiAuditLog.DOWNLOAD_READ_TYPE_ID),
+                Mockito.eq("Ask Stroom AI file Counts.csv read in MCP session s1 of Claude Desktop"),
+                action.capture());
+        final ViewEventAction read = action.getAllValues().getFirst();
+        assertThat(read.getObjects()).singleElement().isInstanceOfSatisfying(OtherObject.class, object -> {
+            assertThat(object.getType()).isEqualTo("AiDownloadFile");
+            assertThat(object.getName()).isEqualTo("Counts.csv");
+        });
+        assertThat(((OtherObject) read.getObjects().getFirst()).getData())
+                .extracting(data -> data.getName() + "=" + data.getValue())
+                .containsExactly("ChatId=42", "OfferId=0123456789ab", "Path=/outputs/q.md", "SizeBytes=40",
+                        "Source=ACME-EVENTS (i1)");
+        assertThat(read.getOutcome().isSuccess()).isTrue();
+        assertThat(action.getAllValues().getLast().getOutcome().isSuccess()).isFalse();
+        assertThat(action.getAllValues().getLast().getOutcome().getDescription())
+                .isEqualTo("Counts.csv: No longer available");
+        final DefaultXMLValidator validator = new DefaultXMLValidator(SchemaLocator.getSchemaLocation(),
+                new ExceptionAndLoggingErrorHandler(), ValidationExceptionBehaviourMode.THROW);
+        assertThatCode(() -> validator.validate(new DefaultEventSerializer().serialize(event(read))))
                 .doesNotThrowAnyException();
     }
 

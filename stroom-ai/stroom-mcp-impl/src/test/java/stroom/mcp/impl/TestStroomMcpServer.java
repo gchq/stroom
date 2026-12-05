@@ -24,6 +24,10 @@ import stroom.ai.impl.AiToolPolicyService;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.McpEndpointConfig;
 import stroom.ai.impl.ToolGrants;
+import stroom.ai.impl.downloads.AiDownloads;
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadKind;
+import stroom.ai.impl.downloads.DownloadOffer;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.StroomTool;
 import stroom.ai.impl.tools.ToolCall;
@@ -67,6 +71,7 @@ import io.modelcontextprotocol.spec.McpSchema.InitializeResult;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceResult;
 import io.modelcontextprotocol.spec.McpSchema.Resource;
+import io.modelcontextprotocol.spec.McpSchema.ResourceLink;
 import io.modelcontextprotocol.spec.McpSchema.ResourceTemplate;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.TextResourceContents;
@@ -120,6 +125,7 @@ class TestStroomMcpServer {
     private final AiChatRunManager runManager = Mockito.mock(AiChatRunManager.class);
     private final AiAuditLog auditLog = Mockito.mock(AiAuditLog.class);
     private final UriFactory uriFactory = Mockito.mock(UriFactory.class);
+    private final AiDownloads downloads = Mockito.mock(AiDownloads.class);
     private final UserPreferencesService preferencesService = Mockito.mock(UserPreferencesService.class);
     private final List<String> ran = Collections.synchronizedList(new ArrayList<>());
     private final List<ToolCallContext> contexts = Collections.synchronizedList(new ArrayList<>());
@@ -194,8 +200,9 @@ class TestStroomMcpServer {
                 return notifier;
             }
         };
-        server = new StroomMcpServer(securityContext, mcpTools, new McpResources(new BundledKnowledge()),
-                workspaces, () -> aiConfig, () -> null, policies, executorProvider);
+        server = new StroomMcpServer(securityContext, mcpTools,
+                new McpResources(new BundledKnowledge(), () -> downloads, () -> auditLog), workspaces,
+                () -> aiConfig, () -> null, policies, executorProvider);
 
         jetty = new Server();
         final ServerConnector connector = new ServerConnector(jetty);
@@ -955,6 +962,78 @@ class TestStroomMcpServer {
             // The SDK's client then starts a new session, its user's own.
             currentUser = ALICE;
             assertThat(client.listResources().resources()).isNotEmpty();
+        }
+    }
+
+    @Test
+    void filesOfferedForDownloadAreLinkedAsResourcesTheSessionReadsAsTheyDownload() {
+        final DownloadFile table = new DownloadFile("/outputs/q.md", "Event counts.csv", DownloadKind.TABLE, 20,
+                1L, null, "h1", null);
+        final DownloadFile notes = new DownloadFile("/outputs/notes.md", "Notes & more.md", DownloadKind.DOCUMENT,
+                30, null, 2, "h2", null);
+        final DownloadFile huge = new DownloadFile("/outputs/all.json", "All.json", DownloadKind.FILE,
+                AiDownloads.MAX_READ_BYTES + 1, null, null, "h3", null);
+        final DownloadOffer offer = new DownloadOffer("0123456789ab", 42, null, List.of(table, notes, huge));
+        behaviours.put("read_thing", context -> ToolResult.text("Offered").withDownloads(offer));
+        Mockito.when(downloads.read(offer, 0)).thenReturn(new AiDownloads.Read(table, "host,count\r\nfw1,42\r\n",
+                null));
+        Mockito.when(downloads.read(offer, 1)).thenReturn(new AiDownloads.Read(notes, null,
+                "Notes & more.md: No longer available: ask Stroom AI again (it has changed since it was offered)."));
+        Mockito.when(downloads.read(offer, 2)).thenReturn(new AiDownloads.Read(huge, null,
+                AiDownloads.tooLargeToRead(huge)));
+
+        try (final McpSyncClient client = client(false, null);
+                final McpSyncClient other = client(false, null)) {
+            final CallToolResult result = client.callTool(new CallToolRequest("read_thing", Map.of()));
+
+            assertThat(text(result)).isEqualTo("Offered");
+            // A link per file, but the one too big to be read whole.
+            assertThat(result.content()).hasSize(3);
+            final List<ResourceLink> links = result.content().stream()
+                    .skip(1)
+                    .map(ResourceLink.class::cast)
+                    .toList();
+            assertThat(links).extracting(ResourceLink::uri).containsExactly(
+                    "stroom://downloads/0123456789ab/Event%20counts.csv",
+                    "stroom://downloads/0123456789ab/Notes%20%26%20more.md");
+            assertThat(links).extracting(ResourceLink::name).containsExactly("Event counts.csv", "Notes & more.md");
+            assertThat(links).extracting(ResourceLink::mimeType).containsExactly("text/csv", "text/markdown");
+            assertThat(links).extracting(ResourceLink::size).containsExactly(20L, 30L);
+            assertThat(links.getFirst().description()).isEqualTo("table, 1 row(s), 20B");
+
+            final TextResourceContents read = text(client.readResource(new ReadResourceRequest(
+                    links.getFirst().uri())));
+            assertThat(read.uri()).isEqualTo(links.getFirst().uri());
+            assertThat(read.mimeType()).isEqualTo("text/csv");
+            assertThat(read.text()).isEqualTo("host,count\r\nfw1,42\r\n");
+            // A file that can't be read now says why.
+            assertThatThrownBy(() -> client.readResource(new ReadResourceRequest(links.getLast().uri())))
+                    .hasMessageContaining("it has changed since it was offered");
+            // Another session of the same user can't read them, and is told no more than of a file never offered.
+            assertThatThrownBy(() -> other.readResource(new ReadResourceRequest(links.getFirst().uri())))
+                    .hasMessageContaining("Unknown resource: " + links.getFirst().uri());
+            assertThatThrownBy(() -> client.readResource(new ReadResourceRequest(
+                    "stroom://downloads/0123456789ab/..")))
+                    .hasMessageContaining("Unknown resource: ");
+            // One not linked, too big, is refused if asked for all the same.
+            assertThatThrownBy(() -> client.readResource(new ReadResourceRequest(
+                    "stroom://downloads/0123456789ab/All.json")))
+                    .hasMessageContaining("All.json is too large to be read whole");
+            Mockito.verify(downloads, Mockito.times(3)).read(Mockito.any(), Mockito.anyInt());
+            // Each read of an offered file is audited, a refusal as a failure.
+            Mockito.verify(auditLog).downloadRead(Mockito.any(), Mockito.eq(42), Mockito.eq("0123456789ab"),
+                    Mockito.eq(table), Mockito.isNull());
+            Mockito.verify(auditLog).downloadRead(Mockito.any(), Mockito.eq(42), Mockito.eq("0123456789ab"),
+                    Mockito.eq(notes), Mockito.contains("it has changed"));
+        }
+    }
+
+    @Test
+    void aResultWithNoOfferHasOnlyItsText() {
+        try (final McpSyncClient client = client(false, null)) {
+            assertThat(client.callTool(new CallToolRequest("read_thing", Map.of())).content())
+                    .singleElement()
+                    .isInstanceOf(TextContent.class);
         }
     }
 

@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl;
 
+import stroom.ai.impl.downloads.DownloadOffer;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.util.shared.NullSafe;
@@ -25,14 +26,20 @@ import io.modelcontextprotocol.spec.McpSchema.ClientCapabilities;
 import io.modelcontextprotocol.spec.McpSchema.Implementation;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 /// A session of an MCP client on Stroom's `/mcp` endpoint, as this node holds it: who it belongs to, what the
 /// client says it can do, the hidden chat holding its workspace (made when a tool first needs it), the calls
-/// running in it.
+/// running in it, the files its calls offered for download.
 final class McpSession {
+
+    /// The most download offers a session keeps: an older one is forgotten, its files no longer readable.
+    static final int MAX_OFFERS = 50;
 
     private final String id;
     private final UserRef owner;
@@ -45,6 +52,9 @@ final class McpSession {
     private final TransportKeeper transportKeeper;
     // What the session's cancelled calls did, for the next answer to say (guarded by itself).
     private final List<String> cancelledCalls = new ArrayList<>();
+    // The offers of files for download made in the session (offer_downloads), by id, oldest first (guarded by
+    // itself). Held only here: the files are in the session's workspace, which goes when the session ends.
+    private final Map<String, DownloadOffer> offers = new LinkedHashMap<>();
 
     /// @param id              The session's id, as the client sends it in its `Mcp-Session-Id` header.
     /// @param owner           The user who started it, the only one who may use it.
@@ -137,6 +147,27 @@ final class McpSession {
             final List<String> taken = List.copyOf(cancelledCalls);
             cancelledCalls.clear();
             return taken;
+        }
+    }
+
+    /// Keeps an offer of files for download made in the session, so the client can read them as resources: only
+    /// this session's offers are read ([#offer]). The oldest is forgotten once there are more than [#MAX_OFFERS].
+    ///
+    /// @param offer The offer.
+    void keepOffer(final DownloadOffer offer) {
+        synchronized (offers) {
+            offers.put(offer.id(), offer);
+            while (offers.size() > MAX_OFFERS) {
+                offers.remove(offers.keySet().iterator().next());
+            }
+        }
+    }
+
+    /// @param offerId An offer's id.
+    /// @return The offer of that id made in this session, if it is still kept.
+    Optional<DownloadOffer> offer(final String offerId) {
+        synchronized (offers) {
+            return Optional.ofNullable(offers.get(offerId));
         }
     }
 

@@ -353,6 +353,92 @@ class TestAiDownloads {
                 .isEqualTo("The offer has no file -1.");
     }
 
+    @Test
+    void eachFileOfAnOfferReadsWholeExactlyAsItDownloads() throws IOException {
+        // As an MCP client reads it: the offer found where the session kept it, not in the chat's messages.
+        final DownloadOffer offer = downloads.offer(CHAT, List.of(
+                new Requested(QUERY, "Event counts by host", null),
+                new Requested(FINDINGS, "Findings", null)), null);
+        keep(CHAT, offer);
+
+        for (int index = 0; index < offer.files().size(); index++) {
+            final AiDownloads.Read read = downloads.read(offer, index);
+            assertThat(read.refusal()).isNull();
+            assertThat(read.file()).isEqualTo(offer.files().get(index));
+            assertThat(read.text()).isEqualTo(resourceStore.read(downloads.download(
+                    new DownloadAiFilesRequest(CHAT, offer.id(), index))));
+            assertThat((long) read.text().getBytes(StandardCharsets.UTF_8).length)
+                    .isEqualTo(offer.files().get(index).sizeBytes());
+        }
+        assertThat(downloads.read(offer, 1).text())
+                .contains("[Event counts by host.csv](Event%20counts%20by%20host.csv)");
+    }
+
+    @Test
+    void aReadIsRefusedAsADownloadIs() throws IOException {
+        final DownloadOffer offer = offer();
+        Mockito.when(sourceDocAccess.access(SOURCE_UUID)).thenReturn(Access.DENIED);
+        assertThat(downloads.read(offer, 0).refusal()).isEqualTo(downloads.download(
+                new DownloadAiFilesRequest(CHAT, offer.id(), 0)).refusal());
+        assertThat(downloads.read(offer, 0).text()).isNull();
+
+        Mockito.when(sourceDocAccess.access(SOURCE_UUID)).thenReturn(Access.ALLOWED);
+        file(FINDINGS, "# Changed\n");
+        assertThat(downloads.read(offer, 1).refusal()).isEqualTo("Findings.md: " + AiDownloads.NO_LONGER_AVAILABLE
+                                                                 + " (it has changed since it was offered).");
+        files.remove(QUERY);
+        assertThat(downloads.read(offer, 0).refusal()).contains("it has been removed since it was offered");
+        assertThat(downloads.read(offer, 2).refusal()).isEqualTo("The offer has no file 2.");
+        assertThat(downloads.read(offer, -1).refusal()).isEqualTo("The offer has no file -1.");
+        assertThat(downloads.read(offer, 2).isRefused()).isTrue();
+    }
+
+    @Test
+    void onlyTheChatsOwnerMayRead() {
+        final DownloadOffer offer = offer();
+        Mockito.doThrow(new RuntimeException("Access denied")).when(aiService).verifyOwnership(CHAT);
+
+        final AiDownloads.Read refused = downloads.read(offer, 0);
+        assertThat(refused.refusal()).isEqualTo("Only the chat's owner can download its files.");
+        assertThat(refused.text()).isNull();
+    }
+
+    @Test
+    void aFileTooLargeToReadWholeIsRefusedSayingHowLarge() {
+        final DownloadOffer offer = offer();
+        final DownloadFile table = offer.files().getFirst();
+        final DownloadFile large = new DownloadFile(table.path(), table.name(), table.kind(),
+                25L * 1024 * 1024, table.rows(), table.sections(), table.hash(), table.sources());
+        final DownloadOffer big = new DownloadOffer(offer.id(), CHAT, null, List.of(large));
+
+        assertThat(AiDownloads.isTooLargeToRead(large)).isTrue();
+        assertThat(AiDownloads.isTooLargeToRead(table)).isFalse();
+        assertThat(AiDownloads.isTooLargeToRead(fileOf("a.csv", AiDownloads.MAX_READ_BYTES))).isFalse();
+        assertThat(AiDownloads.isTooLargeToRead(fileOf("a.csv", AiDownloads.MAX_READ_BYTES + 1))).isTrue();
+        assertThat(downloads.read(big, 0).refusal()).isEqualTo("Event counts by host.csv is too large to be read "
+                                                               + "whole (25M as it downloads; at most 20M).");
+    }
+
+    @Test
+    void eachFileHasTheMediaTypeOfWhatItDownloadsAs() {
+        assertThat(AiDownloads.mediaType(fileOf("a.csv", DownloadKind.TABLE))).isEqualTo("text/csv");
+        assertThat(AiDownloads.mediaType(fileOf("a.md", DownloadKind.DOCUMENT))).isEqualTo("text/markdown");
+        assertThat(AiDownloads.mediaType(fileOf("a.json", DownloadKind.FILE))).isEqualTo("application/json");
+        assertThat(AiDownloads.mediaType(fileOf("a.jsonl", DownloadKind.FILE))).isEqualTo("application/jsonl");
+        assertThat(AiDownloads.mediaType(fileOf("a.XML", DownloadKind.FILE))).isEqualTo("application/xml");
+        assertThat(AiDownloads.mediaType(fileOf("a.xslt", DownloadKind.FILE))).isEqualTo("application/xslt+xml");
+        assertThat(AiDownloads.mediaType(fileOf("a.txt", DownloadKind.FILE))).isEqualTo("text/plain");
+        assertThat(AiDownloads.mediaType(fileOf("a", DownloadKind.FILE))).isEqualTo("text/plain");
+    }
+
+    private static DownloadFile fileOf(final String name, final DownloadKind kind) {
+        return new DownloadFile("/outputs/" + name, name, kind, 1, null, null, "h", null);
+    }
+
+    private static DownloadFile fileOf(final String name, final long sizeBytes) {
+        return new DownloadFile("/outputs/" + name, name, DownloadKind.TABLE, sizeBytes, 1L, null, "h", null);
+    }
+
     // The table and the findings offered in the chat, kept with a result in its messages.
     private DownloadOffer offer() {
         final DownloadOffer offer = downloads.offer(CHAT, List.of(

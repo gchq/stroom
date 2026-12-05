@@ -34,6 +34,7 @@ import stroom.resource.api.ResourceStore;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.Message;
+import stroom.util.shared.ModelStringUtil;
 import stroom.util.shared.ResourceGeneration;
 import stroom.util.shared.ResourceKey;
 import stroom.util.shared.Severity;
@@ -42,9 +43,11 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
@@ -66,6 +69,9 @@ import java.util.zip.ZipOutputStream;
 /// messages, only the chat's owner may download (chats aren't shared), the user's access to each file's sources is
 /// checked again, and a file that has changed since it was offered (its hash) is refused, never served as it was:
 /// no copies are kept.
+///
+/// A client of Stroom's MCP endpoint (`/mcp`) reads each file of an offer made in its session as a resource
+/// ([#read]): the same checks and conversion, the file given whole as text, up to [#MAX_READ_BYTES].
 public class AiDownloads {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AiDownloads.class);
@@ -74,10 +80,22 @@ public class AiDownloads {
     public static final int MAX_FILES = 20;
     /// What a download of a file that is no longer there, or has changed, is refused with.
     public static final String NO_LONGER_AVAILABLE = "No longer available: ask Stroom AI again";
+    /// The most a file may be, as it downloads, to be read whole ([#read]), e.g. as an MCP resource, whose content
+    /// is sent in one response: the same as the largest file a workspace holds by default.
+    public static final long MAX_READ_BYTES = 20L * 1024 * 1024;
     /// The hex digits of an offer's id.
     static final int ID_LENGTH = 12;
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    // The media types of the files served as they are, by extension (DownloadConversion#AS_IS_EXTENSIONS).
+    private static final Map<String, String> AS_IS_MEDIA_TYPES = Map.of(
+            "json", "application/json",
+            "jsonl", "application/jsonl",
+            "xml", "application/xml",
+            "xsd", "application/xml",
+            "xsl", "application/xslt+xml",
+            "xslt", "application/xslt+xml",
+            "txt", "text/plain");
 
     private final ChatWorkspace workspace;
     private final AiService aiService;
@@ -163,11 +181,9 @@ public class AiDownloads {
     /// @return The file to download, or why it is refused.
     public Download download(final DownloadAiFilesRequest request) {
         final int chatId = request.getChatId();
-        try {
-            aiService.verifyOwnership(chatId);
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> "Download refused for chatId=" + chatId, e);
-            return Download.refused(null, List.of(), "Only the chat's owner can download its files.");
+        final String notOwner = ownerRefusal(chatId);
+        if (notOwner != null) {
+            return Download.refused(null, List.of(), notOwner);
         }
         final List<AiChatMessage> messages = aiService.getMessages(chatId);
         final Optional<DownloadOffer> found = DownloadOffers.find(messages, chatId, request.getOfferId());
@@ -190,9 +206,7 @@ public class AiDownloads {
                 return Download.refused(offer, files, refusal);
             }
         }
-        final Map<String, String> names = new LinkedHashMap<>();
-        offer.files().forEach(file -> names.put(file.path(), file.name()));
-        final DocumentLinks links = documentLinks(messages, names);
+        final DocumentLinks links = documentLinks(messages, offer);
         final ResourceStore resourceStore = resourceStoreProvider.get();
         final String fileName = request.isAll()
                 ? offer.bundleName() + ".zip"
@@ -214,6 +228,74 @@ public class AiDownloads {
             throw e;
         }
         return new Download(new ResourceGeneration(key, new ArrayList<>()), offer, files, null);
+    }
+
+    /// Reads one file of an offer whole, converted as it downloads, for the current user: with the same checks as a
+    /// download ([#download]), its owner only, its sources' access and its hash, and refused if it is bigger than
+    /// [#MAX_READ_BYTES] as it downloads. The caller has found the offer where it was kept (e.g. an MCP session's
+    /// offers), so it isn't looked for in the chat's messages.
+    ///
+    /// @param offer     An offer.
+    /// @param fileIndex Which of its files.
+    /// @return The file's text, or why it is refused.
+    public Read read(final DownloadOffer offer, final int fileIndex) {
+        if (fileIndex < 0 || fileIndex >= offer.files().size()) {
+            return Read.refused(null, "The offer has no file " + fileIndex + ".");
+        }
+        final DownloadFile file = offer.files().get(fileIndex);
+        final int chatId = offer.chatId();
+        final String notOwner = ownerRefusal(chatId);
+        if (notOwner != null) {
+            return Read.refused(file, notOwner);
+        }
+        final Map<String, Path> locals = new LinkedHashMap<>();
+        final String refusal = check(chatId, file, locals);
+        if (refusal != null) {
+            return Read.refused(file, refusal);
+        }
+        if (isTooLargeToRead(file)) {
+            return Read.refused(file, tooLargeToRead(file));
+        }
+        final DocumentLinks links = documentLinks(aiService.getMessages(chatId), offer);
+        final ByteArrayOutputStream out = new ByteArrayOutputStream((int) file.sizeBytes());
+        DownloadConversion.convert(file.kind(), file.path(), locals.get(file.path()), links, out);
+        return new Read(file, out.toString(StandardCharsets.UTF_8), null);
+    }
+
+    /// @param file A file of an offer.
+    /// @return True if it is too big to be read whole ([#read]).
+    public static boolean isTooLargeToRead(final DownloadFile file) {
+        return file.sizeBytes() > MAX_READ_BYTES;
+    }
+
+    /// @param file A file of an offer, too big to be read whole.
+    /// @return What says so: its size and the most that can be read.
+    public static String tooLargeToRead(final DownloadFile file) {
+        return file.name() + " is too large to be read whole (" + ModelStringUtil.formatIECByteSizeString(
+                file.sizeBytes(), true) + " as it downloads; at most " + ModelStringUtil.formatIECByteSizeString(
+                MAX_READ_BYTES, true) + ").";
+    }
+
+    /// @param file A file of an offer.
+    /// @return Its media type, as it downloads: `text/csv` for a table, `text/markdown` for a document, and for a
+    /// file served as it is, its type by its extension (`text/plain` for one not known).
+    public static String mediaType(final DownloadFile file) {
+        return switch (file.kind()) {
+            case TABLE -> "text/csv";
+            case DOCUMENT -> "text/markdown";
+            case FILE -> AS_IS_MEDIA_TYPES.getOrDefault(DownloadNames.extensionOf(file.name()), "text/plain");
+        };
+    }
+
+    // Why the current user may not have a chat's files, or null if they may: it isn't theirs.
+    private String ownerRefusal(final int chatId) {
+        try {
+            aiService.verifyOwnership(chatId);
+            return null;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> "Download refused for chatId=" + chatId, e);
+            return "Only the chat's owner can download its files.";
+        }
     }
 
     // Why a file of an offer can't be downloaded now, or null if it can (its local copy put in locals).
@@ -284,6 +366,13 @@ public class AiDownloads {
         zip.finish();
     }
 
+    // What a document of an offer needs: the chat's charts, Stroom's URL and the files offered with it.
+    private DocumentLinks documentLinks(final List<AiChatMessage> messages, final DownloadOffer offer) {
+        final Map<String, String> names = new LinkedHashMap<>();
+        offer.files().forEach(file -> names.put(file.path(), file.name()));
+        return documentLinks(messages, names);
+    }
+
     // What a document's conversion needs: the chat's charts, Stroom's URL and the files offered with it.
     private DocumentLinks documentLinks(final List<AiChatMessage> messages, final Map<String, String> offered) {
         final Map<String, String> charts = AiActivityExport.charts(messages);
@@ -333,6 +422,23 @@ public class AiDownloads {
     /// @param as   How the agent asked it to be served (`table` or `document`), or null to infer it.
     public record Requested(String path, String name, String as) {
 
+    }
+
+    /// A file of an offer read whole ([#read]), or refused.
+    ///
+    /// @param file    The file, or null if the offer has no such file.
+    /// @param text    Its content as it downloads, or null if refused.
+    /// @param refusal Why it was refused, or null if it wasn't.
+    public record Read(DownloadFile file, String text, String refusal) {
+
+        static Read refused(final DownloadFile file, final String refusal) {
+            return new Read(file, null, refusal);
+        }
+
+        /// @return True if it was refused.
+        public boolean isRefused() {
+            return refusal != null;
+        }
     }
 
     /// A download made, or refused.

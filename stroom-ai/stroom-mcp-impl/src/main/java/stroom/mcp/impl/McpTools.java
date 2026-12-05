@@ -21,6 +21,9 @@ import stroom.ai.impl.AiChatRunManager;
 import stroom.ai.impl.AiToolPolicyService;
 import stroom.ai.impl.AiWorkspaceConfig;
 import stroom.ai.impl.ToolGrants;
+import stroom.ai.impl.downloads.AiDownloads;
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadOffer;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.SessionLimits;
 import stroom.ai.impl.tools.StroomLinks;
@@ -32,6 +35,7 @@ import stroom.ai.impl.tools.ToolProgress;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolStoppedException;
 import stroom.ai.impl.tools.time.PreferredTimeZones;
+import stroom.ai.impl.tools.workspace.OfferDownloadsTool;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
@@ -48,7 +52,9 @@ import stroom.util.time.StroomDuration;
 import io.modelcontextprotocol.server.McpAsyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.Content;
 import io.modelcontextprotocol.spec.McpSchema.ProgressNotification;
+import io.modelcontextprotocol.spec.McpSchema.ResourceLink;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import jakarta.inject.Inject;
@@ -212,7 +218,9 @@ class McpTools {
                     ? "Failed"
                     : "Run", !error);
             final CallToolResult.Builder builder = CallToolResult.builder()
-                    .content(List.of(new TextContent(text)))
+                    .content(content(session, text, error
+                            ? null
+                            : result.downloads()))
                     .isError(error);
             // A tool's structured form (e.g. a build tool's result as JSON), beside its text.
             if (!result.structuredContent().isEmpty()) {
@@ -239,6 +247,35 @@ class McpTools {
             return error("Error running tool '" + name + "': "
                          + NullSafe.nonBlankStringElse(e.getMessage(), e.toString()));
         }
+    }
+
+    /// The content of a call's result: its text, then, for files it offered for download (`offer_downloads`), a
+    /// resource link to each one the client can read whole, the offer kept in the session so it can
+    /// ([McpResources#read]). The files the call wrote (the result's resources) aren't linked: the text names them,
+    /// and they are offered with `offer_downloads` when wanted.
+    ///
+    /// @param session The session.
+    /// @param text    The result's text.
+    /// @param offer   The files it offered for download, or null if none.
+    /// @return The content.
+    static List<Content> content(final McpSession session, final String text, final DownloadOffer offer) {
+        final List<Content> content = new ArrayList<>();
+        content.add(new TextContent(text));
+        if (offer != null) {
+            session.keepOffer(offer);
+            for (final DownloadFile file : offer.files()) {
+                if (!AiDownloads.isTooLargeToRead(file)) {
+                    content.add(ResourceLink.builder()
+                            .uri(McpResources.downloadUri(offer, file))
+                            .name(file.name())
+                            .description(OfferDownloadsTool.describe(file))
+                            .mimeType(AiDownloads.mediaType(file))
+                            .size(file.sizeBytes())
+                            .build());
+                }
+            }
+        }
+        return content;
     }
 
     /// @param limits The session's limits.

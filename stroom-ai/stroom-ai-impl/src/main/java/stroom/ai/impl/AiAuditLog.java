@@ -16,6 +16,8 @@
 
 package stroom.ai.impl;
 
+import stroom.ai.impl.downloads.DownloadFile;
+import stroom.ai.impl.downloads.DownloadSource;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.shared.DocumentReferenceContext;
 import stroom.docref.DocRef;
@@ -63,6 +65,7 @@ public class AiAuditLog {
     static final String PROCESS_TYPE_ID = "AskStroomAi.process";
     static final String DATA_VIEW_TYPE_ID = "AskStroomAi.viewData";
     static final String PROPERTY_VIEW_TYPE_ID = "AskStroomAi.viewProperties";
+    static final String DOWNLOAD_READ_TYPE_ID = "AskStroomAi.readDownload";
     /// The type of the objects named in events for streams.
     static final String STREAM_TYPE = "Stream";
     /// The type of the objects named in events for system properties, as the Properties screen's events name them.
@@ -217,6 +220,48 @@ public class AiAuditLog {
                                 .withDescription(purpose)
                                 .build())
                         .build());
+    }
+
+    /// Records a file offered for download read whole by a client outside the chat (e.g. an MCP resource read), as
+    /// a View event naming it as the chat's download event does ([#downloadObject]).
+    ///
+    /// @param session The session it was read in.
+    /// @param chatId  The chat holding the session's workspace.
+    /// @param offerId The offer's id.
+    /// @param file    The file.
+    /// @param refusal Why it was refused, or null if it was read.
+    public void downloadRead(final ToolSession session,
+                             final int chatId,
+                             final String offerId,
+                             final DownloadFile file,
+                             final String refusal) {
+        log(DOWNLOAD_READ_TYPE_ID, "Ask Stroom AI file " + file.name() + " read in " + where(session),
+                ViewEventAction.builder()
+                        .addObject(downloadObject(chatId, offerId, file))
+                        .withOutcome(Outcome.builder()
+                                .withSuccess(refusal == null)
+                                .withDescription(NullSafe.nonBlankStringElse(refusal, "Read"))
+                                .build())
+                        .addData(sessionData(session))
+                        .build());
+    }
+
+    /// @param chatId  The chat the file was offered in.
+    /// @param offerId The offer's id.
+    /// @param file    A file offered for download.
+    /// @return It, as an event names it: its name, chat, offer, path, size and the documents it came from.
+    public static OtherObject downloadObject(final int chatId, final String offerId, final DownloadFile file) {
+        final OtherObject.Builder<Void> builder = OtherObject.builder()
+                .withType("AiDownloadFile")
+                .withName(file.name())
+                .addData(data("ChatId", String.valueOf(chatId)))
+                .addData(data("OfferId", offerId))
+                .addData(data("Path", file.path()))
+                .addData(data("SizeBytes", String.valueOf(file.sizeBytes())));
+        for (final DownloadSource source : file.sources()) {
+            builder.addData(data("Source", source.describe() + " (" + source.uuid() + ")"));
+        }
+        return builder.build();
     }
 
     /// Records that several Stroom documents were viewed for the chat, e.g. the data sources a tool listed, as one

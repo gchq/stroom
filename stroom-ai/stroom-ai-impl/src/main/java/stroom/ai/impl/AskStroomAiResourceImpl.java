@@ -19,7 +19,6 @@ package stroom.ai.impl;
 import stroom.ai.impl.downloads.AiDownloads;
 import stroom.ai.impl.downloads.AiDownloads.Download;
 import stroom.ai.impl.downloads.DownloadFile;
-import stroom.ai.impl.downloads.DownloadSource;
 import stroom.ai.shared.AiAgentMode;
 import stroom.ai.shared.AiAttachmentDataPage;
 import stroom.ai.shared.AiChat;
@@ -1086,20 +1085,7 @@ class AskStroomAiResourceImpl implements AskStroomAiResource {
 
     // A file downloaded, for the download's event.
     private static OtherObject downloadObject(final DownloadAiFilesRequest request, final DownloadFile file) {
-        final OtherObject.Builder<Void> builder = OtherObject.builder()
-                .withType("AiDownloadFile")
-                .withName(file.name())
-                .addData(Data.builder().withName("ChatId").withValue(String.valueOf(request.getChatId())).build())
-                .addData(Data.builder().withName("OfferId").withValue(request.getOfferId()).build())
-                .addData(Data.builder().withName("Path").withValue(file.path()).build())
-                .addData(Data.builder().withName("SizeBytes").withValue(String.valueOf(file.sizeBytes())).build());
-        for (final DownloadSource source : file.sources()) {
-            builder.addData(Data.builder()
-                    .withName("Source")
-                    .withValue(source.describe() + " (" + source.uuid() + ")")
-                    .build());
-        }
-        return builder.build();
+        return AiAuditLog.downloadObject(request.getChatId(), request.getOfferId(), file);
     }
 
     @AutoLogged(OperationType.MANUALLY_LOGGED)

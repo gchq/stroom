@@ -58,6 +58,12 @@ public final class SessionWorkspace {
         this.chatId = chatId;
     }
 
+    /// @return The id of the chat whose workspace this is: a chat's own, or the hidden chat holding an MCP
+    /// session's workspace.
+    public int chatId() {
+        return chatId;
+    }
+
     /// @return A workspace of the same chat for another call (e.g. a step one call makes), keeping its own record
     /// of the files written through it ([#written()]).
     public SessionWorkspace forAnotherCall() {

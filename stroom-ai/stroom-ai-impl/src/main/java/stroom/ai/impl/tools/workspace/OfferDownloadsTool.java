@@ -30,7 +30,6 @@ import stroom.ai.impl.tools.ToolDescription;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
-import stroom.ai.impl.tools.ToolSessionException;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.ai.shared.AiDownloadMarkers;
@@ -46,8 +45,11 @@ import java.util.Map;
 /// `offer_downloads`: offers files of the chat's `/outputs/` to the user for download, as cards in the chat
 /// (decided by the user 2026-12-04): a table as CSV, a document as Markdown, JSON, XML and text as they are, and all
 /// of them as a zip. The offer is kept with the result ([DownloadOffer]); the agent is given only a marker of it
-/// ([AiDownloadMarkers]) to put in its answer, where the chat shows the cards. Only the chat can show them, so it is
-/// not offered over /mcp.
+/// ([AiDownloadMarkers]) to put in its answer, where the chat shows the cards.
+///
+/// Over /mcp (decided by the user 2026-12-05) the offer is checked and made the same way, but there are no cards: the
+/// session keeps the offer, and the call's result links each file as an MCP resource the client reads whole
+/// (`resources/read`, see [AiDownloads#read]), outside the model's context. There is no zip over /mcp.
 public class OfferDownloadsTool extends AbstractWorkspaceTool {
 
     public static final String NAME = "offer_downloads";
@@ -77,12 +79,6 @@ public class OfferDownloadsTool extends AbstractWorkspaceTool {
     }
 
     @Override
-    public boolean isChatOnly() {
-        // The chat shows the cards and serves the files; a client over /mcp has the files itself.
-        return true;
-    }
-
-    @Override
     public boolean readsUntrustedContent() {
         // The result holds only the names given, the paths and counts, never what the files hold.
         return false;
@@ -95,9 +91,11 @@ public class OfferDownloadsTool extends AbstractWorkspaceTool {
                 .description(ToolDescription.builder()
                         .general("Offers files")
                         .chatOnly(" in /outputs/")
-                        .general(" to the user to download: gives a [downloads:<id>] "
-                                 + "line to put in your reply, where the chat shows a card per file with a "
-                                 + "download button (and Download all, a zip, for two or more). A table (a .csv or "
+                        .general(" to the user to download")
+                        .chatOnly(": gives a [downloads:<id>] line to put in your reply, where the chat shows a "
+                                  + "card per file with a download button (and Download all, a zip, for two or "
+                                  + "more)")
+                        .general(". A table (a .csv or "
                                  + ".tsv file, or a file that is only one Markdown table, e.g. a query's results) "
                                  + "downloads as CSV; JSON, JSON Lines, XML and text as they are; anything else "
                                  + "as a Markdown document, its charts, Stroom links and the other files' paths "
@@ -120,8 +118,11 @@ public class OfferDownloadsTool extends AbstractWorkspaceTool {
                                         .build())
                                 .description("The files, 1 to " + AiDownloads.MAX_FILES + ".")
                                 .build())
-                        .addStringProperty(BUNDLE_NAME_ARG, "The name of the zip of them all (default "
-                                                            + DownloadOffer.DEFAULT_BUNDLE_NAME + ").")
+                        // Only the chat has the zip.
+                        .addStringProperty(BUNDLE_NAME_ARG, ToolDescription.builder()
+                                .chatOnly("The name of the zip of them all (default "
+                                          + DownloadOffer.DEFAULT_BUNDLE_NAME + ").")
+                                .build())
                         .required(FILES_ARG)
                         .build())
                 .build();
@@ -129,11 +130,15 @@ public class OfferDownloadsTool extends AbstractWorkspaceTool {
 
     @Override
     protected ToolResult run(final ToolCall request, final ToolCallContext context) {
+        // A chat's own; else the hidden chat holding the MCP session's workspace, where its files are.
         final int chatId = context.session().chatId()
-                .orElseThrow(() -> new ToolSessionException(onlyInAChat(NAME)));
+                .orElseGet(() -> sessionWorkspace(context).chatId());
         final DownloadOffer offer = downloads.offer(chatId, requested(request),
                 stringArg(request, BUNDLE_NAME_ARG));
-        return ToolResult.text(result(offer)).withDownloads(offer);
+        final String text = context.session().isChat()
+                ? result(offer)
+                : resultForClient(offer);
+        return ToolResult.text(text).withDownloads(offer);
     }
 
     // The files asked for.
@@ -180,8 +185,24 @@ public class OfferDownloadsTool extends AbstractWorkspaceTool {
         return sb.toString();
     }
 
-    // What a file downloads as, e.g. "table, 1234 rows, 56.0K".
-    private static String describe(final DownloadFile file) {
+    // What a client over /mcp is told: each file is linked as a resource, unless it is too big to be read whole.
+    static String resultForClient(final DownloadOffer offer) {
+        final StringBuilder sb = new StringBuilder("Offered: each file is attached to this result as a resource "
+                                                   + "link, which the client reads whole (resources/read), as it "
+                                                   + "downloads. Don't repeat their content in your reply.");
+        for (final DownloadFile file : offer.files()) {
+            sb.append("\n- ").append(file.name()).append(": ").append(describe(file))
+                    .append(" (from ").append(file.path()).append(')');
+            if (AiDownloads.isTooLargeToRead(file)) {
+                sb.append(": not attached, ").append(AiDownloads.tooLargeToRead(file));
+            }
+        }
+        return sb.toString();
+    }
+
+    /// @param file A file of an offer.
+    /// @return What it downloads as, e.g. "table, 1234 row(s), 56.0K".
+    public static String describe(final DownloadFile file) {
         final String size = ModelStringUtil.formatIECByteSizeString(file.sizeBytes(), true);
         if (file.kind() == DownloadKind.TABLE) {
             return "table, " + file.rows() + " row(s), " + size;

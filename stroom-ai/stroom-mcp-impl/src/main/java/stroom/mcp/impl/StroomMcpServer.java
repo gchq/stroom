@@ -352,13 +352,14 @@ class StroomMcpServer {
                         exchange,
                         session -> tools.call(session, exchange, toCallToolRequest(params)),
                         new ToolCallAnswers(params)),
-                // The guides and convention profiles bundled for agents, the same for every user.
+                // The guides and convention profiles bundled for agents, the same for every user; and the files
+                // offered for download in the session, read only by it.
                 McpSchema.METHOD_RESOURCES_LIST, (exchange, params) -> asUser(exchange, session ->
                         resources.list()),
                 McpSchema.METHOD_RESOURCES_TEMPLATES_LIST, (exchange, params) -> asUser(exchange, session ->
                         resources.templates()),
                 McpSchema.METHOD_RESOURCES_READ, (exchange, params) -> asUser(exchange, session ->
-                        resources.read(McpJson.mapper()
+                        resources.read(session, McpJson.mapper()
                                 .convertValue(params, ReadResourceRequest.class).uri())));
     }
 
