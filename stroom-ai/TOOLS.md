@@ -7643,7 +7643,10 @@ index name's last token goes up (`acme-events-v1` to `acme-events-v2`; none: `-v
 `acme-events{_suffix}` to `acme-events-v2{_suffix}`), the copy's ElasticIndexingFilter gets it, and each Elastic Index
 doc outside the build naming exactly the old index gets a new doc in the build for the new one (its settings and
 fields, `version_of` the old), beside it. A new version under any of the original's names (pipeline, document, index,
-Elastic Index doc) is refused.
+Elastic Index doc) is refused. A `new_name` with its version elsewhere is refused with the name expected; one with the
+version after a space on a name with none (`ACME - Events V1.1` for `ACME - Events`) says so plainly, the hyphened
+name to send (2026-12-05, eval cases 150 and 152 on Haiku: the rule stands, as decided for cases 97 and 102-105 and
+as the documents' names follow it; a group's own names carry their version after a space from V1.0 on).
 
 Once the names are confirmed and before anything is copied, a new index name is looked up
 (`ProductionIndexes.taken`, asked for by the user): on the cluster (`ExistingIndexes`, variables as wildcards) and

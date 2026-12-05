@@ -415,6 +415,26 @@ class TestCopyPipelineTool {
         assertNothingCopied();
     }
 
+    @Test
+    void aVersionAfterASpaceOnANameWithNoneIsRefusedSayingTheHyphenedName() {
+        // Seen in eval cases 150 and 152 on Haiku (2026-12-05): '<name> V1.1' for a name with no version of its own;
+        // the rule (decided: a hyphen, as the documents' names follow it) stands, said plainly.
+        source();
+        pipelines.world.docs.put("p1", pipelines.pipelineDoc("p1").copy().name("ACME - Events").build());
+        pipelines.world.nodes.get("p1").name = "ACME - Events";
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final ToolResult refused = call("{\"build\": \"" + BUILD + "\", \"source_uuid\": \"p1\", \"new_name\": "
+                                        + "\"ACME - Events V1.1\"}", user.context());
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).isEqualTo("'ACME - Events V1.1' puts the version after a space: a name with no "
+                                             + "version of its own takes it after a hyphen, as its documents' names "
+                                             + "do. Call again with new_name='ACME - Events-V1.1'. Nothing was "
+                                             + "copied.");
+        assertNothingCopied();
+    }
+
     private static Stream<String> misplacedVersions() {
         return Stream.of("ACME - Indexing V2", "ACME-V1 - Indexing V2", "ACME-V1 - Indexing-V1.1", "ACME-V0 - Indexing",
                 "Something else");

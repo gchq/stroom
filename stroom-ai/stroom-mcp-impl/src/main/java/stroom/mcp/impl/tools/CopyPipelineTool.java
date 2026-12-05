@@ -59,6 +59,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /// `copy_pipeline` - copies an existing source's pipeline into the build with exactly the original's structure and
 /// settings, its XSLTs and text converters copied with it. A template is refused: templates are inherited
@@ -82,6 +83,9 @@ class CopyPipelineTool extends AbstractBuiltInTool {
     private static final String DOC_KEY = "doc:";
     private static final String INDEX_KEY = "index_name";
     private static final String INDEX_DOC_KEY = "index_doc:";
+
+    // A version token after a space or underscore, at the end of a name.
+    private static final Pattern VERSION_AFTER_SPACE = Pattern.compile("[ _]+[vV]\\d+(?:\\.\\d+)*");
 
     private final PipelineWrites writes;
     private final PipelineDocs pipelineDocs;
@@ -642,6 +646,14 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             return;
         }
         final String expected = VersionNames.next(original, held);
+        if (VersionNames.token(original, held).isEmpty() && newName.startsWith(original)
+            && VERSION_AFTER_SPACE.matcher(newName.substring(original.length())).matches()) {
+            // Seen in eval cases 150 and 152 on Haiku (2026-12-05): '<name> V1.1' for a name with no version of its
+            // own, refused with the general rule, then sent again as asked.
+            throw new ToolRefusal("'" + newName + "' puts the version after a space: a name with no version of its "
+                                  + "own takes it after a hyphen, as its documents' names do. Call again with "
+                                  + NEW_NAME_ARG + "='" + expected + "'. Nothing was copied.");
+        }
         throw new ToolRefusal("'" + newName + "' doesn't name a new version of '" + original + "': a new "
                               + "version's name is the original's with its version token made newer, where it has "
                               + "one ('ACME-V1.0-Events' to 'ACME-V1.1-Events'), or with -V<n> after it where it "
