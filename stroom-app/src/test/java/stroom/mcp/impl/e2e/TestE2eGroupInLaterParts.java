@@ -107,7 +107,7 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
         dump("write_documentation", documented);
         final String docText = documentation(uuidOf(documented));
         assertThat(docText).contains("Stepped records chosen from the build's survey: 2 records, one or two of "
-                                     + "each of the 1 kinds of event (shapes)")
+                                     + "each of the 1 record shapes (sets of fields)")
                 .contains("then those streams' first records, up to " + 300 + " in all")
                 .contains("records of other source types, which it passes over, were stepped past and left out");
         for (final String operation : OPERATIONS) {
