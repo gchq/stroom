@@ -16,6 +16,8 @@
 
 package stroom.ai.impl.tools.catalogue;
 
+import stroom.ai.impl.tools.generation.Condition;
+import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.MappingError;
 import stroom.ai.impl.tools.generation.MappingValidationException;
 import stroom.ai.impl.tools.generation.ModelReader;
@@ -37,17 +39,42 @@ import java.util.Set;
 /// @param checkedFeeds `checked_feeds`: the feeds whose records it was checked against (every feed of every
 ///                     pipeline a translation inducted in place serves, decided 2026-11-25); empty when not
 ///                     recorded.
-public record Catalogue(List<EventType> eventTypes, CatchAll catchAll, Scope scope, List<String> checkedFeeds) {
+/// @param keptUnknown  `kept_unknown`: the translation's rules that keep records of their own as Unknown on purpose
+///                     (heartbeats, say: a rule with conditions and allow_unknown, logging `Kept as Unknown`), which
+///                     no event type describes, so a draft from the catalogue keeps them (case 150, 2026-12-05);
+///                     empty when there are none.
+public record Catalogue(List<EventType> eventTypes,
+                        CatchAll catchAll,
+                        Scope scope,
+                        List<String> checkedFeeds,
+                        List<KeptUnknown> keptUnknown) {
 
     /// The key of the feeds it was checked against.
     public static final String CHECKED_FEEDS = "checked_feeds";
+    /// The key of the rules that keep records as Unknown on purpose.
+    public static final String KEPT_UNKNOWN = "kept_unknown";
 
-    /// Fills in the defaults for null parts: no event types, a proposed catch-all, no scope, no feeds.
+    /// Fills in the defaults for null parts: no event types, a proposed catch-all, no scope, no feeds, no rules kept
+    /// as Unknown.
     public Catalogue {
         eventTypes = List.copyOf(Objects.requireNonNullElse(eventTypes, List.of()));
         catchAll = Objects.requireNonNullElse(catchAll, CatchAll.PROPOSED);
         scope = Objects.requireNonNullElse(scope, Scope.NONE);
         checkedFeeds = List.copyOf(Objects.requireNonNullElse(checkedFeeds, List.of()));
+        keptUnknown = List.copyOf(Objects.requireNonNullElse(keptUnknown, List.of()));
+    }
+
+    /// A catalogue with no rules kept as Unknown.
+    ///
+    /// @param eventTypes   The event types, in the catalogue's order.
+    /// @param catchAll     The catch-all's agreement.
+    /// @param scope        The source type group it is for.
+    /// @param checkedFeeds The feeds its records were checked against.
+    public Catalogue(final List<EventType> eventTypes,
+                     final CatchAll catchAll,
+                     final Scope scope,
+                     final List<String> checkedFeeds) {
+        this(eventTypes, catchAll, scope, checkedFeeds, List.of());
     }
 
     /// A catalogue with no feeds recorded it was checked against.
@@ -94,7 +121,8 @@ public record Catalogue(List<EventType> eventTypes, CatchAll catchAll, Scope sco
                 fields.optionalModel("scope", (value, at) -> Scope.read(reader, value, at)),
                 fields.input().get(CHECKED_FEEDS) instanceof final List<?> feeds
                         ? feeds.stream().map(String::valueOf).toList()
-                        : List.of());
+                        : List.of(),
+                fields.models(KEPT_UNKNOWN, (value, at) -> KeptUnknown.read(reader, value, at)));
         return fields.ok()
                 ? catalogue
                 : null;
@@ -108,6 +136,9 @@ public record Catalogue(List<EventType> eventTypes, CatchAll catchAll, Scope sco
         out.put("scope", scope.toJson());
         if (!checkedFeeds.isEmpty()) {
             out.put(CHECKED_FEEDS, checkedFeeds);
+        }
+        if (!keptUnknown.isEmpty()) {
+            out.put(KEPT_UNKNOWN, keptUnknown.stream().map(KeptUnknown::toJson).toList());
         }
         return out;
     }
@@ -127,13 +158,13 @@ public record Catalogue(List<EventType> eventTypes, CatchAll catchAll, Scope sco
                     ? type.confirmedByUser()
                     : type);
         }
-        return new Catalogue(confirmed, catchAll, scope, checkedFeeds);
+        return new Catalogue(confirmed, catchAll, scope, checkedFeeds, keptUnknown);
     }
 
     /// @return It with its catch-all confirmed by the user (its reason and own translation kept).
     public Catalogue withCatchAllConfirmedByUser() {
         return new Catalogue(eventTypes, new CatchAll(EventType.CONFIRMED, catchAll.allowUnknown(),
-                catchAll.translation()), scope, checkedFeeds);
+                catchAll.translation()), scope, checkedFeeds, keptUnknown);
     }
 
     /// @param allowUnknown The user's reason for keeping uncatalogued records as Unknown, or null to keep the one it
@@ -142,25 +173,31 @@ public record Catalogue(List<EventType> eventTypes, CatchAll catchAll, Scope sco
     public Catalogue withCatchAllConfirmedByUser(final String allowUnknown) {
         return new Catalogue(eventTypes, new CatchAll(EventType.CONFIRMED, allowUnknown == null
                 ? catchAll.allowUnknown()
-                : allowUnknown, catchAll.translation()), scope, checkedFeeds);
+                : allowUnknown, catchAll.translation()), scope, checkedFeeds, keptUnknown);
     }
 
     /// @param given The catch-all.
     /// @return It with that catch-all.
     public Catalogue withCatchAll(final CatchAll given) {
-        return new Catalogue(eventTypes, given, scope, checkedFeeds);
+        return new Catalogue(eventTypes, given, scope, checkedFeeds, keptUnknown);
     }
 
     /// @param feeds The feeds its records were checked against.
     /// @return It recording those feeds, in that order.
     public Catalogue withCheckedFeeds(final List<String> feeds) {
-        return new Catalogue(eventTypes, catchAll, scope, feeds);
+        return new Catalogue(eventTypes, catchAll, scope, feeds, keptUnknown);
     }
 
     /// @param types The event types.
     /// @return It with those event types, in that order.
     public Catalogue withEventTypes(final List<EventType> types) {
-        return new Catalogue(types, catchAll, scope, checkedFeeds);
+        return new Catalogue(types, catchAll, scope, checkedFeeds, keptUnknown);
+    }
+
+    /// @param rules The translation's rules that keep records as Unknown on purpose.
+    /// @return It with those rules, in that order.
+    public Catalogue withKeptUnknown(final List<KeptUnknown> rules) {
+        return new Catalogue(eventTypes, catchAll, scope, checkedFeeds, rules);
     }
 
 
@@ -371,6 +408,72 @@ public record Catalogue(List<EventType> eventTypes, CatchAll catchAll, Scope sco
             final Map<String, Object> out = new LinkedHashMap<>();
             out.put("source_type_field", sourceTypeField);
             out.put("source_types", sourceTypes);
+            return out;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A rule of the translation that keeps records of its own as Unknown on purpose, as the user agreed: not an event
+    /// type (no action element describes its records), nor the catch-all (it has conditions). Recorded so a draft
+    /// from the catalogue writes it again, in its place before the catch-all.
+    ///
+    /// @param name         `name`: the rule's name.
+    /// @param when         `when`: its conditions (never empty).
+    /// @param allowUnknown `allow_unknown`: the user's reason for the records' Unknown.
+    /// @param keepUnknown  `keep_unknown`: the user still wants Unknown after being shown the action elements the
+    ///                     records' values suggest.
+    /// @param typeId       `type_id`: the fixed TypeId it writes, or null for the default (Unknown).
+    /// @param description  `description`: the fixed Description it writes, or null.
+    public record KeptUnknown(String name,
+                              List<Condition> when,
+                              String allowUnknown,
+                              boolean keepUnknown,
+                              String typeId,
+                              String description) {
+
+        /// Copies the conditions.
+        public KeptUnknown {
+            when = List.copyOf(Objects.requireNonNullElse(when, List.of()));
+        }
+
+        /// Reads one from JSON-like values, laxly, every error collected.
+        ///
+        /// @param reader The reader, collecting the errors.
+        /// @param input  The value given.
+        /// @param loc    Where it is.
+        /// @return It, or null (with the errors noted) if it doesn't read.
+        public static KeptUnknown read(final ModelReader reader, final Object input, final List<Object> loc) {
+            final ModelReader.Fields fields = reader.fields(input, loc, "KeptUnknown");
+            if (fields == null) {
+                return null;
+            }
+            final KeptUnknown kept = new KeptUnknown(fields.optionalString("name"),
+                    fields.models("when", (value, at) -> Condition.read(reader, value, at)),
+                    fields.optionalString("allow_unknown"), fields.bool("keep_unknown", false),
+                    fields.optionalString("type_id"), fields.optionalString("description"));
+            return fields.ok()
+                    ? kept
+                    : null;
+        }
+
+        /// @return It as JSON, its conditions written compactly.
+        public Map<String, Object> toJson() {
+            final Map<String, Object> out = new LinkedHashMap<>();
+            out.put("name", name);
+            out.put("when", when.stream().map(condition -> condition.toJson(DumpMode.COMPACT)).toList());
+            out.put("allow_unknown", allowUnknown);
+            if (keepUnknown) {
+                out.put("keep_unknown", true);
+            }
+            if (typeId != null) {
+                out.put("type_id", typeId);
+            }
+            if (description != null) {
+                out.put("description", description);
+            }
             return out;
         }
     }

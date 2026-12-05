@@ -223,6 +223,8 @@ class InputDigests {
         }
         final Map<String, Object> json = new LinkedHashMap<>(catalogue.toJson());
         json.remove(Catalogue.CHECKED_FEEDS);
+        // Read from the translation saved, so no change of the catalogue that reopens it.
+        json.remove(Catalogue.KEPT_UNKNOWN);
         final Map<String, Object> catchAll = new LinkedHashMap<>(JsonValues.mapOrEmpty(json.get("catch_all")));
         catchAll.remove("caught");
         json.put("catch_all", catchAll);

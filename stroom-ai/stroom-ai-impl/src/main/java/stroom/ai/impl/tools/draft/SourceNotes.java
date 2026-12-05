@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.draft;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueFromMapping;
 import stroom.ai.impl.tools.catalogue.CatalogueKept;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -89,7 +90,7 @@ public final class SourceNotes {
     public static final String CATCH_ALL = "catch_all";
     /// The keys of the source notes' JSON block that hold the catalogue.
     public static final List<String> CATALOGUE_KEYS = List.of(EVENT_TYPES, CATCH_ALL, "scope",
-            Catalogue.CHECKED_FEEDS);
+            Catalogue.CHECKED_FEEDS, Catalogue.KEPT_UNKNOWN);
     /// In what [#applyToDraft] returns: true when the rules are the catalogue's.
     public static final String CATALOGUED = "catalogued";
     /// The notes' key for the user's answers of which value key of each old/new list holds the value before the
@@ -567,7 +568,8 @@ public final class SourceNotes {
 
     /// The source notes with the build's existing mapping's rules ([#EXISTING_RULES]) and own drops
     /// ([#EXISTING_DROPS]), for a draft from the catalogue to keep the names of the rules the build already has, and
-    /// what it drops.
+    /// what it drops; and, where the catalogue records no rules kept as Unknown ([Catalogue#KEPT_UNKNOWN]: notes
+    /// written before it did), the existing mapping's, so the draft keeps them too.
     ///
     /// @param notes    The source notes, or null.
     /// @param existing The build's existing mapping, or null where it has none.
@@ -595,7 +597,26 @@ public final class SourceNotes {
         if (!drops.isEmpty()) {
             out.put(EXISTING_DROPS, List.copyOf(drops));
         }
+        if (out.get(EVENT_TYPES) instanceof List && !(out.get(Catalogue.KEPT_UNKNOWN) instanceof List)) {
+            final List<Map<String, Object>> kept = keptUnknown(existing);
+            if (!kept.isEmpty()) {
+                out.put(Catalogue.KEPT_UNKNOWN, kept);
+            }
+        }
         return out;
+    }
+
+    // The existing mapping's rules kept as Unknown on purpose, as the catalogue records them; none where it doesn't
+    // read.
+    private static List<Map<String, Object>> keptUnknown(final Map<String, Object> existing) {
+        try {
+            return CatalogueFromMapping.keptUnknown(TranslationMapping.fromJson(existing)).stream()
+                    .map(Catalogue.KeptUnknown::toJson)
+                    .toList();
+        } catch (final RuntimeException e) {
+            // A mapping that no longer validates: nothing read from it.
+            return List.of();
+        }
     }
 
     /// @param notes The source notes, or null.

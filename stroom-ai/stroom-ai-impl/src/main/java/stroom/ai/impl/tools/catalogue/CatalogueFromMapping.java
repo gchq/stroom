@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.DropRule;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.util.shared.NullSafe;
 
@@ -36,8 +37,10 @@ import java.util.Set;
 /// rule an event type's way of recognising it (its `when`), the rules of one fixed TypeId one event type, its meaning
 /// from what the rule writes (action element, Action, outcome, who acted, Description); the rule marked catch_all (or
 /// the last rule taking every remaining record) the catch-all, with its own translation when it writes a real event,
-/// not Unknown; drop rules the dropped event types they name. What the catalogue can't express (a rule writing its
-/// TypeId from a field, a drop rule of no event type) is named, the catalogue's entry left as it was.
+/// not Unknown; drop rules the dropped event types they name; a rule with conditions that keeps its records as
+/// Unknown on purpose (allow_unknown) a kept-as-Unknown rule ([Catalogue.KeptUnknown]), not an event type. What the
+/// catalogue can't express (a rule writing its TypeId from a field, a drop rule of no event type) is named, the
+/// catalogue's entry left as it was.
 public final class CatalogueFromMapping {
 
     private static final String EVENT_DETAIL = "EventDetail/";
@@ -61,8 +64,9 @@ public final class CatalogueFromMapping {
         final Map<String, List<EventRule>> byTypeId = new LinkedHashMap<>();
         final EventRule catchAll = catchAll(mapping);
         final Set<List<Condition>> variants = variantConditions(mapping);
+        final List<EventRule> keptUnknown = keptUnknownRules(mapping, catchAll);
         for (final EventRule rule : mapping.events()) {
-            if (rule == catchAll || rule.variantField() != null) {
+            if (rule == catchAll || rule.variantField() != null || keptUnknown.contains(rule)) {
                 continue;
             }
             if (rule.drop()) {
@@ -99,8 +103,42 @@ public final class CatalogueFromMapping {
             }
         }
         final Catalogue.CatchAll catchAllNow = catchAllOf(mapping, catchAll, earlier.catchAll(), said);
-        return new FromMapping(new Catalogue(types, catchAllNow, earlier.scope(), earlier.checkedFeeds()), said,
-                notRead);
+        final List<Catalogue.KeptUnknown> keptNow = keptUnknown(mapping);
+        if (!keptNow.equals(earlier.keptUnknown())) {
+            keptNow.stream()
+                    .filter(kept -> !earlier.keptUnknown().contains(kept))
+                    .forEach(kept -> said.add("kept as Unknown: rule " + kept.name() + " ("
+                                              + String.join(" and ", kept.when().stream()
+                            .map(MappingFacts::conditionWords).toList()) + ")"));
+        }
+        return new FromMapping(new Catalogue(types, catchAllNow, earlier.scope(), earlier.checkedFeeds(), keptNow),
+                said, notRead);
+    }
+
+    /// The mapping's rules that keep records of their own as Unknown on purpose, as the catalogue records them: each
+    /// rule with conditions (not the catch-all, nor a line format's, nor one reading its TypeId from a field) whose
+    /// allow_unknown keeps its records as EventDetail/Unknown ([MappingFacts#keptUnknown]), its conditions without a
+    /// line format's leading one.
+    ///
+    /// @param mapping A mapping.
+    /// @return Those rules, in the mapping's order; none when it has none.
+    public static List<Catalogue.KeptUnknown> keptUnknown(final TranslationMapping mapping) {
+        final Set<List<Condition>> variants = variantConditions(mapping);
+        return keptUnknownRules(mapping, catchAll(mapping)).stream()
+                .map(rule -> new Catalogue.KeptUnknown(rule.name(), withoutVariant(rule.when(), variants),
+                        rule.allowUnknown(), rule.keepUnknown(), fixed(mapping, rule, "EventDetail/TypeId"),
+                        fixed(mapping, rule, "EventDetail/Description")))
+                .toList();
+    }
+
+    // The rules with conditions kept as Unknown on purpose: not the catch-all, nor a line format's catch-all, nor
+    // one writing its TypeId from a field (which the catalogue can't express).
+    private static List<EventRule> keptUnknownRules(final TranslationMapping mapping, final EventRule catchAll) {
+        return MappingFacts.keptUnknown(mapping).stream()
+                .filter(rule -> rule != catchAll && !rule.catchAll() && rule.variantField() == null
+                                && !rule.drop() && !rule.when().isEmpty()
+                                && fieldOf(mapping, rule, "EventDetail/TypeId") == null)
+                .toList();
     }
 
     // The rule for the records no other rule takes: the one marked catch_all, else a last rule with no conditions

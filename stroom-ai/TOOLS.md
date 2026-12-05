@@ -6251,6 +6251,16 @@ where no form could ask, `Consent.takesChatAnswer`; anything else refused).
   `catalogue` step is to do with that `why`, its call asking the form. A user who chose to keep or leave them out
   isn't held up.
 
+**Rules kept as Unknown** (`kept_unknown`, 2026-12-05): a translation's rule with conditions that keeps its records as
+Unknown on purpose (allow_unknown, logging `Kept as Unknown`; not the catch-all, nor one reading its TypeId from a
+field) is no event type, so the catalogue records it apart: its `name`, `when`, `allow_unknown`, `keep_unknown`,
+`type_id` and `description` (`Catalogue.KeptUnknown`, `CatalogueFromMapping.keptUnknown`). Recorded when a
+translation is saved in a build with a catalogue (build_translation_xslt, `CatalogueNotes.recordKeptUnknown`: only
+that key written, the confirmation and its origin as they were), and when a catalogue is read back from a mapping
+(rebuild_mapping, a start from an existing pipeline, a translation described in place); promotion carries them with
+the notes, so a next version's draft keeps them. They are left out of the catalogue's digest (`InputDigests`): read
+from the translation, they never reopen it.
+
 **A source type group's catalogue** (2026-12-03, `GroupCatalogues`, `BuildCatalogueGroup`): an aggregated feed's notes
 hold one catalogue a group; a build works on its own group's (its registry's scope names the group), a group new to
 the feed starting empty (`carried` says so), the others there to compare with only. Consistency across groups is
@@ -7912,7 +7922,13 @@ catalogue_event_types has confirmed every event type and the catch-all, the draf
 (event type, way of recognising it), in the catalogue's order (more specific first), its `when` the way's conditions,
 then the catch-all's rule for uncatalogued records (`uncatalogued`, TypeId `Unknown`, their fields kept as Data,
 flagged `catch_all: true` with the user's agreement as its `allow_unknown`), left out after a sole event type, which
-takes every record; an event type the user dropped is a `drop_when` rule per way. The catalogue comes first and the
+takes every record; an event type the user dropped is a `drop_when` rule per way. The rules the catalogue records as
+keeping records of their own as Unknown on purpose (`kept_unknown`, 2026-12-05: heartbeats, say) are written again as
+they were, by name, conditions, TypeId, Description and `allow_unknown`/`keep_unknown`, their records' fields as
+Unknown's Data, before the catch-all (or a sole rule taking every record); their records are not counted as
+uncatalogued, and the result's `kept_unknown` says them. Notes written before the catalogue recorded them take the
+build's latest mapping's (`SourceNotes.withExistingRules`). Seen in eval case 150 run 2: a new version drafted from
+the promoted catalogue lost the heartbeat rule the user had kept as Unknown. The catalogue comes first and the
 XSLT follows from it. Each rule is named after its TypeId in snake case (`SearchQuery` is `search_query`); a second or
 later way of an event type adds what tells it apart, the values of its `equals`/`one_of` conditions no other way of the
 type tests (`search_query_qa`), else its number (`search_query_3`) (2026-11-26: a rule `searchquery_2`, named nowhere

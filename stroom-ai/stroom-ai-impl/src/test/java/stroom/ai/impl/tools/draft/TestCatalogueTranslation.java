@@ -341,6 +341,77 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(generate(mappingOf(draft)).problems()).isEmpty();
     }
 
+    // Eval case 150 (2026-12-05): a new version drafted from the promoted catalogue lost the heartbeat rule the
+    // user had agreed to keep as Unknown, as the catalogue had no entry for it.
+    @Test
+    void aRuleTheCatalogueKeepsAsUnknownIsDraftedAsItWasBeforeTheCatchAll() {
+        final Map<String, Object> notes = notes(List.of(type("Authenticate-Logon", "Logon", "Authenticate", "Logon",
+                "true", way(eq("evt", "4624")))), true);
+        notes.put("kept_unknown", List.of(map("name", "heartbeats", "when", List.of(eq("evt", "1102")),
+                "allow_unknown", "server heartbeats, no user activity", "type_id", "Unknown", "description",
+                "Server heartbeat")));
+
+        final Map<String, Object> draft = draft(CODES, notes);
+
+        final List<Map<String, Object>> rules = JsonValues.maps(mappingOf(draft).get("events"));
+        assertThat(rules).extracting(rule -> rule.get("name"))
+                .containsExactly("authenticate_logon", "heartbeats", CatalogueTranslation.CATCH_ALL_NAME);
+        final Map<String, Object> heartbeats = rules.get(1);
+        assertThat(heartbeats).containsEntry("when", List.of(Map.of("field", "evt", "equals", "1102")))
+                .containsEntry("allow_unknown", "server heartbeats, no user activity")
+                .doesNotContainKey("catch_all");
+        assertThat(fields(heartbeats).get("EventDetail/TypeId").get("value")).isEqualTo("Unknown");
+        assertThat(fields(heartbeats).get("EventDetail/Description").get("value")).isEqualTo("Server heartbeat");
+        assertThat(JsonValues.maps(heartbeats.get("fields")))
+                .contains(map("path", "EventDetail/Unknown/Data", "data_name", "evt", "field", "evt"));
+        // Its record is the rule's, not the catch-all's: 4625, 4634 twice and 9999 are left uncatalogued.
+        assertThat(notes(draft)).anyMatch(note -> note.startsWith("4 sampled record(s) no event type recognises"));
+        assertThat(generate(mappingOf(draft)).problems()).as("generates").isEmpty();
+    }
+
+    @Test
+    void aRuleKeptAsUnknownComesBeforeASoleEventTypeTakingEveryRecord() {
+        final Map<String, Object> notes = notes(List.of(type("Authenticate-Logon", "Logon", "Authenticate", "Logon",
+                null)), true);
+        notes.put("kept_unknown", List.of(map("name", "heartbeats", "when", List.of(eq("evt", "1102")),
+                "allow_unknown", "server heartbeats", "keep_unknown", true)));
+
+        final List<Map<String, Object>> rules = JsonValues.maps(mappingOf(draft(CODES, notes)).get("events"));
+
+        assertThat(rules).extracting(rule -> rule.get("name")).containsExactly("heartbeats", "authenticate_logon");
+        assertThat(rules.getFirst()).containsEntry("keep_unknown", true);
+        // No TypeId given: the default, Unknown.
+        assertThat(fields(rules.getFirst()).get("EventDetail/TypeId").get("value")).isEqualTo("Unknown");
+    }
+
+    @Test
+    void theExistingMappingsRulesKeptAsUnknownAreKeptWhereTheCatalogueRecordsNone() {
+        // Notes written before the catalogue recorded them: the build's latest mapping's are kept.
+        final Map<String, Object> existing = new LinkedHashMap<>();
+        existing.put("input", "data_splitter");
+        existing.put("common", List.of(Map.of("path", "EventTime/TimeCreated", "field", "ts")));
+        existing.put("events", List.of(
+                Map.of("name", "logons", "when", List.of(eq("evt", "4624")), "fields", List.of(Map.of("path",
+                        "EventDetail/TypeId", "value", "Authenticate-Logon"), Map.of("path",
+                        "EventDetail/Authenticate/Action", "value", "Logon"))),
+                Map.of("name", "heartbeats", "when", List.of(eq("evt", "1102")), "allow_unknown",
+                        "server heartbeats", "fields", List.of(Map.of("path", "EventDetail/TypeId", "value",
+                                "Unknown"), Map.of("path", "EventDetail/Unknown/Data", "data_name", "evt", "field",
+                                "evt"))),
+                Map.of("name", "other", "catch_all", true, "allow_unknown", "the rest", "fields", List.of(
+                        Map.of("path", "EventDetail/TypeId", "value", "Unknown"), Map.of("path",
+                                "EventDetail/Unknown/Data", "data_name", "evt", "field", "evt")))));
+        final Map<String, Object> notes = SourceNotes.withExistingRules(notes(List.of(type("Authenticate-Logon",
+                "Logon", "Authenticate", "Logon", "true", way(eq("evt", "4624")))), true), existing);
+
+        assertThat(JsonValues.maps(notes.get("kept_unknown"))).singleElement()
+                .satisfies(kept -> assertThat(kept).containsEntry("name", "heartbeats")
+                        .containsEntry("allow_unknown", "server heartbeats"));
+        final List<Map<String, Object>> rules = JsonValues.maps(mappingOf(draft(CODES, notes)).get("events"));
+        // Each rule the build has keeps its name, the catch-all's too.
+        assertThat(rules).extracting(rule -> rule.get("name")).containsExactly("logons", "heartbeats", "other");
+    }
+
     @Test
     void theSourceTypeFieldIsNoVendorCode() {
         final Map<String, Object> notes = notes(List.of(

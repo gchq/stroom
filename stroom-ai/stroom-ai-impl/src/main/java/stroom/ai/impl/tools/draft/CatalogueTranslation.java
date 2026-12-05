@@ -54,8 +54,10 @@ import java.util.stream.Stream;
 
 /// The translation's rules from the catalogue of event types (the source notes' `event_types`): one rule per (event
 /// type, way of recognising it), in the catalogue's order ([CatalogueOrder#ways]), its `when` the way's conditions;
-/// then the catch-all's rule for uncatalogued records (Unknown, their fields kept as Data, `catch_all`), left out
-/// after a sole event type, which takes every record; an event type the user dropped is a `drop_when` rule per way.
+/// then the rules the catalogue records as keeping records of their own as Unknown on purpose
+/// ([Catalogue.KeptUnknown]: heartbeats, say), each as it was; then the catch-all's rule for uncatalogued records
+/// (Unknown, their fields kept as Data, `catch_all`), left out after a sole event type, which takes every record; an
+/// event type the user dropped is a `drop_when` rule per way.
 /// The catalogue comes first and the XSLT follows from it.
 ///
 /// A rule's fields are built from the draft's own rule that took the way's records in the sample (what the draft
@@ -420,6 +422,20 @@ final class CatalogueTranslation {
                     : rules.size()), rule);
             keptDrops.add("rule '" + rule.get(NAME) + "' (drop: true)");
         }
+        final List<String> keptUnknown = new ArrayList<>();
+        int keptAt = sole
+                ? soleAt(rules)
+                : rules.size();
+        for (final Catalogue.KeptUnknown keptRule : catalogue.keptUnknown()) {
+            // Before the catch-all (or a sole rule taking every record, which would leave it unreached).
+            recognised.addAll(check.recognised(keptRule.when(), records));
+            final Map<String, Object> rule = keptUnknownRule(keptRule, common);
+            rule.put(NAME, unique(NullSafe.nonBlankStringElse(keptRule.name(), "kept_unknown"), ruleNames));
+            rules.add(keptAt++, rule);
+            keptUnknown.add(rule.get(NAME) + " (" + String.join(" and ", keptRule.when().stream()
+                    .map(MappingFacts::conditionWords).toList()) + ") -> Unknown, as agreed: "
+                            + keptRule.allowUnknown());
+        }
         if (!sole) {
             rules.add(catchAll(common, catchAllReason));
         }
@@ -463,7 +479,41 @@ final class CatalogueTranslation {
         if (!keptDrops.isEmpty()) {
             applied.put("kept_drops", keptDrops);
         }
+        if (!keptUnknown.isEmpty()) {
+            applied.put("kept_unknown", keptUnknown);
+        }
         return applied;
+    }
+
+    // Where the sole rule taking every record is among the rules: the first without conditions.
+    private static int soleAt(final List<Map<String, Object>> rules) {
+        for (int n = 0; n < rules.size(); n++) {
+            if (!rules.get(n).containsKey(WHEN)) {
+                return n;
+            }
+        }
+        return rules.size();
+    }
+
+    // A rule the catalogue records as keeping its records as Unknown on purpose: its conditions, its TypeId (Unknown
+    // by default) and Description, the records' fields as Unknown's Data (as the catch-all keeps them), and the
+    // user's agreement.
+    private Map<String, Object> keptUnknownRule(final Catalogue.KeptUnknown kept,
+                                                final List<Map<String, Object>> common) {
+        final List<Map<String, Object>> fields = new ArrayList<>();
+        fields.add(entry(PATH, TYPE_ID, VALUE, NullSafe.nonBlankStringElse(kept.typeId(), CATCH_ALL_TYPE_ID)));
+        if (NullSafe.isNonBlankString(kept.description())) {
+            fields.add(entry(PATH, DESCRIPTION, VALUE, kept.description()));
+        }
+        fields.addAll(unknownData(common, EVENT_DETAIL + UNKNOWN + "/Data"));
+        final Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put(WHEN, whenJson(new Way(kept.when(), List.of())));
+        rule.put(FIELDS, fields);
+        rule.put("allow_unknown", NullSafe.nonBlankStringElse(kept.allowUnknown(), CATCH_ALL_AGREED));
+        if (kept.keepUnknown()) {
+            rule.put("keep_unknown", true);
+        }
+        return rule;
     }
 
     // A record as processing reads it: a JSON input's strings cut at the pipeline's stringTruncateLength.
@@ -703,18 +753,15 @@ final class CatalogueTranslation {
         if (own != null && NullSafe.isNonBlankString(own.description())) {
             fields.add(entry(PATH, DESCRIPTION, VALUE, own.description()));
         }
-        final int fixed = fields.size();
-        for (final String name : names) {
-            if (!inCommon.contains(name) && !notMapped.contains(name) && !NullSafe.isEmptyCollection(values.get(name))
-                && !emptyEverywhere(name)) {
-                fields.add(entry(PATH, data, DATA_NAME, dataName(name), FIELD, name));
+        if (UNKNOWN.equals(detail)) {
+            fields.addAll(unknownData(common, data));
+        } else {
+            for (final String name : names) {
+                if (!inCommon.contains(name) && !notMapped.contains(name)
+                    && !NullSafe.isEmptyCollection(values.get(name)) && !emptyEverywhere(name)) {
+                    fields.add(entry(PATH, data, DATA_NAME, dataName(name), FIELD, name));
+                }
             }
-        }
-        if (fields.size() == fixed && !names.isEmpty() && UNKNOWN.equals(detail)) {
-            // Every field read in common: an Unknown with no Data has no action element's content.
-            final String first = names.stream().filter(name -> !notMapped.contains(name)).findFirst()
-                    .orElse(names.getFirst());
-            fields.add(entry(PATH, data, DATA_NAME, dataName(first), FIELD, first));
         }
         final Map<String, Object> rule = new LinkedHashMap<>();
         rule.put(NAME, catchAllName);
@@ -724,6 +771,26 @@ final class CatalogueTranslation {
         }
         rule.put("catch_all", true);
         return rule;
+    }
+
+    // The records' fields an Unknown rule keeps as Data: each field not read in common, not left out on purpose and
+    // holding a value; the first field where every one is read in common, as an Unknown with no Data has no action
+    // element's content.
+    private List<Map<String, Object>> unknownData(final List<Map<String, Object>> common, final String data) {
+        final Set<String> inCommon = readBy(common);
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (final String name : names) {
+            if (!inCommon.contains(name) && !notMapped.contains(name) && !NullSafe.isEmptyCollection(values.get(name))
+                && !emptyEverywhere(name)) {
+                out.add(entry(PATH, data, DATA_NAME, dataName(name), FIELD, name));
+            }
+        }
+        if (out.isEmpty() && !names.isEmpty()) {
+            final String first = names.stream().filter(name -> !notMapped.contains(name)).findFirst()
+                    .orElse(names.getFirst());
+            out.add(entry(PATH, data, DATA_NAME, dataName(first), FIELD, first));
+        }
+        return out;
     }
 
     // The event type's typed placements ([Placement]), `affected`'s included, as entries of the rule in place of any

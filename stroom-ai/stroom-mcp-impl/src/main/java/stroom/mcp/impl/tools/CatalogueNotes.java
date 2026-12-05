@@ -232,6 +232,37 @@ class CatalogueNotes {
                final String feed,
                final Catalogue catalogue,
                final Map<String, Object> reading) {
+        write(session, build, feed, catalogue, reading, true);
+    }
+
+    /// Records in the build's catalogue the rules of its translation that keep records of their own as Unknown on
+    /// purpose ([Catalogue#keptUnknown()]), as the translation saved has them, so a later draft from the catalogue
+    /// (a next version's, from the promoted notes) keeps them (eval case 150, 2026-12-05: a heartbeat rule lost).
+    /// Nothing else of the catalogue or its confirmation changes.
+    ///
+    /// @param session The session (the notes must be the build's).
+    /// @param build   The build.
+    /// @param rules   The translation's rules kept as Unknown
+    ///                ([stroom.ai.impl.tools.catalogue.CatalogueFromMapping#keptUnknown]).
+    /// @return True if the catalogue was written; false when the build has no catalogue, or it records them already.
+    boolean recordKeptUnknown(final ToolSession session,
+                              final String build,
+                              final List<Catalogue.KeptUnknown> rules) {
+        final Optional<Catalogue> catalogue = catalogue(build);
+        if (catalogue.isEmpty() || catalogue.get().keptUnknown().equals(rules)) {
+            return false;
+        }
+        write(session, build, build, catalogue.get().withKeptUnknown(rules), null, false);
+        return true;
+    }
+
+    // Writes the catalogue; recount: the records last counted left out, for the next check to count again.
+    private void write(final ToolSession session,
+                       final String build,
+                       final String feed,
+                       final Catalogue catalogue,
+                       final Map<String, Object> reading,
+                       final boolean recount) {
         final Optional<WriteGuard.BuildDoc> there = notesDoc(build);
         final String name = there.map(WriteGuard.BuildDoc::name)
                 .orElse(FeedDocNames.name(feed, FeedDocNames.SOURCE_NOTES));
@@ -246,18 +277,28 @@ class CatalogueNotes {
         // The records last counted are left out: the catalogue changed by hand, they are counted again by the next
         // check.
         final Map<String, Object> given = new LinkedHashMap<>(TimelineRoles.filled(catalogue).toJson());
+        // Written whole, so none left (the translation keeps none now) takes out those recorded before.
+        given.put(Catalogue.KEPT_UNKNOWN, catalogue.keptUnknown().stream().map(Catalogue.KeptUnknown::toJson)
+                .toList());
         final Map<String, Object> confirming = new LinkedHashMap<>(NullSafe.map(JsonValues.map(
                 notes.get(RecordSourceNotesTool.CONFIRMING))));
-        confirming.remove(RecordSourceNotesTool.RECORDS);
+        if (recount) {
+            confirming.remove(RecordSourceNotesTool.RECORDS);
+        }
         if (reading != null) {
             confirming.put(CatalogueEventTypesTool.READING, reading);
         }
         given.put(RecordSourceNotesTool.CONFIRMING, confirming);
         // A catalogue the tool made stays so (its catch-all still the user's to confirm through it); any other is
-        // read back from a hand-written translation.
-        given.put(RecordSourceNotesTool.MADE_BY, RecordSourceNotesTool.madeByTheTool(notes)
-                ? RecordSourceNotesTool.MADE_BY_TOOL
-                : RecordSourceNotesTool.MADE_BY_READ_BACK);
+        // read back from a hand-written translation. Only the rules kept as Unknown recorded: where it came from
+        // stays as it was.
+        if (!recount && notes.containsKey(RecordSourceNotesTool.MADE_BY)) {
+            given.put(RecordSourceNotesTool.MADE_BY, notes.get(RecordSourceNotesTool.MADE_BY));
+        } else if (recount) {
+            given.put(RecordSourceNotesTool.MADE_BY, RecordSourceNotesTool.madeByTheTool(notes)
+                    ? RecordSourceNotesTool.MADE_BY_TOOL
+                    : RecordSourceNotesTool.MADE_BY_READ_BACK);
+        }
         final String written = RecordSourceNotesTool.textWithCatalogue(NullSafe.nonBlankStringElse(
                 ToolText.str(notes.getOrDefault("source", "")), NullSafe.nonBlankStringElse(feed, build)), notes,
                 given);

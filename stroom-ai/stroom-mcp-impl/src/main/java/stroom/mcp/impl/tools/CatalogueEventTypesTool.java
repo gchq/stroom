@@ -885,7 +885,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .orElse(Catalogue.Scope.NONE);
         return kept == null
                 ? new Catalogue(List.of(), Catalogue.CatchAll.PROPOSED, scope)
-                : new Catalogue(kept.eventTypes(), kept.catchAll(), scope, kept.checkedFeeds());
+                : new Catalogue(kept.eventTypes(), kept.catchAll(), scope, kept.checkedFeeds(), kept.keptUnknown());
     }
 
     private static Catalogue.Scope scopeOf(final SourceTypeScope scope) {

@@ -35,6 +35,7 @@ import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueFromMapping;
 import stroom.ai.impl.tools.catalogue.WrittenFieldNameNotes;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.CutHeldDrops;
@@ -186,6 +187,9 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     private Provider<BuildRecords> buildRecords;
     // Keeps the catalogue a saved translation follows; none in tests that make the tool themselves.
     private Provider<InputDigests> inputDigests;
+    // Records the translation's rules kept as Unknown in the build's catalogue; none in tests that make the tool
+    // themselves.
+    private Provider<CatalogueNotes> catalogueNotes;
 
     @Inject
     BuildTranslationXsltTool(final TranslationDocs translationDocs,
@@ -254,6 +258,15 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
     @Inject
     void setInputDigests(final Provider<InputDigests> inputDigests) {
         this.inputDigests = inputDigests;
+    }
+
+    /// Where the build's catalogue is kept (set by injection; none in tests that make the tool themselves), so the
+    /// translation's rules kept as Unknown on purpose are recorded in it when it is saved.
+    ///
+    /// @param catalogueNotes The build's catalogue in its source notes.
+    @Inject
+    void setCatalogueNotes(final Provider<CatalogueNotes> catalogueNotes) {
+        this.catalogueNotes = catalogueNotes;
     }
 
     @Override
@@ -1395,6 +1408,24 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         }
     }
 
+    // The translation's rules kept as Unknown on purpose (heartbeats, say), recorded in the build's catalogue as it
+    // was saved with them, so a draft from the catalogue (a next version's, from the promoted notes) keeps them: seen
+    // in eval case 150, a promoted heartbeat rule lost from a new version's draft. Recorded before the catalogue's
+    // digest is, which leaves them out. A catalogue that can't be written is left as it is.
+    private void recordKeptUnknown(final ToolCallContext context,
+                                   final String build,
+                                   final TranslationMapping mapping) {
+        if (catalogueNotes == null || build == null || mapping == null) {
+            return;
+        }
+        try {
+            catalogueNotes.get().recordKeptUnknown(context.session(), build, CatalogueFromMapping.keptUnknown(mapping));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The rules kept as Unknown weren't recorded in build {}'s catalogue: {}",
+                    build, e.getMessage()), e);
+        }
+    }
+
     // The catalogue's event types not yet confirmed (documentation's, the agent's) that a rule contradicts, compared
     // by the sampled records the rules take (checkSample): what a mapping does with confirmed ones is put to the user
     // apart (agreeConfirmedChanged).
@@ -1623,6 +1654,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
             summary.put(key, saved.get(key));
         }
         b.result.put("saved", summary);
+        recordKeptUnknown(context, buildOf(request), b.mapping);
         if (inputDigests != null) {
             // Saved over the catalogue as it is now: confirmed again with other content, the translation reopens.
             inputDigests.get().record(buildOf(request), InputDigests.translation(uuid), null,

@@ -117,6 +117,48 @@ class TestCatalogueNotes {
         assertThat(SourceNotes.readNotes(text)).containsEntry("source", "Acme");
     }
 
+    // Eval case 150 (2026-12-05): a promoted heartbeat rule kept as Unknown was lost from a new version's draft, as
+    // the catalogue carried had no entry for it.
+    @Test
+    void theTranslationsRulesKeptAsUnknownAreRecordedTheRestOfTheCatalogueAsItWas() {
+        notes.carryInto(BUILD, promoted());
+        final Map<String, Object> before = notesInBuild();
+        final Catalogue.KeptUnknown heartbeats = new Catalogue.KeptUnknown("heartbeats",
+                List.of(stroom.ai.impl.tools.generation.Condition.fromJson(Map.of("field", "action", "equals",
+                        "ping"))), "heartbeats, no user activity", false, "Unknown", null);
+
+        assertThat(notes.recordKeptUnknown(null, BUILD, List.of(heartbeats))).isTrue();
+
+        final Catalogue now = notes.catalogue(BUILD).orElseThrow();
+        assertThat(now.keptUnknown()).containsExactly(heartbeats);
+        assertThat(now.withKeptUnknown(List.of())).isEqualTo(notes.promoted(BUILD).orElseThrow());
+        final Map<String, Object> after = notesInBuild();
+        assertThat(after.get(GroupCatalogues.CONFIRMING)).isEqualTo(before.get(GroupCatalogues.CONFIRMING));
+        assertThat(after.get(GroupCatalogues.MADE_BY)).isEqualTo(before.get(GroupCatalogues.MADE_BY));
+        // The same again: nothing written.
+        assertThat(notes.recordKeptUnknown(null, BUILD, List.of(heartbeats))).isFalse();
+        // None kept now: those recorded are taken out.
+        assertThat(notes.recordKeptUnknown(null, BUILD, List.of())).isTrue();
+        assertThat(notes.catalogue(BUILD).orElseThrow().keptUnknown()).isEmpty();
+    }
+
+    @Test
+    void aBuildWithNoCatalogueRecordsNoRulesKeptAsUnknown() {
+        assertThat(notes.recordKeptUnknown(null, BUILD, List.of(new Catalogue.KeptUnknown("heartbeats", List.of(),
+                "heartbeats", false, null, null)))).isFalse();
+        assertThat(notes.catalogue(BUILD)).isEmpty();
+    }
+
+    private Map<String, Object> notesInBuild() {
+        return SourceNotes.readNotes(world.docs.values().stream()
+                .filter(DocumentationDoc.class::isInstance)
+                .map(DocumentationDoc.class::cast)
+                .filter(doc -> doc.getName().equals("Acme - Source notes") && !doc.getUuid().equals("promoted-notes"))
+                .findFirst()
+                .orElseThrow()
+                .getData());
+    }
+
     @Test
     void aBuildWithNoNotesGetsOneWhenItsCatalogueIsWritten() {
         assertThat(notes.catalogue(BUILD)).isEmpty();

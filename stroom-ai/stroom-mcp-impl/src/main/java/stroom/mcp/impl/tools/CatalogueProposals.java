@@ -158,7 +158,7 @@ final class CatalogueProposals {
                 catalogue.catchAll().translation())
                 : catalogue.catchAll();
         return new Applied(new Catalogue(CatalogueOrder.ordered(types), catchAll, catalogue.scope(),
-                catalogue.checkedFeeds()), refused, appliedTypeIds);
+                catalogue.checkedFeeds(), catalogue.keptUnknown()), refused, appliedTypeIds);
     }
 
     /// The proposals with each Action left out where the event type's action element has none (chat 211: View,

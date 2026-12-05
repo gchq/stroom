@@ -111,6 +111,40 @@ class TestCatalogueFromMapping {
                 .endsWith("not read");
     }
 
+    // Eval case 150 (2026-12-05): a heartbeat rule the user kept as Unknown had no place in the catalogue, so a new
+    // version drafted from it lost the rule.
+    @Test
+    void aRuleKeepingItsRecordsAsUnknownIsRecordedAsSuchNotAsAnEventType() {
+        final Catalogue before = new Catalogue(List.of(
+                type("Authenticate-Logon", "User logon", "Authenticate", "Logon", "login")), null, null);
+        final TranslationMapping mapping = mapping("""
+                [{"name": "logon", "when": [{"field": "action", "equals": "login"}],
+                  "fields": [{"path": "EventDetail/TypeId", "value": "Authenticate-Logon"},
+                             {"path": "EventDetail/Authenticate/Action", "value": "Logon"}]},
+                 {"name": "heartbeat", "when": [{"field": "action", "equals": "ping"}],
+                  "allow_unknown": "heartbeats, no user activity", "keep_unknown": true,
+                  "fields": [{"path": "EventDetail/TypeId", "value": "Unknown"},
+                             {"path": "EventDetail/Description", "value": "Heartbeat"},
+                             {"path": "EventDetail/Unknown/Data", "data_name": "action", "field": "action"}]},
+                 {"name": "uncatalogued", "catch_all": true, "allow_unknown": "records no event type recognises",
+                  "fields": [{"path": "EventDetail/TypeId", "value": "Unknown"},
+                             {"path": "EventDetail/Unknown/Data", "data_name": "action", "field": "action"}]}]""");
+
+        final CatalogueFromMapping.FromMapping read = CatalogueFromMapping.read(mapping, before);
+
+        assertThat(read.catalogue().eventTypes()).extracting(EventType::typeId).containsExactly("Authenticate-Logon");
+        assertThat(read.catalogue().keptUnknown()).containsExactly(new Catalogue.KeptUnknown("heartbeat",
+                List.of(Condition.fromJson(Map.of("field", "action", "equals", "ping"))), "heartbeats, no user activity", true, "Unknown",
+                "Heartbeat"));
+        assertThat(read.said()).containsExactly("kept as Unknown: rule heartbeat (action = ping)");
+        assertThat(read.notRead()).isEmpty();
+        // Read again over it: nothing new to say.
+        assertThat(CatalogueFromMapping.read(mapping, read.catalogue()).said()).isEmpty();
+        // Recorded in the catalogue's JSON, and read back from it.
+        assertThat(Catalogue.fromJson(read.catalogue().toJson())).isEqualTo(read.catalogue());
+        assertThat(new Catalogue(List.of(), null, null).toJson()).doesNotContainKey(Catalogue.KEPT_UNKNOWN);
+    }
+
     @Test
     void aHandWrittenLastRuleWritingARealEventIsReadBackAsTheCatchAllWithItsOwnTranslation() {
         final TranslationMapping hand = mapping("""

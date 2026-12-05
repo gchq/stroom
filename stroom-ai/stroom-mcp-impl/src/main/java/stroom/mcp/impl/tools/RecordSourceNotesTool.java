@@ -437,7 +437,8 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                     ? given.get(key)
                     : earlier.get(key);
             if (SourceNotes.EVENT_TYPES.equals(key) && value instanceof List<?>
-                || Catalogue.CHECKED_FEEDS.equals(key) && value instanceof final List<?> feeds && !feeds.isEmpty()
+                || (Catalogue.CHECKED_FEEDS.equals(key) || Catalogue.KEPT_UNKNOWN.equals(key))
+                   && value instanceof final List<?> list && !list.isEmpty()
                 || value instanceof final Map<?, ?> map && !map.isEmpty()
                 || value instanceof final String text && !text.isBlank()) {
                 out.put(key, value);

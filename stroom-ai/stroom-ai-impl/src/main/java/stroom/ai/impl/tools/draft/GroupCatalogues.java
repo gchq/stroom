@@ -57,7 +57,7 @@ public final class GroupCatalogues {
     /// The keys of a catalogue entry (besides its `group`): the catalogue's ([SourceNotes#CATALOGUE_KEYS]), its
     /// confirmation in progress and where it came from.
     public static final List<String> ENTRY_KEYS = List.of(SourceNotes.EVENT_TYPES, SourceNotes.CATCH_ALL, "scope",
-            Catalogue.CHECKED_FEEDS, CONFIRMING, MADE_BY);
+            Catalogue.CHECKED_FEEDS, Catalogue.KEPT_UNKNOWN, CONFIRMING, MADE_BY);
 
     private GroupCatalogues() {
         // Static only.
