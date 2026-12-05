@@ -411,6 +411,11 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                                   + "they populate");
         }
         inputs.requireEvents(streamIds);
+        if ((draft.exampleTemplate != null || draft.likeIndex != null) && FieldPlan.ELASTICSEARCH.equals(backend)) {
+            // The example is kept in the build, in a doc named for its feed: a build with none yet is refused
+            // before anything is drafted or kept (decided by the user 2026-12-06).
+            inputs.buildOfStream(streamIds.getFirst()).ifPresent(examples::requireFeed);
+        }
         final Map<String, Map<String, Object>> profiles = IndexingHelpers.conventions(knowledge);
         final String pasted = draft.exampleTemplate;
         if (draft.likeIndex != null && draft.exampleTemplate == null) {
@@ -1284,6 +1289,8 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                     : draft.exampleTemplate, components, how);
             exampleNotes.add("the example is kept in build " + build.get() + " ('" + kept + "'): "
                              + "propose_index_template follows it even if it isn't given again");
+        } catch (final ToolRefusal e) {
+            throw e;
         } catch (final RuntimeException e) {
             // Keeping it is a convenience; the plan stands without it.
             LOGGER.warn(() -> LogUtil.message(

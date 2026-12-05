@@ -286,6 +286,7 @@ class IndexExamples {
                        final String example,
                        final List<String> components,
                        final String how) {
+        requireFeed(build);
         final String name = exampleDocName(build);
         final Optional<WriteGuard.BuildDoc> there = guard.folderContents(build).stream()
                 .filter(doc -> DocumentationDoc.TYPE.equals(doc.type()) && name.equals(doc.name()))
@@ -306,6 +307,23 @@ class IndexExamples {
                     ROLE);
         }
         return name;
+    }
+
+    /// Refuses a build with no feed yet: its example doc is named for its feed (`<feed> - Example index
+    /// template`), and none is made with a bare name (decided by the user 2026-12-06, as record_source_notes
+    /// refuses).
+    ///
+    /// @param build The build the example would be kept in.
+    /// @throws ToolRefusal If the build has no feed yet, saying to make it first.
+    void requireFeed(final String build) {
+        if (NullSafe.isBlankString(BuildDocFeed.of(plan, build))) {
+            throw new ToolRefusal("Nothing kept: build " + build + " has no feed yet, and the user's example index "
+                                  + "template is kept in a document named for its feed ('<feed> - "
+                                  + FeedDocNames.EXAMPLE_INDEX_TEMPLATE + "'). Make the feed first ("
+                                  + CreateFeedTool.NAME + " build=" + build + "), or for a feed already in Stroom "
+                                  + "name it (" + StartBuildTool.NAME + " build=" + build + " feeds=[<feed>]), then "
+                                  + "give the example again.");
+        }
     }
 
     /// @param pipelineUuid The indexing pipeline.

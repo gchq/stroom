@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader.RawHead;
 import stroom.ai.impl.tools.streams.StreamSummaries;
 import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
@@ -104,6 +105,21 @@ class TestDraftIndexMappingTool {
     // --------------------------------------------------------------------------------
     // Field names
     // --------------------------------------------------------------------------------
+
+    @Test
+    void anExampleForABuildWithNoFeedYetIsRefusedWithNothingMade() {
+        // Decided by the user 2026-12-06: the example is kept in '<feed> - Example index template', so with no feed
+        // yet the draft is refused, saying to make the feed first, and no doc is made with a bare name.
+        world.world.inBuild(IndexingWorld.BUILD, PipelineDoc.TYPE, "Acme events", "p-events");
+        world.processing.stream(1, "FW", "Events", "p-events", null);
+
+        final String refusal = refused(Map.of("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "events_stream_ids", List.of(1), "example_template", EXAMPLE));
+
+        assertThat(refusal).contains("has no feed yet", "create_feed build=" + IndexingWorld.BUILD);
+        assertThat(world.world.created).noneMatch(made -> made.startsWith("Documentation:"));
+        assertThat(world.plans.drafted()).doesNotContainKey("firewall-edge-v1");
+    }
 
     @Test
     void whatHappenedIsPlannedAndNestedWhereFieldsBelongTogether() {

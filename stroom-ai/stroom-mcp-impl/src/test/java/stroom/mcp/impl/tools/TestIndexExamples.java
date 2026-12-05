@@ -70,6 +70,20 @@ class TestIndexExamples {
     }
 
     @Test
+    void anExampleIsNotKeptForABuildWithNoFeedYet() {
+        // Decided by the user 2026-12-06, as for record_source_notes: the doc is named for the build's feed, so a
+        // build with none is refused, nothing made (never a bare 'Example index template').
+        world.world.inBuild("acme-b", PipelineDoc.TYPE, "ACME indexing", "p1");
+
+        assertThatThrownBy(() -> world.examples.keepExample("acme-b", "acme-v1", "{\"a\": 1}", List.of(),
+                IndexExamples.PASTED)).isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("build acme-b has no feed yet")
+                .hasMessageContaining("create_feed build=acme-b")
+                .hasMessageContaining("start_build build=acme-b feeds=");
+        assertThat(world.world.created).noneMatch(made -> made.startsWith("Documentation:"));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void anExistingIndexInStroomBecomesTheExampleTemplate() {
         // The doc's own field list carries Elasticsearch's types (live FortiOS-V1: nativeType keyword, long, ip...).
