@@ -1100,9 +1100,10 @@ class TestCatalogueEventTypesTool {
                 "proposals", "<the user's amendments>"));
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).noneSatisfy(type -> assertThat(type.confirmed())
                 .isTrue());
-        // Not put to them again until the amendments are proposed.
-        assertThat(text(Map.of("build", BUILD, "confirm", true), user.context()))
-                .contains("The user wrote in this set's form", amendment);
+        // Not put to them again until the amendments are proposed: called again, what they wrote is said again, not
+        // refused (eval case 150, 2026-12-05: refused, the agent asked the user itself).
+        final Map<String, Object> repeated = call(Map.of("build", BUILD, "confirm", true), user.context());
+        assertThat(repeated).containsEntry("status", "needs_confirmation").containsEntry("amendments", amendment);
 
         propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Logoff", "title", "Session timeout")));
         final Map<String, Object> again = call(Map.of("build", BUILD, "confirm", true), user.context());
@@ -1113,6 +1114,62 @@ class TestCatalogueEventTypesTool {
                 "| `Authenticate-Logoff` Session timeout | action is logout | 8 | Authenticate | changed since shown: "
                 + "title |");
         assertThat(notesText()).contains("| `Authenticate-Logoff` Session timeout |");
+    }
+
+    @Test
+    void anAnswerTypedInTheFormThatAcceptsTheSetAsItIsAcceptsIt() {
+        // Seen in eval case 150 on Haiku (2026-12-05): the user typed their acceptance, taken for amendments, the
+        // next confirm=true refused, and the set was put to them twice.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                type("Authenticate-Logoff", "Authenticate", "high", "logout")));
+        final Answering user = new Answering(form -> form.contains("event types")
+                ? Map.of("amendments", "Accept all 2 event types as they are. Timeline roles for Authenticate-Logon "
+                                       + "and Authenticate-Logoff are left for the timeline to judge; nothing I know "
+                                       + "settles them.")
+                : Map.of("value", true));
+
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        final Map<String, Object> accepted = call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(accepted).containsEntry("confirmed_now", List.of("Authenticate-Logon", "Authenticate-Logoff"));
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).allSatisfy(type -> assertThat(type.confirmed())
+                .isTrue());
+    }
+
+    @Test
+    void anAcceptanceRecordedAsAmendmentsBeforeIsTakenOnTheNextConfirmation() {
+        // A set whose acceptance was recorded as amendments (before typed acceptances were read as such) is accepted
+        // when confirm=true is called again, not refused.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final Answering user = new Answering(form -> form.contains("event types")
+                ? Map.of("amendments", "Accept it as it is.")
+                : Map.of("value", true));
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        final Map<String, Object> confirming = CatalogueEventTypesTool.confirming(notes());
+        final String digest = String.valueOf(map(confirming.get("shown")).get("digest"));
+        confirming.put("amended", Map.of("digest", digest, "amendments", "Accept it as it is."));
+        notesTool.recordCatalogue(plain(), BUILD, BUILD, SourceNotes.catalogue(notes()), confirming);
+
+        final Map<String, Object> accepted = call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(accepted).containsEntry("confirmed_now", List.of("Authenticate-Logon"));
+    }
+
+    @Test
+    void anAnswerThatSaysYesButAsksForAChangeIsTheAgentsToRead() {
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                type("Authenticate-Logoff", "Authenticate", "high", "logout")));
+        final String amendment = "Accept them, but rename Authenticate-Logoff to Session timeout";
+        final Answering user = new Answering(form -> form.contains("event types")
+                ? Map.of("amendments", amendment)
+                : Map.of("value", true));
+
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        final Map<String, Object> amended = call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(amended).containsEntry("status", "needs_confirmation").containsEntry("amendments", amendment);
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).noneSatisfy(type -> assertThat(type.confirmed())
+                .isTrue());
     }
 
     @Test
@@ -1257,8 +1314,8 @@ class TestCatalogueEventTypesTool {
         assertThat(String.valueOf(written.get("hint"))).contains(question, "A question about any of them",
                 "answered=true");
 
-        assertThat(text(Map.of("build", BUILD, "confirm", true), user.context())).contains("If it is a question",
-                "answered=true");
+        assertThat(String.valueOf(call(Map.of("build", BUILD, "confirm", true), user.context()).get("hint")))
+                .contains(question, "A question about any of them", "answered=true");
         final Map<String, Object> explained = call(Map.of("build", BUILD, "explain", "Authenticate-Logon"),
                 user.context());
         assertThat(map(map(explained.get("next")).get("call")).get("arguments")).isEqualTo(Map.of("build", BUILD,

@@ -64,6 +64,27 @@ class TestConsent {
     private final Consent consent = new Consent(() -> auditLog);
 
     @Test
+    void aTypedAnswerAcceptsAsItIsOnlyWhenItSaysYesAndAsksForNothingElse() {
+        // Eval case 150 on Haiku (2026-12-05): an acceptance typed in a form was taken for amendments.
+        assertThat(Consent.acceptsAsIs("Accept all 2 event types as they are. Timeline roles are left for the "
+                                       + "timeline to judge; nothing I know settles them.")).isTrue();
+        assertThat(Consent.acceptsAsIs("yes")).isTrue();
+        assertThat(Consent.acceptsAsIs(" OK, go with these ")).isTrue();
+        assertThat(Consent.acceptsAsIs("true")).isTrue();
+        assertThat(Consent.acceptsAsIs("Accept them, but rename the second")).isFalse();
+        assertThat(Consent.acceptsAsIs("Accept all except Delete-Records")).isFalse();
+        assertThat(Consent.acceptsAsIs("ok? how is a logon recognised")).isFalse();
+        assertThat(Consent.acceptsAsIs("Yes, though the logoff should be a timeout")).isFalse();
+        assertThat(Consent.acceptsAsIs("logout is a session timeout")).isFalse();
+        assertThat(Consent.acceptsAsIs("Don't accept")).isFalse();
+        assertThat(Consent.acceptsAsIs(null)).isFalse();
+        assertThat(Consent.acceptsAsIs("")).isFalse();
+        // Saying yes alone is the survey's go-ahead, whatever follows.
+        assertThat(Consent.saysYes("Go ahead, but note the gap")).isTrue();
+        assertThat(Consent.saysYes("Keep surveying")).isFalse();
+    }
+
+    @Test
     void anMcpClientThatCantShowFormsIsRefusedAndGivenNoId() {
         // The model must never be handed an id it could pass back to approve its own call: a client without forms
         // (MCP elicitation) can't be asked, so nothing is done.

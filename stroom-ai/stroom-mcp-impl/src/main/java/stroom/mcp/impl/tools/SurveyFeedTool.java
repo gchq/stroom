@@ -3546,10 +3546,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
 
     // Whether the user's answer goes ahead: the button, or their own yes.
     private static boolean agreesToGoAhead(final String answer) {
-        final String text = answer.strip().toLowerCase(Locale.ROOT);
-        return ACCEPT.equalsIgnoreCase(answer.strip()) || "true".equals(text) || text.startsWith("yes")
-               || text.startsWith("go ahead") || text.startsWith("accept") || text.startsWith("ok")
-               || text.startsWith("proceed");
+        return ACCEPT.equalsIgnoreCase(answer.strip()) || Consent.saysYes(answer);
     }
 
     // Streams read only in part for which reading deeper isn't offered (past the parts a call reads, records over

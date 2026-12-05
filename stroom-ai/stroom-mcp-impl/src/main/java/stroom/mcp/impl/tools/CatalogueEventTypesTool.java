@@ -1687,9 +1687,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : shownSet(calling, set, check, confirming);
         final String digest = Consent.reviewId(binding(shown, set, check));
         if (digest.equals(amendedDigest(confirming))) {
+            final String amendments = ToolText.str(JsonValues.map(confirming.get(AMENDED)).get(AMENDMENTS));
+            if (!catchAll && Consent.acceptsAsIs(amendments)) {
+                // Recorded before an accepting answer was taken as one (eval case 150, 2026-12-05): the user's own
+                // acceptance, typed in the set's form.
+                return afterConfirming(calling, catalogue.confirmedByUser(typeIds(set)), check,
+                        typeIds(set).stream().toList(), withoutMarks(confirming));
+            }
             if (!isTrue(argsMap(calling.call()).get(ANSWERED_ARG))) {
-                throw new ToolRefusal("The user wrote in this set's form: \""
-                                      + JsonValues.map(confirming.get(AMENDED)).get(AMENDMENTS) + "\". If it asks "
+                if (!catchAll) {
+                    // Called again with nothing sent: what the user wrote is said again, as when they wrote it, not
+                    // refused (seen in eval case 150: refused, the agent fell back on asking the user itself).
+                    return amendedSet(calling, catalogue, set, digest, confirming, amendments);
+                }
+                throw new ToolRefusal("The user wrote in this set's form: \"" + amendments + "\". If it asks "
                                       + "for changes, send them first, as proposals (op: change, or add and remove), "
                                       + "in one call; the set is then put to them again. If it is a question, answer "
                                       + "it in the chat (" + NAME + " build=" + calling.build() + " " + EXPLAIN_ARG
@@ -1761,8 +1772,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 throw new ToolRefusal(sentInstead(calling.build(), formText(accept), e.sent()));
             }
             final Consent.Change amended = consent.changes(calling.context()).get(AMENDMENTS);
+            // Their own words accepting the set as it is (with nothing asked of the agent) accept it, as the button
+            // does (eval case 150, 2026-12-05).
             if (amended != null && NullSafe.isNonBlankString(amended.theirs())
-                && !amended.theirs().strip().equalsIgnoreCase(accept)) {
+                && !amended.theirs().strip().equalsIgnoreCase(accept) && !Consent.acceptsAsIs(amended.theirs())) {
                 return amendedSet(calling, catalogue, set, digest, confirming, amended.theirs().strip());
             }
             now = catalogue.confirmedByUser(typeIds(set));

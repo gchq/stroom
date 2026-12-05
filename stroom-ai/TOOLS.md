@@ -6165,7 +6165,12 @@ translated)" section). A summary shown longer ago is shown again before its form
 agent's kept) and the next set's table comes back (`confirmed_now`). Amended, nothing of the set is confirmed:
 `status: needs_confirmation` with the user's `amendments` and the `amended` TypeIds; the agent proposes them
 (`op: change`, or add and remove; `drop: true` only where the user said so), and the set is put to the user again; a
-confirm before the amendments are proposed is refused, quoting them. Proposals that leave the catalogue as it was (an
+confirm before the amendments are proposed gives the same `needs_confirmation` again, quoting them (2026-12-05: it
+was refused, and the agent fell back on asking the user itself). Words typed in the form that accept the set as it is
+(starting yes, ok, accept, agree, confirm, go ahead or proceed, and asking for no change and no question:
+`Consent.acceptsAsIs`, the reading the survey's go-ahead form shares as `Consent.saysYes`) accept it, as the button
+does (2026-12-05, eval case 150: "Accept all 2 event types as they are..." taken for amendments, the form asked
+twice). Proposals that leave the catalogue as it was (an
 amendment the check refuses, the user then choosing the rule as it was; eval case 61, 2026-11-20, where every confirm
 replayed the amendment) take the amendments as sent: the set is put to the user again. The confirmation is only ever the
 form's (decided

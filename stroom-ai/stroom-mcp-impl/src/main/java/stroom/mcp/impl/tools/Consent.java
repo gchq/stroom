@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /// Confirmations (key details) and approvals (risky actions) before a write tool acts, and choices the user makes in a
@@ -81,6 +82,13 @@ import java.util.stream.Stream;
 public class Consent {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(Consent.class);
+    // How a typed answer that says yes starts.
+    private static final List<String> YES_STARTS = List.of("yes", "ok", "accept", "go ahead", "proceed", "agree",
+            "confirm");
+    // Words of a typed answer that asks for a change or asks a question, whatever it starts with.
+    private static final Pattern ASKS_FOR_MORE = Pattern.compile("(?i)\\b(?:but|except|change|changed|rename|remove|"
+                                                                 + "drop|split|merge|instead|however|rather|not|"
+                                                                 + "don't|dont|should)\\b|\\?");
 
     /// The most characters a form's message holds.
     public static final int FORM_MESSAGE_LIMIT = 600;
@@ -238,6 +246,29 @@ public class Consent {
                 .filter(Objects::nonNull)
                 .filter(answer -> answer.strip().equalsIgnoreCase(given))
                 .findFirst();
+    }
+
+    /// Whether what the user wrote says yes: it starts with an agreeing word (`yes`, `ok`, `accept`, `go ahead`,
+    /// `proceed`, `agreed`, `confirm`, `true`), as a typed answer to a form that goes ahead does (the survey's
+    /// go-ahead form reads its answer so).
+    ///
+    /// @param said What the user wrote, or null.
+    /// @return True if it starts by agreeing.
+    public static boolean saysYes(final String said) {
+        final String text = NullSafe.string(said).strip().toLowerCase(Locale.ROOT);
+        return text.equals("true") || YES_STARTS.stream().anyMatch(text::startsWith);
+    }
+
+    /// Whether what the user wrote accepts what the form put to them as it is: it says yes ([#saysYes]) and asks for
+    /// no change and no question (no `but`, `except`, `change`, `rename`, `remove`, `drop`, `split`, `merge`,
+    /// `instead`, `however`, `rather`, `not`, `don't`, `should`, `?`). Seen in eval case 150 (2026-12-05): "Accept all
+    /// 2 event types as they are. Timeline roles ... are left for the timeline to judge" was taken for amendments,
+    /// and the set was put to the user twice.
+    ///
+    /// @param said What the user wrote, or null.
+    /// @return True if it accepts with nothing asked of the agent.
+    public static boolean acceptsAsIs(final String said) {
+        return saysYes(said) && !ASKS_FOR_MORE.matcher(NullSafe.string(said)).find();
     }
 
     /// What the agent is told when the user wrote in a form, whose answer must be one of its options (or a field's
