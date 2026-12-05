@@ -1491,7 +1491,7 @@ class TestDraftMapping extends DraftFixtures {
         }
         final Map<String, Object> notes = TestCatalogueTranslation.notes(List.of(created, deletedType), true);
         final Map<String, Object> draft = DraftMapping.draft(List.of(String.join("\n", lines) + "\n"), "Directory",
-                "Directory", "Test", notes, detail -> SourceNotes.detailProblem(SCHEMA, detail), null);
+                "Directory", "Test", notes, DetailCheck.of(SCHEMA), null);
         final Map<String, Map<String, Object>> deleted = fields(rules(draft).get("delete_account"));
         assertThat(deleted.get("EventSource/User/Id").get("field")).isEqualTo("subject");
         assertThat(deleted.get("EventDetail/Delete/User/Id").get("field")).isEqualTo("target");
@@ -1521,7 +1521,7 @@ class TestDraftMapping extends DraftFixtures {
         logout.put("actor", "src");
         final Map<String, Object> draft = DraftMapping.draft(List.of(String.join("\n", lines) + "\n"), "App", "App",
                 "Test", TestCatalogueTranslation.notes(List.of(login, logout), true),
-                detail -> SourceNotes.detailProblem(SCHEMA, detail), null);
+                DetailCheck.of(SCHEMA), null);
         final Map<String, Map<String, Object>> logon = fields(rules(draft).get("authenticate_logon"));
         assertThat(logon).doesNotContainKey("EventDetail/Description");
         assertThat(common(draft).get("EventDetail/Description").get("field")).isEqualTo("msg");
@@ -1557,7 +1557,7 @@ class TestDraftMapping extends DraftFixtures {
                 confirmed("Start-Process", "Process", "Execute", "evt", "proc.start")), true);
 
         final Map<String, Object> draft = DraftMapping.draft(List.of(String.join("\n", lines) + "\n"),
-                "Endpoint logs", "deskwatch", "Test", notes, detail -> SourceNotes.detailProblem(SCHEMA, detail),
+                "Endpoint logs", "deskwatch", "Test", notes, DetailCheck.of(SCHEMA),
                 null);
 
         // The draft's constant stands, and the note says why; 'app' stays with the rule whose records hold it.
@@ -1584,7 +1584,7 @@ class TestDraftMapping extends DraftFixtures {
                 confirmed("Logoff-User", "Authenticate", "Logoff", "evt", "logoff")), true);
 
         final Map<String, Object> draft = DraftMapping.draft(List.of(String.join("\n", lines) + "\n"), "App",
-                "App", "Test", notes, detail -> SourceNotes.detailProblem(SCHEMA, detail), null);
+                "App", "Test", notes, DetailCheck.of(SCHEMA), null);
 
         assertThat(common(draft).get("EventSource/Generator")).containsEntry("field", "app");
         assertThat(notes(draft)).noneMatch(note -> note.contains("would be EventSource/Generator"));

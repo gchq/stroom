@@ -32,7 +32,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestSourceNotes {
 
     private static final EventSchema SCHEMA = schema();
-    private static final Function<String, String> CHECK = detail -> SourceNotes.detailProblem(SCHEMA, detail);
+    private static final DetailCheck CHECK = DetailCheck.of(SCHEMA);
 
     // The fields and values of a sample whose codes mean nothing without the vendor's documentation.
     private static final List<String> NAMES = List.of("ts", "host", "evt", "usr", "src", "res");

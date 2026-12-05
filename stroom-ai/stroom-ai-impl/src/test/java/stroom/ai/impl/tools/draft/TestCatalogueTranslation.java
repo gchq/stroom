@@ -34,12 +34,12 @@ import stroom.ai.impl.tools.validation.HeldSchemasWorld;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -48,7 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestCatalogueTranslation extends DraftFixtures {
 
     private static final EventSchema SCHEMA = EventSchema.parse(HeldSchemasWorld.XSD_4_1_0);
-    private static final Function<String, String> CHECK = detail -> SourceNotes.detailProblem(SCHEMA, detail);
+    private static final DetailCheck CHECK = DetailCheck.of(SCHEMA);
     // Codes that mean nothing without the vendor's documentation.
     private static final String CODES = """
             ts,host,evt,usr,src,res
@@ -109,6 +109,25 @@ class TestCatalogueTranslation extends DraftFixtures {
             {"CreationTime": "2026-11-01T10:03:00Z", "Operation": "MoveToDeletedItems", "UserId": "bo@acme.example", \
             "event": {"AffectedItems": [{"Id": "I2", "InternetMessageId": "<m4@x>", "Subject": "Re", "ParentFolder": \
             {"Id": "F3", "Path": "\\\\Archive"}}]}}
+            """;
+
+    // Mail folders read, each with its items and tags (a list of values) and its owner.
+    private static final String TAGGED = """
+            {"CreationTime": "2026-11-01T10:00:00Z", "Operation": "MailItemsAccessed", "UserId": "jo@acme.example", \
+            "event": {"Folders": [{"Id": "F1", "Path": "\\\\Inbox", "Owner": "jo", "Tags": ["work", "q4"], \
+            "FolderItems": [{"InternetMessageId": "<m1@x>", "SizeInBytes": 100}]}]}}
+            {"CreationTime": "2026-11-01T10:01:00Z", "Operation": "MailItemsAccessed", "UserId": "al@acme.example", \
+            "event": {"Folders": [{"Id": "F2", "Path": "\\\\Drafts", "Owner": "al", "Tags": ["home"], \
+            "FolderItems": [{"InternetMessageId": "<m3@x>", "SizeInBytes": 300}]}]}}
+            """;
+
+    // Mail searched, each record's terms with a boost no placement reads.
+    private static final String TERMS = """
+            {"CreationTime": "2026-11-01T10:00:00Z", "Operation": "SearchQueryPerformed", "UserId": "jo@acme.example", \
+            "event": {"Terms": [{"Name": "subject", "Op": "Contains", "Value": "invoice", "Boost": 2}]}}
+            {"CreationTime": "2026-11-01T10:01:00Z", "Operation": "SearchQueryPerformed", "UserId": "al@acme.example", \
+            "event": {"Terms": [{"Name": "from", "Op": "Equals", "Value": "bo", "Boost": 1}, {"Name": "to", \
+            "Op": "Equals", "Value": "al", "Boost": 3}]}}
             """;
 
     // Inbox rules created, each with its parameters (a name/value list), as M365's audit log nests them.
@@ -639,34 +658,104 @@ class TestCatalogueTranslation extends DraftFixtures {
     }
 
     @Test
-    void theKeysOfAPlacedGroupsItemsItDoesntReadAreDataOfTheActionElement() {
+    void theKeysOfAPlacedGroupsItemsItDoesntReadAreDataOfEachItemsElement() {
         // Chat 211: a folder's items, a moved item's message id and parent folder were in no Event, not even as Data,
-        // as the array counted as placed whole once a for_each group typed some keys of its items.
-        final Map<String, Object> view = type("View-MailItems", "View mail items", "View", null, null,
-                way(eq("Operation", "MailItemsAccessed")));
-        view.put("placements", List.of(Map.of("path", "Folder", "for_each", Map.of("array", "event.Folders"),
-                "as", "folder", "fields", List.of(Map.of("path", "Id", "field", "Id", "item", true),
-                        Map.of("path", "Path", "field", "Path", "item", true)))));
-        final Map<String, Object> move = type("Move-MailItems", "Move mail items", "Move", null, null,
-                way(eq("Operation", "MoveToDeletedItems")));
-        move.put("placements", List.of(Map.of("path", "Source/Object", "for_each",
-                Map.of("array", "event.AffectedItems"), "fields", List.of(Map.of("path", "Id", "field", "Id",
-                        "item", true), Map.of("path", "Name", "field", "Subject", "item", true)))));
-        final Map<String, Object> draft = draft(NESTED, notes(List.of(view, move), true));
+        // as the array counted as placed whole once a for_each group typed some keys of its items. Decided by the
+        // user 2026-12-05: inside each item's own element, where its schema type takes Data (a Folder, an Object).
+        final Map<String, Object> draft = draft(NESTED, notes(List.of(viewFolders(), moveItems()), true));
 
         final Map<String, Map<String, Object>> rules = rules(draft);
-        final Map<String, Object> viewData = groupOver(rules.get("view_mail_items"), "event.Folders");
-        assertThat(viewData).containsEntry("path", "EventDetail/View/Data");
-        assertThat(String.valueOf(viewData.get("fields")))
-                .doesNotContain("field=Id", "field=Path")
-                .contains("for_each={array=FolderItems}", "field=InternetMessageId", "field=SizeInBytes");
-        final Map<String, Object> moveData = groupOver(rules.get("move_mail_items"), "event.AffectedItems");
-        assertThat(moveData).containsEntry("path", "EventDetail/Move/Data");
-        assertThat(JsonValues.maps(moveData.get("fields"))).extracting(field -> field.get("field"))
-                .containsExactly("InternetMessageId", "ParentFolder.Id", "ParentFolder.Path");
+        final Map<String, Object> folder = groupAt(rules.get("view_mail_items"), "EventDetail/View/Folder");
+        assertThat(JsonValues.maps(folder.get("fields"))).extracting(field -> field.get("path"))
+                .containsExactly("Id", "Path", "Data");
+        final Map<String, Object> folderItems = JsonValues.maps(folder.get("fields")).getLast();
+        assertThat(folderItems).containsEntry("data_name", "FolderItems")
+                .containsEntry("for_each", Map.of("array", "FolderItems"));
+        assertThat(JsonValues.maps(folderItems.get("fields"))).extracting(field -> field.get("field"))
+                .containsExactly("InternetMessageId", "SizeInBytes");
+        final Map<String, Object> object = groupAt(rules.get("move_mail_items"), "EventDetail/Move/Source/Object");
+        assertThat(JsonValues.maps(object.get("fields")).stream()
+                .filter(field -> "Data".equals(field.get("path")))
+                .map(field -> field.get("data_name") + "=" + field.get("field"))
+                .toList())
+                .containsExactly("InternetMessageId=InternetMessageId", "ParentFolder.Id=ParentFolder.Id",
+                        "ParentFolder.Path=ParentFolder.Path");
+        // No Data group beside the items' elements, matched to them only by position.
+        assertThat(dataGroupsOver(rules.get("view_mail_items"))).isEmpty();
+        assertThat(dataGroupsOver(rules.get("move_mail_items"))).isEmpty();
         // Generates, but for the elements these records don't give (the device, the move's destination).
         assertThat(generate(mappingOf(draft)).problems()).as("generates")
                 .allMatch(problem -> problem.endsWith("is required by the schema; map it"));
+    }
+
+    @Test
+    void anItemsElementTakingNoDataLeavesItsOtherKeysToADataGroupOfTheActionElement() {
+        // A Search's Query/Advanced/Term holds no Data (event-logging 4.1.0): the terms' other keys go to a Data group
+        // over the terms at the Search, as before the user's decision of 2026-12-05.
+        final Map<String, Map<String, Object>> rules = rules(draft(TERMS, notes(List.of(searchTerms()), true)));
+
+        final Map<String, Object> term = groupAt(rules.get("search_mail"), "EventDetail/Search/Query/Advanced/Term");
+        assertThat(JsonValues.maps(term.get("fields"))).extracting(field -> field.get("path"))
+                .containsExactly("Name", "Condition", "Value");
+        final Map<String, Object> data = groupOver(rules.get("search_mail"), "event.Terms");
+        assertThat(data).containsEntry("path", "EventDetail/Search/Data");
+        assertThat(JsonValues.maps(data.get("fields"))).extracting(field -> field.get("field"))
+                .containsExactly("Boost");
+    }
+
+    @Test
+    void withNoSchemaKnownTheOtherKeysAreADataGroupOfTheActionElement() {
+        // Whether the item's element takes Data is the schema's to say: with none (a plain check, or no check), the
+        // action element's Data, which every action element the draft writes takes.
+        for (final DetailCheck check : Arrays.asList(null, (DetailCheck) detail -> null)) {
+            final Map<String, Object> draft = DraftMapping.draft(List.of(NESTED), "Acme", "Acme", "Test",
+                    notes(List.of(viewFolders()), true), check, (SplitterSpec) null);
+            final Map<String, Object> rule = rules(draft).get("view_mail_items");
+            assertThat(groupOver(rule, "event.Folders")).as("%s", check)
+                    .containsEntry("path", "EventDetail/View/Data");
+            assertThat(JsonValues.maps(groupAt(rule, "EventDetail/View/Folder").get("fields")))
+                    .extracting(field -> field.get("path"))
+                    .containsExactly("Id", "Path");
+        }
+    }
+
+    @Test
+    void aListOfValuesInsideTheItemsIsAGroupInsideEachItemsElement() {
+        // A folder's tags (a list of values) and its items (a list of objects) each a group inside the Folder.
+        final Map<String, Map<String, Object>> rules = rules(draft(TAGGED, notes(List.of(viewFolders()), true)));
+
+        final Map<String, Object> folder = groupAt(rules.get("view_mail_items"), "EventDetail/View/Folder");
+        final List<Map<String, Object>> inside = JsonValues.maps(folder.get("fields"));
+        assertThat(inside).extracting(field -> field.get("path") + ":" + field.get("data_name"))
+                .containsExactly("Id:null", "Path:null", "Data:Owner", "Data:Tags", "Data:FolderItems");
+        assertThat(inside.get(3)).containsEntry("for_each", Map.of("array", "Tags"));
+        assertThat(JsonValues.maps(inside.get(3).get("fields"))).containsExactly(
+                Map.of("path", "Data", "data_name", "Tag", "item", true));
+        assertThat(dataGroupsOver(rules.get("view_mail_items"))).isEmpty();
+    }
+
+    @Test
+    void severalGroupsOverOneArrayWriteTheKeysNoneReadsOnceInTheFirstTakingData() {
+        // A Move's Source and Destination objects over the same moved items: the keys neither reads (each reads the
+        // other's too) inside the Source's Object only, not written twice.
+        final Map<String, Object> move = moveItems();
+        move.put("placements", List.of(
+                Map.of("path", "Source/Object", "for_each", Map.of("array", "event.AffectedItems"), "fields",
+                        List.of(Map.of("path", "Id", "field", "Id", "item", true))),
+                Map.of("path", "Destination/Object", "for_each", Map.of("array", "event.AffectedItems"), "fields",
+                        List.of(Map.of("path", "Name", "field", "Subject", "item", true),
+                                Map.of("path", "Id", "field", "ParentFolder.Id", "item", true)))));
+        final Map<String, Object> rule = rules(draft(NESTED, notes(List.of(move), true))).get("move_mail_items");
+
+        assertThat(JsonValues.maps(groupAt(rule, "EventDetail/Move/Source/Object").get("fields")).stream()
+                .filter(field -> "Data".equals(field.get("path")))
+                .map(field -> field.get("field"))
+                .toList())
+                .containsExactly("InternetMessageId", "ParentFolder.Path");
+        assertThat(JsonValues.maps(groupAt(rule, "EventDetail/Move/Destination/Object").get("fields")))
+                .extracting(field -> field.get("path"))
+                .containsExactly("Name", "Id");
+        assertThat(dataGroupsOver(rule)).isEmpty();
     }
 
     @Test
@@ -788,11 +877,14 @@ class TestCatalogueTranslation extends DraftFixtures {
         final List<Map<String, Object>> fields = JsonValues.maps(rules(draft).get("update_user").get("fields"));
         final Map<String, Object> perProperty = Map.of("path", "Data", "change", Map.of("list",
                 "modifiedProperties", "name_key", "displayName", "old_key", "oldValue", "new_key", "newValue"));
+        // The targets' type, no placement's, is Data of the object placed (decided by the user 2026-12-05), which
+        // each snapshot's object is.
+        final Map<String, Object> type = Map.of("path", "Data", "data_name", "type", "field", "type");
         for (final String side : List.of("Before", "After")) {
             assertThat(fields).filteredOn(field -> ("EventDetail/Update/" + side + "/Object").equals(field.get("path")))
                     .singleElement()
                     .satisfies(group -> assertThat(JsonValues.maps(group.get("fields")))
-                            .containsExactly(Map.of("path", "Id", "field", "id", "item", true), perProperty));
+                            .containsExactly(Map.of("path", "Id", "field", "id", "item", true), type, perProperty));
         }
         assertThat(generate(mappingOf(draft)).problems()).as("generates")
                 .allMatch(problem -> problem.contains("EventSource/Device is required"));
@@ -816,7 +908,12 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(fields).filteredOn(field -> "EventDetail/Update/Before/User".equals(field.get("path")))
                 .singleElement()
                 .satisfies(group -> assertThat(JsonValues.maps(group.get("fields")))
-                        .extracting(field -> field.get("path")).containsExactly("Id", "Data"));
+                        .extracting(field -> field.get("path")).containsExactly("Id", "Data", "Data"));
+        // The targets' type, neither placement's, once: Data of the first placement's User.
+        assertThat(fields).filteredOn(field -> "EventDetail/Update/Before/User".equals(field.get("path")))
+                .singleElement()
+                .satisfies(group -> assertThat(JsonValues.maps(group.get("fields")))
+                        .contains(Map.of("path", "Data", "data_name", "type", "field", "type")));
         assertThat(fields).filteredOn(field -> "EventDetail/Update/After/User".equals(field.get("path")))
                 .singleElement()
                 .satisfies(group -> assertThat(JsonValues.maps(group.get("fields")))
@@ -1454,6 +1551,53 @@ class TestCatalogueTranslation extends DraftFixtures {
             type.put("placements", List.of(placement));
         }
         return type;
+    }
+
+    // The rule's group entry writing the element at the path.
+    private static Map<String, Object> groupAt(final Map<String, Object> rule, final String path) {
+        return JsonValues.maps(rule.get("fields")).stream()
+                .filter(field -> path.equals(field.get("path")) && field.get("for_each") != null)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    // The rule's Data groups over arrays of the records, at the action element.
+    private static List<Map<String, Object>> dataGroupsOver(final Map<String, Object> rule) {
+        return JsonValues.maps(rule.get("fields")).stream()
+                .filter(field -> ToolText.str(field.get("path")).endsWith("/Data") && field.get("for_each") != null)
+                .toList();
+    }
+
+    // A View of mail folders, each folder's Id and Path typed.
+    private static Map<String, Object> viewFolders() {
+        final Map<String, Object> view = type("View-MailItems", "View mail items", "View", null, null,
+                way(eq("Operation", "MailItemsAccessed")));
+        view.put("placements", List.of(Map.of("path", "Folder", "for_each", Map.of("array", "event.Folders"),
+                "as", "folder", "fields", List.of(Map.of("path", "Id", "field", "Id", "item", true),
+                        Map.of("path", "Path", "field", "Path", "item", true)))));
+        return view;
+    }
+
+    // A Move of mail items, each item's Id and Subject typed as its Source object.
+    private static Map<String, Object> moveItems() {
+        final Map<String, Object> move = type("Move-MailItems", "Move mail items", "Move", null, null,
+                way(eq("Operation", "MoveToDeletedItems")));
+        move.put("placements", List.of(Map.of("path", "Source/Object", "for_each",
+                Map.of("array", "event.AffectedItems"), "fields", List.of(Map.of("path", "Id", "field", "Id",
+                        "item", true), Map.of("path", "Name", "field", "Subject", "item", true)))));
+        return move;
+    }
+
+    // A Search of mail, each term's field, condition and value typed.
+    private static Map<String, Object> searchTerms() {
+        final Map<String, Object> search = type("Search-Mail", "Search mail", "Search", null, null,
+                way(eq("Operation", "SearchQueryPerformed")));
+        search.put("placements", List.of(Map.of("path", "Query/Advanced/Term", "for_each",
+                Map.of("array", "event.Terms"), "fields", List.of(
+                        Map.of("path", "Name", "field", "Name", "item", true),
+                        Map.of("path", "Condition", "field", "Op", "item", true),
+                        Map.of("path", "Value", "field", "Value", "item", true)))));
+        return search;
     }
 
     // The rule's Data group over the array.

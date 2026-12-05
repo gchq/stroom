@@ -37,6 +37,7 @@ import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -107,7 +108,7 @@ final class CatalogueTranslation {
     private final Map<String, List<String>> values;
     private final Catalogue catalogue;
     private final List<Map<String, Object>> detailFields;
-    private final Function<String, String> detailCheck;
+    private final DetailCheck detailCheck;
     private final List<Map<String, Object>> records;
     private final WayCheck check;
     private final List<Map<String, Object>> sampled;
@@ -134,7 +135,7 @@ final class CatalogueTranslation {
                                  final Map<String, List<String>> values,
                                  final Catalogue catalogue,
                                  final List<Map<String, Object>> detailFields,
-                                 final Function<String, String> detailCheck,
+                                 final DetailCheck detailCheck,
                                  final List<Map<String, Object>> records,
                                  final PairMatches matches,
                                  final Map<String, String> changeSides,
@@ -185,7 +186,7 @@ final class CatalogueTranslation {
                                      final Catalogue catalogue,
                                      final String catchAllReason,
                                      final List<Map<String, Object>> detailFields,
-                                     final Function<String, String> detailCheck,
+                                     final DetailCheck detailCheck,
                                      final List<Map<String, Object>> records,
                                      final PairMatches matches,
                                      final Map<String, String> changeSides,
@@ -195,7 +196,7 @@ final class CatalogueTranslation {
     }
 
     /// Replaces the draft's rules with the catalogue's, in place, as
-    /// [#apply(Map, List, Map, Catalogue, String, List, Function, List, PairMatches, Map, List)] does, keeping the
+    /// [#apply(Map, List, Map, Catalogue, String, List, DetailCheck, List, PairMatches, Map, List)] does, keeping the
     /// build's existing mapping's own drops: its `drop_when` entries given, and its `events` rules with `drop: true`
     /// (among existingRules), each in its place and order. Found in review (2026-11-26): a fresh draft from the
     /// catalogue lost them, so processing changed between drafts with no one told.
@@ -221,7 +222,7 @@ final class CatalogueTranslation {
                                      final Catalogue catalogue,
                                      final String catchAllReason,
                                      final List<Map<String, Object>> detailFields,
-                                     final Function<String, String> detailCheck,
+                                     final DetailCheck detailCheck,
                                      final List<Map<String, Object>> records,
                                      final PairMatches matches,
                                      final Map<String, String> changeSides,
@@ -231,7 +232,7 @@ final class CatalogueTranslation {
                 changeSides, existingRules, existingDrops, LocalCheck.JSON_PARSER_CUT);
     }
 
-    /// As [#apply(Map, List, Map, Catalogue, String, List, Function, List, PairMatches, Map, List, List)], the
+    /// As [#apply(Map, List, Map, Catalogue, String, List, DetailCheck, List, PairMatches, Map, List, List)], the
     /// records the mapping's own drop rules drop counted over them cut at the pipeline's stringTruncateLength, as
     /// processing reads them and as the catalogue's check counts them (found in review, 2026-11-27: a drop rule
     /// testing past the cut was counted as dropping here, and as not dropping in the catch-all's form).
@@ -258,7 +259,7 @@ final class CatalogueTranslation {
                                      final Catalogue catalogue,
                                      final String catchAllReason,
                                      final List<Map<String, Object>> detailFields,
-                                     final Function<String, String> detailCheck,
+                                     final DetailCheck detailCheck,
                                      final List<Map<String, Object>> records,
                                      final PairMatches matches,
                                      final Map<String, String> changeSides,
@@ -269,7 +270,7 @@ final class CatalogueTranslation {
                 changeSides, existingRules, existingDrops, stringCut, Set.of());
     }
 
-    /// As [#apply(Map, List, Map, Catalogue, String, List, Function, List, PairMatches, Map, List, List, int)],
+    /// As [#apply(Map, List, Map, Catalogue, String, List, DetailCheck, List, PairMatches, Map, List, List, int)],
     /// leaving out of every rule's Data (the catch-all's too) and of the Description the fields the plain draft
     /// leaves out on purpose: held texts read into their parts, the other paths of held-XML nodes, a wrapped line,
     /// a record key ([SourceNotes#NOT_MAPPED]). Seen in eval cases 133 and 135 to 137: rules from the catalogue
@@ -298,7 +299,7 @@ final class CatalogueTranslation {
                                      final Catalogue catalogue,
                                      final String catchAllReason,
                                      final List<Map<String, Object>> detailFields,
-                                     final Function<String, String> detailCheck,
+                                     final DetailCheck detailCheck,
                                      final List<Map<String, Object>> records,
                                      final PairMatches matches,
                                      final Map<String, String> changeSides,
@@ -872,10 +873,12 @@ final class CatalogueTranslation {
         return placed;
     }
 
-    // The keys of a placed group's items its fields don't read, as a Data group over the same array at the action
-    // element: each item's other keys, and the lists inside them (chat 211: a folder's items, a moved item's message
-    // id and parent folder, a member's role, an attendee's role and times were in no Event, not even as Data, as the
-    // array counted as placed whole). A group reading each item whole, or keeping the array as Data too, has none.
+    // The keys of a placed group's items its fields don't read, kept as Data (chat 211: a folder's items, a moved
+    // item's message id and parent folder, a member's role, an attendee's role and times were in no Event, not even
+    // as Data, as the array counted as placed whole). Inside each item's own element, where the schema lets it hold
+    // Data (decided by the user 2026-12-05: the item's Folder holds its FolderItems, not a Data group beside the
+    // folders matched to them only by position); else as a Data group over the same array at the action element. A
+    // group reading each item whole, or keeping the array as Data too, has none.
     private void itemsLeftOver(final EventType type,
                                final String detail,
                                final Set<String> placed,
@@ -884,14 +887,16 @@ final class CatalogueTranslation {
             return;
         }
         // The keys read of each array's items, over every group placing them (a Source's and a Destination's, say);
-        // null where one reads each item whole.
+        // null where one reads each item whole. And the elements those groups write, in the catalogue's order.
         final Map<String, Set<String>> readOf = new LinkedHashMap<>();
+        final Map<String, List<String>> elementsOf = new HashMap<>();
         for (final Placement placement : type.allPlacements()) {
             final Map<String, Object> forEach = JsonValues.mapOrEmpty(placement.entry().get(Placement.FOR_EACH));
             if (!placement.group() || !(forEach.get("array") instanceof final String array)
                 || forEach.containsKey("item") || forEach.containsKey("scope") || !placed.contains(array)) {
                 continue;
             }
+            elementsOf.computeIfAbsent(array, unused -> new ArrayList<>()).add(placement.fullPath(detail));
             final Set<String> read = keepsData(placement)
                     ? null
                     : itemKeysRead(JsonValues.maps(placement.entry().get(Placement.FIELDS)));
@@ -918,8 +923,42 @@ final class CatalogueTranslation {
             // Written once: a Data group over the array the draft's rule had is this one's.
             fields.removeIf(field -> array.equals(JsonValues.mapOrEmpty(field.get(Placement.FOR_EACH)).get("array"))
                                      && ToolText.str(field.get(PATH)).endsWith("/Data"));
-            fields.add(ListFields.arrayGroup(EVENT_DETAIL + detail + "/Data", array, keys, lists, held));
+            final Map<String, Object> host = holdingData(fields, array, elementsOf.get(array));
+            if (host == null) {
+                fields.add(ListFields.arrayGroup(EVENT_DETAIL + detail + "/Data", array, keys, lists, held));
+                return;
+            }
+            // The first group's element taking Data holds them, once (another group over the same array, a Move's
+            // Destination beside its Source, would write them again).
+            final List<Map<String, Object>> inside = new ArrayList<>(JsonValues.maps(host.get(FIELDS)));
+            final String as = host.get("as") instanceof final String name && !name.isBlank()
+                    ? name
+                    : "item";
+            inside.addAll(ListFields.itemData(keys, lists, held, as));
+            host.put(FIELDS, inside);
         });
+    }
+
+    // The rule's entry of the first group over the array (in the elements' order) whose element the schema lets hold
+    // Data; null where none does, or the schema isn't known.
+    private Map<String, Object> holdingData(final List<Map<String, Object>> fields,
+                                            final String array,
+                                            final List<String> elements) {
+        if (detailCheck == null) {
+            return null;
+        }
+        for (final String element : NullSafe.list(elements)) {
+            if (!detailCheck.takesData(element)) {
+                continue;
+            }
+            for (final Map<String, Object> field : fields) {
+                if (element.equals(field.get(PATH))
+                    && array.equals(JsonValues.mapOrEmpty(field.get(Placement.FOR_EACH)).get("array"))) {
+                    return field;
+                }
+            }
+        }
+        return null;
     }
 
     // The keys of each item a group's fields read: a field's (of the group's own item), any_of's and join's, a

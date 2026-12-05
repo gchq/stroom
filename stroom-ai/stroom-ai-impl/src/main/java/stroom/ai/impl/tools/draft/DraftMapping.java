@@ -306,12 +306,12 @@ public final class DraftMapping {
                                             final String systemName,
                                             final String environment,
                                             final Map<String, Object> sourceNotes,
-                                            final Function<String, String> detailCheck,
+                                            final DetailCheck detailCheck,
                                             final SplitterSpec splitter) {
         return draft(samples, sourceName, systemName, environment, sourceNotes, detailCheck, splitter, null);
     }
 
-    /// [#draft(Object, String, String, String, Map, Function, SplitterSpec)] reading the items of a repeated group
+    /// [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec)] reading the items of a repeated group
     /// inside each record as its records, as the build's catalogue of event types reads them (its `for_each`): the
     /// mapping reads them `for_each`, its rules' conditions and fields relative to the item, the enclosing record's
     /// own fields (every item of it shares them) read with `scope: record`, and the sample's counts are of items.
@@ -327,21 +327,21 @@ public final class DraftMapping {
     ///                    records as they are; a record holding no items under it gives no record (as for_each in
     ///                    processing gives it no event), unless no record of the sample holds any, when the
     ///                    records are read as they are.
-    /// @return What [#draft(Object, String, String, String, Map, Function, SplitterSpec)] returns.
+    /// @return What [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec)] returns.
     @SuppressWarnings("checkstyle:ParameterNumber")
     public static Map<String, Object> draft(final Object samples,
                                             final String sourceName,
                                             final String systemName,
                                             final String environment,
                                             final Map<String, Object> sourceNotes,
-                                            final Function<String, String> detailCheck,
+                                            final DetailCheck detailCheck,
                                             final SplitterSpec splitter,
                                             final String forEach) {
         return draft(samples, sourceName, systemName, environment, sourceNotes, detailCheck, splitter, forEach,
                 PairMatches.create());
     }
 
-    /// [#draft(Object, String, String, String, Map, Function, SplitterSpec, String)] with the regex matches its call
+    /// [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec, String)] with the regex matches its call
     /// has already found, and those it finds kept for the rest of the call (the records' pairs, and the catalogue's
     /// ways placed on them): a call that reads the same records again (`catalogue_event_types`'s record index) finds
     /// them there.
@@ -355,14 +355,14 @@ public final class DraftMapping {
     /// @param splitter    The Data Splitter the text is read with, or null to infer it.
     /// @param forEach     The field of a JSON record holding its items, or null.
     /// @param matches     The call's regex matches.
-    /// @return What [#draft(Object, String, String, String, Map, Function, SplitterSpec)] returns.
+    /// @return What [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec)] returns.
     @SuppressWarnings("checkstyle:ParameterNumber")
     public static Map<String, Object> draft(final Object samples,
                                             final String sourceName,
                                             final String systemName,
                                             final String environment,
                                             final Map<String, Object> sourceNotes,
-                                            final Function<String, String> detailCheck,
+                                            final DetailCheck detailCheck,
                                             final SplitterSpec splitter,
                                             final String forEach,
                                             final PairMatches matches) {
@@ -370,7 +370,7 @@ public final class DraftMapping {
                 matches, SourceNotes.columnNames(sourceNotes));
     }
 
-    /// [#draft(Object, String, String, String, Map, Function, SplitterSpec, String, PairMatches)] naming the columns
+    /// [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec, String, PairMatches)] naming the columns
     /// of records read by position (a positional Data Splitter's) as given, rather than from the source notes: the
     /// catalogue's reading, drafted without the notes, names them as the translation's draft will.
     ///
@@ -385,14 +385,14 @@ public final class DraftMapping {
     /// @param matches     The call's regex matches.
     /// @param columnNames The names of columns read by position, by position from 1 ([SourceNotes#columnNames]);
     ///                    the others `col1`, `col2`...
-    /// @return What [#draft(Object, String, String, String, Map, Function, SplitterSpec)] returns.
+    /// @return What [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec)] returns.
     @SuppressWarnings("checkstyle:ParameterNumber")
     public static Map<String, Object> draft(final Object samples,
                                             final String sourceName,
                                             final String systemName,
                                             final String environment,
                                             final Map<String, Object> sourceNotes,
-                                            final Function<String, String> detailCheck,
+                                            final DetailCheck detailCheck,
                                             final SplitterSpec splitter,
                                             final String forEach,
                                             final PairMatches matches,
@@ -402,7 +402,7 @@ public final class DraftMapping {
                 detailCheck, matches, columnNames);
     }
 
-    /// [#draft(Object, String, String, String, Map, Function, SplitterSpec, String, PairMatches, Map)] of records
+    /// [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec, String, PairMatches, Map)] of records
     /// read already ([#records(Map, SplitterSpec, String)]): a call that reads the same texts for more than the draft
     /// (`catalogue_event_types`'s evidence) splits them once. The records are copied first, as the draft adds the
     /// fields their pairs give to them.
@@ -416,7 +416,7 @@ public final class DraftMapping {
     /// @param detailCheck Why a catalogued event's `event_detail` can't be an action element, or null.
     /// @param matches     The call's regex matches.
     /// @param columnNames The names of columns read by position, by position from 1.
-    /// @return What [#draft(Object, String, String, String, Map, Function, SplitterSpec)] returns.
+    /// @return What [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec)] returns.
     @SuppressWarnings("checkstyle:ParameterNumber")
     public static Map<String, Object> draft(final Map<String, String> named,
                                             final Records split,
@@ -424,7 +424,7 @@ public final class DraftMapping {
                                             final String systemName,
                                             final String environment,
                                             final Map<String, Object> sourceNotes,
-                                            final Function<String, String> detailCheck,
+                                            final DetailCheck detailCheck,
                                             final PairMatches matches,
                                             final Map<Integer, String> columnNames) {
         final List<Map<String, Object>> copies = new ArrayList<>(split.records().size());
@@ -514,7 +514,7 @@ public final class DraftMapping {
     }
 
     /// The sample's records as the draft reads them, a JSON record's items read as records where `forEach` names
-    /// them ([#draft(Object, String, String, String, Map, Function, SplitterSpec, String)]).
+    /// them ([#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec, String)]).
     ///
     /// @param named   The samples by name.
     /// @param given   The Data Splitter spec to read text with, or null to infer one.
@@ -1318,7 +1318,7 @@ public final class DraftMapping {
         Map<String, Object> draft(final String systemName,
                                   final String environment,
                                   final Map<String, Object> sourceNotes,
-                                  final Function<String, String> detailCheck) {
+                                  final DetailCheck detailCheck) {
             input();
             catalogue = SourceNotes.catalogue(sourceNotes);
             final Set<Set<String>> shapes = new HashSet<>();

@@ -600,15 +600,8 @@ final class ListFields {
     static Map<String, Object> arrayGroup(final String path, final String field, final List<String> keys) {
         final Map<String, Object> forEach = new LinkedHashMap<>();
         forEach.put("array", field);
-        final List<Map<String, Object>> fields = new ArrayList<>();
-        for (final String key : keys) {
-            final Map<String, Object> data = new LinkedHashMap<>();
-            data.put(PATH, DATA);
-            data.put(DATA_NAME, key);
-            data.put(FIELD, key);
-            fields.add(data);
-        }
-        return group(path, field, forEach, itemName(field), fields);
+        final String item = itemName(field);
+        return group(path, field, forEach, item, itemData(keys, List.of(), List.of(), item));
     }
 
     /// As [#arrayGroup(String, String, List)], each list a key of the objects holds (a folder's items) a group of
@@ -628,8 +621,33 @@ final class ListFields {
                                           final List<String> listKeys,
                                           final List<String> values) {
         final Map<String, Object> group = arrayGroup(path, field, keys);
-        final String outer = String.valueOf(group.get("as"));
-        final List<Map<String, Object>> fields = new ArrayList<>(JsonValues.maps(group.get(FIELDS)));
+        group.put(FIELDS, itemData(keys, listKeys, values, String.valueOf(group.get("as"))));
+        return group;
+    }
+
+    /// The Data entries of a group's items for keys of them it doesn't otherwise read (relative to the item): a Data
+    /// per key holding no list, and each list a key holds a group of its own, as
+    /// [#arrayGroup(String, String, List, List, List)] writes them inside its Data per item; also what a placed group
+    /// over the array writes inside its own element, where that element takes Data (decided by the user
+    /// 2026-12-05).
+    ///
+    /// @param keys     The objects' keys holding no list.
+    /// @param listKeys The objects' keys holding a list ([#nestedListKeys]).
+    /// @param values   The array field's values, as JSON text.
+    /// @param outer    The item name (`as`) of the group they go in, which an inner group's is told apart from.
+    /// @return The entries, in that order.
+    static List<Map<String, Object>> itemData(final List<String> keys,
+                                              final List<String> listKeys,
+                                              final List<String> values,
+                                              final String outer) {
+        final List<Map<String, Object>> fields = new ArrayList<>();
+        for (final String key : keys) {
+            final Map<String, Object> data = new LinkedHashMap<>();
+            data.put(PATH, DATA);
+            data.put(DATA_NAME, key);
+            data.put(FIELD, key);
+            fields.add(data);
+        }
         for (final String key : listKeys) {
             final List<String> held = NameValueLists.heldIn(values, key).stream()
                     .map(JsonValues::jsonText)
@@ -655,8 +673,7 @@ final class ListFields {
                 fields.add(inner);
             }
         }
-        group.put(FIELDS, fields);
-        return group;
+        return fields;
     }
 
     /// @param values   An array field's values, as JSON text.

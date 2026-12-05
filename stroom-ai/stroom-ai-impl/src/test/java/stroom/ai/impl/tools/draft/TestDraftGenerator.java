@@ -53,7 +53,7 @@ class TestDraftGenerator extends DraftFixtures {
                 confirmed("Logon-Failed", "Authenticate", "Source", "MSSQLSERVER", "18456")), true);
 
         final Map<String, Object> draft = DraftMapping.draft(List.of(windowsEventTable()), "Windows", "Windows",
-                "Test", notes, detail -> SourceNotes.detailProblem(SCHEMA, detail), null);
+                "Test", notes, DetailCheck.of(SCHEMA), null);
 
         assertThat(common(draft).get(GENERATOR)).containsEntry("field", "Source");
         assertThat(rules(draft)).containsKey("change_service_state");
@@ -68,7 +68,7 @@ class TestDraftGenerator extends DraftFixtures {
         notes.put("scope", Map.of("source_type_field", "Source", "source_types", List.of("Service Control Manager")));
 
         final Map<String, Object> draft = DraftMapping.draft(List.of(windowsEventTable()), "Windows", "Windows",
-                "Test", notes, detail -> SourceNotes.detailProblem(SCHEMA, detail), null);
+                "Test", notes, DetailCheck.of(SCHEMA), null);
 
         assertThat(common(draft).get(GENERATOR)).containsEntry("value", "Windows").doesNotContainKey("field");
     }

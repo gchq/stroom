@@ -7977,13 +7977,17 @@ records in the sample (severity, names, addresses kept), then takes what the cat
   Data Splitter's `data[@name='n']`, an XML path as it is); an xpath read no other way reads nothing here.
 * A field empty in every sampled record is left out of every rule (typed and Data alike, unless a placement names
   it), listed in `unread_fields` as "empty in every sampled record" and in a note (2026-11-21, chat 182).
-* The keys of a placed `for_each` group's items (over a JSON array) that its fields don't read are Data of the
-  action element (2026-12-05, chat 211: a folder's items, a moved item's message id and parent folder, a member's
-  role were in no Event, as the array counted as placed whole): one Data group over the same array, a Data per
-  unread key (a key of an object inside the item dotted, `ParentFolder.Id`), and a list inside the items its own
-  group inside it (a Data per object holding a Data per key, or a Data per value); the keys read over every group
-  placing the array (a Source's and a Destination's); none for a group reading each item whole or keeping the array
-  as Data too. The draft's own Data groups over arrays of objects write such inner lists the same way (they were
+* The keys of a placed `for_each` group's items (over a JSON array) that its fields don't read are kept as Data
+  (2026-12-05, chat 211: a folder's items, a moved item's message id and parent folder, a member's role were in no
+  Event, as the array counted as placed whole): a Data per unread key (a key of an object inside the item dotted,
+  `ParentFolder.Id`), and a list inside the items its own group (a Data per object holding a Data per key, or a
+  Data per value); the keys read over every group placing the array (a Source's and a Destination's); none for a
+  group reading each item whole or keeping the array as Data too. They go inside each item's own element, where the
+  build's event-logging schema lets that element hold Data (decided by the user 2026-12-05: a View's
+  `<Folder><Id/><Path/><Data Name="FolderItems">...</Data></Folder>`, each folder holding its own items), in the
+  first group's element that does when several groups place the array; the generator puts the Data in its place in
+  the element's content. Where none does (a Search's `Query/Advanced/Term`), or the schema couldn't be read, they are
+  one Data group over the same array at the action element, matched to the items only by position. The draft's own Data groups over arrays of objects write such inner lists the same way (they were
   only named in a "Not drafted" note, which now names only those left out: an old/new list, a list deeper down).
 
 With variants (mixed lines, alternatives, a saved converter), a way goes into the variants whose sampled records it

@@ -29,6 +29,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.draft.DetailCheck;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.generation.MappingCompaction;
@@ -60,7 +61,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /// `draft_translation_mapping` - a starting translation mapping drafted from the sample, to edit rather than write from
@@ -340,7 +340,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Map<String, String> sides = ChangeSides.kept(build == null
                 ? null
                 : buildRecords.get(), build);
-        final Function<String, String> detailCheck = detailCheck(context, build, sourceNotes, version);
+        final DetailCheck detailCheck = detailCheck(context, build, sourceNotes, version);
         final Map<String, Object> first = drafted(samples, call, draftName, system.environment(),
                 ChangeSides.withSides(sourceNotes, sides), detailCheck, splitter, forEach);
         final Map<String, String> answered = ChangeSides.ask(call, context, consent, NAME, build == null
@@ -576,7 +576,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                         final String systemName,
                                         final String environment,
                                         final Map<String, Object> sourceNotes,
-                                        final Function<String, String> detailCheck,
+                                        final DetailCheck detailCheck,
                                         final SplitterSpec splitter,
                                         final String forEach) {
         final String sourceName = NullSafe.string(rawArg(call, SOURCE_NAME_ARG));
@@ -738,7 +738,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
 
     // Why a catalogued event can't be its action element; the notes are followed unchecked rather than not at all
     // when the schema can't be read.
-    private Function<String, String> detailCheck(final ToolCallContext context,
+    private DetailCheck detailCheck(final ToolCallContext context,
                                                  final String build,
                                                  final Map<String, Object> sourceNotes,
                                                  final String version) {
@@ -747,7 +747,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
         try {
             final EventSchema schema = eventVersions.eventSchema(context, build, version);
-            return detail -> SourceNotes.detailProblem(schema, detail);
+            return DetailCheck.of(schema);
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("The catalogue's event details not checked: {}", e.getMessage()));
             return null;

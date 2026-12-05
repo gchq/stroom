@@ -30,7 +30,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -117,8 +116,8 @@ class TestDraftCases extends DraftFixtures {
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> drafted(final Map<String, Object> entry, final SplitterSpec splitter) {
-        final Function<String, String> detailCheck = Boolean.TRUE.equals(entry.get("detail_check"))
-                ? detail -> SourceNotes.detailProblem(SCHEMA, detail)
+        final DetailCheck detailCheck = Boolean.TRUE.equals(entry.get("detail_check"))
+                ? DetailCheck.of(SCHEMA)
                 : null;
         return DraftMapping.draft(entry.get("samples"), (String) entry.get("source_name"),
                 (String) entry.get("system_name"), (String) entry.get("environment"),

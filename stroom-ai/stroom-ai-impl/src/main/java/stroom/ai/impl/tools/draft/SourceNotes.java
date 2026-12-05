@@ -39,7 +39,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -399,11 +398,11 @@ public final class SourceNotes {
                                                    final List<String> names,
                                                    final Map<String, List<String>> values,
                                                    final Map<String, Object> notes,
-                                                   final Function<String, String> detailCheck) {
+                                                   final DetailCheck detailCheck) {
         return applyToDraft(mapping, names, values, notes, detailCheck, null);
     }
 
-    /// [#applyToDraft(Map, List, Map, Map, Function)] with the sample's records, so each rule is given as Data only
+    /// [#applyToDraft(Map, List, Map, Map, DetailCheck)] with the sample's records, so each rule is given as Data only
     /// the fields left over that its own records hold (asked for by the user: seen in chat 172, every NetScaler rule
     /// given every key any NetScaler message held), and starts from the draft's rule that took its records.
     ///
@@ -413,17 +412,17 @@ public final class SourceNotes {
     /// @param notes       The source notes.
     /// @param detailCheck Why an event_detail can't be an action element, or null.
     /// @param records     The sample's records, as the draft reads them, or null when not known.
-    /// @return What was applied, as [#applyToDraft(Map, List, Map, Map, Function)] returns.
+    /// @return What was applied, as [#applyToDraft(Map, List, Map, Map, DetailCheck)] returns.
     public static Map<String, Object> applyToDraft(final Map<String, Object> mapping,
                                                    final List<String> names,
                                                    final Map<String, List<String>> values,
                                                    final Map<String, Object> notes,
-                                                   final Function<String, String> detailCheck,
+                                                   final DetailCheck detailCheck,
                                                    final List<Map<String, Object>> records) {
         return applyToDraft(mapping, names, values, notes, detailCheck, records, PairMatches.none());
     }
 
-    /// [#applyToDraft(Map, List, Map, Map, Function, List)] with the regex matches its call has already found (the
+    /// [#applyToDraft(Map, List, Map, Map, DetailCheck, List)] with the regex matches its call has already found (the
     /// records' pairs, say), so the catalogue's ways are placed on the records without running them again.
     ///
     /// @param mapping     The draft's mapping, changed in place.
@@ -433,13 +432,13 @@ public final class SourceNotes {
     /// @param detailCheck Why an event_detail can't be an action element, or null.
     /// @param records     The sample's records, as the draft reads them, or null when not known.
     /// @param matches     The call's regex matches.
-    /// @return What was applied, as [#applyToDraft(Map, List, Map, Map, Function)] returns.
+    /// @return What was applied, as [#applyToDraft(Map, List, Map, Map, DetailCheck)] returns.
     @SuppressWarnings({"unchecked", "checkstyle:ParameterNumber"})
     public static Map<String, Object> applyToDraft(final Map<String, Object> mapping,
                                                    final List<String> names,
                                                    final Map<String, List<String>> values,
                                                    final Map<String, Object> notes,
-                                                   final Function<String, String> detailCheck,
+                                                   final DetailCheck detailCheck,
                                                    final List<Map<String, Object>> records,
                                                    final PairMatches matches) {
         final List<Map<String, Object>> common = (List<Map<String, Object>>) mapping.get("common");
