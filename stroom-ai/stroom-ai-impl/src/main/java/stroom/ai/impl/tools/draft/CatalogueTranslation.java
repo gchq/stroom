@@ -878,7 +878,10 @@ final class CatalogueTranslation {
     // as Data, as the array counted as placed whole). Inside each item's own element, where the schema lets it hold
     // Data (decided by the user 2026-12-05: the item's Folder holds its FolderItems, not a Data group beside the
     // folders matched to them only by position); else as a Data group over the same array at the action element. A
-    // group reading each item whole, or keeping the array as Data too, has none.
+    // group reading each item whole, or keeping the array as Data too, has none. An old/new list inside the items of
+    // a group in an Update's snapshot is the snapshots' ([SnapshotChanges] writes it as a Data per property of each),
+    // not Data again (seen in eval case 76, 2026-12-06: the targets' property changes written as their raw JSON text
+    // in a Data group at the Update beside the snapshots).
     private void itemsLeftOver(final EventType type,
                                final String detail,
                                final Set<String> placed,
@@ -890,13 +893,18 @@ final class CatalogueTranslation {
         // null where one reads each item whole. And the elements those groups write, in the catalogue's order.
         final Map<String, Set<String>> readOf = new LinkedHashMap<>();
         final Map<String, List<String>> elementsOf = new HashMap<>();
+        final Set<String> inSnapshots = new HashSet<>();
         for (final Placement placement : type.allPlacements()) {
             final Map<String, Object> forEach = JsonValues.mapOrEmpty(placement.entry().get(Placement.FOR_EACH));
             if (!placement.group() || !(forEach.get("array") instanceof final String array)
                 || forEach.containsKey("item") || forEach.containsKey("scope") || !placed.contains(array)) {
                 continue;
             }
-            elementsOf.computeIfAbsent(array, unused -> new ArrayList<>()).add(placement.fullPath(detail));
+            final String element = placement.fullPath(detail);
+            elementsOf.computeIfAbsent(array, unused -> new ArrayList<>()).add(element);
+            if (inSnapshot(element)) {
+                inSnapshots.add(array);
+            }
             final Set<String> read = keepsData(placement)
                     ? null
                     : itemKeysRead(JsonValues.maps(placement.entry().get(Placement.FIELDS)));
@@ -911,7 +919,10 @@ final class CatalogueTranslation {
                 return;
             }
             final List<String> held = values.getOrDefault(array, List.of());
-            final Predicate<String> unread = key -> read.stream()
+            final Set<String> snapshotted = inSnapshots.contains(array)
+                    ? NameValueLists.heldChanges(held).map(change -> Set.of(change.getKey())).orElse(Set.of())
+                    : Set.of();
+            final Predicate<String> unread = key -> Stream.concat(read.stream(), snapshotted.stream())
                     .noneMatch(name -> key.equals(name) || key.startsWith(name + "."));
             final List<String> keys = ListFields.arrayKeys(held).stream().filter(unread).toList();
             final List<String> lists = ListFields.listKeysGrouped(held, ListFields.nestedListKeys(held)).stream()
@@ -937,6 +948,12 @@ final class CatalogueTranslation {
             inside.addAll(ListFields.itemData(keys, lists, held, as));
             host.put(FIELDS, inside);
         });
+    }
+
+    // Whether an element is below an Update's Before or After: a group there over items holding an old/new list has
+    // the list written per property of each snapshot ([SnapshotChanges], whose test of a group this is).
+    private static boolean inSnapshot(final String element) {
+        return element.startsWith(EVENT_DETAIL + "Update/") && ListChange.sideOf(element) != null;
     }
 
     // The rule's entry of the first group over the array (in the elements' order) whose element the schema lets hold
