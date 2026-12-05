@@ -127,7 +127,7 @@ class SetProcessorFilterEnabledTool extends AbstractBuiltInTool {
                 .orElseThrow(() -> new ToolRefusal("No processor filter " + filterId + " was found, or you don't "
                                                    + "have permission to see it (it needs the Manage Processors "
                                                    + "permission, as the Processors tab does)"));
-        final PipelineDoc pipeline = filterWrites.managedPipeline(context.session(), current.getPipelineUuid());
+        final PipelineDoc pipeline = inBuild(context, filterId, current.getPipelineUuid(), enabled);
         if (enabled) {
             // Asked for by the user: the server enables no filter, bar reprocessing in a build that the user
             // approves.
@@ -136,16 +136,33 @@ class SetProcessorFilterEnabledTool extends AbstractBuiltInTool {
                                   + " on the Processors tab of pipeline '" + pipeline.getName() + "' ("
                                   + context.links().documentTarget(ref) + "), then wait_for_processing.");
         }
-        try {
-            processorFilterServiceProvider.get().setEnabled(filterId, false);
-        } catch (final RuntimeException e) {
-            throw new ToolRefusal("Stroom refused to disable processor filter " + filterId + ": "
-                                  + PipelineShapes.reason(e));
-        }
+        filterWrites.disable(filterId);
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("filter_id", filterId);
         result.put("enabled", false);
         return result;
+    }
+
+    // The filter's pipeline, in a build. One in no build (promoted, or never the tools') is refused once and for all,
+    // saying the filter is the user's to change: seen in eval case 61 (2026-12-05), the refusal for any document not
+    // the tools' ("make a new version ...") had the agent try again and again for 13 turns.
+    private PipelineDoc inBuild(final ToolCallContext context,
+                                final int filterId,
+                                final String pipelineUuid,
+                                final boolean enabling) {
+        try {
+            return filterWrites.managedPipeline(context.session(), pipelineUuid);
+        } catch (final ToolRefusal e) {
+            final PipelineDoc found = filterWrites.pipeline(pipelineUuid);
+            final DocRef ref = ProcessorFilterWrites.ref(found);
+            throw new ToolRefusal("Filter " + filterId + " is on pipeline '" + found.getName() + "', which is in no "
+                                  + "build (promoted, or not the tools'): its processor filters are the user's to "
+                                  + "change, on its Processors tab (" + context.links().documentTarget(ref) + "). "
+                                  + "Nothing was changed, and calling again won't change that: tell the user which "
+                                  + "filter to " + (enabling
+                    ? "enable"
+                    : "disable") + " and why, and go on.");
+        }
     }
 
     // The filter, if the user may manage processors and it exists.

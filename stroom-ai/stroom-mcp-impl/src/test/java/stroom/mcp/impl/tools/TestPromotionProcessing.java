@@ -363,9 +363,42 @@ class TestPromotionProcessing {
         assertThat(made.getFirst()).containsEntry("filter_id", 30)
                 .doesNotContainKey(PromotionProcessing.BUILD_FILTERS_RUNNING);
         assertThat(made.getFirst().get(PromotionProcessing.BUILD_FILTERS)).asList().containsExactly(
-                "filter 4: by stream id, the build's samples and reprocessing, so only those streams; left as it is",
+                "filter 4: by stream id, the build's samples and reprocessing, so only those streams; disabled at "
+                + "promotion",
                 "filter 5: streams created up to 2026-10-09T21:06:41.000Z, so it takes nothing arriving later; "
-                + "left as it is");
+                + "disabled at promotion");
+        // Disabled (decided 2026-12-05, eval case 61: a sample's filter left enabled on a promoted pipeline, which
+        // set_processor_filter_enabled refuses as no build's): neither takes anything more.
+        Mockito.verify(w.filterService).setEnabled(4, false);
+        Mockito.verify(w.filterService).setEnabled(5, false);
+    }
+
+    @Test
+    void anIndexingCopysSampleFilterIsDisabledAtPromotionAndOneAlreadyDisabledIsLeft() {
+        // Eval case 61 (2026-12-05): the indexing pipeline's filter of the build's sample Events, still enabled once
+        // promotion pointed the pipeline at the production index.
+        w.pipeline(IP, true, null);
+        w.layers("ip", w.layer("ip", "xsltFilter", "XSLTFilter"));
+        w.filter("ip", 10, true, ExpressionOperator.builder().op(Op.AND)
+                .addOperator(ExpressionOperator.builder().op(Op.OR).addTerm(ProcessorFilterWrites.term("Id", 9))
+                        .build())
+                .addTerm(PIPELINE_TERM)
+                .build(), null);
+        w.filter("ip", 11, false, ExpressionOperator.builder().op(Op.AND)
+                .addOperator(ExpressionOperator.builder().op(Op.OR).addTerm(ProcessorFilterWrites.term("Id", 12))
+                        .build())
+                .addTerm(PIPELINE_TERM)
+                .build(), null);
+        w.nextFilterId = 30;
+
+        final List<Map<String, Object>> made = w.promotion.createPromotionFilters(StroomLinks.CHAT, List.of(
+                new PromotionProcessing.Entry(IP, List.of(), "Events", List.of(PIPELINE_TERM))));
+
+        assertThat(made.getFirst().get(PromotionProcessing.BUILD_FILTERS)).asList().singleElement().asString()
+                .isEqualTo("filters 10, 11: by stream id, the build's samples and reprocessing, so only those "
+                           + "streams; disabled at promotion");
+        Mockito.verify(w.filterService).setEnabled(10, false);
+        Mockito.verify(w.filterService, Mockito.never()).setEnabled(11, false);
     }
 
     @Test
@@ -727,7 +760,7 @@ class TestPromotionProcessing {
                 .doesNotContainKey(PromotionProcessing.BUILD_FILTERS_RUNNING);
         assertThat(String.valueOf(made.getFirst().get(PromotionProcessing.BUILD_FILTERS)))
                 .contains("filter 30: streams created up to 2026-10-09T21:06:41.000Z, so it takes nothing arriving "
-                          + "later; left as it is");
+                          + "later; disabled at promotion");
         // A stream arriving after promotion is processed by one version: V1.0's, until the switch-over.
         assertThat(live.selecting(live.raw(70, LiveFeed.PROMOTED + LiveFeed.MINUTE))).containsExactly(12);
     }

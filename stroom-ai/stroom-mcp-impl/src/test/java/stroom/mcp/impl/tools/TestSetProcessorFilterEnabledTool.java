@@ -66,13 +66,19 @@ class TestSetProcessorFilterEnabledTool {
     }
 
     @Test
-    void aFilterOnAPipelineOutsideABuildIsRefused() {
+    void aFilterOnAPipelineOutsideABuildIsRefusedOnceAndForAllAsTheUsers() {
+        // Seen in eval case 61 (2026-12-05): a promoted pipeline's filter refused with "not created by this server.
+        // Make a new version ...", which no call could act on, and the agent tried for 13 turns.
         w.pipeline(ProcessingWorld.P1, false, null, WriteGuard.GENERATED);
         w.idFilter("p1", 775, 6);
 
         final ToolResult result = call("{\"filter_id\": 775}");
 
-        assertThat(result.text()).contains("was not created by this server");
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).startsWith("Filter 775 is on pipeline 'Acme', which is in no build")
+                .contains("its processor filters are the user's to change, on its Processors tab", "docUuid=p1",
+                        "calling again won't change that", "tell the user which filter to disable")
+                .doesNotContain("Make a new version");
         Mockito.verify(w.filterService, Mockito.never()).setEnabled(anyInt(), anyBoolean());
     }
 

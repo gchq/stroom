@@ -463,7 +463,7 @@ class PromotionProcessing {
     /// its filter: a filter the build made never counts as already selecting what arrives (decided by the user,
     /// 2026-12-02, L-01 in a review: an enabled feed filter of the build's was taken as covering the feed, so no
     /// switch-over was given and both versions processed each stream that arrived). The build's own filters are
-    /// left as they are and named ([#buildFilters]).
+    /// named ([#buildFilters]), those by stream id and its ended windows disabled.
     ///
     /// @param links How the caller links to Stroom.
     /// @param plan  What [#promotionProcessing] planned.
@@ -549,6 +549,10 @@ class PromotionProcessing {
             final String link = links.documentTarget(entry.pipeline());
             final List<String> feeds = entry.feeds();
             final BuildFilters own = buildFilters(entry);
+            // The build's own filters of its samples and its ended windows, disabled: once promoted the pipeline is
+            // no build's, so set_processor_filter_enabled can't (seen in eval case 61: a sample's filter left enabled
+            // on the indexing pipeline promotion points at production, and the agent looped trying to disable it).
+            own.ended().forEach(filterWrites::disable);
             final Long chosen = NullSafe.map(since).get(entry.pipeline().getUuid());
             final Bounded bounded = bounded(feeds, chosen, readBefore == null
                     ? null
@@ -702,10 +706,11 @@ class PromotionProcessing {
     }
 
     /// The build's own filters on a promoted pipeline that select what its new filter will (the entry's feeds and
-    /// type, or Events from its source pipeline), each said with what it does from now on: left as they are, as
-    /// promotion leaves a build's filters. A filter by stream id reads only its streams; one with an end time stops
-    /// there; one still enabled with no end (made before a build's feed filters were bounded, or by hand) goes on
-    /// processing what arrives, so the user disables it before enabling the new filter.
+    /// type, or Events from its source pipeline), each said with what it does from now on. A filter by stream id
+    /// reads only its streams, and one with an end time stops there: those still enabled are disabled at promotion
+    /// ([#createPromotionFilters], decided 2026-12-05: once promoted the pipeline is no build's, and the tools can't
+    /// disable them); one still enabled with no end (made before a build's feed filters were bounded, or by hand) goes
+    /// on processing what arrives, so it is left for the user to disable before enabling the new filter.
     ///
     /// @param entry A filter to make for a promoted pipeline.
     /// @return What is said of each, and those still running on what arrives.
@@ -718,10 +723,14 @@ class PromotionProcessing {
         final List<Integer> byId = new ArrayList<>();
         final List<String> said = new ArrayList<>();
         final List<String> running = new ArrayList<>();
+        final List<Integer> ended = new ArrayList<>();
         for (final ProcessorFilter filter : filterWrites.filters(entry.pipeline())) {
             final ExpressionOperator expression = ProcessorFilterWrites.expressionOf(filter);
             if (!ProcessorFilterWrites.selectedIds(expression).isEmpty()) {
                 byId.add(filter.getId());
+                if (filter.isEnabled()) {
+                    ended.add(filter.getId());
+                }
                 continue;
             }
             if (entry.feeds().isEmpty() && !ProcessorFilterWrites.namesPipeline(expression)) {
@@ -743,8 +752,13 @@ class PromotionProcessing {
                 said.add("filter " + filter.getId() + ": enabled with no end time, it goes on processing what "
                          + "arrives until disabled");
             } else if (end != null && end != 0) {
+                if (filter.isEnabled()) {
+                    ended.add(filter.getId());
+                }
                 said.add("filter " + filter.getId() + ": streams created up to " + StreamProcessing.iso(end)
-                         + ", so it takes nothing arriving later; left as it is");
+                         + ", so it takes nothing arriving later; " + (filter.isEnabled()
+                        ? "disabled at promotion"
+                        : "disabled"));
             } else {
                 said.add("filter " + filter.getId() + ": disabled; left as it is");
             }
@@ -753,12 +767,12 @@ class PromotionProcessing {
             said.addFirst((byId.size() == 1
                     ? "filter "
                     : "filters ") + String.join(", ", byId.stream().map(String::valueOf).toList()) + ": by stream "
-                          + "id, the build's samples and reprocessing, so only those streams; left as "
-                          + (byId.size() == 1
-                    ? "it is"
-                    : "they are"));
+                          + "id, the build's samples and reprocessing, so only those streams; " + (ended.stream()
+                    .anyMatch(byId::contains)
+                    ? "disabled at promotion"
+                    : "disabled"));
         }
-        return new BuildFilters(List.copyOf(said), List.copyOf(running));
+        return new BuildFilters(List.copyOf(said), List.copyOf(running), List.copyOf(ended));
     }
 
     // A stream of the feed and type (Events from the source pipeline) made at the time, as a filter would see it.
@@ -931,7 +945,8 @@ class PromotionProcessing {
     ///
     /// @param said    What is said of each.
     /// @param running Those still enabled with no end time, e.g. `filter 30`.
-    record BuildFilters(List<String> said, List<String> running) {
+    /// @param ended   The ids of those still enabled that take nothing more (by stream id, or ended), to disable.
+    record BuildFilters(List<String> said, List<String> running, List<Integer> ended) {
 
     }
 

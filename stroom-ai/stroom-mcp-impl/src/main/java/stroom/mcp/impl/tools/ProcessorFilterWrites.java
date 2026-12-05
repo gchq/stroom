@@ -156,6 +156,28 @@ class ProcessorFilterWrites {
         return doc;
     }
 
+    /// A pipeline, read as the user, whether or not it is in a build.
+    ///
+    /// @param uuid The pipeline's UUID.
+    /// @return The pipeline.
+    /// @throws ToolRefusal if it can't be read.
+    PipelineDoc pipeline(final String uuid) {
+        return pipelineDocs.read(uuid);
+    }
+
+    /// Disables a processor filter, as the Processors tab does.
+    ///
+    /// @param filterId The filter's id.
+    /// @throws ToolRefusal if Stroom refuses, saying why.
+    void disable(final int filterId) {
+        try {
+            processorFilterServiceProvider.get().setEnabled(filterId, false);
+        } catch (final RuntimeException e) {
+            throw new ToolRefusal("Stroom refused to disable processor filter " + filterId + ": "
+                                  + PipelineShapes.reason(e));
+        }
+    }
+
     /// @param doc A pipeline.
     /// @return Its reference.
     static DocRef ref(final PipelineDoc doc) {

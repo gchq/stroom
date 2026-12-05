@@ -4924,8 +4924,10 @@ source feed with no feed doc is warned about (`leftOut`). Filters are created di
 pipeline gets its filter: a filter the build made never counts as already selecting what arrives (decided by the
 user, 2026-12-02; L-01 in a review: an enabled feed filter of the build's was taken as covering the feed, marked
 `existing`, so no switch-over was given and both versions processed what arrived; `already_selected` and `existing`
-are gone). The build's own filters on the pipeline are left as they are and named (`build_filters`,
-`PromotionProcessing.buildFilters`): by stream id (only their streams), ended (`streams created up to <time>`), or
+are gone). The build's own filters on the pipeline are named (`build_filters`,
+`PromotionProcessing.buildFilters`): by stream id (only their streams) and ended (`streams created up to <time>`),
+each still enabled disabled at promotion (2026-12-05, eval case 61: a sample's filter left enabled on the indexing
+pipeline promotion points at production, which `set_processor_filter_enabled` then refused as no build's), or
 still enabled with no end time (made before a build's feed filters were bounded, or by hand), which `disable_first`
 says to disable before enabling the new filter, as the switch-over's first step or a step of `next_steps` of its
 own. Where old filters already select any of the build's feeds (`PromotionSwitchOver`, read live through
@@ -6607,7 +6609,9 @@ user to enable it on the Processors tab and then `wait_for_processing`.
 * **Arguments**: `filter_id` (required), `enabled` (false; true is refused).
 * **Returns**: `filter_id`, `enabled: false`.
 * **Refuses**: no `filter_id`; a filter the user can't see (no Manage Processors, deleted, or none of that id); a
-  pipeline not the tools' own in a build; `enabled=true`; Stroom refusing the change.
+  pipeline in no build (promoted, or not the tools'), saying once and for all that its filters are the user's to
+  change on its Processors tab (its link) and that calling again won't change that (2026-12-05: eval case 61's agent
+  tried for 13 turns on the general refusal's "make a new version"); `enabled=true`; Stroom refusing the change.
 * **Notes**: asks nothing; over `/mcp` it isn't approved as a whole, as it changes only its build.
 
 ### `reprocess_streams`
