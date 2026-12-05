@@ -149,17 +149,53 @@ final class TimelineFieldHints {
         return out.stream().limit(MOST).toList();
     }
 
+    /// Said of what the call mapped, not of the index (seen in eval case 114 on Haiku, 2026-12-06: the agent told the
+    /// user the index had no object field, though it has `Object`).
+    ///
     /// @param fields The likely fields of the object or title ([#contentFields]).
-    /// @return The source's note where it gives neither, e.g. "no object or title field, so its events have nothing
-    /// to group into tasks or themes (maybe Object or Category; give one in the call's sources ({index,
-    /// object} or {index, title}))".
+    /// @return The source's note where it gives neither, e.g. "this call mapped no object or title field, so its
+    /// events have nothing to group into tasks or themes (maybe Object or Category; give one in the call's sources
+    /// ({index, object} or {index, title}))".
     static String noContent(final List<String> fields) {
-        return "no object or title field, so its events have nothing to group into tasks or themes ("
+        return "this call mapped no object or title field, so its events have nothing to group into tasks or "
+               + "themes ("
                + (fields.isEmpty()
                 ? ""
                 : "maybe " + String.join(" or ", fields) + "; ")
                + "give one in the call's sources ({index, " + callKey(InstructionRules.OBJECT_FIELD) + "} or {index, "
                + callKey(InstructionRules.TITLE_FIELD) + "}))";
+    }
+
+    /// The note of a source with no field holding the user: its likely user fields, and the other things it doesn't
+    /// map with theirs, so that one more call can give them all (seen in eval case 114 on Haiku: the user given on a
+    /// retry, then the object on another).
+    ///
+    /// @param hints The likely fields of the things not mapped, by thing ([#unmapped]).
+    /// @return e.g. "no field holding the user was found (maybe UserName); also not mapped: host (maybe Host),
+    /// object (maybe Object); give sources [{index, user, host, object}], or ## Fields lines in the AGENTS doc where
+    /// it is".
+    static String noUser(final Map<String, List<String>> hints) {
+        final List<String> user = NullSafe.list(hints.get(InstructionRules.USER_FIELD));
+        final StringBuilder sb = new StringBuilder("no field holding the user was found");
+        if (!user.isEmpty()) {
+            sb.append(" (maybe ").append(String.join(" or ", user)).append(')');
+        }
+        final List<String> things = new ArrayList<>();
+        final List<String> keys = new ArrayList<>(List.of(callKey(InstructionRules.USER_FIELD)));
+        hints.forEach((thing, fields) -> {
+            if (!InstructionRules.USER_FIELD.equals(thing)) {
+                things.add(thing + " (maybe " + String.join(" or ", fields) + ")");
+                NullSafe.consume(callKey(thing), keys::add);
+            }
+        });
+        if (!things.isEmpty()) {
+            sb.append("; also not mapped: ").append(String.join(", ", things));
+        }
+        return sb.append("; give sources [{index, ").append(String.join(", ", keys)).append("}], or ")
+                .append(things.isEmpty()
+                        ? "a ## Fields line"
+                        : "## Fields lines")
+                .append(" in the AGENTS doc where it is").toString();
     }
 
     /// @param thing A thing ([InstructionRules#USER_FIELD] and so on).

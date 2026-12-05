@@ -1318,10 +1318,13 @@ class TestActivityTimelineAnySource {
                 .containsKey("index_1_event_type"))).hasSize(1);
         assertThat(questions.forms.size()).isGreaterThanOrEqualTo(forms);
 
-        // Over MCP, no user field: refused, naming the likely one.
+        // Over MCP, no user field: refused, naming the likely one and the other things not mapped, so one more call
+        // can give them all.
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(sources), false)), mcp()).text()).contains("no field holding the user was found (maybe "
-                                                                      + "UserName;");
+                                                                      + "UserName); also not mapped: host (maybe "
+                                                                      + "Host), object (maybe Object); give sources "
+                                                                      + "[{index, user, host, object}]");
     }
 
     @Test
@@ -1379,8 +1382,8 @@ class TestActivityTimelineAnySource {
                 model(new ArrayList<>(), "{}"))).text();
 
         // Said once, its likely fields named, and the object not named again among the things not mapped.
-        assertThat(characterised).contains("no object or title field, so its events have nothing to group into "
-                                           + "tasks or themes (maybe Object",
+        assertThat(characterised).contains("this call mapped no object or title field, so its events have nothing "
+                                           + "to group into tasks or themes (maybe Object",
                 "give one in the call's sources ({index, object} or {index, title})")
                 .contains("not mapped: host (maybe Host)")
                 .doesNotContain("object (maybe Object)");
@@ -1388,8 +1391,8 @@ class TestActivityTimelineAnySource {
         assertThat(detail).doesNotContain("no object or title field").contains("object (maybe Object)");
         assertThat(given).doesNotContain("no object or title field");
         // In a chat's result, a line of the source's.
-        assertThat(inChat).contains("- Flat: no object or title field, so its events have nothing to group into "
-                                    + "tasks or themes (maybe Object");
+        assertThat(inChat).contains("- Flat: this call mapped no object or title field, so its events have "
+                                    + "nothing to group into tasks or themes (maybe Object");
     }
 
     @Test

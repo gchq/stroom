@@ -1765,8 +1765,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             if (automatic.user() == null) {
                 notes.add(new SourceNote(automatic.name(), automatic.doc().getName(), null, null, null,
                         who.person() == null
-                                ? "no field holding the user was found (" + likelyUser(automatic) + "give "
-                                  + "sources [{index, user}], or a ## Fields line in the AGENTS doc where it is)"
+                                ? TimelineFieldHints.noUser(automatic.hints())
                                 : automatic.leftOut(), null, null, List.of()));
                 continue;
             }
@@ -2206,14 +2205,6 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                         InstructionRules.USER_FIELD, userKey(field, automatic.mapping()), context))));
             }
         });
-    }
-
-    // The likely user fields of a source with none mapped, e.g. "maybe UserName; ", or nothing.
-    private static String likelyUser(final Automatic automatic) {
-        final List<String> likely = NullSafe.list(automatic.hints().get(InstructionRules.USER_FIELD));
-        return likely.isEmpty()
-                ? ""
-                : "maybe " + String.join(" or ", likely) + "; ";
     }
 
     // A field the user gave in a form: kept for the chat's later calls, with the ## Fields line to offer.

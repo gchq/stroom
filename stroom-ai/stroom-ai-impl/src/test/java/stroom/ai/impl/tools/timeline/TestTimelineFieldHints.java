@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.timeline.TimelineFields.Origin;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -84,11 +85,38 @@ class TestTimelineFieldHints {
 
     @Test
     void theNoteOfNoObjectOrTitleSaysWhatToGive() {
+        // Said of the call, not the index: eval case 114 (2026-12-06), the agent told the user the index had no
+        // object field, though it has Object.
         assertThat(TimelineFieldHints.noContent(List.of("Object", "Category"))).isEqualTo(
-                "no object or title field, so its events have nothing to group into tasks or themes (maybe "
-                + "Object or Category; give one in the call's sources ({index, object} or {index, title}))");
+                "this call mapped no object or title field, so its events have nothing to group into tasks or "
+                + "themes (maybe Object or Category; give one in the call's sources ({index, object} or {index, "
+                + "title}))");
         assertThat(TimelineFieldHints.noContent(List.of())).isEqualTo(
-                "no object or title field, so its events have nothing to group into tasks or themes (give "
-                + "one in the call's sources ({index, object} or {index, title}))");
+                "this call mapped no object or title field, so its events have nothing to group into tasks or "
+                + "themes (give one in the call's sources ({index, object} or {index, title}))");
+    }
+
+    @Test
+    void theNoteOfNoUserNamesTheOtherThingsNotMappedSoOneCallCanGiveThemAll() {
+        final Map<String, List<String>> hints = new LinkedHashMap<>();
+        hints.put(InstructionRules.USER_FIELD, List.of("UserName"));
+        hints.put(InstructionRules.HOST_FIELD, List.of("Host"));
+        hints.put(InstructionRules.OBJECT_FIELD, List.of("Object"));
+        hints.put(InstructionRules.TITLE_FIELD, List.of("WindowTitle", "Title"));
+        assertThat(TimelineFieldHints.noUser(hints)).isEqualTo(
+                "no field holding the user was found (maybe UserName); also not mapped: host (maybe Host), object "
+                + "(maybe Object), title (maybe WindowTitle or Title); give sources [{index, user, host, object, "
+                + "title}], or ## Fields lines in the AGENTS doc where it is");
+        // Only the user's.
+        assertThat(TimelineFieldHints.noUser(Map.of(InstructionRules.USER_FIELD, List.of("UserName")))).isEqualTo(
+                "no field holding the user was found (maybe UserName); give sources [{index, user}], or a ## Fields "
+                + "line in the AGENTS doc where it is");
+        // No likely user field, other things likely.
+        assertThat(TimelineFieldHints.noUser(Map.of(InstructionRules.HOST_FIELD, List.of("Host")))).isEqualTo(
+                "no field holding the user was found; also not mapped: host (maybe Host); give sources [{index, "
+                + "user, host}], or ## Fields lines in the AGENTS doc where it is");
+        assertThat(TimelineFieldHints.noUser(Map.of())).isEqualTo(
+                "no field holding the user was found; give sources [{index, user}], or a ## Fields line in the "
+                + "AGENTS doc where it is");
     }
 }
