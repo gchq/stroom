@@ -8809,6 +8809,9 @@ The checks every XSLT save makes (`TranslationDocs.createXslt` / `updateXslt`), 
 * **Returns**: `type`, `uuid`, `name`, `version`, and `matches_mapping`, `warning`, `ecs_check`, `warnings`
   (shared templates) as they apply, with the build's `next`. Or the hand-edit question (`needs_guidance`, no
   `uuid`, nothing saved).
+* **A group's indexing XSLT**: a new XSLT saved from an index plan in a build of an aggregated feed's source type
+  group is named as the group's indexing pipeline, `<feed> <group> Indexing V1.0`, whatever `name` was given
+  (decided by the user, 2026-12-05).
 * **The build's plan**: with no code and no `index_plan` for an indexing XSLT, the plan drafted in the session for
   its index, else the build's latest for it (`BuildRecords.INDEX_PLANS`), else the one kept with it; the plan saved
   becomes the build's latest (decided by the user, 2026-12-01). A new indexing XSLT (no `uuid`) takes the plan of
@@ -9952,6 +9955,13 @@ a plan of fields waits for the user to confirm that plan as it is (`draft_index_
 user 2026-12-05): an unconfirmed one is refused, the refusal giving that call as `next`; a discovery plan, adding
 fields to the build's Lucene doc, and moving the build's Elastic Index doc to another cluster don't wait.
 
+For a build of an aggregated feed's source type group, an Elastic Index doc is named `<feed> <group> V1.0`
+(`SourceTypeGroups.indexDocName`: no "Index" in the name, the version as the group's pipeline has it), whatever
+`name` the agent gave; the user may still change it in the form (decided by the user, 2026-12-05). Its indexing
+pipeline is `<feed> <group> Indexing V1.0` (`create_indexing_pipeline`), and its indexing XSLT is named as that
+pipeline (`save_xslt`), as the group's events XSLT is named as its events pipeline; the verification dashboard is
+the index doc's name with `-VERIFY` (`verify_index`). Other builds, and Lucene, are named as before.
+
 Given the name of the build's existing Lucene index doc again with a plan, it adds the plan's fields the index lacks
 instead, once the user confirms, and says to reprocess the Events through the indexing pipeline and verify again
 (seen: a field wanted after indexing couldn't be added, and the agent asked the user to add it in Stroom, or made a
@@ -9998,7 +10008,9 @@ build · Classes: `CreateIndexingPipelineTool`, `CreatePipelineTool.fromTemplate
 
 Stage 2: creates an indexing pipeline as a child of an indexing (or discovery) template, on `create_pipeline`'s
 path (`CreatePipelineTool.fromTemplate`, which `create_pipeline` uses too), so the user confirms the template and
-name in that form, the name editable. It sets the XSLT on the template's open XSLTFilter, and where it indexes: the
+name in that form, the name editable. In a build of an aggregated feed's source type group the name proposed is
+`<feed> <group> Indexing V1.0` (`SourceTypeGroups.indexingPipelineName`; decided by the user, 2026-12-05), whatever
+`name` the agent gave. It sets the XSLT on the template's open XSLTFilter, and where it indexes: the
 Lucene Index doc on the open index property, or the Elasticsearch index name (and the cluster where the template
 leaves it open, or where the Elastic Index doc's cluster differs from the template's: seen in Ask Stroom AI, the doc
 on ES_DEV and the pipeline left on the template's ES_PROD, so its index template was drafted for production). The

@@ -91,6 +91,8 @@ class SaveXsltTool extends AbstractBuiltInTool {
     // The build's index docs, whose index names say which plan a new indexing XSLT is from; none in tests that
     // make the tool themselves.
     private Provider<BuildIndexes> indexesProvider;
+    // An aggregated feed's group's indexing names; none in tests that make the tool themselves.
+    private Provider<FeedIndexDecisions> feedIndexesProvider;
 
     @Inject
     SaveXsltTool(final TranslationDocs translationDocs,
@@ -116,6 +118,13 @@ class SaveXsltTool extends AbstractBuiltInTool {
     @Inject
     void setIndexes(final Provider<BuildIndexes> indexes) {
         this.indexesProvider = indexes;
+    }
+
+    /// @param feedIndexes An aggregated feed's indexes, whose group's indexing XSLT is named as its pipeline (set by
+    ///                    injection; none in tests that make the tool themselves).
+    @Inject
+    void setFeedIndexes(final Provider<FeedIndexDecisions> feedIndexes) {
+        this.feedIndexesProvider = feedIndexes;
     }
 
     @Override
@@ -223,7 +232,13 @@ class SaveXsltTool extends AbstractBuiltInTool {
             result = translationDocs.updateXslt(call, context, uuid, code, stringArg(call, VERSION_ARG), source,
                     said, ToolArgs.flag(call, DISCARD_HAND_EDIT_ARG), TranslationArgs.handEditChoices(call));
         } else {
-            final String name = stringArg(call, NAME_ARG);
+            // An aggregated feed's group's indexing XSLT is named as its indexing pipeline, `<feed> <group> Indexing
+            // V1.0` (decided by the user, 2026-12-05), as its events XSLT is named as its events pipeline.
+            final String name = indexPlan != null && feedIndexesProvider != null && build != null
+                    ? feedIndexesProvider.get().groupIndexingNames(build)
+                            .map(FeedIndexDecisions.GroupIndexingNames::pipeline)
+                            .orElse(stringArg(call, NAME_ARG))
+                    : stringArg(call, NAME_ARG);
             if (build == null || name == null) {
                 throw new ToolRefusal("Give build and name for a new XSLT (or uuid to change one the agent "
                                       + "created).");

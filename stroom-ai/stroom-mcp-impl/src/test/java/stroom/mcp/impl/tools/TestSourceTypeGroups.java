@@ -157,6 +157,16 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aGroupsIndexingDocumentsAreNamedAfterTheFeedAndGroup() {
+        // Decided by the user (2026-12-05): no "Index" in an index doc's name, the version as the pipeline's has it.
+        assertThat(SourceTypeGroups.indexDocName("Azure-Audit-V1.0-EVENTS", "Messaging"))
+                .isEqualTo("Azure-Audit-V1.0-EVENTS Messaging V1.0");
+        assertThat(SourceTypeGroups.indexingPipelineName("Azure-Audit-V1.0-EVENTS", "Messaging"))
+                .isEqualTo("Azure-Audit-V1.0-EVENTS Messaging Indexing V1.0");
+        assertThat(SourceTypeGroups.indexingPipelineName("PEGA", "security")).isEqualTo("PEGA security Indexing V1.0");
+    }
+
+    @Test
     void aWholeTranslationsSeenSourceTypesAreTheRegistrysRowsElseTheSurveysValues() {
         final TranslationBuilds builds = Mockito.mock(TranslationBuilds.class);
         final SourceTypeRegistries registries = Mockito.mock(SourceTypeRegistries.class);

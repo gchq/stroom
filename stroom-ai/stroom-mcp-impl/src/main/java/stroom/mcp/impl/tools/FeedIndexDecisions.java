@@ -556,6 +556,18 @@ class FeedIndexDecisions {
         });
     }
 
+    /// The names an aggregated feed's source type group's indexing documents are given (decided by the user,
+    /// 2026-12-05): its index doc `<feed> <group> V1.0`, its indexing pipeline and XSLT `<feed> <group> Indexing
+    /// V1.0` ([SourceTypeGroups#indexDocName], [SourceTypeGroups#indexingPipelineName]).
+    ///
+    /// @param build A build, or null.
+    /// @return The names, for a build of an aggregated feed's source type group; empty for any other build.
+    Optional<GroupIndexingNames> groupIndexingNames(final String build) {
+        return registry(build).flatMap(registry -> scopedGroup(build, registry)
+                .map(group -> new GroupIndexingNames(SourceTypeGroups.indexDocName(registry.feed(), group),
+                        SourceTypeGroups.indexingPipelineName(registry.feed(), group))));
+    }
+
     // Each source type group has an index of its own: a name another group's index has (recorded, or chosen in this
     // build for another group) is refused, unless the user asked to share it.
     private void refuseOtherGroupsIndex(final String build,
@@ -952,5 +964,13 @@ class FeedIndexDecisions {
                     ? "no new fields"
                     : "adds " + String.join(", ", added) + " (forward only: documents indexed before don't have them)");
         }
+    }
+
+    /// The names of a source type group's indexing documents.
+    ///
+    /// @param indexDoc The index doc's name.
+    /// @param pipeline The indexing pipeline's name, which its indexing XSLT takes too.
+    record GroupIndexingNames(String indexDoc, String pipeline) {
+
     }
 }

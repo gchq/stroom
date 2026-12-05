@@ -205,7 +205,12 @@ class CreateIndexDocTool extends AbstractBuiltInTool {
         if (!FieldPlans.BACKENDS.contains(backend)) {
             throw new ToolRefusal("backend is 'lucene' or 'elasticsearch', not '" + backend + "'");
         }
-        final String proposedName = required(call, NAME_ARG);
+        // An aggregated feed's source type group: its index doc named `<feed> <group> V1.0` (decided by the user,
+        // 2026-12-05), whatever the agent passed; the user may still change it in the form.
+        final String proposedName = FieldPlan.ELASTICSEARCH.equals(backend) && feedIndexes != null
+                ? feedIndexes.get().groupIndexingNames(build).map(FeedIndexDecisions.GroupIndexingNames::indexDoc)
+                        .orElse(required(call, NAME_ARG))
+                : required(call, NAME_ARG);
         final String timeField = required(call, TIME_FIELD_ARG);
         final String volumeGroup = NullSafe.nonBlankStringElse(stringArg(call, VOLUME_GROUP_ARG),
                 DEFAULT_VOLUME_GROUP);

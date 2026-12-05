@@ -998,6 +998,25 @@ class SourceTypeGroups {
                 : name + " " + PromotionLayout.FIRST_VERSION;
     }
 
+    /// @param feed  An aggregated feed's name.
+    /// @param group One of its source type groups.
+    /// @return The name of the group's index doc: `<feed> <group>`, its version as [#pipelineName] gives it (`V1.0`
+    /// where neither holds one): never "Index" in it (decided by the user, 2026-12-05).
+    static String indexDocName(final String feed, final String group) {
+        return pipelineName(feed, group);
+    }
+
+    /// @param feed  An aggregated feed's name.
+    /// @param group One of its source type groups.
+    /// @return The name of the group's indexing pipeline, and of its indexing XSLT: `<feed> <group> Indexing`, with
+    /// ` V1.0` after it where the name holds no version of its own (decided by the user, 2026-12-05).
+    static String indexingPipelineName(final String feed, final String group) {
+        final String name = feed + " " + group + " Indexing";
+        return VersionNames.token(name, List.of(feed, group)).isPresent()
+                ? name
+                : name + " " + PromotionLayout.FIRST_VERSION;
+    }
+
     /// The name a new XSLT of a group is saved with: its pipeline's, so the two documents a group adds are named
     /// alike, whatever name the agent passed (seen in chat 185: the XSLT was saved under the agent's own name, not
     /// the group's, and create_pipeline then proposed the group's pipeline name beside it).

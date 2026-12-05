@@ -102,6 +102,8 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
     private final BuildPlan plan;
     // A build indexed one index per feed; none in tests that make the tool themselves.
     private Provider<FeedIndexes> feedIndexesProvider;
+    // An aggregated feed's group's indexing names; none in tests that make the tool themselves.
+    private Provider<FeedIndexDecisions> decisionsProvider;
 
     @Inject
     CreateIndexingPipelineTool(final CreatePipelineTool pipelines,
@@ -217,7 +219,13 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
 
     private Map<String, Object> create(final ToolCall call, final ToolCallContext context) {
         final String build = required(call, BUILD_ARG);
-        final String name = required(call, NAME_ARG);
+        // An aggregated feed's source type group: its indexing pipeline named `<feed> <group> Indexing V1.0`
+        // (decided by the user, 2026-12-05), whatever the agent passed; the user may still change it in the form.
+        final String name = decisionsProvider == null
+                ? required(call, NAME_ARG)
+                : decisionsProvider.get().groupIndexingNames(build)
+                        .map(FeedIndexDecisions.GroupIndexingNames::pipeline)
+                        .orElse(required(call, NAME_ARG));
         final String xsltUuid = required(call, XSLT_UUID_ARG);
         final String indexUuid = stringArg(call, INDEX_UUID_ARG);
         if (stringArg(call, STANDALONE_ARG) != null) {
@@ -331,6 +339,14 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
     @Inject
     void setFeedIndexes(final Provider<FeedIndexes> feedIndexes) {
         this.feedIndexesProvider = feedIndexes;
+    }
+
+    /// @param decisions An aggregated feed's shared indexing decisions, whose group's indexing pipeline is named
+    ///                  `<feed> <group> Indexing V1.0` (set by injection; none in tests that make the tool
+    ///                  themselves).
+    @Inject
+    void setDecisions(final Provider<FeedIndexDecisions> decisions) {
+        this.decisionsProvider = decisions;
     }
 
     /// A discovery pipeline of its own, the last resort where this Stroom has no discovery template at all (asked

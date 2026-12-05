@@ -174,6 +174,16 @@ class TestFeedIndexDecisions {
     }
 
     @Test
+    void theBuildsGroupsIndexingDocumentsAreNamedAfterTheFeedAndGroup() {
+        // Decided by the user (2026-12-05): the index doc `<feed> <group> V1.0`, the indexing pipeline and its XSLT
+        // `<feed> <group> Indexing V1.0`.
+        assertThat(decisions.groupIndexingNames(BUILD)).contains(new FeedIndexDecisions.GroupIndexingNames(
+                FEED + " " + MAIL + " V1.0", FEED + " " + MAIL + " Indexing V1.0"));
+        assertThat(decisions.groupIndexingNames("no-such-build")).isEmpty();
+        assertThat(decisions.groupIndexingNames(null)).isEmpty();
+    }
+
+    @Test
     void aGroupsFieldsOfItsOwnEndWithItsNameInLowerCase() {
         assertThat(FeedIndexDecisions.suffixOf("PEGA integration")).isEqualTo("pega_integration");
         assertThat(FeedIndexDecisions.suffixOf(" Mail / Audit (v2) ")).isEqualTo("mail_audit_v2");
