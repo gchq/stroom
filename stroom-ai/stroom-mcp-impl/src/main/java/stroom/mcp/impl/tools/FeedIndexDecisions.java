@@ -35,7 +35,9 @@ import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.docref.DocRef;
 import stroom.feed.shared.FeedDoc;
 import stroom.index.shared.LuceneIndexDoc;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.XsltDoc;
+import stroom.pipeline.shared.data.PipelinePropertyValue;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -52,6 +54,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -659,15 +662,7 @@ class FeedIndexDecisions {
         final Map<String, IndexChange> byIndex = new LinkedHashMap<>();
         final List<String> held = new ArrayList<>();
         final List<String> notShared = new ArrayList<>();
-        for (final Map<String, Object> doc : docs) {
-            if (!XsltDoc.TYPE.equals(doc.get("type"))) {
-                continue;
-            }
-            final Optional<FieldPlan> kept = keptPlan(String.valueOf(doc.get("uuid")));
-            if (kept.isEmpty()) {
-                continue;
-            }
-            final FieldPlan plan = kept.get();
+        for (final FieldPlan plan : keptPlans(docs)) {
             final Map<String, Object> remembered = JsonValues.mapOrEmpty(recorded.get(plan.indexName()));
             final String group = NullSafe.nonBlankStringElse(JsonValues.text(remembered.get(GROUP)), scoped);
             if (NullSafe.isBlankString(group)) {
@@ -870,6 +865,59 @@ class FeedIndexDecisions {
         }
         all.put(index, entry);
         records.rememberIndexingChoice(build, INDEX_GROUPS, all);
+    }
+
+    // The index plans the build's XSLTs keep, one an index: where several XSLTs keep a plan for the same index, the
+    // one a build pipeline runs. Seen in eval case 61 (2026-12-05): the plan saved under the indexing pipeline's new
+    // version's name, and the copy's own XSLT (renamed, run by nothing) keeping the earlier version's plan; listed
+    // after it, the unused one's plan was taken, so promotion found no new fields and the production index never
+    // gained the build's.
+    private List<FieldPlan> keptPlans(final List<Map<String, Object>> docs) {
+        final Set<String> run = runByPipelines(docs);
+        final Map<String, FieldPlan> byIndex = new LinkedHashMap<>();
+        final Set<String> fromRun = new LinkedHashSet<>();
+        for (final Map<String, Object> doc : docs) {
+            if (!XsltDoc.TYPE.equals(doc.get("type"))) {
+                continue;
+            }
+            final String uuid = String.valueOf(doc.get("uuid"));
+            final Optional<FieldPlan> kept = keptPlan(uuid);
+            if (kept.isEmpty()) {
+                continue;
+            }
+            final String index = kept.get().indexName();
+            final boolean isRun = run.contains(uuid);
+            if (isRun || !fromRun.contains(index)) {
+                byIndex.put(index, kept.get());
+            }
+            if (isRun) {
+                fromRun.add(index);
+            }
+        }
+        return List.copyOf(byIndex.values());
+    }
+
+    // The documents the build's pipelines name in their own layers (the XSLT each runs among them); none for a
+    // pipeline that can't be read.
+    private Set<String> runByPipelines(final List<Map<String, Object>> docs) {
+        final Set<String> named = new LinkedHashSet<>();
+        for (final Map<String, Object> doc : docs) {
+            if (!PipelineDoc.TYPE.equals(doc.get("type"))) {
+                continue;
+            }
+            try {
+                documentAccess.read(new DocRef(PipelineDoc.TYPE, String.valueOf(doc.get("uuid"))), PipelineDoc.class)
+                        .ifPresent(pipeline -> PipelineDocs.addedProperties(pipeline).stream()
+                                .map(property -> NullSafe.get(property.getValue(),
+                                        PipelinePropertyValue::getEntity, DocRef::getUuid))
+                                .filter(Objects::nonNull)
+                                .forEach(named::add));
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("Pipeline {} not read for its XSLT: {}", doc.get("uuid"),
+                        e.getMessage()));
+            }
+        }
+        return named;
     }
 
     private Optional<FieldPlan> keptPlan(final String xsltUuid) {

@@ -1356,6 +1356,39 @@ final class EvalScore {
         }
     }
 
+    /// Scores a later build's joined index once promoted (`source_types.index.plan_fields: true`): the index of the
+    /// group it joined holds every field of the plan its promoted indexing pipeline's XSLT keeps, so the fields the
+    /// build added reach production (seen in eval case 61, 2026-12-05: the plan added four fields, promotion said
+    /// "no new fields", and the production index never gained them).
+    ///
+    /// @param evalCase    The case.
+    /// @param planFields  The fields of the plan the build's promoted indexing XSLT keeps, or null if none was found.
+    /// @param indexFields The fields of the group's index now, or null if it wasn't found.
+    /// @param before      The fields of the group's index before the build, for the note of those it gained.
+    void scoreJoinedIndexFields(final Map<String, Object> evalCase,
+                                final List<String> planFields,
+                                final List<String> indexFields,
+                                final List<String> before) {
+        final Map<String, Object> index = maps(maps(maps(evalCase.get("expected")).get("source_types"))
+                .get("index"));
+        if (!Boolean.TRUE.equals(index.get("plan_fields"))) {
+            return;
+        }
+        if (planFields == null || indexFields == null) {
+            check("index has the plan's fields", false, planFields == null
+                    ? "no index plan found on the build's promoted indexing pipeline"
+                    : "the group's index was not found after promotion");
+            return;
+        }
+        final List<String> missing = planFields.stream().filter(field -> !indexFields.contains(field)).toList();
+        final List<String> gained = planFields.stream()
+                .filter(field -> before == null || !before.contains(field))
+                .toList();
+        check("index has the plan's fields", missing.isEmpty(), "the group's index lacks field(s) of its indexing "
+                                                                + "plan after promotion: " + missing);
+        note("the group's index gained " + gained.size() + " field(s) of the build's plan: " + gained);
+    }
+
     /// Scores a build's tool calls against the case's `expected.calls`, as the harness keeps them (a reference run's,
     /// or an agent's through Claude Code's PostToolUse hook, which posts the calls that succeeded):
     ///

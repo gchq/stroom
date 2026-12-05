@@ -720,6 +720,44 @@ class TestEvalScore {
     }
 
     @Test
+    void aJoinedIndexHasThePlansFieldsOncePromoted() {
+        // Seen in eval case 61 (2026-12-05): the plan added four fields, promotion said "no new fields", and the
+        // production index never gained them.
+        final Map<String, Object> evalCase = expecting(Map.of("source_types", Map.of(
+                "index", Map.of("fields_added", "when_needed", "plan_fields", true))));
+        final List<String> plan = List.of("StreamId", "EventTime", "FileName");
+
+        final EvalScore gained = new EvalScore("c");
+        gained.scoreJoinedIndexFields(evalCase, plan, List.of("StreamId", "EventTime", "UserId", "FileName"),
+                List.of("StreamId", "EventTime", "UserId"));
+        assertThat(gained.sourceTypes()).as("%s", gained.toMap()).isTrue();
+        assertThat(String.valueOf(gained.toMap().get("notes"))).contains("gained 1 field(s)", "FileName");
+
+        final EvalScore lacking = new EvalScore("c");
+        lacking.scoreJoinedIndexFields(evalCase, plan, List.of("StreamId", "EventTime", "UserId"),
+                List.of("StreamId", "EventTime", "UserId"));
+        assertThat(lacking.sourceTypes()).isFalse();
+        assertThat((List<String>) lacking.toMap().get("problems")).containsExactly(
+                "the group's index lacks field(s) of its indexing plan after promotion: [FileName]");
+
+        // Nothing found to score: a plain problem, never a pass.
+        final EvalScore noPlan = new EvalScore("c");
+        noPlan.scoreJoinedIndexFields(evalCase, null, List.of("StreamId"), List.of());
+        assertThat((List<String>) noPlan.toMap().get("problems")).containsExactly(
+                "no index plan found on the build's promoted indexing pipeline");
+        final EvalScore noIndex = new EvalScore("c");
+        noIndex.scoreJoinedIndexFields(evalCase, plan, null, List.of());
+        assertThat((List<String>) noIndex.toMap().get("problems")).containsExactly(
+                "the group's index was not found after promotion");
+
+        // Not asked for: not scored.
+        final EvalScore unasked = new EvalScore("c");
+        unasked.scoreJoinedIndexFields(expecting(Map.of("source_types", Map.of("index", Map.of("fields_added",
+                "when_needed")))), plan, List.of(), List.of());
+        assertThat(unasked.toMap().get("problems")).asList().isEmpty();
+    }
+
+    @Test
     void aLaterBuildThatNeverFinishedFailsWithAPlainProblem() {
         // Seen in eval case 61: the build never saved its group, so the joining source type's row was still
         // parked, with no pipeline, and scoring threw a NullPointerException.

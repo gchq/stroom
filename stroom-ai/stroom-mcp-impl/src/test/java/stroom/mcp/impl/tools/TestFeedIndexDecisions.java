@@ -23,12 +23,19 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.docref.DocRef;
 import stroom.meta.shared.Meta;
+import stroom.pipeline.shared.PipelineDoc;
+import stroom.pipeline.shared.XsltDoc;
+import stroom.pipeline.shared.data.PipelineData;
+import stroom.pipeline.shared.data.PipelineProperties;
+import stroom.pipeline.shared.data.PipelineProperty;
+import stroom.pipeline.shared.data.PipelinePropertyValue;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.BeforeEach;
@@ -241,6 +248,47 @@ class TestFeedIndexDecisions {
     }
 
     @Test
+    void promotionTakesThePlanOfTheXsltTheBuildsIndexingPipelineRuns() {
+        // Seen in eval case 61 (2026-12-05): the plan saved as the new version's indexing XSLT, and the copy's own
+        // XSLT (renamed, run by nothing) keeping the earlier version's plan, listed after it: its plan was taken,
+        // promotion said "no new fields" and the production index never gained the build's.
+        final PlannedField streamId = PlannedField.of("StreamId", "id", "@StreamId");
+        final PlannedField direction = PlannedField.of("Direction", "keyword", "EventDetail/TypeId");
+        FeedIndexes.record(state, MAIL, FEED, plan("pega-mail-events", streamId, direction),
+                Map.of("type", "Index", "uuid", "ix-mail", "name", "pega-mail-events"),
+                new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
+        final DocumentAccess documentAccess = mock(DocumentAccess.class);
+        keepsPlan(documentAccess, "x-plan", plan("pega-mail-events", streamId, direction,
+                PlannedField.of("FileName", "keyword", "EventDetail/View/File/Name")));
+        keepsPlan(documentAccess, "x-copied", plan("pega-mail-events", streamId, direction));
+        final PipelineDoc indexing = PipelineDoc.builder().uuid("p-ix").name("PEGA mail Indexing V1.1")
+                .pipelineData(new PipelineData(null, new PipelineProperties(List.of(new PipelineProperty(
+                        "xsltFilter", "xslt", new PipelinePropertyValue(new DocRef(XsltDoc.TYPE, "x-plan")))),
+                        List.of()), null, null))
+                .build();
+        when(documentAccess.read(new DocRef(PipelineDoc.TYPE, "p-ix"), PipelineDoc.class))
+                .thenReturn(Optional.of(indexing));
+        decisions = new FeedIndexDecisions(groups, mock(SourceTypeRegistries.class), streamReader,
+                mock(BuildRecords.class), mock(WriteGuard.class), documentAccess, mock(Consent.class),
+                mock(IndexFields.class), () -> mock(BuildPlan.class));
+        final List<Map<String, Object>> docs = List.of(
+                doc(PipelineDoc.TYPE, "p-ix", "PEGA mail Indexing V1.1"),
+                doc(XsltDoc.TYPE, "x-plan", "PEGA mail Indexing V1.1"),
+                doc(XsltDoc.TYPE, "x-copied", "PEGA mail Indexing V1.1 (copied code, unused)"));
+
+        final List<FeedIndexDecisions.IndexChange> changes = decisions.changes(BUILD, docs);
+
+        assertThat(changes).singleElement().satisfies(change -> {
+            assertThat(change.added()).containsExactly("FileName");
+            assertThat(change.said()).contains("adds FileName");
+        });
+
+        // With no pipeline running either, the last listed is taken, as before.
+        final List<FeedIndexDecisions.IndexChange> unrun = decisions.changes(BUILD, docs.subList(1, 3));
+        assertThat(unrun).singleElement().satisfies(change -> assertThat(change.added()).isEmpty());
+    }
+
+    @Test
     void clashesPastWhatAFormHoldsAreAskedTheFirstOneByOneAndTheRestTogether() {
         // One question a clash, uncapped: past what a form holds, the form was never shown.
         final List<PlannedField> theirs = new ArrayList<>(List.of(PlannedField.of("StreamId", "id", "@StreamId")));
@@ -329,6 +377,17 @@ class TestFeedIndexDecisions {
                 .singleElement()
                 .satisfies(field -> assertThat(field.constant()).isEqualTo("ACME"));
         assertThat(forPlan.plan().fields()).extracting(PlannedField::name).contains("Field25_pega_mail");
+    }
+
+    // An XSLT keeping an index plan, as save_xslt index_plan= keeps it.
+    private static void keepsPlan(final DocumentAccess documentAccess, final String uuid, final FieldPlan plan) {
+        when(documentAccess.read(new DocRef(XsltDoc.TYPE, uuid), XsltDoc.class)).thenReturn(Optional.of(
+                XsltDoc.builder().uuid(uuid).name(uuid).description(KeptMapping.withMapping("", "index",
+                        plan.toJson())).build()));
+    }
+
+    private static Map<String, Object> doc(final String type, final String uuid, final String name) {
+        return Map.of("type", type, "uuid", uuid, "name", name);
     }
 
     private static ToolCall call(final String arguments) {

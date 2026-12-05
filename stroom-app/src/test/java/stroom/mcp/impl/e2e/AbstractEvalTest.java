@@ -23,6 +23,8 @@ import stroom.ai.impl.UserActionRecord;
 import stroom.ai.impl.UserActions;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
+import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.query.DataSourceDocumentation;
 import stroom.ai.impl.tools.sample.SourceTypeMeta;
@@ -1989,6 +1991,60 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return snapshot;
     }
 
+    /// Scores a later build's joined index once promoted ([EvalScore#scoreJoinedIndexFields]): the fields of the plan
+    /// its indexing pipeline's XSLT keeps, against the group's index as the registry records it now.
+    ///
+    /// @param evalCase The case.
+    /// @param score    Its score.
+    /// @param registry The registry beside the feed, as [SourceTypeRegistry#read] reads it, or null.
+    /// @param group    The build's source type group.
+    /// @param indexed  What the build indexed with, or null if it never indexed.
+    /// @param setup    What the case's setup left.
+    void scoreJoinedIndexFields(final Map<String, Object> evalCase,
+                                final EvalScore score,
+                                final Map<String, Object> registry,
+                                final String group,
+                                final Indexed indexed,
+                                final Setup setup) {
+        final List<String> planFields = indexed == null
+                ? null
+                : indexPlanFields(indexed.pipeline());
+        final Map<String, Object> entry = registry == null || group == null
+                ? Map.of()
+                : NullSafe.map(FeedIndexes.indexOfGroup(registry, group));
+        final Object doc = entry.get("index_doc") instanceof final Map<?, ?> found
+                ? found.get("uuid")
+                : null;
+        final List<String> indexFields = doc == null
+                ? null
+                : luceneFields(new DocRef(LuceneIndexDoc.TYPE, String.valueOf(doc)));
+        final String before = setup.before().snapshot().getOrDefault("index", "");
+        score.scoreJoinedIndexFields(evalCase, planFields, indexFields, before.isBlank()
+                ? List.of()
+                : List.of(before.split(",")));
+    }
+
+    // The fields of the index plan the XSLT a pipeline's own layer names keeps; null where it names none keeping a
+    // plan.
+    private List<String> indexPlanFields(final String pipeline) {
+        return addedProperties(pipeline).stream()
+                .map(property -> property.get("value") instanceof final Map<?, ?> value
+                                 && value.get("entity") instanceof final Map<?, ?> entity
+                                 && XsltDoc.TYPE.equals(entity.get("type"))
+                        ? String.valueOf(entity.get("uuid"))
+                        : null)
+                .filter(Objects::nonNull)
+                .map(uuid -> KeptMapping.readMapping(readXslt(uuid).getDescription())
+                        .filter(kept -> "index".equals(kept.kind()))
+                        .map(kept -> FieldPlan.fromJson(kept.payload()).fields().stream()
+                                .map(PlannedField::name)
+                                .toList())
+                        .orElse(null))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
+
     /// The registry beside a feed promoted to [#FEEDS].
     ///
     /// @param feed The feed.
@@ -2415,6 +2471,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                         ? indexed.index()
                         : null;
                 score.scoreLaterBuild(evalCase, registry, setup.before(), snapshot(setup.built()), build, indexUsed);
+                scoreJoinedIndexFields(evalCase, score, registry, group, indexed, setup);
                 score.scoreGroupCatalogues(evalCase, setup.before().group(), group, setup.notes(),
                         notesAfter(evalCase, build, registry, group), recordedNotes(client.called().subList(firstCall,
                                 client.called().size())));

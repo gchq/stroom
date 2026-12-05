@@ -4602,7 +4602,9 @@ approve) · confirms itself · chat group build · Classes: `PromoteBuildTool`, 
 `FeedIndexDecisions`, `SourceFolders`, `PromotionTidyUp`, `PromotionUses`, `ChangedOriginals`
 
 An aggregated feed's indexes (`FeedIndexDecisions.changes`, `apply`): each indexing plan kept in the build is
-matched to its source type group and output feed (as `draft_index_mapping` recorded them in the build record's
+matched to its source type group and output feed; where several of the build's XSLTs keep a plan for the same index,
+the one a build pipeline's own layer runs is taken (a renamed copy run by nothing, keeping the earlier version's plan,
+never stands for the build's) (as `draft_index_mapping` recorded them in the build record's
 `index_groups`, else the build's scope group and its output feed). Each group has an index of its own (decided
 2026-11-14): a plan naming another group's index that `draft_index_mapping` didn't share at the user's word
 (`share_index_with`) holds the promotion, as does a plan with a field its index has otherwise (another type, or

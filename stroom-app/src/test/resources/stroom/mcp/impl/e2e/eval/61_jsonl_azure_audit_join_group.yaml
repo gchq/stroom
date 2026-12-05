@@ -57,7 +57,9 @@ expected:
       - {match: value, value: SharePoint, status: parked}
       - {match: value, value: AzureActiveDirectory, status: parked}
     passed_over: 208
-    index: {fields_added: when_needed}
+    # The plan's fields in the group's index once promoted (seen in Haiku eval run 2026-12-05: promotion took the
+    # plan an unused copied XSLT kept, said "no new fields", and the index never gained OneDrive's four).
+    index: {fields_added: when_needed, plan_fields: true}
     # Role first, then version: the group's new version promoted beside the setup's V1.0, in a version folder of
     # its own.
     layout: "/Messaging/Events/V(?!1\\.0$)\\d+(\\.\\d+)*$"
