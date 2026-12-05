@@ -95,6 +95,44 @@ class TestGroupReferences {
     }
 
     @Test
+    void aProductionPipelineTheContentIndexHasNotSeenYetIsFoundByItsDependencies() {
+        // Decided by the user 2026-12-06: the content index takes a save in a moment (seen for index surveys,
+        // 16aab8e3e3b), so the pipelines running the original are read from Stroom's dependency records too; each
+        // candidate still confirmed by its XSLT properties.
+        pipelines.xslt("copy", "ACME mail", Map.of());
+        Mockito.when(groups.groupOf(BUILD, "copy")).thenReturn(Optional.of(mail("copy")));
+        pipelines.productionPipeline("prod", "ACME ACME mail", null, PipelineLayers.layer("prod")
+                .property("translationFilter", "xslt", new DocRef(XsltDoc.TYPE, "o-mail", "ACME mail")));
+        pipelines.productionPipeline("other", "Other", null, PipelineLayers.layer("other")
+                .property("translationFilter", "xslt", new DocRef(XsltDoc.TYPE, "o-other", "Other")));
+        Mockito.when(index.containing(PipelineDoc.TYPE, "o-mail")).thenReturn(List.of());
+        Mockito.when(index.dependants(PipelineDoc.TYPE, new DocRef(XsltDoc.TYPE, "o-mail"))).thenReturn(List.of(
+                new DocRef(PipelineDoc.TYPE, "prod", "ACME ACME mail"), new DocRef(PipelineDoc.TYPE, "other",
+                        "Other")));
+
+        final List<GroupReferences.Change> changes = references.changes(BUILD, List.of(doc(XsltDoc.TYPE, "copy",
+                "ACME mail", "o-mail")));
+
+        assertThat(changes).singleElement().satisfies(change ->
+                assertThat(change.pipeline().getUuid()).isEqualTo("prod"));
+    }
+
+    @Test
+    void aPipelineFoundBothWaysGainsItsReferenceDataOnce() {
+        pipelines.xslt("copy", "ACME mail", Map.of());
+        Mockito.when(groups.groupOf(BUILD, "copy")).thenReturn(Optional.of(mail("copy")));
+        pipelines.productionPipeline("prod", "ACME ACME mail", null, PipelineLayers.layer("prod")
+                .property("translationFilter", "xslt", new DocRef(XsltDoc.TYPE, "o-mail", "ACME mail")));
+        final List<DocRef> found = List.of(new DocRef(PipelineDoc.TYPE, "prod", "ACME ACME mail"));
+        Mockito.when(index.containing(PipelineDoc.TYPE, "o-mail")).thenReturn(found);
+        Mockito.when(index.dependants(PipelineDoc.TYPE, new DocRef(XsltDoc.TYPE, "o-mail"))).thenReturn(found);
+
+        assertThat(references.changes(BUILD, List.of(doc(XsltDoc.TYPE, "copy", "ACME mail", "o-mail"))))
+                .singleElement()
+                .satisfies(change -> assertThat(change.pipeline().getUuid()).isEqualTo("prod"));
+    }
+
+    @Test
     void aPipelineRunningNoGroupGainsNothing() {
         pipelines.xslt("x1", "Acme-Events", Map.of());
         pipelines.buildPipeline("p1", "Acme-Events", null, PipelineLayers.layer("p1")

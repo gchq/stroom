@@ -30,6 +30,7 @@ import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -102,7 +103,7 @@ class GroupReferences {
             if (group.isEmpty()) {
                 continue;
             }
-            for (final DocRef pipeline : pipelineIndex.get().containing(PipelineDoc.TYPE, original)) {
+            for (final DocRef pipeline : runningOriginal(original)) {
                 if (!seen.add(pipeline.getUuid())) {
                     continue;
                 }
@@ -115,6 +116,18 @@ class GroupReferences {
             }
         }
         return out;
+    }
+
+    // The pipelines that may run the original XSLT, for the caller to confirm by their XSLT properties: those
+    // Stroom's dependency records have naming it, which hold a pipeline saved a moment ago, then those the content
+    // index has (decided by the user 2026-12-06, as IndexSurveys finds an index's pipelines since 16aab8e3e3b: the
+    // content index takes a save in a moment); each once.
+    private List<DocRef> runningOriginal(final String original) {
+        final PipelineIndex index = pipelineIndex.get();
+        final Set<DocRef> candidates = new LinkedHashSet<>(index.dependants(PipelineDoc.TYPE,
+                new DocRef(XsltDoc.TYPE, original)));
+        candidates.addAll(index.containing(PipelineDoc.TYPE, original));
+        return List.copyOf(candidates);
     }
 
     /// Adds each change's reference data to its pipeline.

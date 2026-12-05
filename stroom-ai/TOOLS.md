@@ -4660,7 +4660,9 @@ reference data each group pipeline lacks for its group's lookups (`GroupReferenc
 `references`) is listed in the review and the approval form as `pipeline_changes` and added once approved, after the
 moves (forward only: none is removed): the build's pipelines (a new one, a new version, or a working copy's
 original), and the production pipelines running a group's XSLT the build changes through a working copy (found
-through the content index, `PipelineIndex.containing`). After approval and before anything is written back or moved
+through Stroom's dependency records, `PipelineIndex.dependants`, which hold a pipeline saved a moment ago, and the
+content index, `PipelineIndex.containing`, which takes a save in a moment; each confirmed by its XSLT properties;
+2026-12-06). After approval and before anything is written back or moved
 (`SourceTypeGroups.toOriginals`), every module of the build imports the originals its working copies are written back
 over (imports rewritten by text, in the code and the kept mapping) and the registry names the originals.
 
