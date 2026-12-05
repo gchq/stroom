@@ -814,9 +814,11 @@ class TestCatalogueCheck {
         final CatalogueCheckResult inSeveral = check(catalogue(loose, onSourceType), pegaLines());
 
         assertThat(inSeveral.problems()).isEmpty();
+        // Its other condition alone recognises the same records: said as not needed (stripped when proposed).
         assertThat(inSeveral.worthALookOf("Process-Integration")).singleElement().asString()
-                .startsWith("condition on event.log_type: the build's source type field, allowed in this group of 2 "
-                            + "source types");
+                .isEqualTo("condition on event.log_type: the build's source type field, not needed in this group of "
+                           + "2 source types: its other conditions alone recognise the same 6 records, so it is left "
+                           + "out");
         assertThat(check.order()).containsExactly("Process-Integration", "Process-SOAPService");
         assertThat(said(check)).singleElement().asString().startsWith("Process-Integration#0: condition on "
                                                                       + "event.log_type: it reads the build's "
@@ -826,6 +828,54 @@ class TestCatalogueCheck {
                 "problems", "order");
         assertThat(check.toJson().get("problems")).isEqualTo(List.of(Map.of("type_id", "Process-Integration", "way",
                 0, "problem", check.problems().getFirst().problem())));
+    }
+
+    @Test
+    void aConditionOnTheSourceTypeFieldIsStrippedWhereTheOtherConditionsRecogniseTheSameRecords() {
+        // Decided by the user 2026-12-05 (eval cases 56 and 61 on Haiku: every event type Workload = X and
+        // Operation = Y, where Operation alone identified it): stripped when its way's other conditions alone
+        // recognise the same records of the group; kept where needed to tell event types apart.
+        final EventType integration = type("Process-Integration", "Integration", EventType.AGENT_KNOWLEDGE,
+                way(equalsTo("event.log_type", "Integration"), equalsTo("event.logger_name", REST)));
+        final EventType securityInfo = type("Process-SecurityInfo", "Security information",
+                EventType.AGENT_KNOWLEDGE, way(equalsTo("event.log_type", "Security"), equalsTo("event.level",
+                        "INFO")));
+        final EventType onlyByType = type("Process-Security", "Security", EventType.AGENT_KNOWLEDGE,
+                way(equalsTo("event.log_type", "Security")));
+        final CatalogueSample sample = CatalogueSample.read(READING, String.join("\n", pegaLines()), null,
+                LocalCheck.JSON_PARSER_CUT, null);
+        final Catalogue catalogue = catalogue(integration, securityInfo, onlyByType);
+
+        final CatalogueCheck.Stripped stripped = CatalogueCheck.withoutRedundantSourceTypeConditions(catalogue,
+                sample, List.of("Process-Integration", "Process-SecurityInfo", "Process-Security"));
+
+        assertThat(stripped.said()).singleElement().asString()
+                .startsWith("Process-Integration: condition on event.log_type: the build's source type field, not "
+                            + "needed");
+        assertThat(stripped.catalogue().eventTypes()).filteredOn(type -> "Process-Integration".equals(type.typeId()))
+                .singleElement()
+                .satisfies(type -> assertThat(type.recognisedBy()).containsExactly(way(equalsTo("event.logger_name",
+                        REST))));
+        // INFO is the level of other source types' records too; a way with no other condition needs it.
+        assertThat(stripped.catalogue().eventTypes()).filteredOn(type -> !"Process-Integration".equals(
+                type.typeId())).extracting(EventType::recognisedBy)
+                .containsExactly(securityInfo.recognisedBy(), onlyByType.recognisedBy());
+        final CatalogueCheckResult check = CatalogueCheck.check(stripped.catalogue(), sample, null);
+        assertThat(check.counts().get("Process-Integration").records()).isEqualTo(6);
+        assertThat(check.worthALookOf("Process-SecurityInfo")).singleElement().asString()
+                .startsWith("condition on event.log_type: the build's source type field, kept: needed in this group "
+                            + "of 2 source types, as its other conditions alone recognise ")
+                .endsWith(" more records");
+        assertThat(check.worthALookOf("Process-Security")).singleElement().asString()
+                .endsWith("kept: needed in this group of 2 source types, as its way has no other condition");
+
+        // Only the event types given; nothing in a group of one, where such a condition is refused.
+        assertThat(CatalogueCheck.withoutRedundantSourceTypeConditions(catalogue, sample,
+                List.of("Process-Security")).said()).isEmpty();
+        final Catalogue ofOne = new Catalogue(List.of(integration), null, new Catalogue.Scope(SOURCE_TYPE_FIELD,
+                List.of("Integration")));
+        assertThat(CatalogueCheck.withoutRedundantSourceTypeConditions(ofOne, sample,
+                List.of("Process-Integration")).catalogue()).isEqualTo(ofOne);
     }
 
     @Test

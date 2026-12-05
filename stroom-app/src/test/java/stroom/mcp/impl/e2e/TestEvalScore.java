@@ -1302,6 +1302,50 @@ class TestEvalScore {
     }
 
     @Test
+    void aConditionOnTheSourceTypeFieldFailsOnlyWhereTheCheckDoesNotSayItIsNeeded() {
+        // Decided by the user 2026-12-05: in a group of several source types a condition on the source type field
+        // the event type needs stays; one it doesn't need is stripped by catalogue_event_types, so one left in place
+        // that the check doesn't call needed fails.
+        final Map<String, Object> notes = catalogue();
+        notes.put("scope", Map.of("source_type_field", "event>log_type", "source_types", List.of("Integration",
+                "Security")));
+        final List<Map<String, Object>> types = (List<Map<String, Object>>) notes.get("event_types");
+        ((List<Map<String, Object>>) types.get(0).get("recognised_by")).add(Map.of("when", List.of(
+                Map.of("field", "event.log_type", "equals", "Integration"), Map.of("field", "level", "equals",
+                        "INFO"))));
+        ((List<Map<String, Object>>) types.get(1).get("recognised_by")).add(Map.of("when", List.of(
+                Map.of("field", "event.log_type", "equals", "Security"), Map.of("field", "type", "equals",
+                        "logout"))));
+        final Map<String, Object> expected = Map.of("no_condition_on_source_type_field", true);
+        final Map<String, Object> check = new LinkedHashMap<>(check(List.of()));
+        check.put("worth_a_look", List.of(
+                Map.of("type_id", "Authenticate-Logon", "way", 2, "problem", "condition on event.log_type: the "
+                                                                            + "build's source type field, kept: "
+                                                                            + "needed in this group of 2 source "
+                                                                            + "types, as its other conditions alone "
+                                                                            + "recognise 4 more records"),
+                Map.of("type_id", "Authenticate-Logoff", "way", 1, "problem", "condition on event.log_type: the "
+                                                                             + "build's source type field, not "
+                                                                             + "needed in this group of 2 source "
+                                                                             + "types: its other conditions alone "
+                                                                             + "recognise the same 1 records, so "
+                                                                             + "it is left out")));
+
+        final EvalScore score = new EvalScore("c");
+        score.scoreCatalogue(expecting(Map.of("catalogue", expected)), notes, check);
+
+        assertThat((List<String>) score.toMap().get("problems")).containsExactly(
+                "event types recognised by the source type field event>log_type where the check doesn't say it is "
+                + "needed: [Authenticate-Logoff]");
+
+        // No check to say so: each fails.
+        final EvalScore unchecked = new EvalScore("c");
+        unchecked.scoreCatalogue(expecting(Map.of("catalogue", expected)), notes, null);
+        assertThat((List<String>) unchecked.toMap().get("problems")).singleElement().asString()
+                .endsWith("[Authenticate-Logon, Authenticate-Logoff]");
+    }
+
+    @Test
     void soManyEventTypesRecognisedTwoWaysAreScoredWhateverTheirTypeIds() {
         // Seen in eval cases 30 and 67 (2026-11-20): the agent's TypeIds are its own (Start-Session for
         // Authenticate-Logon), so a case may count the event types recognised two ways instead of naming them.

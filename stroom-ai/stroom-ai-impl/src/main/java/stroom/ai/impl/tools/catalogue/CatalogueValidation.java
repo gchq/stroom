@@ -139,33 +139,6 @@ public final class CatalogueValidation {
         }
     }
 
-    /// The conditions on the build's source type field in a group of several source types: allowed there (decided by
-    /// the user, 2026-12-04: within a group the field tells its source types' records apart), and said.
-    ///
-    /// @param catalogue The catalogue.
-    /// @return A note for each such condition, by event type and way; none outside a group of several.
-    public static List<Problem> notes(final Catalogue catalogue) {
-        final Catalogue.Scope scope = catalogue.scope();
-        final List<Problem> out = new ArrayList<>();
-        if (!severalSourceTypes(scope)) {
-            return out;
-        }
-        for (final EventType type : catalogue.eventTypes()) {
-            for (int n = 0; n < type.recognisedBy().size(); n++) {
-                for (final Condition condition : type.recognisedBy().get(n).when()) {
-                    if (onSourceTypeField(scope.sourceTypeField(), condition.field())) {
-                        out.add(new Problem(type.typeId(), n, "condition on " + condition.field() + ": the build's "
-                                                              + "source type field, allowed in this group of "
-                                                              + scope.sourceTypes().size() + " source types: the "
-                                                              + "event type is recognised in the records of the "
-                                                              + "source types it names only"));
-                    }
-                }
-            }
-        }
-        return out;
-    }
-
     // Whether the scope is a group of several source types, in which a condition may test the source type field.
     private static boolean severalSourceTypes(final Catalogue.Scope scope) {
         return scope.sourceTypes().size() > 1;

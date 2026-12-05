@@ -1182,6 +1182,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (!across.isEmpty()) {
                 result.put("across_groups", across);
             }
+            if (!attempt.stripped().isEmpty()) {
+                result.put("source_type_conditions_stripped", attempt.stripped());
+            }
             // A change's recognised_by replaces the list: the ways it dropped said (eval case 140, 2026-12-03).
             final List<String> dropped = CatalogueProposals.droppedWays(calling.catalogue(), kept, proposals);
             if (!dropped.isEmpty()) {
@@ -1266,7 +1269,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final Set<Integer> left) {
         final CatalogueProposals.Applied proposed = CatalogueProposals.apply(calling.catalogue(), proposals, left,
                 GroupCatalogues.others(calling.notesNow()));
-        final CatalogueProposals.Applied reopened = new CatalogueProposals.Applied(withLeaves(proposed.catalogue(),
+        // A condition on the source type field the proposed event types don't need is left out, and said (decided by
+        // the user 2026-12-05).
+        final CatalogueCheck.Stripped stripped = CatalogueCheck.withoutRedundantSourceTypeConditions(
+                proposed.catalogue(), read.sample(), Set.copyOf(proposed.typeIds().values()));
+        final CatalogueProposals.Applied reopened = new CatalogueProposals.Applied(withLeaves(stripped.catalogue(),
                 notes.schemaOrNull(calling.context(), calling.build())), proposed.refused(), proposed.typeIds());
         final CatalogueCheckResult check = check(calling, reopened.catalogue(), read);
         // The catch-all the user confirmed stays confirmed where the change leaves no shape uncatalogued that it
@@ -1281,7 +1288,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final List<CatalogueValidation.Problem> brought = check.problems().stream()
                 .filter(problem -> !before.contains(said(problem)))
                 .toList();
-        return new Attempt(applied, check, brought);
+        return new Attempt(applied, check, brought, stripped.said());
     }
 
     // The likely culprits of problems in event types no proposal is of (decided by the user 2026-12-03): each proposal
@@ -2572,9 +2579,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     /// @param applied        The proposals applied (those left out aside).
     /// @param check          The check of the catalogue they make.
     /// @param broughtProblems The problems it has that the catalogue didn't have before.
+    /// @param stripped        The conditions on the source type field left out of the proposed event types, said.
     private record Attempt(CatalogueProposals.Applied applied,
                            CatalogueCheckResult check,
-                           List<CatalogueValidation.Problem> broughtProblems) {
+                           List<CatalogueValidation.Problem> broughtProblems,
+                           List<String> stripped) {
 
         // The problems brought, said.
         private List<String> brought() {

@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.processing.TranslationInputText;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
@@ -291,6 +292,47 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> listed = call(Map.of("build", BUILD, "stream_ids", List.of(8)), plain());
 
         assertThat(actionValues(listed)).containsExactlyEntriesOf(Map.of("login", 1));
+    }
+
+    @Test
+    void aConditionOnTheSourceTypeFieldAProposedEventTypeDoesNotNeedIsStrippedAndSaid() {
+        // Decided by the user 2026-12-05 (Haiku eval cases 56 and 61: every event type Workload = X and
+        // Operation = Y, where Operation alone identified it): in a group of several source types, stripped where the
+        // way's other conditions alone recognise the same records of the group; kept where needed.
+        Mockito.when(builds.scope(BUILD)).thenReturn(Optional.of(new SourceTypeScope(BUILD, "source", List.of(
+                new SourceTypeRows.Row("db", SourceTypeRows.VALUE, "db"),
+                new SourceTypeRows.Row("web", SourceTypeRows.VALUE, "web")), List.of("db", "web"))));
+        Mockito.when(sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(Map.of("stream 8", """
+                {"source":"db","action":"login","user":"a"}
+                {"source":"db","action":"logout","user":"a"}
+                {"source":"web","action":"logout","user":"b"}
+                {"source":"web","action":"view","user":"b"}
+                """), List.of()));
+        final Map<String, Object> logon = withKeys(type("Authenticate-Logon", "Authenticate", "high", null),
+                "action", "Logon", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "source", "equals", "db"), Map.of("field", "action", "equals", "login")))));
+        final Map<String, Object> logoff = withKeys(type("Authenticate-Logoff", "Authenticate", "high", null),
+                "action", "Logoff", "recognised_by", List.of(Map.of("when", List.of(
+                        Map.of("field", "source", "equals", "web"), Map.of("field", "action", "equals", "logout")))));
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(8), "proposals",
+                List.of(logon, logoff)), plain());
+
+        assertThat(checked).containsEntry("recorded", true);
+        assertThat(list(checked.get("source_type_conditions_stripped"))).singleElement().asString()
+                .startsWith("Authenticate-Logon: condition on source: the build's source type field, not needed");
+        final Catalogue kept = SourceNotes.catalogue(notes());
+        assertThat(kept.eventTypes()).filteredOn(type -> "Authenticate-Logon".equals(type.typeId()))
+                .singleElement()
+                .satisfies(type -> assertThat(type.recognisedBy().getFirst().when())
+                        .extracting(Condition::field).containsExactly("action"));
+        assertThat(kept.eventTypes()).filteredOn(type -> "Authenticate-Logoff".equals(type.typeId()))
+                .singleElement()
+                .satisfies(type -> assertThat(type.recognisedBy().getFirst().when())
+                        .extracting(Condition::field).containsExactly("source", "action"));
+        assertThat(String.valueOf(map(checked.get("check")).get("worth_a_look"))).contains("Authenticate-Logoff",
+                "kept: needed in this group of 2 source types, as its other conditions alone recognise 1 more "
+                + "records");
     }
 
     @Test

@@ -5984,7 +5984,10 @@ again) is checked once, kept with the reading:
   never a drop rule (2026-12-03: a lone drop rule with no conditions drops every record); a
   condition on the build's source type field, in any spelling (naming the field the survey recorded, and
   `survey_feed source_type_field=` to change it), but in a group of several source types, where it is allowed and
-  said in `worth_a_look` (2026-12-04); capture `names` not unique in the build or not as many
+  said in `worth_a_look` (2026-12-04), as needed (its way's other conditions alone recognising more of the group's
+  records, or none left) or not; one a proposed event type doesn't need (its other conditions alone recognising the
+  same records of the checked sample) is stripped as the proposal is recorded, said per event type in
+  `source_type_conditions_stripped` (`CatalogueCheck.withoutRedundantSourceTypeConditions`, 2026-12-05); capture `names` not unique in the build or not as many
   as the regex's groups; a regex not in XPath's dialect (`XPathRegex.problem`: no lookaround) or over 500 characters;
   what the type means against the event-logging schema (an action element taking Data, its Action enumeration naming
   the values allowed, and where the refused value is itself another action element's name, `Create is an action

@@ -97,7 +97,7 @@ class TestE2eLoggerDropRules extends AbstractE2eTest {
         assertThat(problemsOf(reply, DROP_RULE)).as("the drop rule not refused").isEmpty();
         assertThat(worthALookOf(reply, DROP_RULE)).as("why the drop rule is worth a look").anySatisfy(note ->
                 assertThat(String.valueOf(note)).contains("event.appender_ref", "the build's source type field",
-                        "allowed in this group of 4 source types"));
+                        "kept: needed in this group of 4 source types", "its way has no other condition"));
     }
 
     // B, a feed of one source: the drop rule's condition on the appender inside the held event, recorded but worth

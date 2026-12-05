@@ -46,6 +46,7 @@ import stroom.util.shared.NullSafe;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -183,6 +184,55 @@ public final class CatalogueCheck {
                                              final Drafted drafted,
                                              final Set<String> longFields) {
         return new Run(catalogue, new RecordIndex(sample), schema, drafted, longFields).result();
+    }
+
+    /// The event types given with their conditions on the build's source type field left out where they aren't
+    /// needed, in a group of several source types (decided by the user, 2026-12-05): a way's conditions on the field
+    /// are stripped when its other conditions alone recognise the same records among the scope's (the group's)
+    /// records. One needed to tell event types apart (its other conditions recognising more records without it, or
+    /// none left without it) is kept. Seen in eval cases 56 and 61 on Haiku: every event type `Workload = X` and
+    /// `Operation = Y`, where Operation alone identified it. Nothing is stripped in a group of one (such a condition
+    /// is refused there) or from a type not given.
+    ///
+    /// @param catalogue The catalogue.
+    /// @param sample    The scope's records, as processing reads them.
+    /// @param typeIds   The event types to look at (those just proposed).
+    /// @return The catalogue with the conditions stripped, and what was stripped, said per event type.
+    public static Stripped withoutRedundantSourceTypeConditions(final Catalogue catalogue,
+                                                               final CatalogueSample sample,
+                                                               final Collection<String> typeIds) {
+        if (catalogue.scope().sourceTypes().size() < 2 || typeIds.isEmpty()) {
+            return new Stripped(catalogue, List.of());
+        }
+        final Run run = new Run(catalogue, new RecordIndex(sample), null, Drafted.NONE);
+        final List<EventType> types = new ArrayList<>();
+        final List<String> said = new ArrayList<>();
+        for (final EventType type : catalogue.eventTypes()) {
+            if (!typeIds.contains(type.typeId())) {
+                types.add(type);
+                continue;
+            }
+            final List<Way> ways = new ArrayList<>();
+            final List<String> stripped = new ArrayList<>();
+            for (final Way way : type.recognisedBy()) {
+                final SourceTypeNeed need = run.sourceTypeNeed(way);
+                if (need != null && need.redundant()) {
+                    ways.add(need.without());
+                    stripped.add(need.said());
+                } else {
+                    ways.add(way);
+                }
+            }
+            if (stripped.isEmpty()) {
+                types.add(type);
+            } else {
+                types.add(type.withRecognisedBy(ways));
+                said.add(type.typeId() + ": " + String.join("; ", stripped));
+            }
+        }
+        return said.isEmpty()
+                ? new Stripped(catalogue, List.of())
+                : new Stripped(catalogue.withEventTypes(types), said);
     }
 
     /// Whether a condition's verdict on a value can depend on what lies past processing's string cut (decided by
@@ -575,7 +625,7 @@ public final class CatalogueCheck {
             final Map<String, CatalogueCheckResult.Typing> typing = new LinkedHashMap<>();
             final List<Problem> worthALook = new ArrayList<>();
             heldCuts.forEach(cut -> worthALook.add(new Problem(cut.typeId(), cut.way(), cutSaid(cut))));
-            worthALook.addAll(CatalogueValidation.notes(catalogue));
+            worthALook.addAll(sourceTypeNotes());
             if (schema != null) {
                 placements(problems, unplaced, notChecked, typing, worthALook);
                 worthALook.addAll(verbsOtherThanWritten(types, schema));
@@ -586,6 +636,57 @@ public final class CatalogueCheck {
                     distinct(problems), distinct(notChecked),
                     CatalogueOrder.ordered(types).stream().map(EventType::typeId).toList(), distinct(unplaced),
                     typing, distinct(worthALook), heldCuts);
+        }
+
+        // The conditions on the build's source type field in a group of several source types: allowed there (decided
+        // by the user, 2026-12-04: within a group the field tells its source types' records apart), each said as
+        // needed (its way's other conditions alone recognising more records, or none left without it) or not.
+        private List<Problem> sourceTypeNotes() {
+            final List<Problem> out = new ArrayList<>();
+            if (catalogue.scope().sourceTypes().size() < 2) {
+                return out;
+            }
+            for (final EventType type : types) {
+                for (int n = 0; n < type.recognisedBy().size(); n++) {
+                    final SourceTypeNeed need = sourceTypeNeed(type.recognisedBy().get(n));
+                    if (need != null) {
+                        out.add(new Problem(type.typeId(), n, need.said()));
+                    }
+                }
+            }
+            return out;
+        }
+
+        // Whether a way needs its conditions on the source type field: null for a way with none.
+        private SourceTypeNeed sourceTypeNeed(final Way way) {
+            final List<Condition> on = way.when().stream().filter(c -> onSourceType.test(c.field())).toList();
+            if (on.isEmpty()) {
+                return null;
+            }
+            final List<Condition> others = way.when().stream().filter(c -> !onSourceType.test(c.field())).toList();
+            final String fields = String.join(", ", on.stream().map(Condition::field).distinct().toList());
+            final String group = "this group of " + catalogue.scope().sourceTypes().size() + " source types";
+            final String head = "condition on " + fields + ": the build's source type field, ";
+            // A capture name names a matches condition's groups: one on the field stays with its way.
+            final boolean namesIt = !way.names().isEmpty() && on.stream().anyMatch(c -> c.matches() != null);
+            if (others.isEmpty() || namesIt) {
+                return new SourceTypeNeed(false, way, head + "kept: needed in " + group + ", as "
+                                                      + (others.isEmpty()
+                        ? "its way has no other condition"
+                        : "its regex's capture names name it"));
+            }
+            final Way without = new Way(others, way.names());
+            final BitSet with = way(way);
+            final BitSet alone = way(without);
+            final boolean same = with.equals(alone) && possible(way).equals(possible(without));
+            if (same) {
+                return new SourceTypeNeed(true, without, head + "not needed in " + group + ": its other "
+                                                         + "conditions alone recognise the same " + with.cardinality()
+                                                         + " records, so it is left out");
+            }
+            final int more = Math.max(0, alone.cardinality() - with.cardinality());
+            return new SourceTypeNeed(false, way, head + "kept: needed in " + group + ", as its other conditions "
+                                                  + "alone recognise " + more + " more records");
         }
 
         // An event type's count: the records it surely recognises, less those the mapping's own drop_when drops
@@ -1833,6 +1934,28 @@ public final class CatalogueCheck {
     // records it is cut or near the cut on, of them those where the condition goes otherwise than read whole, and
     // whether it holds on them as cut.
     private record CutFound(String kind, String held, int records, int decided, boolean holdsOnCut) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A catalogue with its unneeded conditions on the source type field stripped
+    /// ([#withoutRedundantSourceTypeConditions]).
+    ///
+    /// @param catalogue The catalogue, as stripped.
+    /// @param said      What was stripped, one entry per event type; none where nothing was.
+    public record Stripped(Catalogue catalogue, List<String> said) {
+
+        /// Copies the list.
+        public Stripped {
+            said = List.copyOf(said);
+        }
+    }
+
+    // Whether a way needs its conditions on the source type field: the way without them, and what is said of them.
+    private record SourceTypeNeed(boolean redundant, Way without, String said) {
 
     }
 }
