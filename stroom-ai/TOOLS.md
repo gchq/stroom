@@ -8025,7 +8025,10 @@ records in the sample (severity, names, addresses kept), then takes what the cat
   `<Folder><Id/><Path/><Data Name="FolderItems">...</Data></Folder>`, each folder holding its own items), in the
   first group's element that does when several groups place the array; the generator puts the Data in its place in
   the element's content. Where none does (a Search's `Query/Advanced/Term`), or the schema couldn't be read, they are
-  one Data group over the same array at the action element, matched to the items only by position. The draft's own Data groups over arrays of objects write such inner lists the same way (they were
+  one Data group over the same array at the action element, matched to the items only by position. An old/new list
+  inside the items of a group in an Update's Before or After is not among them: the snapshots write it, a Data per
+  property of each side with its JSON text unwrapped (2026-12-06, eval case 76: the targets' `modifiedProperties`
+  were also written raw, `["Sam T"]`, in a Data group at the Update). The draft's own Data groups over arrays of objects write such inner lists the same way (they were
   only named in a "Not drafted" note, which now names only those left out: an old/new list, a list deeper down).
 
 With variants (mixed lines, alternatives, a saved converter), a way goes into the variants whose sampled records it

@@ -736,13 +736,15 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         }
     }
 
-    // Why a catalogued event can't be its action element; the notes are followed unchecked rather than not at all
-    // when the schema can't be read.
+    // Why a catalogued event can't be its action element, and which elements take Data; the notes are followed
+    // unchecked rather than not at all when the schema can't be read. Only for a catalogue's notes (their
+    // event_types: checked for the notes' old `events`, which record_source_notes no longer keeps, it was never made,
+    // seen in eval case 76 2026-12-06, an item's other keys at the action element though its element takes Data).
     private DetailCheck detailCheck(final ToolCallContext context,
-                                                 final String build,
-                                                 final Map<String, Object> sourceNotes,
-                                                 final String version) {
-        if (sourceNotes == null || !(sourceNotes.get("events") instanceof final List<?> events) || events.isEmpty()) {
+                                    final String build,
+                                    final Map<String, Object> sourceNotes,
+                                    final String version) {
+        if (SourceNotes.catalogue(sourceNotes) == null) {
             return null;
         }
         try {

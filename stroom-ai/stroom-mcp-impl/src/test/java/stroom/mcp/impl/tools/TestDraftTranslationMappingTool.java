@@ -977,6 +977,38 @@ class TestDraftTranslationMappingTool {
     }
 
     @Test
+    void aPlacedGroupsOtherItemKeysAreDataInsideEachItemsElement() {
+        // Decided by the user 2026-12-05: an item's keys no rule reads are Data inside its own element where the
+        // schema lets it hold Data. The schema's check wasn't made for a catalogue's notes (seen in eval case 76,
+        // 2026-12-06: a group of the targets' keys at the action element), so they were never put inside.
+        final String folders = """
+                {"time": "2026-11-01T10:00:00Z", "op": "MailItemsAccessed", "usr": "jo", "event": {"Folders": \
+                [{"Id": "AAMk1", "Owner": "jo"}, {"Id": "AAMk2", "Owner": "al"}]}}
+                {"time": "2026-11-01T10:01:00Z", "op": "MailItemsAccessed", "usr": "al", "event": {"Folders": \
+                [{"Id": "AAMk3", "Owner": "al"}]}}
+                """;
+        final String types = "{\"type_id\": \"View-MailItems\", \"title\": \"View mail\", \"event_detail\": "
+                             + "\"View\", \"recognised_by\": [{\"when\": [{\"field\": \"op\", \"equals\": "
+                             + "\"MailItemsAccessed\"}]}], \"placements\": [{\"path\": \"Folder\", \"for_each\": "
+                             + "{\"array\": \"event.Folders\"}, \"fields\": [{\"path\": \"Id\", \"field\": \"Id\", "
+                             + "\"item\": true}]}], \"status\": \"confirmed\"}";
+        final String uuid = world.inBuild("acme-v1", DocumentationDoc.TYPE, "Acme - Source notes").getUuid();
+        world.world.docs.put(uuid, DocumentationDoc.builder().uuid(uuid).name("Acme - Source notes").version("v0")
+                .data("# Acme source notes\n\n<!-- stroom-mcp source notes\n{\"source\": \"Acme\", "
+                      + "\"fields\": [], \"catalogues\": [{\"event_types\": [" + types + "], \"catch_all\": "
+                      + "{\"status\": \"confirmed\"}, \"confirming\": {\"reading\": {\"input\": \"json\", "
+                      + "\"json_layout\": \"lines\"}}}]}\n-->\n")
+                .build());
+
+        final Map<String, Object> draft = world.call(tool, Map.of("samples", Map.of("mail.json", folders),
+                "build", "acme-v1"));
+
+        final String mapping = ToolJson.dumps(draft.get("mapping"));
+        assertThat(mapping).contains("\"path\": \"Data\", \"data_name\": \"Owner\", \"field\": \"Owner\"")
+                .doesNotContain("\"path\": \"EventDetail/View/Data\", \"data_name\": \"event.Folders\"");
+    }
+
+    @Test
     void aCatalogueReadingWholeRecordsDraftsWholeRecords() {
         notes("confirmed", "confirmed");
 
