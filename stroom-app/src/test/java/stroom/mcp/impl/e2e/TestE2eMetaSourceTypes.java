@@ -137,7 +137,7 @@ class TestE2eMetaSourceTypes extends AbstractE2eTest {
                 "build", build));
         dump("draft_translation_mapping", draft);
         // Drafted from the controllers' parts alone.
-        assertThat(map(draft, "scope")).containsEntry("records_in_scope", (int) directoryRecords);
+        assertThat(map(draft, "scope")).containsEntry("records_read_in_scope", (int) directoryRecords);
         final Map<String, Object> saved = agreed("build_translation_xslt", args("build", build, "feeds",
                 List.of(FEED), "group", "Directory", "source_types", List.of("AD DS"), "schema_version", VERSION,
                 "stream_ids", streams, "mapping", withRules(map(draft, "mapping"))));

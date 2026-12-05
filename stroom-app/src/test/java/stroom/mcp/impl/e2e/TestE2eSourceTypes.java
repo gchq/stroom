@@ -254,7 +254,7 @@ class TestE2eSourceTypes extends AbstractE2eTest {
         final Map<String, Object> draft = json("draft_translation_mapping", args("stream_ids", streams, "build",
                 build));
         dump("draft_translation_mapping through the scope", draft);
-        assertThat(number(map(draft, "scope").get("records_in_scope"))).isEqualTo(count(firstText, scope)
+        assertThat(number(map(draft, "scope").get("records_read_in_scope"))).isEqualTo(count(firstText, scope)
                                                                               + count(secondText, scope) + inScope);
         assertThat(jsonOf(draft.get("mapping"))).doesNotContain(OUT_OF_SCOPE.toArray(String[]::new))
                 .doesNotContain("soapenv", "Executing query");

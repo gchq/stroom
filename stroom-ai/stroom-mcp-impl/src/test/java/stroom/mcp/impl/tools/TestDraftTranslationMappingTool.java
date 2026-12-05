@@ -613,7 +613,7 @@ class TestDraftTranslationMappingTool {
 
         final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7), "build", "acme-v1"));
 
-        assertThat((Map<String, Object>) draft.get("scope")).containsEntry("records_in_scope", 8)
+        assertThat((Map<String, Object>) draft.get("scope")).containsEntry("records_read_in_scope", 8)
                 .containsEntry("records_left_out", Map.of("web", 8));
         assertThat(ToolJson.dumps(draft.get("mapping"))).contains("select", "update").doesNotContain("\"get\"",
                 "\"post\"", "\"field\": \"path\"");

@@ -8003,8 +8003,9 @@ sample streams through it (`SampleStreamTexts.inScope`): each text split into it
 types left out as they are read (by the source type field and the scope's rows, the first match winning, never by a
 pattern over the text), the rest written back in the text's format; a text of none of the scope's records is left
 out, one that can't be read record by record (XML, text) kept whole and said so, and a sample of none refused. The
-result's `scope` says what was kept and left out (`build`, `source_types`, `field`, `records_in_scope`,
-`records_left_out` by source type, `note`). So the rules drafted are the scope's; the plan's call gives
+result's `scope` says what was kept and left out (`build`, `source_types`, `field`, `records_read_in_scope`,
+`records_left_out` by source type, `records_read`, `note`): counts of the records read, not the streams' totals
+(renamed from `records_in_scope` 2026-12-05, which chat 211's agent told the user as the streams' records). So the rules drafted are the scope's; the plan's call gives
 `build` for such a build.
 
 The user chooses the event-logging version first (`EventVersions.target`), before anything is read. The draft is
@@ -8369,8 +8370,9 @@ sample streams through it (`SampleStreamTexts.inScope`): each text split into it
 types left out as they are read (by the source type field and the scope's rows, the first match winning, never by a
 pattern over the text), the rest written back in the text's format; a text of none of the scope's records is left
 out, one that can't be read record by record (XML, text) kept whole and said so, and a sample of none refused. The
-result's `scope` says what was kept and left out (`build`, `source_types`, `field`, `records_in_scope`,
-`records_left_out` by source type, `note`). So the sample check is of the scope's records, the survey's
+result's `scope` says what was kept and left out (`build`, `source_types`, `field`, `records_read_in_scope`,
+`records_left_out` by source type, `records_read`, `note`): counts of the records read, not the streams' totals
+(renamed from `records_in_scope` 2026-12-05, which chat 211's agent told the user as the streams' records). So the sample check is of the scope's records, the survey's
 records further in too.
 
 **Source type groups** (`group`, `source_types`; `SourceTypeGroups`, `SourceTypeModule`, `HelpersXslt`,

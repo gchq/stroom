@@ -65,6 +65,9 @@ class SampleStreamTexts {
 
     /// The most parts of a stream read, as survey_feed reads at most.
     static final int MAX_PARTS = 20;
+    /// The key of a scope's count of the records of its source types among those read ([#inScope]): the sample's,
+    /// not the streams' totals.
+    static final String RECORDS_READ_IN_SCOPE = "records_read_in_scope";
 
     private final StreamReader streamReader;
     private final DocumentAccess documentAccess;
@@ -310,13 +313,18 @@ class SampleStreamTexts {
         said.put("build", scope.build());
         said.put(SourceTypeScope.SOURCE_TYPES, scope.signature());
         said.put("field", scope.field());
-        said.put("records_in_scope", records);
+        // Counts of what was read, not of the streams (seen in chat 211: records_in_scope, read as the streams'
+        // records, was told the user as "1,444 records across the two streams"); a stream's records are known only
+        // where it was read whole, which a sample seldom is.
+        said.put(RECORDS_READ_IN_SCOPE, records);
         said.put("records_left_out", leftOut);
+        said.put("records_read", records + leftOut.values().stream().mapToInt(Integer::intValue).sum());
         said.put("note", "Read through the build's scope: only records of " + scope.said() + " (by '"
                          + scope.field() + "') are in the sample; the others were left out as they were read"
                          + (scope.byPart()
                 ? " (each part kept or left out whole, by its stream meta attribute)"
-                : "") + ", so the event types and rules here are the scope's.");
+                : "") + ", so the event types and rules here are the scope's. The counts are of the records read "
+                         + "(the sample, as far as it was read), not the streams' totals.");
         final List<Cut> cut = texts.cut().stream().filter(part -> kept.containsKey(part.name())).toList();
         return new Scoped(new Texts(kept, notes, cut, texts.skipped()), said);
     }

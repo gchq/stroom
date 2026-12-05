@@ -76,8 +76,13 @@ class TestSampleStreamTexts {
         assertThat(scoped.texts().cut()).extracting(SampleStreamTexts.Cut::name).containsExactly("stream 1");
         assertThat(scoped.texts().notes()).contains("a note").anySatisfy(note -> assertThat(note)
                 .startsWith("stream 3 can't be read record by record"));
-        assertThat(scoped.said()).containsEntry("records_in_scope", 1)
-                .containsEntry("records_left_out", Map.of("web", 2));
+        // Counts of what was read, said so (chat 211: the count read as the streams' records).
+        assertThat(scoped.said()).containsEntry(SampleStreamTexts.RECORDS_READ_IN_SCOPE, 1)
+                .containsEntry("records_left_out", Map.of("web", 2))
+                .containsEntry("records_read", 3)
+                .doesNotContainKey("records_in_scope");
+        assertThat(String.valueOf(scoped.said().get("note"))).contains("The counts are of the records read",
+                "not the streams' totals");
     }
 
     @Test
@@ -109,7 +114,7 @@ class TestSampleStreamTexts {
                 directory);
 
         assertThat(scoped.texts().texts()).containsOnlyKeys("stream 9 part 0");
-        assertThat(scoped.said()).containsEntry("records_in_scope", 2).containsEntry("records_left_out",
+        assertThat(scoped.said()).containsEntry("records_read_in_scope", 2).containsEntry("records_left_out",
                 Map.of(SourceTypeScope.UNMATCHED, 2));
         assertThat(String.valueOf(scoped.said().get("note"))).contains("left out whole");
         assertThat(SampleStreamTexts.partOf("stream 9 part 2")).hasValueSatisfying(part -> {
