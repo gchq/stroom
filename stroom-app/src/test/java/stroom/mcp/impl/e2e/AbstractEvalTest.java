@@ -2306,6 +2306,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             final Map<String, Object> noted = new LinkedHashMap<>((Map<String, Object>) notes);
             noted.put("build", build);
             agreed("record_source_notes", noted);
+        } else if (evalCase.get("source_docs") instanceof final String docs && !docs.isBlank()) {
+            // The vendor's documentation the user gave, kept as an agent keeps it before cataloguing from it: event
+            // types of basis documentation are refused while the build keeps none (decided by the user, 2026-12-05).
+            agreed("record_source_notes", args("build", build, "source", evalCase.get("name"), "summary",
+                    evalCase.get("name"), "documents", List.of(Map.of("title", "Vendor documentation", "text",
+                            docs))));
         }
         if (CATALOGUES) {
             confirmCatalogue(evalCase, score, build, raws, (Map<String, Object>) reference.get("mapping"));
