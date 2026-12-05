@@ -22,6 +22,7 @@ import stroom.ai.impl.tools.NulDelimitedFixtures;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DataNames;
+import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.MappingCompaction;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -1416,6 +1417,46 @@ class TestDraftMapping extends DraftFixtures {
 
     private static Map<String, Object> timeEntry(final Map<String, Object> draft) {
         return common(draft).get("EventTime/TimeCreated");
+    }
+
+    @Test
+    void w3cFieldNamesWithParenthesesAreFieldsTheMappingReads() {
+        // Seen in the agent eval (case 39, 2026-12-06): a W3C extended log's columns cs(Referer), rs(Content-Type)
+        // and cs(User-Agent) were refused by the draft's own mapping as expressions, not input fields.
+        final String w3c = """
+                #Software: SGOS 6.7.5.12
+                #Fields: date time c-ip cs-username s-ip sc-status cs(Referer) rs(Content-Type) cs(User-Agent)
+                2026-10-11 08:00:00 10.0.0.1 alice 10.9.0.1 200 - text/html "Mozilla/5.0 (X11)"
+                2026-10-11 08:00:01 10.0.0.2 bob 10.9.0.1 403 https://example.com/ text/html curl/8.0
+                2026-10-11 08:00:02 10.0.0.3 carol 10.9.0.1 200 - application/json "Mozilla/5.0 (X11)"
+                """;
+        final Map<String, Object> drafted = draft(w3c, "Proxy", "Proxy", "Test");
+        final Map<String, Object> mapping = decided(DraftFixtures.mappingOf(drafted));
+        // The device the log names nowhere, as the agent gives it.
+        final List<Map<String, Object>> common = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        common.add(map("path", "EventSource/Device/HostName", "value", "proxy01"));
+        mapping.put("common", common);
+        final TranslationMapping model = TranslationMapping.fromJson(mapping);
+
+        assertThat(model.everyEntry()).extracting(FieldMapping::field)
+                .contains("cs(Referer)", "rs(Content-Type)", "cs(User-Agent)");
+        final XsltGenerator.Generated generated = XsltGenerator.generate(model, DraftFixtures.SCHEMA, "4.1.0");
+        assertThat(generated.problems()).isEmpty();
+        assertThat(generated.xslt()).contains("'cs(User-Agent)'", "'rs(Content-Type)'");
+        final List<Object> records = new ArrayList<>(LocalCheck.sampleRecords(model, w3c,
+                SplitterSpec.fromMap(JsonValues.map(drafted.get("splitter")))).records());
+        assertThat(records).hasSize(3);
+        final Map<String, Object> checked = LocalCheck.checkMapping(model, records);
+        assertThat(JsonValues.strings(checked.get("problems"))).isEmpty();
+        assertThat(JsonValues.strings(checked.get("warnings"))).noneMatch(warning -> warning.contains("cs("));
+
+        // A name written so that no record has (a made-up function's call) is refused by the sample check.
+        common.add(map("path", "EventSource/User/Name", "field", "lower(cs-username)"));
+        mapping.put("common", common);
+        final TranslationMapping madeUp = TranslationMapping.fromJson(mapping);
+        assertThat(JsonValues.strings(LocalCheck.checkMapping(madeUp, records).get("problems"))).singleElement()
+                .asString().startsWith("field 'lower(cs-username)' (used for EventSource/User/Name) is in none of "
+                                       + "the 3 sample records, so it is an expression, not an input field");
     }
 
     @Test

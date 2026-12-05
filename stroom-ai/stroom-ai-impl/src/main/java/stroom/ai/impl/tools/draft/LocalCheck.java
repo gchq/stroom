@@ -2121,6 +2121,13 @@ public final class LocalCheck {
                                  + "of every event of the sample");
                     return;
                 }
+                if (MappingFacts.namedLikeCall(name)) {
+                    // Written like a call and no record's field (W3C's cs(Referer) is one, a made-up lower(x) isn't):
+                    // an expression, as the mapping's own check refuses a call of an XPath function.
+                    problems.add("field '" + name + "' (used for " + used.getFirst() + ") is in none of the "
+                                 + pool.size() + " " + what + ", so it " + MappingFacts.EXPRESSION);
+                    return;
+                }
                 final List<String> close = seen.isEmpty()
                         ? List.of()
                         : CloseMatches.closeMatches(name, seen, 3, 0.6);

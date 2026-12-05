@@ -42,6 +42,20 @@ class TestCondition {
                 "contains", "fault"));
     }
 
+    // Agent eval case 39 (2026-12-06): a W3C extended log's cs(User-Agent) was refused as an expression.
+    @Test
+    void aW3cFieldNamedLikeACallIsAFieldButACallOfAnXPathFunctionIsNot() {
+        final Condition w3c = Condition.fromJson(Map.of("field", "cs(User-Agent)", "contains", "curl"));
+        assertThat(w3c.field()).isEqualTo("cs(User-Agent)");
+
+        for (final String expression : List.of("upper-case(user)", "concat(a, b)", "cs(User-Agent)[1]")) {
+            assertThatThrownBy(() -> Condition.fromJson(Map.of("field", expression, "contains", "curl")))
+                    .as(expression)
+                    .isInstanceOf(MappingValidationException.class)
+                    .hasMessageContaining("is an expression, not an input field");
+        }
+    }
+
     // Chat 194: all 11 catalogue proposals had their conditions written as "evt=logon" and were refused with only
     // "Input should be a valid dictionary or instance of Condition"; the agent had to read the mapping guide.
     @Test

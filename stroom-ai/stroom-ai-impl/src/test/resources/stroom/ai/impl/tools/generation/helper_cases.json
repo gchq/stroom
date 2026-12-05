@@ -1402,6 +1402,90 @@
   "result": null
  },
  {
+  "call": "function_call",
+  "args": [
+   "cs(Referer)"
+  ],
+  "result": null
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "rs(Content-Type)"
+  ],
+  "result": null
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "cs(User-Agent)"
+  ],
+  "result": null
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "x-cs(X-Forwarded-For)"
+  ],
+  "result": null
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "upper-case(user)"
+  ],
+  "result": "is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself."
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "string(user)"
+  ],
+  "result": "is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself."
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "text(user)"
+  ],
+  "result": "is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself."
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "integer(count)"
+  ],
+  "result": "is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself."
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "concat(user, host)"
+  ],
+  "result": "is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself."
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "cs(Referer)[1]"
+  ],
+  "result": "is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself."
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "fn:cs(Referer)"
+  ],
+  "result": "is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself."
+ },
+ {
+  "call": "function_call",
+  "args": [
+   "extract(message)"
+  ],
+  "result": "is a function call, not an input field. To take values out of a text field with a regular expression, add an entry to the mapping's extract list, {\"field\": \"<the text field>\", \"regex\": \"<one group per value>\", \"names\": [\"<a name per group>\"]}, and use those names as fields."
+ },
+ {
   "call": "action_free",
   "args": [
    "EventDetail/Network/Deny/Source/Device"

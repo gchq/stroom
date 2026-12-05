@@ -33,6 +33,24 @@ class TestFieldMapping extends XsltRuns {
     private static final String LONG = "abcdefghij".repeat(30);
 
     @Test
+    void aW3cFieldNamedLikeACallIsReadAsAFieldInFieldAnyOfAndJoin() {
+        // Agent eval case 39 (2026-12-06): the draft's own Data entries for cs(Referer) and the like were refused.
+        assertThat(FieldMapping.fromJson(json("""
+                {"path": "EventDetail/Network/Deny/Data", "data_name": "Referer", "field": "cs(Referer)"}"""))
+                .field()).isEqualTo("cs(Referer)");
+        assertThat(FieldMapping.fromJson(json("""
+                {"path": "EventDetail/Description", "any_of": ["sc(Content-Type)", "rs(Content-Type)"]}"""))
+                .anyOf()).containsExactly("sc(Content-Type)", "rs(Content-Type)");
+        assertThat(FieldMapping.fromJson(json("""
+                {"path": "EventDetail/Description", "join": ["cs-method", "cs(Host)"], "separator": " "}"""))
+                .join()).containsExactly("cs-method", "cs(Host)");
+        assertThatThrownBy(() -> FieldMapping.fromJson(json("""
+                {"path": "EventDetail/Description", "field": "lower-case(cs(Referer))"}""")))
+                .isInstanceOf(MappingValidationException.class)
+                .hasMessageContaining("is an expression, not an input field");
+    }
+
+    @Test
     void maxLengthIsReadAndWrittenBack() {
         final FieldMapping entry = FieldMapping.fromJson(json("""
                 {"path": "EventDetail/Send/Data", "data_name": "body", "field": "event.Body.Content",

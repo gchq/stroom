@@ -18391,7 +18391,61 @@
    ]
   },
   "result": {
-   "error": "MappingValidationException: 3 validation errors for TranslationMapping\nevents.0.fields.14\n  Value error, 'EventDetail/Unknown/Data': field 'cs(Referer)' is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself. [type=value_error]\nevents.0.fields.18\n  Value error, 'EventDetail/Unknown/Data': field 'rs(Content-Type)' is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself. [type=value_error]\nevents.0.fields.24\n  Value error, 'EventDetail/Unknown/Data': field 'cs(User-Agent)' is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, or name the input field itself. [type=value_error]"
+   "splitter": {
+    "kind": "delimited",
+    "delimiter": " ",
+    "header": true,
+    "quote": "\"",
+    "comment_prefix": "#",
+    "header_directive": "#Fields:",
+    "directives": [
+     "#Software:",
+     "#Version:",
+     "#Start-Date:",
+     "#Date:",
+     "#Remark:"
+    ]
+   },
+   "note": null,
+   "records": 144,
+   "check": {
+    "records": 144,
+    "problems": [
+     "[other] (the rule for records no other rule matches) writes EventDetail/Unknown for 144 of the 144 sample records: cs-username: guest, jsmith, admin, jbloggs; cs-auth-group: Guests, Employees, Administrators; x-exception-id: policy_denied; sc-filter-result: DENIED, OBSERVED; s-action: TCP_DENIED, TCP_HIT, TCP_NC_MISS; cs-method: POST, GET; e.g. #Remark: \"4111140007 \"proxy01\" \"192.168.1.10\" \"main\"\". Give them rules with the action elements these values describe; only if none fits, set allow_unknown on this rule to the reason, which the user confirms."
+    ],
+    "warnings": [],
+    "fields_seen": [
+     "#Software",
+     "#Version",
+     "#Start-Date",
+     "#Date",
+     "#Remark",
+     "date",
+     "time",
+     "time-taken",
+     "c-ip",
+     "cs-username",
+     "cs-auth-group",
+     "x-exception-id",
+     "sc-filter-result",
+     "cs-categories",
+     "cs(Referer)",
+     "sc-status",
+     "s-action",
+     "cs-method",
+     "rs(Content-Type)",
+     "cs-uri-scheme",
+     "cs-host",
+     "cs-uri-port",
+     "cs-uri-path",
+     "cs-uri-query",
+     "cs(User-Agent)",
+     "s-ip",
+     "sc-bytes",
+     "cs-bytes"
+    ]
+   },
+   "schema_values": []
   }
  },
  {

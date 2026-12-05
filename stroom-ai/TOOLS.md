@@ -8674,7 +8674,8 @@ rows' pipeline), `output_feed`, `registry` (`uuid`, `name`, `translated`) and `g
     went to Unknown unseen.
   * **The sample check** reads the records as the pipeline's parser would (`LocalCheck.sampleRecords`; a
     data_splitter sample with no spec is read with the one inferred from it, as build_data_splitter infers it, and
-    a field that guess doesn't name is then only a warning). It reports fields no record has, time formats the
+    a field that guess doesn't name is then only a warning). It reports fields no record has (a problem for a name
+    written like a call, `lower(x)`, which only a record's field may be: `MappingFacts.namedLikeCall`), time formats the
     values don't fit (a problem: it would fail every record), schema values a constant or map gives, xpaths that
     select nothing, an xpath without `repeat` giving several values (not a Data per pair or per property, the loop
     writing an element per item, nor a pair or property read by name, one value; 2026-11-23, chat 188: the agent
@@ -11009,6 +11010,13 @@ reads. Reading also normalises: `pairs` become extract entries, a rule's `data` 
 xpath reading it, Data Names the style's `data_names`. `toJson(DumpMode)` writes `ALL`, `WITHOUT_NONE` or `COMPACT`
 (no nulls, no defaults: the form kept in a document's description), keys in the models' field order. Style numbers
 (`variable_min_reads` and the like) are longs, and a number past that is refused.
+A field name that is a function call (`extract(EventData/Data, '...')`, `lower-case(user)`) is refused as one
+(`MappingFacts.functionCall`), in an entry's `field`, `any_of` and `join` (`FieldMapping`) and a condition's `field`
+(`Condition`), so every tool reading a mapping refuses it. A name that is a word and one bare word in parentheses
+with nothing after, whose first word is no XPath function, kind test, constructor or text function, is a field's
+name (2026-12-06, Haiku eval case 39: the W3C extended log format's `cs(Referer)`, `rs(Content-Type)` and
+`cs(User-Agent)`, Data Splitter's field names as the header gives them, were refused in draft_translation_mapping's
+own mapping); the sample check refuses such a name that no record has, as an expression (a made-up `lower(x)`).
 
 **Conditions and the catch-all** (`Condition`, `EventRule`; DESIGN.md, Event type catalogue, Contracts). A rule's
 `when` is an AND of conditions, each a `field` (or `xpath`) and exactly one test: `equals`, `one_of`, `matches`,

@@ -54,11 +54,18 @@ public final class MappingFacts {
     /// Prefixes the generated XSLT binds itself, or XPath's own: a functions entry may not rebind one to another
     /// namespace.
     public static final Map<String, String> KNOWN_PREFIXES = knownPrefixes();
+    /// Why a field name that is an expression isn't a field ([#functionCall(String)]).
+    public static final String EXPRESSION = "is an expression, not an input field: give it as xpath (an XPath "
+                                            + "expression on the record) instead, or name the input field itself.";
     /// A prefixed function call in an xpath: its prefix is the first group.
     public static final Pattern FUNCTION_PREFIX = Pattern.compile(
             "(?<![\\w.:$@-])([A-Za-z_][\\w.-]*):[A-Za-z_][\\w.-]*\\s*\\(", Pattern.UNICODE_CHARACTER_CLASS);
 
     private static final Pattern CALL = Pattern.compile("^\\s*(?:[A-Za-z_][\\w.-]*:)?([A-Za-z_][\\w.-]*)\\s*\\(",
+            Pattern.UNICODE_CHARACTER_CLASS);
+    // A name, one bare word in parentheses and nothing after: a W3C extended log's cs(User-Agent) as much as a call
+    // of a function on a field (lower-case(user)); a field when the name is no function XPath has.
+    private static final Pattern NAMED_LIKE_CALL = Pattern.compile("^([A-Za-z_][\\w.-]*)\\([\\w.-]+\\)$",
             Pattern.UNICODE_CHARACTER_CLASS);
     private static final Set<String> TEXT_FUNCTIONS = Set.of("extract", "regex", "match", "matches", "replace",
             "substring", "substring-before", "substring-after", "analyze-string", "tokenize");
@@ -103,11 +110,19 @@ public final class MappingFacts {
     /// `extract(EventData/Data, 'Action: \[([^\]]+)\]')`, written into the XSLT as XPath; each step failed to
     /// compile ("Cannot find a 2-argument function named extract()") until the agent gave up.
     ///
+    /// A name that is a word and one bare word in parentheses, with nothing after, whose first word is no function
+    /// XPath has, is a field's name, not a call: the W3C extended log format names its header fields so
+    /// (`cs(Referer)`, `rs(Content-Type)`), and Data Splitter writes them as they are. Seen in the agent eval (case
+    /// 39, 2026-12-06): the draft's own mapping refused them, and the agent wrote the mapping by hand. A standard
+    /// function (`lower-case(user)`), a kind test, a constructor, a text function, a prefixed call or one with
+    /// anything more in it is still a call. A name so written that no sample record has (a made-up `lower(x)`) is
+    /// refused by the sample check instead ([#namedLikeCall(String)]).
+    ///
     /// @param name A field name.
     /// @return Why it is no field, or null if it is not a call.
     public static String functionCall(final String name) {
         final Matcher found = CALL.matcher(Objects.requireNonNullElse(name, ""));
-        if (!found.lookingAt()) {
+        if (!found.lookingAt() || namedLikeCall(name)) {
             return null;
         }
         if (TEXT_FUNCTIONS.contains(found.group(1))) {
@@ -116,8 +131,24 @@ public final class MappingFacts {
                    + "\"regex\": \"<one group per value>\", \"names\": [\"<a name per group>\"]}, and use those names "
                    + "as fields.";
         }
-        return "is an expression, not an input field: give it as xpath (an XPath expression on the record) instead, "
-               + "or name the input field itself.";
+        return EXPRESSION;
+    }
+
+    /// Whether a name is written like a call of one bare word whose first word is no function XPath has
+    /// (`cs(Referer)`, but also a made-up `lower(x)`): [#functionCall(String)] takes it for a field's name, which the
+    /// sample check ([stroom.ai.impl.tools.draft.LocalCheck]) looks for in the records, refusing it as an expression
+    /// where no record has it.
+    ///
+    /// @param name A field name.
+    /// @return True if it is written so.
+    public static boolean namedLikeCall(final String name) {
+        final Matcher named = NAMED_LIKE_CALL.matcher(Objects.requireNonNullElse(name, ""));
+        if (!named.matches()) {
+            return false;
+        }
+        final String function = named.group(1);
+        return !TEXT_FUNCTIONS.contains(function) && !XPathFunctions.isStandard(function)
+               && !XPathFunctions.KIND_TESTS.contains(function) && !XPathFunctions.CONSTRUCTORS.contains(function);
     }
 
     /// @param paths A rule's paths.
