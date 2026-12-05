@@ -6394,8 +6394,10 @@ Keeps vendor or event reference documentation the user gave in Stroom, and the n
 Documentation docs in the build: each document verbatim as `<feed> - Reference - <title>` (or, given a `uuid`, the
 document already in Stroom is named, not copied), and `<feed> - Source notes` holding a markdown field dictionary,
 the "Event types" table and the sources, then the notes as a JSON block (an HTML comment) the tools read back. Both
-are named for the build's feed (`BuildDocFeed`), never the `source` given; a build with no feed yet gets the bare
-`Source notes`. It keeps **fields and documents only**: the event types, documented ones among them, are proposed through
+are named for the build's feed (`BuildDocFeed`), never the `source` given; a build with no feed yet is refused,
+nothing made (2026-12-06), so the feed comes first (`create_feed`, or `start_build feeds=` for a feed already in
+Stroom). A bare `Source notes` made before that by an older build is still found and written to. It keeps
+**fields and documents only**: the event types, documented ones among them, are proposed through
 `catalogue_event_types` (`basis: documentation`), which checks them against the records and keeps the catalogue in the
 same notes doc (its "Event types" table and the JSON block's `event_types`, `catch_all` and `scope`, written together).
 A call giving `events` is refused, nothing recorded, pointing at `catalogue_event_types` with the proposal's shape.
@@ -6428,7 +6430,9 @@ allowed where each stops).
 * **Returns**: `type`, `uuid`, `name` of the notes doc, `fields` count, `documents_kept`, `to_review`,
   `path_problems`, a `hint` (event types go through `catalogue_event_types`), and `next`.
 * **Refuses**: `events` given (`Nothing recorded: record_source_notes keeps fields and documents only. Propose the
-  event types ... through catalogue_event_types ...`); a missing required argument; a note missing a required key
+  event types ... through catalogue_event_types ...`); a build with no feed yet (`Nothing recorded: build <b> has no
+  feed yet ...`, naming `create_feed build=<b>` and `start_build build=<b> feeds=[<feed>]`); a missing required
+  argument; a note missing a required key
   (`fields[0].meaning is required`), not an object, or a list given as text that isn't JSON; a `basis` other than
   `documentation` or `agent_knowledge`, or the agent's note without a confidence; a document without `title`, or
   without text or uuid; a uuid not in this Stroom.

@@ -1652,6 +1652,7 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void theNotesKeepOneDocWhateverTheSourceIsCalledAndRecordSourceNotesKeepsTheCatalogue() {
+        withOwnFeed();
         notesTool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log."), false)), plain());
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
@@ -2227,6 +2228,13 @@ class TestCatalogueEventTypesTool {
         return JsonUtil.writeValueAsString(record, false);
     }
 
+    // The build's own feed, which its source notes are named for (record_source_notes refuses a build with none).
+    private void withOwnFeed() {
+        if (facts.docs.stream().noneMatch(doc -> "Feed".equals(doc.get("type")))) {
+            facts.docs.add(FakeBuildFacts.doc("Feed", "f", "ACME-OWN"));
+        }
+    }
+
     // The build's copy of the existing pipeline, its XSLT read back (its mapping kept): nothing waits for it.
     private void readBackDone() {
         facts.docs.add(FakeBuildFacts.doc("Pipeline", "ev", "ACME-Events-V1.1", "version_of", "prod-ev"));
@@ -2242,8 +2250,10 @@ class TestCatalogueEventTypesTool {
                                    + "level=INFO src=10.0.0.2 object=rec-98\n"), List.of()));
     }
 
-    // The vendor's documentation the user gave, kept in the build's source notes.
+    // The vendor's documentation the user gave, kept in the build's source notes (of its own feed, as notes are
+    // refused for a build with no feed yet).
     private void keepDocumentation() {
+        withOwnFeed();
         notesTool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, JsonUtil.writeValueAsString(Map.of(
                 "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
                         "title", "Event codes", "text", "unlock: an account unlocked; login: a user logged on"))),

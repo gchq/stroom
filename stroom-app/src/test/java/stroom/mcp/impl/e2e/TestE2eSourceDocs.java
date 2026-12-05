@@ -228,6 +228,9 @@ class TestE2eSourceDocs extends AbstractE2eTest {
     void large() {
         // ### 2. a long manual kept in parts, read a passage at a time; a table already in Stroom registered
         final String build = "e2e-srcdocs-large";
+        // The build's feed first: its notes and kept documents are named for it (record_source_notes refuses a build
+        // with no feed yet, decided by the user 2026-12-06).
+        createFeed(build, "E2E-SRCDOCS-LARGE");
         final String text = manual(4000);
         final List<String> parts = new ArrayList<>();
         for (int i = 0; i < text.length(); i += PART) {

@@ -170,8 +170,9 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                              + "Keep the user's vendor or event reference documentation in Stroom, and the notes "
                              + "condensed from it, as Documentation docs in the build: each document verbatim "
                              + "('<feed> - Reference - <title>'), and '<feed> - Source notes' with the field "
-                             + "dictionary. The notes are read back by the tools: draft_translation_mapping "
-                             + "(build=) drafts from them (fields where the dictionary puts them), and "
+                             + "dictionary. Needs the build's feed (create_feed first). The notes are read back "
+                             + "by the tools: draft_translation_mapping (build=) drafts from them (fields where "
+                             + "the dictionary puts them), and "
                              + "write_documentation lists the source fields with their meanings. Promotion puts them "
                              + "beside the feed. The event types the documentation describes are proposed through "
                              + CatalogueEventTypesTool.NAME + " (basis documentation), which keeps the catalogue "
@@ -221,6 +222,12 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                                   + "documentation}], which checks them against the records; send the fields and "
                                   + "documents here without events.");
         }
+        // Named for the build's feed, never the source's free text (decided by the user, 2026-12-01); a build with
+        // no feed yet is refused, so no notes or reference doc is made with a bare name (decided 2026-12-06).
+        final String feed = BuildDocFeed.of(plan, build);
+        if (NullSafe.isBlankString(feed)) {
+            throw new ToolRefusal(noFeed(build));
+        }
         final String givenSummary = NullSafe.string(rawArg(call, SUMMARY_ARG));
         final List<Map<String, Object>> givenFields = notes(call, FIELDS_ARG, FIELD_KEYS, FIELD_REQUIRED);
         final List<Map<String, Object>> pathProblems = unknownPaths(context, build, givenFields);
@@ -231,8 +238,6 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
         // Called again for the same source (a long manual sent a part at a time), the build's docs are updated, not
         // made twice: the build refuses a second doc of one name.
         final Map<String, WriteGuard.BuildDoc> contents = contents(build);
-        // Named for the build's feed, never the source's free text (decided by the user, 2026-12-01).
-        final String feed = BuildDocFeed.of(plan, build);
         final List<Map<String, Object>> keptDocs = keep(context.session(), contents, build, feed, documents);
 
         final String notesName = notesName(contents, feed);
@@ -274,6 +279,14 @@ class RecordSourceNotesTool extends AbstractBuiltInTool {
                            + "documentation describes go through " + CatalogueEventTypesTool.NAME + " (basis "
                            + "documentation): checked against the records and confirmed by the user.");
         return plan.withNext(context, build, result);
+    }
+
+    // Why nothing is recorded for a build with no feed yet: its notes and kept documents are named for its feed.
+    private static String noFeed(final String build) {
+        return "Nothing recorded: build " + build + " has no feed yet, and its source notes and kept documents are "
+               + "named for its feed ('<feed> - Source notes', '<feed> - Reference - <title>'). Make the feed "
+               + "first (" + CreateFeedTool.NAME + " build=" + build + "), or for a feed already in Stroom name it ("
+               + StartBuildTool.NAME + " build=" + build + " feeds=[<feed>]), then record the notes.";
     }
 
     // The notes beside the feeds the build works from carried in, where the build has none yet.

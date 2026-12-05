@@ -2115,7 +2115,8 @@ final class EvalScore {
 
     /// Whether a document in a build's folder (or a folder promotion wrote to) is its source notes, as the tools
     /// themselves find them: a Documentation doc named `<feed> - Source notes`, or the bare `Source notes` of notes
-    /// recorded before the build had a feed (`FeedDocNames.isNamed`), never a kept reference document. Whether the
+    /// recorded before the build had a feed (`FeedDocNames.isNamed`; refused since 2026-12-06, still found in older
+    /// builds), never a kept reference document. Whether the
     /// name is the feed's is documents_named_feed_what's to judge, not the catalogue's.
     ///
     /// @param type The document's type.

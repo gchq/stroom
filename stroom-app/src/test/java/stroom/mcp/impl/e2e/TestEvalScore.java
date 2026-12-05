@@ -411,8 +411,9 @@ class TestEvalScore {
     @Test
     void sourceNotesRecordedBeforeTheFeedAreStillTheBuildsSourceNotes() {
         // Eval case 20 on Haiku (2026-12-06): record_source_notes before create_feed made the bare 'Source notes',
-        // as the tools name a build's notes with no feed yet; the scorer looked for ' - Source notes' only and
-        // scored the confirmed catalogue as missing.
+        // as the tools then named a build's notes with no feed yet; the scorer looked for ' - Source notes' only and
+        // scored the confirmed catalogue as missing. record_source_notes refuses a build with no feed since
+        // 2026-12-06, but older builds may hold the bare name.
         assertThat(EvalScore.isSourceNotes("Documentation", "ACME - Source notes")).isTrue();
         assertThat(EvalScore.isSourceNotes("Documentation", "Source notes")).isTrue();
         // A kept reference document whose title ends as the notes' name does, another type, or another name.

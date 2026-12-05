@@ -284,15 +284,32 @@ class TestRecordSourceNotesTool {
     }
 
     @Test
-    void aBuildWithNoFeedYetNamesItsNotesWithoutALeadingSpaceOrDash() {
-        // Probe 2026-12-01: a blank source gave ' source notes'.
+    void aBuildWithNoFeedYetIsRefusedAndNothingIsMade() {
+        // Decided by the user 2026-12-06 (Haiku eval case 20: notes recorded before create_feed were named the bare
+        // 'Source notes', and its reference documents 'Reference - <title>'): the notes and kept documents are named
+        // for the build's feed, so the feed comes first.
         facts.sources = List.of();
 
-        final Map<String, Object> noted = json(call("{\"build\": \"acme\", \"source\": \"Acme\", \"summary\": "
-                                                    + "\"s\"}"));
+        final ToolResult refused = call("{\"build\": \"acme\", \"source\": \"Acme\", \"summary\": \"s\", "
+                                        + "\"fields\": " + FIELDS + ", \"documents\": [{\"title\": \"Event "
+                                        + "codes\", \"text\": \"x\"}]}");
 
-        assertThat(noted).containsEntry("name", "Source notes");
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).startsWith("Nothing recorded: build acme has no feed yet")
+                .contains("create_feed build=acme", "start_build build=acme feeds=[<feed>]");
+        assertThat(world.created).isEmpty();
+    }
+
+    @Test
+    void notesMadeBeforeTheBuildHadAFeedAreStillFoundWithoutALeadingSpaceOrDash() {
+        // Probe 2026-12-01: a blank source gave ' source notes'. Builds from before 2026-12-06 may hold the bare
+        // 'Source notes'; the catalogue's writes still find it.
         assertThat(RecordSourceNotesTool.notesName(Map.of(), "")).isEqualTo("Source notes");
+        final Map<String, WriteGuard.BuildDoc> contents = new LinkedHashMap<>();
+        contents.put(DocumentationDoc.TYPE + "\nSource notes", new WriteGuard.BuildDoc(DocumentationDoc.TYPE,
+                "uuid-notes", "Source notes", List.of(), "", null));
+
+        assertThat(RecordSourceNotesTool.notesName(contents, "ACME")).isEqualTo("Source notes");
     }
 
     @Test
