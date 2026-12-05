@@ -9694,12 +9694,12 @@ read is asked for alone.
 
 The plan starts with `StreamId` (`@StreamId`) and `EventId` (`@EventId`), then the profile's `field_map` entries
 whose path the sample populates (a name once, from the first populated of its paths, so a Network source address
-comes from whichever action the event records). An entry with a `fallback` path is one consistent source
-(2026-12-05): its own path where every event read holds it (as often as `EventTime/TimeCreated`), else the
-fallback for every event, the path left to the action's own fields: ECS's `event.action` is the actions' `Action`
-where every event has one, else the event's `TypeId` (asked for by the user: View, Send, Create and the like have no
-Action, and seen in chat 178 event.action was written by no event; seen in chat 211, read from Authorise's Action
-for one type and the TypeId for the rest, two vocabularies in one field). The ECS profile also maps
+comes from whichever action the event records). An entry with a `fallback` path reads it where the event has none
+at its own (`FieldPlans.orElse`: `A | B[not(../../A)]`, one value an event): ECS's `event.action` is an action's
+`Action`, else the event's `TypeId` (asked for by the user: View, Send, Create and the like have no Action, and seen
+in chat 178 event.action was written by no event, never mapped, and a search on it refused; re-confirmed by the user
+2026-12-05 after chat 211: per event, its own Action where it has one, an Authorise's `Modify`, else its TypeId). The
+ECS profile also maps
 `EventSource/EventId` as `event.id`, a Send's or Receive's Payload Email as ECS's `email.*` (`Id` as
 `email.message_id`, `Subject` as `email.subject`, left to ecs@mappings, which gives it a text sub-field, `MimeType`,
 and the `From`/`To`/`Cc`/`Bcc` users' `EmailAddress` as `email.<x>.address`), and a Send's Destination users as

@@ -151,9 +151,8 @@ field_map:
   EventDetail/Update/After/User/UserDetails/Id: {name: user.target.id, type: keyword}
   EventDetail/TypeId: {name: event.code, type: keyword}
   EventDetail/Description: {name: message, type: text}
-  # What happened, whichever the action element: its Action where every event has one, else (for the many actions
-  # with none - View, Send, Create...) the event's TypeId for every event, one consistent source (fallback is read for
-  # every event where some event has no value at the path), and its Outcome (no
+  # What happened, whichever the action element: its Action (else, for the many actions with none - View, Send,
+  # Create... - the event's TypeId: fallback is read where the event has no value at the path), and its Outcome (no
   # Outcome is success in event-logging, so the field is left out rather than guessed). Its reason: the Outcome's
   # Description, else its Reason.
   EventDetail/*/Action: {name: event.action, type: keyword, fallback: EventDetail/TypeId}

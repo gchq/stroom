@@ -730,30 +730,26 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             }
             // A name is planned once, from the first of its paths the sample populates (the client's address,
             // else the source address of whichever Network action the event records).
-            // A path with a fallback is read for every event or not at all: one consistent source (decided
-            // 2026-12-05; seen in chat 211: event.action an Authorise's Action for one type of event and the TypeId
-            // for the rest, two vocabularies in one field). The path where every event read holds it, else the
-            // fallback (ECS's event.action: an action's Action, else the TypeId, as most actions have none).
+            // A path with a fallback reads the fallback where the event has none (ECS's event.action: an action's
+            // Action, else the event's TypeId; asked for by the user, as most actions have no Action, and
+            // re-confirmed by the user 2026-12-05: per event, its own Action where it has one).
             final String name = String.valueOf(spec.get("name"));
             final String fallback = spec.get(FALLBACK) == null
                     ? null
                     : String.valueOf(spec.get(FALLBACK));
-            final String source = fallback == null || everyEvent(path, populated) || !holds(fallback, populated)
-                    ? path
-                    : fallback;
-            final boolean held = holds(source, populated);
+            final boolean held = holds(path, populated) || (fallback != null && holds(fallback, populated));
             if (held && fields.stream().noneMatch(f -> f.name().equals(name))) {
                 fields.add(PlannedField.builder()
                         .name(name)
                         .type(String.valueOf(spec.get("type")))
-                        .source(source)
+                        .source(fallback == null
+                                ? path
+                                : FieldPlans.orElse(path, fallback))
                         .transform(spec.get("transform") == null
                                 ? null
                                 : String.valueOf(spec.get("transform")))
                         .build());
-                // The path not read (an action's own Action, where the TypeId is read) is left to the action's own
-                // fields.
-                mapped.add(source);
+                mapped.add(path);
             } else if (held) {
                 mapped.add(path);
             } else {
@@ -1700,13 +1696,6 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             byPath.forEach((path, values) -> out.put(String.valueOf(path), JsonValues.strings(values)));
         }
         return out;
-    }
-
-    // Whether every event read holds the path: as often as the event's time, which every event has.
-    private static boolean everyEvent(final String path, final Map<String, Double> populated) {
-        final Double share = FieldPlans.populationOf(path, populated);
-        final Double all = FieldPlans.populationOf("EventTime/TimeCreated", populated);
-        return share != null && share >= Objects.requireNonNullElse(all, 100.0) - 0.5;
     }
 
     private static boolean holds(final String path, final Map<String, Double> populated) {

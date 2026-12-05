@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.generation.FieldGroup;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.indexing.Discovery;
 import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader.RawHead;
@@ -220,8 +221,8 @@ class TestDraftIndexMappingTool {
         final Map<String, Object> result = draft("ecs-mail-v1", Map.of("convention", "ecs", "without_example",
                 true), agreeing());
 
-        // One source for every event (2026-12-05): no event has an Action, so the TypeId.
-        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/TypeId");
+        assertThat(field(result, "event.action").get("source")).isEqualTo(FieldPlans.orElse("EventDetail/*/Action",
+                "EventDetail/TypeId"));
         assertThat(field(result, "event.code").get("source")).isEqualTo("EventDetail/TypeId");
         assertThat((List<String>) result.get("convention_paths_not_in_sample")).contains("EventDetail/*/Outcome/"
                                                                                         + "Success");
@@ -236,9 +237,11 @@ class TestDraftIndexMappingTool {
                 "session_id", 35.0)));
         final Map<String, Object> result = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true), agreeing());
-        // The event's TypeId for every event, as not every event has an Action: one consistent source (decided
-        // 2026-12-05; seen in chat 211: an Authorise's Action for one type of event and the TypeId for the rest).
-        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/TypeId");
+        // An action's Action, else (most actions have none) the event's TypeId: asked for by the user, and
+        // re-confirmed 2026-12-05.
+        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/*/Action | "
+                                                                          + "EventDetail/TypeId[not(../../"
+                                                                          + "EventDetail/*/Action)]");
         assertThat(field(result, "event.code").get("source")).isEqualTo("EventDetail/TypeId");
         assertThat(field(result, "event.outcome").get("transform")).isEqualTo("outcome");
         assertThat(field(result, "process.command_line").get("type")).isEqualTo("keyword");
@@ -382,16 +385,14 @@ class TestDraftIndexMappingTool {
         final Map<String, Object> result = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(
                         ordered("name", "user.name", "type", "keyword", "source", "EventDetail/Authenticate/User/Id"),
-                        ordered("name", "event.action", "type", "keyword", "source",
-                                "EventDetail/Authenticate/Action"))),
+                        ordered("name", "event.action", "type", "keyword", "source", "EventDetail/TypeId"))),
                 agreeing());
 
         assertThat(field(result, "user.name").get("source")).isEqualTo("EventDetail/Authenticate/User/Id");
         assertThat(fieldNames(result)).doesNotContain("firewall.authenticate.user.id");
-        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/Authenticate/Action");
+        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/TypeId");
         assertThat(JsonValues.strings(result.get("draft_notes")))
-                .anyMatch(note -> note.startsWith("'event.action' from extra_fields (EventDetail/Authenticate/Action) "
-                                                  + "replaces"));
+                .anyMatch(note -> note.startsWith("'event.action' from extra_fields (EventDetail/TypeId) replaces"));
     }
 
     @Test
@@ -863,11 +864,11 @@ class TestDraftIndexMappingTool {
                 .containsEntry("EventDetail/Send/Payload/Email/Id", "email.message_id")
                 .containsEntry("EventDetail/Send/Payload/Email/Subject", "email.subject")
                 .containsKey("EventDetail/TypeId");
-        // One vocabulary: the TypeId of every event, as not every event has an Action.
-        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/TypeId");
+        // Per event: its own Action where it has one (an Authorise's), else its TypeId (re-confirmed by the user,
+        // 2026-12-05).
+        assertThat(field(result, "event.action").get("source")).isEqualTo(FieldPlans.orElse("EventDetail/*/Action",
+                "EventDetail/TypeId"));
         assertThat(field(result, "event.code").get("source")).isEqualTo("EventDetail/TypeId");
-        // The Authorise's own Action is the action's own field.
-        assertThat(names).containsKey("EventDetail/Authorise/Action");
         // Free text: searchable by word, indexed whatever its length.
         assertThat(names.entrySet()).filteredOn(entry -> entry.getKey().endsWith("/Content"))
                 .hasSize(2)
@@ -879,14 +880,6 @@ class TestDraftIndexMappingTool {
         assertThat(names.keySet()).noneMatch(source -> source.contains("Destination")
                                                        && names.get(source).startsWith("user.")
                                                        && !names.get(source).startsWith("user.target."));
-    }
-
-    @Test
-    void anActionsOwnActionIsEventActionWhereEveryEventHasOne() {
-        world.populated(ordered("EventTime/TimeCreated", 100, "EventDetail/TypeId", 100,
-                "EventDetail/Authenticate/Action", 60, "EventDetail/Authorise/Action", 40), Map.of());
-        final Map<String, Object> result = draft(Map.of("convention", "ecs", "without_example", true), agreeing());
-        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/*/Action");
     }
 
     @Test
