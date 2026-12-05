@@ -144,6 +144,8 @@ public final class XsltGenerator {
     // The rule the common module's parts are written from: the wrapper's entries alone.
     private static final String COMMON_RULE = "common";
     // The field names a template's xpaths read, Data Splitter's and JSON's: data[@name='x'], *[@key='x'].
+    // The transform giving a user's domain.
+    private static final String DOMAIN = "domain";
     private static final Pattern DATA_NAME_READ = Pattern.compile("@name\\s*=\\s*(['\"])([^'\"]+)\\1");
     private static final Pattern JSON_KEY_READ = Pattern.compile("@key\\s*=\\s*(['\"])([^'\"]+)\\1");
     /// A json-to-xml call in a mapping's xpath (bare, fn: or stroom:), read through the guarded mcp:json-to-xml.
@@ -258,6 +260,8 @@ public final class XsltGenerator {
     private final String dataNameFunction;
     private final String pairItems;
     private final String changeItems;
+    // Every name a Data per pair's or per property's items variable is given ([#itemsVariable]).
+    private final Set<String> itemsVariables = new HashSet<>();
     private final Map<List<String>, List<Run>> dataPlans = new HashMap<>();
     private final Map<List<String>, String> dataTemplates = new HashMap<>();
     private final Map<FieldMapping, String> tokenCache = new IdentityHashMap<>();
@@ -1197,6 +1201,11 @@ public final class XsltGenerator {
         if (entry.metaFallback() != null) {
             return "(" + entryHas(entry) + ") or exists(" + metaFallbackText(entry) + ")";
         }
+        if (DOMAIN.equals(entry.transform()) && !entry.repeat()) {
+            // A domain only where the value has one: a user's Id with no @ nor \ is the whole value, and the domain
+            // transform gives it whole too (chat 211: a Domain the same as the Id).
+            return entryHas(entry) + " and " + XPathText.hasDomain("(" + entryRef(entry) + ")[1]");
+        }
         return entryHas(entry);
     }
 
@@ -1359,7 +1368,16 @@ public final class XsltGenerator {
         if (tests.isEmpty() || tests.contains(null)) {
             return null;
         }
-        return String.join(" or ", new LinkedHashSet<>(tests));
+        return anyOf(tests);
+    }
+
+    // Tests joined by or, each once; one narrowing another of them (`$user and matches(...)`, a Domain's beside its
+    // Id's `$user`) left out, as the other holds wherever it does.
+    private static String anyOf(final List<String> tests) {
+        final Set<String> distinct = new LinkedHashSet<>(tests);
+        return distinct.stream()
+                .filter(test -> distinct.stream().noneMatch(other -> test.startsWith(other + " and ")))
+                .collect(Collectors.joining(" or "));
     }
 
     private void emit(final XmlElement parent, final EventNode node, final String enclosing, final boolean inline) {
@@ -1447,7 +1465,7 @@ public final class XsltGenerator {
                 .toList();
         final String test = tests.contains(null)
                 ? null
-                : String.join(" or ", new LinkedHashSet<>(tests));
+                : anyOf(tests);
         final boolean guarded = isSet(test) && !test.equals(enclosing);
         final XmlElement holder = guarded
                 ? parent.addElement(XSL, "if", "test", test)
@@ -1539,10 +1557,11 @@ public final class XsltGenerator {
     // its pair's name, holding its value.
     private void emitDataPerPair(final XmlElement parent, final FieldMapping entry) {
         final ListPair pair = entry.pair();
-        parent.addElement(XSL, "variable", "name", pairItems, "select", source(null, entry.xpath(), null));
-        final XmlElement loop = parent.addElement(XSL, "for-each", "select", "$" + pairItems);
+        final String items = itemsVariable(parent, pairItems);
+        parent.addElement(XSL, "variable", "name", items, "select", source(null, entry.xpath(), null));
+        final XmlElement loop = parent.addElement(XSL, "for-each", "select", "$" + items);
         final XmlElement element = loop.addElement(ns, "Data");
-        element.addElement(XSL, "attribute", "name", "Name", "select", dataNameCall(pair.nameOfItem(), pairItems));
+        element.addElement(XSL, "attribute", "name", "Name", "select", dataNameCall(pair.nameOfItem(), items));
         element.addElement(XSL, "attribute", "name", "Value", "select", pair.valueOfItem());
     }
 
@@ -1562,10 +1581,22 @@ public final class XsltGenerator {
         final String items = frames.isEmpty()
                 ? source(null, entry.xpath(), null)
                 : itemXpath(entry.item(), entry.xpath());
-        parent.addElement(XSL, "variable", "name", changeItems, "select", items);
-        final XmlElement loop = parent.addElement(XSL, "for-each", "select", "$" + changeItems);
+        final String variable = itemsVariable(parent, changeItems);
+        parent.addElement(XSL, "variable", "name", variable, "select", items);
+        final XmlElement loop = parent.addElement(XSL, "for-each", "select", "$" + variable);
         loop.addElement(XSL, "sequence", "select", ChangeData.call(changeFunction, dataNameCall(change.nameOfItem(),
-                changeItems), change.sideOfItem()));
+                variable), change.sideOfItem()));
+    }
+
+    // The name of a Data per pair's (or per property's) items variable: the base, numbered past those the element
+    // written into declares already (chat 211: the catch-all's Data per pair of two lists declared one name twice,
+    // the second shadowing the first, so an Unknown event lost one list's pairs and wrote the other's twice).
+    private String itemsVariable(final XmlElement parent, final String base) {
+        final Set<String> taken = new HashSet<>();
+        parent.iterElements(XSL, "variable").forEach(variable -> taken.add(variable.get("name")));
+        final String name = XsltNames.uniqueName(base, taken, style.naming());
+        itemsVariables.add(name);
+        return name;
     }
 
     // A Data entry written out in full, as a template would hold it: equal tokens write the same Data.
@@ -1785,7 +1816,7 @@ public final class XsltGenerator {
             final List<String> tests = entry.group().fields().stream().map(this::leafTest).toList();
             final String test = tests.contains(null)
                     ? null
-                    : String.join(" or ", new LinkedHashSet<>(tests));
+                    : anyOf(tests);
             final XmlElement holder = isSet(test)
                     ? loop.addElement(XSL, "if", "test", test)
                     : loop;
@@ -2158,7 +2189,7 @@ public final class XsltGenerator {
             final String select = variable.get("select");
             // A Data per pair's or per property's items are no field's value: never inlined (eval case 134,
             // 2026-12-02: one at a shared template's top was, its selector unknown, and generation failed).
-            if (keep.contains(name) || name.equals(pairItems) || name.equals(changeItems)) {
+            if (keep.contains(name) || itemsVariables.contains(name)) {
                 continue;
             }
             final Pattern pattern = Pattern.compile("\\$" + Pattern.quote(name) + "(?![\\w.-])",
@@ -3168,11 +3199,51 @@ public final class XsltGenerator {
         first.addElement(XSL, "sequence", "select", "stroom:log('WARN', concat(" + XPathText.literal(UNREAD_FIELD)
                                                     + ", " + attribute + ", " + XPathText.literal(UNREAD_FIELD_END)
                                                     + "))");
+        if (!data) {
+            warnOfUnreadNestedFields(each.parent(), nils);
+        }
         sheet.append(new XmlComment(XsltComments.comment(unreadTemplate() + ": a field of the record no rule reads, "
                                                          + "logged once a stream (ignored_fields: left out on "
                                                          + "purpose); called by the rules that translate their "
                                                          + "records")));
         sheet.append(template);
+    }
+
+    // The fields nested in a JSON record's objects and lists that no rule reads, by their dotted paths (chat 211: a
+    // folder's items, a moved item's message id, a member's role were in no Event, and nothing said so, as only the
+    // record's own keys were checked, against every key name any template read). Below the record's keys some rule
+    // reads part of: each leaf whose path no read path is, nor starts with; a list's items are its own path's. Not
+    // where the mapping's shared templates or functions read fields this can't see, nor for items (for_each).
+    private void warnOfUnreadNestedFields(final XmlElement holder, final String nils) {
+        if (itemMode || !m.shared().isEmpty() || !m.functions().isEmpty()) {
+            return;
+        }
+        final Set<String> paths = new TreeSet<>(ReadPaths.of(m));
+        if (module != null) {
+            Optional.ofNullable(module.field()).filter(XsltGenerator::isSet).ifPresent(paths::add);
+            module.parts().forEach(part -> paths.addAll(part.reads()));
+        }
+        final Set<String> partly = ReadPaths.partlyRead(paths);
+        if (partly.isEmpty()) {
+            return;
+        }
+        holder.addElement(XSL, "variable", "name", "mcp_record", "select", ".");
+        holder.addElement(XSL, "variable", "name", "mcp_read", "as", "xs:string*", "select", "("
+                + paths.stream().map(XPathText::literal).collect(Collectors.joining(", ")) + ")");
+        final XmlElement each = holder.addElement(XSL, "for-each", "select", "*[@key = (" + partly.stream()
+                .map(XPathText::literal).collect(Collectors.joining(", ")) + ")]//*[not(*)][normalize-space(.)]"
+                                                                             + nils);
+        each.addElement(XSL, "variable", "name", "mcp_path", "select", "string-join(ancestor-or-self::*[@key]"
+                                                                      + "[. >> $mcp_record]/@key, '.')");
+        final XmlElement unread = each.addElement(XSL, "if", "test", "not(some $read in $mcp_read satisfies "
+                                                                     + "($mcp_path = $read or starts-with($mcp_path, "
+                                                                     + "concat($read, '.'))))");
+        unread.addElement(XSL, "variable", "name", "mcp_unread", "select", "concat(" + onceKey("unread")
+                                                                           + ", $mcp_path)");
+        final XmlElement first = unread.addElement(XSL, "if", "test", "not(string(stroom:get($mcp_unread)))");
+        first.addElement(XSL, "value-of", "select", "stroom:put($mcp_unread, 'y')");
+        first.addElement(XSL, "sequence", "select", "stroom:log('WARN', concat(" + XPathText.literal(UNREAD_FIELD)
+                                                    + ", $mcp_path, " + XPathText.literal(UNREAD_FIELD_END) + "))");
     }
 
     private static void readRecordNo(final XmlElement eventTemplate,

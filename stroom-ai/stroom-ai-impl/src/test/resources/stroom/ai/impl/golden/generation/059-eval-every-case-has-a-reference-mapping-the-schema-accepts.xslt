@@ -50,6 +50,18 @@
           <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', @key, ' (map it, or list it in ignored_fields to leave it out)'))"/>
         </xsl:if>
       </xsl:for-each>
+      <xsl:variable name="mcp_record" select="."/>
+      <xsl:variable name="mcp_read" as="xs:string*" select="('actor.alternateId', 'client.ipAddress', 'eventType', 'ip', 'ok', 'outcome.reason', 'outcome.result', 'published', 'ts', 'type', 'user')"/>
+      <xsl:for-each select="*[@key = ('actor', 'client', 'outcome')]//*[not(*)][normalize-space(.)]">
+        <xsl:variable name="mcp_path" select="string-join(ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/@key, '.')"/>
+        <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.'))))">
+          <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
+          <xsl:if test="not(string(stroom:get($mcp_unread)))">
+            <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
+            <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', $mcp_path, ' (map it, or list it in ignored_fields to leave it out)'))"/>
+          </xsl:if>
+        </xsl:if>
+      </xsl:for-each>
     </xsl:if>
   </xsl:template>
   <!-- Rule 'new session start': records where eventType = user.session.start. Writes an Authenticate event (TypeId
@@ -202,9 +214,11 @@
           <Id>
             <xsl:value-of select="mcp:strip_domain($actor_alternate_id[1])"/>
           </Id>
-          <Domain>
-            <xsl:value-of select="mcp:domain($actor_alternate_id[1])"/>
-          </Domain>
+          <xsl:if test="$actor_alternate_id and matches(string(($actor_alternate_id)[1]), '[\\@]')">
+            <Domain>
+              <xsl:value-of select="mcp:domain($actor_alternate_id[1])"/>
+            </Domain>
+          </xsl:if>
         </User>
       </xsl:if>
     </EventSource>
@@ -232,9 +246,11 @@
         <Id>
           <xsl:value-of select="mcp:strip_domain($actor_alternate_id[1])"/>
         </Id>
-        <Domain>
-          <xsl:value-of select="mcp:domain($actor_alternate_id[1])"/>
-        </Domain>
+        <xsl:if test="$actor_alternate_id and matches(string(($actor_alternate_id)[1]), '[\\@]')">
+          <Domain>
+            <xsl:value-of select="mcp:domain($actor_alternate_id[1])"/>
+          </Domain>
+        </xsl:if>
       </User>
     </xsl:if>
   </xsl:template>

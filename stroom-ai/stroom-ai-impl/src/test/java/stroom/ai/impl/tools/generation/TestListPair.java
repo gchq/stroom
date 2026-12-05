@@ -132,6 +132,35 @@ class TestListPair extends XsltRuns {
     }
 
     @Test
+    void twoListsDataPerPairInOneRuleEachWriteTheirOwnPairs() {
+        // Chat 211: the catch-all's rule wrote a Data per pair of two lists; their items' variables had one name, the
+        // second shadowing the first, so an Unknown event lost one list's pairs and wrote the other's twice.
+        final TranslationMapping mapping = mapping(with("input", "json", "common", BASE.subList(0, 5), "events",
+                List.of(rule("uncatalogued", List.of(), List.of(entry("""
+                        {"path": "EventDetail/TypeId", "value": "Unknown"}"""), entry("""
+                        {"path": "EventDetail/Unknown/Data", "pair": {"list": "Parameters", "name_key": "Name",
+                         "value_key": "Value"}}"""), entry("""
+                        {"path": "EventDetail/Unknown/Data", "data_name": "host", "field": "host"}"""), entry("""
+                        {"path": "EventDetail/Unknown/Data", "pair": {"list": "Properties", "name_key": "Name",
+                         "value_key": "Value"}}"""))))));
+        final XsltGenerator.Generated result = XsltGenerator.generate(mapping, SCHEMA, "4.1.0");
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final XmlElement unknown = find(children(transform(result.xslt(), """
+                <array xmlns="http://www.w3.org/2013/XSL/json"><map>
+                <string key="time">2026-09-28T10:00:00.000Z</string><string key="host">h</string>
+                <array key="Parameters">\
+                <map><string key="Name">From</string><string key="Value">a</string></map>\
+                </array>
+                <array key="Properties">\
+                <map><string key="Name">IsThrottled</string><string key="Value">False</string></map>\
+                </array>
+                </map></array>"""), "Event").getFirst(), "EventDetail/Unknown");
+
+        assertThat(TestListChange.dataTrees(unknown)).containsExactly("From=a", "host=h", "IsThrottled=False");
+    }
+
+    @Test
     void aPairKeptAsNamedDataIsWrittenThereOnly() {
         final TranslationMapping mapping = ruleMapping(entry("""
                 {"path": "EventDetail/Create/Configuration/Name", "value": "rule"}"""), entry("""

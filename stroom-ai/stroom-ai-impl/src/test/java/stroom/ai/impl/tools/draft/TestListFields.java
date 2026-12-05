@@ -225,12 +225,14 @@ class TestListFields extends DraftFixtures {
                 .containsEntry("fields", List.of(
                         map("path", "Data", "data_name", "id", "field", "id"),
                         map("path", "Data", "data_name", "address.domain", "field", "address.domain"),
-                        map("path", "Data", "data_name", "status", "field", "status"))));
+                        map("path", "Data", "data_name", "status", "field", "status"),
+                        // A list of values inside each object: a Data per value (chat 211: lists inside the items
+                        // were in no Event, only named in a note).
+                        map("path", "Data", "data_name", "roles", "for_each", map("array", "roles"), "as", "role",
+                                "fields", List.of(map("path", "Data", "data_name", "role", "item", true))))));
         assertThat(notes(draft)).anySatisfy(note -> assertThat(note)
                 .startsWith("'recipients' (keys id, address.domain, status) holds an array of objects"));
-        // A list inside each object is left out of the group, and said (seen in review: dropped unsaid).
-        assertThat(notes(draft)).anySatisfy(note -> assertThat(note)
-                .startsWith("Not drafted: 'roles' in each object of 'recipients' (a list inside each object"));
+        assertThat(notes(draft)).noneSatisfy(note -> assertThat(note).startsWith("Not drafted:"));
         final XsltGenerator.Generated result = generated(draft);
         assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
     }

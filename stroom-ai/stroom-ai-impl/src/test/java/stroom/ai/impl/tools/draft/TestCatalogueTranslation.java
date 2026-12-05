@@ -95,6 +95,22 @@ class TestCatalogueTranslation extends DraftFixtures {
             "AppAccessContext": {"IssuedAtTime": null, "ClientAppId": "app1"}}
             """;
 
+    // Mail items read and moved, each record's folders and items arrays of objects holding objects and lists.
+    private static final String NESTED = """
+            {"CreationTime": "2026-11-01T10:00:00Z", "Operation": "MailItemsAccessed", "UserId": "jo@acme.example", \
+            "event": {"Folders": [{"Id": "F1", "Path": "\\\\Inbox", "FolderItems": [{"InternetMessageId": "<m1@x>", \
+            "SizeInBytes": 100}, {"InternetMessageId": "<m2@x>", "SizeInBytes": 200}]}]}}
+            {"CreationTime": "2026-11-01T10:01:00Z", "Operation": "MailItemsAccessed", "UserId": "al@acme.example", \
+            "event": {"Folders": [{"Id": "F2", "Path": "\\\\Drafts", "FolderItems": [{"InternetMessageId": \
+            "<m3@x>", "SizeInBytes": 300}]}]}}
+            {"CreationTime": "2026-11-01T10:02:00Z", "Operation": "MoveToDeletedItems", "UserId": "jo@acme.example", \
+            "event": {"AffectedItems": [{"Id": "I1", "InternetMessageId": "<m1@x>", "Subject": "Hi", "ParentFolder": \
+            {"Id": "F1", "Path": "\\\\Inbox"}}]}}
+            {"CreationTime": "2026-11-01T10:03:00Z", "Operation": "MoveToDeletedItems", "UserId": "bo@acme.example", \
+            "event": {"AffectedItems": [{"Id": "I2", "InternetMessageId": "<m4@x>", "Subject": "Re", "ParentFolder": \
+            {"Id": "F3", "Path": "\\\\Archive"}}]}}
+            """;
+
     // Inbox rules created, each with its parameters (a name/value list), as M365's audit log nests them.
     private static final String RULES = """
             {"CreationTime": "2026-11-01T10:00:00Z", "Operation": "New-InboxRule", "UserId": "jo@acme.example", \
@@ -549,6 +565,37 @@ class TestCatalogueTranslation extends DraftFixtures {
         // Generates, but for the device these records don't name (the agent's to map).
         assertThat(generate(mappingOf(draft)).problems()).as("generates")
                 .allMatch(problem -> problem.contains("EventSource/Device is required"));
+    }
+
+    @Test
+    void theKeysOfAPlacedGroupsItemsItDoesntReadAreDataOfTheActionElement() {
+        // Chat 211: a folder's items, a moved item's message id and parent folder were in no Event, not even as Data,
+        // as the array counted as placed whole once a for_each group typed some keys of its items.
+        final Map<String, Object> view = type("View-MailItems", "View mail items", "View", null, null,
+                way(eq("Operation", "MailItemsAccessed")));
+        view.put("placements", List.of(Map.of("path", "Folder", "for_each", Map.of("array", "event.Folders"),
+                "as", "folder", "fields", List.of(Map.of("path", "Id", "field", "Id", "item", true),
+                        Map.of("path", "Path", "field", "Path", "item", true)))));
+        final Map<String, Object> move = type("Move-MailItems", "Move mail items", "Move", null, null,
+                way(eq("Operation", "MoveToDeletedItems")));
+        move.put("placements", List.of(Map.of("path", "Source/Object", "for_each",
+                Map.of("array", "event.AffectedItems"), "fields", List.of(Map.of("path", "Id", "field", "Id",
+                        "item", true), Map.of("path", "Name", "field", "Subject", "item", true)))));
+        final Map<String, Object> draft = draft(NESTED, notes(List.of(view, move), true));
+
+        final Map<String, Map<String, Object>> rules = rules(draft);
+        final Map<String, Object> viewData = groupOver(rules.get("view_mail_items"), "event.Folders");
+        assertThat(viewData).containsEntry("path", "EventDetail/View/Data");
+        assertThat(String.valueOf(viewData.get("fields")))
+                .doesNotContain("field=Id", "field=Path")
+                .contains("for_each={array=FolderItems}", "field=InternetMessageId", "field=SizeInBytes");
+        final Map<String, Object> moveData = groupOver(rules.get("move_mail_items"), "event.AffectedItems");
+        assertThat(moveData).containsEntry("path", "EventDetail/Move/Data");
+        assertThat(JsonValues.maps(moveData.get("fields"))).extracting(field -> field.get("field"))
+                .containsExactly("InternetMessageId", "ParentFolder.Id", "ParentFolder.Path");
+        // Generates, but for the elements these records don't give (the device, the move's destination).
+        assertThat(generate(mappingOf(draft)).problems()).as("generates")
+                .allMatch(problem -> problem.endsWith("is required by the schema; map it"));
     }
 
     @Test
@@ -1336,6 +1383,15 @@ class TestCatalogueTranslation extends DraftFixtures {
             type.put("placements", List.of(placement));
         }
         return type;
+    }
+
+    // The rule's Data group over the array.
+    private static Map<String, Object> groupOver(final Map<String, Object> rule, final String array) {
+        return JsonValues.maps(rule.get("fields")).stream()
+                .filter(field -> ToolText.str(field.get("path")).endsWith("/Data")
+                                 && Map.of("array", array).equals(field.get("for_each")))
+                .findFirst()
+                .orElseThrow();
     }
 
     private static Map<String, Object> draft(final String sample, final Map<String, Object> notes) {

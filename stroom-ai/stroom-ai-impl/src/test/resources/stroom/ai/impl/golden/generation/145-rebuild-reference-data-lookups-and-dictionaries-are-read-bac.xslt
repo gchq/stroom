@@ -113,7 +113,7 @@
               <xsl:value-of select="replace(replace($user[1], '^[^\\]*\\', ''), '@.*$', '')"/>
             </Id>
           </xsl:if>
-          <xsl:if test="$user">
+          <xsl:if test="$user and matches(string(($user)[1]), '[\\@]')">
             <Domain>
               <xsl:value-of select="replace($user[1], '^(?:([^\\]*)\\.*|[^@]*@(.*))$', '$1$2')"/>
             </Domain>

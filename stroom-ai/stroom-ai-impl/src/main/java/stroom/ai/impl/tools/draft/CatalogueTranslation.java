@@ -30,6 +30,7 @@ import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.ListChange;
 import stroom.ai.impl.tools.generation.MappingFacts;
+import stroom.ai.impl.tools.generation.XPathFieldReads;
 import stroom.ai.impl.tools.sample.NameValueLists;
 import stroom.ai.impl.tools.sample.NameValueLists.ChangeList;
 import stroom.util.shared.NullSafe;
@@ -604,6 +605,7 @@ final class CatalogueTranslation {
                     : " holds addresses, not a user"));
         }
         final Set<String> placed = placements(type, typeId, detail, fields, pathsOf(common));
+        itemsLeftOver(type, detail, placed, fields);
         final String user = actor != null
                 ? actor
                 : common.stream()
@@ -801,6 +803,91 @@ final class CatalogueTranslation {
             }
         }
         return placed;
+    }
+
+    // The keys of a placed group's items its fields don't read, as a Data group over the same array at the action
+    // element: each item's other keys, and the lists inside them (chat 211: a folder's items, a moved item's message
+    // id and parent folder, a member's role, an attendee's role and times were in no Event, not even as Data, as the
+    // array counted as placed whole). A group reading each item whole, or keeping the array as Data too, has none.
+    private void itemsLeftOver(final EventType type,
+                               final String detail,
+                               final Set<String> placed,
+                               final List<Map<String, Object>> fields) {
+        if (UNKNOWN.equals(detail)) {
+            return;
+        }
+        // The keys read of each array's items, over every group placing them (a Source's and a Destination's, say);
+        // null where one reads each item whole.
+        final Map<String, Set<String>> readOf = new LinkedHashMap<>();
+        for (final Placement placement : type.allPlacements()) {
+            final Map<String, Object> forEach = JsonValues.mapOrEmpty(placement.entry().get(Placement.FOR_EACH));
+            if (!placement.group() || !(forEach.get("array") instanceof final String array)
+                || forEach.containsKey("item") || forEach.containsKey("scope") || !placed.contains(array)) {
+                continue;
+            }
+            final Set<String> read = keepsData(placement)
+                    ? null
+                    : itemKeysRead(JsonValues.maps(placement.entry().get(Placement.FIELDS)));
+            if (read == null) {
+                readOf.put(array, null);
+            } else if (!readOf.containsKey(array) || readOf.get(array) != null) {
+                readOf.computeIfAbsent(array, unused -> new HashSet<>()).addAll(read);
+            }
+        }
+        readOf.forEach((array, read) -> {
+            if (read == null) {
+                return;
+            }
+            final List<String> held = values.getOrDefault(array, List.of());
+            final Predicate<String> unread = key -> read.stream()
+                    .noneMatch(name -> key.equals(name) || key.startsWith(name + "."));
+            final List<String> keys = ListFields.arrayKeys(held).stream().filter(unread).toList();
+            final List<String> lists = ListFields.listKeysGrouped(held, ListFields.nestedListKeys(held)).stream()
+                    .filter(unread)
+                    .toList();
+            if (keys.isEmpty() && lists.isEmpty()) {
+                return;
+            }
+            // Written once: a Data group over the array the draft's rule had is this one's.
+            fields.removeIf(field -> array.equals(JsonValues.mapOrEmpty(field.get(Placement.FOR_EACH)).get("array"))
+                                     && ToolText.str(field.get(PATH)).endsWith("/Data"));
+            fields.add(ListFields.arrayGroup(EVENT_DETAIL + detail + "/Data", array, keys, lists, held));
+        });
+    }
+
+    // The keys of each item a group's fields read: a field's (of the group's own item), any_of's and join's, a
+    // group's inside it, a pair's or change's list, an xpath's; null where a field reads the item whole.
+    private static Set<String> itemKeysRead(final List<Map<String, Object>> fields) {
+        final Set<String> out = new HashSet<>();
+        for (final Map<String, Object> field : fields) {
+            final Object item = field.get("item");
+            if (item != null && !Boolean.TRUE.equals(item) || field.containsKey("scope")) {
+                // An outer group's item, or the record: no key of this group's item.
+                continue;
+            }
+            final Object key = field.get(FIELD);
+            if (Boolean.TRUE.equals(item) && !(key instanceof String)) {
+                return null;
+            }
+            if (key instanceof final String name) {
+                out.add(name);
+            }
+            out.addAll(JsonValues.strings(field.get("any_of")));
+            out.addAll(JsonValues.strings(field.get("join")));
+            final Object array = JsonValues.mapOrEmpty(field.get(Placement.FOR_EACH)).get("array");
+            if (array instanceof final String name) {
+                out.add(name);
+            }
+            for (final String list : List.of(Placement.PAIR, Placement.CHANGE)) {
+                if (JsonValues.mapOrEmpty(field.get(list)).get("list") instanceof final String name) {
+                    out.add(name);
+                }
+            }
+            if (field.get("xpath") instanceof final String xpath) {
+                out.addAll(XPathFieldReads.fields(xpath));
+            }
+        }
+        return out;
     }
 
     // Whether a placement keeps the fields it reads as Data too: it says also_data, or it loses the value on the way,

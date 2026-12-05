@@ -360,6 +360,13 @@ public final class XPathText {
         return "mcp:time-ms(string(" + one + "), " + literal(format) + ", " + literal(timezone) + ")";
     }
 
+    /// @param one The value's expression.
+    /// @return Whether the value names a domain the `domain` transform takes: a backslash after the domain, or an `@`
+    /// before it (`user@domain`).
+    public static String hasDomain(final String one) {
+        return "matches(string(" + one + "), '[\\\\@]')";
+    }
+
     /// @param transform A transform, or null.
     /// @param one       The value's expression.
     /// @return The transform applied to the value.

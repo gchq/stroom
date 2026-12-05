@@ -323,6 +323,105 @@ class TestXsltGeneratorGroups extends XsltRuns {
     }
 
     @Test
+    void aDomainIsWrittenOnlyWhereTheValueHasOne() {
+        // Chat 211: a user's Id with no @ nor backslash was written whole as its Domain too (the domain
+        // transform's replace gives the value whole where its pattern doesn't match).
+        final TranslationMapping mapping = sendMapping("data_splitter", entry("""
+                {"path": "EventDetail/Send/Source/User/Domain", "field": "sender", "transform": "domain"}"""), entry("""
+                {"path": "EventDetail/Send/Destination/User", "for_each": {"split": "recipients", "on": ","},
+                 "as": "recipient",
+                 "fields": [{"path": "Id", "item": true, "transform": "strip_domain"},
+                            {"path": "Domain", "item": true, "transform": "domain"}]}"""));
+        final XsltGenerator.Generated result = generate(mapping);
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final XmlElement events = transform(result.xslt(), "<records xmlns=\"records:2\">"
+                + "<record><data name=\"time\" value=\"2026-09-28T10:00:00.000Z\"/>"
+                + "<data name=\"sender\" value=\"jane\"/>"
+                + "<data name=\"recipients\" value=\"bob, CORP\\alice, carol@example.org\"/></record>"
+                + "<record><data name=\"time\" value=\"2026-09-28T10:00:00.000Z\"/>"
+                + "<data name=\"sender\" value=\"jane@example.org\"/>"
+                + "<data name=\"recipients\" value=\"dave\"/></record></records>");
+
+        final List<XmlElement> written = children(events, "Event");
+        assertThat(users(written.getFirst())).containsExactly("bob|null", "alice|CORP", "carol|example.org");
+        assertThat(find(written.getFirst(), "EventDetail/Send/Source/User/Domain")).isNull();
+        assertThat(text(written.getFirst(), "EventDetail/Send/Source/User/Id")).isEqualTo("jane");
+        assertThat(users(written.get(1))).containsExactly("dave|null");
+        assertThat(text(written.get(1), "EventDetail/Send/Source/User/Domain")).isEqualTo("example.org");
+    }
+
+    @Test
+    void aNestedFieldNoRuleReadsIsLoggedByItsPath() {
+        // Chat 211: a folder's items, in no Event, were never reported: only the record's own keys were checked,
+        // against every key name any template read (Id and Path read inside the folders' group, say).
+        final TranslationMapping mapping = mapping(with("input", "json", "common", plus(BASE.subList(0, 4), entry("""
+                {"path": "EventSource/Device/HostName", "field": "host"}""")), "events", List.of(rule("view",
+                List.of(), List.of(entry("""
+                        {"path": "EventDetail/TypeId", "value": "View-Folders"}"""), entry("""
+                        {"path": "EventDetail/View/Folder", "for_each": {"array": "event.Folders"}, "as": "folder",
+                         "fields": [{"path": "Id", "field": "Id", "item": true},
+                                    {"path": "Path", "field": "Path", "item": true}]}"""), entry("""
+                        {"path": "EventDetail/View/Data", "data_name": "Name", "field": "event.Name"}"""))))));
+        final XsltGenerator.Generated result = generate(mapping);
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final List<String> logged = new ArrayList<>();
+        final XmlElement events = transform(result.xslt(), """
+                <array xmlns="http://www.w3.org/2013/XSL/json"><map>
+                <string key="time">2026-09-28T10:00:00.000Z</string><string key="host">h</string>
+                <map key="event"><string key="Name">n</string><string key="Extra">x</string>
+                <array key="Folders"><map><string key="Id">F1</string><string key="Path">Inbox</string>
+                <array key="FolderItems"><map><string key="InternetMessageId">m1</string>
+                <number key="SizeInBytes">100</number></map></array></map></array></map>
+                </map></array>""", Map.of(), logged);
+
+        assertThat(children(events, "Event")).hasSize(1);
+        assertThat(logged).filteredOn(line -> line.contains(XsltGenerator.UNREAD_FIELD))
+                .extracting(line -> line.substring(line.indexOf(XsltGenerator.UNREAD_FIELD)
+                                                   + XsltGenerator.UNREAD_FIELD.length(),
+                        line.indexOf(XsltGenerator.UNREAD_FIELD_END)))
+                .containsExactlyInAnyOrder("event.Extra", "event.Folders.FolderItems.InternetMessageId",
+                        "event.Folders.FolderItems.SizeInBytes");
+    }
+
+    @Test
+    void aListInsideAnArraysItemsIsWrittenAsAGroupInsideItsDataGroup() {
+        // Chat 211: a folder's items were in no Event; drafted now as a group inside the folders' Data group, and
+        // read, so not reported.
+        final TranslationMapping mapping = mapping(with("input", "json", "common", plus(BASE.subList(0, 4), entry("""
+                {"path": "EventSource/Device/HostName", "field": "host"}""")), "events", List.of(rule("view",
+                List.of(), List.of(entry("""
+                        {"path": "EventDetail/TypeId", "value": "View-Folders"}"""), entry("""
+                        {"path": "EventDetail/View/Folder", "for_each": {"array": "event.Folders"}, "as": "folder",
+                         "fields": [{"path": "Id", "field": "Id", "item": true}]}"""), entry("""
+                        {"path": "EventDetail/View/Data", "data_name": "Folders",
+                         "for_each": {"array": "event.Folders"}, "as": "folder2",
+                         "fields": [{"path": "Data", "data_name": "FolderItems",
+                          "for_each": {"array": "FolderItems"}, "as": "folderItem",
+                          "fields": [{"path": "Data", "data_name": "InternetMessageId", "field": "InternetMessageId"},
+                                     {"path": "Data", "data_name": "SizeInBytes", "field": "SizeInBytes"}]}]}"""))))));
+        final XsltGenerator.Generated result = generate(mapping);
+        assertThat(result.ok()).as(String.valueOf(result.problems())).isTrue();
+
+        final List<String> logged = new ArrayList<>();
+        final XmlElement events = transform(result.xslt(), """
+                <array xmlns="http://www.w3.org/2013/XSL/json"><map>
+                <string key="time">2026-09-28T10:00:00.000Z</string><string key="host">h</string>
+                <map key="event"><array key="Folders"><map><string key="Id">F1</string>
+                <array key="FolderItems"><map><string key="InternetMessageId">m1</string>
+                <number key="SizeInBytes">100</number></map><map><string key="InternetMessageId">m2</string>
+                <number key="SizeInBytes">200</number></map></array></map></array></map>
+                </map></array>""", Map.of(), logged);
+
+        final XmlElement view = find(children(events, "Event").getFirst(), "EventDetail/View");
+        assertThat(TestListChange.dataTrees(view)).containsExactly(
+                "Folders{FolderItems{InternetMessageId=m1, SizeInBytes=100}, "
+                + "FolderItems{InternetMessageId=m2, SizeInBytes=200}}");
+        assertThat(logged).noneSatisfy(line -> assertThat(line).contains(XsltGenerator.UNREAD_FIELD));
+    }
+
+    @Test
     void aGroupsElementMustBeOneTheSchemaLetsRepeat() {
         final XsltGenerator.Generated result = generate(sendMapping("data_splitter", entry("""
                 {"path": "EventDetail/Send/Destination/User/Id", "field": "recipient"}"""), entry("""

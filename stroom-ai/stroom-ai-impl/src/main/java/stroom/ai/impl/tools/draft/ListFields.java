@@ -210,7 +210,11 @@ final class ListFields {
             } else if (pairLists.containsKey(field)) {
                 replace(entry, dataPerPair((String) entry.get(PATH), field, pairLists.get(field)));
             } else if (arrays.containsKey(field)) {
-                replace(entry, arrayGroup((String) entry.get(PATH), field, arrays.get(field)));
+                replace(entry, arrayGroup((String) entry.get(PATH), field, arrays.get(field),
+                        nestedListKeys(held).stream()
+                                .filter(key -> !targetLists.containsKey(field)
+                                               || !key.equals(targetLists.get(field).getKey()))
+                                .toList(), held));
                 grouped.add(field);
             } else if (repeated.contains(field)) {
                 // Stroom's JSON as XML runs an array's values together as its text: a Data per value.
@@ -251,8 +255,11 @@ final class ListFields {
             // Lists inside the objects are left out of the groups: said, so they aren't lost unsaid.
             arrays.keySet().forEach(field -> {
                 // An old/new list inside the items is said with the old/new lists (a group over it is refused).
-                final List<String> inner = nestedListKeys(values.getOrDefault(field, List.of())).stream()
+                final List<String> held = values.getOrDefault(field, List.of());
+                final List<String> drafted = listKeysGrouped(held, nestedListKeys(held));
+                final List<String> inner = nestedListKeys(held).stream()
                         .filter(key -> !targetLists.containsKey(field) || !key.equals(targetLists.get(field).getKey()))
+                        .filter(key -> !drafted.contains(key))
                         .toList();
                 if (!inner.isEmpty()) {
                     notes.add("Not drafted: " + String.join(", ", inner.stream().map(key -> ToolText.repr(key))
@@ -602,6 +609,69 @@ final class ListFields {
             fields.add(data);
         }
         return group(path, field, forEach, itemName(field), fields);
+    }
+
+    /// As [#arrayGroup(String, String, List)], each list a key of the objects holds (a folder's items) a group of
+    /// its own inside it: a Data per object of that list holding a Data per key of it, or a Data per value of a list
+    /// of values (chat 211: a folder's items, each with its message id and size, were in no Event, not even as Data).
+    /// A list inside those is left out.
+    ///
+    /// @param path     The Data entry's path (ending Data).
+    /// @param field    The field holding the array.
+    /// @param keys     The objects' keys holding no list.
+    /// @param listKeys The objects' keys holding a list ([#nestedListKeys]).
+    /// @param values   The field's values, as JSON text.
+    /// @return The group entry.
+    static Map<String, Object> arrayGroup(final String path,
+                                          final String field,
+                                          final List<String> keys,
+                                          final List<String> listKeys,
+                                          final List<String> values) {
+        final Map<String, Object> group = arrayGroup(path, field, keys);
+        final String outer = String.valueOf(group.get("as"));
+        final List<Map<String, Object>> fields = new ArrayList<>(JsonValues.maps(group.get(FIELDS)));
+        for (final String key : listKeys) {
+            final List<String> held = NameValueLists.heldIn(values, key).stream()
+                    .map(JsonValues::jsonText)
+                    .toList();
+            final List<String> innerKeys = arrayKeys(held);
+            if (!innerKeys.isEmpty()) {
+                final Map<String, Object> inner = arrayGroup(DATA, key, innerKeys);
+                if (outer.equals(inner.get("as"))) {
+                    inner.put("as", outer + "2");
+                }
+                fields.add(inner);
+            } else if (valueArrays(held)) {
+                // A group of its own (repeat goes with a field outside groups): a Data per value.
+                final String item = itemName(key);
+                final Map<String, Object> itemData = new LinkedHashMap<>();
+                itemData.put(PATH, DATA);
+                itemData.put(DATA_NAME, item);
+                itemData.put("item", true);
+                final Map<String, Object> inner = group(DATA, key, new LinkedHashMap<>(Map.of("array", key)),
+                        outer.equals(item)
+                                ? item + "2"
+                                : item, new ArrayList<>(List.of(itemData)));
+                fields.add(inner);
+            }
+        }
+        group.put(FIELDS, fields);
+        return group;
+    }
+
+    /// @param values   An array field's values, as JSON text.
+    /// @param listKeys The keys of its objects holding a list.
+    /// @return Those [#arrayGroup(String, String, List, List, List)] writes as groups (or Data per value) of their
+    /// own: a list of objects, or of values, held directly under a key of the objects.
+    static List<String> listKeysGrouped(final List<String> values, final List<String> listKeys) {
+        return listKeys.stream()
+                .filter(key -> {
+                    final List<String> held = NameValueLists.heldIn(values, key).stream()
+                            .map(JsonValues::jsonText)
+                            .toList();
+                    return !arrayKeys(held).isEmpty() || valueArrays(held);
+                })
+                .toList();
     }
 
     /// A name/value list's Data per pair: each pair a Data named by its name, holding its value

@@ -23,6 +23,18 @@
           <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', @key, ' (map it, or list it in ignored_fields to leave it out)'))"/>
         </xsl:if>
       </xsl:for-each>
+      <xsl:variable name="mcp_record" select="."/>
+      <xsl:variable name="mcp_read" as="xs:string*" select="('@timestamp', 'host.ip', 'host.name', 'process.args', 'process.executable', 'process.pid', 'user.name')"/>
+      <xsl:for-each select="*[@key = ('host', 'process', 'user')]//*[not(*)][normalize-space(.)]">
+        <xsl:variable name="mcp_path" select="string-join(ancestor-or-self::*[@key][. &gt;&gt; $mcp_record]/@key, '.')"/>
+        <xsl:if test="not(some $read in $mcp_read satisfies ($mcp_path = $read or starts-with($mcp_path, concat($read, '.'))))">
+          <xsl:variable name="mcp_unread" select="concat('mcp-unread:', $mcp_path)"/>
+          <xsl:if test="not(string(stroom:get($mcp_unread)))">
+            <xsl:value-of select="stroom:put($mcp_unread, 'y')"/>
+            <xsl:sequence select="stroom:log('WARN', concat('No rule reads field ', $mcp_path, ' (map it, or list it in ignored_fields to leave it out)'))"/>
+          </xsl:if>
+        </xsl:if>
+      </xsl:for-each>
     </xsl:if>
   </xsl:template>
   <!-- Rule 'process start': every record. Writes a Process event (TypeId Process-Start) from process.executable,

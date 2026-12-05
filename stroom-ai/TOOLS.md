@@ -7855,6 +7855,14 @@ records in the sample (severity, names, addresses kept), then takes what the cat
   Data Splitter's `data[@name='n']`, an XML path as it is); an xpath read no other way reads nothing here.
 * A field empty in every sampled record is left out of every rule (typed and Data alike, unless a placement names
   it), listed in `unread_fields` as "empty in every sampled record" and in a note (2026-11-21, chat 182).
+* The keys of a placed `for_each` group's items (over a JSON array) that its fields don't read are Data of the
+  action element (2026-12-05, chat 211: a folder's items, a moved item's message id and parent folder, a member's
+  role were in no Event, as the array counted as placed whole): one Data group over the same array, a Data per
+  unread key (a key of an object inside the item dotted, `ParentFolder.Id`), and a list inside the items its own
+  group inside it (a Data per object holding a Data per key, or a Data per value); the keys read over every group
+  placing the array (a Source's and a Destination's); none for a group reading each item whole or keeping the array
+  as Data too. The draft's own Data groups over arrays of objects write such inner lists the same way (they were
+  only named in a "Not drafted" note, which now names only those left out: an old/new list, a list deeper down).
 
 With variants (mixed lines, alternatives, a saved converter), a way goes into the variants whose sampled records it
 recognises (evaluated, not guessed from its last condition), prefixed with the variant's condition; each variant's
@@ -8111,6 +8119,20 @@ in the build folder (Create) or changed (Edit) · changes only its build · take
 `BuildTranslationXsltTool`, `TranslationBuilds`, `TranslationDocs`, `MappingSampleCheck`, `MappingProblems`,
 `DomainSplits`, `PlaceholderChoices`, `UnsavedChoices`, `SentMappings`, `RequiredImports`, `CurrentTranslations`,
 `Consent`, `XsltGenerator`, `MappingChanges`, `ConfirmedEventTypes`, `CatalogueKept`
+
+Each Data per pair (or per property) loop has its own items variable (`data_pairs`, then `data_pairs_2`... in one
+element; 2026-12-05, chat 211: the catch-all's Data per pair of two lists declared one name twice, so an Unknown event
+lost one list's pairs and wrote the other's twice).
+
+A JSON translation's check of fields no rule reads (`mcp_unread_fields`, WARN once a stream) checks, besides the
+record's own keys, every leaf below a key some rule reads part of (2026-12-05, chat 211: a folder's items, a member's
+role, in no Event, were never reported, as only the record's keys were checked against every key name any template
+read): its path from the record, keys joined by dots and a list's items its own path's
+(`event.Folders.FolderItems.InternetMessageId`), is reported unless it is a path the mapping reads (`ReadPaths`: its
+entries', a group's item keys under its array, its conditions', extractions' and `ignored_fields`) or below one. The
+read paths are listed in the template (`mcp_read`), so a reported path mapped since is named in the XSLT, as
+build_status's `unmapped_fields` tells. Not where the mapping calls shared templates or functions, nor for a mapping
+reading items (`for_each`).
 
 Every Data Name is written without leading underscores (2026-12-02; `TranslationMapping.withoutLeadingUnderscores`,
 and in the XSLT `mcp:data-name` for the names a Data per pair, per property or an old/new value's nested keys take
