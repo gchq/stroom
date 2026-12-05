@@ -6714,7 +6714,11 @@ Summarises streams in one of two ways:
 * **Arguments**: `stream_ids` (required: a list, one number, or numbers between commas), `kind` (required),
   `max_events` (default 200, at most 2,000).
 * **Returns**: errors: `streams` by id, each `stream_id`, `error_streams`, `verdict`, `groups_by_class`, `groups`,
-  `unread`, or `error` for a stream that couldn't be summarised. Events: `events`, `event_types`, `type_ids`,
+  `unread`, or `error` for a stream that couldn't be summarised; and `hint` (2026-12-05) where a group's examples are
+  of records a catch-all rule took (`Caught by rule` markers): review_coverage on the events pipeline groups them,
+  feed-wide, into the shapes the catalogue lacks, for catalogue_event_types to propose (seen in eval cases 150 and
+  152: asked for a feed's unhandled event types, the agent read the Error streams with this tool, fetch_events and
+  stream_meta instead, four runs out of four). The bundled triage rule for those markers says the same. Events: `events`, `event_types`, `type_ids`,
   `actions`, `path_population`, `data_names`, `nested_data` (each outermost Data holding Data: `share`, `names`,
   `keys` by their path from it, at most 50; only where there is any), `hint`.
 * **Refuses**: no stream ids or one that isn't a whole number; another `kind`; no View Data; an events summary
@@ -9448,6 +9452,9 @@ Unknown by rule 'r': record N (...)`, INFO, benign in triage), with the values i
 caught kind's streams are counted (`streams`), not its records, and told apart in `tell_user`. So the kinds are
 grouped from the Error streams alone, however large the feed, with a few raw records read only for examples
 (`CoverageReads.example`).
+
+Its description says (2026-12-05, eval cases 150/152) that the records a catch-all rule took are grouped into the
+shapes the catalogue lacks, for catalogue_event_types to propose: the way to find a feed's unhandled event types.
 
 **Uncatalogued records become proposals** (DESIGN.md, Event type catalogue, After the first build): the records the
 catch-all caught are grouped by shape (`CaughtShapes`: `Shapes`' signatures over the values each line logged, the

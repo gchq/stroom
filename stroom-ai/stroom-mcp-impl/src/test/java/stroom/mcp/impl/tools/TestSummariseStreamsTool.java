@@ -54,6 +54,27 @@ class TestSummariseStreamsTool {
         assertThat(json("{\"stream_ids\": 1, \"kind\": \"events\"}")).isEqualTo(Map.of("events", 3));
     }
 
+    // Eval cases 150 and 152 (2026-12-05): asked for a feed's unhandled event types, the agent never used
+    // review_coverage, which groups the records a catch-all rule took.
+    @Test
+    void errorStreamsHoldingRecordsACatchAllRuleTookPointAtReviewCoverage() {
+        final Map<String, Object> caught = Map.of("groups", List.of(Map.of("class", "benign", "examples",
+                List.of(Map.of("message", "Log - Caught by rule 'other': record 3 (ev=311)")))));
+        final Map<String, Object> kept = Map.of("groups", List.of(Map.of("class", "benign", "examples",
+                List.of(Map.of("message", "Log - Kept as Unknown by rule 'keepalive': record 2 (ev=399)")))));
+        Mockito.when(summaries.summariseErrors(1L)).thenReturn(kept);
+        Mockito.when(summaries.summariseErrors(2L)).thenReturn(caught);
+
+        assertThat(json("{\"stream_ids\": [1, 2], \"kind\": \"errors\"}").get("hint"))
+                .isEqualTo(SummariseStreamsTool.CAUGHT_HINT);
+        assertThat(SummariseStreamsTool.CAUGHT_HINT).contains("review_coverage", "catalogue_event_types",
+                "Caught by rule markers");
+        // Only records kept as Unknown on purpose, or none: no hint.
+        assertThat(json("{\"stream_ids\": [1], \"kind\": \"errors\"}")).doesNotContainKey("hint");
+        Mockito.when(summaries.summariseErrors(3L)).thenReturn(Map.of("groups", List.of()));
+        assertThat(json("{\"stream_ids\": [3], \"kind\": \"errors\"}")).doesNotContainKey("hint");
+    }
+
     @Test
     void oneUnreadableStreamLeavesTheOthersSummarised() {
         Mockito.when(summaries.summariseErrors(Mockito.anyLong())).thenAnswer(invocation -> {

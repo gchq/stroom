@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -26,7 +27,9 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.streams.StreamSummaries;
 import stroom.ai.shared.AiToolCategory;
 import stroom.security.shared.AppPermission;
@@ -56,6 +59,16 @@ class SummariseStreamsTool extends AbstractBuiltInTool {
     static final String EVENTS = "events";
     static final int DEFAULT_MAX_EVENTS = 200;
     static final int MAX_MAX_EVENTS = 2_000;
+    /// What the generated translation logs for a record its catch-all rule took ([XsltGenerator#CAUGHT]), up to the
+    /// rule's name.
+    static final String CAUGHT = XsltGenerator.CAUGHT.substring(0, XsltGenerator.CAUGHT.indexOf('\''));
+    /// Said where the Error streams hold records a catch-all rule took: the tool that groups them (seen in eval
+    /// cases 150 and 152, 2026-12-05: asked for a feed's unhandled event types, the agent read the Error streams
+    /// with this tool, fetch_events and stream_meta instead, four runs out of four).
+    static final String CAUGHT_HINT = "Some records were taken by a catch-all rule (" + CAUGHT.strip() + " "
+                                      + "markers): review_coverage on the events pipeline groups them, feed-wide, "
+                                      + "into the shapes the catalogue lacks, for catalogue_event_types to propose "
+                                      + "their event types.";
 
     private final StreamSummaries streamSummaries;
     private final DocumentAccess documentAccess;
@@ -168,7 +181,17 @@ class SummariseStreamsTool extends AbstractBuiltInTool {
         }
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put("streams", streams);
+        if (streams.values().stream().anyMatch(SummariseStreamsTool::holdsCaught)) {
+            result.put("hint", CAUGHT_HINT);
+        }
         return result;
+    }
+
+    // Whether a stream's summary has a group of markers for records a catch-all rule took.
+    private static boolean holdsCaught(final Object summary) {
+        return JsonValues.maps(JsonValues.mapOrEmpty(summary).get("groups")).stream()
+                .flatMap(group -> JsonValues.maps(group.get("examples")).stream())
+                .anyMatch(example -> ToolText.str(example.get("message")).contains(CAUGHT));
     }
 
     /// @return The stream ids, given as a list, one number, or numbers between commas.
