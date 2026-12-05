@@ -9960,7 +9960,9 @@ For a build of an aggregated feed's source type group, an Elastic Index doc is n
 `name` the agent gave; the user may still change it in the form (decided by the user, 2026-12-05). Its indexing
 pipeline is `<feed> <group> Indexing V1.0` (`create_indexing_pipeline`), and its indexing XSLT is named as that
 pipeline (`save_xslt`), as the group's events XSLT is named as its events pipeline; the verification dashboard is
-the index doc's name with `-VERIFY` (`verify_index`). Other builds, and Lucene, are named as before.
+the index doc's name with `-VERIFY` (`verify_index`). Only the group's first indexing (no index recorded for the
+group in the registry): a later build's indexing pipeline is a new version of the recorded one, named by
+`copy_pipeline`. Other builds, and Lucene, are named as before.
 
 Given the name of the build's existing Lucene index doc again with a plan, it adds the plan's fields the index lacks
 instead, once the user confirms, and says to reprocess the Events through the indexing pipeline and verify again

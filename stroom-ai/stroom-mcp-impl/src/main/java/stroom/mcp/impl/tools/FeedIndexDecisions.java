@@ -561,9 +561,12 @@ class FeedIndexDecisions {
     /// V1.0` ([SourceTypeGroups#indexDocName], [SourceTypeGroups#indexingPipelineName]).
     ///
     /// @param build A build, or null.
-    /// @return The names, for a build of an aggregated feed's source type group; empty for any other build.
+    /// @return The names, for a build of an aggregated feed's source type group whose index isn't recorded yet (its
+    /// first indexing); empty for any other build, and for a later build of the group, whose indexing pipeline is a
+    /// new version of the recorded one (copy_pipeline names it).
     Optional<GroupIndexingNames> groupIndexingNames(final String build) {
         return registry(build).flatMap(registry -> scopedGroup(build, registry)
+                .filter(group -> FeedIndexes.indexOfGroup(registry.found().state(), group).isEmpty())
                 .map(group -> new GroupIndexingNames(SourceTypeGroups.indexDocName(registry.feed(), group),
                         SourceTypeGroups.indexingPipelineName(registry.feed(), group))));
     }
