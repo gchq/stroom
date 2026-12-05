@@ -56,6 +56,8 @@ public class DocumentDocumentationTool extends AbstractWorkspaceTool {
     private static final String DOCUMENTATION_TYPE = "Documentation";
     /// The field the Documentation tab edits.
     static final String DESCRIPTION_FIELD = "description";
+    // The field holding a Documentation document's own text.
+    private static final String DOCUMENTATION_FIELD = "documentation";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DocumentDocumentationTool.class);
 
@@ -115,7 +117,13 @@ public class DocumentDocumentationTool extends AbstractWorkspaceTool {
         }
         // What the build tools keep hidden in it (an XSLT's mapping, a build's pending changes) is theirs, not the
         // documentation: left out, as read_document leaves it out.
+        // A Documentation document's documentation is its own text (seen in eval case 150 on Haiku, 2026-12-05:
+        // a vendor reference kept beside the feed read as "none", the agent then reading it with read_document).
         final String documentation = description(doc.get())
+                .filter(text -> !text.isBlank())
+                .or(() -> DOCUMENTATION_TYPE.equals(docRef.getType())
+                        ? field(doc.get(), DOCUMENTATION_FIELD)
+                        : Optional.empty())
                 .map(DocumentDocumentationTool::withoutKeptBlocks)
                 .orElse(null);
         final String elsewhere = documentedBeside(docRef);
@@ -171,16 +179,21 @@ public class DocumentDocumentationTool extends AbstractWorkspaceTool {
     /// @param doc A document, as its handler read it.
     /// @return Its `description` field, which its Documentation tab edits, if it has one.
     public static Optional<String> description(final Object doc) {
+        return field(doc, DESCRIPTION_FIELD);
+    }
+
+    // A text field of a document, as its JSON has it.
+    private static Optional<String> field(final Object doc, final String name) {
         try {
             final Map<?, ?> fields = JsonUtil.readValue(JsonUtil.writeValueAsString(doc), Map.class);
-            final Object description = fields == null
+            final Object value = fields == null
                     ? null
-                    : fields.get(DESCRIPTION_FIELD);
-            return description instanceof final String text
+                    : fields.get(name);
+            return value instanceof final String text
                     ? Optional.of(text)
                     : Optional.empty();
         } catch (final RuntimeException e) {
-            LOGGER.debug(() -> "Unable to read the description of " + doc, e);
+            LOGGER.debug(() -> "Unable to read the " + name + " of " + doc, e);
             return Optional.empty();
         }
     }

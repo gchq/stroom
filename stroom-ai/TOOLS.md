@@ -524,7 +524,10 @@ type declares for itself, so the document is read through its type's handler and
 What the build tools keep hidden in that field (an XSLT's kept mapping, a build's pending changes, their note) is
 left out (`KeptMapping.withoutBlock`), as `read_document` leaves it out: it is the tools', not the documentation.
 Found reviewing the tools: `read_document` left it out, but this tool gave the model the hidden JSON. Documentation
-larger than the characters per read is saved to `/documents/<uuid>/documentation.md` with a preview.
+larger than the characters per read is saved to `/documents/<uuid>/documentation.md` with a preview. A
+Documentation document (one with no `description` of its own) is its own text, its `documentation` field: a vendor
+reference kept beside a feed read as `none` (2026-12-05, eval case 150 on Haiku; the agent then read it with
+`read_document`).
 
 When a Documentation document of the same name sits in the same folder, the result says that is the document's
 documentation and the tab holds only what is kept with the document itself. This is because the build tools write

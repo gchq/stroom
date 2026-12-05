@@ -27,6 +27,7 @@ import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentActionHandler;
 import stroom.docstore.api.DocumentTypeName;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.explorer.api.ExplorerNodeService;
 import stroom.explorer.shared.ExplorerNode;
 import stroom.security.api.SecurityContext;
@@ -144,6 +145,26 @@ class TestDocumentDocumentationTool {
         documentation(" ");
         assertThat(run()).startsWith("none on its Documentation tab. Its documentation is the Documentation "
                                      + "document 'Malicious IPs'");
+    }
+
+    @Test
+    void aDocumentationDocumentsOwnTextIsItsDocumentation() {
+        // Seen in eval case 150 on Haiku (2026-12-05): a vendor reference kept beside the feed, a Documentation
+        // document, read as "none", and the agent then read it with read_document.
+        final DocRef reference = new DocRef(DocumentationDoc.TYPE, "ref-uuid", "ACME - Reference - Event codes");
+        final DocumentActionHandler<?> documentation = Mockito.mock(DocumentActionHandler.class);
+        handlers.put(new DocumentTypeName(DocumentationDoc.TYPE), documentation);
+        Mockito.when(explorerNodeService.getNodeByUuid(reference.getUuid()))
+                .thenReturn(Optional.of(ExplorerNode.builder().docRef(reference).build()));
+        Mockito.when(securityContext.hasDocumentPermission(reference, DocumentPermission.VIEW)).thenReturn(true);
+        Mockito.doReturn(DocumentationDoc.builder().uuid(reference.getUuid()).name(reference.getName())
+                .documentation("| Code | Meaning |\n| H20 | Password changed |").build())
+                .when(documentation).readDocument(reference);
+
+        assertThat(tool.execute(new ToolCall(null, DocumentDocumentationTool.NAME, "{\"uuid\":\"ref-uuid\"}"),
+                ToolCalls.inChat(1, workspace)).text())
+                .isEqualTo("Documentation of Documentation 'ACME - Reference - Event codes':\n\n"
+                           + "| Code | Meaning |\n| H20 | Password changed |");
     }
 
     @Test
