@@ -70,7 +70,7 @@ class TestSurveySteps {
         final SurveySteps.Plan fewer = SurveySteps.of(List.of(state(shapes)), null, 4, null);
         assertThat(fewer.locations()).hasSize(4);
         assertThat(fewer.shapesStepped()).isEqualTo(4);
-        assertThat(fewer.said()).contains("each of 4 of the 10 kinds of event")
+        assertThat(fewer.said()).contains("each of 4 of the 10 record shapes")
                 .contains("past the most records stepped (" + SurveySteps.MOST_RECORDS + ")");
     }
 
@@ -131,8 +131,8 @@ class TestSurveySteps {
                 SurveySamples.SAID, "the 24 hours to 2026-12-03T00:00:00Z"));
 
         assertThat(SurveySteps.of(List.of(period), null, SurveySteps.MOST_RECORDS, null).said()).isEqualTo(
-                "Stepped records chosen from the build's survey: 2 records, one or two of each of the 1 kinds of "
-                + "event (shapes) the survey found in the build's sample (the 24 hours to 2026-12-03T00:00:00Z, "
+                "Stepped records chosen from the build's survey: 2 records, one or two of each of the 1 record "
+                + "shapes (sets of fields) the survey found in the build's sample (the 24 hours to 2026-12-03T00:00:00Z, "
                 + "1,000 streams), from 1 of its streams, then those streams' first records, up to 300 in all.\n\n");
 
         final Map<String, Object> spread = state(shapes);

@@ -203,8 +203,8 @@ final class SurveySteps {
                     ? "each of the " + String.format(Locale.ROOT, "%,d", shapes)
                     : "each of " + String.format(Locale.ROOT, "%,d of the %,d", shapesStepped, shapes);
             return String.format(Locale.ROOT, "Stepped records chosen from the build's survey: %,d records, one or "
-                                              + "two of %s kinds of event (shapes) the survey found in the build's "
-                                              + "sample (%s), from %,d of its streams%s.\n\n",
+                                              + "two of %s record shapes (sets of fields) the survey found in the "
+                                              + "build's sample (%s), from %,d of its streams%s.\n\n",
                     locations.size(), each, sample, streams, shapesStepped == shapes
                             ? share() > 0
                             ? ", then those streams' first records, up to " + MOST_RECORDS + " in all"
