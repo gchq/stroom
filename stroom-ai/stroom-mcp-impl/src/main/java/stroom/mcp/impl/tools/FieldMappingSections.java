@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.StroomLinks;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -41,12 +42,15 @@ import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XmlElement;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.indexing.FieldPlan;
+import stroom.ai.impl.tools.indexing.IndexTemplates;
+import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.processing.ErrorTriage;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.MergedPipeline.TranslationDoc;
 import stroom.ai.impl.tools.processing.XsltStages;
 import stroom.ai.impl.tools.processing.XsltStages.Stage;
 import stroom.ai.impl.tools.processing.XsltStages.StagedXslt;
+import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.streams.SteppingWalks;
 import stroom.ai.impl.tools.streams.StreamReader;
@@ -74,6 +78,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -116,6 +121,9 @@ class FieldMappingSections {
     private XsltStages xsltStages;
     // Reads the lookups an XSLT makes; none in tests that make this themselves (lookups then go unsaid).
     private XsltLookupsTool xsltLookups;
+    // Reads the user's choice for long values; none in tests that make this themselves (it then goes unsaid in the
+    // field rows).
+    private Provider<BuildRecords> buildRecords;
 
     /// @param stepping        Steps the pipeline over the sample streams.
     /// @param cef             Steps a CEF pipeline, reading its lines and the Events they came from.
@@ -177,6 +185,50 @@ class FieldMappingSections {
     @Inject
     void setXsltLookups(final XsltLookupsTool xsltLookups) {
         this.xsltLookups = xsltLookups;
+    }
+
+    /// Reads the user's choice for long values, said in the rows of the fields it cuts (set by injection; none in
+    /// tests that make this themselves).
+    ///
+    /// @param buildRecords The build records.
+    @Inject
+    void setBuildRecords(final Provider<BuildRecords> buildRecords) {
+        this.buildRecords = buildRecords;
+    }
+
+    /// What the field rows say of the source fields the user chose to cut (long_values=cut): each such field's
+    /// sentence, by its name. Seen in chat 211: said under Errors alone, so the email body's row read as whole.
+    ///
+    /// @param records The build records, or null.
+    /// @param build   The build, or null.
+    /// @return The sentences; none where the build cuts nothing (or the records can't be read).
+    static Map<String, String> longValueNotes(final BuildRecords records, final String build) {
+        if (records == null || NullSafe.isBlankString(build)) {
+            return Map.of();
+        }
+        final Optional<Map<String, Object>> chosen = LongValues.recorded(records, build)
+                .filter(kept -> LongValues.CUT.equals(kept.get("choice")));
+        if (chosen.isEmpty()) {
+            return Map.of();
+        }
+        final String said = String.format(Locale.ROOT, "Cut to its first %,d characters where longer, by the "
+                                                       + "user's choice for long values.",
+                JsonStringValues.DEFAULT_TRUNCATE_LENGTH);
+        final Map<String, String> notes = new LinkedHashMap<>();
+        JsonValues.strings(chosen.get().get("fields")).forEach(field -> notes.put(field, said));
+        return notes;
+    }
+
+    // The long values notes of the build, where the records can be read.
+    private Map<String, String> longValueNotes(final String build) {
+        try {
+            return longValueNotes(buildRecords == null
+                    ? null
+                    : buildRecords.get(), build);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No long values notes for {}: {}", build, e.getMessage()));
+            return Map.of();
+        }
     }
 
     /// The Decoration section of an events pipeline's documentation: each XSLT it inherits from its template that runs
@@ -487,10 +539,49 @@ class FieldMappingSections {
         if (agreed.get("component_templates") instanceof final List<?> list) {
             list.forEach(part -> parts.add("`" + part + "`"));
         }
+        final Map<String, Object> body = templateBody(agreed);
         return "\nElasticsearch index template `" + agreed.get("name") + "`, agreed with the user " + date
                + (parts.isEmpty()
                 ? ""
-                : ", composed of " + String.join(", ", parts)) + ".\n";
+                : ", composed of " + String.join(", ", parts)) + "." + (body.get("data_stream") != null
+                ? " It makes `" + NullSafe.nonBlankStringElse(JsonValues.text(agreed.get("index")),
+                JsonValues.text(agreed.get("name"))) + "` a data stream: documents are only added (each a "
+                  + "`create`), held in its hidden backing indices (`.ds-…`), and never updated in place."
+                : "") + "\n";
+    }
+
+    // The agreed template's body, read from its Dev Tools request; empty where it has none or it doesn't parse.
+    private static Map<String, Object> templateBody(final Map<String, Object> agreed) {
+        final String devTools = JsonValues.text(agreed.get("dev_tools"));
+        if (devTools.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return NullSafe.map(IndexTemplates.parseTemplate(devTools).body());
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The agreed template's request doesn't parse: {}", e.getMessage()));
+            return Map.of();
+        }
+    }
+
+    /// The longest value each keyword field of the agreed index template indexes: its `ignore_above`, by field.
+    ///
+    /// @param pipeline The pipeline, whose description keeps the agreement, or null.
+    /// @return The limits; none where no template was agreed (or the user's own was committed).
+    static Map<String, Integer> ignoreAbove(final PipelineDoc pipeline) {
+        final Map<String, Object> agreed = KeptMapping.readAgreedTemplate(pipeline == null
+                ? null
+                : pipeline.getDescription()).orElse(null);
+        if (agreed == null) {
+            return Map.of();
+        }
+        final Map<String, Integer> limits = new LinkedHashMap<>();
+        TemplateMappings.readMappingFields(templateBody(agreed)).forEach((field, spec) -> {
+            if (spec.get("ignore_above") instanceof final Number limit) {
+                limits.put(field, limit.intValue());
+            }
+        });
+        return limits;
     }
 
     /// Why stepping an events pipeline over the streams gave no events, stream by stream: missing, of another type (an
@@ -679,7 +770,7 @@ class FieldMappingSections {
                 ? WrittenEventDocs.writtenEventsMarkdown(schema, events, layout, described)
                 : EventFieldDocs.fieldMappingMarkdown(group
                         ? withCommonParts(mapping)
-                        : mapping, schema, events, layout, described));
+                        : mapping, schema, events, layout, described, longValueNotes(build)));
         if (drift.isPresent()) {
             final List<String> unexpressible = HandEditGate.unexpressible(kept.xslt().getData());
             section += "\nNote: " + (unexpressible.isEmpty()
@@ -825,8 +916,8 @@ class FieldMappingSections {
                 : feedsLine(build, stepped.outputs())) + IndexFieldDocs.indexFieldMappingMarkdown(plan, population,
                 summary == null
                 ? null
-                : IndexingInputs.byAction(summary), documents, fromIndex, schema, layout, described)
-                         + agreedLine(pipeline) + reprocessingNote(pipeline);
+                : IndexingInputs.byAction(summary), documents, fromIndex, schema, layout, described,
+                ignoreAbove(pipeline)) + agreedLine(pipeline) + reprocessingNote(pipeline);
         if (stepped != null && stepped.stopped()) {
             section = section.stripTrailing() + "\n\n" + stoppedNote(stepped.outputs().size()) + "\n";
         }

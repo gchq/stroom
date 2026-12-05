@@ -420,6 +420,51 @@ class TestFieldMappingSections {
         assertThat(FieldMappingSections.agreedLine(pipeline)).isEmpty();
     }
 
+    @Test
+    void anAgreedTemplateMakingADataStreamSaysSoAndGivesItsKeywordLimits() {
+        // Seen in chat 211: a data stream's template documented as an index's, its keyword limits unsaid.
+        final String request = """
+                PUT _index_template/mail-v1
+                {"index_patterns": ["mail-v1"], "data_stream": {},
+                 "template": {"mappings": {"properties": {
+                   "mail": {"properties": {"body": {"type": "keyword", "ignore_above": 8191}}},
+                   "size": {"type": "long"}}}}}""";
+        final PipelineDoc streamed = pipeline.copy().description(KeptMapping.withAgreedTemplate("", Map.of(
+                "name", "mail-v1", "index", "mail-v1", "agreed", "2026-12-04T22:47:20Z", "dev_tools",
+                request))).build();
+        final PipelineDoc indexed = pipeline.copy().description(KeptMapping.withAgreedTemplate("", Map.of(
+                "name", "mail-v1", "index", "mail-v1", "agreed", "2026-12-04T22:47:20Z", "dev_tools",
+                request.replace("\"data_stream\": {},", "")))).build();
+
+        assertThat(FieldMappingSections.agreedLine(streamed)).contains("agreed with the user 2026-12-04.",
+                "It makes `mail-v1` a data stream");
+        assertThat(FieldMappingSections.agreedLine(indexed)).doesNotContain("data stream");
+        assertThat(FieldMappingSections.ignoreAbove(streamed)).containsExactly(Map.entry("mail.body", 8191));
+        assertThat(FieldMappingSections.ignoreAbove(pipeline)).isEmpty();
+        // A request that doesn't parse: nothing said of it.
+        final PipelineDoc broken = pipeline.copy().description(KeptMapping.withAgreedTemplate("", Map.of(
+                "name", "mail-v1", "agreed", "2026-12-04T22:47:20Z", "dev_tools", "PUT x\n{not json"))).build();
+        assertThat(FieldMappingSections.ignoreAbove(broken)).isEmpty();
+        assertThat(FieldMappingSections.agreedLine(broken)).doesNotContain("data stream");
+    }
+
+    @Test
+    void theFieldsTheUserChoseToCutAreSaidInTheirRows() {
+        final BuildRecords records = Mockito.mock(BuildRecords.class);
+        Mockito.when(records.longValues("b")).thenReturn(Optional.of(Map.of("choice", "cut", "fields",
+                List.of("event.Item.Body.Content"), "recorded", "2026-12-04")));
+        Mockito.when(records.longValues("whole")).thenReturn(Optional.of(Map.of("choice", "whole", "fields",
+                List.of("event.Item.Body.Content"), "limit", 50_000, "recorded", "2026-12-04")));
+
+        assertThat(FieldMappingSections.longValueNotes(records, "b")).containsExactly(Map.entry(
+                "event.Item.Body.Content", "Cut to its first 10,000 characters where longer, by the user's choice "
+                                           + "for long values."));
+        assertThat(FieldMappingSections.longValueNotes(records, "whole")).isEmpty();
+        assertThat(FieldMappingSections.longValueNotes(records, "none")).isEmpty();
+        assertThat(FieldMappingSections.longValueNotes(null, "b")).isEmpty();
+        assertThat(FieldMappingSections.longValueNotes(records, null)).isEmpty();
+    }
+
     // The pipeline p, as stepping loads it: its template chain, and the XSLT after its translation.
     private SteppedPipeline decorated(final MergedPipeline.TranslationDoc after, final DocRef template) {
         final SteppedPipeline loaded = Mockito.mock(SteppedPipeline.class);

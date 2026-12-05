@@ -4,7 +4,7 @@ The survey read 7 of the 8 fields; the other 1 are listed as not surveyed.
 
 ### Common fields
 
-Any kind of event can have these: from EventTime, EventSource, the event type, and the ids.
+Any kind of event can have these: from EventTime, EventSource, the event type, the ids, and what every kind of event's action element holds.
 
 | Index field | Description | Type | From (event-logging path) | In sample | Sample values |
 | --- | --- | --- | --- | --- | --- |

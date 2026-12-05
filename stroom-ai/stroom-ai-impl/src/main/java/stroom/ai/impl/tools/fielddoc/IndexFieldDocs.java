@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -60,6 +61,8 @@ public final class IndexFieldDocs {
     private static final String IN_SAMPLE = "In sample";
     // The most TypeIds named under a section.
     private static final int MAX_TYPE_IDS = 15;
+    // The most paths named for each action element under Not indexed.
+    private static final int MAX_NOT_INDEXED = 12;
     // What FieldDocs.actionOf gives a path that skips the action element (EventDetail//...).
     private static final String ANY_ACTION = "";
     // An index Stroom did not build may hold raw records, not events.
@@ -238,8 +241,34 @@ public final class IndexFieldDocs {
         final List<List<String>> common = new ArrayList<>();
         final List<List<String>> notInSample = new ArrayList<>();
         for (final IndexRow row : rows) {
-            final String action = FieldDocs.actionOf(row.source());
-            final boolean anyAction = ANY_ACTION.equals(action) || isAnyAction(row.source());
+            // A field read from several paths under action elements: common when they cover every action element
+            // the sample has, else under each of theirs with its own share (seen in chat 211: such fields under
+            // their first path's action alone, with every event's share, so the sections' shares came to 109%).
+            // One also read from outside them (the event type, EventSource) is placed by how many events have it,
+            // as a field of EventSource is.
+            final List<String> branches = FieldPlans.branches(NullSafe.string(row.source()));
+            final boolean outside = branches.size() > 1 && branches.stream().anyMatch(IndexFieldDocs::outsideActions);
+            if (branches.size() > 1 && !outside) {
+                if (readsEveryKind(branches, byAction)) {
+                    common.add(row.cells());
+                    continue;
+                }
+                final Map<String, Double> shares = branchShares(branches, population, byAction);
+                if (shares.size() > 1) {
+                    shares.forEach((each, share) -> {
+                        placed.computeIfAbsent(each, k -> new ArrayList<>()).add(withShare(row.cells(), share));
+                        branches.stream()
+                                .filter(branch -> each.equals(FieldDocs.actionOf(branch)))
+                                .forEach(branch -> sources.computeIfAbsent(each, k -> new LinkedHashSet<>())
+                                        .add(FieldDocs.anyActionPath(branch)));
+                    });
+                    continue;
+                }
+            }
+            final String action = outside
+                    ? null
+                    : FieldDocs.actionOf(row.source());
+            final boolean anyAction = !outside && (ANY_ACTION.equals(action) || isAnyAction(row.source()));
             if (action != null && !anyAction) {
                 own.computeIfAbsent(action, k -> new ArrayList<>()).add(row.cells());
                 sources.computeIfAbsent(action, k -> new LinkedHashSet<>()).add(FieldDocs.anyActionPath(
@@ -274,7 +303,9 @@ public final class IndexFieldDocs {
         final List<String> lines = new ArrayList<>(List.of("### Common fields", "", "Any kind of event can have "
                                                                                     + "these: from EventTime, "
                                                                                     + "EventSource, the event type, "
-                                                                                    + "and the ids.", ""));
+                                                                                    + "the ids, and what every kind "
+                                                                                    + "of event's action element "
+                                                                                    + "holds.", ""));
         // With a sample, a table of what every event has: its In sample column would say nothing.
         final int inSample = head.indexOf(IN_SAMPLE);
         if (population != null && inSample >= 0 && common.stream().allMatch(IndexFieldDocs::everyEvent)) {
@@ -334,6 +365,110 @@ public final class IndexFieldDocs {
             lines.addAll(table(head, notInSample));
         }
         return lines;
+    }
+
+    // Whether a path is outside the action elements: the event type, EventSource, the time.
+    private static boolean outsideActions(final String branch) {
+        return FieldDocs.actionOf(branch) == null && !isAnyAction(branch) && !ToolText.strip(branch).isEmpty();
+    }
+
+    // Whether paths under action elements cover every action element the sample's events have.
+    private static boolean readsEveryKind(final List<String> branches, final ByAction byAction) {
+        if (byAction == null || byAction.shares().isEmpty()) {
+            return false;
+        }
+        final Set<String> actions = branches.stream()
+                .map(FieldDocs::actionOf)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        return actions.containsAll(byAction.shares().keySet());
+    }
+
+    // Each action element a field read from several paths is under, with the share of events it is in there: the
+    // largest of its paths' under that action (an event of one action element may have several of them).
+    private static Map<String, Double> branchShares(final List<String> branches,
+                                                    final Map<String, Double> population,
+                                                    final ByAction byAction) {
+        final Map<String, Double> shares = new LinkedHashMap<>();
+        for (final String branch : branches) {
+            final Map<String, Double> found = byAction != null
+                    ? sharesIn(branch, byAction.shares())
+                    : sharesByAction(branch, population);
+            found.forEach((action, share) -> shares.merge(action, share, Math::max));
+        }
+        return shares;
+    }
+
+    /// `not_indexed`: what the sample's Events hold that no index field reads, by action element (the event
+    /// types that have it named), so a reader knows what a search of the index can't find (asked for after chat
+    /// 211, whose documentation said nothing of the fields left out).
+    ///
+    /// @param plan       The index plan.
+    /// @param population The share of events (%) each event path is populated in, or null.
+    /// @param byAction   What the sample's events hold by their action element, or null.
+    /// @return The section's lines; none when every path the sample has is read (or there is no sample).
+    public static List<String> notIndexed(final FieldPlan plan,
+                                          final Map<String, Double> population,
+                                          final ByAction byAction) {
+        if (population == null || population.isEmpty()) {
+            return List.of();
+        }
+        final List<String> read = plan.leafFields().stream()
+                .map(PlannedField::source)
+                .filter(source -> source != null && !source.isBlank() && !source.startsWith("@"))
+                .toList();
+        final Map<String, List<String>> left = new TreeMap<>();
+        for (final String path : population.keySet()) {
+            final Double share = population.get(path);
+            if (share == null || share <= 0 || holdsOthers(path, population.keySet())
+                || read.stream().anyMatch(source -> FieldPlans.sourceMatches(source, path)
+                                                    || FieldPlans.readsWithin(source, path))) {
+                continue;
+            }
+            final String action = FieldDocs.actionOf(path);
+            left.computeIfAbsent(action == null
+                    ? ""
+                    : action, k -> new ArrayList<>()).add(action == null
+                    ? path
+                    : path.substring(("EventDetail/" + action + "/").length()));
+        }
+        if (left.isEmpty()) {
+            return List.of();
+        }
+        final List<String> lines = new ArrayList<>(List.of("", "### Not indexed", "", "The sample's Events hold "
+                                                                                  + "values at these paths, which "
+                                                                                  + "no index field reads: a search "
+                                                                                  + "of the index can't find them "
+                                                                                  + "(the Events streams still "
+                                                                                  + "hold them).", ""));
+        left.forEach((action, paths) -> {
+            final List<String> types = action.isEmpty() || byAction == null
+                    ? List.of()
+                    : List.copyOf(byAction.typeIds().getOrDefault(action, Map.of()).keySet());
+            final String who = action.isEmpty()
+                    ? "Every kind of event"
+                    : action + (types.isEmpty()
+                            ? ""
+                            : " (" + String.join(", ", types.subList(0, Math.min(MAX_TYPE_IDS, types.size())))
+                              + (types.size() > MAX_TYPE_IDS
+                                    ? " and " + (types.size() - MAX_TYPE_IDS) + " more"
+                                    : "") + ")");
+            final List<String> shown = paths.subList(0, Math.min(MAX_NOT_INDEXED, paths.size()));
+            lines.add("- " + MarkdownHtml.text(who) + ": " + shown.stream()
+                    .map(path -> "`" + path.replace("`", "'") + "`")
+                    .collect(Collectors.joining(", ")) + (paths.size() > shown.size()
+                    ? " and " + (paths.size() - shown.size()) + " more"
+                    : "") + ".");
+        });
+        return lines;
+    }
+
+    // Whether a path holds others the population has (a Data holding Data, an element with children): only the
+    // values themselves are listed.
+    private static boolean holdsOthers(final String path, final Set<String> paths) {
+        return paths.stream().anyMatch(other -> other.length() > path.length() && other.startsWith(path)
+                                                && (other.charAt(path.length()) == '/'
+                                                    || other.charAt(path.length()) == '['));
     }
 
     // The TypeIds of a section's events, most first, each with its share of all events (seen in testing: nothing
@@ -529,6 +664,34 @@ public final class IndexFieldDocs {
                                                    final EventSchema schema,
                                                    final String layout,
                                                    final Descriptions described) {
+        return indexFieldMappingMarkdown(plan, population, byAction, documents, indexValues, schema, layout,
+                described, Map.of());
+    }
+
+    /// [#indexFieldMappingMarkdown(FieldPlan, Map, ByAction, List, Map, EventSchema, String, Descriptions)], with
+    /// the longest value each keyword field of the index template indexes (its `ignore_above`): a field the sample
+    /// gave a longer value says so in its row, as such values are kept in the document but no search finds them.
+    ///
+    /// @param plan        The index plan.
+    /// @param population  The share of the sample's events (%) each event path is populated in, or null for no
+    ///                    sample.
+    /// @param byAction    What the sample's events hold by their action element, or null.
+    /// @param documents   The documents the pipeline wrote from the sample, or null.
+    /// @param indexValues Example values the index holds, by index field, or null.
+    /// @param schema      The event-logging schema, or null.
+    /// @param layout      [FieldDocs#BY_EVENT_TYPE] or [FieldDocs#COMPACT].
+    /// @param described   The field descriptions, or null for none.
+    /// @param ignoreAbove The template's `ignore_above` of each field that has one, by index field; none for none.
+    /// @return The section's text, ending with a new line.
+    public static String indexFieldMappingMarkdown(final FieldPlan plan,
+                                                   final Map<String, Double> population,
+                                                   final ByAction byAction,
+                                                   final List<Map<String, List<String>>> documents,
+                                                   final Map<String, List<String>> indexValues,
+                                                   final EventSchema schema,
+                                                   final String layout,
+                                                   final Descriptions described,
+                                                   final Map<String, Integer> ignoreAbove) {
         final Descriptions descriptions = described == null
                 ? new Descriptions()
                 : described;
@@ -579,7 +742,9 @@ public final class IndexFieldDocs {
                     ? f.source()
                     : "shared template " + shared.template(), sampledValues, says, f.source()));
             final List<String> cells = new ArrayList<>(List.of("`" + f.name() + "`",
-                    FieldDocs.fieldDescription(what, perDocument), shownType(plan, f.type()), shared != null
+                    withLimit(FieldDocs.fieldDescription(what, perDocument), f.name(), perDocument,
+                            Objects.requireNonNullElse(ignoreAbove, Map.<String, Integer>of())),
+                    shownType(plan, f.type()), shared != null
                             ? "shared template `" + shared.template() + "` of `" + shared.href() + "`"
                             : f.isConstant()
                                     ? constantSaid(f)
@@ -614,7 +779,37 @@ public final class IndexFieldDocs {
                     : f.source(), cells));
         }
         lines.addAll(indexTables(rows, head, layout, population, byAction));
+        lines.addAll(notIndexed(plan, population, byAction));
         return String.join("\n", lines) + "\n";
+    }
+
+    // A field's description, with how many of the sample's values are longer than its template indexes (seen in
+    // chat 211: mail bodies kept to 10,000 characters, indexed as keyword with ignore_above 8191, unsaid).
+    private static String withLimit(final String description,
+                                    final String field,
+                                    final List<List<String>> perDocument,
+                                    final Map<String, Integer> ignoreAbove) {
+        final Integer limit = ignoreAbove.get(field);
+        if (limit == null || perDocument == null) {
+            return description;
+        }
+        final long longer = perDocument.stream()
+                .flatMap(List::stream)
+                .filter(value -> value != null && value.length() > limit)
+                .count();
+        if (longer == 0) {
+            return description;
+        }
+        final String said = String.format(Locale.ROOT, "%,d of the sample's values are longer than the %,d "
+                                                       + "characters the index template indexes (ignore_above): "
+                                                       + "kept in their documents, but no search finds them.",
+                longer, limit);
+        final String text = NullSafe.string(description).strip();
+        return text.isEmpty()
+                ? said
+                : (text.endsWith(".")
+                        ? text
+                        : text + ".") + " " + said;
     }
 
     /// `existing_index_summary`: 'Data surveyed', for an existing index's Purpose and data: what the index holds as

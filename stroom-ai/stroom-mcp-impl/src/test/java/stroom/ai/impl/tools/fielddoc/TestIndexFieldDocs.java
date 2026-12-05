@@ -514,6 +514,95 @@ class TestIndexFieldDocs {
     }
 
     @Test
+    void aFieldReadFromSeveralActionsIsUnderEachWithItsShareOrCommonWhenEveryKindHasIt() {
+        // Seen in chat 211: organization.id (read from every action element's Data) and user.target.name (Authorise
+        // and Send) under Authorise alone with every event's share, and event.action (any action, else the TypeId)
+        // in every section, its shares summing to 109%.
+        final String text = mailIndexDoc(null, Map.of());
+
+        assertThat(commonFields(text)).contains("organization.id", "event.action");
+        final String authorise = text.split("#### Authorise")[1].split("####")[0];
+        final String send = text.split("#### Send")[1].split("####")[0];
+        assertThat(authorise).contains("`user.target.name`", "10% of events")
+                .doesNotContain("40% of events", "organization.id", "event.action");
+        assertThat(send).contains("`user.target.name`", "30% of events").doesNotContain("40% of events");
+        assertThat(text.split("`event.action`", -1)).hasSize(2);
+    }
+
+    @Test
+    void whatTheSampleHoldsThatNoIndexFieldReadsIsListedByActionElement() {
+        final String text = mailIndexDoc(null, Map.of());
+
+        assertThat(text.split("### Not indexed")[1])
+                .contains("no index field reads",
+                        "- Every kind of event: `EventSource/Client/IPAddress`.",
+                        "- View (View-Mail): `Data[@Name='LogonType']/@Value`.")
+                .doesNotContain("`Data`", "Subject", "TypeId");
+        // Every path read: no such section.
+        assertThat(IndexFieldDocs.notIndexed(MAIL_PLAN, Map.of("EventDetail/TypeId", 100.0), null)).isEmpty();
+        assertThat(IndexFieldDocs.notIndexed(MAIL_PLAN, null, null)).isEmpty();
+    }
+
+    @Test
+    void aKeywordValueLongerThanTheTemplatesIgnoreAboveIsSaidInItsRow() {
+        // Seen in chat 211: mail bodies indexed as keyword with ignore_above 8191, the longer ones unsearchable,
+        // unsaid.
+        final List<Map<String, List<String>>> documents = List.of(
+                Map.of("mail.subject", List.of("a subject well past the limit")),
+                Map.of("mail.subject", List.of("short")));
+
+        final String text = mailIndexDoc(documents, Map.of("mail.subject", 10));
+
+        assertThat(text).contains("1 of the sample's values are longer than the 10 characters the index template "
+                                  + "indexes (ignore_above): kept in their documents, but no search finds them.");
+        assertThat(mailIndexDoc(documents, Map.of("mail.subject", 100))).doesNotContain("ignore_above");
+    }
+
+    private static final FieldPlan MAIL_PLAN = FieldPlan.of("elasticsearch", "mail-v1", "@timestamp", List.of(
+            PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+            PlannedField.of("event.code", "keyword", "EventDetail/TypeId"),
+            PlannedField.of("event.action", "keyword", "EventDetail/*/Action | EventDetail/TypeId[not(../../"
+                                                       + "EventDetail/*/Action)]"),
+            PlannedField.of("organization.id", "keyword", "EventDetail/Authorise/Data[@Name='Org']/@Value | "
+                                                          + "EventDetail/Send/Data[@Name='Org']/@Value | "
+                                                          + "EventDetail/View/Data[@Name='Org']/@Value"),
+            PlannedField.of("user.target.name", "keyword", "EventDetail/Authorise/User/Id | "
+                                                           + "EventDetail/Send/Destination/User/Id"),
+            PlannedField.of("mail.subject", "keyword", "EventDetail/Send/Payload/Email/Subject")));
+
+    // Three action elements, in 10%, 30% and 60% of the events.
+    private static String mailIndexDoc(final List<Map<String, List<String>>> documents,
+                                       final Map<String, Integer> ignoreAbove) {
+        final Map<String, Double> population = new LinkedHashMap<>();
+        population.put("EventTime/TimeCreated", 100.0);
+        population.put("EventSource/Client/IPAddress", 100.0);
+        population.put("EventDetail/TypeId", 100.0);
+        population.put("EventDetail/Authorise/User/Id", 10.0);
+        population.put("EventDetail/Authorise/Data[@Name='Org']/@Value", 10.0);
+        population.put("EventDetail/Send/Destination/User/Id", 30.0);
+        population.put("EventDetail/Send/Payload/Email/Subject", 30.0);
+        population.put("EventDetail/Send/Data[@Name='Org']/@Value", 30.0);
+        population.put("EventDetail/View/Data", 60.0);
+        population.put("EventDetail/View/Data[@Name='Org']/@Value", 60.0);
+        population.put("EventDetail/View/Data[@Name='LogonType']/@Value", 60.0);
+        final Map<String, Map<String, Double>> byAction = new LinkedHashMap<>();
+        byAction.put("Authorise", Map.of("EventDetail/Authorise/User/Id", 10.0,
+                "EventDetail/Authorise/Data[@Name='Org']/@Value", 10.0, "EventDetail/TypeId", 10.0));
+        byAction.put("Send", Map.of("EventDetail/Send/Destination/User/Id", 30.0,
+                "EventDetail/Send/Payload/Email/Subject", 30.0, "EventDetail/Send/Data[@Name='Org']/@Value", 30.0,
+                "EventDetail/TypeId", 30.0));
+        byAction.put("View", Map.of("EventDetail/View/Data[@Name='Org']/@Value", 60.0,
+                "EventDetail/View/Data[@Name='LogonType']/@Value", 60.0, "EventDetail/TypeId", 60.0));
+        final Map<String, Map<String, Double>> typeIds = new LinkedHashMap<>();
+        typeIds.put("Authorise", Map.of("Authorise-Member", 10.0));
+        typeIds.put("Send", Map.of("Send-Mail", 30.0));
+        typeIds.put("View", Map.of("View-Mail", 60.0));
+        return IndexFieldDocs.indexFieldMappingMarkdown(MAIL_PLAN, population,
+                new IndexFieldDocs.ByAction(byAction, typeIds), documents, null, null, FieldDocs.BY_EVENT_TYPE, null,
+                ignoreAbove);
+    }
+
+    @Test
     void eachFieldIsDescribedFromItsMeaningNotTheSchemasGenericWords() {
         // Asked for by the user: 'The subject value recorded in a Data element of Send' says nothing a reader can't
         // see. The agent writes what each field means, from its name, where it comes from and its sample values.

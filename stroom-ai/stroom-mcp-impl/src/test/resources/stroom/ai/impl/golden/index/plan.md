@@ -8,7 +8,7 @@ Sample values are what the 3 documents written from the sample got.
 
 ### Common fields
 
-Any kind of event can have these: from EventTime, EventSource, the event type, and the ids.
+Any kind of event can have these: from EventTime, EventSource, the event type, the ids, and what every kind of event's action element holds.
 
 | Index field | Description | Type | From (event-logging path) | In sample | Sample values |
 | --- | --- | --- | --- | --- | --- |

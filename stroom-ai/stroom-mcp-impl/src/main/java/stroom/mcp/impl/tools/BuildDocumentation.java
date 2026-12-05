@@ -496,7 +496,9 @@ class BuildDocumentation {
                           + "values and the user's source notes; build on schemas_say (the vendor's first) without "
                           + "only repeating it; where the values don't make it clear, say so rather than guess: "
                           + "give no code a meaning (15 = Exchange) the values or source notes don't show, and say "
-                          + "whose an Id is only where its name or the source notes do."
+                          + "whose an Id is only where its name or the source notes do. Name no element or event "
+                          + "type its from doesn't read. Write British English (organisation, not organization), "
+                          + "field names as they are."
                           + (shared
                 ? " A field with under is one description for every element it lists."
                 : "")
