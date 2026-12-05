@@ -8348,7 +8348,11 @@ through the model. A call runs in this order:
    Data name (or `no data_name`, removed by its path alone) and what it reads, by its first source key (`field`,
    `xpath`, `pair`, `for_each`, ...; an xpath cut at 80 characters), e.g. `entry 'EventDetail/View/Data' (no
    data_name; pair 'props')` (Haiku eval case 56: several entries listed by the same path, one with no name, and the
-   agent sent the same call again).
+   agent sent the same call again). A rule whose `fields` are changed has its `data` list made Data entries first,
+   as validating the rule makes them (`{path: <action element>/Data, data_name, field}`), so one can be changed or
+   removed by its path and data_name like any other (Haiku eval case 56: a drafted rule's `data` items were Data
+   entries in the saved mapping the agent read, but the removal was refused as one the mapping does not have); a
+   rule with no action element keeps its list, for validation to refuse saying why.
 2. **The version**: a saved XSLT's own (kept with it), else `EventVersions.target`.
 3. **Generation** (`TranslationBuilds.generated`): `XsltGenerator.generate` with the imports standing instructions
    require added, then compiled as Stroom compiles it (`XsltCompileCheck`): one that doesn't compile is a problem

@@ -157,6 +157,61 @@ class TestMappingChanges {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aDataEntryARuleCarriesInItsDataListIsRemovedByItsName() {
+        // Seen in eval case 56 (Haiku): a rule's Data from its data list (what a draft gives) were in the saved
+        // mapping the agent read as Data entries, but not in the mapping the changes merge into, so removing one by
+        // its path and data_name was refused as "which the mapping does not have", twice. The data list becomes
+        // Data entries, as validating the mapping makes them, so each can be changed one by one.
+        final Map<String, Object> base = json("""
+                {"events": [{"name": "view", "fields": [
+                    {"path": "EventDetail/View/User/Id", "field": "owner"},
+                    {"path": "EventDetail/View/Data", "pair": {"list": "props", "name_key": "Name",
+                                                               "value_key": "Value"}}],
+                  "data": ["client", "logon"]}]}""");
+
+        final MappingChanges.Applied applied = MappingChanges.applyChanges(base, json("""
+                {"events": [{"name": "view", "fields": [
+                    {"path": "EventDetail/View/Data", "data_name": "client", "remove": true}]}]}"""));
+
+        final Map<String, Object> rule = (Map<String, Object>) ((List<Object>) applied.merged().get("events"))
+                .getFirst();
+        assertThat(rule).doesNotContainKey("data");
+        assertThat(ToolJson.dumps(rule.get("fields"))).isEqualTo(ToolJson.dumps(json("""
+                {"f": [{"path": "EventDetail/View/User/Id", "field": "owner"},
+                       {"path": "EventDetail/View/Data", "pair": {"list": "props", "name_key": "Name",
+                                                                  "value_key": "Value"}},
+                       {"path": "EventDetail/View/Data", "data_name": "logon", "field": "logon"}]}""").get("f")));
+        assertThat(applied.done()).contains("rule 'view' entry 'EventDetail/View/Data' (Data 'client') removed");
+        // As validating the mapping would have made it: the same rule.
+        assertThat(EventRule.fromJson(rule)).isEqualTo(EventRule.fromJson(json("""
+                {"name": "view", "fields": [
+                    {"path": "EventDetail/View/User/Id", "field": "owner"},
+                    {"path": "EventDetail/View/Data", "pair": {"list": "props", "name_key": "Name",
+                                                               "value_key": "Value"}}],
+                  "data": ["logon"]}""")));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aDataListWithNoActionElementIsLeftForValidationToRefuse() {
+        // With no entry naming the rule's action element, there is nowhere to put its Data: the list is kept as
+        // sent, and validating the mapping says why it can't be.
+        final Map<String, Object> base = json("""
+                {"events": [{"name": "other", "fields": [{"path": "EventSource/User/Id", "field": "user"}],
+                             "data": ["client"]}]}""");
+
+        final MappingChanges.Applied applied = MappingChanges.applyChanges(base, json("""
+                {"events": [{"name": "other", "fields": [
+                    {"path": "EventDetail/TypeId", "value": "Other"}]}]}"""));
+
+        final Map<String, Object> rule = (Map<String, Object>) ((List<Object>) applied.merged().get("events"))
+                .getFirst();
+        assertThat(rule.get("data")).isEqualTo(List.of("client"));
+        assertThat((List<Object>) rule.get("fields")).hasSize(2);
+    }
+
+    @Test
     void aRefusedRemovalNamesEachEntryOfThePathByWhatTellsThemApart() {
         // Seen in eval case 56 (Haiku): the refusal listed "entry 'EventDetail/View/Data', entry
         // 'EventDetail/View/Data' (Data 'event.Folders')": one with no name, and several of one path, so the agent

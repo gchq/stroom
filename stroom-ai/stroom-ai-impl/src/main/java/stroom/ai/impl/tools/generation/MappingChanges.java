@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolText;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -328,6 +329,9 @@ public final class MappingChanges {
                                                    final List<String> done) {
         final Map<String, Object> changed = (Map<String, Object>) copy(rule);
         final String said = "rule '" + str(given.get("name")) + "'";
+        if (given.containsKey("fields")) {
+            dataAsEntries(changed);
+        }
         for (final Map.Entry<?, ?> key : given.entrySet()) {
             final String name = String.valueOf(key.getKey());
             if ("name".equals(name)) {
@@ -349,6 +353,43 @@ public final class MappingChanges {
             }
         }
         return changed;
+    }
+
+    // A rule's data list made the Data entries validating the rule makes of it ([EventRule]), so each can be changed
+    // or removed by its path and data_name. Seen in eval case 56 (Haiku): a drafted rule's data list was Data entries
+    // in the saved mapping the agent read, but not in the mapping the changes merged into, so removing one was refused
+    // as one the mapping does not have, twice. A rule with no action element keeps its list, for validation to refuse
+    // saying why.
+    private static void dataAsEntries(final Map<String, Object> rule) {
+        final List<String> data = JsonValues.strings(rule.get("data"));
+        if (data.isEmpty()) {
+            return;
+        }
+        final List<Object> fields = listIn(rule, "fields");
+        final List<String> paths = new ArrayList<>();
+        final Set<List<String>> have = new HashSet<>();
+        for (final Object entry : fields) {
+            if (entry instanceof final Map<?, ?> map && map.get("path") instanceof final String path) {
+                paths.add(path);
+                have.add(List.of(ToolText.strip(path, "/"), commonKey(map).get(1)));
+            }
+        }
+        final String home = MappingFacts.actionHome(paths);
+        if (home == null) {
+            return;
+        }
+        final Map<String, String> dataNames = DataNames.itemNames(data);
+        for (final String field : data) {
+            final String dataName = dataNames.get(field);
+            if (have.add(List.of(home + "/Data", dataName))) {
+                final Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("path", home + "/Data");
+                entry.put("data_name", dataName);
+                entry.put("field", field);
+                fields.add(entry);
+            }
+        }
+        rule.remove("data");
     }
 
     // A rule as given, without the replace flag that only says how to apply it.
