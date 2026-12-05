@@ -409,6 +409,21 @@ class TestEvalScore {
     }
 
     @Test
+    void sourceNotesRecordedBeforeTheFeedAreStillTheBuildsSourceNotes() {
+        // Eval case 20 on Haiku (2026-12-06): record_source_notes before create_feed made the bare 'Source notes',
+        // as the tools name a build's notes with no feed yet; the scorer looked for ' - Source notes' only and
+        // scored the confirmed catalogue as missing.
+        assertThat(EvalScore.isSourceNotes("Documentation", "ACME - Source notes")).isTrue();
+        assertThat(EvalScore.isSourceNotes("Documentation", "Source notes")).isTrue();
+        // A kept reference document whose title ends as the notes' name does, another type, or another name.
+        assertThat(EvalScore.isSourceNotes("Documentation", "ACME - Reference - Source notes")).isFalse();
+        assertThat(EvalScore.isSourceNotes("Documentation", "Reference - Source notes")).isFalse();
+        assertThat(EvalScore.isSourceNotes("XSLT", "ACME - Source notes")).isFalse();
+        assertThat(EvalScore.isSourceNotes("Documentation", "ACME - Survey")).isFalse();
+        assertThat(EvalScore.isSourceNotes("Documentation", null)).isFalse();
+    }
+
+    @Test
     void aReviewRoundIsNotJudgedForTheRequestsItShows() {
         // Case 142: propose_index_template's needs_review round shows the PUT for review; its user actions come
         // with the call after the user agrees.

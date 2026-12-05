@@ -982,8 +982,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
         final List<ExplorerNode> notes = securityContext.asProcessingUserResult(() -> explorerNodeService
                         .getChildren(folder.getDocRef()))
                 .stream()
-                .filter(node -> DocumentationDoc.TYPE.equals(node.getType())
-                                && node.getName().endsWith(" - Source notes"))
+                .filter(node -> EvalScore.isSourceNotes(node.getType(), node.getName()))
                 .toList();
         assertThat(notes).as("the source notes of %s", build).hasSize(1);
         return documentation(notes.getFirst().getUuid());
@@ -1034,8 +1033,7 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                 final Optional<ExplorerNode> notes = securityContext.asProcessingUserResult(() -> explorerNodeService
                                 .getChildren(folder.get().getDocRef()))
                         .stream()
-                        .filter(node -> DocumentationDoc.TYPE.equals(node.getType())
-                                        && node.getName().endsWith(" - Source notes"))
+                        .filter(node -> EvalScore.isSourceNotes(node.getType(), node.getName()))
                         .findFirst();
                 if (notes.isPresent()) {
                     final Matcher block = NOTES_BLOCK.matcher(documentation(notes.get().getUuid()));

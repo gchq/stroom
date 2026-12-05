@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.e2e;
 
+import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.catalogue.TypeIds;
 import stroom.ai.impl.tools.cef.CefPlan;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
@@ -28,6 +29,7 @@ import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.skills.SkillDoc;
 import stroom.ai.impl.workspace.Findings;
+import stroom.documentation.shared.DocumentationDoc;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.json.JsonUtil;
@@ -2109,6 +2111,18 @@ final class EvalScore {
     /// @return Whether the filter's bounds take the stream.
     static boolean withinCreateTimes(final long createMs, final Long minMs, final Long maxMs) {
         return (minMs == null || createMs >= minMs) && (maxMs == null || createMs <= maxMs);
+    }
+
+    /// Whether a document in a build's folder (or a folder promotion wrote to) is its source notes, as the tools
+    /// themselves find them: a Documentation doc named `<feed> - Source notes`, or the bare `Source notes` of notes
+    /// recorded before the build had a feed (`FeedDocNames.isNamed`), never a kept reference document. Whether the
+    /// name is the feed's is documents_named_feed_what's to judge, not the catalogue's.
+    ///
+    /// @param type The document's type.
+    /// @param name Its name.
+    /// @return True if it is the build's source notes.
+    static boolean isSourceNotes(final String type, final String name) {
+        return DocumentationDoc.TYPE.equals(type) && FeedDocNames.isNamed(name, FeedDocNames.SOURCE_NOTES);
     }
 
     /// The build's shared documents not named `<feed> - <What>`: the names documents_named_feed_what judges are
