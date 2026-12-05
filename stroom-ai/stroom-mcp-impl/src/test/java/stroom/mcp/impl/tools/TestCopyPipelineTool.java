@@ -20,6 +20,7 @@ import stroom.ai.api.ElasticIndexPresence.Presence;
 import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.docref.DocRef;
 import stroom.pipeline.shared.PipelineDoc;
 import stroom.pipeline.shared.TextConverterDoc;
@@ -147,6 +148,35 @@ class TestCopyPipelineTool {
         assertThat(made.get("copied_documents")).isEqualTo(List.of(
                 Map.of("type", "XSLT", "uuid", xslt.getUuid(), "name", "ACME-V2-XSLT"),
                 Map.of("type", "TextConverter", "uuid", converter.getUuid(), "name", "ACME-V2")));
+    }
+
+    @Test
+    void anIndexPlanSavedUnderTheCopysXsltNameBeforeTheCopyIsTheCopysXslt() {
+        // Seen in eval case 61 (2026-12-05): the plan saved as '<group> Indexing V1.1' before the copy, then
+        // copy_pipeline refused the name, and the agent copied the original's code under another name, unused and
+        // promoted. Saved from the plan and run by no pipeline of the build, it is the copy's XSLT.
+        source();
+        pipelines.world.inBuild(BUILD, XsltDoc.TYPE, "ACME-V2-XSLT", "saved");
+        pipelines.world.docs.put("saved", XsltDoc.builder().uuid("saved").name("ACME-V2-XSLT").version("v0")
+                .data("<xsl:stylesheet version=\"2.0\"/>")
+                .description(KeptMapping.withMapping("", "index", Map.of("index_name", "ACME-INDEX")))
+                .build());
+
+        final Map<String, Object> made = PipelineWorld.json(call("{\"build\": \"" + BUILD + "\", \"source_uuid\": "
+                                                                 + "\"p1\", \"new_name\": \"ACME-V2 - Indexing\", "
+                                                                 + "\"rename\": {\"V1\": \"V2\"}}",
+                BuildToolCalls.answering(Map.of("value", true))));
+
+        final PipelineDoc copy = pipelines.pipelineNamed("ACME-V2 - Indexing");
+        assertThat(PipelineDocs.addedProperties(copy)).contains(new PipelineProperty("xsltFilter", "xslt",
+                new PipelinePropertyValue(new DocRef(XsltDoc.TYPE, "saved", "ACME-V2-XSLT"))));
+        assertThat(((XsltDoc) pipelines.world.docs.get("saved")).getData()).isEqualTo("<xsl:stylesheet "
+                                                                                      + "version=\"2.0\"/>");
+        assertThat(String.valueOf(made.get("note"))).contains("the build's XSLT 'ACME-V2-XSLT', saved from its "
+                                                             + "index plan under this name, is the new version's "
+                                                             + "XSLT");
+        assertThat(made.get("copied_documents")).asList().first().isEqualTo(Map.of("type", "XSLT", "uuid", "saved",
+                "name", "ACME-V2-XSLT"));
     }
 
     @Test

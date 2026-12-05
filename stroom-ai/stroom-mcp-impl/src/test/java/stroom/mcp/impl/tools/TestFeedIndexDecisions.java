@@ -289,6 +289,33 @@ class TestFeedIndexDecisions {
     }
 
     @Test
+    void aSecondDocForAGroupsIndexIsRefusedNamingTheCopyFirstThenThePlanSavedIntoIt() {
+        // Seen in eval case 61 (2026-12-05): told "copy_pipeline ... save_xslt index_plan=", the agent saved the plan
+        // under the new version's name first, and copy_pipeline then refused the name.
+        FeedIndexes.record(state, MAIL, FEED, plan("pega-mail-events", PlannedField.of("StreamId", "id",
+                "@StreamId")), Map.of("type", "Index", "uuid", "ix-mail", "name", "pega-mail-events"),
+                new FeedIndexes.Decided("user", "2026-11-14T10:00:00Z", "pega-1"));
+        final IndexSurveys surveys = mock(IndexSurveys.class);
+        when(surveys.feedingPipelines(new DocRef("Index", "ix-mail", "pega-mail-events"), "pega-mail-events"))
+                .thenReturn(List.of(
+                        Map.of("uuid", "p-10", "name", "PEGA PEGA mail Indexing V1.0"),
+                        Map.of("uuid", "p-11", "name", "PEGA PEGA mail Indexing V1.1")));
+        decisions.setIndexSurveys(() -> surveys);
+
+        assertThatThrownBy(() -> decisions.refuseIndexMade(BUILD, "pega-mail-events"))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("is the index of group(s) PEGA mail, made by an earlier build")
+                .hasMessageContaining("first copy_pipeline build=pega-2 source_uuid=p-11 ('PEGA PEGA mail Indexing "
+                                      + "V1.1') new_name='PEGA PEGA mail Indexing V1.2', then save_xslt uuid=<the "
+                                      + "copy's XSLT, from copied_documents> index_plan=<the plan>");
+        assertThat(decisions.groupIndexing(BUILD, "pega-mail-events")).hasValueSatisfying(made ->
+                assertThat(made.nextName()).isEqualTo("PEGA PEGA mail Indexing V1.2"));
+        // An index of no group, or one in the build: nothing refused.
+        decisions.refuseIndexMade(BUILD, "pega-other-events");
+        assertThat(decisions.groupIndexing(BUILD, "pega-other-events")).isEmpty();
+    }
+
+    @Test
     void clashesPastWhatAFormHoldsAreAskedTheFirstOneByOneAndTheRestTogether() {
         // One question a clash, uncapped: past what a form holds, the form was never shown.
         final List<PlannedField> theirs = new ArrayList<>(List.of(PlannedField.of("StreamId", "id", "@StreamId")));

@@ -7618,6 +7618,10 @@ document the build has made a new version of already (`version_of`: `build_trans
 change in a new version of its XSLT, without asking) is run by the copy, not copied again; one made under the
 original's name (before such versions were named for them) is refused (`refuseCopiesUnderOriginalNames`: `... have
 the original's ... Rename each in Stroom ... Nothing was copied.`), as a new version under the original's names is.
+An XSLT of the build already named as an owned XSLT's copy would be, that keeps an index plan (`save_xslt
+index_plan=`) and runs in no pipeline of the build, is the copy's XSLT, the original's code not copied, said in `note`
+(2026-12-05, eval case 61: the plan saved under the new version's name before the copy, copy_pipeline refused the
+name, and the original's code was copied under another name, unused, and promoted).
 The common and helpers modules the group imports aren't the pipeline's own, so stay shared (the group's new XSLT
 imports the build's new versions of them where `build_translation_xslt` made them); every module in the build
 importing a promoted module the build has a working copy of (an older build's) is pointed at that copy, so the chain
@@ -10036,7 +10040,13 @@ second index).
   name; Lucene: `fields` (`{index, added, already_present}`, or a note that the index indexes nothing until it has
   the plan's fields). With the build's `next`.
 * **Refuses**: an aggregated feed's index an earlier build made (recorded in the registry with its document beside
-  the feed, a group's own or shared): promotion adds a later build's fields to it, so no second doc is made;
+  the feed, a group's own or shared): promotion adds a later build's fields to it, so no second doc is made; the
+  refusal names the steps in order (`FeedIndexDecisions.groupIndexing`, 2026-12-05): first `copy_pipeline` of the
+  newest indexing pipeline outside any build writing to it, with its next version's name, then `save_xslt` into the
+  copy's XSLT; the build's plan (`BuildPlan`) takes the index as there already (`index` done) and its `next` is that
+  `copy_pipeline` (`indexing_pipeline:joined`), never `create_index_doc` again. Elsewhere, once an indexing XSLT is
+  saved from the plan with no pipeline running it, `next` is `create_indexing_pipeline` with its `xslt_uuid` (and the
+  index doc's uuid where the build has one), not `save_xslt` again (`indexing_pipeline:xslt_saved`, eval case 56);
   a bad `backend`; Elasticsearch with no index name (from `index_name` or the plan) or no cluster (none
   given, and the existing Elastic Index docs use more than one, or none); a `cluster_uuid` that is an Elastic Index
   doc (`... is the Elastic Index doc 'x', not an Elastic Cluster: its cluster is 'y' (cluster_uuid=...)`, seen when

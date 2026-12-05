@@ -330,6 +330,15 @@ interface BuildFacts {
     }
 
     /// @param build A build.
+    /// @return The indexing pipeline whose new version a build joining a source type group indexes through: where the
+    /// plan the build drafted last names the group's index an earlier build made ([FeedIndexDecisions#groupIndexing]),
+    /// `index_name`, and the pipeline writing to it (`uuid`, `name`, `new_name`, its next version's name; none where
+    /// none is found); empty for any other build.
+    default Optional<Map<String, Object>> joinedGroupIndexing(final String build) {
+        return Optional.empty();
+    }
+
+    /// @param build A build.
     /// @return How the user chose to start it, a pipeline already translating what it is to
     /// ([BuildRecords#startFrom]): `choice` (`existing` or `draft`) and `pipeline`; empty when not asked yet.
     default Optional<Map<String, Object>> startFrom(final String build) {

@@ -238,7 +238,7 @@ public class BuildPlan {
     // The steps whose call depends on how processing stands, as step:processing.
     private static final Set<String> CALLS = Set.of("pipeline:version", "stepped:surveyed", "stepped:copied",
             "processed:disabled", "processed:running", "processed:stale", "validated:failed",
-            "indexing_pipeline:stale_plan",
+            "indexing_pipeline:stale_plan", "indexing_pipeline:joined", "indexing_pipeline:xslt_saved",
             "index_template:unstepped", "indexed:disabled",
             "indexed:unstepped", "indexed:running", "indexed:no_index", "indexed:finished", "documented:edited",
             "feed:reference", "samples:reference", "reference_processed:disabled", "reference_processed:running",
@@ -1380,8 +1380,13 @@ public class BuildPlan {
                 reopened));
         // A discovery index's doc is made at verification, once documents are in it: its pipeline comes first. A new
         // version of an indexing pipeline has its plan from the one it copies; its index doc comes once indexed.
+        // A build joining a source type group indexes into the group's index an earlier build made: there already,
+        // never made again (seen in eval case 61: next said create_index_doc, which refuses it for the group).
+        final Optional<Map<String, Object>> joined = indexing.isEmpty() && !hasIndexDoc
+                ? facts.joinedGroupIndexing(build)
+                : Optional.empty();
         done.put("index", hasIndexDoc || (discovery && !indexing.isEmpty())
-                          || indexing.stream().anyMatch(copies::contains));
+                          || indexing.stream().anyMatch(copies::contains) || joined.isPresent());
         done.put("indexing_pipeline", !indexing.isEmpty());
         // One index per feed, as the user chose (create_index_doc): an index doc and an indexing pipeline for each
         // feed, not one for them all.
@@ -1547,6 +1552,24 @@ public class BuildPlan {
             // Its plan made before the translation last changed: drafted again, its XSLT saved from it.
             processing = "stale_plan";
             edited = facts.keptXsltUuid(uuid(indexing.getFirst())).orElse(null);
+        } else if ("indexing_pipeline".equals(nextStep) && joined.isPresent()) {
+            // The group's indexing pipeline copied as its new version, the plan then saved into the copy's XSLT.
+            processing = "joined";
+            version = joined.get();
+        } else if ("indexing_pipeline".equals(nextStep) && indexing.isEmpty() && hasMapping(xslts, "index")) {
+            // The indexing XSLT saved from the plan: the pipeline next, not the XSLT again (seen in eval case 56 on
+            // Haiku: save_xslt's next repeated save_xslt).
+            processing = "xslt_saved";
+            edited = xslts.stream()
+                    .filter(x -> "index".equals(x.get("mapping")))
+                    .map(BuildPlan::uuid)
+                    .findFirst()
+                    .orElse(null);
+            final List<Map<String, Object>> indexDocs = new ArrayList<>(of(byType, "Index"));
+            indexDocs.addAll(of(byType, "ElasticIndex"));
+            index = indexDocs.size() == 1
+                    ? Map.of("index_uuid", uuid(indexDocs.getFirst()))
+                    : Map.of();
         } else if ("pipeline".equals(nextStep) && existing && translation.isEmpty() && copies.isEmpty()) {
             // The feed's next version, its translation written anew (seen in testing: told to find the best
             // template, the agent offered copying V1.2 or a pipeline unlike it, and the user had to ask why).
@@ -2145,6 +2168,26 @@ public class BuildPlan {
             case "indexing_pipeline" -> call("save_xslt", args("build", build, "name", "<index name>-XSLT",
                             "index_plan", "<the plan from draft_index_mapping>"),
                     "then create_indexing_pipeline with that XSLT and the index"
+                    + (args.translation() != null || args.discovery()
+                            ? ""
+                            : ", and events_stream_ids=" + pythonText(events) + " (no events pipeline in this build)"));
+            case "indexing_pipeline:joined" -> call("copy_pipeline", args("build", build, "source_uuid",
+                            NullSafe.nonBlankStringElse(JsonValues.text(NullSafe.map(args.version()).get("uuid")),
+                                    "<the indexing pipeline writing to " + NullSafe.map(args.version())
+                                            .get("index_name") + ">"),
+                            "new_name", NullSafe.nonBlankStringElse(JsonValues.text(NullSafe.map(args.version())
+                                    .get("new_name")), "<its next version's name>")),
+                    "the group's index " + NullSafe.map(args.version()).get("index_name") + " is there already "
+                    + "(promotion adds the plan's new fields to it): the indexing pipeline writing to it changes by a "
+                    + "new version. Then save_xslt uuid=<the copy's XSLT, from copied_documents> index_plan=<the "
+                    + "plan>");
+            case "indexing_pipeline:xslt_saved" -> call("create_indexing_pipeline", args("build", build, "name",
+                            "<the indexing pipeline's name>", "xslt_uuid", NullSafe.nonBlankStringElse(
+                                    args.editedXslt(), "<the indexing XSLT's uuid>"), "index_uuid",
+                            NullSafe.nonBlankStringElse(JsonValues.text(NullSafe.map(args.index()).get("index_uuid")),
+                                    "<the index doc's uuid>"), "template_uuid",
+                            "<an indexing template's uuid, from find_pipeline_templates stage=indexing>"),
+                    "the indexing XSLT is saved from the plan"
                     + (args.translation() != null || args.discovery()
                             ? ""
                             : ", and events_stream_ids=" + pythonText(events) + " (no events pipeline in this build)"));

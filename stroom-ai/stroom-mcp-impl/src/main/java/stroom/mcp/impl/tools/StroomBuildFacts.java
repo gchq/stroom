@@ -115,6 +115,7 @@ class StroomBuildFacts implements BuildFacts {
     private static final String TRANSLATION = "translation";
 
     private Provider<SourceTypeRegistries> registriesProvider;
+    private Provider<FeedIndexDecisions> feedIndexesProvider;
     private Provider<ExistingTranslations> existingProvider;
     // What each of a build's outputs was made from; none in tests that make the facts themselves.
     private Provider<InputDigests> inputsProvider;
@@ -186,6 +187,15 @@ class StroomBuildFacts implements BuildFacts {
     @Inject
     void setRegistries(final Provider<SourceTypeRegistries> registries) {
         this.registriesProvider = registries;
+    }
+
+    /// Where an aggregated feed's source type groups' indexes are found (set by injection; none in tests that make
+    /// the facts themselves, where no build joins a group's index).
+    ///
+    /// @param feedIndexes The feeds' index decisions.
+    @Inject
+    void setFeedIndexes(final Provider<FeedIndexDecisions> feedIndexes) {
+        this.feedIndexesProvider = feedIndexes;
     }
 
     /// Where the pipelines already translating a build's feed or source type group are found (set by injection;
@@ -282,6 +292,30 @@ class StroomBuildFacts implements BuildFacts {
             });
         } catch (final RuntimeException e) {
             LOGGER.debug("Unable to read the index plan of build {}", build, e);
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public Optional<Map<String, Object>> joinedGroupIndexing(final String build) {
+        if (feedIndexesProvider == null) {
+            return Optional.empty();
+        }
+        try {
+            return buildRecords.indexPlannedLast(build)
+                    .flatMap(index -> feedIndexesProvider.get().groupIndexing(build, index))
+                    .map(made -> {
+                        final Map<String, Object> joined = new LinkedHashMap<>();
+                        joined.put("index_name", made.index());
+                        if (made.pipeline() != null) {
+                            joined.put("uuid", made.pipeline().getUuid());
+                            joined.put("name", made.pipeline().getName());
+                            joined.put("new_name", made.nextName());
+                        }
+                        return joined;
+                    });
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read the group index build {} joins", build, e);
             return Optional.empty();
         }
     }

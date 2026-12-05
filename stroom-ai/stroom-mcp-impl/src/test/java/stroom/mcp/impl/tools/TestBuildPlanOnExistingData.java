@@ -252,6 +252,54 @@ class TestBuildPlanOnExistingData {
     }
 
     @Test
+    void aBuildJoiningAGroupsIndexCopiesTheIndexingPipelineWritingToItNotANewIndexDoc() {
+        // Seen in eval case 61 on Haiku (2026-12-05): the confirmed plan names the Messaging group's index an earlier
+        // build made; next said create_index_doc, which refuses it, and save_xslt's next said create_index_doc again.
+        facts.sources = List.of("ACME-EVENTS");
+        facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"));
+        facts.indexingChoices = Map.of("backend", "lucene", "naming", Map.of("convention", "stroom-flat"));
+        facts.indexPlanState = Map.of("index_name", "ACME-INDEX", "backend", "lucene", "time_field", "EventTime",
+                "confirmed", true);
+        facts.joinedGroupIndexing = Map.of("index_name", "ACME-INDEX", "uuid", "ix-v10", "name",
+                "ACME Messaging Indexing V1.0", "new_name", "ACME Messaging Indexing V1.1");
+
+        final Map<String, Object> joining = status();
+
+        assertThat(state(joining, "index")).isEqualTo("done");
+        assertThat(state(joining, "indexing_pipeline")).isEqualTo("to do");
+        // Its call, once it is next: the indexing pipeline writing to the index copied as its next version.
+        final BuildPlan.NextCall copy = BuildPlan.nextCall("indexing_pipeline", new BuildPlan.CallArgs("b",
+                List.of(), List.of(7L), List.of(9L), "ev", null, "joined", null, List.of(), false, null, null, null,
+                facts.joinedGroupIndexing, null, null, null));
+        assertThat(copy.call()).isEqualTo(Map.of("tool", "copy_pipeline", "arguments", Map.of("build", "b",
+                "source_uuid", "ix-v10", "new_name", "ACME Messaging Indexing V1.1")));
+        assertThat(copy.then()).contains("is there already",
+                "Then save_xslt uuid=<the copy's XSLT, from copied_documents> index_plan=<the plan>");
+
+        // The plan saved first, under the copy's name: the index still there, never made.
+        facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),
+                FakeBuildFacts.doc("XSLT", "ixx", "ACME Messaging Indexing V1.1"));
+        facts.mappings = Map.of("ixx", FakeBuildFacts.kept("index", Map.of()));
+        assertThat(state(status(), "index")).isEqualTo("done");
+    }
+
+    @Test
+    void anIndexingXsltSavedFromThePlanIsFollowedByItsPipelineNotSavedAgain() {
+        // Seen in eval case 56 on Haiku (2026-12-05): save_xslt's next repeated save_xslt.
+        facts.sources = List.of("ACME-EVENTS");
+        facts.docs = List.of(FakeBuildFacts.doc("Index", "i", "ACME Messaging V1.0"),
+                FakeBuildFacts.doc("XSLT", "ixx", "ACME Messaging Indexing V1.0"));
+        facts.mappings = Map.of("ixx", FakeBuildFacts.kept("index", Map.of()));
+
+        final Map<String, Object> saved = status();
+
+        assertThat(next(saved).get("step")).isEqualTo("indexing_pipeline");
+        assertThat(call(saved).get("tool")).isEqualTo("create_indexing_pipeline");
+        assertThat(arguments(saved).get("xslt_uuid")).isEqualTo("ixx");
+        assertThat(arguments(saved).get("index_uuid")).isEqualTo("i");
+    }
+
+    @Test
     void aTranslationSavedIntoAnExistingFeedsBuildBeforeItsEventsStageNeedsTheCatalogue() {
         // Seen in an e2e run (2026-12-02): a next version written anew, saved before the build held a survey or
         // translation, passed the catalogue gate, as the events stage (and its catalogue) starts only once it does.

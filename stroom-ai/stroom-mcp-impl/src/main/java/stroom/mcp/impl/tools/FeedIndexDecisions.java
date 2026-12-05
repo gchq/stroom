@@ -97,6 +97,8 @@ class FeedIndexDecisions {
     private final Consent consent;
     private final IndexFields indexFields;
     private final Provider<BuildPlan> buildPlan;
+    // Finds the pipelines writing to an index; none in tests that make this themselves.
+    private Provider<IndexSurveys> indexSurveys;
 
     @Inject
     FeedIndexDecisions(final SourceTypeGroups groups,
@@ -117,6 +119,14 @@ class FeedIndexDecisions {
         this.consent = consent;
         this.indexFields = indexFields;
         this.buildPlan = buildPlan;
+    }
+
+    /// Where the pipelines writing to an index are found (set by injection; none in tests that make this themselves).
+    ///
+    /// @param indexSurveys Finds them.
+    @Inject
+    void setIndexSurveys(final Provider<IndexSurveys> indexSurveys) {
+        this.indexSurveys = indexSurveys;
     }
 
     /// @param context A call's context.
@@ -517,28 +527,71 @@ class FeedIndexDecisions {
     }
 
     /// Refuses a second index doc for an index of the feed's an earlier build made: promotion adds a later build's
-    /// fields to it.
+    /// fields to it. The refusal names the steps in their order: the indexing pipeline writing to it copied as its new
+    /// version first, then the plan saved into the copy's XSLT (seen in eval case 61, 2026-12-05: told "save_xslt ...
+    /// copy_pipeline", the agent saved the plan under the new version's name first, and copy_pipeline then refused
+    /// the name).
     ///
     /// @param build The build.
     /// @param index The index's name (a Lucene Index doc's, or an Elasticsearch index's).
     /// @throws ToolRefusal for an index recorded with its document beside the feed.
     void refuseIndexMade(final String build, final String index) {
+        groupIndexing(build, index).ifPresent(made -> {
+            throw new ToolRefusal("Index '" + index + "' is the index of group(s) " + String.join(", ",
+                    made.groups()) + ", made by an earlier build (" + made.indexDoc().getType() + " '"
+                                  + made.indexDoc().getName() + "', kept in " + kept(made.feed()) + "): don't make "
+                                  + "another. Promotion adds this build's new fields to it. Its indexing pipeline "
+                                  + "changes by a new version: first " + made.copyCall(build) + ", then save_xslt "
+                                  + "uuid=<the copy's XSLT, from copied_documents> index_plan=<the plan> (a plan "
+                                  + "already saved under the copy's XSLT name is taken as the copy's XSLT).");
+        });
+    }
+
+    /// The index of a source type group of the build's aggregated feed that an earlier build made (its document
+    /// outside any build), named by a build's plan: a build joining the group indexes into it through a new version of
+    /// the indexing pipeline writing to it.
+    ///
+    /// @param build The build.
+    /// @param index The index's name (a Lucene Index doc's, or an Elasticsearch index's).
+    /// @return The index, its groups and the indexing pipeline writing to it (the newest version outside any build,
+    /// or null where none is found); empty for any other index.
+    Optional<GroupIndexing> groupIndexing(final String build, final String index) {
         if (NullSafe.isBlankString(index)) {
-            return;
+            return Optional.empty();
         }
-        registry(build).ifPresent(registry -> {
+        return registry(build).flatMap(registry -> {
             final Map<String, Object> entry = FeedIndexes.indexNamed(registry.found().state(), index);
             final Map<String, Object> doc = JsonValues.mapOrEmpty(entry.get("index_doc"));
-            if (!doc.isEmpty() && guard.buildOf(new DocRef(JsonValues.text(doc.get("type")),
-                    JsonValues.text(doc.get("uuid")))).isEmpty()) {
-                throw new ToolRefusal("Index '" + index + "' is the index of group(s) " + String.join(", ",
-                        FeedIndexes.groupsOf(entry)) + ", made by an earlier build (" + JsonValues.text(doc.get("type"))
-                                      + " '" + JsonValues.text(doc.get("name")) + "', kept in " + kept(registry.feed())
-                                      + "): don't make another. Promotion adds this build's new fields to it; its "
-                                      + "indexing pipeline changes by a new version (copy_pipeline), its XSLT saved "
-                                      + "from the plan (save_xslt index_plan=).");
+            if (doc.isEmpty()) {
+                return Optional.empty();
             }
+            final DocRef indexDoc = new DocRef(JsonValues.text(doc.get("type")), JsonValues.text(doc.get("uuid")),
+                    JsonValues.text(doc.get("name")));
+            if (guard.buildOf(indexDoc).isPresent()) {
+                return Optional.empty();
+            }
+            return Optional.of(new GroupIndexing(index, FeedIndexes.groupsOf(entry), indexDoc,
+                    writingPipeline(indexDoc, index, registry.feed()), registry.feed()));
         });
+    }
+
+    // The newest version, outside any build, of the pipelines writing to an index; null where none is found.
+    private DocRef writingPipeline(final DocRef indexDoc, final String index, final String feed) {
+        if (indexSurveys == null) {
+            return null;
+        }
+        try {
+            return indexSurveys.get().feedingPipelines(indexDoc, index).stream()
+                    .map(found -> new DocRef(PipelineDoc.TYPE, JsonValues.text(found.get("uuid")),
+                            JsonValues.text(found.get("name"))))
+                    .filter(pipeline -> guard.buildOf(pipeline).isEmpty())
+                    .max((left, right) -> VersionNames.compareVersions(left.getName(), right.getName(),
+                            List.of(feed)))
+                    .orElse(null);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No pipeline found writing to {}: {}", index, e.getMessage()));
+            return null;
+        }
     }
 
     /// @param build A build, or null.
@@ -1023,5 +1076,31 @@ class FeedIndexDecisions {
     /// @param pipeline The indexing pipeline's name, which its indexing XSLT takes too.
     record GroupIndexingNames(String indexDoc, String pipeline) {
 
+    }
+
+    /// The index of a source type group an earlier build made, which a later build's plan names.
+    ///
+    /// @param index    The index's name.
+    /// @param groups   The groups whose index it is.
+    /// @param indexDoc Its document, outside any build.
+    /// @param pipeline The newest version of the indexing pipeline writing to it, outside any build, or null.
+    /// @param feed     The aggregated feed.
+    record GroupIndexing(String index, List<String> groups, DocRef indexDoc, DocRef pipeline, String feed) {
+
+        /// @return The name of the indexing pipeline's next version, or null where none is known.
+        String nextName() {
+            return pipeline == null
+                    ? null
+                    : VersionNames.next(pipeline.getName(), List.of(feed));
+        }
+
+        /// @param build The build.
+        /// @return The copy_pipeline call making the indexing pipeline's new version, said.
+        String copyCall(final String build) {
+            return pipeline == null
+                    ? "copy_pipeline build=" + build + " source_uuid=<the indexing pipeline writing to it>"
+                    : "copy_pipeline build=" + build + " source_uuid=" + pipeline.getUuid() + " ('"
+                      + pipeline.getName() + "') new_name='" + nextName() + "'";
+        }
     }
 }

@@ -28,6 +28,7 @@ import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.shared.AiToolCategory;
 import stroom.docref.DocRef;
@@ -345,7 +346,12 @@ class CopyPipelineTool extends AbstractBuiltInTool {
             if (!copies.containsKey(entity.getUuid())) {
                 // One the build copied already (an aggregated feed's source type group, copied when the group was
                 // saved) is run, not copied again.
+                final Optional<DocRef> saved = savedIndexXslt(build, entity, names.get(entity.getUuid()));
+                saved.ifPresent(xslt -> notes.add("the build's XSLT '" + xslt.getName() + "', saved from its index "
+                                                  + "plan under this name, is the new version's XSLT (the "
+                                                  + "original's code is not copied)"));
                 copies.put(entity.getUuid(), alreadyCopied(build, entity)
+                        .or(() -> saved)
                         .orElseGet(() -> copyDocument(entity, names.get(entity.getUuid()), build, role)));
             }
         }
@@ -794,6 +800,37 @@ class CopyPipelineTool extends AbstractBuiltInTool {
                                && original.getUuid().equals(entry.get(key)))
                 .findFirst()
                 .map(WriteGuard.BuildDoc::docRef);
+    }
+
+    // An XSLT of the build named as an indexing pipeline's XSLT's copy would be, saved from an index plan and run by
+    // no pipeline of the build: the plan saved before the copy was made (seen in eval case 61, 2026-12-05: the plan
+    // saved under the new version's name first, copy_pipeline then refused the name, and the agent copied the
+    // original's code under another name, left unused and promoted). Empty for any other.
+    private Optional<DocRef> savedIndexXslt(final String build, final DocRef original, final String name) {
+        if (!XsltDoc.TYPE.equals(original.getType()) || NullSafe.isBlankString(name)) {
+            return Optional.empty();
+        }
+        final List<WriteGuard.BuildDoc> contents = guard.folderContents(build);
+        final Optional<DocRef> named = contents.stream()
+                .filter(doc -> XsltDoc.TYPE.equals(doc.type()) && name.equals(doc.name()))
+                .map(WriteGuard.BuildDoc::docRef)
+                .findFirst()
+                .filter(xslt -> documentAccess.read(xslt, XsltDoc.class)
+                        .flatMap(doc -> KeptMapping.readMapping(doc.getDescription()))
+                        .filter(kept -> "index".equals(kept.kind()))
+                        .isPresent());
+        if (named.isEmpty()) {
+            return Optional.empty();
+        }
+        final boolean run = contents.stream()
+                .filter(doc -> PipelineDoc.TYPE.equals(doc.type()))
+                .flatMap(doc -> documentAccess.read(doc.docRef(), PipelineDoc.class).stream())
+                .flatMap(pipeline -> PipelineDocs.addedProperties(pipeline).stream())
+                .map(property -> NullSafe.get(property.getValue(), PipelinePropertyValue::getEntity))
+                .anyMatch(entity -> entity != null && named.get().getUuid().equals(entity.getUuid()));
+        return run
+                ? Optional.empty()
+                : named;
     }
 
     // The property, naming the copy of its document.
