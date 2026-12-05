@@ -50,8 +50,8 @@ class TestSourceTypeRegistry {
         assertThat(text).startsWith("# ACME - Source types");
         assertThat(text).contains("aggregates 2 source type(s), told apart by the field `LogFilePath`");
         assertThat(text).contains("Environment: Prod; System Name by default: Acme");
-        assertThat(text).contains("Parked: mail audit, PegaDB.");
-        assertThat(text).contains("Why: noisy --> later.");
+        // The reason with the source types it was given for.
+        assertThat(text).contains("Parked: mail audit, PegaDB (noisy --> later).").doesNotContain("Why:");
         assertThat(text).contains("| 1 | mail audit | ~ ^/var/log/mail/audit/ | Acme Mail |");
         assertThat(text).contains("| 2 | PegaDB | = PegaDB | Acme |");
         assertThat(text).contains("about 10.5% (5 read, about 50 in the streams read; from only 5 of the 48 "
@@ -60,6 +60,51 @@ class TestSourceTypeRegistry {
         // A `-->` in a value can't end the block.
         final String block = text.substring(text.indexOf("<!-- stroom-mcp source types"));
         assertThat(block.indexOf("-->")).isEqualTo(block.length() - "-->\n".length());
+    }
+
+    @Test
+    void aCensusRowSaysWhatItCountsAndWhatItsProfileCountsAreOf() {
+        // Seen in chat 211: "1764 read, about 1748 in the streams read" (the estimate below the count), and
+        // MailItemsAccessed 427 (of the 1037 records profiled) saying nothing of what it counted.
+        final Map<String, Object> registry = registry();
+        final Map<String, Object> row = JsonValues.maps(registry.get("rows")).getFirst();
+        row.put("profile", map("records_read", 1764, "share_percent", 29.5, "records_estimate", 1748, "rests_on",
+                "1764 of the 5986 records in the census of the build's sample", "census", true, "profile_basis",
+                "profiled from 1037 of 1764 records, 2 stream(s)", "formats", map("no message field", 1000,
+                        "text", 37), "top_kinds", List.of(map("kind", "Read", "records", 427))));
+
+        final String text = SourceTypeRegistry.render(registry);
+
+        assertThat(text).contains("| 29.5% (1764 of the 5986 records in the census of the build's sample) |",
+                        "| of 1037 profiled: no message field 1000, text 37 |", "| of 1037 profiled: Read 427 |");
+        assertThat(text.split("## Registry state")[0]).doesNotContain("1748");
+    }
+
+    @Test
+    void anEstimateIsNeverBelowTheRecordsRead() {
+        final Map<String, Object> registry = registry();
+        final Map<String, Object> row = JsonValues.maps(registry.get("rows")).getFirst();
+        row.put("profile", map("records_read", 500, "share_percent", 10.5, "records_estimate", 480, "rests_on",
+                "500 of the 4762 records read"));
+
+        assertThat(SourceTypeRegistry.render(registry)).contains("about 10.5% (500 read, about 500 in the streams "
+                                                                 + "read)");
+    }
+
+    @Test
+    void aTranslatedGroupWithNoIndexRecordedSaysWhenItWillBe() {
+        // Seen in chat 211: the Indexes section named no index for the group, and said nothing of why.
+        final Map<String, Object> registry = registry();
+        final Map<String, Object> row = JsonValues.maps(registry.get("rows")).getFirst();
+        row.put("status", SourceTypeRegistry.TRANSLATED);
+        row.put("group", "Mail");
+        registry.put("indexing", map("backend", "elasticsearch", "naming", map("convention", "ecs"), "decided",
+                map("by", "user", "at", "2026-12-04T22:36:59Z")));
+
+        assertThat(SourceTypeRegistry.render(registry)).contains("* Group(s) Mail: no index recorded yet. A "
+                                                                 + "group's index (its name, cluster and fields) is "
+                                                                 + "recorded here when the build that made it is "
+                                                                 + "promoted");
     }
 
     @Test

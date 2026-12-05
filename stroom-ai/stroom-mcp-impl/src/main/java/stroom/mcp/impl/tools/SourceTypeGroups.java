@@ -1037,6 +1037,18 @@ class SourceTypeGroups {
         return Optional.of(nameOf(uuid)).filter(NullSafe::isNonBlankString);
     }
 
+    // The Environment the user gave the build's translation, or "" where none is recorded (or it can't be read).
+    private String buildEnvironment(final String build) {
+        try {
+            return records.system(build)
+                    .map(given -> JsonValues.text(given.get("environment")).strip())
+                    .orElse("");
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No Environment recorded for build {}: {}", build, e.getMessage()));
+            return "";
+        }
+    }
+
     /// Saves the group in the registry: its rows set `translated`, naming the group, its XSLT, its pipeline (by the
     /// name it is to be made with, for a new group), the output feed and its reference data; and the feed's modules
     /// (helpers, common).
@@ -1130,6 +1142,14 @@ class SourceTypeGroups {
         }
         state.put("rows", rows);
         state.put("updated", now);
+        if (JsonValues.text(state.get("environment")).isBlank()) {
+            // The feed's Environment, where none is recorded: the one the user gave this build's translation (seen
+            // in chat 211: "Environment: not set" in the registry, the translation writing Prod, the user's answer).
+            final String environment = buildEnvironment(build);
+            if (!environment.isEmpty()) {
+                state.put("environment", environment);
+            }
+        }
         if (plan.generator() != null && plan.generator().given() != null) {
             // The feed's own Generator, as the user gave it: its later builds' common module parts reuse it.
             final Map<String, Object> generator = new LinkedHashMap<>();

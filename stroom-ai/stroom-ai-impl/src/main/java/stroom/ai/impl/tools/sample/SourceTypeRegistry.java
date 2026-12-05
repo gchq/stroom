@@ -22,10 +22,14 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// The source type registry of an aggregated feed: a Documentation doc, `<feed> - Source types`, with a part for people
 /// (an account of the feed and a table, a row a source type) and a machine block the tools read and write
@@ -70,6 +74,8 @@ public final class SourceTypeRegistry {
     private static final Pattern BLOCK = Pattern.compile("<!-- stroom-mcp source types (\\{.*?\\}) -->",
             Pattern.DOTALL);
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    // A census profile's basis: `profiled from 1037 of 1764 records, 2 stream(s)`.
+    private static final Pattern PROFILED = Pattern.compile("profiled from (\\d+) of (\\d+) records");
 
     private SourceTypeRegistry() {
         // Static only.
@@ -205,14 +211,22 @@ public final class SourceTypeRegistry {
         out.append(" Environment: ").append(firstSet(registry.get("environment"), null, "not set"))
                 .append("; System Name by default: ").append(firstSet(registry.get("system_name"), null,
                         "not set")).append('.');
+        // Each status's source types, a parked or dropped one's with the reason it was given (seen in chat 211: a
+        // "Why: left for a later build." at the end of the paragraph, after the build's scope, saying of what).
         for (final String status : STATUSES) {
-            final List<String> named = rows.stream()
+            final Map<String, List<String>> byReason = new LinkedHashMap<>();
+            rows.stream()
                     .filter(row -> status.equals(row.get("status")))
-                    .map(row -> JsonValues.text(row.get("name")))
-                    .toList();
-            if (!named.isEmpty()) {
+                    .forEach(row -> byReason.computeIfAbsent(PARKED.equals(status) || DROPPED.equals(status)
+                            ? JsonValues.text(JsonValues.mapOrEmpty(row.get("decided")).get("reason")).strip()
+                            : "", k -> new ArrayList<>()).add(JsonValues.text(row.get("name"))));
+            if (!byReason.isEmpty()) {
                 out.append(' ').append(Character.toUpperCase(status.charAt(0))).append(status.substring(1))
-                        .append(": ").append(String.join(", ", named)).append('.');
+                        .append(": ").append(byReason.entrySet().stream()
+                                .map(e -> String.join(", ", e.getValue()) + (e.getKey().isEmpty()
+                                        ? ""
+                                        : " (" + ToolText.rstrip(e.getKey(), ".") + ")"))
+                                .collect(Collectors.joining("; "))).append('.');
             }
         }
         final Map<String, Object> scope = JsonValues.mapOrEmpty(registry.get("scope"));
@@ -226,12 +240,6 @@ public final class SourceTypeRegistry {
                     .append(" (chosen by ").append(JsonValues.text(scope.get("by"))).append(", ")
                     .append(JsonValues.text(scope.get("at"))).append(").");
         }
-        rows.stream()
-                .filter(row -> PARKED.equals(row.get("status")) || DROPPED.equals(row.get("status")))
-                .map(row -> JsonValues.mapOrEmpty(row.get("decided")).get("reason"))
-                .filter(reason -> reason != null && !String.valueOf(reason).isBlank())
-                .distinct()
-                .forEach(reason -> out.append(" Why: ").append(reason).append('.'));
         return out.toString();
     }
 
@@ -242,6 +250,16 @@ public final class SourceTypeRegistry {
         if (indexing.isEmpty() && indexes.isEmpty()) {
             return List.of();
         }
+        // The groups translated whose index isn't recorded yet (seen in chat 211: the section named no index, and
+        // nothing said why).
+        final Set<String> indexed = new LinkedHashSet<>();
+        FeedIndexes.indexes(registry).forEach(entry -> FeedIndexes.groupsOf(entry).forEach(indexed::add));
+        final Set<String> unindexed = new LinkedHashSet<>();
+        JsonValues.maps(registry.get("rows")).stream()
+                .filter(row -> TRANSLATED.equals(row.get("status")))
+                .map(row -> JsonValues.text(row.get("group")))
+                .filter(group -> !group.isBlank() && indexed.stream().noneMatch(group::equalsIgnoreCase))
+                .forEach(unindexed::add);
         final List<String> lines = new ArrayList<>(List.of("", "## Indexes", ""));
         if (!indexing.isEmpty()) {
             final Map<String, Object> naming = JsonValues.mapOrEmpty(indexing.get("naming"));
@@ -263,6 +281,11 @@ public final class SourceTypeRegistry {
                     ? ""
                     : ", Events in feed(s) " + String.join(", ", feeds)) + ".");
         });
+        if (!unindexed.isEmpty()) {
+            lines.add("* Group(s) " + String.join(", ", unindexed) + ": no index recorded yet. A group's index (its "
+                      + "name, cluster and fields) is recorded here when the build that made it is promoted; until "
+                      + "then its indexing pipeline's documentation names it.");
+        }
         return lines;
     }
 
@@ -308,9 +331,16 @@ public final class SourceTypeRegistry {
         if (read == 0) {
             return JsonValues.text(profile.get("rests_on"));
         }
-        return "about " + percent(profile.get("share_percent")) + " (" + read + " read, about "
-               + profile.get("records_estimate") + " in the streams read"
-               + (read < SourceTypeProfiles.FEW_RECORDS
+        if (Boolean.TRUE.equals(profile.get("census"))) {
+            // Counted, not estimated: every record of the build's sample read (seen in chat 211: "1764 read, about
+            // 1748 in the streams read", the estimate the earlier profile's, below the count).
+            return percent(profile.get("share_percent")) + " (" + JsonValues.text(profile.get("rests_on")) + ")";
+        }
+        final long estimate = profile.get("records_estimate") instanceof final Number n
+                ? Math.max(read, n.longValue())
+                : read;
+        return "about " + percent(profile.get("share_percent")) + " (" + read + " read, about " + estimate
+               + " in the streams read" + (read < SourceTypeProfiles.FEW_RECORDS
                 ? "; " + profile.get("rests_on")
                 : "") + ")";
     }
@@ -329,7 +359,8 @@ public final class SourceTypeRegistry {
         final List<String> said = new ArrayList<>();
         formats.forEach((format, n) -> said.add(format + " " + n));
         final Object failed = profile.get("failed_to_parse");
-        return String.join(", ", said) + (failed instanceof final Number number && number.longValue() > 0
+        return profiledOf(profile) + String.join(", ", said)
+               + (failed instanceof final Number number && number.longValue() > 0
                 ? "; " + number + " failed to parse"
                 : "");
     }
@@ -340,7 +371,18 @@ public final class SourceTypeRegistry {
                                                                            + JsonValues.text(kind.get("records"))));
         return said.isEmpty()
                 ? "-"
-                : String.join(", ", said);
+                : profiledOf(profile) + String.join(", ", said);
+    }
+
+    // What a profile's counts are of, where it profiled fewer records than the row counts (seen in chat 211:
+    // MailItemsAccessed 427, of the 1037 records profiled, beside the survey's 698 of its own, neither saying what
+    // it counted): "of 1037 profiled: ".
+    private static String profiledOf(final Map<String, Object> profile) {
+        final Matcher basis = PROFILED.matcher(JsonValues.text(profile.get("profile_basis")));
+        if (!basis.find() || basis.group(1).equals(basis.group(2))) {
+            return "";
+        }
+        return "of " + basis.group(1) + " profiled: ";
     }
 
     private static String signals(final Map<String, Object> profile) {

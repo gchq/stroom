@@ -287,6 +287,30 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aRegistryWithNoEnvironmentTakesTheOneTheUserGaveTheBuildsTranslation() {
+        // Seen in chat 211: the registry said "Environment: not set" while the build's translation wrote Prod, the
+        // user's answer.
+        final Map<String, Object> state = new LinkedHashMap<>(registry().state());
+        state.remove("environment");
+        written.add(SourceTypeRegistry.render(state));
+        world.world.records().rememberSystem(BUILD, null, "Staging");
+
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Staging");
+        assertThat(written.getLast()).contains("Environment: Staging;");
+    }
+
+    @Test
+    void aRegistrysOwnEnvironmentIsKept() {
+        world.world.records().rememberSystem(BUILD, null, "Staging");
+
+        world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
+
+        assertThat(SourceTypeRegistry.read(written.getLast())).containsEntry("environment", "Prod");
+    }
+
+    @Test
     void aGroupsNewXsltIsNamedForTheGroupAsItsPipelineIsWhateverNameTheAgentPasses() {
         // Seen in chat 185: the agent passed a name of its own, and the group's XSLT was saved under it, beside the
         // pipeline create_pipeline proposed with the group's name.
