@@ -213,7 +213,7 @@ public final class LargeResults {
                 });
             }
         }
-        final Map<String, Object> said = note(path, characters, limit, whole, outlined, cut, textsAsLines);
+        final Map<String, Object> said = note(caller, path, characters, limit, whole, outlined, cut, textsAsLines);
         final Map<String, Object> rest = new LinkedHashMap<>(result);
         result.clear();
         result.put(WHOLE_RESULT, said);
@@ -465,7 +465,8 @@ public final class LargeResults {
     // Where the whole result is, what of it was outlined or cut, and how to read a part. When nothing could be
     // shortened (all of it what the agent acts on), it is given whole, still past the limit: the client then shows
     // only its start, which this note, first, is in, so it says plainly why the result was saved too.
-    private static Map<String, Object> note(final String path,
+    private static Map<String, Object> note(final ToolCaller caller,
+                                            final String path,
                                             final int characters,
                                             final int limit,
                                             final Map<String, Object> whole,
@@ -491,10 +492,15 @@ public final class LargeResults {
             // Saved as a list of their lines: read with raw=true.
             said.put("text_lines", textLines);
         }
+        // A client outside Stroom's workspace is its MCP session's, gone with it (seen in eval case 56: in a new
+        // session, the agent ran jq on a result an earlier one had saved); the chat's lasts with the chat.
+        final String saved = caller.kind() == ToolCaller.Kind.EXTERNAL_CLIENT
+                ? path + " (for this session only)"
+                : path;
         if (parts.isEmpty()) {
             said.put("read", "This result is past the " + limit + " characters a client outside Stroom takes "
                              + "whole, but nothing in it could be shortened: all of it is what you must act "
-                             + "on, so it is given whole here. It is also saved whole at " + path + ", in case your "
+                             + "on, so it is given whole here. It is also saved whole at " + saved + ", in case your "
                              + "client shows only its start: read a part with jq (path=" + path + ", query='.<part>'; "
                              + "'.<part>[0:50][]' for a list's first 50 entries), or find a line with grep (path="
                              + path + ").");
@@ -505,7 +511,7 @@ public final class LargeResults {
                 ? "[]"
                 : "");
         said.put("read", "This result is too large to show whole here, so the parts named are given in outline "
-                         + "(or cut, saying how many more): it is saved whole at " + path + ", a list's entries "
+                         + "(or cut, saying how many more): it is saved whole at " + saved + ", a list's entries "
                          + "one a line and a long text a line an entry. Read a part with jq (path=" + path
                          + ", query='" + query + "', raw=true for text lines; '.<part>[0:50][]' for its first 50 "
                          + "entries), or find a line with grep (path=" + path + ") and read around it with "

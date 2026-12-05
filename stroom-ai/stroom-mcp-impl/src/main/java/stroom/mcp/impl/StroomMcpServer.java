@@ -115,7 +115,7 @@ class StroomMcpServer {
             These are Stroom's own tools. Each runs as the signed-in user, with their permissions, and only those \
             their tool policies allow are listed. A call that changes something in Stroom asks the user first. A \
             large result is saved to this session's workspace (a path under /outputs/), which the workspace tools \
-            (read_file, grep, jq, table and others) read; the workspace lasts as long as the session.
+            (read_file, grep, jq, table and others) read; files from an earlier session are gone.
 
             """ + BundledKnowledge.serverInstructions();
 

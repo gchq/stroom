@@ -116,6 +116,40 @@ class TestLargeResults {
     }
 
     @Test
+    void aClientIsToldTheSavedFileLastsForThisSessionOnly() {
+        // Seen in eval case 56: the agent ran jq on a result saved in an earlier MCP session, whose workspace was
+        // gone, and looked for the file before calling the tool again.
+        final ChatWorkspace chats = writable();
+        final Map<String, Object> outlined = large();
+        final Map<String, Object> whole = new LinkedHashMap<>();
+        whole.put("status", "refused");
+        whole.put("problems", lines("a problem the agent must fix", 400));
+
+        plan().apply(CLIENT, Optional.of(new SessionWorkspace(chats, 1)), outlined,
+                LargeResults.length(outlined) - 1_000);
+        plan().apply(CLIENT, Optional.of(new SessionWorkspace(chats, 1)), whole, LIMIT);
+
+        assertThat(List.of(outlined, whole)).allSatisfy(result -> assertThat(
+                (String) JsonValues.map(result.get(LargeResults.WHOLE_RESULT)).get("read"))
+                .contains("saved whole at /outputs/a_tool/acme_v1.json (for this session only)"));
+    }
+
+    @Test
+    void stroomAisChatIsNotToldTheSavedFileLastsForASessionOnly() {
+        // The chat's workspace is its own, and lasts with it.
+        final ChatWorkspace chats = writable();
+
+        final Map<String, Object> outline = LargeResults.forCaller(ToolCaller.STROOM_AI_CHAT, large(),
+                (caller, said, limit) -> plan().apply(caller, Optional.of(new SessionWorkspace(chats, 1)), said,
+                        limit));
+
+        assertThat(outline).isNotNull();
+        assertThat((String) JsonValues.map(outline.get(LargeResults.WHOLE_RESULT)).get("read"))
+                .contains("saved whole at /outputs/a_tool/acme_v1.json")
+                .doesNotContain("session only");
+    }
+
+    @Test
     void aResultStillPastTheLimitHasTheRestCutSayingHowManyMoreAndKeepsWhatTheAgentActsOn() {
         final ChatWorkspace chats = writable();
         final Map<String, Object> result = large();
