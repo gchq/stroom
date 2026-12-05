@@ -42,6 +42,7 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Format;
 import stroom.query.api.Sort;
 import stroom.query.api.Sort.SortDirection;
+import stroom.search.elastic.shared.ElasticClusterDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.shared.NullSafe;
 
@@ -512,21 +513,24 @@ class IndexSurveys {
 
     /// The pipelines that write to the index, each with the index plan kept with its indexing XSLT when there is one
     /// ([#indexPlan]: an inherited one included). Found
-    /// by content (a Lucene IndexingFilter names the doc, an Elasticsearch one the index name), then each confirmed
-    /// from its effective properties, so a mention elsewhere (a description, foo-v10 for foo-v1) does not count.
+    /// by the dependencies Stroom records as each pipeline is saved (a Lucene IndexingFilter names the doc, an
+    /// Elasticsearch one a cluster) and by content (the doc, or the index name), then each confirmed from its effective
+    /// properties, so a mention elsewhere (a description, foo-v10 for foo-v1) does not count. The dependencies find a
+    /// pipeline saved a moment ago, which the content index may not have taken in yet ([PipelineIndex#dependants]).
     ///
     /// @param index     The index doc.
     /// @param indexName An Elastic Index doc's index name, or null.
-    /// @return Each pipeline: `uuid`, `name`, `path`, `plan` (or null).
+    /// @return Each pipeline: `uuid`, `name`, `path`, `plan` (or null), in name order.
     List<Map<String, Object>> feedingPipelines(final DocRef index, final String indexName) {
-        final String needle = LuceneIndexDoc.TYPE.equals(index.getType())
+        final boolean lucene = LuceneIndexDoc.TYPE.equals(index.getType());
+        final String needle = lucene
                 ? index.getUuid()
                 : NAME_VALUES.split(NullSafe.string(indexName), -1)[0];
         if (NullSafe.isEmptyString(needle)) {
             return List.of();
         }
         final List<Map<String, Object>> fed = new ArrayList<>();
-        final List<DocRef> found = pipelineIndex.containing(PipelineDoc.TYPE, needle);
+        final List<DocRef> found = feedingCandidates(index, lucene, needle);
         for (final DocRef pipeline : found.subList(0, Math.min(FEEDING_LOOKUP, found.size()))) {
             final MergedPipeline merged;
             try {
@@ -551,7 +555,27 @@ class IndexSurveys {
             entry.put("plan", plan);
             fed.add(entry);
         }
+        fed.sort(Comparator.comparing((Map<String, Object> entry) -> NullSafe.string((String) entry.get("name")))
+                .thenComparing(entry -> (String) entry.get("uuid")));
         return fed;
+    }
+
+    // The pipelines that may write to the index, for the caller to confirm, those most likely first: for a Lucene
+    // index, those whose saved properties name the doc, then those the content index has naming it (all pipelines
+    // while that index isn't ready); for an Elasticsearch index, those the content index has naming the index name,
+    // then those whose saved properties name an Elastic cluster (an index name names no doc).
+    private List<DocRef> feedingCandidates(final DocRef index, final boolean lucene, final String needle) {
+        final Set<DocRef> candidates = new LinkedHashSet<>();
+        if (lucene) {
+            candidates.addAll(pipelineIndex.dependants(PipelineDoc.TYPE, index));
+            candidates.addAll(pipelineIndex.containing(PipelineDoc.TYPE, needle));
+        } else {
+            candidates.addAll(pipelineIndex.containing(PipelineDoc.TYPE, needle));
+            for (final DocRef cluster : pipelineIndex.list(ElasticClusterDoc.TYPE)) {
+                candidates.addAll(pipelineIndex.dependants(PipelineDoc.TYPE, cluster));
+            }
+        }
+        return List.copyOf(candidates);
     }
 
     /// The index plan kept with a pipeline's indexing XSLT, read from the pipeline as Stroom runs it: the XSLT of

@@ -41,6 +41,7 @@ import stroom.query.api.Column;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
+import stroom.search.elastic.shared.ElasticClusterDoc;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 
 import org.junit.jupiter.api.Test;
@@ -67,8 +68,9 @@ class TestIndexSurveys {
     private final IndexFields indexFields = Mockito.mock(IndexFields.class);
     private final DocumentAccess documentAccess = Mockito.mock(DocumentAccess.class);
     private final PipelineIndex pipelineIndex = Mockito.mock(PipelineIndex.class);
+    private final PipelineShapes pipelineShapes = Mockito.mock(PipelineShapes.class);
     private final IndexSurveys surveys = new IndexSurveys(indexSearches, indexFields, documentAccess,
-            Mockito.mock(StreamReader.class), pipelineIndex, Mockito.mock(PipelineShapes.class),
+            Mockito.mock(StreamReader.class), pipelineIndex, pipelineShapes,
             Mockito.mock(KeptMappings.class), Mockito.mock(FeedNames.class), new XsltStages(documentAccess,
             Mockito.mock(HeldSchemas.class), Mockito.mock(SteppingWalks.class)));
     private final List<Probe> searched = new ArrayList<>();
@@ -269,6 +271,74 @@ class TestIndexSurveys {
         assertThat(IndexDocs.writesTo(named.apply("ecs-windows-v1"), "ElasticIndex", "x", "ecs-windows*")).isTrue();
         assertThat(IndexDocs.writesTo(Map.of(new ElementProperty("xsltFilter", "xslt"), "foo-v1"), "ElasticIndex",
                 "x", "foo-v1")).isFalse();
+    }
+
+    @Test
+    void aPipelineSavedJustBeforeIsFoundFeedingALuceneIndexThoughTheContentIndexHasNotTakenItIn() {
+        final DocRef index = new DocRef(LuceneIndexDoc.TYPE, "u1", "TWOPLANS-INDEX");
+        final DocRef first = new DocRef(PipelineDoc.TYPE, "pa", "TWOPLANS-A - Indexing");
+        final DocRef second = new DocRef(PipelineDoc.TYPE, "pb", "TWOPLANS-B - Indexing");
+        final DocRef other = new DocRef(PipelineDoc.TYPE, "po", "OTHER - Indexing");
+        // The content index has only the first so far (seen: one saved two seconds before was missing).
+        Mockito.when(pipelineIndex.containing(PipelineDoc.TYPE, "u1")).thenReturn(List.of(first));
+        Mockito.when(pipelineIndex.dependants(PipelineDoc.TYPE, index)).thenReturn(List.of(first, second, other));
+        writing(first, luceneLayer(first, "u1"));
+        writing(second, luceneLayer(second, "u1"));
+        // Named by a dependency (e.g. its template's), but its effective properties write elsewhere.
+        writing(other, luceneLayer(other, "u2"));
+
+        final List<Map<String, Object>> fed = surveys.feedingPipelines(index, null);
+
+        assertThat(fed).extracting(entry -> entry.get("name"))
+                .containsExactly("TWOPLANS-A - Indexing", "TWOPLANS-B - Indexing");
+    }
+
+    @Test
+    void aPipelineSavedJustBeforeIsFoundFeedingAnElasticsearchIndexByItsCluster() {
+        final DocRef cluster = new DocRef(ElasticClusterDoc.TYPE, "c1", "Cluster");
+        final DocRef older = new DocRef(PipelineDoc.TYPE, "pa", "ACME-A - Indexing");
+        final DocRef newer = new DocRef(PipelineDoc.TYPE, "pb", "ACME-B - Indexing");
+        final DocRef elsewhere = new DocRef(PipelineDoc.TYPE, "pc", "OTHER - Indexing");
+        Mockito.when(pipelineIndex.containing(PipelineDoc.TYPE, "acme-v1")).thenReturn(List.of(older));
+        Mockito.when(pipelineIndex.list(ElasticClusterDoc.TYPE)).thenReturn(List.of(cluster));
+        Mockito.when(pipelineIndex.dependants(PipelineDoc.TYPE, cluster)).thenReturn(List.of(elsewhere, newer));
+        writing(older, elasticLayer(older, "acme-v1"));
+        writing(newer, elasticLayer(newer, "acme-v1"));
+        writing(elsewhere, elasticLayer(elsewhere, "other-v1"));
+
+        final List<Map<String, Object>> fed = surveys.feedingPipelines(new DocRef(ElasticIndexDoc.TYPE, "", "acme-v1"),
+                "acme-v1");
+
+        assertThat(fed).extracting(entry -> entry.get("uuid")).containsExactly("pa", "pb");
+    }
+
+    @Test
+    void noPipelineFeedsAnIndexNothingNames() {
+        final DocRef index = new DocRef(LuceneIndexDoc.TYPE, "u1", "EMPTY-INDEX");
+
+        assertThat(surveys.feedingPipelines(index, null)).isEmpty();
+        assertThat(surveys.feedingPipelines(new DocRef(LuceneIndexDoc.TYPE, "", "No UUID"), null)).isEmpty();
+        Mockito.verify(pipelineShapes, Mockito.never()).merged(any());
+    }
+
+    private void writing(final DocRef pipeline, final PipelineLayer layer) {
+        Mockito.when(pipelineShapes.merged(pipeline.getUuid())).thenReturn(MergedPipeline.of(List.of(layer)));
+    }
+
+    private static PipelineLayer luceneLayer(final DocRef pipeline, final String indexUuid) {
+        return new PipelineLayer(pipeline, new PipelineDataBuilder()
+                .addElement(new PipelineElement("indexingFilter", "IndexingFilter"))
+                .addProperty(new PipelineProperty("indexingFilter", "index", new PipelinePropertyValue(
+                        new DocRef(LuceneIndexDoc.TYPE, indexUuid, "An index"))))
+                .build());
+    }
+
+    private static PipelineLayer elasticLayer(final DocRef pipeline, final String indexName) {
+        return new PipelineLayer(pipeline, new PipelineDataBuilder()
+                .addElement(new PipelineElement("elasticIndexingFilter", "ElasticIndexingFilter"))
+                .addProperty(new PipelineProperty("elasticIndexingFilter", "indexName",
+                        new PipelinePropertyValue(indexName)))
+                .build());
     }
 
     private void elastic(final String name, final String indexName, final String timeField) {

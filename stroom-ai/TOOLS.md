@@ -444,7 +444,8 @@ characters per read, and otherwise saved to `/documents/<uuid>/<name>.json` with
 * **Elastic Index or Lucene Index**: `## Survey`, what the index holds, read through Stroom
   (`DocumentAnalyses.surveyIndex`): `index`, `backend`, `index_name`, `time_field`, `fields`, `surveyed_fields`,
   `documents_sampled`, `sampled_from`, `earliest`, `latest`, `populated` and `values` per field, `fed_by` (the
-  pipelines that feed it, each `plan` reduced to whether it keeps an index plan) and `errors`. It samples up to 100
+  pipelines that feed it, found by the dependencies Stroom records as each is saved and by the content index, so one
+  saved a moment ago is among them, each `plan` reduced to whether it keeps an index plan) and `errors`. It samples up to 100
   documents, from the last 30 days when there are any, unsorted (a sorted search makes Stroom read every document:
   the newest 100 of a large Elasticsearch index took a minute a search), with the sample's searches waiting 10
   seconds in all. The sampled documents themselves are left out, and so are the whole index's totals, as counting

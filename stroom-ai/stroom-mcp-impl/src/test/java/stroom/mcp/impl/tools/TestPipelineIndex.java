@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.docref.DocRef;
 import stroom.docstore.api.ContentIndex;
+import stroom.docstore.api.DocDependencyService;
 import stroom.docstore.api.DocFinder;
 import stroom.explorer.shared.DocContentMatch;
 import stroom.mcp.impl.tools.PipelineIndex.Entry;
@@ -33,6 +34,7 @@ import org.mockito.Mockito;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -101,6 +103,35 @@ class TestPipelineIndex {
 
         assertThat(new PipelineIndex(() -> docFinder, documentAccess, () -> contentIndex)
                 .containing(PipelineDoc.TYPE, "anything")).containsExactly(A, B);
+    }
+
+    @Test
+    void testTheDocumentsNamingADocumentAreFoundByTheirDependencies() {
+        // Recorded as each is saved, so one saved a moment ago is found, which the content index may not have yet.
+        final DocRef index = new DocRef("Index", "idx", "Index");
+        final DocRef filter = new DocRef("ProcessorFilter", "f", "Filter");
+        final DocDependencyService dependencies = Mockito.mock(DocDependencyService.class);
+        Mockito.when(dependencies.getDependantsOf(index)).thenReturn(Set.of(B, HIDDEN, filter, A));
+        final PipelineIndex dependants = new PipelineIndex(() -> docFinder, documentAccess, () -> null,
+                () -> dependencies);
+
+        // Only what the user can view, of the type asked for, in name order.
+        assertThat(dependants.dependants(PipelineDoc.TYPE, index)).containsExactly(A, B);
+        Mockito.verifyNoInteractions(docFinder);
+    }
+
+    @Test
+    void testNoDependenciesAreReadForADocumentWithoutAUuidOrWhenTheyCantBeRead() {
+        final DocDependencyService dependencies = Mockito.mock(DocDependencyService.class);
+        Mockito.when(dependencies.getDependantsOf(any())).thenThrow(new RuntimeException("No database"));
+        final PipelineIndex dependants = new PipelineIndex(() -> docFinder, documentAccess, () -> null,
+                () -> dependencies);
+
+        assertThat(dependants.dependants(PipelineDoc.TYPE, new DocRef("Index", "idx", "Index"))).isEmpty();
+        assertThat(dependants.dependants(PipelineDoc.TYPE, new DocRef("ElasticIndex", "", "acme"))).isEmpty();
+        assertThat(dependants.dependants(PipelineDoc.TYPE, null)).isEmpty();
+        // Built without them, as the template tools' tests build it: none.
+        assertThat(pipelineIndex.dependants(PipelineDoc.TYPE, new DocRef("Index", "idx", "Index"))).isEmpty();
     }
 
     @Test

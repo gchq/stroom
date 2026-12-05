@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.docref.DocRef;
 import stroom.docstore.api.ContentIndex;
+import stroom.docstore.api.DocDependencyService;
 import stroom.docstore.api.DocFinder;
 import stroom.explorer.shared.DocContentMatch;
 import stroom.explorer.shared.FindInContentRequest;
@@ -56,6 +57,7 @@ class PipelineIndex {
     private final Provider<DocFinder> docFinderProvider;
     private final DocumentAccess documentAccess;
     private final Provider<ContentIndex> contentIndexProvider;
+    private final Provider<DocDependencyService> docDependencyServiceProvider;
 
     /// @param docFinderProvider Lists the pipelines.
     /// @param documentAccess    Checks View on each, and reads it.
@@ -66,13 +68,25 @@ class PipelineIndex {
     /// @param docFinderProvider    Lists the pipelines.
     /// @param documentAccess       Checks View on each, and reads it.
     /// @param contentIndexProvider Finds documents by their content.
-    @Inject
     PipelineIndex(final Provider<DocFinder> docFinderProvider,
                   final DocumentAccess documentAccess,
                   final Provider<ContentIndex> contentIndexProvider) {
+        this(docFinderProvider, documentAccess, contentIndexProvider, () -> null);
+    }
+
+    /// @param docFinderProvider            Lists the pipelines.
+    /// @param documentAccess               Checks View on each, and reads it.
+    /// @param contentIndexProvider         Finds documents by their content.
+    /// @param docDependencyServiceProvider Finds the documents that name a document.
+    @Inject
+    PipelineIndex(final Provider<DocFinder> docFinderProvider,
+                  final DocumentAccess documentAccess,
+                  final Provider<ContentIndex> contentIndexProvider,
+                  final Provider<DocDependencyService> docDependencyServiceProvider) {
         this.docFinderProvider = docFinderProvider;
         this.documentAccess = documentAccess;
         this.contentIndexProvider = contentIndexProvider;
+        this.docDependencyServiceProvider = docDependencyServiceProvider;
     }
 
     /// @return Every pipeline the user can view, by UUID, in name order. A pipeline that can't be read (e.g. deleted
@@ -113,7 +127,8 @@ class PipelineIndex {
     /// @param text Text the documents' content must contain, e.g. `reference-data:2`.
     /// @return The documents of the type the user can view whose content contains the text, in name order: found with
     /// Stroom's content index (the explorer's content search); while the index isn't ready, every document of the type,
-    /// for the caller to look in itself.
+    /// for the caller to look in itself. The index takes a change in a moment after it is saved, so a document saved
+    /// just before may be missing: [#dependants] has it at once, where the text is a document's UUID.
     List<DocRef> containing(final String type, final String text) {
         final ContentIndex contentIndex = contentIndexProvider.get();
         try {
@@ -133,6 +148,32 @@ class PipelineIndex {
             LOGGER.debug("Unable to search the content index for '{}'", text, e);
         }
         return list(type);
+    }
+
+    /// The documents of a type that name a document, by the dependencies Stroom records for each document as it is
+    /// saved. Unlike [#containing], whose content index takes a change in a moment after it is saved (seen: a
+    /// pipeline saved two seconds before was not found), a document saved a moment ago is always among them.
+    ///
+    /// @param type   A document type, e.g. `Pipeline`.
+    /// @param target The document they name, e.g. a Lucene Index doc.
+    /// @return The documents of the type the user can view that name it, in name order; none if the dependencies
+    /// can't be read.
+    List<DocRef> dependants(final String type, final DocRef target) {
+        final DocDependencyService dependencies = docDependencyServiceProvider.get();
+        if (dependencies == null || target == null || NullSafe.isBlankString(target.getUuid())) {
+            return List.of();
+        }
+        try {
+            return NullSafe.set(dependencies.getDependantsOf(target)).stream()
+                    .filter(docRef -> docRef != null && type.equals(docRef.getType()))
+                    .filter(documentAccess::canView)
+                    .sorted(Comparator.comparing((DocRef docRef) -> NullSafe.string(docRef.getName()))
+                            .thenComparing(DocRef::getUuid))
+                    .toList();
+        } catch (final RuntimeException e) {
+            LOGGER.debug("Unable to read the documents that name {}", target, e);
+            return List.of();
+        }
     }
 
     /// @param type    A document type.
