@@ -304,6 +304,12 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         final Optional<String> existing = production.isPresent()
                 ? production
                 : ExistingIndexes.warning(existingIndexes.check(destination), destination);
+        if (!withoutExample && NullSafe.isBlankString(rawArg(call, EXAMPLE_TEMPLATE_ARG))
+            && examples.keptExample(pipelineUuid, List.of(index, NullSafe.string(plan.indexName()))).isEmpty()) {
+            // The user would be asked for an example to paste, which is kept in a doc named for the build's feed:
+            // with no feed yet, refused first, before any form (decided by the user 2026-12-06).
+            examples.requireFeedOf(pipelineUuid);
+        }
         final TemplateTarget target = IndexingHelpers.templateTarget(index);
         final String name = NullSafe.nonBlankStringElse(templateName, target.name());
         final FieldPlan forIndex = plan.withIndexName(target.indexName());

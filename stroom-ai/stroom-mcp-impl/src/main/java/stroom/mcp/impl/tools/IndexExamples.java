@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.indexing.IndexTemplates.NamedTemplate;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
 import stroom.documentation.shared.DocumentationDoc;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.impl.QueryService;
@@ -324,6 +325,23 @@ class IndexExamples {
                                   + "name it (" + StartBuildTool.NAME + " build=" + build + " feeds=[<feed>]), then "
                                   + "give the example again.");
         }
+    }
+
+    /// As [#requireFeed(String)], for the build an indexing pipeline is in: before the user is asked for an example
+    /// to paste (decided by the user 2026-12-06: never asked for one that would then be refused). Nothing for a
+    /// pipeline in no build, or one whose build can't be read.
+    ///
+    /// @param pipelineUuid The indexing pipeline.
+    /// @throws ToolRefusal If its build has no feed yet.
+    void requireFeedOf(final String pipelineUuid) {
+        final Optional<String> build;
+        try {
+            build = plan.buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No build read for {}: {}", pipelineUuid, e.getMessage()));
+            return;
+        }
+        build.ifPresent(this::requireFeed);
     }
 
     /// @param pipelineUuid The indexing pipeline.

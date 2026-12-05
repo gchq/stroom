@@ -55,6 +55,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -107,8 +108,9 @@ class TestIndexTemplateTools {
     private final BuildIndexes buildIndexes = Mockito.mock(BuildIndexes.class);
     private final TemplatePipelines pipelines = Mockito.mock(TemplatePipelines.class);
     private final IndexSurveys indexSurveys = Mockito.mock(IndexSurveys.class);
+    private final BuildPlan buildPlan = Mockito.mock(BuildPlan.class);
     private final IndexExamples examples = new IndexExamples(Mockito.mock(DocumentAccess.class), null, null, null,
-            Mockito.mock(WriteGuard.class), Mockito.mock(BuildPlan.class), memory, Mockito.mock(DocumentWrites.class));
+            Mockito.mock(WriteGuard.class), buildPlan, memory, Mockito.mock(DocumentWrites.class));
     private final TemplateReviews reviews = new TemplateReviews(world.feeds.consent, memory, world.pipelineDocs,
             world.world.guard(), world.agreements, world.clusterTemplates);
     private List<Map<String, Object>> documents = DOCS;
@@ -180,6 +182,29 @@ class TestIndexTemplateTools {
         final Map<String, Object> chat = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan", plan.toJson()),
                 "pipeline_uuid", "p1"), UserQuestions.NONE);
         assertThat(String.valueOf(chat.get("hint"))).contains("ask the user to paste it and end your turn");
+    }
+
+    @Test
+    void testABuildWithNoFeedYetIsRefusedBeforeTheExampleFormAndAPlanTemplateStillBuilt() {
+        // Decided by the user 2026-12-06: the example is kept in a doc named for the build's feed, so with no feed
+        // yet the user is never asked for one to paste; refused first, as record_source_notes is. Without an
+        // example (without_example=true) the template is built from the plan as before.
+        Mockito.when(buildPlan.buildOf(P1)).thenReturn(Optional.of("acme-b"));
+        final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id")));
+        final ProposeIndexTemplateTool tool = proposeTool();
+        tool.setConsent(world.feeds.consent);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
+
+        final ToolResult refused = tool.execute(call(ProposeIndexTemplateTool.NAME, with(with(args("plan",
+                plan.toJson()), "pipeline_uuid", "p1"), "events_stream_ids", List.of(7))), context(user));
+
+        assertThat(refused.isError()).as(refused.text()).isTrue();
+        assertThat(refused.text()).contains("build acme-b has no feed yet", "create_feed build=acme-b");
+        assertThat(user.shown()).isEmpty();
+        assertThat(propose(args("plan", plan.toJson(), "without_example", true))).containsKey("dev_tools");
     }
 
     @Test

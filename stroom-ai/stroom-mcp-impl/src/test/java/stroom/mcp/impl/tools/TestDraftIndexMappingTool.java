@@ -107,6 +107,23 @@ class TestDraftIndexMappingTool {
     // --------------------------------------------------------------------------------
 
     @Test
+    void theNamingFormIsNotShownForABuildWithNoFeedYetButAConventionDraftStillIs() {
+        // Decided by the user 2026-12-06: the naming form leads to a paste, and a pasted example is kept in a doc
+        // named for the build's feed, so with no feed yet it is refused before the form; a draft from a convention
+        // with no example (without_example=true, confirmed) is still made.
+        world.world.inBuild(IndexingWorld.BUILD, PipelineDoc.TYPE, "Acme events", "p-events");
+        world.processing.stream(1, "FW", "Events", "p-events", null);
+
+        final String refusal = refused(Map.of("backend", "elasticsearch", "index_name", "x", "events_stream_ids",
+                List.of(1), "convention", "stroom-flat"));
+
+        assertThat(refusal).contains("has no feed yet", "create_feed build=" + IndexingWorld.BUILD);
+        assertThat(world.asked).isEmpty();
+        draft("x", Map.of("convention", "stroom-flat", "without_example", true), agreeing());
+        assertThat(world.plans.drafted()).containsKey("x");
+    }
+
+    @Test
     void anExampleForABuildWithNoFeedYetIsRefusedWithNothingMade() {
         // Decided by the user 2026-12-06: the example is kept in '<feed> - Example index template', so with no feed
         // yet the draft is refused, saying to make the feed first, and no doc is made with a bare name.

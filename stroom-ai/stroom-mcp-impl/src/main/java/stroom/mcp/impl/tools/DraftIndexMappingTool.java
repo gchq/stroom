@@ -402,7 +402,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             inputs.requireEvents(streamIds);
         }
         final Draft draft = new Draft(call);
-        final Optional<Map<String, Object>> asked = askNaming(call, context, backend, indexName, draft);
+        final Optional<Map<String, Object>> asked = askNaming(call, context, backend, indexName, draft, streamIds);
         if (asked.isPresent()) {
             return asked.get();
         }
@@ -414,7 +414,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         if ((draft.exampleTemplate != null || draft.likeIndex != null) && FieldPlan.ELASTICSEARCH.equals(backend)) {
             // The example is kept in the build, in a doc named for its feed: a build with none yet is refused
             // before anything is drafted or kept (decided by the user 2026-12-06).
-            inputs.buildOfStream(streamIds.getFirst()).ifPresent(examples::requireFeed);
+            requireFeedForExample(streamIds);
         }
         final Map<String, Map<String, Object>> profiles = IndexingHelpers.conventions(knowledge);
         final String pasted = draft.exampleTemplate;
@@ -566,13 +566,22 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         return said;
     }
 
+    // The build of the Events refused where it has no feed yet: an example is kept in a doc named for its feed
+    // (IndexExamples#requireFeed). Nothing where no stream is given, or its build isn't known.
+    private void requireFeedForExample(final List<Long> streamIds) {
+        if (!streamIds.isEmpty()) {
+            inputs.buildOfStream(streamIds.getFirst()).ifPresent(examples::requireFeed);
+        }
+    }
+
     // Elasticsearch without an example: the user is asked how fields are named, or confirms drafting from a
     // convention alone. Empty to go on.
     private Optional<Map<String, Object>> askNaming(final ToolCall call,
                                                     final ToolCallContext context,
                                                     final String backend,
                                                     final String indexName,
-                                                    final Draft draft) {
+                                                    final Draft draft,
+                                                    final List<Long> streamIds) {
         if (!FieldPlan.ELASTICSEARCH.equals(backend) || draft.exampleTemplate != null || draft.likeIndex != null) {
             return Optional.empty();
         }
@@ -584,6 +593,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         // indexing from a convention alone is the user's call, made in a form, not the agent's.
         Map<String, Object> picked = Map.of();
         if (!ToolArgs.flag(call, WITHOUT_EXAMPLE_ARG)) {
+            // The form leads to a paste, kept in a doc named for the build's feed: with no feed yet, refused first
+            // (decided by the user 2026-12-06); a convention with no example (without_example) is still drafted.
+            requireFeedForExample(streamIds);
             final Map<String, Object> options = conventions.conventions(call, context, null,
                     FieldPlan.ELASTICSEARCH, null);
             // Answered in the form just now: drafted as the user chose (seen in VS Code: the user picked ECS here

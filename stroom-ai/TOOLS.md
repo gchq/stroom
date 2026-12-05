@@ -10007,10 +10007,13 @@ value over the example's mapping of the name (`FromExample`).
     to keep it is logged; the plan stands. A build with no feed yet is refused before anything is drafted or kept
     (`example_template=` or `like_index=` given; decided by the user 2026-12-06, as `record_source_notes`
     refuses): make the feed first (`create_feed build=`, or `start_build build= feeds=[<feed>]` for one already in
-    Stroom), never a bare `Example index template`. Without an example nothing is kept, so a draft from a
-    convention isn't refused; the naming form's paste answer only says to paste, and the call that then gives the
-    example is the one refused. `propose_index_template` keeps nothing itself: it reads the kept example, and an
-    `example_template=` given to it is used as given.
+    Stroom), never a bare `Example index template`. The user is never asked for an example that would then be
+    refused: with no feed, the naming form (which leads to a paste) is refused before it is shown, as is
+    `propose_index_template`'s example form ("Do you have an example index template for this index?") and its
+    "needs example_template" reply, with the same wording. A draft from a convention with no example
+    (`without_example=true`, confirmed), and a template built from the plan, still go on.
+    `propose_index_template` keeps nothing itself: it reads the kept example, and an `example_template=` given to it
+    is used as given.
   * A field read from one named Data entry (`.../Data[@Name='x']/@Value`) is counted by that entry's population,
     so it isn't reported as not in the sample.
   * `replaces` exists because an agent comparing its draft with the old XSLT by reading it from a spilled file fell
