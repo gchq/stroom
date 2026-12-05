@@ -87,6 +87,51 @@ class TestDomainSplits {
     }
 
     @Test
+    void aGroupsIdsReadFromItsItemsAreSplitInTheGroup() {
+        // Chat 211: a team's members' UPN stayed whole while the user had chosen to split the other Ids.
+        @SuppressWarnings("unchecked")
+        final TranslationMapping mapping = TranslationMapping.fromJson((Map<String, Object>) ToolJson.loads("""
+                {"input": "json",
+                 "common": [{"path": "EventTime/TimeCreated", "field": "ts"},
+                            {"path": "EventSource/System/Name", "value": "Acme"},
+                            {"path": "EventSource/System/Environment", "value": "Test"},
+                            {"path": "EventSource/Generator", "value": "teams"},
+                            {"path": "EventSource/Device/HostName", "value": "teams01"}],
+                 "events": [{"name": "added", "fields": [
+                              {"path": "EventDetail/TypeId", "value": "Authorise-Member"},
+                              {"path": "EventDetail/Authorise/Action", "value": "Modify"},
+                              {"path": "EventDetail/Authorise/User", "for_each": {"array": "event.Members"},
+                               "as": "member", "fields": [{"path": "Id", "field": "UPN", "item": true},
+                                                          {"path": "Name", "field": "DisplayName", "item": true}]},
+                              {"path": "EventDetail/Authorise/Group/Id", "field": "event.TeamName"}]}]}"""));
+        final QualifiedIds members = new QualifiedIds("event.Members[].UPN", List.of("EventDetail/Authorise/User/Id"),
+                List.of("sam@acme.example"));
+
+        final DomainSplits.Split split = DomainSplits.split(mapping, members, TranslationWorld.SCHEMA);
+
+        final String json = JsonUtil.writeValueAsString(split.mapping().toJson(DumpMode.COMPACT), false);
+        assertThat(json).contains("\"fields\":[{\"path\":\"Id\",\"field\":\"UPN\",\"transform\":"
+                                  + "\"strip_domain\",\"item\":true},{\"path\":\"Domain\",\"field\":\"UPN\","
+                                  + "\"transform\":\"domain\",\"item\":true},{\"path\":\"Name\"");
+        assertThat(split.done()).containsExactly("EventDetail/Authorise/User/Id: strip_domain, and "
+                                                 + "EventDetail/Authorise/User/Domain from 'UPN' of each item "
+                                                 + "(domain)");
+        assertThat(DomainSplits.answersIn(split.mapping().toJson(DumpMode.COMPACT), Set.of("event.Members[].UPN")))
+                .containsExactly(DomainSplits.SPLIT);
+        assertThat(DomainSplits.answersIn(mapping.toJson(DumpMode.COMPACT), Set.of("event.Members[].UPN")))
+                .containsExactly(DomainSplits.KEEP);
+        final XsltGenerator.Generated generated = XsltGenerator.generate(split.mapping(), TranslationWorld.SCHEMA,
+                "4.1.0");
+        assertThat(generated.ok()).as(String.valueOf(generated.problems())).isTrue();
+
+        // Undone as the user said: the items' Ids whole again.
+        final DomainSplits.Split unsplit = DomainSplits.unsplit(split.mapping());
+        assertThat(JsonUtil.writeValueAsString(unsplit.mapping().toJson(DumpMode.COMPACT), false))
+                .doesNotContain("strip_domain", "\"transform\":\"domain\"");
+        assertThat(unsplit.done()).containsExactly("EventDetail/Authorise/User: its items' Ids written whole");
+    }
+
+    @Test
     void aSplitIsUndoneAsTheUserSaid() {
         final DomainSplits.Split split = DomainSplits.split(MAPPING, BY_USER, TranslationWorld.SCHEMA);
 

@@ -102,6 +102,8 @@ public final class LocalCheck {
     // The XSD base types that take any text.
     private static final Set<String> TEXT_BASE_TYPES = Set.of("string", "normalizedString", "token");
     // DOMAIN\\user or user@domain: one name, then a domain.
+    // Between a group's array and the key of its items, in the name a user's Id read from each item goes by.
+    private static final String ITEM_KEY = "[].";
     private static final Pattern DOMAIN_QUALIFIED = Pattern.compile(
             "[^\\\\\\s@]+\\\\[^\\\\\\s@]+|[^\\s@]+@[^\\s@]+\\.[^\\s@]+");
     private static final int CACHED_PATTERNS = 512;
@@ -1512,10 +1514,79 @@ public final class LocalCheck {
                 qualified.computeIfAbsent(entry.field(), field -> new LinkedHashSet<>()).addAll(found);
             }
         }
+        groupItemIds(mapping, values, schema, paths, qualified);
         final List<QualifiedIds> out = new ArrayList<>();
         paths.forEach((field, into) -> out.add(new QualifiedIds(field, List.copyOf(into),
                 qualified.get(field).stream().limit(3).toList())));
         return out;
+    }
+
+    /// The name a key of a group's items goes by among the fields whose values carry a domain: the group's array and
+    /// the key, `event.Members[].UPN`.
+    ///
+    /// @param array The group's array field.
+    /// @param key   The key of each item.
+    /// @return The name.
+    public static String itemField(final String array, final String key) {
+        return array + ITEM_KEY + key;
+    }
+
+    /// @param field A field among those whose values carry a domain.
+    /// @return The group's array and the key of its items for a name [#itemField] gives, or null for a field of the
+    /// record.
+    public static List<String> arrayAndKey(final String field) {
+        final int at = field == null
+                ? -1
+                : field.indexOf(ITEM_KEY);
+        return at < 0
+                ? null
+                : List.of(field.substring(0, at), field.substring(at + ITEM_KEY.length()));
+    }
+
+    // The users' Ids a group writes from a key of each item of a JSON array (chat 211: a team's members' UPN and a
+    // meeting's attendees' UPN stayed whole, as only the record's own fields were looked at, while the user had chosen
+    // to split the domain off the others): each named by [#itemField], with the Id paths it goes into.
+    private static void groupItemIds(final TranslationMapping mapping,
+                                     final FieldValues values,
+                                     final EventSchema schema,
+                                     final Map<String, List<String>> paths,
+                                     final Map<String, Set<String>> qualified) {
+        for (final FieldMapping group : mapping.allEntries()) {
+            if (!group.isGroup() || !hasText(group.group().forEach().array()) || group.group().forEach().item() != null
+                || group.group().forEach().readsRecord()) {
+                continue;
+            }
+            final String array = group.group().forEach().array();
+            final List<String> held = values.of(FieldMapping.data(group.path() + "/Data", array, array));
+            for (final FieldMapping entry : group.group().fields()) {
+                final String full = group.strippedPath() + "/" + entry.strippedPath();
+                if (!hasText(entry.field()) || (entry.item() != null && !entry.item().isEmpty())
+                    || !isUserId(full, schema) || entry.hasMap() || hasText(entry.transform())
+                    || hasText(entry.xpath()) || entry.value() != null) {
+                    continue;
+                }
+                final Set<String> found = new LinkedHashSet<>();
+                for (final String value : held) {
+                    if (value != null && parsedOrNull(value.strip()) instanceof final List<?> items) {
+                        items.stream()
+                                .filter(Map.class::isInstance)
+                                .map(item -> SampleProfiler.flatten(item).get(entry.field()))
+                                .filter(Objects::nonNull)
+                                .map(item -> ToolText.strip(String.valueOf(item)))
+                                .filter(item -> DOMAIN_QUALIFIED.matcher(item).matches())
+                                .forEach(found::add);
+                    }
+                }
+                if (!found.isEmpty()) {
+                    final String field = itemField(array, entry.field());
+                    final List<String> into = paths.computeIfAbsent(field, unused -> new ArrayList<>());
+                    if (!into.contains(full)) {
+                        into.add(full);
+                    }
+                    qualified.computeIfAbsent(field, unused -> new LinkedHashSet<>()).addAll(found);
+                }
+            }
+        }
     }
 
     // A repeat entry's values one by one, a JSON array's text read as its values (seen, chat 183: recipients held

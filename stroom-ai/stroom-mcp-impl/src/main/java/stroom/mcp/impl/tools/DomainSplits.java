@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.LocalCheck.QualifiedIds;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.ItemSource;
@@ -136,6 +137,7 @@ final class DomainSplits {
                 answers.add(SPLIT);
                 continue;
             }
+            answers.addAll(itemAnswers(entry, fields));
             if (!path.endsWith("User/Id") || !fields.contains(String.valueOf(entry.get("field")))) {
                 continue;
             }
@@ -143,6 +145,29 @@ final class DomainSplits {
             if ("strip_domain".equals(transform)) {
                 answers.add(SPLIT);
             } else if (transform == null) {
+                answers.add(KEEP);
+            }
+        }
+        return answers;
+    }
+
+    // The answers a group's Ids give for the keys of its items among the fields: SPLIT where one is given
+    // strip_domain, KEEP where one is written whole.
+    private static Set<String> itemAnswers(final Map<String, Object> entry, final Set<String> fields) {
+        final Set<String> answers = new TreeSet<>();
+        if (!(entry.get("for_each") instanceof final Map<?, ?> forEach)
+            || !(forEach.get(ItemSource.ARRAY) instanceof final String array)) {
+            return answers;
+        }
+        for (final Map<String, Object> field : entries(entry.get("fields"))) {
+            if (!String.valueOf(field.get("path")).endsWith("Id") || !ownItem(field)
+                || !(field.get("field") instanceof final String key)
+                || !fields.contains(LocalCheck.itemField(array, key))) {
+                continue;
+            }
+            if ("strip_domain".equals(field.get("transform"))) {
+                answers.add(SPLIT);
+            } else if (field.get("transform") == null) {
                 answers.add(KEEP);
             }
         }
@@ -205,16 +230,29 @@ final class DomainSplits {
         for (final Map<String, Object> entry : entries) {
             final String path = String.valueOf(entry.get("path"));
             final String grouped = splitGroupField(entry);
+            if (grouped == null && entry.get("for_each") instanceof Map<?, ?>) {
+                // A group's Ids read from its items' keys, written whole again.
+                final List<Map<String, Object>> fields = unsplitIn(entries(entry.get("fields")), new ArrayList<>());
+                if (!fields.equals(entries(entry.get("fields")))) {
+                    final Map<String, Object> copy = new LinkedHashMap<>(entry);
+                    copy.put("fields", fields);
+                    out.add(copy);
+                    record(done, path + ": its items' Ids written whole");
+                    continue;
+                }
+            }
             if (grouped != null) {
                 out.add(repeatOf(entry, grouped));
                 record(done, path + "/Id: written whole");
                 record(done, path + "/Domain: taken out");
-            } else if (path.endsWith("User/Id") && "strip_domain".equals(entry.get("transform"))) {
+            } else if ((path.endsWith("User/Id") || "Id".equals(path))
+                       && "strip_domain".equals(entry.get("transform"))) {
                 final Map<String, Object> whole = new LinkedHashMap<>(entry);
                 whole.remove("transform");
                 out.add(whole);
                 record(done, path + ": written whole");
-            } else if (path.endsWith("User/Domain") && "domain".equals(entry.get("transform"))
+            } else if ((path.endsWith("User/Domain") || "Domain".equals(path))
+                       && "domain".equals(entry.get("transform"))
                        && entries.stream().anyMatch(id -> idPathOf(path).equals(id.get("path"))
                                                           && "strip_domain".equals(id.get("transform"))
                                                           && Objects.equals(id.get("field"), entry.get("field")))) {
@@ -238,8 +276,13 @@ final class DomainSplits {
                                                      final EventSchema schema,
                                                      final List<String> done) {
         final List<Map<String, Object>> out = new ArrayList<>();
+        final List<String> arrayAndKey = LocalCheck.arrayAndKey(found.field());
         for (final Map<String, Object> entry : entries) {
             final Object path = entry.get("path");
+            if (arrayAndKey != null) {
+                out.add(splitInGroup(entry, arrayAndKey, found, schema, done));
+                continue;
+            }
             if (!found.field().equals(entry.get("field")) || !found.paths().contains(path)
                 || entry.get("transform") != null) {
                 out.add(entry);
@@ -274,6 +317,63 @@ final class DomainSplits {
             record(done, path + ": strip_domain, and " + domainPath + " from '" + found.field() + "' (domain)");
         }
         return out;
+    }
+
+    // A group over the array whose items' key goes into a user's Id, that Id split: given strip_domain, and a Domain
+    // beside it from the same key with domain, where the group maps none and the schema has one (chat 211: a team's
+    // members' Ids kept whole while the user had chosen to split the domain off the others). Any other entry as it is.
+    private static Map<String, Object> splitInGroup(final Map<String, Object> entry,
+                                                    final List<String> arrayAndKey,
+                                                    final QualifiedIds found,
+                                                    final EventSchema schema,
+                                                    final List<String> done) {
+        if (!(entry.get("for_each") instanceof final Map<?, ?> forEach)
+            || !arrayAndKey.getFirst().equals(forEach.get(ItemSource.ARRAY))) {
+            return entry;
+        }
+        final String groupPath = ToolText.strip(String.valueOf(entry.get("path")), "/");
+        final List<Map<String, Object>> fields = entries(entry.get("fields"));
+        final List<Map<String, Object>> out = new ArrayList<>();
+        boolean changed = false;
+        for (final Map<String, Object> field : fields) {
+            final String inner = ToolText.strip(String.valueOf(field.get("path")), "/");
+            if (!arrayAndKey.getLast().equals(field.get("field")) || field.get("transform") != null
+                || !found.paths().contains(groupPath + "/" + inner) || !ownItem(field)) {
+                out.add(field);
+                continue;
+            }
+            final Map<String, Object> id = new LinkedHashMap<>(field);
+            id.put("transform", "strip_domain");
+            out.add(id);
+            changed = true;
+            final String domainPath = domainPath(inner);
+            if (mapped(fields, domainPath) || !inSchema(schema, groupPath + "/" + domainPath)) {
+                record(done, groupPath + "/" + inner + ": strip_domain");
+                continue;
+            }
+            final Map<String, Object> domain = new LinkedHashMap<>();
+            domain.put("path", domainPath);
+            domain.put("field", arrayAndKey.getLast());
+            if (field.containsKey("item")) {
+                domain.put("item", field.get("item"));
+            }
+            domain.put("transform", "domain");
+            out.add(domain);
+            record(done, groupPath + "/" + inner + ": strip_domain, and " + groupPath + "/" + domainPath + " from '"
+                         + arrayAndKey.getLast() + "' of each item (domain)");
+        }
+        if (!changed) {
+            return entry;
+        }
+        final Map<String, Object> copy = new LinkedHashMap<>(entry);
+        copy.put("fields", out);
+        return copy;
+    }
+
+    // Whether a group's field reads a key of the group's own item (not an outer group's, nor the record's).
+    private static boolean ownItem(final Map<String, Object> field) {
+        final Object item = field.get("item");
+        return (item == null || Boolean.TRUE.equals(item)) && field.get("scope") == null;
     }
 
     // The element a repeat entry writes once per value, where it holds the Id (a User, which may occur more than

@@ -8148,6 +8148,14 @@ such a group back into the repeat, and a group like it answers Split for the fie
 entry's JSON array values one by one for the domain question (a two-recipient array was never found, a one-recipient
 one gave `["sam@acme.example"]`).
 
+A user's Id a `for_each` group writes from a key of each item of a JSON array (`{path: "Authorise/User",
+for_each: {array: "event.Members"}, fields: [{path: "Id", field: "UPN", item: true}]}`) is checked and asked about
+in the same form as the record's own fields (2026-12-05, chat 211: members' and attendees' UPNs stayed whole while the
+user had chosen Split for the others), named `<array>[].<key>` (`event.Members[].UPN`); Split gives the group's Id
+`strip_domain` and a Domain beside it from the same key (`domain`) where the group maps none, and Keep undoes it. A
+Domain written with `transform: domain` is written only where the value has a domain (an `@` or a backslash in
+it): an Id with neither is the whole value, and no Domain is written (chat 211: a Domain the same as the Id).
+
 `domain_split` (Split / Keep as is) is the user's latest answer to splitting the domain off users' Ids, and wins over
 one recorded earlier; Keep also removes a split the mapping already has, as does a change removing the Domain a split
 wrote. For a source type group, the feed's promoted groups' answer is applied unasked when they agree (a

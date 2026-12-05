@@ -885,6 +885,32 @@ class TestLocalCheck extends DraftFixtures {
     }
 
     @Test
+    void aGroupsIdsReadFromItsItemsAreCheckedByTheirKey() {
+        // Chat 211: a team's members' UPN, each written as a User/Id by a for_each group, stayed whole while the
+        // user had chosen to split the domain off the other Ids: only the record's own fields were looked at.
+        final TranslationMapping mapping = mapping(json("""
+                {"input": "json", "json_layout": "lines",
+                 "common": [{"path": "EventDetail/TypeId", "value": "x"}],
+                 "events": [{"name": "x", "fields": [
+                              {"path": "EventDetail/Authorise/Action", "value": "Modify"},
+                              {"path": "EventDetail/Authorise/User", "for_each": {"array": "event.Members"},
+                               "as": "member", "fields": [{"path": "Id", "field": "UPN", "item": true},
+                                                          {"path": "Name", "field": "DisplayName", "item": true}]},
+                              {"path": "EventDetail/Authorise/Group/Id", "field": "event.TeamName"}]}]}"""));
+        final List<Object> records = List.of(map("event.TeamName", "Ops", "event.Members", List.of(
+                        Map.of("UPN", "sam@acme.example", "DisplayName", "Sam"),
+                        Map.of("UPN", "jo", "DisplayName", "Jo"))),
+                map("event.TeamName", "Dev", "event.Members", List.of(Map.of("UPN", "ACME\\al",
+                        "DisplayName", "Al"))));
+
+        assertThat(LocalCheck.domainQualifiedIds(mapping, records, SCHEMA)).containsExactly(new LocalCheck.QualifiedIds(
+                "event.Members[].UPN", List.of("EventDetail/Authorise/User/Id"),
+                List.of("sam@acme.example", "ACME\\al")));
+        assertThat(LocalCheck.arrayAndKey("event.Members[].UPN")).containsExactly("event.Members", "UPN");
+        assertThat(LocalCheck.arrayAndKey("event.UserId")).isNull();
+    }
+
+    @Test
     void theIdsCheckedAreTheSchemasUsersButNotAnEmailsAddressees() {
         // Asked for by the user: every element of the schema's user type (RunAs, Send/Destination/User), not only
         // those named User; an email's From, To, Cc and Bcc hold email addresses, the domain part of them.
