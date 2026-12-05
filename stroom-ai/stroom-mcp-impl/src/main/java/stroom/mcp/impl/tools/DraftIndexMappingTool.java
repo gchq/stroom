@@ -42,6 +42,7 @@ import stroom.ai.impl.tools.indexing.GroupedFields;
 import stroom.ai.impl.tools.indexing.IndexTemplates;
 import stroom.ai.impl.tools.indexing.IndexingHelpers;
 import stroom.ai.impl.tools.indexing.NestedData;
+import stroom.ai.impl.tools.indexing.PlanSources;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.indexing.TemplateMappings;
 import stroom.ai.impl.tools.instructions.AgentKnowledge;
@@ -68,6 +69,7 @@ import jakarta.inject.Provider;
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -728,25 +730,30 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             }
             // A name is planned once, from the first of its paths the sample populates (the client's address,
             // else the source address of whichever Network action the event records).
-            // A path with a fallback reads the fallback where the event has none (ECS's event.action: an action's
-            // Action, else the event's TypeId; asked for by the user, as most actions have no Action).
+            // A path with a fallback is read for every event or not at all: one consistent source (decided
+            // 2026-12-05; seen in chat 211: event.action an Authorise's Action for one type of event and the TypeId
+            // for the rest, two vocabularies in one field). The path where every event read holds it, else the
+            // fallback (ECS's event.action: an action's Action, else the TypeId, as most actions have none).
             final String name = String.valueOf(spec.get("name"));
             final String fallback = spec.get(FALLBACK) == null
                     ? null
                     : String.valueOf(spec.get(FALLBACK));
-            final boolean held = holds(path, populated) || (fallback != null && holds(fallback, populated));
+            final String source = fallback == null || everyEvent(path, populated) || !holds(fallback, populated)
+                    ? path
+                    : fallback;
+            final boolean held = holds(source, populated);
             if (held && fields.stream().noneMatch(f -> f.name().equals(name))) {
                 fields.add(PlannedField.builder()
                         .name(name)
                         .type(String.valueOf(spec.get("type")))
-                        .source(fallback == null
-                                ? path
-                                : FieldPlans.orElse(path, fallback))
+                        .source(source)
                         .transform(spec.get("transform") == null
                                 ? null
                                 : String.valueOf(spec.get("transform")))
                         .build());
-                mapped.add(path);
+                // The path not read (an action's own Action, where the TypeId is read) is left to the action's own
+                // fields.
+                mapped.add(source);
             } else if (held) {
                 mapped.add(path);
             } else {
@@ -812,6 +819,12 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             IndexFieldClashes.refuseOthers(fields, tools, extras, draftNotes);
         }
         IndexFieldClashes.alsoFrom(fields, tools, draftNotes);
+        // A Data entry read under several action elements is read under any (seen in chat 211: organization.id a
+        // union of five actions' Data).
+        final PlanSources.Collapsed anyAction = PlanSources.anyActionData(fields);
+        fields.clear();
+        fields.addAll(anyAction.fields());
+        draftNotes.addAll(anyAction.notes());
         if ("ecs".equals(draft.convention) && draft.exampleTemplate != null && ecs != null) {
             // The user's example names the fields: its top-level names are theirs, declared, not reported as un-ECS.
             final Set<String> theirs = new TreeSet<>();
@@ -834,6 +847,15 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final GroupedFields.Grouped grouped = grouped(call, plan, build, streamIds);
         plan = grouped.plan();
         draftNotes.addAll(grouped.notes());
+        if (draft.exampleTemplate == null) {
+            // The fields named of the tool's own accord typed by what the Events hold (free text, measures); the
+            // convention's and the agent's keep their types.
+            final Set<String> typed = new HashSet<>(Set.of("StreamId", "EventId", "@timestamp"));
+            fieldMap(profile).values().forEach(spec -> typed.add(String.valueOf(spec.get("name"))));
+            extras.forEach(extra -> typed.add(extra.name()));
+            plan = plan.withFields(PlanSources.typedByValues(plan.fields(), valuesByPath(events),
+                    name -> !typed.contains(name)));
+        }
         final List<String> standInWarnings = new ArrayList<>();
         plan = eventStandIns(call, context, indexName, plan, events, standInWarnings);
         // An aggregated feed's source type group has an index of its own, unless the user asked to share one.
@@ -859,6 +881,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         if (redrafted.isPresent()) {
             plan = plans.withCardinality(redrafted.get().plan());
         }
+        refuseRecipientsAsActor(plan, populated.keySet());
         plans.keepProposal(build, fresh);
         final String replaces = stringArg(call, REPLACES_ARG);
         final Map<String, Object> replaced = replaces == null
@@ -1119,6 +1142,10 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             || !(events.get("data_names") instanceof final Map<?, ?> dataNames)) {
             return ecsData;
         }
+        // Each ECS name with every path its Data is read at: one field, a union where it is under several (read under
+        // any action where those are actions: PlanSources.anyActionData).
+        final Map<String, List<String>> sources = new LinkedHashMap<>();
+        final Map<String, String> said = new LinkedHashMap<>();
         dataNames.forEach((path, names) -> {
             if (!(names instanceof final Map<?, ?> byName)) {
                 return;
@@ -1128,11 +1155,15 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                 final String ecsName = ecs.forDataName(dataName);
                 if (ecsName != null && !dataName.contains("'")
                     && fields.stream().noneMatch(f -> f.name().equals(ecsName))) {
-                    fields.add(PlannedField.of(ecsName, ecs.planType(ecsName),
-                            path + "[@Name='" + dataName + "']/@Value"));
-                    ecsData.add("Data '" + dataName + "' (" + path + ") as ECS's " + ecsName);
+                    sources.computeIfAbsent(ecsName, name -> new ArrayList<>())
+                            .add(path + "[@Name='" + dataName + "']/@Value");
+                    said.merge(ecsName, "Data '" + dataName + "' (" + path, (a, b) -> a + ", " + path);
                 }
             }
+        });
+        sources.forEach((ecsName, paths) -> {
+            fields.add(PlannedField.of(ecsName, ecs.planType(ecsName), String.join(" | ", paths)));
+            ecsData.add(said.get(ecsName) + ") as ECS's " + ecsName);
         });
         return ecsData;
     }
@@ -1545,6 +1576,9 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         } catch (final IllegalArgumentException e) {
             throw new ToolRefusal("The amended plan isn't valid: " + e.getMessage());
         }
+        final PlanSources.Collapsed anyAction = PlanSources.anyActionData(plan.fields());
+        plan = plan.withFields(anyAction.fields());
+        refuseRecipientsAsActor(plan, NullSafe.map(memory.planPopulation(indexName)).keySet());
         // The streams given, else those the plan was drafted from.
         final List<Long> planStreams = streamIds.isEmpty()
                 ? memory.planStreams(indexName)
@@ -1586,8 +1620,10 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         if (pipelineUuid != null) {
             plans.behind(pipelineUuid).ifPresent(behind -> result.put("indexing_xslt", behind));
         }
-        if (!grouped.notes().isEmpty()) {
-            result.put("draft_notes", grouped.notes());
+        final List<String> amendNotes = new ArrayList<>(anyAction.notes());
+        amendNotes.addAll(grouped.notes());
+        if (!amendNotes.isEmpty()) {
+            result.put("draft_notes", amendNotes);
         }
         if (!feedIndex.isEmpty()) {
             result.put("feed_index", feedIndex);
@@ -1643,6 +1679,35 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     // --------------------------------------------------------------------------------
     // Helpers.
     // --------------------------------------------------------------------------------
+
+    // A plan feeding ECS's user who acted from a Send's recipients is refused (decided by the user, 2026-12-05; seen in
+    // chat 211: user.name and user.domain fed from the Send's Destination users), saying where they go instead.
+    private static void refuseRecipientsAsActor(final FieldPlan plan, final Set<String> populatedPaths) {
+        final List<String> found = PlanSources.recipientsAsActor(plan);
+        if (found.isEmpty()) {
+            return;
+        }
+        final boolean email = populatedPaths.stream().anyMatch(path -> path.contains("Send/Payload/Email"))
+                              || plan.leafFields().stream().anyMatch(field -> NullSafe.string(field.source())
+                .contains("Send/Payload/Email"));
+        throw new ToolRefusal(PlanSources.recipientsRefusal(found, email));
+    }
+
+    // The values read of each Events path, from the Events' summary.
+    private static Map<String, List<String>> valuesByPath(final Map<String, Object> events) {
+        final Map<String, List<String>> out = new HashMap<>();
+        if (events.get(StreamSummaries.VALUES_BY_PATH) instanceof final Map<?, ?> byPath) {
+            byPath.forEach((path, values) -> out.put(String.valueOf(path), JsonValues.strings(values)));
+        }
+        return out;
+    }
+
+    // Whether every event read holds the path: as often as the event's time, which every event has.
+    private static boolean everyEvent(final String path, final Map<String, Double> populated) {
+        final Double share = FieldPlans.populationOf(path, populated);
+        final Double all = FieldPlans.populationOf("EventTime/TimeCreated", populated);
+        return share != null && share >= Objects.requireNonNullElse(all, 100.0) - 0.5;
+    }
 
     private static boolean holds(final String path, final Map<String, Double> populated) {
         final Double share = FieldPlans.populationOf(path, populated);

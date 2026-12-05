@@ -26,7 +26,6 @@ import stroom.ai.impl.tools.generation.FieldGroup;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.indexing.Discovery;
 import stroom.ai.impl.tools.indexing.FieldPlan;
-import stroom.ai.impl.tools.indexing.FieldPlans;
 import stroom.ai.impl.tools.indexing.PlannedField;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader.RawHead;
@@ -221,8 +220,8 @@ class TestDraftIndexMappingTool {
         final Map<String, Object> result = draft("ecs-mail-v1", Map.of("convention", "ecs", "without_example",
                 true), agreeing());
 
-        assertThat(field(result, "event.action").get("source")).isEqualTo(FieldPlans.orElse("EventDetail/*/Action",
-                "EventDetail/TypeId"));
+        // One source for every event (2026-12-05): no event has an Action, so the TypeId.
+        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/TypeId");
         assertThat(field(result, "event.code").get("source")).isEqualTo("EventDetail/TypeId");
         assertThat((List<String>) result.get("convention_paths_not_in_sample")).contains("EventDetail/*/Outcome/"
                                                                                         + "Success");
@@ -237,10 +236,9 @@ class TestDraftIndexMappingTool {
                 "session_id", 35.0)));
         final Map<String, Object> result = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true), agreeing());
-        // An action's Action, else (most actions have none) the event's TypeId: asked for by the user.
-        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/*/Action | "
-                                                                          + "EventDetail/TypeId[not(../../"
-                                                                          + "EventDetail/*/Action)]");
+        // The event's TypeId for every event, as not every event has an Action: one consistent source (decided
+        // 2026-12-05; seen in chat 211: an Authorise's Action for one type of event and the TypeId for the rest).
+        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/TypeId");
         assertThat(field(result, "event.code").get("source")).isEqualTo("EventDetail/TypeId");
         assertThat(field(result, "event.outcome").get("transform")).isEqualTo("outcome");
         assertThat(field(result, "process.command_line").get("type")).isEqualTo("keyword");
@@ -384,14 +382,16 @@ class TestDraftIndexMappingTool {
         final Map<String, Object> result = draft("ecs-firewall-v1", Map.of("convention", "ecs", "without_example",
                 true, "extra_fields", List.of(
                         ordered("name", "user.name", "type", "keyword", "source", "EventDetail/Authenticate/User/Id"),
-                        ordered("name", "event.action", "type", "keyword", "source", "EventDetail/TypeId"))),
+                        ordered("name", "event.action", "type", "keyword", "source",
+                                "EventDetail/Authenticate/Action"))),
                 agreeing());
 
         assertThat(field(result, "user.name").get("source")).isEqualTo("EventDetail/Authenticate/User/Id");
         assertThat(fieldNames(result)).doesNotContain("firewall.authenticate.user.id");
-        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/TypeId");
+        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/Authenticate/Action");
         assertThat(JsonValues.strings(result.get("draft_notes")))
-                .anyMatch(note -> note.startsWith("'event.action' from extra_fields (EventDetail/TypeId) replaces"));
+                .anyMatch(note -> note.startsWith("'event.action' from extra_fields (EventDetail/Authenticate/Action) "
+                                                  + "replaces"));
     }
 
     @Test
@@ -834,6 +834,81 @@ class TestDraftIndexMappingTool {
         world.world.docs.put("tx", XsltDoc.builder().uuid("tx").name("ACME-Translation").version("v0")
                 .description(KeptMapping.withMapping("", KeptMapping.TRANSLATION, Map.of("mapping", mapping)))
                 .build());
+    }
+
+    // --------------------------------------------------------------------------------
+    // Messaging Events (chat 211)
+    // --------------------------------------------------------------------------------
+
+    @Test
+    void messagingEventsArePlannedFromTheEventLoggingStructure() {
+        // Seen in chat 211 (an ECS plan of mail and chat Sends): bodies planned keyword, ECS's email fields left
+        // out for fields of the plan's own, EventSource/EventId not indexed, event.action from two vocabularies,
+        // and organization.id a union of each action's Data.
+        final String org = "Data[@Name='OrganizationId']/@Value";
+        world.populated(ordered("EventTime/TimeCreated", 100, "EventSource/EventId", 100,
+                        "EventSource/User/Id", 100, "EventDetail/TypeId", 100,
+                        "EventDetail/Send/Payload/Email/Id", 40, "EventDetail/Send/Payload/Email/Subject", 40,
+                        "EventDetail/Send/Payload/Email/Content", 40, "EventDetail/Send/Payload/Chat/Content", 30,
+                        "EventDetail/Send/Destination/User/Id", 70, "EventDetail/Authorise/Action", 10,
+                        "EventDetail/Authorise/User/Id", 10),
+                Map.of("EventDetail/Send/Data", Map.of("OrganizationId", 70.0),
+                        "EventDetail/Authorise/Data", Map.of("OrganizationId", 10.0),
+                        "EventDetail/View/Data", Map.of("OrganizationId", 20.0)));
+        final Map<String, Object> result = draft("stroom-ecs-messaging-v1", Map.of("convention", "ecs",
+                "without_example", true), agreeing());
+        final Map<String, String> names = names(result);
+
+        assertThat(names).containsEntry("EventSource/EventId", "event.id")
+                .containsEntry("EventDetail/Send/Payload/Email/Id", "email.message_id")
+                .containsEntry("EventDetail/Send/Payload/Email/Subject", "email.subject")
+                .containsKey("EventDetail/TypeId");
+        // One vocabulary: the TypeId of every event, as not every event has an Action.
+        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/TypeId");
+        assertThat(field(result, "event.code").get("source")).isEqualTo("EventDetail/TypeId");
+        // The Authorise's own Action is the action's own field.
+        assertThat(names).containsKey("EventDetail/Authorise/Action");
+        // Free text: searchable by word, indexed whatever its length.
+        assertThat(names.entrySet()).filteredOn(entry -> entry.getKey().endsWith("/Content"))
+                .hasSize(2)
+                .allSatisfy(entry -> assertThat(field(result, entry.getValue()).get("type")).isEqualTo("text"));
+        // A Data entry of every action, read under any.
+        assertThat(String.valueOf(field(result, "organization.id").get("source"))).isEqualTo("EventDetail/*/" + org);
+        // Recipients are the target users, never user.*.
+        assertThat(names).containsEntry("EventSource/User/Id", "user.name");
+        assertThat(names.keySet()).noneMatch(source -> source.contains("Destination")
+                                                       && names.get(source).startsWith("user.")
+                                                       && !names.get(source).startsWith("user.target."));
+    }
+
+    @Test
+    void anActionsOwnActionIsEventActionWhereEveryEventHasOne() {
+        world.populated(ordered("EventTime/TimeCreated", 100, "EventDetail/TypeId", 100,
+                "EventDetail/Authenticate/Action", 60, "EventDetail/Authorise/Action", 40), Map.of());
+        final Map<String, Object> result = draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        assertThat(field(result, "event.action").get("source")).isEqualTo("EventDetail/*/Action");
+    }
+
+    @Test
+    void aPlanFeedingTheUserWhoActedFromASendsRecipientsIsRefused() {
+        // Decided by the user (2026-12-05); seen in chat 211: user.name and user.domain amended to read the
+        // Send's Destination users too.
+        world.populated(ordered("EventTime/TimeCreated", 100, "EventSource/User/Id", 100, "EventDetail/TypeId", 100,
+                "EventDetail/Send/Destination/User/Id", 60, "EventDetail/Send/Payload/Email/Subject", 40), Map.of());
+        draft("stroom-ecs-messaging-v1", Map.of("convention", "ecs", "without_example", true), agreeing());
+
+        final String refusal = refused(Map.of("backend", "elasticsearch", "index_name", "stroom-ecs-messaging-v1",
+                "changes", Map.of("fields", List.of(ordered("name", "user.name", "type", "keyword", "source",
+                        "EventSource/User/Id | EventDetail/Send/Destination/User/Id")))));
+        assertThat(refusal).contains("user.name (from EventDetail/Send/Destination/User/Id)", "user.target.*",
+                "email.to.address");
+        // Drafted with it as an extra field: refused the same (the naming chosen in the form, so not asked again).
+        world.memory.chooseNaming(Map.of("convention", "ecs"));
+        assertThat(refused(Map.of("backend", "elasticsearch", "index_name", "stroom-ecs-other-v1",
+                "events_stream_ids", List.of(1), "convention", "ecs", "without_example", true,
+                "extra_fields", List.of(ordered("name", "user.domain", "type", "keyword", "source",
+                        "EventDetail/Send/Destination/User/Domain")))))
+                .contains("user.domain (from EventDetail/Send/Destination/User/Domain)");
     }
 
     // --------------------------------------------------------------------------------

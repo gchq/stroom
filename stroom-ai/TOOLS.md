@@ -9691,10 +9691,23 @@ read is asked for alone.
 
 The plan starts with `StreamId` (`@StreamId`) and `EventId` (`@EventId`), then the profile's `field_map` entries
 whose path the sample populates (a name once, from the first populated of its paths, so a Network source address
-comes from whichever action the event records). An entry with a `fallback` path reads it where the event has none
-at its own (`FieldPlans.orElse`: `A | B[not(../../A)]`, one value an event): ECS's `event.action` is an action's
-`Action`, else the event's `TypeId` (asked for by the user: View, Send, Create and the like have no Action, and seen
-in chat 178 event.action was written by no event, never mapped, and a search on it refused). The event's action element (Alert, Authenticate, Process, Update;
+comes from whichever action the event records). An entry with a `fallback` path is one consistent source
+(2026-12-05): its own path where every event read holds it (as often as `EventTime/TimeCreated`), else the
+fallback for every event, the path left to the action's own fields: ECS's `event.action` is the actions' `Action`
+where every event has one, else the event's `TypeId` (asked for by the user: View, Send, Create and the like have no
+Action, and seen in chat 178 event.action was written by no event; seen in chat 211, read from Authorise's Action
+for one type and the TypeId for the rest, two vocabularies in one field). The ECS profile also maps
+`EventSource/EventId` as `event.id`, a Send's or Receive's Payload Email as ECS's `email.*` (`Id` as
+`email.message_id`, `Subject` as `email.subject`, left to ecs@mappings, which gives it a text sub-field, `MimeType`,
+and the `From`/`To`/`Cc`/`Bcc` users' `EmailAddress` as `email.<x>.address`), and a Send's Destination users as
+`user.target.*`. A Data entry read under several action elements (`EventDetail/A/Data[@Name='x']/@Value |
+EventDetail/B/...`) is read under any, `EventDetail/*/Data[@Name='x']/@Value`, in a draft and an amendment alike, so
+an action the sample didn't hold fills it too (`PlanSources.anyActionData`; said in `draft_notes`; seen in chat 211:
+organization.id a union of five actions' Data). Without an example, a field the tool names of its own accord (not
+the profile's, not `extra_fields`) is typed by what the Events hold (`PlanSources.typedByValues`): an Email's or a
+Chat's `Content`, or any value read longer than 1,024 characters, as `text` (searchable by word, indexed whatever its
+length; seen in chat 211: mail and chat bodies planned keyword with ignore_above 8191); whole numbers only, at least
+5 different ones read, as `long` (a measure such as a size; fewer is a code, kept keyword). The event's action element (Alert, Authenticate, Process, Update;
 not Network, not Data) adds up to 20 fields of its own by default, as users asked for them every time; under ECS
 these go under the first `custom_namespaces` entry (default: one named after the index), not a top-level group per
 action (seen: `authenticate.*`, `copy.*` drafted and passed). Under ECS a Data element whose name is an ECS field's
@@ -9838,7 +9851,13 @@ value over the example's mapping of the name (`FromExample`).
   for the session. Stroom AI's chat gets the same outline in the stub of a large result.
   Other rounds: `needs_components` (the example's components not given: `composed_of`, `given`, `missing`,
   `request`), `needs_guidance` (discovery time field), or the naming options with `drafted: false`.
-* **Refuses**: a bad `backend`; no `events_stream_ids` for an Events draft; a stream that isn't Events (a Records
+* **Refuses**: a plan (drafted or amended) following ECS that feeds the user who acted (`user.*`, not
+  `user.target.*`, `user.changes.*` or `user.effective.*`) from a Send's Destination users, its recipients (decided by
+  the user 2026-12-05; seen in chat 211: user.name and user.domain amended to read them): the refusal points to
+  `user.target.*`, and to `email.to.address` too where the Sends carry an Email (`PlanSources.recipientsAsActor`); a
+  Send's Source users are the Event's own user, only redundant. The note offering a tool field's path as a second
+  source of a planned field (`IndexFieldClashes.alsoFrom`) never offers one that would be refused so. Also refuses
+  a bad `backend`; no `events_stream_ids` for an Events draft; a stream that isn't Events (a Records
   stream is told to use `discovery={'input': 'delimited', ...}`; any other type to process the sample through the
   events pipeline first); no convention profile and no example (`... ask the user for an example index template
   (or an existing index to follow), or a convention`); `custom_namespaces` that are ECS top-level names; a discovery

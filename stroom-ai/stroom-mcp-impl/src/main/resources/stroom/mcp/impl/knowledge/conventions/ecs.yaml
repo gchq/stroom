@@ -108,6 +108,28 @@ field_map:
   EventDetail/Receive/Destination/Device/MACAddress: {name: destination.mac, type: keyword}
   EventDetail/Receive/Destination/Device/Port: {name: destination.port, type: long}
   EventDetail/Receive/Payload/Resource/URL: {name: url.original, type: keyword}
+  # An email sent or received (the Send's or Receive's Payload Email): ECS's email field set. Its Subject is left to
+  # ecs@mappings, which maps it keyword with a text sub-field (email.subject.text); its Content has no ECS field.
+  EventDetail/Send/Payload/Email/Id: {name: email.message_id, type: keyword}
+  EventDetail/Send/Payload/Email/Subject: {name: email.subject, type: keyword}
+  EventDetail/Send/Payload/Email/MimeType: {name: email.content_type, type: keyword}
+  EventDetail/Send/Payload/Email/From/EmailAddress: {name: email.from.address, type: keyword}
+  EventDetail/Send/Payload/Email/To/EmailAddress: {name: email.to.address, type: keyword}
+  EventDetail/Send/Payload/Email/Cc/EmailAddress: {name: email.cc.address, type: keyword}
+  EventDetail/Send/Payload/Email/Bcc/EmailAddress: {name: email.bcc.address, type: keyword}
+  EventDetail/Receive/Payload/Email/Id: {name: email.message_id, type: keyword}
+  EventDetail/Receive/Payload/Email/Subject: {name: email.subject, type: keyword}
+  EventDetail/Receive/Payload/Email/MimeType: {name: email.content_type, type: keyword}
+  EventDetail/Receive/Payload/Email/From/EmailAddress: {name: email.from.address, type: keyword}
+  EventDetail/Receive/Payload/Email/To/EmailAddress: {name: email.to.address, type: keyword}
+  EventDetail/Receive/Payload/Email/Cc/EmailAddress: {name: email.cc.address, type: keyword}
+  EventDetail/Receive/Payload/Email/Bcc/EmailAddress: {name: email.bcc.address, type: keyword}
+  # The users a Send is to: its recipients, the target users, never the user who acted (user.*).
+  EventDetail/Send/Destination/User/Id: {name: user.target.name, type: keyword}
+  EventDetail/Send/Destination/User/Domain: {name: user.target.domain, type: keyword}
+  EventDetail/Send/Destination/User/EmailAddress: {name: user.target.email, type: keyword}
+  # The source's own id for the event.
+  EventSource/EventId: {name: event.id, type: keyword}
   # The user who acted.
   EventSource/User/Id: {name: user.name, type: keyword}
   EventSource/User/Name: {name: user.full_name, type: keyword}
@@ -129,8 +151,9 @@ field_map:
   EventDetail/Update/After/User/UserDetails/Id: {name: user.target.id, type: keyword}
   EventDetail/TypeId: {name: event.code, type: keyword}
   EventDetail/Description: {name: message, type: text}
-  # What happened, whichever the action element: its Action (else, for the many actions with none - View, Send,
-  # Create... - the event's TypeId: fallback is read where the event has no value at the path), and its Outcome (no
+  # What happened, whichever the action element: its Action where every event has one, else (for the many actions
+  # with none - View, Send, Create...) the event's TypeId for every event, one consistent source (fallback is read for
+  # every event where some event has no value at the path), and its Outcome (no
   # Outcome is success in event-logging, so the field is left out rather than guessed). Its reason: the Outcome's
   # Description, else its Reason.
   EventDetail/*/Action: {name: event.action, type: keyword, fallback: EventDetail/TypeId}

@@ -18,7 +18,9 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.indexing.FieldPlan;
 import stroom.ai.impl.tools.indexing.FieldPlans;
+import stroom.ai.impl.tools.indexing.PlanSources;
 import stroom.ai.impl.tools.indexing.PlannedField;
 
 import java.util.ArrayList;
@@ -137,7 +139,8 @@ final class IndexFieldClashes {
                     || FieldPlans.sourceMatches(planned.source(), own.source())) {
                     continue;
                 }
-                if (FieldPlans.branches(planned.source()).stream().anyMatch(branch -> tail.equals(tail(branch)))) {
+                if (FieldPlans.branches(planned.source()).stream().anyMatch(branch -> tail.equals(tail(branch)))
+                    && !recipientAsActor(planned, own)) {
                     notes.add(own.source() + " (planned as '" + own.name() + "') is a " + tail + " like '"
                               + planned.name() + "' reads (" + planned.source() + "): ask the user whether it "
                               + "should also feed '" + planned.name() + "' (a second source: '" + planned.source()
@@ -146,6 +149,14 @@ final class IndexFieldClashes {
                 }
             }
         }
+    }
+
+    // Whether the planned field, read from the other's path too, would feed ECS's user who acted from a Send's
+    // recipients: never suggested, as it is refused (PlanSources.recipientsAsActor).
+    private static boolean recipientAsActor(final PlannedField planned, final PlannedField own) {
+        final PlannedField both = planned.copy().source(planned.source() + " | " + own.source()).build();
+        return !PlanSources.recipientsAsActor(FieldPlan.of(FieldPlan.ELASTICSEARCH, "x", "@timestamp",
+                List.of(both)).withConvention("ecs", List.of())).isEmpty();
     }
 
     // The first clash with a tool's field in it, or null.

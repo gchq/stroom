@@ -111,17 +111,20 @@ class TestEcsSchema {
                     concrete = expanded;
                 }
             }
+            // In one version of the schema at least: an element only a later version has (EventSource/EventId, 4.x)
+            // is simply not populated in Events of an earlier one.
+            final List<String> resolved = new ArrayList<>();
             for (final EventSchema schema : schemas) {
-                final List<String> resolved = concrete.stream().filter(candidate -> {
+                concrete.stream().filter(candidate -> {
                     try {
                         schema.resolve(candidate);
                         return true;
                     } catch (final IllegalArgumentException e) {
                         return false;
                     }
-                }).toList();
-                assertThat(resolved).as(path + ": in no action").isNotEmpty();
+                }).forEach(resolved::add);
             }
+            assertThat(resolved).as(path + ": in no action").isNotEmpty();
         });
     }
 
