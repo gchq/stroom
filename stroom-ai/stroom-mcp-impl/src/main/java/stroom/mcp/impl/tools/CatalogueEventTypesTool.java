@@ -153,7 +153,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String SPLITTER_ARG = "splitter";
     static final String READING_ARG = "reading";
     private static final String PROPOSALS_ARG = "proposals";
-    private static final String CONFIRM_ARG = "confirm";
+    static final String CONFIRM_ARG = "confirm";
     static final String CATCH_ALL_ARG = "catch_all";
     static final String TRANSLATION = "translation";
     private static final String REVIEWED_ARG = "reviewed";
@@ -232,6 +232,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private final Provider<BuildRecords> buildRecords;
     private final CatalogueReading recordReading;
     private final CatalogueCatchAll catchAllForms;
+    // Documented event types the sample has no record of: the user's decision, the feed searched for them.
+    private final DocumentedTypes documented;
     private Provider<CatalogueNotes> catalogueNotesProvider;
     private Provider<ExistingTranslations> existingProvider;
     private Provider<InPlaceInduction> inPlaceProvider;
@@ -274,6 +276,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         this.clock = clock;
         this.recordReading = new CatalogueReading(sampleStreamTexts, plan, builds, buildRecords);
         this.catchAllForms = new CatalogueCatchAll(notes);
+        this.documented = new DocumentedTypes(consent, notes, builds, plan, buildRecords, clock);
     }
 
     /// Where the build's catalogue is kept across versions (set by injection; none in tests that make the tool
@@ -328,6 +331,30 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     @Inject
     void setTranslationInputs(final Provider<TranslationInputs> inputs) {
         recordReading.setTranslationInputs(inputs);
+    }
+
+    /// Where a feed's streams are listed and read at the survey's depth, for the documented search (set by
+    /// injection; none in tests that make the tool themselves, which give their own, [#setFeedParts]).
+    ///
+    /// @param survey survey_feed, which reads streams so.
+    @Inject
+    void setSurveyFeed(final Provider<SurveyFeedTool> survey) {
+        documented.setFeedParts(survey);
+    }
+
+    /// @param parts Lists and reads a feed's streams for the documented search.
+    void setFeedParts(final Provider<? extends FeedParts> parts) {
+        documented.setFeedParts(parts);
+    }
+
+    /// The feeds' source type registries (set by injection; none in tests that make the tool themselves): a
+    /// documented event type found only under another source type is recorded on its row, and one recorded on a row
+    /// of the build's source types is carried in.
+    ///
+    /// @param registries The registries.
+    @Inject
+    void setSourceTypeRegistries(final Provider<SourceTypeRegistries> registries) {
+        documented.setRegistries(registries);
     }
 
     @Override
@@ -438,6 +465,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         .addStringProperty(START_FROM_ARG, "Only where no form could ask it: the user's answer "
                                                            + "in the chat to how the build starts, existing, "
                                                            + "in_place or draft.")
+                        .addStringProperty(DocumentedTypes.ARG, "Only where no form could ask it: the user's "
+                                                                + "answer in the chat about documented event types "
+                                                                + "with no record in the sample: search, keep, "
+                                                                + "leave_out, further or stop, or "
+                                                                + "'<TypeId>=keep, ...' for each.")
                         .addProperty(SURVEY_FEEDS_ARG, ArraySchema.builder()
                                 .description("Only where no form could ask it: the feeds the user chose in the chat "
                                              + "for an in-place description's survey.")
@@ -482,7 +514,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final String source = NullSafe.nonBlankStringElse(givenSource,
                 NullSafe.nonBlankStringElse(ToolText.str(notesNow.getOrDefault("source", "")),
                         NullSafe.nonBlankStringElse(BuildDocFeed.of(plan, build), build)));
-        final Calling calling = new Calling(call, context, build, source, notesNow, current(build, notesNow));
+        final Calling asCalled = new Calling(call, context, build, source, notesNow, current(build, notesNow));
+        // Documented event types another group's search found under this build's source types, carried in from
+        // their registry rows (decided by the user, 2026-12-05).
+        final Optional<DocumentedTypes.Carried> carriedIn = documented.carryFromRegistry(asCalled);
+        final Calling calling = carriedIn
+                .map(carriedNow -> new Calling(call, context, build, source, carriedNow.notes(), current(build,
+                        carriedNow.notes())))
+                .orElse(asCalled);
         final List<Map<?, ?>> proposals = RecordSourceNotesTool.objects(call, PROPOSALS_ARG);
         final List<String> explain = CatalogueExplanations.explainArg(call);
         if (!explain.isEmpty() && (!proposals.isEmpty() || isTrue(argsMap(call).get(CONFIRM_ARG)))) {
@@ -513,6 +552,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                 : listed(calling);
         unsurveyed.ifPresent(why -> result.put("survey", why));
         carried.ifPresent(said -> result.put("carried", said));
+        carriedIn.ifPresent(carriedNow -> result.put("carried_from_registry", carriedNow.said()));
         sincePromoted(build).ifPresent(said -> result.put("since_promoted", said));
         return result;
     }
@@ -944,6 +984,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         : SurveyDoc.docName(ToolText.str(states.getFirst().get("feed")))));
         if (!calling.catalogue().eventTypes().isEmpty()) {
             final CatalogueCheckResult check = check(calling, calling.catalogue(), read);
+            // Documented event types the sample has no record of, put to the user first (decided by the user,
+            // 2026-12-05).
+            final Optional<Map<String, Object>> documentedStep = documented.step(calling, read, check);
+            if (documentedStep.isPresent()) {
+                return documentedStep.get();
+            }
             result.put("check", check.toJson());
             saved(calling, calling.catalogue(), check).ifPresent(path -> result.put("listing", path));
         }
@@ -1171,6 +1217,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!notInSample.isEmpty()) {
             result.put("not_in_sample", notInSample.stream()
                     .map(typeId -> typeId + ": not in the sample (kept, and said so in the review)")
+                    .toList());
+        }
+        final List<String> documentedUnseen = DocumentedTypes.unseen(kept, check).stream()
+                .map(EventType::typeId)
+                .toList();
+        if (!documentedUnseen.isEmpty()) {
+            result.put("documented_unseen", documentedUnseen.stream()
+                    .map(typeId -> typeId + ": from the documentation, no record in the sample: confirm=true first "
+                                   + "asks the user whether to search the feed for it, keep it, or leave it out "
+                                   + "(unless they have)")
                     .toList());
         }
         // No table of the set the user confirms next: only confirm=true's needs_showing result carries it (decided
@@ -1574,6 +1630,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> confirming = confirming(calling.notesNow());
         final CatalogueReading.Records read = read(calling);
         final CatalogueCheckResult check = check(calling, given, read);
+        // Documented event types the sample has no record of, put to the user before the sets (decided by the user,
+        // 2026-12-05): searched for, kept, or left out.
+        final Optional<Map<String, Object>> documentedStep = documented.step(calling, read, check);
+        if (documentedStep.isPresent()) {
+            return documentedStep.get();
+        }
         // Confirmed again once the survey found a new kind of event no event type recognises: the catch-all is put
         // to the user again, as a proposal's change puts it (decided by the user, 2026-12-02); more records of the
         // kinds it was confirmed for don't ask again (decision 7), nor does one whose kinds weren't kept.
@@ -2347,8 +2409,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return out;
     }
 
-    // A next call of this tool.
-    private static Map<String, Object> next(final String build, final Map<String, Object> more, final String then) {
+    /// The plan's next call of this tool.
+    ///
+    /// @param build The build.
+    /// @param more  The call's arguments besides the build.
+    /// @param then  What it does, in words.
+    /// @return `step` (the catalogue), `call` (`tool` and `arguments`) and `then`.
+    static Map<String, Object> next(final String build, final Map<String, Object> more, final String then) {
         final Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put(BUILD_ARG, build);
         arguments.putAll(more);

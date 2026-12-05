@@ -1,0 +1,1027 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.mcp.impl.tools;
+
+import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
+import stroom.ai.impl.tools.catalogue.CatalogueOrder;
+import stroom.ai.impl.tools.catalogue.DocumentedMatches;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.sample.SourceTypeRegistry;
+import stroom.ai.impl.tools.sample.SourceTypeRows;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
+import stroom.data.shared.StreamTypeNames;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
+
+import jakarta.inject.Provider;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.LongSupplier;
+
+/// Documented event types the build's sample has no record of (decided by the user, 2026-12-05): an event type
+/// catalogued from the vendor's documentation (`basis: documentation`) that no sampled record has is put to the user
+/// in a form once the catalogue is checked (`catalogue_event_types`, listing or `confirm=true`): search the whole
+/// feed for it, keep it as documented but not seen yet, or leave it out, for all of them or each. The search
+/// ([DocumentedSearch]) reads the feed newest first, a step a call; a call that finds nothing asks whether to search
+/// further. A type found in the build's source types has its records join the build's sample ([#joined],
+/// [#joinedStreams]: the catalogue checks them, the translation is checked on their streams and stepping steps them;
+/// the survey's pinned sample and its gate are untouched). One found only under another source type is moved out of
+/// this group's catalogue onto that source type's registry row ([#REGISTRY_KEY]), so that group's build starts with
+/// it ([#carryFromRegistry]). One found nowhere is put to the user again with the near misses of its conditions, to
+/// keep or leave out. Without forms, each question is asked in the chat and answered by `documented=`.
+///
+/// What is decided and found is kept with the catalogue's confirmation in the source notes ([#KEY]).
+final class DocumentedTypes {
+
+    /// The confirmation's key for what is decided and found of the documented event types.
+    static final String KEY = "documented";
+    /// The argument giving the user's answer in the chat, where no form could ask it.
+    static final String ARG = "documented";
+    /// A registry row's documented event types found under it by another group's search.
+    static final String REGISTRY_KEY = "documented_event_types";
+    /// Each type's decision, by TypeId.
+    static final String DECISIONS = "decisions";
+    /// The search's state ([DocumentedSearch]).
+    static final String SEARCH = "search";
+    /// The types moved to another source type's registry row, by TypeId.
+    static final String MOVED = "moved";
+    /// The TypeIds carried in from the registry.
+    static final String FROM_REGISTRY = "from_registry";
+    /// A decision: search the feed.
+    static final String SEARCHING = "search";
+    /// A decision: keep it as documented, not seen yet.
+    static final String KEEP = "keep";
+    /// A decision: leave it out of the catalogue.
+    static final String LEAVE_OUT = "leave_out";
+    /// A decision: its records were found in the build's scope, and join the sample.
+    static final String FOUND = "found";
+    /// A decision: found only under another source type, and moved to its registry row.
+    static final String MOVED_TO = "moved";
+    /// The question put first.
+    static final String DECIDE_QUESTION = "Search the feed for the documented event types the sample has no record "
+                                          + "of?";
+    /// The question put after a call that found nothing.
+    static final String FURTHER_QUESTION = "Search further for the documented event types not found yet?";
+    /// The question put once the search is done or stopped.
+    static final String SETTLE_QUESTION = "Keep the documented event types not found, or leave them out?";
+    /// The answers.
+    static final String SEARCH_OPTION = "Search the feed for them (recommended)";
+    static final String KEEP_OPTION = "Keep them as documented, not seen yet";
+    static final String LEAVE_OPTION = "Leave them out of the catalogue";
+    static final String EACH_OPTION = "Choose for each one";
+    static final String FURTHER_OPTION = "Search further";
+    static final String STOP_OPTION = "Stop searching";
+    static final String EACH_SEARCH = "Search the feed";
+    static final String EACH_KEEP = "Keep, not seen yet";
+    static final String EACH_LEAVE = "Leave out";
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DocumentedTypes.class);
+    private static final String NAME = CatalogueEventTypesTool.NAME;
+    private static final String STATUS = CatalogueEventTypesTool.STATUS;
+    private static final String HINT = "hint";
+    private static final String CALLS = "calls";
+    private static final String LAST_FOUND = "last_found";
+    private static final String STOPPED = "stopped";
+    private static final String NO_FEED = "no_feed";
+    private static final String STREAMS_KEPT = "streams";
+
+    private final Consent consent;
+    private final RecordSourceNotesTool notes;
+    private final TranslationBuilds builds;
+    private final BuildPlan plan;
+    private final Provider<BuildRecords> buildRecords;
+    private final LongSupplier clock;
+    private Provider<? extends FeedParts> parts;
+    private Provider<SourceTypeRegistries> registries;
+
+    /// @param consent      Asks the user.
+    /// @param notes        The build's source notes.
+    /// @param builds       The builds: their surveys and scopes.
+    /// @param plan         The build's plan: the feeds it works from.
+    /// @param buildRecords The build records: the feeds' samples' stream types.
+    /// @param clock        The time now, in milliseconds.
+    DocumentedTypes(final Consent consent,
+                    final RecordSourceNotesTool notes,
+                    final TranslationBuilds builds,
+                    final BuildPlan plan,
+                    final Provider<BuildRecords> buildRecords,
+                    final LongSupplier clock) {
+        this.consent = consent;
+        this.notes = notes;
+        this.builds = builds;
+        this.plan = plan;
+        this.buildRecords = buildRecords;
+        this.clock = clock;
+    }
+
+    /// @param parts Lists and reads a feed's streams at the survey's depth; null where nothing can be searched.
+    void setFeedParts(final Provider<? extends FeedParts> parts) {
+        this.parts = parts;
+    }
+
+    /// @param registries The feeds' source type registries; null where none can be written.
+    void setRegistries(final Provider<SourceTypeRegistries> registries) {
+        this.registries = registries;
+    }
+
+    /// The step before the catalogue's sets go to the user: the question put, a call's search made, or nothing
+    /// (every documented event type the sample has no record of decided, or none).
+    ///
+    /// @param calling The call.
+    /// @param read    The records the catalogue was checked against, and how they were read.
+    /// @param check   The catalogue's check.
+    /// @return The call's result, where something was asked, decided or searched; empty to go on.
+    Optional<Map<String, Object>> step(final CatalogueEventTypesTool.Calling calling,
+                                       final CatalogueReading.Records read,
+                                       final CatalogueCheckResult check) {
+        final List<EventType> unseen = unseen(calling.catalogue(), check);
+        if (unseen.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, Object> state = state(calling.notesNow());
+        final Map<String, Object> decisions = JsonValues.mapOrEmpty(state.get(DECISIONS));
+        final List<EventType> pending = unseen.stream()
+                .filter(type -> decisions.get(type.typeId()) == null)
+                .toList();
+        if (!pending.isEmpty()) {
+            return Optional.of(decide(calling, read, pending, state));
+        }
+        final List<EventType> searching = unseen.stream()
+                .filter(type -> SEARCHING.equals(decisions.get(type.typeId())))
+                .toList();
+        if (searching.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, Object> search = JsonValues.mapOrEmpty(state.get(SEARCH));
+        if (done(search)) {
+            return Optional.of(settle(calling, searching, state));
+        }
+        if (DocumentedSearch.number(search.get(CALLS)) > 0 && !Boolean.TRUE.equals(search.get(LAST_FOUND))) {
+            return Optional.of(further(calling, read, searching, state));
+        }
+        return Optional.of(search(calling, read, calling.catalogue(), searching, state, List.of()));
+    }
+
+    /// The documented event types of a catalogue no record of the check's has: `basis: documentation`, not drop
+    /// rules.
+    ///
+    /// @param catalogue The catalogue.
+    /// @param check     Its check.
+    /// @return Them, in the catalogue's order.
+    static List<EventType> unseen(final Catalogue catalogue, final CatalogueCheckResult check) {
+        final Set<String> notInSample = new LinkedHashSet<>(CatalogueTables.notInSample(check));
+        return catalogue.eventTypes().stream()
+                .filter(type -> EventType.DOCUMENTATION.equals(type.basis()) && !type.drop()
+                                && notInSample.contains(type.typeId()))
+                .toList();
+    }
+
+    /// The records the documented search found of documented event types in the build's scope, to join its sample.
+    ///
+    /// @param notes The build's source notes, or null.
+    /// @return Each `[stream, part, record]`.
+    static List<List<Long>> joined(final Map<String, Object> notes) {
+        final Map<String, Object> state = state(notes);
+        final Map<String, Object> search = JsonValues.mapOrEmpty(state.get(SEARCH));
+        final List<List<Long>> out = new ArrayList<>();
+        JsonValues.mapOrEmpty(state.get(DECISIONS)).forEach((typeId, decision) -> {
+            if (FOUND.equals(decision)) {
+                DocumentedSearch.locations(search, typeId).stream()
+                        .filter(at -> !out.contains(at))
+                        .forEach(out::add);
+            }
+        });
+        return out;
+    }
+
+    /// @param notes The build's source notes, or null.
+    /// @return The streams holding the records [#joined] gives, in the order first named.
+    static List<Long> joinedStreams(final Map<String, Object> notes) {
+        final List<Long> out = new ArrayList<>();
+        joined(notes).forEach(at -> {
+            if (!out.contains(at.getFirst())) {
+                out.add(at.getFirst());
+            }
+        });
+        return out;
+    }
+
+    /// What the plan says while documented event types have no record in the sample and the user hasn't settled
+    /// them: chosen to keep, left out, found, or moved (a search under way, or done and not settled, still shows).
+    ///
+    /// @param build The build.
+    /// @param notes Its source notes (its group's view).
+    /// @return Why the catalogue step shows; empty when none is unsettled.
+    static Optional<String> unsettledSaid(final String build, final Map<String, Object> notes) {
+        final Catalogue catalogue = SourceNotes.catalogue(notes);
+        if (catalogue == null) {
+            return Optional.empty();
+        }
+        final Map<String, Object> records = JsonValues.mapOrEmpty(CatalogueEventTypesTool.confirming(notes)
+                .get(RecordSourceNotesTool.RECORDS));
+        final Map<String, Object> decisions = JsonValues.mapOrEmpty(state(notes).get(DECISIONS));
+        final List<String> unsettled = catalogue.eventTypes().stream()
+                .filter(type -> EventType.DOCUMENTATION.equals(type.basis()) && !type.drop())
+                .filter(type -> records.get(type.typeId()) instanceof final Number count && count.longValue() == 0)
+                .map(EventType::typeId)
+                .filter(typeId -> decisions.get(typeId) == null || SEARCHING.equals(decisions.get(typeId)))
+                .toList();
+        if (unsettled.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(unsettled.size() + " documented event type(s) have no record in the sample and the user "
+                           + "hasn't settled them (" + String.join(", ", unsettled) + "): " + NAME + " build=" + build
+                           + " confirm=true asks them whether to search the feed for them, keep them or leave them "
+                           + "out");
+    }
+
+    /// Carries in the documented event types another group's search found under this build's source types, from
+    /// their registry rows ([#REGISTRY_KEY]): each added to the catalogue (proposed, its basis the documentation's)
+    /// with its records joining the sample, once; one left out since isn't carried in again.
+    ///
+    /// @param calling The call.
+    /// @return What was carried in, said, with the notes as they are now; empty where nothing was.
+    Optional<Carried> carryFromRegistry(final CatalogueEventTypesTool.Calling calling) {
+        if (registries == null) {
+            return Optional.empty();
+        }
+        final Optional<SourceTypeScope> scope = builds.scope(calling.build());
+        if (scope.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, Object> state = state(calling.notesNow());
+        final Set<String> carriedBefore = new LinkedHashSet<>(JsonValues.strings(state.get(FROM_REGISTRY)));
+        final Set<String> names = scope.get().names();
+        final List<EventType> types = new ArrayList<>(calling.catalogue().eventTypes());
+        final Map<String, Object> decisions = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(DECISIONS)));
+        final Map<String, Object> search = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(SEARCH)));
+        final Map<String, Object> found = new LinkedHashMap<>(JsonValues.mapOrEmpty(search.get(
+                DocumentedSearch.TYPES)));
+        final List<String> said = new ArrayList<>();
+        for (final String feed : feeds(calling.build())) {
+            final Optional<SourceTypeRegistries.Found> registry = registry(calling.build(), feed);
+            if (registry.isEmpty()) {
+                continue;
+            }
+            for (final Map<String, Object> row : JsonValues.maps(registry.get().state().get("rows"))) {
+                final String rowName = JsonValues.text(row.get("name"));
+                if (names != null && names.stream().noneMatch(rowName::equalsIgnoreCase)) {
+                    continue;
+                }
+                for (final Map<String, Object> entry : JsonValues.maps(row.get(REGISTRY_KEY))) {
+                    final String typeId = JsonValues.text(entry.get(CatalogueProposals.TYPE_ID));
+                    if (typeId.isBlank() || carriedBefore.contains(typeId)
+                        || types.stream().anyMatch(type -> typeId.equalsIgnoreCase(type.typeId()))) {
+                        continue;
+                    }
+                    final Catalogue.Read parsed = Catalogue.parse(Map.of("event_types", List.of(
+                            JsonValues.mapOrEmpty(entry.get("event_type")))));
+                    if (parsed.catalogue() == null || parsed.catalogue().eventTypes().isEmpty()) {
+                        LOGGER.debug(() -> LogUtil.message("Documented event type {} on row {} doesn't read: {}",
+                                typeId, rowName, parsed.errors()));
+                        continue;
+                    }
+                    types.add(parsed.catalogue().eventTypes().getFirst());
+                    carriedBefore.add(typeId);
+                    decisions.put(typeId, FOUND);
+                    final Map<String, Object> findings = new LinkedHashMap<>();
+                    findings.put(DocumentedSearch.IN_SCOPE, JsonValues.mapOrEmpty(entry.get("found")));
+                    findings.put(DocumentedSearch.LOCATIONS, JsonValues.listOrEmpty(entry.get(
+                            DocumentedSearch.LOCATIONS)));
+                    found.put(typeId, findings);
+                    said.add(typeId + " (found by build '" + JsonValues.text(entry.get("from_build")) + "' under "
+                             + rowName + ")");
+                }
+            }
+        }
+        if (said.isEmpty()) {
+            return Optional.empty();
+        }
+        search.put(DocumentedSearch.TYPES, found);
+        final Map<String, Object> next = new LinkedHashMap<>(state);
+        next.put(DECISIONS, decisions);
+        next.put(SEARCH, search);
+        next.put(FROM_REGISTRY, new ArrayList<>(carriedBefore));
+        final Catalogue catalogue = calling.catalogue().withEventTypes(CatalogueOrder.ordered(types));
+        record(calling, catalogue, next);
+        return Optional.of(new Carried("Carried in from the source type registry: " + String.join(", ", said)
+                                       + ". Another group's documented search found them under this build's "
+                                       + "source types; their records join the sample.",
+                notes.notesOf(calling.build())));
+    }
+
+
+    // --------------------------------------------------------------------------------
+    // The questions
+
+
+    // What to do with the documented event types not decided yet: asked in a form (all, or each), else in the chat.
+    private Map<String, Object> decide(final CatalogueEventTypesTool.Calling calling,
+                                       final CatalogueReading.Records read,
+                                       final List<EventType> pending,
+                                       final Map<String, Object> state) {
+        final List<String> lines = pending.stream().map(DocumentedTypes::line).toList();
+        final String message = "The documentation lists " + pending.size() + " event type(s) the build's sample "
+                               + "has no record of:\n" + Consent.firstLines(lines, "the list in the chat") + "\n"
+                               + "Search the whole feed for them (newest streams first, in steps), keep them as "
+                               + "documented but not seen yet, or leave them out of the catalogue?";
+        final Optional<Map<String, String>> chosen = answers(calling, DECIDE_QUESTION, message, pending,
+                List.of(SEARCH_OPTION, KEEP_OPTION, LEAVE_OPTION, EACH_OPTION),
+                List.of(EACH_SEARCH, EACH_KEEP, EACH_LEAVE));
+        if (chosen.isEmpty()) {
+            return inChat(calling, DECIDE_QUESTION, message, pending, "search, keep or leave_out (all of them), "
+                                                                       + "or '<TypeId>=search|keep|leave_out, ...' "
+                                                                       + "for each");
+        }
+        final Map<String, Object> decisions = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(DECISIONS)));
+        decisions.putAll(chosen.get());
+        final Map<String, Object> next = new LinkedHashMap<>(state);
+        next.put(DECISIONS, decisions);
+        final Catalogue catalogue = withoutLeftOut(calling.catalogue(), chosen.get());
+        final List<String> said = decidedSaid(chosen.get());
+        final List<EventType> toSearch = pending.stream()
+                .filter(type -> SEARCHING.equals(chosen.get().get(type.typeId())))
+                .toList();
+        if (!toSearch.isEmpty()) {
+            // A search begun before is begun again from the newest stream for these (its findings kept): they
+            // weren't looked for in the streams it read.
+            final Map<String, Object> before = JsonValues.mapOrEmpty(state.get(SEARCH));
+            if (!before.isEmpty()) {
+                final Map<String, Object> fresh = new LinkedHashMap<>();
+                if (before.get(DocumentedSearch.TYPES) != null) {
+                    fresh.put(DocumentedSearch.TYPES, before.get(DocumentedSearch.TYPES));
+                }
+                next.put(SEARCH, fresh);
+            }
+            final List<EventType> searching = new ArrayList<>(toSearch);
+            JsonValues.mapOrEmpty(state.get(DECISIONS)).forEach((typeId, decision) -> {
+                if (SEARCHING.equals(decision)) {
+                    catalogue.eventTypes().stream()
+                            .filter(type -> type.typeId().equals(typeId) && !searching.contains(type))
+                            .forEach(searching::add);
+                }
+            });
+            return search(calling, read, catalogue, searching, next, said);
+        }
+        record(calling, catalogue, next);
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_decided");
+        result.put("decided", said);
+        result.put(HINT, "The user decided: " + String.join("; ", said) + ". Next: " + NAME + " confirm=true puts "
+                         + "the catalogue's sets to them.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true), "puts the next set of event types to the user"));
+        return result;
+    }
+
+    // A call that found nothing: whether to search further, asked; searched further, or stopped.
+    private Map<String, Object> further(final CatalogueEventTypesTool.Calling calling,
+                                        final CatalogueReading.Records read,
+                                        final List<EventType> searching,
+                                        final Map<String, Object> state) {
+        final Map<String, Object> search = JsonValues.mapOrEmpty(state.get(SEARCH));
+        final String message = "The last search step found no record of " + searching.size() + " documented event "
+                               + "type(s): " + String.join(", ", searching.stream().map(EventType::typeId).toList())
+                               + ". " + progressSaid(search) + " Search further, carrying on from where it "
+                               + "stopped, or stop searching?";
+        final ToolCall call = calling.call();
+        final ToolCallContext context = calling.context();
+        final Object given = AbstractBuiltInTool.argsMap(call).get(ARG);
+        final Optional<String> chosen;
+        if (given != null && consent.takesChatAnswer(context, NAME, FURTHER_QUESTION)) {
+            chosen = Optional.of(furtherInChat(given));
+        } else {
+            chosen = consent.choose(call, context, NAME, message, List.of(FURTHER_OPTION, STOP_OPTION),
+                    FURTHER_QUESTION);
+        }
+        if (chosen.isEmpty()) {
+            return inChat(calling, FURTHER_QUESTION, message, searching, "further or stop");
+        }
+        if (FURTHER_OPTION.equals(chosen.get())) {
+            return search(calling, read, calling.catalogue(), searching, state, List.of());
+        }
+        final Map<String, Object> stopped = new LinkedHashMap<>(search);
+        stopped.put(STOPPED, true);
+        final Map<String, Object> next = new LinkedHashMap<>(state);
+        next.put(SEARCH, stopped);
+        record(calling, calling.catalogue(), next);
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_stopped");
+        result.put("documented", report(searching, stopped, Map.of()));
+        result.put(HINT, "The user stopped the search. Show them each type's near misses (documented: the values of "
+                         + "its conditions' fields closest to those expected, as the conditions were written from "
+                         + "the documentation and may be wrong); then " + NAME + " confirm=true asks whether to keep "
+                         + "them as documented but not seen yet, or leave them out. If a near miss shows a condition "
+                         + "is wrong, propose the corrected condition (op: change) instead.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true), "asks the user whether to keep or leave out the types not found"));
+        return result;
+    }
+
+    // The search done or stopped: whether to keep the types not found or leave them out, asked (all, or each).
+    private Map<String, Object> settle(final CatalogueEventTypesTool.Calling calling,
+                                       final List<EventType> searching,
+                                       final Map<String, Object> state) {
+        final Map<String, Object> search = JsonValues.mapOrEmpty(state.get(SEARCH));
+        final List<String> lines = new ArrayList<>();
+        for (final EventType type : searching) {
+            final List<Map<String, Object>> near = JsonValues.maps(DocumentedSearch.findings(search, type.typeId())
+                    .get(DocumentedSearch.NEAR_MISSES));
+            lines.add(type.typeId() + (near.isEmpty()
+                    ? ""
+                    : ": " + DocumentedMatches.said(near.getFirst())));
+        }
+        final String message = searching.size() + " documented event type(s) were not found in the feed ("
+                               + progressSaid(search) + "):\n" + Consent.firstLines(lines, "the near misses in the "
+                                                                                          + "chat") + "\n"
+                               + "Their conditions were written from the documentation and may be wrong. Keep them "
+                               + "as documented but not seen yet, or leave them out of the catalogue?";
+        final Optional<Map<String, String>> chosen = answers(calling, SETTLE_QUESTION, message, searching,
+                List.of(KEEP_OPTION, LEAVE_OPTION, EACH_OPTION), List.of(EACH_KEEP, EACH_LEAVE));
+        if (chosen.isEmpty()) {
+            final Map<String, Object> result = inChat(calling, SETTLE_QUESTION, message, searching,
+                    "keep or leave_out (all of them), or '<TypeId>=keep|leave_out, ...' for each");
+            result.put("documented", report(searching, search, Map.of()));
+            return result;
+        }
+        final Map<String, Object> decisions = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(DECISIONS)));
+        decisions.putAll(chosen.get());
+        final Map<String, Object> next = new LinkedHashMap<>(state);
+        next.put(DECISIONS, decisions);
+        final Catalogue catalogue = withoutLeftOut(calling.catalogue(), chosen.get());
+        record(calling, catalogue, next);
+        final List<String> said = decidedSaid(chosen.get());
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "documented_settled");
+        result.put("decided", said);
+        result.put(HINT, "The user decided: " + String.join("; ", said) + ". Next: " + NAME + " confirm=true puts "
+                         + "the catalogue's sets to them.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true), "puts the next set of event types to the user"));
+        return result;
+    }
+
+    // The user's answer to a question of all or each type: in the chat where no form could ask it, else in a form
+    // (all of them, or a question each); empty where it must be asked in the chat.
+    private Optional<Map<String, String>> answers(final CatalogueEventTypesTool.Calling calling,
+                                                  final String question,
+                                                  final String message,
+                                                  final List<EventType> types,
+                                                  final List<String> options,
+                                                  final List<String> each) {
+        final ToolCall call = calling.call();
+        final ToolCallContext context = calling.context();
+        final Object given = AbstractBuiltInTool.argsMap(call).get(ARG);
+        if (given != null && consent.takesChatAnswer(context, NAME, question)) {
+            return Optional.of(inChatAnswers(given, types, options.contains(SEARCH_OPTION)));
+        }
+        final Optional<String> chosen = consent.choose(call, context, NAME, message, options, question);
+        if (chosen.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, String> out = new LinkedHashMap<>();
+        if (!EACH_OPTION.equals(chosen.get())) {
+            types.forEach(type -> out.put(type.typeId(), decision(chosen.get())));
+            return Optional.of(out);
+        }
+        final Map<String, Consent.Question> questions = new LinkedHashMap<>();
+        types.forEach(type -> questions.put(type.typeId(), new Consent.Question(line(type), each)));
+        final Optional<Map<String, String>> picked = consent.chooseEach(call, context, NAME, question + " (each)",
+                questions);
+        if (picked.isEmpty()) {
+            return Optional.empty();
+        }
+        picked.get().forEach((typeId, answer) -> out.put(typeId, decision(answer)));
+        return out.size() == types.size()
+                ? Optional.of(out)
+                : Optional.empty();
+    }
+
+    // The question to ask in the chat: no form could be shown.
+    private Map<String, Object> inChat(final CatalogueEventTypesTool.Calling calling,
+                                       final String question,
+                                       final String message,
+                                       final List<EventType> types,
+                                       final String answers) {
+        consent.askInChat(calling.context(), NAME, question);
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, "needs_documented_choice");
+        result.put("question", question);
+        result.put("event_types", types.stream().map(DocumentedTypes::line).toList());
+        result.put(HINT, consent.whyInChat(calling.context(), NAME, question) + ": ask the user in the chat. "
+                         + message + " Then call again with " + ARG + "=" + answers + ", as they answer.");
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true, ARG, "<their answer>"), "takes the user's answer"));
+        return result;
+    }
+
+    // The user's answer in the chat, for every type: one answer for all, or one each.
+    private static Map<String, String> inChatAnswers(final Object given,
+                                                     final List<EventType> types,
+                                                     final boolean searchAllowed) {
+        final Set<String> allowed = searchAllowed
+                ? Set.of(SEARCHING, KEEP, LEAVE_OUT)
+                : Set.of(KEEP, LEAVE_OUT);
+        final Map<String, String> out = new LinkedHashMap<>();
+        if (given instanceof final String text && text.contains("=")) {
+            // One each, as text: `Create-Archive=keep, Delete-Backup=leave_out`.
+            final Map<String, Object> each = new LinkedHashMap<>();
+            for (final String pair : text.split("[,;\\n]")) {
+                final int at = pair.indexOf('=');
+                if (at > 0) {
+                    each.put(pair.substring(0, at).strip(), pair.substring(at + 1).strip());
+                }
+            }
+            return inChatAnswers(each, types, searchAllowed);
+        }
+        if (given instanceof final Map<?, ?> each) {
+            for (final EventType type : types) {
+                final Object answer = each.entrySet().stream()
+                        .filter(entry -> type.typeId().equalsIgnoreCase(String.valueOf(entry.getKey())))
+                        .map(Map.Entry::getValue)
+                        .findFirst()
+                        .orElse(null);
+                if (answer == null) {
+                    throw new ToolRefusal(ARG + " names no answer for " + type.typeId() + ": give one for each of "
+                                          + types.stream().map(EventType::typeId).toList() + " (" + allowed
+                                          + "), as the user said.");
+                }
+                out.put(type.typeId(), allowedAnswer(String.valueOf(answer), allowed));
+            }
+            return out;
+        }
+        final String all = allowedAnswer(String.valueOf(given), allowed);
+        types.forEach(type -> out.put(type.typeId(), all));
+        return out;
+    }
+
+    private static String allowedAnswer(final String answer, final Set<String> allowed) {
+        final String plain = answer.strip().toLowerCase(Locale.ROOT).replace(' ', '_');
+        if (!allowed.contains(plain)) {
+            throw new ToolRefusal(ARG + " is the user's answer: one of " + allowed.stream().sorted().toList()
+                                  + ", not '" + answer + "'.");
+        }
+        return plain;
+    }
+
+    private static String furtherInChat(final Object given) {
+        final String plain = String.valueOf(given).strip().toLowerCase(Locale.ROOT);
+        if (List.of("further", SEARCHING, "search_further", "yes").contains(plain)) {
+            return FURTHER_OPTION;
+        }
+        if (List.of("stop", "no").contains(plain)) {
+            return STOP_OPTION;
+        }
+        throw new ToolRefusal(ARG + " is the user's answer: further or stop, not '" + given + "'.");
+    }
+
+    // An option's decision.
+    private static String decision(final String option) {
+        return switch (option) {
+            case SEARCH_OPTION, EACH_SEARCH -> SEARCHING;
+            case LEAVE_OPTION, EACH_LEAVE -> LEAVE_OUT;
+            default -> KEEP;
+        };
+    }
+
+
+    // --------------------------------------------------------------------------------
+    // The search
+
+
+    // A call's search for the types: their findings recorded, those found in the build's scope joining its sample,
+    // those found only under another source type moved to its registry row, and what was found said.
+    private Map<String, Object> search(final CatalogueEventTypesTool.Calling calling,
+                                       final CatalogueReading.Records read,
+                                       final Catalogue catalogue,
+                                       final List<EventType> types,
+                                       final Map<String, Object> state,
+                                       final List<String> decided) {
+        final List<String> feeds = feeds(calling.build());
+        final Map<String, Object> before = new LinkedHashMap<>(JsonValues.mapOrEmpty(state.get(SEARCH)));
+        final Map<String, Object> next = new LinkedHashMap<>(state);
+        final Map<String, Object> result = new LinkedHashMap<>();
+        if (!decided.isEmpty()) {
+            result.put("decided", decided);
+        }
+        if (feeds.isEmpty() || parts == null) {
+            // Nothing to search: the types not found are put to the user to keep or leave out.
+            before.put(NO_FEED, true);
+            next.put(SEARCH, before);
+            record(calling, catalogue, next);
+            result.put(STATUS, "documented_searched");
+            result.put(HINT, "There is no feed to search for the build's records (a build of uploaded samples only): "
+                             + NAME + " confirm=true asks the user whether to keep the documented event types not "
+                             + "seen, or leave them out.");
+            result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(
+                    CatalogueEventTypesTool.CONFIRM_ARG, true), "asks the user about the types not found"));
+            return result;
+        }
+        final SourceTypeScope scope = builds.scope(calling.build()).orElse(null);
+        final DocumentedSearch.Step step = new DocumentedSearch(parts.get()).search(calling.context(),
+                new DocumentedSearch.Where(feeds, streamType(calling.build(), feeds.getFirst())),
+                new DocumentedSearch.Reading(read.sample().reading(), read.splitter(),
+                        read.sample().stringTruncateLength(), read.sample().variantField()), scope, types, before);
+        final Map<String, Object> search = new LinkedHashMap<>(step.state());
+        search.put(CALLS, DocumentedSearch.number(before.get(CALLS)) + 1);
+        search.put(LAST_FOUND, !step.foundNow().isEmpty());
+        final Map<String, Object> decisions = new LinkedHashMap<>(JsonValues.mapOrEmpty(next.get(DECISIONS)));
+        final Map<String, Object> moved = new LinkedHashMap<>(JsonValues.mapOrEmpty(next.get(MOVED)));
+        final List<EventType> kept = new ArrayList<>(catalogue.eventTypes());
+        final Map<String, Object> movedNow = new LinkedHashMap<>();
+        for (final EventType type : types) {
+            if (DocumentedSearch.inScope(search, type.typeId()) > 0) {
+                decisions.put(type.typeId(), FOUND);
+                continue;
+            }
+            final Map<String, Object> elsewhere = DocumentedSearch.elsewhere(search, type.typeId());
+            final List<String> rows = registered(elsewhere, scope);
+            if (rows.isEmpty()) {
+                continue;
+            }
+            final Optional<String> failed = moveToRegistry(calling, feeds, type, rows, elsewhere);
+            if (failed.isPresent()) {
+                movedNow.put(type.typeId(), Map.of("not_moved", failed.get()));
+                continue;
+            }
+            decisions.put(type.typeId(), MOVED_TO);
+            final Map<String, Object> to = new LinkedHashMap<>();
+            to.put("source_types", rows);
+            to.put(DocumentedSearch.RECORDS, rows.stream()
+                    .mapToLong(row -> DocumentedSearch.number(JsonValues.mapOrEmpty(elsewhere.get(row))
+                            .get(DocumentedSearch.RECORDS)))
+                    .sum());
+            moved.put(type.typeId(), to);
+            movedNow.put(type.typeId(), to);
+            kept.removeIf(one -> one.typeId().equals(type.typeId()));
+        }
+        next.put(DECISIONS, decisions);
+        next.put(SEARCH, search);
+        if (!moved.isEmpty()) {
+            next.put(MOVED, moved);
+        }
+        record(calling, catalogue.withEventTypes(kept), next);
+        result.put(STATUS, "documented_searched");
+        result.put("documented", report(types, search, movedNow));
+        result.put("search", searchSaid(step, search));
+        result.put(HINT, searchedHint(types, search, decisions, movedNow, step));
+        result.put("next", CatalogueEventTypesTool.next(calling.build(), Map.of(CatalogueEventTypesTool.CONFIRM_ARG,
+                true), DocumentedSearch.finished(search)
+                ? "asks the user whether to keep or leave out the types not found, then puts the sets to them"
+                : step.foundNow().isEmpty()
+                        ? "asks the user whether to search further"
+                        : "carries on the search for the types not found yet, or puts the sets to the user"));
+        return result;
+    }
+
+    // The source types of a type's records found elsewhere that are rows of the registry (not a value no row
+    // matches).
+    private static List<String> registered(final Map<String, Object> elsewhere, final SourceTypeScope scope) {
+        if (scope == null) {
+            return List.of();
+        }
+        return elsewhere.keySet().stream()
+                .filter(name -> scope.rows().stream().map(SourceTypeRows.Row::name).anyMatch(name::equals))
+                .toList();
+    }
+
+    // The type moved onto each source type's registry row (in the build's registry, a working copy of the one
+    // beside the feed where that is where it is): empty once written, else why not.
+    private Optional<String> moveToRegistry(final CatalogueEventTypesTool.Calling calling,
+                                            final List<String> feeds,
+                                            final EventType type,
+                                            final List<String> rows,
+                                            final Map<String, Object> elsewhere) {
+        if (registries == null) {
+            return Optional.of("the source type registry can't be written here");
+        }
+        for (final String feed : feeds) {
+            final Optional<SourceTypeRegistries.Found> found = registry(calling.build(), feed);
+            if (found.isEmpty()) {
+                continue;
+            }
+            final Map<String, Object> registry = new LinkedHashMap<>(found.get().state());
+            final List<Map<String, Object>> written = new ArrayList<>();
+            boolean any = false;
+            for (final Map<String, Object> row : JsonValues.maps(registry.get("rows"))) {
+                final Map<String, Object> copy = new LinkedHashMap<>(row);
+                final String name = JsonValues.text(row.get("name"));
+                if (rows.contains(name)) {
+                    final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(row.get(REGISTRY_KEY)));
+                    entries.removeIf(entry -> type.typeId().equalsIgnoreCase(JsonValues.text(entry.get(
+                            CatalogueProposals.TYPE_ID))));
+                    entries.add(registryEntry(calling.build(), type, JsonValues.mapOrEmpty(elsewhere.get(name))));
+                    copy.put(REGISTRY_KEY, entries);
+                    any = true;
+                }
+                written.add(copy);
+            }
+            if (!any) {
+                continue;
+            }
+            registry.put("rows", written);
+            try {
+                registries.get().writeRegistry(calling.context().session(), calling.build(), feed, found.get(),
+                        SourceTypeRegistry.render(registry));
+                return Optional.empty();
+            } catch (final ToolRefusal e) {
+                return Optional.of(e.getMessage());
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("The registry of {} wasn't written: {}", feed, e.getMessage()), e);
+                return Optional.of("the registry of feed '" + feed + "' couldn't be written: " + e.getMessage());
+            }
+        }
+        return Optional.of("no registry row of " + rows + " was found to record it on");
+    }
+
+    // A documented event type as a registry row keeps it: the event type (proposed again, for that group's user),
+    // what was found, where, and by which build.
+    private Map<String, Object> registryEntry(final String build,
+                                              final EventType type,
+                                              final Map<String, Object> found) {
+        final Map<String, Object> json = new LinkedHashMap<>(type.toJson());
+        json.put("status", EventType.PROPOSED);
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put(CatalogueProposals.TYPE_ID, type.typeId());
+        entry.put("title", type.title());
+        entry.put("event_type", json);
+        final Map<String, Object> counts = new LinkedHashMap<>();
+        counts.put(DocumentedSearch.RECORDS, DocumentedSearch.number(found.get(DocumentedSearch.RECORDS)));
+        counts.put(DocumentedSearch.STREAMS, JsonValues.listOrEmpty(found.get(DocumentedSearch.STREAMS)));
+        entry.put("found", counts);
+        entry.put(DocumentedSearch.LOCATIONS, JsonValues.listOrEmpty(found.get(DocumentedSearch.LOCATIONS)));
+        entry.put("from_build", build);
+        entry.put("at", Instant.ofEpochMilli(clock.getAsLong()).toString());
+        return entry;
+    }
+
+    // Each type as the result says it: found (where), moved (where), or not found yet (with its near misses).
+    private static List<Map<String, Object>> report(final List<EventType> types,
+                                                    final Map<String, Object> search,
+                                                    final Map<String, Object> movedNow) {
+        final List<Map<String, Object>> out = new ArrayList<>();
+        for (final EventType type : types) {
+            final Map<String, Object> findings = DocumentedSearch.findings(search, type.typeId());
+            final Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put(CatalogueProposals.TYPE_ID, type.typeId());
+            entry.put("title", type.title());
+            final long inScope = DocumentedSearch.inScope(search, type.typeId());
+            final Map<String, Object> elsewhere = DocumentedSearch.elsewhere(search, type.typeId());
+            entry.put("found", inScope > 0
+                    ? "in the build's source types"
+                    : movedNow.get(type.typeId()) instanceof final Map<?, ?> moved && moved.get("not_moved") == null
+                            ? "only under another source type: moved there"
+                            : elsewhere.isEmpty()
+                                    ? "not yet"
+                                    : "only under another source type");
+            if (inScope > 0) {
+                entry.put(DocumentedSearch.IN_SCOPE, counts(JsonValues.mapOrEmpty(findings.get(
+                        DocumentedSearch.IN_SCOPE))));
+            }
+            if (!elsewhere.isEmpty()) {
+                final Map<String, Object> said = new LinkedHashMap<>();
+                elsewhere.forEach((sourceType, counted) -> said.put(sourceType, counts(JsonValues.mapOrEmpty(
+                        counted))));
+                entry.put(DocumentedSearch.ELSEWHERE, said);
+            }
+            if (movedNow.get(type.typeId()) != null) {
+                entry.put("moved", movedNow.get(type.typeId()));
+            }
+            if (inScope == 0 && elsewhere.isEmpty()) {
+                entry.put(DocumentedSearch.NEAR_MISSES, JsonValues.maps(findings.get(DocumentedSearch.NEAR_MISSES))
+                        .stream()
+                        .map(DocumentedMatches::said)
+                        .toList());
+            }
+            out.add(entry);
+        }
+        return out;
+    }
+
+    private static Map<String, Object> counts(final Map<String, Object> counted) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put(DocumentedSearch.RECORDS, DocumentedSearch.number(counted.get(DocumentedSearch.RECORDS)));
+        out.put(STREAMS_KEPT, JsonValues.listOrEmpty(counted.get(DocumentedSearch.STREAMS)));
+        return out;
+    }
+
+    // How far the search has read, for the result.
+    private static Map<String, Object> searchSaid(final DocumentedSearch.Step step, final Map<String, Object> search) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("streams_read_now", step.streamsRead());
+        out.put("records_read_now", step.recordsRead());
+        out.put(DocumentedSearch.STREAMS_READ, DocumentedSearch.number(search.get(DocumentedSearch.STREAMS_READ)));
+        out.put(DocumentedSearch.RECORDS_READ, DocumentedSearch.number(search.get(DocumentedSearch.RECORDS_READ)));
+        out.put("streams_left", step.moreLeft()
+                ? "more than " + DocumentedSearch.LEFT_COUNTED
+                : search.get(DocumentedSearch.LEFT) == null
+                        ? "not counted (the call's time ran out)"
+                        : search.get(DocumentedSearch.LEFT));
+        out.put("finished", DocumentedSearch.finished(search));
+        if (step.stopped()) {
+            out.put("stopped_by", "the call's time limit: the next call carries on from where it stopped");
+        }
+        return out;
+    }
+
+    // What the agent tells the user of a call's search, and does next.
+    private static String searchedHint(final List<EventType> types,
+                                       final Map<String, Object> search,
+                                       final Map<String, Object> decisions,
+                                       final Map<String, Object> movedNow,
+                                       final DocumentedSearch.Step step) {
+        final List<String> found = new ArrayList<>();
+        final List<String> moved = new ArrayList<>();
+        final List<String> notYet = new ArrayList<>();
+        for (final EventType type : types) {
+            final Object decision = decisions.get(type.typeId());
+            if (FOUND.equals(decision)) {
+                found.add(type.typeId());
+            } else if (MOVED_TO.equals(decision)) {
+                moved.add(type.typeId() + " (to " + JsonValues.strings(JsonValues.mapOrEmpty(movedNow.get(
+                        type.typeId())).get("source_types")) + ")");
+            } else {
+                notYet.add(type.typeId());
+            }
+        }
+        final StringBuilder sb = new StringBuilder("Tell the user where each documented event type was found (" +
+                                                   "documented). ");
+        if (!found.isEmpty()) {
+            sb.append("Found in the build's source types: ").append(String.join(", ", found))
+                    .append(": their records join the build's sample, so the catalogue checks them and stepping steps "
+                            + "them. ");
+        }
+        if (!moved.isEmpty()) {
+            sb.append("Found only under another source type, so moved out of this group's catalogue onto that source "
+                      + "type's registry entry (that group's build starts with it): ").append(String.join(", ",
+                    moved)).append(". ");
+        }
+        if (!notYet.isEmpty()) {
+            sb.append("Not found yet: ").append(String.join(", ", notYet)).append(" (").append(progressSaid(search))
+                    .append("). ");
+            sb.append(DocumentedSearch.finished(search)
+                    ? "Every stream is read: show the user their near misses; " + NAME + " confirm=true then asks "
+                      + "whether to keep or leave them out."
+                    : step.foundNow().isEmpty()
+                            ? NAME + " confirm=true asks the user whether to search further."
+                            : NAME + " confirm=true carries on searching for them.");
+        } else {
+            sb.append(NAME).append(" confirm=true checks the catalogue again and puts its sets to the user.");
+        }
+        return sb.toString();
+    }
+
+    // How far a search has read, in words.
+    private static String progressSaid(final Map<String, Object> search) {
+        if (Boolean.TRUE.equals(search.get(NO_FEED))) {
+            return "no feed to search";
+        }
+        final long left = DocumentedSearch.number(search.get(DocumentedSearch.LEFT));
+        return String.format(Locale.ROOT, "%,d stream(s) and %,d record(s) read, newest first; ",
+                DocumentedSearch.number(search.get(DocumentedSearch.STREAMS_READ)),
+                DocumentedSearch.number(search.get(DocumentedSearch.RECORDS_READ)))
+               + (DocumentedSearch.finished(search)
+                ? "every stream read"
+                : search.get(DocumentedSearch.LEFT) == null
+                        ? "older streams left"
+                        : left > DocumentedSearch.LEFT_COUNTED
+                                ? "more than " + String.format(Locale.ROOT, "%,d", DocumentedSearch.LEFT_COUNTED)
+                                  + " streams left"
+                                : String.format(Locale.ROOT, "%,d stream(s) left", left));
+    }
+
+    // Whether the search is done: every stream read, stopped by the user, or no feed to search.
+    private static boolean done(final Map<String, Object> search) {
+        return Boolean.TRUE.equals(search.get(STOPPED)) || Boolean.TRUE.equals(search.get(NO_FEED))
+               || DocumentedSearch.finished(search);
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // The feeds the build's records come from: its surveys', else those it works from.
+    private List<String> feeds(final String build) {
+        final List<String> out = new ArrayList<>();
+        for (final Map<String, Object> state : builds.surveyStatesInBuild(build)) {
+            final String feed = JsonValues.text(state.get("feed"));
+            if (!feed.isBlank() && !out.contains(feed)) {
+                out.add(feed);
+            }
+        }
+        if (out.isEmpty()) {
+            NullSafe.list(plan.worksFrom(build)).forEach(feed -> {
+                if (!out.contains(feed)) {
+                    out.add(feed);
+                }
+            });
+        }
+        return out;
+    }
+
+    // The stream type the build's sample of the feed is of: its kept sample's, else Raw Events.
+    private String streamType(final String build, final String feed) {
+        try {
+            return buildRecords.get().surveySample(build, feed)
+                    .map(kept -> JsonValues.text(kept.get(SurveySamples.STREAM_TYPE)))
+                    .filter(type -> !type.isBlank())
+                    .orElse(StreamTypeNames.RAW_EVENTS);
+        } catch (final RuntimeException e) {
+            return StreamTypeNames.RAW_EVENTS;
+        }
+    }
+
+    private Optional<SourceTypeRegistries.Found> registry(final String build, final String feed) {
+        try {
+            return registries.get().registry(build, feed);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No registry read for feed {}: {}", feed, e.getMessage()));
+            return Optional.empty();
+        }
+    }
+
+    // The catalogue and what is decided and found recorded in the build's source notes.
+    private void record(final CatalogueEventTypesTool.Calling calling,
+                        final Catalogue catalogue,
+                        final Map<String, Object> state) {
+        final Map<String, Object> confirming = CatalogueEventTypesTool.confirming(calling.notesNow());
+        confirming.put(KEY, state);
+        notes.recordCatalogue(calling.context(), calling.build(), calling.source(), catalogue, confirming);
+    }
+
+    // What is decided and found, as the notes keep it: a copy.
+    private static Map<String, Object> state(final Map<String, Object> notes) {
+        return new LinkedHashMap<>(JsonValues.mapOrEmpty(CatalogueEventTypesTool.confirming(NullSafe.map(notes))
+                .get(KEY)));
+    }
+
+    private static Catalogue withoutLeftOut(final Catalogue catalogue, final Map<String, String> decisions) {
+        return catalogue.withEventTypes(catalogue.eventTypes().stream()
+                .filter(type -> !LEAVE_OUT.equals(decisions.get(type.typeId())))
+                .toList());
+    }
+
+    private static List<String> decidedSaid(final Map<String, String> decisions) {
+        final Map<String, List<String>> byDecision = new LinkedHashMap<>();
+        decisions.forEach((typeId, decision) -> byDecision.computeIfAbsent(decision, k -> new ArrayList<>())
+                .add(typeId));
+        final List<String> out = new ArrayList<>();
+        byDecision.forEach((decision, typeIds) -> out.add(switch (decision) {
+            case SEARCHING -> "search the feed for " + String.join(", ", typeIds);
+            case LEAVE_OUT -> "leave out " + String.join(", ", typeIds);
+            default -> "keep " + String.join(", ", typeIds) + " as documented, not seen yet";
+        }));
+        return out;
+    }
+
+    // A type in a line: its TypeId and title.
+    private static String line(final EventType type) {
+        return type.typeId() + (ToolText.isBlank(type.title())
+                ? ""
+                : " (" + type.title() + ")");
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Documented event types carried in from the registry.
+    ///
+    /// @param said  What was carried in, in words.
+    /// @param notes The build's source notes now.
+    record Carried(String said, Map<String, Object> notes) {
+
+    }
+}

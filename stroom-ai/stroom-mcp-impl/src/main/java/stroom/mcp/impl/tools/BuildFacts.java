@@ -49,6 +49,27 @@ interface BuildFacts {
         return Optional.empty();
     }
 
+    /// Documented event types (catalogued from the vendor's documentation) the build's sample has no record of,
+    /// that the user hasn't settled: searched for and found, kept as not seen yet, or left out (decided by the user,
+    /// 2026-12-05, [DocumentedTypes]).
+    ///
+    /// @param build A build's name.
+    /// @param docs  Its documents.
+    /// @return Why the catalogue step shows for them, in words; empty when there are none.
+    default Optional<String> documentedUnsettled(final String build, final List<Map<String, Object>> docs) {
+        return Optional.empty();
+    }
+
+    /// The streams holding the records the documented search found of documented event types in the build's scope,
+    /// which join its sample ([DocumentedTypes#joinedStreams]).
+    ///
+    /// @param build A build's name.
+    /// @param docs  Its documents.
+    /// @return The streams; none when there are none.
+    default List<Long> documentedStreams(final String build, final List<Map<String, Object>> docs) {
+        return List.of();
+    }
+
     /// @param build     A build's name.
     /// @param xsltUuids Its translation XSLTs saved from a mapping.
     /// @return Where one was saved over a catalogue confirmed again since with other content, what changed and

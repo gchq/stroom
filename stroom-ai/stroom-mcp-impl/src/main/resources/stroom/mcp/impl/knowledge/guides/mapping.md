@@ -140,7 +140,11 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
   of their own), `several` (a type whose records split by a field: split it, or say why it is one with
   `one_type_because`; blocking for the seed's), `problems` (a proposal bringing one is refused, nothing recorded),
   `not_checked` (conditions the check can't evaluate: said, not refused). An event type from the documentation with
-  no sampled record is kept and said to be not in the sample. The full listing is saved to the workspace (`listing`).
+  no sampled record is kept and said to be not in the sample, and the user is asked (a form, at the next listing or
+  `confirm: true`) whether to search the whole feed for it, keep it, or leave it out: its records found in the
+  build's source types join the sample; found only under another source type, it moves to that source type's
+  registry row; found nowhere, the near misses of its conditions (values closest to those expected) may show a
+  condition written wrong from the documentation. The full listing is saved to the workspace (`listing`).
 - **Confirmation** (`confirm: true`, again after each answer): at most three sets, the high-confidence event types,
   then the medium, then the low, then the catch-all for the uncatalogued records (give
   `catch_all: {allow_unknown: why}`). Each set is a summary by what happened with the event types worth a look row by

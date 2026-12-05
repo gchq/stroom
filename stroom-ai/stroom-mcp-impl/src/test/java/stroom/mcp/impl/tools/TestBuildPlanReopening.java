@@ -122,6 +122,37 @@ class TestBuildPlanReopening {
     }
 
     @Test
+    void documentedEventTypesTheUserHasNotSettledShowTheCatalogueStepWithWhy() {
+        // Decided by the user (2026-12-05): the step shows while documented event types have no record in the
+        // sample and the user hasn't chosen to search for them, keep them or leave them out.
+        indexedAndDocumentedBuild();
+        facts.documentedUnsettled = "2 documented event type(s) have no record in the sample and the user hasn't "
+                                    + "settled them";
+
+        final Map<String, Object> status = plan.status("b", null);
+
+        assertThat(TestBuildPlan.states(status)).containsEntry("catalogue", "to do");
+        final Map<?, ?> next = (Map<?, ?>) status.get("next");
+        assertThat(next.get("step")).isEqualTo("catalogue");
+        assertThat(next.get("why")).isEqualTo(facts.documentedUnsettled);
+
+        // Settled (kept, left out or found): the step is done again, nothing blocks.
+        facts.documentedUnsettled = null;
+        assertThat(TestBuildPlan.states(plan.status("b", null))).containsEntry("catalogue", "done");
+    }
+
+    @Test
+    void aStaleCatalogueIsSaidBeforeDocumentedEventTypesUnsettled() {
+        indexedAndDocumentedBuild();
+        facts.catalogueStale = "The catalogue was confirmed before the survey (it found new kinds of event since)";
+        facts.documentedUnsettled = "2 documented event type(s) have no record in the sample";
+
+        final Map<?, ?> next = (Map<?, ?>) plan.status("b", null).get("next");
+
+        assertThat(next.get("why")).isEqualTo(facts.catalogueStale);
+    }
+
+    @Test
     void anIndexPlanMadeBeforeTheTranslationChangedReopensTheIndexingPipelineStep() {
         indexedAndDocumentedBuild();
         facts.checks = List.of("Pipeline 'ACME-Indexing': the index plan for 'acme-v1' predates the translation's "

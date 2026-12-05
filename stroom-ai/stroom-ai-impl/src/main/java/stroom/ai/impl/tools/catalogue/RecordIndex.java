@@ -48,7 +48,7 @@ import java.util.regex.Pattern;
 final class RecordIndex {
 
     // A record's values of a field that can't be told here (a field an extraction produces, not run here).
-    private static final List<String> UNTOLD = List.of("\u0000untold");
+    static final List<String> UNTOLD = List.of("\u0000untold");
     // The held JSON the evaluator reads again: text that starts an object or array.
     private static final Pattern JSON_TEXT = Pattern.compile("^[ \\t\\n\\r]*[\\[{]");
     // A regex is timed first over the longest values, and the rest to this many characters.

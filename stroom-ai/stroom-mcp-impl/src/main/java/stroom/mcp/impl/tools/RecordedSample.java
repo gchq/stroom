@@ -44,14 +44,27 @@ final class RecordedSample {
     /// @param most   The most of the build's own sample streams given.
     /// @param costs  What a stream costs to read, and the catalogue's budget ([SampleStreamTexts#costs()]; null for
     ///               no budget), asked for only where the survey's streams are picked.
-    /// @return The streams: the catalogue's whole; none when the build has none of the three.
+    /// @return The streams: the catalogue's whole; none when the build has none of the three. The streams holding the
+    /// records of documented event types the documented search found in the build's scope follow
+    /// ([DocumentedTypes#joinedStreams]).
     static List<Long> streams(final Map<String, Object> notes,
                               final BuildPlan plan,
                               final TranslationBuilds builds,
                               final String build,
                               final int most,
                               final Supplier<SampleCover.Costs> costs) {
-        return picked(notes, plan, builds, build, most, costs).streams();
+        final List<Long> picked = picked(notes, plan, builds, build, most, costs).streams();
+        // The streams holding the records the documented search found in the build's scope join it (decided by the
+        // user, 2026-12-05), so the translation is checked on them too.
+        final List<Long> joined = DocumentedTypes.joinedStreams(notes).stream()
+                .filter(stream -> !picked.contains(stream))
+                .toList();
+        if (picked.isEmpty() || joined.isEmpty()) {
+            return picked;
+        }
+        final List<Long> out = new ArrayList<>(picked);
+        out.addAll(joined);
+        return out;
     }
 
     /// As [#streams], with which they are said.

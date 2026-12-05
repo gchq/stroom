@@ -1322,8 +1322,10 @@ public class BuildPlan {
                                         ? null
                                         : Boolean.FALSE);
         if (Boolean.TRUE.equals(done.get(CATALOGUE))) {
-            // Confirmed over an earlier survey than the build's now: the survey found new kinds of event since.
-            facts.catalogueStale(build).ifPresent(why -> {
+            // Confirmed over an earlier survey than the build's now: the survey found new kinds of event since. Or
+            // documented event types the sample has no record of the user hasn't settled (decided by the user,
+            // 2026-12-05): searched for, kept, or left out.
+            facts.catalogueStale(build).or(() -> facts.documentedUnsettled(build, docs)).ifPresent(why -> {
                 done.put(CATALOGUE, Boolean.FALSE);
                 reopened.put(CATALOGUE, why);
             });
@@ -1655,9 +1657,14 @@ public class BuildPlan {
                 : COVERED.equals(nextStep)
                         ? perFeed.first(perFeed.uncovered(), perFeed.first(perFeed.unsurveyed(), sources))
                         : sources;
+        // Stepped, the records the documented search found join the sample's streams (decided by the user,
+        // 2026-12-05).
+        final Object stepIds = "stepped".equals(nextStep)
+                ? withJoined(rawIds, facts.documentedStreams(build, docs))
+                : rawIds;
         final CallArgs args = new CallArgs(build, names(of(byType, FeedDoc.TYPE)), "stale".equals(processing)
                 ? staleRaw.subList(0, Math.min(ProcessorFilterWrites.MAX_REPROCESS_STREAMS, staleRaw.size()))
-                : rawIds, eventsIds,
+                : stepIds, eventsIds,
                 translation.isEmpty()
                         ? null
                         : uuid(translation.getFirst()),
@@ -2798,6 +2805,19 @@ public class BuildPlan {
         return JsonValues.truthy(value)
                 ? value
                 : other;
+    }
+
+    // The streams with those joined after them, each once: the sample's streams and those holding the records the
+    // documented search found. A placeholder (no list) is left as it is.
+    private static Object withJoined(final Object streams, final List<Long> joined) {
+        if (joined.isEmpty() || !(streams instanceof final List<?> listed)) {
+            return streams;
+        }
+        final List<Object> out = new ArrayList<>(listed);
+        joined.stream()
+                .filter(stream -> listed.stream().noneMatch(id -> String.valueOf(id).equals(String.valueOf(stream))))
+                .forEach(out::add);
+        return out;
     }
 
     // A value as the plan's text writes it: a list as [1, 2], anything else as it is.

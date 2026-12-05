@@ -1169,8 +1169,10 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 decide(entry, SourceTypeRegistry.NEW, "survey", now, "seen after the registry was made");
             }
             entry.put("group", was.get("group"));
-            // Where its group's XSLT is, the group's pipeline, where its Events go and what it looks up.
-            for (final String key : List.of("group_xslt", "pipeline", "output_feed")) {
+            // Where its group's XSLT is, the group's pipeline, where its Events go and what it looks up; and the
+            // documented event types another group's search found under it (DocumentedTypes).
+            for (final String key : List.of("group_xslt", "pipeline", "output_feed",
+                    DocumentedTypes.REGISTRY_KEY)) {
                 if (was.get(key) != null) {
                     entry.put(key, was.get(key));
                 }

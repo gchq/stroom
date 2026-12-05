@@ -109,6 +109,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.function.LongFunction;
 import java.util.function.LongUnaryOperator;
 import java.util.function.Predicate;
@@ -125,7 +126,7 @@ import java.util.stream.LongStream;
 /// It is heavy (a run slot over `/mcp`): it stops between streams when its thread is interrupted, and at the
 /// session's time limit for a call it stops reading and returns what it has read, for the next call to carry on
 /// from.
-class SurveyFeedTool extends AbstractBuiltInTool {
+class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SurveyFeedTool.class);
 
@@ -1476,6 +1477,123 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         reading.perStream.add(entry("stream", meta.getId(), "records", records));
         counted.put(meta.getId(), new SourceTypeCensus.StreamCount(values, envelopes, parts, records, windows, cut,
                 located));
+    }
+
+    @Override
+    public List<Meta> newest(final String feed, final String streamType, final Long below, final int most) {
+        final ExpressionOperator.Builder terms = ExpressionOperator.builder().op(Op.AND)
+                .addTextTerm(MetaFields.FEED, Condition.EQUALS, feed)
+                .addTextTerm(MetaFields.TYPE, Condition.EQUALS, streamType)
+                .addOperator(FeedSampling.available());
+        if (below != null) {
+            terms.addIdTerm(MetaFields.ID, Condition.LESS_THAN, below);
+        }
+        return find(terms.build(), most, true);
+    }
+
+    @Override
+    public FeedParts.Read read(final ToolCallContext context,
+                               final String feed,
+                               final List<Meta> streams,
+                               final String sourceTypeField,
+                               final FeedParts.Visitor visitor) {
+        final AiSamplingConfig sampling = NullSafe.getOrElseGet(aiConfigProvider.get(), AiConfig::getSampling,
+                AiSamplingConfig::new);
+        // As a build's sample is read: every part (up to the most), each to the most characters of a stream's
+        // sample, then windows further in where its records are a line each.
+        final Limits limits = new Limits(sampling.getMaxCharsPerStream(), MAX_PARTS, FeedSampling.SAMPLE_RECORDS,
+                true, sampling.getMaxEventChars());
+        final PartAttributes attributes = new PartAttributes(streamReader);
+        final List<Long> read = new ArrayList<>();
+        final Reading reading = read(context, CallProgress.of(context), feed, streams, limits, Map.of(), null,
+                StreamScopes.fieldOnly(new Shapes(List.of(), 1)), new SurveyFormats(null), any -> false, true,
+                (one, meta, fetch) -> {
+                    visitParts(one, meta, fetch, limits, SourceTypeMeta.isMeta(sourceTypeField)
+                            ? part -> attributes.fields(sourceTypeField, meta.getId(), part)
+                            : part -> Map.of(), visitor);
+                    read.add(meta.getId());
+                });
+        return new FeedParts.Read(List.copyOf(read), reading.stopped());
+    }
+
+    // One stream read for the documented search: each part's head as the survey splits it, then its windows further
+    // in where the survey reads them, given to the visitor with where each record is in its part.
+    private void visitParts(final Reading reading,
+                            final Meta meta,
+                            final StreamFetch fetch,
+                            final Limits limits,
+                            final IntFunction<Map<String, Object>> partFields,
+                            final FeedParts.Visitor visitor) {
+        reading.peeked.remove(meta.getId());
+        long records = 0;
+        for (final PartFetch fetched : fetch.fetched()) {
+            if (fetched.unreadable() != null) {
+                reading.perStream.add(entry("stream", meta.getId(), "part", fetched.part(), "error",
+                        fetched.unreadable()));
+                break;
+            }
+            final RecordSplitter.Chunk chunk = fetched.chunk();
+            if (chunk == null || chunk.records().isEmpty()) {
+                continue;
+            }
+            final Map<String, Object> fields = partFields.apply(fetched.part());
+            final List<Long> leftOut = fetched.leftOut();
+            visitor.records(new FeedParts.PartRecords(meta.getId(), fetched.part(), chunk, fetched.container(),
+                    fields, index -> inPart(index, leftOut)));
+            records += chunk.records().size();
+            if (!fetched.truncated() || !windowable(chunk) || timeIsUp()) {
+                continue;
+            }
+            final List<StreamReader.Window> more;
+            try {
+                more = streamReader.readWindows(meta.getId(), fetched.part(), fetched.headBytes(), WINDOWS,
+                        WINDOW_CHARS);
+            } catch (final StreamReadException e) {
+                continue;
+            }
+            for (final StreamReader.Window window : more) {
+                if (timeIsUp()) {
+                    break;
+                }
+                final RecordSplitter.Chunk split;
+                try {
+                    split = RecordSplitter.splitAs(chunk.format(), chunk.header() == null
+                            ? window.text()
+                            : chunk.header() + "\n" + window.text(), limits.maxRecords() * SPLIT_MORE, false);
+                } catch (final RuntimeException e) {
+                    continue;
+                }
+                if (!split.format().equals(chunk.format()) || !Objects.equals(split.header(), chunk.header())
+                    || split.records().isEmpty()) {
+                    continue;
+                }
+                final long firstRecord = window.firstLine() - (chunk.header() == null
+                        ? 0
+                        : 1);
+                visitor.records(new FeedParts.PartRecords(meta.getId(), fetched.part(), split, null, fields,
+                        index -> firstRecord + index));
+                records += split.records().size();
+            }
+        }
+        if (fetch.timedOut()) {
+            reading.stop();
+        }
+        reading.recordsRead += records;
+    }
+
+    // The container a part's records are written back in, where they are held in one (a JSON array, an object
+    // wrapping one, an XML document's root); null for records that stand alone.
+    private static String containerOf(final String text, final RecordSplitter.Chunk chunk) {
+        final String format = chunk.format();
+        if (!RecordSplitter.JSON_ARRAY.equals(format) && !RecordSplitter.JSON_OBJECT.equals(format)
+            && !RecordSplitter.XML.equals(format)) {
+            return null;
+        }
+        try {
+            return RecordSplitter.container(text, chunk);
+        } catch (final RuntimeException e) {
+            return null;
+        }
     }
 
     // A part's records counted by the field's value (no value under SourceTypeCensus.NO_VALUE), and by the part's
@@ -4012,7 +4130,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 // A part this detector cannot split.
                 fetched.add(new PartFetch(part, head.truncated(), headBytes, headRecords, sampled.leftOut(),
                         sampled.notes(), null, "could not split records: " + e.getMessage(), null, List.of(),
-                        Map.of()));
+                        Map.of(), null));
                 continue;
             }
             if (detected == null && !split.chunk().records().isEmpty()) {
@@ -4025,7 +4143,8 @@ class SurveyFeedTool extends AbstractBuiltInTool {
             fetched.add(new PartFetch(part, head.truncated(), headBytes, headRecords, sampled.leftOut(),
                     sampled.notes(), split.chunk(), null, null,
                     StroomInput.sentinelsInValues(Map.of(named, head.text())),
-                    prepared(split.chunk(), head.truncated(), limits, scoped, shapes, observer)));
+                    prepared(split.chunk(), head.truncated(), limits, scoped, shapes, observer),
+                    containerOf(head.text(), split.chunk())));
         }
         return detected;
     }
@@ -5815,18 +5934,23 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                              String splitError,
                              String unreadable,
                              List<String> sentinels,
-                             Map<Integer, Shapes.Prepared> prepared) {
+                             Map<Integer, Shapes.Prepared> prepared,
+                             String container) {
 
         // Read again (as the decided line format): what was read of its records before stands no longer.
         private PartFetch withChunk(final RecordSplitter.Chunk read) {
             return read == chunk
                     ? this
                     : new PartFetch(part, truncated, headBytes, headRecords, leftOut, notes, read, splitError,
-                            unreadable, sentinels, Map.of());
+                            unreadable, sentinels, Map.of(), chunk != null && read != null
+                                                             && Objects.equals(chunk.format(), read.format())
+                            ? container
+                            : null);
         }
 
         private static PartFetch unreadable(final int part, final String why) {
-            return new PartFetch(part, false, 0, 0, List.of(), List.of(), null, null, why, List.of(), Map.of());
+            return new PartFetch(part, false, 0, 0, List.of(), List.of(), null, null, why, List.of(), Map.of(),
+                    null);
         }
     }
 }

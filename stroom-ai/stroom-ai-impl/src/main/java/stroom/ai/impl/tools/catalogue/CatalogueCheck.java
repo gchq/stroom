@@ -266,6 +266,19 @@ public final class CatalogueCheck {
         return out;
     }
 
+    /// The records each event type recognises over indexed records, as the check counts them (by any of its ways,
+    /// every condition holding; every record for one with none), the catalogue's other checks aside.
+    ///
+    /// @param index The records, indexed.
+    /// @param types The event types.
+    /// @return The records each recognises, by its place in `types`.
+    static List<BitSet> recognised(final RecordIndex index, final List<EventType> types) {
+        final Run run = new Run(new Catalogue(types, null, null), index, null, Drafted.NONE);
+        final List<BitSet> out = new ArrayList<>();
+        types.forEach(type -> out.add(run.recognised(type)));
+        return out;
+    }
+
     private static String shortened(final String text, final int most) {
         return text.length() <= most
                 ? text

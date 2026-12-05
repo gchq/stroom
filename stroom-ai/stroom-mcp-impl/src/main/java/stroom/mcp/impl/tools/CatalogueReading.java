@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -163,7 +164,9 @@ class CatalogueReading {
             if (cover != null) {
                 cover = SampleCover.after(states, cover, readAt(read));
             }
-            texts = withExamples(read, cover);
+            // The records the documented search found of documented event types in the build's scope join the
+            // sample (decided by the user, 2026-12-05).
+            texts = withDocumented(withExamples(read, cover), calling.notesNow());
         }
         final Map<String, Object> sampleSaid = cover == null
                 ? null
@@ -210,7 +213,7 @@ class CatalogueReading {
                 : readWith == null
                         ? null
                         : "the build's Data Splitter '" + readWith + "'", derived.draft(),
-                derived.sample().withFreshMatches(), scoped == null
+                derived.sample().withFreshMatches(), derived.splitter(), scoped == null
                 ? null
                 : scoped.said(), derived.evidenceRecords(), derived.given(), streamsCut, derived.checks(),
                 sampleSaid);
@@ -277,6 +280,49 @@ class CatalogueReading {
         return new SampleStreamTexts.Texts(all, notes, texts.cut(), texts.skipped());
     }
 
+    // The texts with the records the documented search found of documented event types in the build's scope
+    // (DocumentedTypes#joined), each read where it is; those within what was read of their streams already there.
+    // A record in a stream of one part read in part is kept under the part's own name; one in a part of several read
+    // in part can't be told apart from it, and is said.
+    private SampleStreamTexts.Texts withDocumented(final SampleStreamTexts.Texts texts,
+                                                   final Map<String, Object> notes) {
+        final List<List<Long>> located = DocumentedTypes.joined(notes);
+        if (located.isEmpty()) {
+            return texts;
+        }
+        final Predicate<List<Long>> readAlready = readAt(texts);
+        final Map<Long, Map<Integer, Set<Long>>> toRead = new LinkedHashMap<>();
+        for (final List<Long> at : located) {
+            if (!readAlready.test(at)) {
+                toRead.computeIfAbsent(at.get(0), stream -> new LinkedHashMap<>())
+                        .computeIfAbsent(at.get(1).intValue(), part -> new TreeSet<>())
+                        .add(at.get(2));
+            }
+        }
+        if (toRead.isEmpty()) {
+            return texts;
+        }
+        final SampleStreamTexts.Texts records = sampleStreamTexts.readRecords(toRead);
+        if (records == null || records.texts().isEmpty() && records.notes().isEmpty()) {
+            return texts;
+        }
+        final Map<String, String> all = new LinkedHashMap<>(texts.texts());
+        final List<String> notesSaid = new ArrayList<>(texts.notes());
+        notesSaid.addAll(records.notes());
+        records.texts().forEach((name, text) -> {
+            if (!all.containsKey(name)) {
+                all.put(name, text);
+            } else if (SampleStreamTexts.partOf(name).filter(part -> name.equals("stream " + part.stream()))
+                    .isPresent()) {
+                all.putIfAbsent(name + " part 0", text);
+            } else {
+                notesSaid.add(name + ": a documented event type's record found further in than the sample read "
+                              + "of it isn't read with it");
+            }
+        });
+        return new SampleStreamTexts.Texts(all, notesSaid, texts.cut(), texts.skipped());
+    }
+
     // The scope's records derived from its texts: the draft, the records as processing reads them, and those listed
     // with their held fields. The texts are split once, for the draft and the evidence both.
     private Derived derive(final CatalogueEventTypesTool.Calling calling,
@@ -299,16 +345,18 @@ class CatalogueReading {
         final Optional<Map<String, Object>> reading = readingOf(calling, mapping);
         final List<Map<String, Object>> raw = split.records();
         final String variantField = variantField(draft, raw);
+        final SplitterSpec readBy = splitter == null
+                ? inferred(draft)
+                : splitter;
         final CatalogueSample sample = CatalogueSample.read(reading
                 .map(CatalogueReading::parsedReading)
-                .orElseGet(() -> reading(mapping)), sampleTexts, splitter == null
-                ? inferred(draft)
-                : splitter, cutLength, variantField, matches);
+                .orElseGet(() -> reading(mapping)), sampleTexts, readBy, cutLength, variantField, matches);
         final Map<String, Object> given = AbstractBuiltInTool.argsMap(calling.call())
                 .get(CatalogueEventTypesTool.READING_ARG) == null
                 ? null
                 : reading.orElse(null);
-        return new Derived(draft, sample, HeldKindRecords.unpacked(raw, reading.orElse(mapping), matches), given,
+        return new Derived(draft, sample, readBy, HeldKindRecords.unpacked(raw, reading.orElse(mapping), matches),
+                given,
                 Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
                     @Override
                     protected boolean removeEldestEntry(final Map.Entry<String, CatalogueCheckResult> eldest) {
@@ -496,6 +544,8 @@ class CatalogueReading {
     ///                        said; or null.
     /// @param draft           The draft made from them (its reading and its rules, the seed's).
     /// @param sample          The records as processing reads them, for the check.
+    /// @param splitter        The Data Splitter a data_splitter input was read with (given, the build's saved one,
+    ///                        or the draft's inferred), or null.
     /// @param scopeSaid       What the scope left out, or null without one.
     /// @param evidenceRecords The records as the draft reads them, the fields inside held values among them.
     /// @param given           The reading the call gave, or null.
@@ -508,6 +558,7 @@ class CatalogueReading {
                    String readWith,
                    Map<String, Object> draft,
                    CatalogueSample sample,
+                   SplitterSpec splitter,
                    Map<String, Object> scopeSaid,
                    List<Map<String, Object>> evidenceRecords,
                    Map<String, Object> given,
@@ -541,6 +592,7 @@ class CatalogueReading {
     // What a reading derives from the scope's texts, kept for the calls after ([CatalogueReadings]).
     private record Derived(Map<String, Object> draft,
                            CatalogueSample sample,
+                           SplitterSpec splitter,
                            List<Map<String, Object>> evidenceRecords,
                            Map<String, Object> given,
                            Map<String, CatalogueCheckResult> checks) {

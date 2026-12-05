@@ -849,6 +849,15 @@ class StroomBuildFacts implements BuildFacts {
     // The source notes (its source type group's view, [BuildCatalogueGroup]) of the build's catalogue, where its every
     // event type and catch-all are confirmed; empty otherwise.
     private Optional<Map<String, Object>> confirmedNotes(final String build, final List<Map<String, Object>> docs) {
+        return catalogueNotes(build, docs).filter(notes -> {
+            final Catalogue catalogue = SourceNotes.catalogue(notes);
+            return catalogue.catchAll().confirmed() && catalogue.eventTypes().stream().allMatch(EventType::confirmed);
+        });
+    }
+
+    // The source notes (its source type group's view, [BuildCatalogueGroup]) holding the build's catalogue, confirmed
+    // or not; empty where none does.
+    private Optional<Map<String, Object>> catalogueNotes(final String build, final List<Map<String, Object>> docs) {
         final String group = BuildCatalogueGroup.ofDocs(documentAccess, docs, build).orElse(null);
         for (final Map<String, Object> doc : docs) {
             if (DocumentationDoc.TYPE.equals(doc.get("type"))
@@ -857,16 +866,22 @@ class StroomBuildFacts implements BuildFacts {
                                 String.valueOf(doc.get("uuid"))), DocumentationDoc.class)
                         .map(read -> GroupCatalogues.view(SourceNotes.readNotes(BuildRecords.bodyText(read)),
                                 group));
-                final Catalogue catalogue = notes.map(SourceNotes::catalogue).orElse(null);
-                if (catalogue != null) {
-                    return catalogue.catchAll().confirmed()
-                           && catalogue.eventTypes().stream().allMatch(EventType::confirmed)
-                            ? notes
-                            : Optional.empty();
+                if (notes.map(SourceNotes::catalogue).isPresent()) {
+                    return notes;
                 }
             }
         }
         return Optional.empty();
+    }
+
+    @Override
+    public Optional<String> documentedUnsettled(final String build, final List<Map<String, Object>> docs) {
+        return catalogueNotes(build, docs).flatMap(notes -> DocumentedTypes.unsettledSaid(build, notes));
+    }
+
+    @Override
+    public List<Long> documentedStreams(final String build, final List<Map<String, Object>> docs) {
+        return catalogueNotes(build, docs).map(DocumentedTypes::joinedStreams).orElse(List.of());
     }
 
     /// @param name A document's name (any value; null is no name).

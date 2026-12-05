@@ -4556,7 +4556,8 @@ Stroom's URI resolver does by `XsltImports.resolve`): "it fails until it is rest
 names the first input that changed since, so the plan
 reopens only that step: the catalogue (confirmed over the survey: reopened once the survey's kinds of event, its
 shape signatures, change: `BuildFacts.catalogueStale`; build_translation_xslt's catalogue gate says the catalogue is
-to do again), a pipeline's documentation (the survey for an events pipeline, whose Field mapping steps the survey's
+to do again; and, 2026-12-05, while documented event types have no record in the sample and the user hasn't settled
+them, `BuildFacts.documentedUnsettled`, see catalogue_event_types), a pipeline's documentation (the survey for an events pipeline, whose Field mapping steps the survey's
 examples, and the pipeline's code, `EventsFreshness.codeDigest`: `before_promotion` says `the documentation
 predates the survey (it found new kinds of event since)`, which holds promotion up, or `... the pipeline's current
 code`, a warning; the Field mapping's own mark is judged first), the evaluation report (its code: a warning; no plan
@@ -5596,13 +5597,15 @@ of the feed, a table a row a source type, and a machine block `<!-- stroom-mcp s
 field, the feed's Environment and default System Name (as given, else the registry's, else the build record's
 `system`), the feed's `modules` (helpers, common module), its shared `indexing` and `indexes` (`draft_index_mapping`,
 `promote_build`), the build's `scope`, and each row's match, System Name, status, decision, group, `group_xslt`,
-pipeline, output feed, `references` and profile. A registry recorded again (a later build) carries all of these
-over. Its account names each status's source types, a parked or dropped one's with its reason (`Parked: A, B (left
-for a later build).`); a census row's Records cell is the census count (`29.5% (1764 of the 5986 records in the
-census of the build's sample)`), never an estimate below it, and its Message and Top kinds cells say what they count
-where fewer records were profiled (`of 1037 profiled: ...`); its Indexes section says of a translated group with no
-index recorded yet that its index is recorded when its build is promoted (2026-12-05, chat 211). build_translation_xslt
-fills a registry with no Environment from the one the user gave the build (`BuildRecords.system`). The review is bound to the table (`Consent.wasReviewed`): other rows, or changed profiles, show it again.
+pipeline, output feed, `references`, profile, and the documented event types another group's documented search
+found under it (`documented_event_types`, 2026-12-05: see catalogue_event_types). A registry recorded again (a later
+build) carries all of these over. Its account names each status's source types, a parked or dropped one's with its
+reason (`Parked: A, B (left for a later build).`); a census row's Records cell is the census count (`29.5% (1764 of
+the 5986 records in the census of the build's sample)`), never an estimate below it, and its Message and Top kinds
+cells say what they count where fewer records were profiled (`of 1037 profiled: ...`); its Indexes section says of a
+translated group with no index recorded yet that its index is recorded when its build is promoted (2026-12-05, chat
+211). build_translation_xslt fills a registry with no Environment from the one the user gave the build
+(`BuildRecords.system`). The review is bound to the table (`Consent.wasReviewed`): other rows, or changed profiles, show it again.
 Once the build's scope is recorded, a call that leaves it as it is shows neither the table nor the scope form, but
 writes the call's settings (System Names, Environment) and says the scope stands: its rows come to the registry's
 (rows it leaves out kept; exact-value rows in any order, as their order matches no record differently), it names the
@@ -5782,9 +5785,11 @@ the shared folder's AGENTS doc (propose_instructions).
 
 Content · write (the build's source notes doc) · checks View and Edit; reads the sample streams (View Data) · changes
 only its build · chat group build · Classes: `CatalogueEventTypesTool`, `CatalogueEvidence`, `CatalogueProposals`,
-`CatalogueTables`, `CatalogueNotes`, `RecordSourceNotesTool`, `Consent`, and the core in
+`CatalogueTables`, `CatalogueNotes`, `RecordSourceNotesTool`, `Consent`, `DocumentedTypes`, `DocumentedSearch`,
+`FeedParts`, and the core in
 `stroom.ai.impl.tools.catalogue` (`Catalogue`, `EventType`, `Way`, `CatalogueCheck`, `CatalogueValidation`,
-`CatalogueSample`, `CatalogueSeed`, `CatalogueOrder`, `TellingFields`, `TypeIds`, `CatalogueDiff`)
+`CatalogueSample`, `CatalogueSeed`, `CatalogueOrder`, `TellingFields`, `TypeIds`, `CatalogueDiff`,
+`DocumentedMatches`)
 
 Replaces classify_kinds (DESIGN.md, Event type catalogue, built 2026-11-19). Before the translation is drafted, the
 source's **event types** are catalogued: what types of event it writes, what each means, and how a **record** of each
@@ -6194,6 +6199,58 @@ before either, by catalogue_event_types itself from the promoted notes beside th
 `CatalogueNotes.carryBesideFeeds`, said as `carried`), and every result says in words the event types added, changed
 and removed since (`CatalogueDiff`).
 
+**Documented event types not in the sample** (decided by the user, 2026-12-05; `DocumentedTypes`, `DocumentedSearch`,
+`FeedParts`, and `DocumentedMatches` in the core). An event type of `basis: documentation` (not a drop rule) that no
+record of the check has is put to the user once the catalogue is checked: the first listing or `confirm=true` call
+after a proposal brings one (the proposals' result lists them as `documented_unseen`) asks, in a form, "Search the
+whole feed for them, keep them as documented but not seen yet, or leave them out of the catalogue?" (the first few
+TypeIds in the form, the rest in the chat; **Choose for each one** asks a question a type). Left out, a type is removed
+from the catalogue; kept, it stays, said in the review as before; the decision is kept with the confirmation (the
+notes' `confirming.documented`: `decisions`, `search`, `moved`, `from_registry`) and never asked again. Without forms
+the call returns `status: needs_documented_choice` (`question`, `event_types`), the agent asks in the chat and passes
+`documented=` (`search`, `keep`, `leave_out`; `'<TypeId>=keep, <TypeId>=leave_out'` or an object for each; taken only
+where no form could ask, `Consent.takesChatAnswer`; anything else refused).
+
+* **The search** (`DocumentedSearch`, a step a call, as survey_feed's `find=`): the build's feeds (its surveys'), at
+  the stream type of its sample, newest streams first by id, up to 500 a call within the call's time, the next call
+  carrying on below the oldest stream read (a stream cut by the call's time counts as read, as for the survey). Each
+  stream is read to the survey's depth for a sample's stream (`SurveyFeedTool` as `FeedParts`: every part up to 20,
+  each part's head to `maxCharsPerStream`, then its windows further in where its records are a line each; records of
+  a JSON array, an object wrapping one, or an XML root written back in their container). Every record read is matched
+  whatever its source type (the build's scope ignored), read as the catalogue reads the build's records (its reading,
+  Data Splitter and string cut), each documented type's way evaluated as the check evaluates it. Each type's records
+  are counted by source type (the registry row the source type field's value matches, else `value '<v>'`), with the
+  streams holding them (the first 20) and up to 5 located (`[stream, part, record]`, found by halving the batch).
+  The result (`status: documented_searched`): `documented` (each type: `found` — in the build's source types, only
+  under another source type, moved there, or not yet — with `in_scope`, `elsewhere`, `moved`, and `near_misses` for one
+  not found), `search` (`streams_read_now`, `records_read_now`, `streams_read`, `records_read`, `streams_left` (at most
+  5,000 counted), `finished`, `stopped_by`), `hint` (what to tell the user: where each was found) and `next`
+  (`confirm=true`).
+* **Found in the build's source types**: its decision is `found` and its located records **join the build's
+  sample**: the catalogue reads them with the sample's streams (`CatalogueReading`, by `SampleStreamTexts.readRecords`;
+  one already within what was read of its stream isn't read twice), the recorded sample (`RecordedSample.streams`:
+  the translation's check) and the plan's `stepped` call (`step_sample stream_ids`) add the streams holding them. The
+  survey's pinned sample and its gate (`SampleGate`) are unchanged (as for `find=`, 2026-12-04).
+* **Found only under another source type** (a registry row): moved out of this group's catalogue and recorded on that
+  row (`documented_event_types` on the registry's row: `type_id`, `title`, `event_type` (proposed again), `found`
+  (`records`, `streams`), `locations`, `from_build`, `at`; kept by record_source_types), the hint telling the user
+  where it was found. A build of that row's group, at its first catalogue call, carries it in (`carried_from_registry`):
+  added to its catalogue, proposed, its located records joining its sample; carried once (one left out there isn't
+  carried in again). A value no registry row names is said, not moved; the type stays searched for here.
+* **Nothing found in a call**: the next call asks first "Search further for the documented event types not found
+  yet?" (with how far it has read): **Search further** carries on from where it stopped; **Stop searching** gives
+  `documented_stopped` with the near misses. A call that found something carries on unasked.
+* **Not found anywhere** (every stream read, or stopped; or no feed to search): the next call asks "Keep the
+  documented event types not found, or leave them out?" (all, or each), the form naming each type's first near miss:
+  the condition's field's values closest to the value expected (differing only in case, only in spaces or punctuation,
+  one holding the other, then by edits; a regex's or presence test's commonest values), or, where no record read has
+  the field, the nearest field names (`DocumentedMatches`, counted over every call's records). A near miss showing the
+  condition is wrong is for the agent to propose as a change instead.
+* **The plan** (`BuildFacts.documentedUnsettled`): while a documented type has no record in the sample (as last
+  checked) and the user hasn't settled it (kept, left out, found or moved; a search under way still shows), the
+  `catalogue` step is to do with that `why`, its call asking the form. A user who chose to keep or leave them out
+  isn't held up.
+
 **A source type group's catalogue** (2026-12-03, `GroupCatalogues`, `BuildCatalogueGroup`): an aggregated feed's notes
 hold one catalogue a group; a build works on its own group's (its registry's scope names the group), a group new to
 the feed starting empty (`carried` says so), the others there to compare with only. Consistency across groups is
@@ -6224,6 +6281,8 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
 
 * **Arguments**: `build` (required); `source` (the notes' source, else the build's name); `stream_ids`; `splitter`;
   `start_from` (`existing` or `draft`: the user's answer in the chat, only where no form could ask it);
+  `documented` (the user's answer in the chat about documented event types not in the sample, only where no form
+  could ask it: `search`, `keep`, `leave_out`, `further`, `stop`, or one each by TypeId);
   `reading` (a mapping's reading keys only: `input`, `root`, `record`, `xml_namespace`, `json_layout`,
   `json_fields`, `xml_fields`, `pairs`, `extract`, `nil_values`, `for_each` (each item a record); any other key, or a
   reading that doesn't parse, refused: how a source with no mapping yet is read);
@@ -6233,12 +6292,14 @@ catalogue by hand. Once started from it, every set's summary (and the listing's 
 * **Returns**: `status` (`listed`, `checked`, `needs_showing`, `needs_confirmation`, `needs_review`,
   `needs_choice` and `start_from_existing` (with `existing`, the pipeline described, and `routes` or `next`),
   `needs_placements` (2026-11-21: a set confirmed, the next one leaving an element the schema requires empty, with
-  `unplaced`), `confirmed`);
+  `unplaced`), `confirmed`, and the documented event types' `needs_documented_choice`, `documented_decided`,
+  `documented_searched`, `documented_stopped`, `documented_settled`);
   `catalogue`; listing: `evidence` (`fields`, `shapes`, `examples`, `seed`), and with a catalogue `check` and
   `listing`; proposals: `recorded`, `source_notes`, `refused`, `check`, `not_in_sample`, `listing` (no `table`:
   only confirm=true's result carries the set the user is shown, decided by the user 2026-11-23 after chats 187 to
   189, where qwen showed the check's table restyled and the confirmation's was shown after it); confirmation: `table` (and `review_id`), `confirmed_now`, `amendments` and `amended`, `check`; `read_with`,
-  `scope`, `survey`, `since_promoted`, `carried`, `other_groups`, `across_groups`, `ways_dropped`, `placed_before`;
+  `scope`, `survey`, `since_promoted`, `carried`, `carried_from_registry`, `other_groups`, `across_groups`,
+  `ways_dropped`, `placed_before`, `documented_unseen`, `documented`, `search`, `decided`;
   `hint`; `next` (`step: catalogue`, the call, then).
 * **Large, outside Stroom** (`CatalogueOutline`, 2026-11-20; case 68: 61k–93k): `not_in_sample` and `catalogue`
   counted (by status, TypeIds listed as they fit), the check's counts summed and `order` left out (problems, overlaps,

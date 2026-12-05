@@ -63,6 +63,10 @@ final class FakeBuildFacts implements BuildFacts {
     List<Long> staleRaw = List.of();
     // Why the catalogue is out of date (InputDigests), or null.
     String catalogueStale;
+    // Why documented event types the sample has no record of are unsettled (DocumentedTypes), or null.
+    String documentedUnsettled;
+    // The streams holding the records the documented search found (DocumentedTypes).
+    List<Long> documentedStreams = List.of();
     // Why a translation is out of date (InputDigests), or null; the XSLTs it was asked about.
     String translationStale;
     final List<String> translationsJudged = new ArrayList<>();
@@ -150,6 +154,16 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public Optional<String> catalogueStale(final String build) {
         return Optional.ofNullable(catalogueStale);
+    }
+
+    @Override
+    public Optional<String> documentedUnsettled(final String build, final List<Map<String, Object>> docs) {
+        return Optional.ofNullable(documentedUnsettled);
+    }
+
+    @Override
+    public List<Long> documentedStreams(final String build, final List<Map<String, Object>> docs) {
+        return documentedStreams;
     }
 
     @Override

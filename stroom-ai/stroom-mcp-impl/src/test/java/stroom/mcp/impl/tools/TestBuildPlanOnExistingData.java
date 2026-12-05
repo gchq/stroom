@@ -238,6 +238,18 @@ class TestBuildPlanOnExistingData {
     }
 
     @Test
+    void theStreamsHoldingTheRecordsTheDocumentedSearchFoundAreSteppedWithTheSample() {
+        // Decided by the user (2026-12-05): records of documented event types found further back in the feed join
+        // the build's sample, so stepping steps them.
+        surveyedFeed();
+        facts.survey = survey(true, null, List.of(5L), null, null);
+        facts.documentedStreams = List.of(2L, 5L);
+
+        assertThat(call(status())).isEqualTo(Map.of("tool", "step_sample", "arguments", Map.of("pipeline_uuid",
+                "ev", "stream_ids", List.of(5L, 2L))));
+    }
+
+    @Test
     void aNewSourcesSurveyOfItsOwnFeedKeepsIndexingToDo() {
         // Seen: onboarding surveyed its sample with the build, and the plan took it for an existing feed and skipped
         // indexing. sourceFeeds leaves the build's own feed out, so nothing makes this build one on existing data.
