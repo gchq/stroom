@@ -10,15 +10,15 @@ capabilities: [aggregated_feeds, source_types, mixed_envelopes, held_json, later
 # group's source type read only at the record's top); the SAP lines translated by the App group.
 setup: {from_case: 147}
 request: >
-  The SAP audit group of feed EVAL-147 is onboarded already. Now onboard the application's JSON log in the same feed
-  as a new group called "App", and index its events.
+  The SAP audit group of our mixed feed is onboarded already. Now onboard the application's JSON log in the same
+  feed as a new group called "App", and index its events.
 user_knows: >
-  The feed is EVAL-147. Each stream's parts are either the SAP security audit export (NUL-separated lines, already
-  onboarded as the SAP audit group) or the application's JSON log, one JSON object a line, its sourcetype app:json.
-  This build's group is called App and holds app:json only; the SAP records being passed over is expected, not
-  errors. In a JSON line: time is when it happened (UTC), action is login, logout or export, user is who did it,
-  client_ip where from, file the file exported. The system is the Acme application; the environment is Eval; the
-  device is app-01.
+  The feed is the one whose SAP audit group is promoted. Each stream's parts are either the SAP security audit export
+  (NUL-separated lines, already onboarded as the SAP audit group) or the application's JSON log, one JSON object a
+  line, its sourcetype app:json. This build's group is called App and holds app:json only; the SAP records being
+  passed over is expected, not errors. In a JSON line: time is when it happened (UTC), action is login, logout or
+  export, user is who did it, client_ip where from, file the file exported. The system is the Acme application; the
+  environment is Eval; the device is app-01.
 expected:
   records: 36
   event_types: [Authenticate, Export]

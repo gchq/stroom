@@ -148,6 +148,23 @@ class TestEvalCases {
     }
 
     @Test
+    void noCaseStartingFromAnotherNamesAFeed() {
+        // A case starting from another (setup: {from_case: 147}) runs on a feed of its own, which the harness names
+        // (EVAL-148 for the reference, EVAL-148-<stamp> for an agent) and gives the agent. Case 148 named the setup
+        // case's feed, EVAL-147, and an agent looked for it for 25 turns after its build was done.
+        final Pattern feedName = Pattern.compile("\\bEVAL-\\d+");
+        for (final String id : EvalCases.IDS) {
+            final Map<String, Object> evalCase = EvalCases.load(id);
+            if (EvalCases.setup(evalCase) == null) {
+                continue;
+            }
+            for (final String key : List.of("request", "user_knows")) {
+                assertThat(String.valueOf(evalCase.get(key))).as(id + " " + key).doesNotContainPattern(feedName);
+            }
+        }
+    }
+
+    @Test
     void noReferenceNamesADataLikeASelector() {
         // The tools refuse a data_name holding /, @, [, ( or * (decided 2026-12-01); cases 136, 140 and 142 named
         // the NetScaler's Group(s) so.
