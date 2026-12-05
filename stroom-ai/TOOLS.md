@@ -4654,7 +4654,9 @@ count, folders, role locations, warnings, processing after promotion, follow-on 
 but the answer is
 bound to it through `Consent.Request.boundTo`). `reviewed=true`, or an id
 for another layout, gets the review again (seen: `reviewed=true` on the first call, and the user approved a form whose
-layout was never shown). Any change of destinations changes the tree and so the id.
+layout was never shown). Any change of destinations changes the tree and so the id; a role's location is bound by
+where it goes, not by who settled it (`PromotionRoleRoots.rootsBound`: the same locations given keyed by role after
+the user chose them keep the id, though the layout then says "as given"; 2026-12-05, eval case 152 on Haiku).
 
 Where each document goes (`plan`):
 

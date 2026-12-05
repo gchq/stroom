@@ -47,6 +47,9 @@ class PromotionRoleRoots {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PromotionRoleRoots.class);
 
+    // How a settled location is said in what an approval is bound to.
+    private static final String SETTLED = "settled";
+
     // The last option of where a role goes: a folder the user types.
     private static final String OTHER_FOLDER = "another folder (type it)";
     // The most times the form of where each role goes is asked in a call, while an answer is no folder.
@@ -570,6 +573,19 @@ class PromotionRoleRoots {
         return "\n\nWhere each role goes (destinations keyed by the role change it):\n" + String.join("\n",
                 roots.stream().map(root -> "- " + root.role() + ": " + root.folder() + " (" + root.why() + ")")
                         .toList());
+    }
+
+    /// What an approval is bound to of each role's location: as [#rootsNote] says it, a location settled (given, or
+    /// chosen by the user) said alike whoever settled it, so the same locations given again keep the review id.
+    ///
+    /// @param roots Each role's root.
+    /// @return The note, or empty if there are no roles.
+    static String rootsBound(final List<RoleRoot> roots) {
+        return rootsNote(roots.stream()
+                .map(root -> root.toAsk()
+                        ? root
+                        : new RoleRoot(root.role(), root.root(), SETTLED, root.options(), false, root.folder()))
+                .toList());
     }
 
     /// A pipeline's stage, or null for one Stroom can't load (a choice then made without it, not a failure).

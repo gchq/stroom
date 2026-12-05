@@ -535,11 +535,15 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                                                             + guard.workspaceFolder() + "/"
                                                                             + PromotionWrites.BACKUPS,
                 UserTimeZones.preference(context));
-        final String laidOut = layout.promotionTree(plan, creating) + PromotionRoleRoots.rootsNote(roots)
-                               + PromotionLayout.warningsNote(layoutWarnings);
-        // Shown with the tidy-up's counts, bound to its items alone (found in review, 2026-11-18).
+        final String promotionTree = layout.promotionTree(plan, creating);
+        final String warningsNote = PromotionLayout.warningsNote(layoutWarnings);
+        final String laidOut = promotionTree + PromotionRoleRoots.rootsNote(roots) + warningsNote;
+        // Shown with the tidy-up's counts, bound to its items alone (found in review, 2026-11-18), and to where each
+        // role goes whoever settled it (eval case 152, 2026-12-05: the locations the user chose, given again keyed by
+        // role, changed "as the user chose" to "as given", and the review id with it).
         final String tree = laidOut + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, true);
-        final String bound = laidOut + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, false);
+        final String bound = promotionTree + PromotionRoleRoots.rootsBound(roots) + warningsNote
+                             + PromotionTidyUp.layoutNote(plan, testFeeds, tidy, false);
         // Everything the review shows, whether or not it is shown now: a layout shown in this chat and confirmed
         // there is taken without its review_id only where nothing it showed has changed since.
         final String feedFolder = placed.source() == null

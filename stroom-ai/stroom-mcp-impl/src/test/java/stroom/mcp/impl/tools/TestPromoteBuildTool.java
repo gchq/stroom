@@ -415,6 +415,26 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void theSameRoleLocationsGivenAgainKeepTheReviewId() {
+        // Seen in eval case 152 on Haiku (2026-12-05): the layout reviewed with the locations the user chose, then
+        // approved with the same locations given keyed by role: "as the user chose" became "as given", the review id
+        // changed, and the approval was refused for a layout no different.
+        final String own = abcFeed();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", own, "a2", own));
+        final Map<String, Object> chosen = docs.call(tool, user.context(), DocumentationWorld.args(args(Map.of(),
+                null)));
+        assertThat(String.valueOf(chosen.get("layout"))).contains("(as the user chose)");
+
+        final Map<String, Object> given = review(Map.of("Events", own, "Indexing", own));
+
+        assertThat(String.valueOf(given.get("layout"))).contains("(as given)");
+        assertThat(given.get("review_id")).isEqualTo(chosen.get("review_id"));
+        // Another location is another layout.
+        assertThat(review(Map.of("Indexing", "/Elastic Indices")).get("review_id"))
+                .isNotEqualTo(chosen.get("review_id"));
+    }
+
+    @Test
     void aFeedInAFolderNamedAfterItWithSiblingsKeepsItsRoleFolders() {
         final String own = abcFeed();
         world.add(FeedDoc.TYPE, "XYZ-FEED", world.folder("System/Feeds and Translations/ABC/XYZ-FEED").uuid, "xyz");
