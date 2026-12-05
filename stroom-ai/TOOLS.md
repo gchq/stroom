@@ -5995,7 +5995,7 @@ again) is checked once, kept with the reading:
   condition on the build's source type field, in any spelling (naming the field the survey recorded, and
   `survey_feed source_type_field=` to change it), but in a group of several source types, where it is allowed and
   said in `worth_a_look` (2026-12-04), as needed (its way's other conditions alone recognising more of the group's
-  records, or none left) or not; one a proposed event type doesn't need (its other conditions alone recognising the
+  records, or none left), kept where no checked record meets the way (nothing shows it isn't needed), or not; one a proposed event type doesn't need (its other conditions alone recognising the
   same records of the checked sample) is stripped as the proposal is recorded, said per event type in
   `source_type_conditions_stripped` (`CatalogueCheck.withoutRedundantSourceTypeConditions`, 2026-12-05); capture `names` not unique in the build or not as many
   as the regex's groups; a regex not in XPath's dialect (`XPathRegex.problem`: no lookaround) or over 500 characters;

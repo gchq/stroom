@@ -954,7 +954,7 @@ final class EvalScore {
     ///   one).
     /// - `no_condition_on_source_type_field`: no way of recognising an event type tests the scope's source type
     ///   field (`event>log_type` is `event.log_type` too), but in a group of several source types one the check's
-    ///   `worth_a_look` says is needed (`kept: needed`; one not needed is stripped as it is proposed).
+    ///   `worth_a_look` says it keeps (`kept: ...`; one not needed is stripped as it is proposed).
     /// - `recognised_two_ways`: each event type named, or at least so many, is recognised two or more ways.
     /// - `documentation_only`: each event type named, or at least so many, is from the documentation (`basis`
     ///   `documentation`) with no record in the sample.
@@ -1163,8 +1163,8 @@ final class EvalScore {
         return false;
     }
 
-    // Whether the catalogue's check says an event type's condition on the source type field is needed: its
-    // worth_a_look note on it, "kept: needed".
+    // Whether the catalogue's check keeps an event type's condition on the source type field: its worth_a_look note
+    // on it, "kept: needed" (or "kept: no checked record shows ...", where none shows it isn't).
     private static boolean neededSourceTypeCondition(final Map<String, Object> check, final String typeId) {
         if (check == null || !(check.get("worth_a_look") instanceof final List<?> notes)) {
             return false;
@@ -1173,7 +1173,7 @@ final class EvalScore {
                 .filter(Map.class::isInstance)
                 .map(Map.class::cast)
                 .anyMatch(note -> Objects.equals(typeId, note.get("type_id"))
-                                  && String.valueOf(note.get("problem")).contains("source type field, kept: needed"));
+                                  && String.valueOf(note.get("problem")).contains("source type field, kept:"));
     }
 
     // Whether a way of recognising the event type has a negated condition: not: true, or present: false.

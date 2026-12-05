@@ -677,6 +677,11 @@ public final class CatalogueCheck {
             }
             final Way without = new Way(others, way.names());
             final BitSet with = way(way);
+            if (with.isEmpty()) {
+                // No checked record of it (a documented type not in the sample, say): nothing shows it isn't needed.
+                return new SourceTypeNeed(false, way, head + "kept: no checked record shows whether it is needed in "
+                                                      + group);
+            }
             final BitSet alone = way(without);
             final boolean same = with.equals(alone) && possible(way).equals(possible(without));
             if (same) {

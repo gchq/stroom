@@ -869,6 +869,17 @@ class TestCatalogueCheck {
         assertThat(check.worthALookOf("Process-Security")).singleElement().asString()
                 .endsWith("kept: needed in this group of 2 source types, as its way has no other condition");
 
+        // A way no checked record meets (a documented type not in the sample, say) keeps it: nothing shows it isn't
+        // needed.
+        final EventType unseen = type("Process-Unseen", "Unseen", EventType.AGENT_KNOWLEDGE,
+                way(equalsTo("event.log_type", "Integration"), equalsTo("event.logger_name", "nowhere")));
+        final CatalogueCheck.Stripped none = CatalogueCheck.withoutRedundantSourceTypeConditions(catalogue(unseen),
+                sample, List.of("Process-Unseen"));
+        assertThat(none.said()).isEmpty();
+        assertThat(CatalogueCheck.check(catalogue(unseen), sample, null).worthALookOf("Process-Unseen"))
+                .singleElement().asString().endsWith("kept: no checked record shows whether it is needed in this "
+                                                     + "group of 2 source types");
+
         // Only the event types given; nothing in a group of one, where such a condition is refused.
         assertThat(CatalogueCheck.withoutRedundantSourceTypeConditions(catalogue, sample,
                 List.of("Process-Security")).said()).isEmpty();
