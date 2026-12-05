@@ -2388,6 +2388,120 @@ class TestEvalScore {
         return (List<String>) score.toMap().get("problems");
     }
 
+    @Test
+    void anElasticBuildsIndexAndTemplateFollowTheUsersExample() {
+        // In order, as a case's YAML gives them.
+        final Map<String, Object> settings = new LinkedHashMap<>();
+        settings.put("number_of_shards", 1);
+        settings.put("refresh_interval", "5s");
+        final Map<String, Object> evalCase = expecting(Map.of("elastic_index", Map.of("template", Map.of(
+                "from_example", true, "composed_of", List.of("ecs@mappings"), "priority", 200,
+                "settings", settings,
+                "field_style", Map.of("keyword", Map.of("ignore_above", 512))))));
+        final List<Map<String, Object>> docs = List.of(Map.of("type", "ElasticIndex", "name", "F - Index",
+                "index_name", "kestrel-v1"));
+        final List<EvalScore.Call> fromExample = List.of(
+                new EvalScore.Call("propose_index_template", "{}", "{\"agreed\":false,\"needs\":\"example_template\"}",
+                        false),
+                new EvalScore.Call("propose_index_template", "{\"example_template\":\"PUT ...\"}",
+                        "{\"agreed\":true,\"from_example\":[\"settings from the example\"]}", false));
+
+        // As the example: its components, priority and settings (nested or dotted), keywords in its style.
+        final EvalScore passing = new EvalScore("c");
+        passing.scoreElasticIndex(evalCase, "kestrel-v1", docs, List.of(agreedTemplate("kestrel-v1",
+                "{\"index_patterns\":[\"kestrel-v1\"],\"priority\":200,\"composed_of\":[\"ecs@mappings\"],"
+                + "\"template\":{\"settings\":{\"index\":{\"number_of_shards\":\"1\"},\"index.refresh_interval\":"
+                + "\"5s\"},\"mappings\":{\"properties\":{\"StreamId\":{\"type\":\"long\"},\"kestrel\":{\"properties\":"
+                + "{\"session\":{\"type\":\"keyword\",\"ignore_above\":512},\"text\":{\"type\":\"text\",\"fields\":"
+                + "{\"keyword\":{\"type\":\"keyword\",\"ignore_above\":256}}}}}}}}}")), fromExample);
+        assertThat((List<String>) passing.toMap().get("problems")).isEmpty();
+        assertThat((List<Map<String, Object>>) passing.toMap().get("index_checks"))
+                .extracting(check -> check.get("check"), check -> check.get("passed"))
+                .containsExactly(tuple("elastic index doc", true), tuple("no lucene index", true),
+                        tuple("template kept", true), tuple("template from the example", true),
+                        tuple("template for the index", true), tuple("composes ecs@mappings", true),
+                        tuple("priority", true), tuple("setting number_of_shards", true),
+                        tuple("setting refresh_interval", true),
+                        tuple("keyword fields styled {ignore_above=512}", true));
+
+        // The example's name and pattern kept, its settings and components dropped, keywords by default; built from
+        // the plan alone too; the Elastic Index doc for another index, and a Lucene index made.
+        final EvalScore failing = new EvalScore("c");
+        failing.scoreElasticIndex(evalCase, "kestrel-v1", List.of(Map.of("type", "ElasticIndex", "name", "F",
+                        "index_name", "other-v1"), Map.of("type", "Index", "name", "F-INDEX")),
+                List.of(agreedTemplate("kestrel-v1", "{\"index_patterns\":[\"osprey-vpn-v1*\"],\"priority\":100,"
+                                                     + "\"template\":{\"mappings\":{\"properties\":{\"kestrel\":"
+                                                     + "{\"properties\":{\"session\":{\"type\":\"keyword\"}}}}}}}")),
+                List.of(new EvalScore.Call("propose_index_template", "{\"without_example\":true}",
+                        "{\"agreed\":true,\"notes\":[]}", false)));
+        assertThat((List<String>) failing.toMap().get("problems")).containsExactly(
+                "elastic index doc: no Elastic Index doc in the build names index 'kestrel-v1' (they name "
+                + "[other-v1])",
+                "no lucene index: the build made Lucene index docs [F-INDEX]",
+                "template from the example: propose_index_template was called with without_example (calls [0]): a "
+                + "template from the field plan alone, not the user's example",
+                "template for the index: the template is 'kestrel-v1' for [osprey-vpn-v1*], not 'kestrel-v1' for "
+                + "[kestrel-v1]",
+                "composes ecs@mappings: the template composes [], not ecs@mappings",
+                "priority: the template's priority is 100, not 200",
+                "setting number_of_shards: the template's number_of_shards is null, not 1",
+                "setting refresh_interval: the template's refresh_interval is null, not 5s",
+                "keyword fields styled {ignore_above=512}: the template's keyword fields [kestrel.session] aren't "
+                + "mapped with {ignore_above=512}");
+    }
+
+    @Test
+    void anElasticBuildWithNoTemplateAgreedFromAnExampleIsSaidSo() {
+        final Map<String, Object> evalCase = expecting(Map.of("elastic_index", Map.of("template", Map.of(
+                "from_example", true, "field_style", Map.of("keyword", Map.of("ignore_above", 512))))));
+        final List<Map<String, Object>> docs = List.of(Map.of("type", "ElasticIndex", "name", "F",
+                "index_name", "kestrel-v1"));
+
+        // None kept for the index: one for another index doesn't count, and no example was ever built from.
+        final EvalScore none = new EvalScore("c");
+        none.scoreElasticIndex(evalCase, "kestrel-v1", docs, List.of(agreedTemplate("other-v1", "{}")), List.of(
+                new EvalScore.Call("propose_index_template", "{}", "{\"needs\":\"example_template\"}", false),
+                new EvalScore.Call("propose_index_template", "{\"example_template\":\"x\"}", "refused", true)));
+        assertThat((List<String>) none.toMap().get("problems")).containsExactly(
+                "template kept: no template agreed for index 'kestrel-v1' is kept with the build's pipelines",
+                "template from the example: no propose_index_template call built a template from an example");
+
+        // The user's own, kept with no request: nothing to read; and one mapping no keyword field itself.
+        final EvalScore own = new EvalScore("c");
+        own.scoreElasticIndex(evalCase, "kestrel-v1", docs, List.of(Map.of("index", "kestrel-v1", "dev_tools", "")),
+                List.of());
+        assertThat((List<String>) own.toMap().get("problems")).first().asString().isEqualTo(
+                "template kept: the template kept for index 'kestrel-v1' has no request (the user's own, not agreed "
+                + "through the tools)");
+        final EvalScore noKeywords = new EvalScore("c");
+        noKeywords.scoreElasticIndex(expecting(Map.of("elastic_index", Map.of("template", Map.of("field_style",
+                Map.of("keyword", Map.of("ignore_above", 512)))))), "kestrel-v1", docs, List.of(agreedTemplate(
+                "kestrel-v1", "{\"index_patterns\":[\"kestrel-v1\"],\"template\":{\"mappings\":{\"properties\":"
+                              + "{\"StreamId\":{\"type\":\"long\"}}}}}")), List.of());
+        assertThat((List<String>) noKeywords.toMap().get("problems")).containsExactly(
+                "keyword fields styled {ignore_above=512}: the template maps no keyword field itself");
+
+        // Not expected: nothing scored.
+        final EvalScore unasked = new EvalScore("c");
+        unasked.scoreElasticIndex(expecting(Map.of()), "kestrel-v1", List.of(), List.of(), List.of());
+        assertThat(unasked.toMap()).doesNotContainKey("index_checks");
+    }
+
+    @Test
+    void theFieldsATemplateMapsAreItsLeavesByDottedNameNotItsObjectsOrSubFields() {
+        final List<Map<String, Object>> fields = new ArrayList<>();
+        EvalScore.mappedFields(Map.of("a", Map.of("properties", Map.of("b", Map.of("type", "keyword"),
+                "c", Map.of("type", "text", "fields", Map.of("keyword", Map.of("type", "keyword"))))),
+                "d", Map.of("type", "long"), "e", Map.of("dynamic", true)), "", fields);
+        assertThat(fields).extracting(field -> field.get("name"), field -> field.get("type"))
+                .containsExactlyInAnyOrder(tuple("a.b", "keyword"), tuple("a.c", "text"), tuple("d", "long"));
+    }
+
+    // A template agreed and kept with a pipeline, for an index, its request made of the body given.
+    private static Map<String, Object> agreedTemplate(final String index, final String body) {
+        return Map.of("index", index, "dev_tools", "PUT _index_template/" + index + "\n" + body);
+    }
+
     private static Map<String, Object> expecting(final Map<String, Object> expected) {
         return Map.of("expected", expected);
     }

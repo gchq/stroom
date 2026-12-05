@@ -21,12 +21,15 @@ import stroom.ai.impl.tools.cef.CefPlan;
 import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.indexing.FeedIndexes;
+import stroom.ai.impl.tools.indexing.IndexTemplates;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.ai.impl.tools.instructions.InstructionRules;
 import stroom.ai.impl.tools.sample.SourceTypeRegistry;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.skills.SkillDoc;
 import stroom.ai.impl.workspace.Findings;
+import stroom.index.shared.LuceneIndexDoc;
+import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.util.json.JsonUtil;
 
 import org.w3c.dom.Document;
@@ -164,6 +167,11 @@ final class EvalScore {
     private static final String CONFIRMED = "confirmed";
     private static final String DOCUMENTATION = "documentation";
     private static final String DATA = "Data";
+    // The tool an Elasticsearch build's index template is proposed by ([#scoreElasticIndex]).
+    private static final String PROPOSE_INDEX_TEMPLATE = "propose_index_template";
+    // The key a mapped field's dotted name is kept under ([#mappedFields]), and the prefix of an index setting.
+    private static final String FIELD_NAME = "name";
+    private static final String INDEX_PREFIX = "index.";
 
     private final String caseId;
     private final List<String> problems = new ArrayList<>();
@@ -191,6 +199,9 @@ final class EvalScore {
     // The checks of a later build's run ([#scoreCalls], [#scoreNewVersion]), each with whether it passed: none for a
     // case that expects none.
     private final List<Map<String, Object>> runChecks = new ArrayList<>();
+    // The checks of an Elasticsearch build's index and index template ([#scoreElasticIndex]), each with whether it
+    // passed: none for a case that expects none.
+    private final List<Map<String, Object>> indexChecks = new ArrayList<>();
     // The share of the EventDetail values held in Data, over every event but the Unknown ones and by TypeId: null
     // for a case that expects neither typed paths nor a share.
     private Map<String, Object> dataShare;
@@ -1471,6 +1482,204 @@ final class EvalScore {
             problems.add(check + ": " + problem);
         }
         runChecks.add(made);
+    }
+
+    /// Scores an Elasticsearch build's index and its index template against the case's `expected.elastic_index`
+    /// (nothing for a case that doesn't give it):
+    ///
+    /// - the index: an Elastic Index doc of the build names the Elasticsearch index the user gave, and the build made
+    ///   no Lucene index doc;
+    /// - `template`: the template agreed for that index and kept with the build's indexing pipeline, read from its
+    ///   request (`dev_tools`); it is named and patterned for the index alone (`PUT _index_template/<index>`,
+    ///   `index_patterns: [<index>]`: never the example's name or pattern), and
+    ///   - `from_example: true`: some propose_index_template call built a template from an example (its result has
+    ///     `from_example`), and none was made with `without_example` (the template from the field plan alone);
+    ///   - `composed_of`: each component composed;
+    ///   - `priority`: its priority;
+    ///   - `settings`: each index setting, named with or without `index.`, as text;
+    ///   - `field_style`: for each type, every field of that type the template maps itself (not a sub-field) has
+    ///     these mapping parameters, and there is one at least.
+    ///
+    /// @param evalCase        The case.
+    /// @param indexName       The Elasticsearch index the user gave the build.
+    /// @param indexDocs       The build's index docs: each its `type`, `name` and, an Elastic Index doc, its
+    ///                        `index_name`.
+    /// @param agreedTemplates The agreed templates kept with the build's pipelines: each its `index` and
+    ///                        `dev_tools`.
+    /// @param calls           The build's calls, in the order made.
+    void scoreElasticIndex(final Map<String, Object> evalCase,
+                           final String indexName,
+                           final List<Map<String, Object>> indexDocs,
+                           final List<Map<String, Object>> agreedTemplates,
+                           final List<Call> calls) {
+        final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("elastic_index"));
+        if (expected.isEmpty()) {
+            return;
+        }
+        final List<Object> named = indexDocs.stream()
+                .filter(doc -> ElasticIndexDoc.TYPE.equals(doc.get("type")))
+                .map(doc -> doc.get("index_name"))
+                .toList();
+        indexCheck("elastic index doc", named.contains(indexName), "no Elastic Index doc in the build names index '"
+                                                                    + indexName + "' (they name " + named + ")");
+        final List<Object> lucene = indexDocs.stream()
+                .filter(doc -> LuceneIndexDoc.TYPE.equals(doc.get("type")))
+                .map(doc -> doc.get("name"))
+                .toList();
+        indexCheck("no lucene index", lucene.isEmpty(), "the build made Lucene index docs " + lucene);
+        final Map<String, Object> template = maps(expected.get("template"));
+        if (template.isEmpty()) {
+            return;
+        }
+        final Optional<Map<String, Object>> agreed = agreedTemplates.stream()
+                .filter(kept -> indexName.equals(kept.get("index")))
+                .reduce((first, second) -> second);
+        final String devTools = agreed.map(kept -> String.valueOf(kept.getOrDefault("dev_tools", "")))
+                .orElse("");
+        IndexTemplates.NamedTemplate parsed = null;
+        String unread = null;
+        if (devTools.isBlank()) {
+            unread = agreed.isEmpty()
+                    ? "no template agreed for index '" + indexName + "' is kept with the build's pipelines"
+                    : "the template kept for index '" + indexName + "' has no request (the user's own, not agreed "
+                      + "through the tools)";
+        } else {
+            try {
+                parsed = IndexTemplates.parseTemplate(devTools);
+            } catch (final IllegalArgumentException e) {
+                unread = "the kept template can't be read: " + e.getMessage();
+            }
+        }
+        indexCheck("template kept", parsed != null, unread);
+        if (Boolean.TRUE.equals(template.get("from_example"))) {
+            scoreFromExample(calls);
+        }
+        if (parsed == null) {
+            return;
+        }
+        final Map<String, Object> body = parsed.body();
+        final Object patterns = body.get("index_patterns");
+        indexCheck("template for the index", indexName.equals(parsed.name())
+                                             && List.of(indexName).equals(patterns),
+                "the template is '" + parsed.name() + "' for " + patterns + ", not '" + indexName + "' for ["
+                + indexName + "]");
+        final List<String> composed = strings(body.get("composed_of"));
+        for (final String component : strings(template.get("composed_of"))) {
+            indexCheck("composes " + component, composed.contains(component), "the template composes " + composed
+                                                                              + ", not " + component);
+        }
+        if (template.get("priority") != null) {
+            indexCheck("priority", String.valueOf(template.get("priority")).equals(String.valueOf(body.get(
+                    "priority"))), "the template's priority is " + body.get("priority") + ", not "
+                                   + template.get("priority"));
+        }
+        final Map<String, String> settings = indexSettings(maps(maps(body.get("template")).get("settings")));
+        maps(template.get("settings")).forEach((setting, value) -> indexCheck("setting " + setting,
+                String.valueOf(value).equals(settings.get(setting)), "the template's " + setting + " is "
+                                                                       + settings.get(setting) + ", not " + value));
+        final List<Map<String, Object>> fields = new ArrayList<>();
+        mappedFields(maps(maps(maps(body.get("template")).get("mappings")).get("properties")), "", fields);
+        maps(template.get("field_style")).forEach((type, style) -> scoreFieldStyle(type, maps(style), fields));
+    }
+
+    /// The fields an index template's mappings map itself, each its dotted `name` and its mapping (an object's
+    /// fields, not the object; not a field's sub-fields).
+    ///
+    /// @param properties A mapping's properties.
+    /// @param prefix     The dotted name of the object holding them, with its dot; empty at the root.
+    /// @param into       Where the fields go.
+    static void mappedFields(final Map<String, Object> properties,
+                             final String prefix,
+                             final List<Map<String, Object>> into) {
+        properties.forEach((name, value) -> {
+            final Map<String, Object> mapping = maps(value);
+            if (mapping.get("properties") instanceof final Map<?, ?> nested) {
+                mappedFields((Map<String, Object>) nested, prefix + name + ".", into);
+            } else if (mapping.get("type") != null) {
+                final Map<String, Object> field = new LinkedHashMap<>(mapping);
+                field.put(FIELD_NAME, prefix + name);
+                into.add(field);
+            }
+        });
+    }
+
+    // The template's index settings by name without `index.`, each as text: nested (`{index: {codec: ...}}`) or
+    // dotted (`index.codec`), as Elasticsearch takes both.
+    private static Map<String, String> indexSettings(final Map<String, Object> settings) {
+        final Map<String, String> flat = new LinkedHashMap<>();
+        flatten(settings, "", flat);
+        final Map<String, String> out = new LinkedHashMap<>();
+        flat.forEach((name, value) -> out.put(name.startsWith(INDEX_PREFIX)
+                ? name.substring(INDEX_PREFIX.length())
+                : name, value));
+        return out;
+    }
+
+    private static void flatten(final Map<String, Object> map, final String prefix, final Map<String, String> into) {
+        map.forEach((key, value) -> {
+            if (value instanceof final Map<?, ?> nested) {
+                flatten((Map<String, Object>) nested, prefix + key + ".", into);
+            } else {
+                into.put(prefix + key, String.valueOf(value));
+            }
+        });
+    }
+
+    // from_example: a template was built from an example, and none from the field plan alone.
+    private void scoreFromExample(final List<Call> calls) {
+        boolean fromExample = false;
+        final List<Integer> withoutExample = new ArrayList<>();
+        for (int i = 0; i < calls.size(); i++) {
+            final Call call = calls.get(i);
+            if (!PROPOSE_INDEX_TEMPLATE.equals(call.tool()) || call.error()) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(jsonMap(call.arguments()).get("without_example"))) {
+                withoutExample.add(i);
+            }
+            fromExample = fromExample || jsonMap(call.result()).containsKey("from_example");
+        }
+        indexCheck("template from the example", fromExample && withoutExample.isEmpty(), !withoutExample.isEmpty()
+                ? "propose_index_template was called with without_example (calls " + withoutExample + "): a template "
+                  + "from the field plan alone, not the user's example"
+                : "no propose_index_template call built a template from an example");
+    }
+
+    // field_style: every field of the type the template maps itself has the style's parameters, and one at least.
+    private void scoreFieldStyle(final String type,
+                                 final Map<String, Object> style,
+                                 final List<Map<String, Object>> fields) {
+        final List<Map<String, Object>> ofType = fields.stream().filter(field -> type.equals(field.get("type")))
+                .toList();
+        final List<String> unlike = ofType.stream()
+                .filter(field -> style.entrySet().stream().anyMatch(param -> !String.valueOf(param.getValue())
+                        .equals(String.valueOf(field.get(param.getKey())))))
+                .map(field -> String.valueOf(field.get(FIELD_NAME)))
+                .toList();
+        indexCheck(type + " fields styled " + style, !ofType.isEmpty() && unlike.isEmpty(), ofType.isEmpty()
+                ? "the template maps no " + type + " field itself"
+                : "the template's " + type + " fields " + unlike + " aren't mapped with " + style);
+    }
+
+    // A call's arguments or result as JSON, empty when they aren't.
+    private static Map<String, Object> jsonMap(final String json) {
+        try {
+            final Object read = JsonUtil.readValue(json, Map.class);
+            return maps(read);
+        } catch (final RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    private void indexCheck(final String check, final boolean passed, final String problem) {
+        final Map<String, Object> made = new LinkedHashMap<>();
+        made.put("check", check);
+        made.put("passed", passed);
+        if (!passed) {
+            made.put("problem", problem);
+            problems.add(check + ": " + problem);
+        }
+        indexChecks.add(made);
     }
 
     /// Scores the kind values a build's surveys reported against the case's `expected.survey_kinds`: `field`, the
@@ -3311,6 +3520,9 @@ final class EvalScore {
         }
         if (!runChecks.isEmpty()) {
             map.put("run_checks", List.copyOf(runChecks));
+        }
+        if (!indexChecks.isEmpty()) {
+            map.put("index_checks", List.copyOf(indexChecks));
         }
         if (dataShare != null) {
             map.put("typed_checks", List.copyOf(typedChecks));
