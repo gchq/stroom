@@ -188,8 +188,9 @@ class TestSurveyDoc {
                 "now");
         final String markdown = SurveyDoc.render(state);
 
-        assertThat(markdown).contains("| 1 | fields:action \\| action=login | 5 | 100.0% | 1 |")
-                .contains("Stream 4, part 0, record 0:").contains("{\"action\": \"login\", \"user\": \"a|b\"}");
+        assertThat(markdown).contains("| 1 | action=login; no other fields | 5 | 100.0% | 1 |")
+                .contains("1. `fields:action | action=login`: 4:0:0")
+                .contains("| {\"action\": \"login\", \"user\": \"a\\|b\"} |");
         final Map<String, Object> again = SurveyDoc.readState(markdown);
         assertThat(ToolJson.dumps(again)).isEqualTo(ToolJson.dumps(state));
         final Map<String, Map<String, Object>> more = new LinkedHashMap<>();
@@ -532,5 +533,159 @@ class TestSurveyDoc {
 
     private static Map<String, Object> location(final long stream, final int record) {
         return SampleProfiler.map("stream", stream, "part", 0, "record", record);
+    }
+
+    @Test
+    void eachExampleIsKeptOnceInTheSurveyState() {
+        // Seen in chat 211 (2026-12-05): every example written in the Examples section and again in the state.
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("fields:Operation,Workload | Operation=Send", shape(3, 7, "{\"Operation\": \"Send\", "
+                                                                             + "\"Workload\": \"unique-marker\"}", 4));
+        final String markdown = SurveyDoc.render(SurveyDoc.merge(null, result(List.of(7L), 3, false), shapes, 2,
+                "now"));
+
+        final String examples = markdown.substring(markdown.indexOf("## Examples"), markdown.indexOf("## Surveys"));
+        assertThat(examples).contains("1. `fields:Operation,Workload | Operation=Send`: 7:0:4")
+                .doesNotContain("unique-marker");
+        final String state = markdown.substring(markdown.indexOf("## Survey state"));
+        assertThat(state).contains("unique-marker");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anExamplesLongFreeTextValuesAreCutAndItsStructuredDataKeptWhole() {
+        final String body = "<div><p>The vendor says the invoice was paid on the third, but our ledger shows it is "
+                            + "still outstanding and needs chasing.</p></div>";
+        final String held = "{\"logger_name\": \"com.example.Service\", \"note\": \"a b c d e f g h i j k l m n "
+                            + "o p q r s t u v w x y z\"}";
+        final String windowsXml = "<Event><System><EventID>4624</EventID><Computer>host.example</Computer>"
+                                  + "<Channel>Security</Channel></System><EventData><Data Name=\"a\">1</Data>"
+                                  + "</EventData></Event>";
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("Operation", "MessageSent");
+        record.put("event", SampleProfiler.map("Body", SampleProfiler.map("Content", body), "Held", held,
+                "Xml", windowsXml, "Short", "a short note of six words"));
+        final String text = ToolJson.dumps(record);
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("fields:Operation | Operation=MessageSent", shape(1, 7, text, 0));
+
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(7L), 1, false), shapes, 2, "now");
+        final Map<String, Object> example = ((List<Map<String, Object>>) ((Map<String, Object>)
+                ((Map<String, Object>) state.get("shapes")).get("fields:Operation | Operation=MessageSent"))
+                .get("examples")).getFirst();
+        final String kept = (String) example.get("text");
+
+        assertThat(example).containsEntry(SurveyDoc.VALUES_CUT, 1);
+        assertThat(kept).doesNotContain("outstanding")
+                .contains("\"Content\": \"<div><p>The vendor says … [cut from " + body.length() + " characters]\"")
+                .contains(ToolJson.dumps(held)).contains(ToolJson.dumps(windowsXml))
+                .contains("a short note of six words");
+        assertThat(ToolJson.loads(kept)).isInstanceOf(Map.class);
+        assertThat(SurveyDoc.render(state)).doesNotContain("outstanding");
+
+        // The same record read again by a later call is not kept twice, its cut example the record's.
+        SurveyDoc.merge(state, result(List.of(8L), 1, false), shapes, 2, "later");
+        assertThat((List<?>) ((Map<String, Object>) ((Map<String, Object>) state.get("shapes"))
+                .get("fields:Operation | Operation=MessageSent")).get("examples")).hasSize(1);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anExampleKeptWholeBeforeIsCutAtTheNextSurvey() {
+        final String text = "{\"Subject\": \"" + "word ".repeat(30).strip() + "\"}";
+        final Map<String, Object> earlier = SurveyDoc.merge(null, result(List.of(1L), 1, false), Map.of(), 2, "now");
+        ((Map<String, Object>) earlier.get("shapes")).put("fields:Subject", shape(1, 1, text, 0));
+
+        SurveyDoc.merge(earlier, result(List.of(2L), 0, false), Map.of(), 2, "later");
+
+        final Map<String, Object> example = ((List<Map<String, Object>>) ((Map<String, Object>)
+                ((Map<String, Object>) earlier.get("shapes")).get("fields:Subject")).get("examples")).getFirst();
+        assertThat((String) example.get("text")).isEqualTo("{\"Subject\": \"word word word word word… [cut from 149 "
+                                                             + "characters]\"}");
+        assertThat(example).containsEntry("location", location(1, 0));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void kindsKeptByAFieldWhoseValuesAreEachARecordsOwnAreMergedIntoOne() {
+        // A survey kept before 2026-12-05: a per-message id signed with the operation, a kind a message.
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("fields:Operation,event.MessageId | Operation=Send", shape(20, 1, "{\"Operation\": \"Send\"}",
+                0));
+        for (int i = 0; i < 70; i++) {
+            shapes.put("fields:Operation,event.MessageId | Operation=MessageSent, event.MessageId=m" + i,
+                    shape(1, 1 + i % 2, "{\"Operation\": \"MessageSent\", \"event\": {\"MessageId\": \"m" + i
+                                        + "\"}}", i + 1));
+        }
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L, 2L), 90, false), shapes, 2, "now");
+
+        final Map<String, Object> kept = (Map<String, Object>) state.get("shapes");
+        assertThat(kept.keySet()).containsExactly("fields:Operation,event.MessageId | Operation=Send",
+                "fields:Operation,event.MessageId | Operation=MessageSent");
+        final Map<String, Object> sent = (Map<String, Object>) kept.get(
+                "fields:Operation,event.MessageId | Operation=MessageSent");
+        assertThat(sent).containsEntry("count", 70L).containsEntry("streams", List.of(1L, 2L));
+        assertThat((List<?>) sent.get("examples")).hasSize(2);
+        assertThat(state).containsEntry(SurveyDoc.NOT_KINDS, List.of("event.MessageId"));
+        assertThat(SurveyDoc.render(state)).doesNotContain("event.MessageId`, ");
+
+        // A later call's own (already merged) keeps them kept.
+        final Map<String, Object> later = new LinkedHashMap<>(result(List.of(3L), 1, false));
+        later.put(SurveyDoc.NOT_KINDS, List.of("event.MessageId"));
+        SurveyDoc.merge(state, later, Map.of("fields:Operation,event.MessageId | Operation=MessageSent",
+                shape(1, 3, "{\"Operation\": \"MessageSent\", \"event\": {\"MessageId\": \"x\"}}", 0)), 2,
+                "later");
+        assertThat(((Map<String, Object>) state.get("shapes")).keySet()).hasSize(2);
+    }
+
+    @Test
+    void aKindFieldWithFewValuesIsNotTakenForOneOfEachRecordsOwn() {
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 30; i++) {
+            shapes.put("fields:event_id | event_id=" + (4600 + i), shape(3, 1, "{\"event_id\": " + (4600 + i) + "}",
+                    i));
+        }
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 90, false), shapes, 2, "now");
+
+        assertThat((Map<?, ?>) state.get("shapes")).hasSize(30);
+        assertThat(state).doesNotContainKey(SurveyDoc.NOT_KINDS);
+    }
+
+    @Test
+    void theShapeColumnShowsWhatTellsTheKindsApartFirst() {
+        // Seen in chat 211 (2026-12-05): every Shape cell the same first 90 characters of the keys.
+        final String keys = "fields:ClientIP,CreationTime,Id,Operation,OrganizationId,RecordType,UserId,UserKey,"
+                            + "UserType,Version,Workload";
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put(keys + ",event.Folders | Operation=MailItemsAccessed", shape(5, 1, "{}", 0));
+        shapes.put(keys + ",event.Subject | Operation=Send", shape(4, 1, "{}", 1));
+        shapes.put(keys + ",AppAccessContext.ClientAppId,event.Subject | Operation=Send", shape(3, 1, "{}", 2));
+
+        final String markdown = SurveyDoc.render(SurveyDoc.merge(null, result(List.of(1L), 12, false), shapes, 2,
+                "now"));
+
+        assertThat(markdown).contains("| 1 | Operation=MailItemsAccessed; +event.Folders | 5 |")
+                .contains("| 2 | Operation=Send; +event.Subject | 4 |")
+                .contains("| 3 | Operation=Send; +AppAccessContext.ClientAppId,event.Subject | 3 |");
+    }
+
+    @Test
+    void aSurveyWithinABuildsSourceTypesSaysItsKindsAreThoseSourceTypesOnly() {
+        // Seen in chat 211 (2026-12-05): "Kinds of event found in feed ... the feed looks covered", over the kinds of
+        // the build's group, 41% of the records read.
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        shapes.put("fields:Operation,Workload | Operation=Send", shape(40, 1, "{}", 0));
+        final Map<String, Object> state = SurveyDoc.merge(null, result(List.of(1L), 100, true), shapes, 2, "now");
+        state.put(SourceTypeProfiles.STATE_KEY, SampleProfiler.map(SourceTypeProfiles.FIELD, "Workload",
+                SourceTypeProfiles.SCOPE, SampleProfiler.map("build", "b1", "source_types", List.of("Mail", "Chat"))));
+
+        final String markdown = SurveyDoc.render(state);
+
+        assertThat(markdown).contains("Kinds of event found in feed **SRC** (json array) for build 'b1', in the "
+                                      + "records of its source types (Chat, Mail) only: 1 from 40 of the 100 "
+                                      + "records read in 1 streams")
+                .contains("these source types look covered")
+                .contains("The other 60 records read (60.0%) are of other source types")
+                .doesNotContain("the feed looks covered");
     }
 }

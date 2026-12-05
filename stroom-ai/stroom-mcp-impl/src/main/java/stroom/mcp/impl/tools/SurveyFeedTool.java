@@ -927,6 +927,10 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                     : ""));
         }
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
+        // Fields an earlier call found no kind fields (each record's own values): records aren't signed by them.
+        shapes.notKinds(state == null
+                ? null
+                : JsonValues.strings(state.get(SurveyDoc.NOT_KINDS)));
         // The heads of the first streams picked (spread over the feed's life), read to choose the source type and
         // kind fields, each read once: the survey reads on from them.
         final Map<Long, RawHead> peeked = new LinkedHashMap<>();
@@ -1149,6 +1153,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         } else if (build == null) {
             noteAggregated(result, feed, heads);
         }
+        noteNotKinds(result, shapes);
         final Map<String, Object> keptResult = keep(context, kept, result, shapes.shapes());
         if (sources.decision() != null) {
             // Kept with the survey now: the answer held in the build's record until then is dropped.
@@ -2422,6 +2427,9 @@ class SurveyFeedTool extends AbstractBuiltInTool {
         }
         known.removeAll(surveyed.dropped());
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
+        shapes.notKinds(state == null
+                ? null
+                : JsonValues.strings(state.get(SurveyDoc.NOT_KINDS)));
         if (!surveyed.kinds().isEmpty() && !SurveyDoc.withinSourceTypes(surveyed.kinds())) {
             shapes.useKindFields(JsonValues.strings(surveyed.kinds().get("fields")));
         }
@@ -2469,6 +2477,7 @@ class SurveyFeedTool extends AbstractBuiltInTool {
                 counts);
         result.put(FIND_ARG, found);
         result.put("hint", findHint(feed, build, search, reading, found));
+        noteNotKinds(result, shapes);
         final Map<String, Object> kept = keep(context, new SurveyRecords(build, surveyed.record(), state,
                 request.examples(), null), result, shapes.shapes());
         return withSourcesSaid(kept, build, feed);
@@ -4881,6 +4890,14 @@ class SurveyFeedTool extends AbstractBuiltInTool {
     }
 
     // Writes the survey into the build's survey doc (creating it the first time).
+    // The fields named like kind fields the call found no kind fields (their values each a record's own), kept with
+    // the survey so later calls don't sign records by them either; none said when there are none.
+    private static void noteNotKinds(final Map<String, Object> result, final Shapes shapes) {
+        if (!shapes.notKinds().isEmpty()) {
+            result.put(SurveyDoc.NOT_KINDS, shapes.notKinds());
+        }
+    }
+
     private Map<String, Object> keep(final ToolCallContext context,
                                      final SurveyRecords kept,
                                      final Map<String, Object> result,

@@ -58,6 +58,9 @@ public final class KindFields {
     static final int FEW_VALUES = 64;
     /// The records a field must have values in, each a value of its own, to read as an identifier rather than kinds.
     static final int EACH_ONCE_RECORDS = 5;
+    /// The records a field taken by its name as a kind field must have values in, nearly each a value of its own, to
+    /// read as an identifier rather than kinds ([#valuesPerRecord]).
+    static final int PER_RECORD_RECORDS = 50;
     // The longest a kind value is, and the most words it has: kinds are codes or short phrases, not sentences.
     private static final int MAX_LENGTH = 40;
     private static final int MAX_WORDS = 3;
@@ -286,6 +289,31 @@ public final class KindFields {
     /// @return Why its values aren't kinds; empty when they may be.
     public static Optional<String> messagesNotKinds(final String field, final Collection<String> values) {
         return messagesConcern(field, values).map(Concern::said);
+    }
+
+    /// Whether a value of a field taken by its name as one that tells kinds apart (by [Shapes], where no kind field
+    /// was chosen) is a record's own rather than a kind: an address, an identifier (a UUID, a long hex number), a time
+    /// or a number of 10 to 13 digits (an epoch time, an identifier), as [#choose] refuses them in a field named like
+    /// a kind field. Seen in chat 211 (2026-12-05): a per-message id beside the operation, a 13-digit number a record,
+    /// made every message a kind of its own.
+    ///
+    /// @param value A value, or null.
+    /// @return True if it is a record's own.
+    public static boolean ownValue(final String value) {
+        return value != null && (ADDRESS.matcher(value).find() || TIME.matcher(value).find());
+    }
+
+    /// Whether a field's values over the records read are each a record's own (an identifier, a counter) rather than
+    /// kinds of event, by how many there are, whatever they look like: nearly one a record (nine in ten or more) over
+    /// at least [#PER_RECORD_RECORDS] records, or more than [#FEW_VALUES] values in fewer than twice as many records.
+    /// A few dozen records each of another kind (an excerpt's first Windows event ids) are not enough to say so.
+    ///
+    /// @param records  The records with a value in the field.
+    /// @param distinct How many different values they hold.
+    /// @return True if the values are each a record's own.
+    public static boolean valuesPerRecord(final long records, final long distinct) {
+        return records >= PER_RECORD_RECORDS && distinct * 10L >= records * 9L
+               || distinct > FEW_VALUES && distinct * 2L > records;
     }
 
     /// @param value A value.

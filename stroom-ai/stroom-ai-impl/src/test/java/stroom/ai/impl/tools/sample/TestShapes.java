@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -661,5 +662,93 @@ class TestShapes {
                 .containsExactly(Map.of("stream", 1L, "part", 0, "record", 10),
                         Map.of("stream", 2L, "part", 0, "record", 10),
                         Map.of("stream", 3L, "part", 0, "record", 10));
+    }
+
+    @Test
+    void aFieldNamedLikeAKindFieldHoldingARecordsOwnNumberIsNoKind() {
+        // Seen in chat 211 (2026-12-05): a per-message id beside the operation, a 13-digit number a record, taken by
+        // its name as a kind field, so every message was a kind of its own (252 of 266 kinds one record each).
+        final Shapes shapes = shapesOf(RecordSplitter.split(auditLines("MessageId", i -> String.valueOf(
+                6_100_214_132_535L + 7_919L * i))), List.of());
+
+        assertThat(counts(shapes)).hasSize(3)
+                .containsValues(80, 15, 5);
+        assertThat(shapes.shapes().keySet()).noneMatch(signature -> signature.contains("MessageId="))
+                .anyMatch(signature -> signature.endsWith("| Operation=MessageSent"));
+    }
+
+    @Test
+    void aFieldNamedLikeAKindFieldWhoseValuesAreNearlyEachRecordsOwnIsNoKind() {
+        // Values a record's own by how many there are, whatever they look like: the shapes signed by them before
+        // that showed are merged into one.
+        final Shapes shapes = shapesOf(RecordSplitter.split(auditLines("MessageId", i -> "msg-" + i)), List.of());
+
+        assertThat(counts(shapes)).hasSize(3)
+                .containsValues(80, 15, 5);
+        assertThat(shapes.notKinds()).containsExactly("event.MessageId");
+        final Map<String, Object> sent = shapes.shapes().entrySet().stream()
+                .filter(entry -> entry.getKey().endsWith("| Operation=MessageSent"))
+                .findFirst()
+                .orElseThrow()
+                .getValue();
+        assertThat((List<?>) sent.get("examples")).hasSize(2);
+        assertThat(sent.get("streams")).isEqualTo(List.of(1L));
+    }
+
+    @Test
+    void aFieldNamedLikeAKindFieldKeptAsNoKindSignsNoLaterSurvey() {
+        final Shapes shapes = new Shapes(List.of(), 2);
+        shapes.notKinds(List.of("event.MessageId"));
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(auditLines("MessageId", i -> "msg-" + i));
+
+        assertThat(shapes.signature(chunk, 0)).doesNotContain("MessageId=").endsWith("| Operation=MessageSent");
+        assertThat(Shapes.withoutPairs("fields:Operation,event.MessageId | Operation=MessageSent, "
+                                       + "event.MessageId=msg-1", Set.of("event.MessageId")))
+                .isEqualTo("fields:Operation,event.MessageId | Operation=MessageSent");
+        assertThat(Shapes.withoutPairs("fields:event.MessageId,message | event.MessageId=7 > message: text:x",
+                Set.of("event.MessageId"))).isEqualTo("fields:event.MessageId,message > message: text:x");
+        assertThat(Shapes.withoutPairs("row:MessageId=7", Set.of("MessageId"))).isEqualTo(
+                "row:MessageId=7");
+    }
+
+    @Test
+    void aKindFieldWhoseFirstFewRecordsEachShowAnotherKindStaysAKindField() {
+        // Thirty records of thirty event ids: too few to say the values are each a record's own.
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            lines.add("{\"event_id\": " + (4600 + i) + ", \"user\": \"u" + i + "\"}");
+        }
+        final Shapes shapes = shapesOf(String.join("\n", lines) + "\n");
+
+        assertThat(counts(shapes)).hasSize(30);
+        assertThat(shapes.notKinds()).isEmpty();
+    }
+
+    // Audit records as JSON lines: 80 messages sent, each with an id of its own (made by `id`) and a message body,
+    // then 15 mails sent and 5 moved.
+    private static String auditLines(final String idField, final IntFunction<String> id) {
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            final String operation = i < 80
+                    ? "MessageSent"
+                    : i < 95
+                            ? "Send"
+                            : "MoveToDeletedItems";
+            final Map<String, Object> event = new LinkedHashMap<>();
+            if (i < 80) {
+                event.put(idField, id.apply(i));
+                event.put("Body", Map.of("Content", "<div><p>Message number " + i + " says the invoice was paid on "
+                                                    + "the third, but the ledger shows it outstanding.</p></div>"));
+            } else {
+                event.put("Subject", "s" + i);
+            }
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("Id", "id" + i);
+            record.put("Operation", operation);
+            record.put("Workload", "W");
+            record.put("event", event);
+            lines.add(ToolJson.dumps(record));
+        }
+        return String.join("\n", lines) + "\n";
     }
 }

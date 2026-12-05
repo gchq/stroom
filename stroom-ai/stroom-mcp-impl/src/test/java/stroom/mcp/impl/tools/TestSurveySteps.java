@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.Shapes;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
@@ -176,6 +177,35 @@ class TestSurveySteps {
     }
 
     // Thirty shapes, each first seen in stream 300 + i, and held by stream 100 + i too.
+    @Test
+    void recordsWithAnIdOfTheirOwnBesideTheKindAreSteppedAsTheirKindNotEachOne() {
+        // Seen in chat 211 (2026-12-05): 250 of the 296 records stepped were messages sent, each its own kind by its
+        // message id. Signed as the survey signs them, the messages are one kind, stepped as each other kind is.
+        final Shapes shapes = new Shapes(List.of(), 2);
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 120; i++) {
+            final String operation = i % 10 < 8
+                    ? "MessageSent"
+                    : i % 10 == 8
+                            ? "Send"
+                            : "MoveToDeletedItems";
+            lines.add("{\"Operation\": \"" + operation + "\", \"event\": {\"MessageId\": \""
+                      + (6_100_214_132_535L + 7_919L * i) + "\"}}");
+        }
+        final RecordSplitter.Chunk chunk = RecordSplitter.split(String.join("\n", lines) + "\n");
+        for (int i = 0; i < chunk.records().size(); i++) {
+            shapes.add(chunk, i, 1L + i % 2, 0, 0);
+        }
+        final Map<String, Object> state = SurveyDoc.merge(null, new LinkedHashMap<>(Map.of("feed", "F",
+                "format", "json lines", "streams_read", List.of(1L, 2L), "records_read", 120)), shapes.shapes(), 2,
+                "now");
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state), null, SurveySteps.MOST_RECORDS, null);
+
+        assertThat(plan.shapes()).isEqualTo(3);
+        assertThat(plan.locations()).hasSize(6);
+    }
+
     private static Map<String, Object> thirtyShapes() {
         final Map<String, Object> shapes = new LinkedHashMap<>();
         for (int i = 0; i < 30; i++) {

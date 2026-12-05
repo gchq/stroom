@@ -21,13 +21,16 @@ import stroom.ai.impl.tools.generation.PairScanner;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -111,6 +114,11 @@ public final class Shapes {
     // The part last signed on the adding thread, and its kind fields (kindFieldsFor).
     private RecordSplitter.Chunk kindsChunk;
     private List<String> kindsOfChunk;
+    // The fields taken by their names as kind fields (no kind field chosen) whose values turned out each a record's
+    // own (KindFields#valuesPerRecord): no longer signed by. Read by the survey's workers as they sign records.
+    private final Set<String> notKinds = ConcurrentHashMap.newKeySet();
+    // The values of each field taken by its name as a kind field, as the records were added (on the adding thread).
+    private final Map<String, NamedValues> namedValues = new HashMap<>();
     // Told of every record added (the source type profiles), or null.
     private RecordObserver observer;
     // The records that make shapes (a build's scope), or null for every one.
@@ -405,16 +413,21 @@ public final class Shapes {
         final List<String> keys = new ArrayList<>(parsed.keySet());
         keys.sort(ToolText::compare);
         final List<String> naming = new ArrayList<>();
+        // A field taken by its name whose value is a record's own (an id, a time) names no kind: left out, though
+        // its message is read as if it were there (as a shape signed by it before is merged: withoutPairs).
+        boolean ownLeftOut = false;
         for (final String key : keys) {
             final Object value = parsed.get(key);
-            final boolean kindField = depth == 0 && kinds != null
+            final boolean chosen = depth == 0 && kinds != null;
+            final boolean kindField = chosen
                     ? kinds.contains(key)
                     : ToolText.search(NAMING, lastPart(key));
-            if (kindField
-                && (value instanceof String || value instanceof Long || value instanceof Integer
-                    || value instanceof BigInteger || value instanceof Boolean)
-                && ToolText.len(ToolText.str(value)) <= 60) {
-                naming.add(key + "=" + ToolText.str(value));
+            if (kindField && namingValue(value)) {
+                if (!chosen && (depth == 0 && notKinds.contains(key) || KindFields.ownValue(ToolText.str(value)))) {
+                    ownLeftOut = true;
+                } else {
+                    naming.add(key + "=" + ToolText.str(value));
+                }
             }
         }
         if (depth == 0 && kinds != null) {
@@ -439,7 +452,7 @@ public final class Shapes {
                 break;
             }
         }
-        boolean drain = naming.isEmpty();
+        boolean drain = naming.isEmpty() && !ownLeftOut;
         if (message == null) {
             // Free text under another name: seen in production, Secret Server's audit detail in a Windows event's
             // Data, every record alike but for the kind of event inside it. Read for naming pairs only.
@@ -459,6 +472,13 @@ public final class Shapes {
             }
         }
         return signature;
+    }
+
+    // A value a record is signed by, as a kind field's: a scalar of at most 60 characters.
+    private static boolean namingValue(final Object value) {
+        return (value instanceof String || value instanceof Long || value instanceof Integer
+                || value instanceof BigInteger || value instanceof Boolean)
+               && ToolText.len(ToolText.str(value)) <= 60;
     }
 
     // A value that reads as a sentence or message rather than a code or name.
@@ -561,36 +581,138 @@ public final class Shapes {
 
     // A text template widened: rename the shapes that end in it (a message inside a record ends its signature),
     // merging into a shape that already has the new name.
-    @SuppressWarnings("unchecked")
     private void rename(final String old, final String renamed) {
         for (final String key : new ArrayList<>(shapes.keySet())) {
             if (!key.endsWith(old)) {
                 continue;
             }
-            final Map<String, Object> shape = shapes.remove(key);
-            final String name = key.substring(0, key.length() - old.length()) + renamed;
-            final Map<String, Object> into = shapes.get(name);
-            if (into == null) {
-                final Map<String, Object> moved = new LinkedHashMap<>(shape);
-                moved.put("signature", name);
-                shapes.put(name, moved);
-                continue;
+            moveShape(key, key.substring(0, key.length() - old.length()) + renamed);
+        }
+    }
+
+    // A shape given another signature, merged into a shape that already has it: counts add up, streams, source type
+    // values and locations are joined, and examples are kept up to the most.
+    @SuppressWarnings("unchecked")
+    private void moveShape(final String key, final String name) {
+        final Map<String, Object> shape = shapes.remove(key);
+        final Map<String, Object> into = shapes.get(name);
+        if (into == null) {
+            final Map<String, Object> moved = new LinkedHashMap<>(shape);
+            moved.put("signature", name);
+            shapes.put(name, moved);
+            return;
+        }
+        into.put("count", (int) into.get("count") + (int) shape.get("count"));
+        into.put("known", (boolean) into.get("known") || (boolean) shape.get("known"));
+        final List<Long> streams = (List<Long>) into.get("streams");
+        final List<Map<String, Object>> locations = (List<Map<String, Object>>) into.get(LOCATIONS);
+        for (final Map<String, Object> location : (List<Map<String, Object>>) shape.getOrDefault(LOCATIONS,
+                List.of())) {
+            if (locations.size() < LOCATIONS_A_SHAPE && !streams.contains((Long) location.get("stream"))) {
+                locations.add(location);
             }
-            into.put("count", (int) into.get("count") + (int) shape.get("count"));
-            into.put("known", (boolean) into.get("known") || (boolean) shape.get("known"));
-            final List<Long> streams = (List<Long>) into.get("streams");
-            for (final Long stream : (List<Long>) shape.get("streams")) {
-                if (!streams.contains(stream)) {
-                    streams.add(stream);
+        }
+        for (final Long stream : (List<Long>) shape.get("streams")) {
+            if (!streams.contains(stream)) {
+                streams.add(stream);
+            }
+        }
+        for (final String value : (List<String>) shape.getOrDefault(SOURCE_VALUES, List.of())) {
+            into.put(SOURCE_VALUES, SourceTypeScope.withValue((List<String>) into.get(SOURCE_VALUES), value));
+        }
+        final List<Map<String, Object>> kept = new ArrayList<>((List<Map<String, Object>>) into.get("examples"));
+        kept.addAll((List<Map<String, Object>>) shape.get("examples"));
+        into.put("examples", new ArrayList<>(kept.subList(0, Math.min(examples, kept.size()))));
+    }
+
+    // Counts the values of the fields a structured record is signed by for their names (no kind field chosen for its
+    // part), its own fields only: a field whose values turn out each a record's own (KindFields#valuesPerRecord) is
+    // no kind field from then on, and the shapes signed by it so far are merged. Returns true if one turned out so.
+    private boolean countNamed(final RecordSplitter.Chunk chunk, final int index) {
+        final Map<String, Object> parsed = chunk.parsedAt(index);
+        if (kindsOfChunk != null || parsed == null || RecordSplitter.DELIMITED.equals(chunk.format())
+            || !chunk.namingColumns().isEmpty()) {
+            return false;
+        }
+        final Set<String> found = new TreeSet<>();
+        parsed.forEach((key, value) -> {
+            if (!notKinds.contains(key) && ToolText.search(NAMING, lastPart(key)) && namingValue(value)
+                && !KindFields.ownValue(ToolText.str(value))) {
+                final NamedValues values = namedValues.computeIfAbsent(key, k -> new NamedValues());
+                values.add(ToolText.str(value));
+                if (KindFields.valuesPerRecord(values.records, values.distinct.size())) {
+                    found.add(key);
                 }
             }
-            for (final String value : (List<String>) shape.getOrDefault(SOURCE_VALUES, List.of())) {
-                into.put(SOURCE_VALUES, SourceTypeScope.withValue((List<String>) into.get(SOURCE_VALUES), value));
-            }
-            final List<Map<String, Object>> kept = new ArrayList<>((List<Map<String, Object>>) into.get("examples"));
-            kept.addAll((List<Map<String, Object>>) shape.get("examples"));
-            into.put("examples", new ArrayList<>(kept.subList(0, Math.min(examples, kept.size()))));
+        });
+        if (found.isEmpty()) {
+            return false;
         }
+        notKinds.addAll(found);
+        found.forEach(namedValues::remove);
+        for (final String key : new ArrayList<>(shapes.keySet())) {
+            final String without = withoutPairs(key, found);
+            if (!without.equals(key)) {
+                moveShape(key, without);
+            }
+        }
+        return true;
+    }
+
+    /// Takes these fields as no kind fields from now on, as an earlier survey found them ([#notKinds()]): a record is
+    /// signed by none of their values where it is signed by the names of its fields.
+    ///
+    /// @param fields Fields, as the records spell them (null for none).
+    public void notKinds(final Collection<String> fields) {
+        if (fields != null) {
+            notKinds.addAll(fields);
+        }
+    }
+
+    /// @return The fields named like kind fields whose values turned out each a record's own (an id, a counter), so
+    /// records are no longer signed by them, sorted.
+    public List<String> notKinds() {
+        return List.copyOf(new TreeSet<>(notKinds));
+    }
+
+    /// A structured record's signature without these fields' naming pairs (`fields:a,b | a=x, b=y` to
+    /// `fields:a,b | a=x`): the shape such a record would have had were the fields never signed by. Others (rows,
+    /// text, CEF) are as they are.
+    ///
+    /// @param signature A shape's signature.
+    /// @param fields    The fields whose pairs are taken out.
+    /// @return The signature without them; itself where it holds none.
+    public static String withoutPairs(final String signature, final Set<String> fields) {
+        if (fields.isEmpty() || !(signature.startsWith("fields:") || signature.startsWith("json:"))) {
+            return signature;
+        }
+        final int bar = signature.indexOf(" | ");
+        if (bar < 0) {
+            return signature;
+        }
+        final String rest = signature.substring(bar + 3);
+        final int message = rest.indexOf(" > ");
+        final String naming = message < 0
+                ? rest
+                : rest.substring(0, message);
+        final List<String> kept = new ArrayList<>();
+        boolean removed = false;
+        for (final String pair : naming.split(", ")) {
+            final int eq = pair.indexOf('=');
+            if (eq > 0 && fields.contains(pair.substring(0, eq))) {
+                removed = true;
+            } else {
+                kept.add(pair);
+            }
+        }
+        if (!removed) {
+            return signature;
+        }
+        return signature.substring(0, bar) + (kept.isEmpty()
+                ? ""
+                : " | " + String.join(", ", kept)) + (message < 0
+                ? ""
+                : rest.substring(message));
     }
 
     /// Counts a record. Examples keep where the record is (stream, part, record index), so it can be stepped in
@@ -654,9 +776,17 @@ public final class Shapes {
             }
             return false;
         }
-        final String signature = prepared != null && prepared.signature() != null
+        if (chunk != kindsChunk) {
+            kindsChunk = chunk;
+            kindsOfChunk = kindFieldsFor(chunk);
+        }
+        // Signed beforehand on another thread, perhaps by a field found since to be no kind field.
+        final String signed = withoutPairs(prepared != null && prepared.signature() != null
                 ? prepared.signature()
-                : signature(chunk, index);
+                : signature(chunk, index), notKinds);
+        final String signature = countNamed(chunk, index)
+                ? withoutPairs(signed, notKinds)
+                : signed;
         final boolean isNew = !shapes.containsKey(signature);
         final Map<String, Object> shape = addShape(signature, false);
         shape.put("count", (int) shape.get("count") + 1);
@@ -886,6 +1016,23 @@ public final class Shapes {
 
         private TextTemplate() {
             super(null, null, false, false);
+        }
+    }
+
+    // The values a field taken by its name held, and in how many records.
+    private static final class NamedValues {
+
+        // The most different values counted: a field past it is long found to be no kind field.
+        private static final int MOST = 10_000;
+
+        private final Set<String> distinct = new HashSet<>();
+        private long records;
+
+        private void add(final String value) {
+            records++;
+            if (distinct.size() < MOST) {
+                distinct.add(value);
+            }
         }
     }
 }

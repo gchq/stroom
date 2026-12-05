@@ -28,6 +28,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -87,6 +89,14 @@ public final class SurveyDoc {
     /// alone for one kind) and `by` (`user` or `tool`); or, for an aggregated feed, `by` [#WITHIN_SOURCE_TYPES],
     /// `fields` empty and `within` the source type field ([#kindsWithinSourceTypes(String)]).
     public static final String KIND_FIELDS = "kind_fields";
+    /// The key, in a survey_feed call's result and the state, for the fields named like kind fields whose values
+    /// turned out each a record's own (an id, a counter: [Shapes#notKinds()]): records are not signed by them, and
+    /// shapes kept signed by them are merged (seen in chat 211, 2026-12-05: a per-message id made 252 kinds of one
+    /// record each).
+    public static final String NOT_KINDS = "not_kind_fields";
+    /// The key, on an example the state keeps, for how many of its long free-text values were cut
+    /// ([ExampleValues]): the record isn't the stream's text any more, which its location says where to read.
+    public static final String VALUES_CUT = "values_cut";
     /// The `by` of [#KIND_FIELDS] that says the kinds of event are told apart within each source type, not across
     /// the feed: catalogue_event_types catalogues the event types over the build's scope's records.
     public static final String WITHIN_SOURCE_TYPES = "source_types";
@@ -476,25 +486,168 @@ public final class SurveyDoc {
                     (Collection<Object>) shape.get("streams"));
             kept.put("streams", new ArrayList<>(streams.subList(0, Math.min(50, streams.size()))));
             locations += mergeLocations(kept, shape, locations);
-            final List<Map<String, Object>> examples = (List<Map<String, Object>>) kept.get("examples");
-            final Set<Object> texts = new LinkedHashSet<>();
-            examples.forEach(example -> texts.add(Shapes.exampleKey(example.get("text"))));
-            for (final Map<String, Object> example : (List<Map<String, Object>>) shape.get("examples")) {
-                if (examples.size() >= examplesPerShape) {
-                    break;
-                }
-                if (!texts.contains(Shapes.exampleKey(example.get("text")))) {
-                    examples.add(SampleProfiler.map("text", ToolText.head((String) example.get("text"),
-                            MAX_EXAMPLE_CHARS), "location", example.get("location")));
-                }
-            }
+            addExamples(kept, (List<Map<String, Object>>) shape.get("examples"), examplesPerShape);
             for (final String value : JsonValues.strings(shape.get(Shapes.SOURCE_VALUES))) {
                 kept.put(Shapes.SOURCE_VALUES, SourceTypeScope.withValue(kept.get(Shapes.SOURCE_VALUES) == null
                         ? null
                         : new ArrayList<>(JsonValues.strings(kept.get(Shapes.SOURCE_VALUES))), value));
             }
         }
+        mergeNotKinds(merged, result, examplesPerShape);
+        cutKeptExamples(keptShapes);
         return merged;
+    }
+
+    // Examples added to a kept shape's, up to the most: not one kept already (by its text, or its location: an example
+    // kept with its values cut is the same record as the call's whole one), its long free-text values cut. Records
+    // alike in text at other locations are each added, as before.
+    @SuppressWarnings("unchecked")
+    private static void addExamples(final Map<String, Object> kept,
+                                    final List<Map<String, Object>> added,
+                                    final int examplesPerShape) {
+        final List<Map<String, Object>> examples = (List<Map<String, Object>>) kept.get("examples");
+        final Set<Object> texts = new LinkedHashSet<>();
+        final Set<String> locations = new LinkedHashSet<>();
+        examples.forEach(example -> {
+            texts.add(Shapes.exampleKey(example.get("text")));
+            locations.add(locationKey(example.get("location")));
+        });
+        for (final Map<String, Object> example : added) {
+            if (examples.size() >= examplesPerShape) {
+                break;
+            }
+            final String location = locationKey(example.get("location"));
+            if (!texts.contains(Shapes.exampleKey(example.get("text")))
+                && (location == null || !locations.contains(location))) {
+                examples.add(example.containsKey(VALUES_CUT)
+                        ? new LinkedHashMap<>(example)
+                        : exampleKept(ToolText.str(example.get("text")), example.get("location")));
+                locations.add(location);
+            }
+        }
+    }
+
+    // An example as the state keeps it: its long free-text values cut (ExampleValues), then cut to the most kept.
+    private static Map<String, Object> exampleKept(final String text, final Object location) {
+        final ExampleValues.Cut cut = ExampleValues.cut(text);
+        final Map<String, Object> example = SampleProfiler.map("text", ToolText.head(cut.text(), MAX_EXAMPLE_CHARS),
+                "location", location);
+        if (cut.values() > 0) {
+            example.put(VALUES_CUT, cut.values());
+        }
+        return example;
+    }
+
+    // A location as `stream:part:record`, or null for none.
+    private static String locationKey(final Object location) {
+        if (!(location instanceof final Map<?, ?> map) || !(map.get("stream") instanceof final Number stream)) {
+            return null;
+        }
+        final long part = map.get("part") instanceof final Number number
+                ? number.longValue()
+                : 0L;
+        return stream.longValue() + ":" + part + ":" + ToolText.str(map.get("record"));
+    }
+
+    // The examples a state kept before their long free-text values were cut (2026-12-05), cut now.
+    @SuppressWarnings("unchecked")
+    private static void cutKeptExamples(final Map<String, Object> keptShapes) {
+        keptShapes.values().forEach(shape -> {
+            final List<Map<String, Object>> examples = (List<Map<String, Object>>) ((Map<String, Object>) shape)
+                    .get("examples");
+            for (int i = 0; i < examples.size(); i++) {
+                final Map<String, Object> example = examples.get(i);
+                if (!example.containsKey(VALUES_CUT) && example.get("text") instanceof final String text
+                    && ExampleValues.cut(text).values() > 0) {
+                    examples.set(i, exampleKept(text, example.get("location")));
+                }
+            }
+        });
+    }
+
+    // The fields named like kind fields whose values are each a record's own: those the call found, those kept, and
+    // those the kept shapes show over every call (KindFields#valuesPerRecord), the chosen kind fields aside. The kept
+    // shapes signed by them are merged, as the call's were (Shapes#withoutPairs).
+    @SuppressWarnings("unchecked")
+    private static void mergeNotKinds(final Map<String, Object> merged,
+                                      final Map<String, Object> result,
+                                      final int examplesPerShape) {
+        final Map<String, Object> keptShapes = (Map<String, Object>) merged.get("shapes");
+        final Set<String> fields = new TreeSet<>(JsonValues.strings(merged.get(NOT_KINDS)));
+        fields.addAll(JsonValues.strings(result.get(NOT_KINDS)));
+        final Map<String, Long> records = new HashMap<>();
+        final Map<String, Set<String>> values = new HashMap<>();
+        keptShapes.forEach((signature, shape) -> {
+            final String naming = signature.startsWith("fields:") || signature.startsWith("json:")
+                    ? KindValues.namingPart(signature)
+                    : null;
+            if (naming == null) {
+                return;
+            }
+            for (final String pair : naming.split(", ")) {
+                final int eq = pair.indexOf('=');
+                if (eq > 0) {
+                    records.merge(pair.substring(0, eq), count(shape), Long::sum);
+                    values.computeIfAbsent(pair.substring(0, eq), k -> new HashSet<>()).add(pair.substring(eq + 1));
+                }
+            }
+        });
+        final List<String> chosen = JsonValues.strings(JsonValues.mapOrEmpty(merged.get(KIND_FIELDS)).get("fields"));
+        records.forEach((field, held) -> {
+            if (!chosen.contains(field) && KindFields.valuesPerRecord(held, values.get(field).size())) {
+                fields.add(field);
+            }
+        });
+        if (fields.isEmpty()) {
+            return;
+        }
+        merged.put(NOT_KINDS, new ArrayList<>(fields));
+        final Map<String, Object> handling = merged.get("handling") instanceof final Map<?, ?> kept
+                ? (Map<String, Object>) kept
+                : null;
+        final Map<String, Object> rekeyed = new LinkedHashMap<>();
+        keptShapes.forEach((signature, shape) -> {
+            final String without = Shapes.withoutPairs(signature, fields);
+            final Object into = rekeyed.get(without);
+            if (into == null) {
+                rekeyed.put(without, shape);
+            } else {
+                mergeKept((Map<String, Object>) into, (Map<String, Object>) shape, examplesPerShape);
+            }
+            if (handling != null && !without.equals(signature) && handling.containsKey(signature)) {
+                handling.putIfAbsent(without, handling.remove(signature));
+            }
+        });
+        keptShapes.clear();
+        keptShapes.putAll(rekeyed);
+    }
+
+    // A kept shape merged into another of the same signature: counts add up, streams, locations and source type
+    // values are joined, examples kept up to the most, and the first seen is the earlier.
+    @SuppressWarnings("unchecked")
+    private static void mergeKept(final Map<String, Object> into,
+                                  final Map<String, Object> shape,
+                                  final int examplesPerShape) {
+        into.put("count", count(into) + count(shape));
+        final List<Object> streams = sortedUnion(JsonValues.listOrEmpty(into.get("streams")),
+                JsonValues.listOrEmpty(shape.get("streams")));
+        into.put("streams", new ArrayList<>(streams.subList(0, Math.min(50, streams.size()))));
+        mergeLocations(into, shape, 0);
+        addExamples(into, JsonValues.maps(shape.get("examples")), examplesPerShape);
+        for (final String value : JsonValues.strings(shape.get(Shapes.SOURCE_VALUES))) {
+            into.put(Shapes.SOURCE_VALUES, SourceTypeScope.withValue(into.get(Shapes.SOURCE_VALUES) == null
+                    ? null
+                    : new ArrayList<>(JsonValues.strings(into.get(Shapes.SOURCE_VALUES))), value));
+        }
+        if (shape.get("first_seen") instanceof final String seen
+            && (!(into.get("first_seen") instanceof final String before) || seen.compareTo(before) < 0)) {
+            into.put("first_seen", seen);
+        }
+        if (shape.get(WIDENS) != null) {
+            final Set<String> widens = new TreeSet<>(JsonValues.strings(into.get(WIDENS)));
+            widens.addAll(JsonValues.strings(shape.get(WIDENS)));
+            into.put(WIDENS, new ArrayList<>(widens));
+        }
     }
 
     // A shape's locations kept with the call's, each in another stream, up to a few a shape (one once the state
@@ -793,26 +946,31 @@ public final class SurveyDoc {
                 : surveys.getLast();
         final long records = surveys.stream().mapToLong(s -> ((Number) s.get("records")).longValue()).sum();
         final String feed = ToolText.str(state.get("feed"));
+        final Optional<SourceTypeScope> scope = SourceTypeScope.of(JsonValues.mapOrEmpty(
+                state.get(SourceTypeProfiles.STATE_KEY)), null, null);
+        final long kindRecords = shapes.stream().mapToLong(entry -> count(entry.getValue())).sum();
         final List<String> lines = new ArrayList<>(List.of("# " + docName(feed), "",
-                "Kinds of event found in feed **" + feed + "** (" + ToolText.str(state.get("format")) + "): "
-                + shapes.size() + " from " + records + " records in " + ((List<?>) state.get("streams_read")).size()
-                + " streams"
+                found(state, scope.orElse(null), shapes.size(), records, kindRecords)
                 + (span != null
                         ? ", created " + ToolText.str(span.get("oldest")) + " to " + ToolText.str(span.get("newest"))
                         : "") + ". "
                 + (JsonValues.truthy(state.get("saturated"))
-                        ? "The last survey found nothing new: the feed looks covered."
+                        ? "The last survey found nothing new: " + (scope.isPresent()
+                        ? "these source types look covered."
+                        : "the feed looks covered.")
                         : "Not saturated yet: more streams may show more kinds of event.")
                 + (drop.isEmpty()
                         ? ""
-                        : " " + drop.size() + " kind(s) are left untranslated by choice (Handling)."), "",
-                "Last survey: " + ToolText.str(last.get("at")) + ". Examples are the feed's own records; where each "
-                + "one "
-                + "is (stream:part:record) is given so it can be stepped. Streams expire under retention, so older "
+                        : " " + drop.size() + " kind(s) are left untranslated by choice (Handling).")
+                + others(scope.orElse(null), records, kindRecords), "",
+                "Last survey: " + ToolText.str(last.get("at")) + ". Examples are the feed's own records, kept once, "
+                + "in the survey state below, their long free-text values cut short; where each one is "
+                + "(stream:part:record) is given so it can be stepped. Streams expire under retention, so older "
                 + "locations may be gone.", "",
                 "## Kinds of event", "",
                 "| # | Shape | Records | Share | Streams | Handling | Example |",
                 "| --- | --- | --- | --- | --- | --- | --- |"));
+        final Set<String> everyShapeHas = keysOfEvery(shapes.stream().map(Map.Entry::getKey).toList());
         int n = 1;
         for (final Map.Entry<String, Object> entry : shapes) {
             final String signature = entry.getKey();
@@ -824,26 +982,32 @@ public final class SurveyDoc {
             final String handling = drop.containsKey(signature)
                     ? "left untranslated: " + cell(drop.get(signature), 60)
                     : "translate";
-            lines.add("| " + n + " | " + cell(signature, 90) + " | " + count(shape) + " | "
+            lines.add("| " + n + " | " + cell(shapeSaid(signature, everyShapeHas), 90) + " | " + count(shape) + " | "
                       + ToolText.floatRepr(ToolText.round(100.0 * count(shape) / total, 1)) + "% | "
                       + ((List<?>) shape.get("streams")).size() + " | " + handling + " | " + cell(example, 100) + " |");
             n++;
         }
-        lines.addAll(List.of("", "## Examples", ""));
+        // Each kind's signature whole and where its examples are: the records themselves are in the survey state, kept
+        // once (seen in chat 211, 2026-12-05: every example written here and again in the state, a 1 MB document).
+        lines.addAll(List.of("", "## Examples", "", "Where each kind's examples are (stream:part:record); the records "
+                                                    + "are in the survey state, `shapes`, by the kind's signature.",
+                ""));
         n = 1;
         for (final Map.Entry<String, Object> entry : shapes) {
-            lines.add("**" + n + ". " + entry.getKey() + "**");
-            lines.add("");
             final Map<String, Object> shape = (Map<String, Object>) entry.getValue();
+            final List<String> at = new ArrayList<>();
             for (final Map<String, Object> example : (List<Map<String, Object>>) shape.get("examples")) {
-                final Map<String, Object> location = (Map<String, Object>) example.get("location");
-                lines.addAll(List.of("Stream " + ToolText.str(location.get("stream")) + ", part "
-                                     + ToolText.str(location.get("part")) + ", record "
-                                     + ToolText.str(location.get("record")) + ":", "", "```",
-                        ToolText.str(example.get("text")), "```", ""));
+                final String location = locationKey(example.get("location"));
+                if (location != null) {
+                    at.add(location);
+                }
             }
+            lines.add(n + ". `" + entry.getKey().replace("`", "'") + "`: " + (at.isEmpty()
+                    ? "no example kept"
+                    : String.join(", ", at)));
             n++;
         }
+        lines.add("");
         final Map<String, Long> counts = new LinkedHashMap<>();
         shapes.forEach(entry -> counts.put(entry.getKey(), count(entry.getValue())));
         final List<String> kindValues = KindValues.said(KindValues.count(counts));
@@ -867,6 +1031,100 @@ public final class SurveyDoc {
                 "Read by survey_feed to carry on where the last survey stopped; do not edit.", "",
                 "```json survey-state", ToolJson.dumps(state, 1), "```", ""));
         return String.join("\n", lines);
+    }
+
+    // What the survey found, as the document's first line starts: the kinds and the records they are of; within a
+    // build's scope, said to be its source types' (seen in chat 211, 2026-12-05: "found in feed ... the feed looks
+    // covered" over the kinds of 41% of the records read).
+    private static String found(final Map<String, Object> state,
+                                final SourceTypeScope scope,
+                                final int kinds,
+                                final long records,
+                                final long kindRecords) {
+        final String feed = ToolText.str(state.get("feed"));
+        final String streams = ((List<?>) state.get("streams_read")).size() + " streams";
+        if (scope == null) {
+            return "Kinds of event found in feed **" + feed + "** (" + ToolText.str(state.get("format")) + "): "
+                   + kinds + " from " + records + " records in " + streams;
+        }
+        return "Kinds of event found in feed **" + feed + "** (" + ToolText.str(state.get("format")) + ") for build '"
+               + scope.build() + "', in the records of its source types (" + scope.said() + ") only: " + kinds
+               + " from " + kindRecords + " of the " + records + " records read in " + streams;
+    }
+
+    // Within a build's scope, the records read of other source types, which no kind here is of; empty for none.
+    private static String others(final SourceTypeScope scope, final long records, final long kindRecords) {
+        if (scope == null || records <= kindRecords) {
+            return "";
+        }
+        final long others = records - kindRecords;
+        return " The other " + others + " records read (" + ToolText.floatRepr(ToolText.round(100.0 * others
+                                                                                                / records, 1))
+               + "%) are of other source types: counted by source type (Source types), not told apart into kinds "
+               + "here.";
+    }
+
+    // The keys every structured shape's records have (`fields:` and `json:` signatures), which tell none apart.
+    private static Set<String> keysOfEvery(final List<String> signatures) {
+        Set<String> every = null;
+        for (final String signature : signatures) {
+            final List<String> keys = keysOf(signature);
+            if (keys == null) {
+                continue;
+            }
+            if (every == null) {
+                every = new LinkedHashSet<>(keys);
+            } else {
+                every.retainAll(keys);
+            }
+        }
+        return every == null
+                ? Set.of()
+                : every;
+    }
+
+    // A structured shape's keys, as its signature lists them; null for another shape.
+    private static List<String> keysOf(final String signature) {
+        final String prefix = signature.startsWith("fields:")
+                ? "fields:"
+                : signature.startsWith("json:")
+                        ? "json:"
+                        : null;
+        if (prefix == null) {
+            return null;
+        }
+        int end = signature.length();
+        for (final String after : List.of(" | ", " > ")) {
+            final int at = signature.indexOf(after);
+            if (at >= 0 && at < end) {
+                end = at;
+            }
+        }
+        return List.of(signature.substring(prefix.length(), end).split(","));
+    }
+
+    // A shape as the table shows it: a structured one by what tells it apart first, its kind values, then the keys
+    // not every shape has, then its message's shape (seen in chat 211, 2026-12-05: every shape cut to the same first
+    // 90 characters of its keys); any other as it is.
+    private static String shapeSaid(final String signature, final Set<String> everyShapeHas) {
+        final List<String> keys = keysOf(signature);
+        if (keys == null) {
+            return signature;
+        }
+        final String naming = KindValues.namingPart(signature);
+        final List<String> own = keys.stream().filter(key -> !everyShapeHas.contains(key)).toList();
+        final int message = signature.indexOf(" > ");
+        final List<String> parts = new ArrayList<>();
+        if (naming != null && !naming.isBlank()) {
+            parts.add(naming);
+        }
+        parts.add(own.isEmpty()
+                ? "no other fields"
+                : "+" + String.join(",", own));
+        if (message >= 0) {
+            parts.add(signature.substring(message + 3));
+        }
+        return String.join("; ", parts);
     }
 
     // The source types counted, in a line: the field and each value's records read.

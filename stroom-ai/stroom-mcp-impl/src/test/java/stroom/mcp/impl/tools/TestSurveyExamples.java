@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.sample.SurveyDoc;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -54,6 +56,22 @@ class TestSurveyExamples {
         assertThat(SurveyExamples.added(Map.of("stream 7", "{\"a\": 1}\n{\"a\": 3"),
                 List.of(new SampleStreamTexts.Cut("stream 7", 7, 0)), states).texts())
                 .containsExactly("{\"a\": 2}\n");
+    }
+
+    @Test
+    void anExampleWhoseValuesWereCutIsAddedOnlyWhereItsRecordIsPastTheText() {
+        // Its text isn't the stream's any more (SurveyDoc.VALUES_CUT): told held by its record's place, not its text.
+        final String text = "{\"a\": 1}\n{\"a\": 2}\n{\"a\": 3}\n{\"a\": ";
+        final List<Map<String, Object>> states = List.of(state(cut("{\"a\": 2, \"b\": \"x… [cut from 90 characters]\"}",
+                1), cut("{\"a\": 9, \"b\": \"y… [cut from 90 characters]\"}", 40)));
+
+        assertThat(SurveyExamples.added(Map.of("stream 7", text), List.of(new SampleStreamTexts.Cut("stream 7", 7, 0)),
+                states).texts()).containsExactly("{\"a\": 9, \"b\": \"y… [cut from 90 characters]\"}\n");
+    }
+
+    private static Map<String, Object> cut(final String text, final int record) {
+        return Map.of("text", text, "location", Map.of("stream", 7L, "part", 0, "record", record),
+                SurveyDoc.VALUES_CUT, 1);
     }
 
     private static Map<String, Object> state(final Map<String, Object>... examples) {

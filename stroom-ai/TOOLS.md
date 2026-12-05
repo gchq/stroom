@@ -5018,6 +5018,8 @@ doc says the event types are told apart within each source type, by catalogue_ev
 scope. A `kind_field` the user names is still kept (`by: user`). `KindFields` never offers a field named as a
 time (`time`, `timestamp`, `ts`, `date`, `*_time`, `*_ts`, `*_rt`, `eventTime`...) nor one whose values are all
 epoch times (seconds to nanoseconds, 1990 to 2100, as `TimePatterns` reads them; refused as a given kind field too).
+Where no kind field is chosen, a field named like one is never signed by when its values are each a record's own (an
+id, a time, a counter), by their look or their number (`not_kind_fields` in the survey state; see `Shapes`).
 
 **Settling the survey** (outside a build's sample: in a build the depth is its sample's, and none of these forms is
 shown, 2026-12-04). A stream read only in part that a call can't read deeper (past the parts a call reads,
@@ -10404,13 +10406,30 @@ fragment wrapper (`FragmentWrappers`).
   one that ends in a JSON object after a text prefix (a time and level, a syslog header) is signed by that object's
   fields (`json:`, the prefix left out, as a message field's JSON is), so a kind field such as `logger_name` in them
   tells their kinds apart (2026-12-03: a PEGA feed's JSON lines, every one with as many keys masked as one text, its
-  `logger_name` never a kind field).
-* **`SurveyDoc`** and **`FeedSampling`**: the survey doc (counts, shares, streams, examples with locations, then a
+  `logger_name` never a kind field). Where no kind field is chosen (an aggregated feed's kinds told within its source
+  types, or none chosen yet), a field signed by its name alone is no kind field where its value is a record's own (an
+  address, a UUID or long hex number, a time, a number of 10 to 13 digits: `KindFields.ownValue`), nor once its values
+  over the records read are each a record's own (nine in ten different over 50 records or more, or more than 64
+  different in fewer than twice as many records: `KindFields.valuesPerRecord`); the shapes signed by it so far are
+  merged, and the survey keeps it in `not_kind_fields` so no later call signs by it (2026-12-05, chat 211: a Teams
+  message id beside `Operation`, 252 kinds of one record each).
+* **`SurveyDoc`** and **`FeedSampling`**: the survey doc (counts, shares, streams, examples' locations, then a
   a `Kind values` section listing every value of each kind field with its records, commonest first (`KindValues`,
   over the doc's shapes: survey_feed's reply shows only the commonest), then a fenced JSON state block: `feed`,
   `format`, `time_range`, `streams_read`, `saturated`, `surveys`, `shapes`, `handling`) and the sampling helpers (`pickSpread`, `keep`, `hint`, `charsetEntry`, and the limits `SURVEY_STREAMS`
   10, `FEED_CHARS` 250,000, `SAMPLE_CHARS` 2,000,000, `FEED_RECORDS` 1,000, `SAMPLE_RECORDS` 10,000). Example records
-  are stored as they are; who can read them is down to the build folder's permissions, as for the feed's data. The
+  are kept once, in the state block (the Examples section lists each kind's signature and its examples' locations,
+  `stream:part:record`), and a JSON record's long free-text values are cut to their first 24 characters and
+  `… [cut from N characters]` (`ExampleValues`: a string past 60 characters of six words or more, markup aside, not
+  structured data a string holds such as JSON, syslog, key=value pairs that are more than one word in five, or XML
+  that is mostly elements); the example
+  then carries `values_cut`, and examples kept whole before are cut at the next survey (2026-12-05, chat 211: a 1 MB
+  doc, every example twice, mail and Teams bodies copied whole). A tool needing a whole record reads it from the
+  stream at its location; `SurveyExamples` takes a cut example's record as held by the sample's text by its location,
+  not its text. The Kinds of event table's Shape column shows what tells a structured shape apart first: its kind
+  values, then the fields not every shape has, then its message's shape. Within a build's scope over an aggregated
+  feed the first line says the kinds are the build's source types' only, and how many of the records read are of other
+  source types. The
   survey doc's format, state block included (JSON indented by one space), is stored data: a later survey carries on
   from it, so the format changes only in ways a survey doc already kept still reads.
 * **`SampleTexts`**: what counts as sample data. A sample that is a file path, a list of paths, an attachment

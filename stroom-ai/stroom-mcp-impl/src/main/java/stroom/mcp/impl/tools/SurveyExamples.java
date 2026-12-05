@@ -84,7 +84,7 @@ final class SurveyExamples {
             }
             final Set<String> further = new LinkedHashSet<>();
             for (final Map<String, Object> state : states) {
-                further.addAll(examplesIn(state, part, text));
+                further.addAll(examplesIn(state, part, text, head.records().size()));
             }
             if (further.isEmpty()) {
                 continue;
@@ -117,10 +117,13 @@ final class SurveyExamples {
                && head.records().stream().noneMatch(record -> record.indexOf('\n') >= 0);
     }
 
-    // The examples the survey kept from the part that its text doesn't hold, whole (not cut to the most kept).
+    // The examples the survey kept from the part that its text doesn't hold, whole (not cut to the most kept). One
+    // whose long free-text values the survey cut (SurveyDoc.VALUES_CUT) is no longer the stream's text: it is held
+    // where its record is among the text's whole records (the last may be cut off), told by its location.
     private static List<String> examplesIn(final Map<String, Object> state,
                                            final SampleStreamTexts.Cut part,
-                                           final String text) {
+                                           final String text,
+                                           final int records) {
         final List<String> out = new ArrayList<>();
         JsonValues.mapOrEmpty(state.get("shapes")).values().forEach(shape -> {
             if (!(shape instanceof final Map<?, ?> map)) {
@@ -135,12 +138,25 @@ final class SurveyExamples {
                     && partOf(location) == part.part()
                     && record.length() < SurveyDoc.MAX_EXAMPLE_CHARS
                     && record.indexOf('\n') < 0
-                    && !text.contains(record)) {
+                    && !held(example, location, text, record, records)) {
                     out.add(record);
                 }
             }
         });
         return out;
+    }
+
+    // Whether the part's text holds an example's record: its text in it, or for an example whose values were cut,
+    // its record among the text's whole records.
+    private static boolean held(final Map<?, ?> example,
+                                final Map<?, ?> location,
+                                final String text,
+                                final String record,
+                                final int records) {
+        if (example.get(SurveyDoc.VALUES_CUT) == null) {
+            return text.contains(record);
+        }
+        return location.get("record") instanceof final Number index && index.longValue() < records - 1L;
     }
 
     private static int partOf(final Map<?, ?> location) {
