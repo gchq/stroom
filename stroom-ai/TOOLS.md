@@ -4529,7 +4529,10 @@ promotion waits for asks for record_source_notes: `documents=[{title, text}]` fo
 documentation was given: recorded with each event type as it is proposed and kept in the notes, whatever the chat
 (an external /mcp client's too), and set only where the agent says the event type comes from documentation; reading
 the chat for attachments or long pasted text was rejected as unavailable to /mcp tools and fragile. A next version
-whose promoted notes keep the documents already passes.
+whose promoted notes keep the documents already passes. `catalogue_event_types` refuses an add or change given
+`basis: documentation` while the notes keep and reference no documentation, saying to propose it as
+`agent_knowledge` or to record the documentation first (2026-12-05, eval case 56 on Haiku: every event type proposed
+from documentation the model knew, none given, and promotion then held for it).
 
 * **Arguments**: `build` (required), `full` (default false).
 * **Returns**: by default compact (`BuildStatusTool.compact`): `next`, `before_promotion` and `steps` first, each step

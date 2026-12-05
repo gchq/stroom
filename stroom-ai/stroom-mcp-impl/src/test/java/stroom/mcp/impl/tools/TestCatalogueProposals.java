@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -279,6 +280,34 @@ class TestCatalogueProposals {
         proposal.remove("basis");
         assertThat(CatalogueProposals.apply(empty, List.of(proposal)).catalogue().eventTypes().getFirst().basis())
                 .isEqualTo("agent_knowledge");
+    }
+
+    @Test
+    void documentationAsABasisIsRefusedWhereTheBuildKeepsNone() {
+        // Decided by the user 2026-12-05 (eval case 56 on Haiku): agent_knowledge, or the documentation recorded first.
+        final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
+        final Map<String, Object> proposal = new LinkedHashMap<>();
+        proposal.put("op", "add");
+        proposal.put("type_id", "Send-Email");
+        proposal.put("event_detail", "Send");
+        proposal.put("recognised_by", List.of(way("Send")));
+        proposal.put("basis", "documentation");
+
+        final CatalogueProposals.Applied none = CatalogueProposals.apply(empty, List.of(proposal), Set.of(),
+                List.of(), false);
+        final CatalogueProposals.Applied kept = CatalogueProposals.apply(empty, List.of(proposal), Set.of(),
+                List.of(), true);
+
+        assertThat(none.catalogue().eventTypes()).isEmpty();
+        assertThat(none.refused()).singleElement().extracting(CatalogueProposals.Refused::why).asString()
+                .startsWith("basis documentation is for event types from documentation the build keeps or "
+                            + "references");
+        assertThat(kept.refused()).isEmpty();
+        assertThat(kept.catalogue().eventTypes()).singleElement().extracting(EventType::basis)
+                .isEqualTo("documentation");
+        // Another basis, or a change giving none, is as before.
+        proposal.put("basis", "agent_knowledge");
+        assertThat(CatalogueProposals.apply(empty, List.of(proposal), Set.of(), List.of(), false).refused()).isEmpty();
     }
 
     // A catalogue of one Send-Email event type with the placements and kept_as_data given.

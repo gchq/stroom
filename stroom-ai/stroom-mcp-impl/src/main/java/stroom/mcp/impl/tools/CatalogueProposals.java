@@ -119,6 +119,26 @@ final class CatalogueProposals {
                          final List<Map<?, ?>> proposals,
                          final Set<Integer> left,
                          final List<GroupCatalogues.Other> others) {
+        return apply(catalogue, proposals, left, others, true);
+    }
+
+    /// As [#apply(Catalogue, List, Set, List)], an add or change given `basis: documentation` refused where the build
+    /// keeps or references no documentation (decided by the user 2026-12-05; seen in eval case 56 on Haiku: every
+    /// event type proposed from documentation the model knew, none given, and promotion then held for documentation
+    /// never there).
+    ///
+    /// @param catalogue         The catalogue so far.
+    /// @param proposals         The proposals, in the order given.
+    /// @param left              The places (from 0) of the proposals left out.
+    /// @param others            The other source type groups' catalogues of the feed, for an adopt.
+    /// @param documentationKept True if the build's source notes keep or reference documentation.
+    /// @return The catalogue with every other proposal that could be applied, those refused with why, and the TypeId
+    /// each applied proposal is of.
+    static Applied apply(final Catalogue catalogue,
+                         final List<Map<?, ?>> proposals,
+                         final Set<Integer> left,
+                         final List<GroupCatalogues.Other> others,
+                         final boolean documentationKept) {
         final List<EventType> types = new ArrayList<>(catalogue.eventTypes());
         final List<Refused> refused = new ArrayList<>();
         final Map<Integer, String> appliedTypeIds = new LinkedHashMap<>();
@@ -131,14 +151,12 @@ final class CatalogueProposals {
             final String op = ToolText.str(proposal.get(OP)).strip().toLowerCase(Locale.ROOT);
             final String typeId = text(proposal.get(TYPE_ID));
             final int count = types.size();
-            final String why = switch (op) {
-                case ADD -> added(types, proposal);
-                case CHANGE -> changedIn(types, typeId, proposal);
-                case REMOVE -> removed(types, typeId);
-                case CatalogueAcrossGroups.ADOPT -> adoptedInto(types, proposal, others);
-                default -> "op is one of " + String.join(", ", OPS) + ", not '" + ToolText.str(proposal.get(OP))
-                           + "'";
-            };
+            final String undocumented = documentationKept || REMOVE.equals(op)
+                    ? null
+                    : undocumentedBasis(proposal);
+            final String why = undocumented != null
+                    ? undocumented
+                    : applied(types, op, typeId, proposal, others);
             if (why == null) {
                 changed = true;
                 // An add's TypeId as the catalogue holds it (a drop rule given none is named for it).
@@ -159,6 +177,22 @@ final class CatalogueProposals {
                 : catalogue.catchAll();
         return new Applied(new Catalogue(CatalogueOrder.ordered(types), catchAll, catalogue.scope(),
                 catalogue.checkedFeeds(), catalogue.keptUnknown()), refused, appliedTypeIds);
+    }
+
+    // One proposal applied to the event types; why not, or null.
+    private static String applied(final List<EventType> types,
+                                  final String op,
+                                  final String typeId,
+                                  final Map<?, ?> proposal,
+                                  final List<GroupCatalogues.Other> others) {
+        return switch (op) {
+            case ADD -> added(types, proposal);
+            case CHANGE -> changedIn(types, typeId, proposal);
+            case REMOVE -> removed(types, typeId);
+            case CatalogueAcrossGroups.ADOPT -> adoptedInto(types, proposal, others);
+            default -> "op is one of " + String.join(", ", OPS) + ", not '" + ToolText.str(proposal.get(OP))
+                       + "'";
+        };
     }
 
     /// The proposals with each Action left out where the event type's action element has none (chat 211: View,
@@ -463,6 +497,18 @@ final class CatalogueProposals {
 
     private static boolean isDrop(final Map<String, Object> json) {
         return Boolean.TRUE.equals(json.get("drop")) || "true".equalsIgnoreCase(String.valueOf(json.get("drop")));
+    }
+
+    // Documentation as a basis, where the build keeps or references none: refused, saying what to do instead; null
+    // for any other basis.
+    private static String undocumentedBasis(final Map<?, ?> proposal) {
+        if (!EventType.DOCUMENTATION.equals(text(proposal.get(BASIS)))) {
+            return null;
+        }
+        return "basis documentation is for event types from documentation the build keeps or references, and its "
+               + "source notes keep and reference none: propose it as agent_knowledge (what you know of the "
+               + "product), or record the documentation first (record_source_notes documents=[{title, text}] for "
+               + "text the user gave, references=[...] for a doc or link they named), then propose it again";
     }
 
     // The user's basis is given only by the user's form (or with the user's drop): never in another proposal.

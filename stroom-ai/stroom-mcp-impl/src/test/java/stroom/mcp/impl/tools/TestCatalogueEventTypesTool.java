@@ -1547,11 +1547,37 @@ class TestCatalogueEventTypesTool {
 
     @Test
     void anEventTypeNotInTheSampleIsKeptAndSaidToBe() {
+        keepDocumentation();
         final Map<String, Object> checked = propose(List.of(type("Authenticate-Logon", "Authenticate", "high",
                 "login"), withKeys(type("Unlock-Account", "Update", "high", "unlock"), "basis", "documentation")));
 
         assertThat(String.valueOf(checked.get("not_in_sample"))).contains("Unlock-Account", "not in the sample");
         assertThat(SourceNotes.catalogue(notes()).eventType("Unlock-Account")).isNotNull();
+    }
+
+    @Test
+    void documentationAsABasisIsRefusedUntilTheBuildKeepsOrReferencesSome() {
+        // Decided by the user 2026-12-05 (eval case 56 on Haiku: every event type proposed with basis documentation
+        // from what the model knew, none given; promotion then held for documentation that was never there).
+        final Map<String, Object> logon = withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                "basis", "documentation");
+        final Map<String, Object> logoff = type("Authenticate-Logoff", "Authenticate", "high", "logout");
+
+        final Map<String, Object> refused = propose(List.of(logon, logoff));
+
+        assertThat(refused).containsEntry("recorded", true);
+        assertThat(String.valueOf(refused.get("refused"))).contains("Authenticate-Logon",
+                "basis documentation is for event types from documentation the build keeps or references",
+                "propose it as agent_knowledge", "record_source_notes documents=");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon")).isNull();
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logoff")).isNotNull();
+
+        // Once the build keeps the documentation, the same proposal is recorded.
+        keepDocumentation();
+        final Map<String, Object> recorded = propose(List.of(logon));
+        assertThat(recorded).containsEntry("recorded", true).doesNotContainKey("refused");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").basis())
+                .isEqualTo(EventType.DOCUMENTATION);
     }
 
     @Test
@@ -2157,6 +2183,14 @@ class TestCatalogueEventTypesTool {
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", sample() + "time=2026-11-06T09:31:00Z action=archive user=user1 host=web2 "
                                    + "level=INFO src=10.0.0.2 object=rec-98\n"), List.of()));
+    }
+
+    // The vendor's documentation the user gave, kept in the build's source notes.
+    private void keepDocumentation() {
+        notesTool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, JsonUtil.writeValueAsString(Map.of(
+                "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
+                        "title", "Event codes", "text", "unlock: an account unlocked; login: a user logged on"))),
+                false)), plain());
     }
 
     private Map<String, Object> propose(final List<Map<String, Object>> proposals) {

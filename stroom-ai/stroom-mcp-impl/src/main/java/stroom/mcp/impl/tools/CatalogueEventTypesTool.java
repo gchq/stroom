@@ -1268,7 +1268,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final Set<String> before,
                             final Set<Integer> left) {
         final CatalogueProposals.Applied proposed = CatalogueProposals.apply(calling.catalogue(), proposals, left,
-                GroupCatalogues.others(calling.notesNow()));
+                GroupCatalogues.others(calling.notesNow()), documentationKept(calling.notesNow()));
         // A condition on the source type field the proposed event types don't need is left out, and said (decided by
         // the user 2026-12-05).
         final CatalogueCheck.Stripped stripped = CatalogueCheck.withoutRedundantSourceTypeConditions(
@@ -1289,6 +1289,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .filter(problem -> !before.contains(said(problem)))
                 .toList();
         return new Attempt(applied, check, brought, stripped.said());
+    }
+
+    // Whether the build's source notes keep or reference documentation (record_source_notes documents or
+    // references), which event types of basis documentation rest on.
+    private static boolean documentationKept(final Map<String, Object> notesNow) {
+        return !JsonValues.strings(NullSafe.map(notesNow).get(RecordSourceNotesTool.DOCUMENTS_ARG)).isEmpty()
+               || !JsonValues.strings(NullSafe.map(notesNow).get(RecordSourceNotesTool.REFERENCES_ARG)).isEmpty();
     }
 
     // The likely culprits of problems in event types no proposal is of (decided by the user 2026-12-03): each proposal

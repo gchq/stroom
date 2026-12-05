@@ -87,6 +87,12 @@ class TestCatalogueDocumentedTypes {
         Mockito.when(sampleStreamTexts.read(List.of(SAMPLE_STREAM))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", sample()), List.of()));
         tool.setSourceTypeRegistries(() -> registries);
+        // The vendor's documentation the documented event types come from, kept in the build's source notes: without
+        // it, basis documentation is refused (decided by the user 2026-12-05).
+        notesTool.execute(BuildToolCalls.call(RecordSourceNotesTool.NAME, JsonUtil.writeValueAsString(Map.of(
+                "build", BUILD, "source", BUILD, "summary", "A records app's audit log.", "documents", List.of(Map.of(
+                        "title", "Event codes", "text", "The audit log's event codes."))), false)),
+                BuildToolCalls.context());
     }
 
     @Test
