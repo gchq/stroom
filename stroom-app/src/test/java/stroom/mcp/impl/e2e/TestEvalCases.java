@@ -1023,4 +1023,35 @@ class TestEvalCases {
             list.forEach(item -> typeIdsWritten(item, into));
         }
     }
+
+    @Test
+    void aQuestionTablesRecordIsAnEventWithEachColumnAsData() {
+        final Map<String, String> types = new LinkedHashMap<>();
+        types.put("EventTime", "date");
+        types.put("Login", "text");
+        types.put("Note", "text");
+        final Map<String, String> record = new LinkedHashMap<>();
+        record.put("Note", "a <b> & \"c\"");
+        record.put("Login", "mclark_a");
+        record.put("EventTime", "2026-11-24T11:20:00.000Z");
+        final String xml = EvalQuestionRecords.tableEventXml(new EvalCases.QuestionTable("Staff logons", types,
+                List.of(record)), record);
+
+        assertThat(xml).startsWith("<Event><EventTime><TimeCreated>2026-11-24T11:20:00.000Z</TimeCreated>")
+                .contains("<System><Name>Staff logons</Name>")
+                .contains("<Data Name=\"EventTime\" Value=\"2026-11-24T11:20:00.000Z\"/>"
+                          + "<Data Name=\"Login\" Value=\"mclark_a\"/>"
+                          + "<Data Name=\"Note\" Value=\"a &lt;b&gt; &amp; &quot;c&quot;\"/>")
+                .endsWith("</Unknown></EventDetail></Event>");
+    }
+
+    @Test
+    void aQuestionTablesRecordWithNoTimeHasAPlaceholderTime() {
+        final Map<String, String> types = Map.of("Login", "text");
+        final Map<String, String> record = Map.of("Login", "mclark");
+
+        assertThat(EvalQuestionRecords.tableEventXml(new EvalCases.QuestionTable("Logons", types, List.of(record)),
+                record)).contains("<TimeCreated>2001-01-01T00:00:00.000Z</TimeCreated>")
+                .contains("<Data Name=\"Login\" Value=\"mclark\"/>");
+    }
 }

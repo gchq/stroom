@@ -81,6 +81,39 @@ final class EvalQuestionRecords {
         return sb.append("</").append(element).append("></EventDetail></Event>").toString();
     }
 
+    /// A question table's record as an Events XML event, for the stream its index's StreamId and EventId lead to, so
+    /// `fetch_events` and `stream_meta` read it as a user's data would be read: its time the table's time field
+    /// (`EventTime/TimeCreated`), the table's name as the system, and each column a `Data` of an `Unknown` event
+    /// detail, by its column name, in the table's column order.
+    ///
+    /// @param table  The question's table.
+    /// @param record One of its records.
+    /// @return Its Events XML event.
+    static String tableEventXml(final EvalCases.QuestionTable table, final Map<String, String> record) {
+        final String timeField = table.timeField();
+        final String time = timeField == null || record.get(timeField) == null || record.get(timeField).isBlank()
+                ? "2001-01-01T00:00:00.000Z"
+                : record.get(timeField);
+        final StringBuilder sb = new StringBuilder("<Event><EventTime><TimeCreated>")
+                .append(escapeText(time))
+                .append("</TimeCreated></EventTime><EventSource><System><Name>")
+                .append(escapeText(table.name()))
+                .append("</Name><Environment>Eval</Environment></System><Generator>e2e</Generator><Device><Name>")
+                .append("e2e</Name></Device></EventSource><EventDetail><TypeId>Record</TypeId><Unknown>");
+        for (final String column : table.types().keySet()) {
+            final String value = record.get(column);
+            if (value != null) {
+                sb.append("<Data Name=\"").append(escapeAttribute(column)).append("\" Value=\"")
+                        .append(escapeAttribute(value)).append("\"/>");
+            }
+        }
+        return sb.append("</Unknown></EventDetail></Event>").toString();
+    }
+
+    private static String escapeAttribute(final String text) {
+        return escapeText(text).replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
     private static String escapeText(final String text) {
         return text.replace("&", "&amp;").replace("<", "&lt;");
     }

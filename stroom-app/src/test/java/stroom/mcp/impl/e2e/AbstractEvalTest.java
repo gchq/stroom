@@ -797,7 +797,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         final String indexName = ElasticTestNode.createIndexName("eval-" + String.valueOf(evalCase.get("id"))
                 .split("_", 2)[0] + "-more-" + place);
-        seedElastic(node, indexName, table, questionStreams(indexName, 1).getFirst());
+        seedElastic(node, indexName, table, questionStream(indexName, table));
         final DocRef cluster = liveElasticCluster(node, "Eval cluster " + indexName);
         final ExplorerNode created = create(ElasticIndexDoc.TYPE, String.valueOf(spec.get("name")),
                 templateFolder());
@@ -843,10 +843,10 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             streams = List.of(storeEvents(feed, table.records().stream()
                     .map(EvalQuestionRecords::anySourceEventXml)
                     .toList()));
+        } else if (table != null) {
+            streams = List.of(questionStream(indexName, table));
         } else {
-            streams = questionStreams(indexName, table == null
-                    ? QUESTION_STREAMS
-                    : 1);
+            streams = questionStreams(indexName, QUESTION_STREAMS);
         }
         final String timeField;
         if (table == null) {
@@ -3599,6 +3599,15 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return streams;
     }
 
+    // A stream holding a question table's records as Events XML, an event a record in the table's order (as the
+    // index's EventIds number them), in a feed of the index's name: so fetch_events and stream_meta read the events
+    // the index leads to (seen in case 127, 2026-12-06: "Unable to find any volume" for a stream of no data).
+    private long questionStream(final String indexName, final EvalCases.QuestionTable table) {
+        return storeEvents("EVAL-QUESTION-" + indexName.toUpperCase(Locale.ROOT), table.records().stream()
+                .map(record -> EvalQuestionRecords.tableEventXml(table, record))
+                .toList());
+    }
+
     // A question's records indexed into Elasticsearch, a keyword, long or date field a column, each record an event
     // of the stream.
     private static void seedElastic(final ElasticTestNode node,
@@ -3665,7 +3674,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     .build());
             return indexStore.readDocument(created.getDocRef());
         });
-        final long stream = questionStreams(table.name().replaceAll("\\W+", "-"), 1).getFirst();
+        final long stream = questionStream(table.name().replaceAll("\\W+", "-"), table);
         final IndexShardKey key = IndexShardKey.createKey(doc);
         securityContext.asProcessingUser(() -> {
             for (int i = 0; i < table.records().size(); i++) {
