@@ -36,6 +36,7 @@ import stroom.search.elastic.shared.ElasticClusterDoc;
 import stroom.util.json.JsonUtil;
 
 import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
@@ -47,6 +48,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -170,11 +172,21 @@ class TestE2eElasticHandover extends AbstractE2eTest {
         documentedToTheField(uuidOf(doc), fieldNames(plan), Map.of(userField, "alice"));
 
         // The proposed template.
-        final Map<String, Object> unasked = client.json("propose_index_template", Map.of(
-                "pipeline_uuid", pipelineUuid, "plan", plan, "events_stream_ids", events));
+        // Asked in a form whether they have one: this user will paste theirs, so nothing is built yet.
+        final Function<ElicitFormRequest, ElicitResult> answering = client.answering();
+        client.answeringWith(choosing("I'll paste one in the chat"));
+        final Map<String, Object> unasked;
+        try {
+            unasked = client.json("propose_index_template", Map.of(
+                    "pipeline_uuid", pipelineUuid, "plan", plan, "events_stream_ids", events));
+        } finally {
+            client.answeringWith(answering);
+        }
         assertThat(unasked).as("without an example nothing is built to commit: the user is asked for theirs")
                 .containsEntry("needs", "example_template")
                 .doesNotContainKey("dev_tools");
+        assertThat(formMessages()).as("asked in a form").anySatisfy(message -> assertThat(message)
+                .startsWith("Do you have an example index template for this index?"));
         // This user has none: built from the plan, shown for them to confirm (not confirmed yet).
         final Map<String, Object> proposal = client.json("propose_index_template", Map.of(
                 "pipeline_uuid", pipelineUuid, "plan", plan, "events_stream_ids", events, "without_example", true));

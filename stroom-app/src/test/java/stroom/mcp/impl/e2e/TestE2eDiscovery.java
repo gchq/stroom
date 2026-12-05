@@ -32,6 +32,8 @@ import stroom.search.elastic.shared.ElasticClusterDoc;
 import stroom.search.elastic.shared.ElasticConnectionConfig;
 import stroom.util.json.JsonUtil;
 
+import io.modelcontextprotocol.spec.McpSchema.ElicitFormRequest;
+import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +50,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -373,8 +376,16 @@ class TestE2eDiscovery extends AbstractE2eTest {
                 .containsEntry("verdict", "clean");
 
         // The template waits for the user's example, then is built from it and agreed.
-        final Map<String, Object> unasked = client.json("propose_index_template", args("pipeline_uuid", pipeline,
-                "plan", plan, "events_stream_ids", newest));
+        // Asked in a form whether they have one: this user will paste theirs, so nothing is built yet.
+        final Function<ElicitFormRequest, ElicitResult> answering = client.answering();
+        client.answeringWith(choosing("I'll paste one in the chat"));
+        final Map<String, Object> unasked;
+        try {
+            unasked = client.json("propose_index_template", args("pipeline_uuid", pipeline,
+                    "plan", plan, "events_stream_ids", newest));
+        } finally {
+            client.answeringWith(answering);
+        }
         assertThat(unasked).as("without an example, the user is asked for one first")
                 .containsEntry("needs", "example_template")
                 .doesNotContainKey("dev_tools");

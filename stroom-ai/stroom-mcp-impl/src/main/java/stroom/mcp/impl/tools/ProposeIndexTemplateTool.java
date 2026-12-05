@@ -380,20 +380,21 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             result.put("cluster", destination.get("cluster"));
             existing.ifPresent(warning -> result.put(EXISTING_INDEX, warning));
             result.put("pipeline_link", link);
-            result.put("hint", "No example was given, so no template is built: call again with example_template= the "
-                               + "index template (or an index's mapping) a sibling "
-                               + (plan.discovery() != null
+            final String sibling = "a sibling " + (plan.discovery() != null
                     ? "discovery index"
-                    : "source's index") + " uses, exactly as the user pasted it, and its component templates. If it "
-                               + "is not in this conversation, ask the user to paste it and end your turn. Only if "
-                               + "they say they have none: without_example=true, and they confirm the template built "
-                               + "from the plan.");
+                    : "source's index");
             if (exampleAnswer.isPresent()) {
                 // The user chose to paste it: the paste stays in the chat, which a form can't carry.
-                result.put("hint", "The user will paste their example index template (or an index's mapping) in the "
-                                   + "chat, with any component templates it composes: tell them to, end your turn, "
-                                   + "and once they have, call again with example_template= it, exactly as they "
-                                   + "pasted it.");
+                result.put("hint", "The user will paste their example in the chat: the index template (or an index's "
+                                   + "mapping) " + sibling + " uses, with any component templates it composes. Tell "
+                                   + "them to, end your turn, and once they have, call again with example_template= "
+                                   + "it, exactly as they pasted it.");
+            } else {
+                result.put("hint", "No example was given, so no template is built: call again with example_template= "
+                                   + "the index template (or an index's mapping) " + sibling + " uses, exactly as the "
+                                   + "user pasted it, and its component templates. If it is not in this conversation, "
+                                   + "ask the user to paste it and end your turn. Only if they say they have none: "
+                                   + "without_example=true, and they confirm the template built from the plan.");
             }
             return result;
         }

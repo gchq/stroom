@@ -173,8 +173,8 @@ class TestIndexTemplateTools {
         final Map<String, Object> waiting = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan",
                 plan.toJson()), "pipeline_uuid", "p1"), paste);
         assertThat(waiting).containsEntry("needs", "example_template").doesNotContainKey("dev_tools");
-        assertThat(String.valueOf(waiting.get("hint"))).startsWith("The user will paste their example index "
-                                                                   + "template");
+        assertThat(String.valueOf(waiting.get("hint"))).startsWith("The user will paste their example in the chat")
+                .contains("a sibling source's index uses");
 
         // No forms: asked in the chat, as before.
         final Map<String, Object> chat = run(tool, ProposeIndexTemplateTool.NAME, with(args("plan", plan.toJson()),
