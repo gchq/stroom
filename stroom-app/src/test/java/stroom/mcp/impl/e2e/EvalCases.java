@@ -111,7 +111,8 @@ final class EvalCases {
             "145_mixed_lines_rare_loggers_latest_day", "146_jsonl_app_log_everything_but_audit",
             "147_mixed_envelopes_sap_audit_group", "148_mixed_envelopes_app_json_group",
             "149_csv_coded_docs_kept_sampled_only", "150_csv_error_streams_fixed_from_kept_docs",
-            "151_csv_coded_no_docs", "152_csv_error_streams_fixed_from_docs_given");
+            "151_csv_coded_no_docs", "152_csv_error_streams_fixed_from_docs_given",
+            "153_jsonl_mft_elastic_example_template");
 
     // The types of a question's columns ([#table]).
     private static final List<String> QUESTION_TYPES = List.of("text", "long", "date");
@@ -244,6 +245,26 @@ final class EvalCases {
     static Map<String, Object> handWritten(final Map<String, Object> evalCase) {
         return map(evalCase.get("setup")).get("hand_written") instanceof final Map<?, ?> spec
                 ? (Map<String, Object>) spec
+                : null;
+    }
+
+    /// How a build case indexes into Elasticsearch (`reference.elastic_index`: `naming_choice`, the user's answer in
+    /// the naming form; `convention`; `custom_namespaces`), for its reference ([AbstractEvalTest#elasticIndex]).
+    ///
+    /// @param evalCase The case.
+    /// @return The spec, empty for a case indexing into Lucene.
+    static Map<String, Object> elasticIndex(final Map<String, Object> evalCase) {
+        return map(map(evalCase.get("reference")).get("elastic_index"));
+    }
+
+    /// The example index template the case's user pastes when asked for one (`example_index_template`), as they
+    /// paste it: a sibling source's, from Kibana's Dev Tools.
+    ///
+    /// @param evalCase The case.
+    /// @return The example, or null for a case whose user has none.
+    static String exampleIndexTemplate(final Map<String, Object> evalCase) {
+        return evalCase.get("example_index_template") instanceof final String example && !example.isBlank()
+                ? example
                 : null;
     }
 

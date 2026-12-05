@@ -53,6 +53,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// the reference's calls ([AbstractEvalTest#runSkillReference]), and scored as an agent's chat is
 /// ([EvalScore#scoreSkill]).
 ///
+/// A build case indexing into Elasticsearch (`reference.elastic_index`, case 153) has its Events indexed into the
+/// test node, the index template built from the user's example once they choose to paste it
+/// ([AbstractEvalTest#elasticIndex]); skipped without an Elasticsearch node.
+///
 /// A flow case (`reference.flow`, case 142) carries one build through a longer chat: the user's follow-ups and
 /// streams arriving during the build ([AbstractEvalTest#runFlowReference]).
 ///

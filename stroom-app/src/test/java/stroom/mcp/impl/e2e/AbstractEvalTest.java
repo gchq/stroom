@@ -141,7 +141,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// files on the user's disk, sent by their upload command, [McpTerminal]), the Data Splitter,
 /// build_translation_xslt, the pipeline from the case's template, stepping, processing, each event validated and
 /// scored against what the case expects ([EvalScore]), the documentation's Field mapping, then a Lucene index, its
-/// pipeline, processing and the verification searches.
+/// pipeline, processing and the verification searches; or, for a case indexing into Elasticsearch
+/// (`reference.elastic_index`), an Elasticsearch index and the index template agreed from the user's example
+/// ([#elasticIndex]).
 ///
 /// An aggregated feed's case (its reference's `source_types`) is one build of one source type group: the feed surveyed
 /// (with its source type field named, unless a registry beside the feed says it), the registry written by
@@ -230,6 +232,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     private static final String WORKSPACE = "MCP Workspace";
     // A later stream with no planned create time ([#storeLaterStreams]).
     private static final long NOT_PLANNED = -1L;
+    // propose_index_template's answer, when no example was given, of a user who will paste theirs.
+    private static final String EXAMPLE_PASTED = "I'll paste one in the chat";
 
     // The forms the user answered in the case's own build: each its message and the answer's content.
     private final List<Map<String, Object>> formsAnswered = new ArrayList<>();
@@ -2351,9 +2355,14 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         final Map<String, Object> saved = group != null
                 ? map(generated, "group")
                 : Map.of();
-        final Indexed indexed = score.stage1()
-                ? index(build, feed, group, pipeline, events, score, setup, newVersion)
-                : null;
+        final Indexed indexed;
+        if (!score.stage1()) {
+            indexed = null;
+        } else if (EvalCases.elasticIndex(evalCase).isEmpty()) {
+            indexed = index(build, feed, group, pipeline, events, score, setup, newVersion);
+        } else {
+            indexed = elasticIndex(evalCase, build, feed, pipeline, events, score);
+        }
         // The group's XSLT, or the build's own for a build with no group.
         final String xslt = saved.get("xslt") != null
                 ? uuidOf(map(saved, "xslt"))
@@ -3139,6 +3148,175 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                           + ", logged " + loggedProblems(gate, 3) + ", searches " + verified.get("checks"));
         }
         return new Indexed(index, indexName, pipeline);
+    }
+
+    /// A build case's Events indexed into Elasticsearch (`reference.elastic_index`, [EvalCases#elasticIndex]), as an
+    /// agent indexes them on a site with a cluster: the live test node's cluster document and an indexing template
+    /// for it beside the standard templates, and an index name of the node's test prefix, as the agent harness gives
+    /// them; then
+    ///
+    /// 1. the field plan drafted with the user's naming chosen in get_field_conventions' form (`naming_choice`), no
+    ///    example given for it, the indexing XSLT saved from it and the indexing pipeline made, stepped;
+    /// 2. propose_index_template with no example: the user answers its form "I'll paste one in the chat", and nothing
+    ///    is built; called again with the case's example as pasted ([EvalCases#exampleIndexTemplate]), the template is
+    ///    shown and agreed, kept with the pipeline;
+    /// 3. the agreed template committed to the cluster by the user (here, the test) and confirmed with
+    ///    check_index_template, the Events indexed, the Elastic Index doc made and the index verified, and the
+    ///    indexing pipeline documented;
+    /// 4. the index and the template scored ([#scoreElasticIndex]), and both removed from the cluster.
+    ///
+    /// Skipped without an Elasticsearch node.
+    ///
+    /// @param evalCase       The case.
+    /// @param build          The build.
+    /// @param feed           Its feed.
+    /// @param eventsPipeline The translation pipeline whose Events are indexed.
+    /// @param events         Its Events streams.
+    /// @param score          The case's score.
+    /// @return The Elastic Index doc, the index's name and the indexing pipeline.
+    Indexed elasticIndex(final Map<String, Object> evalCase,
+                         final String build,
+                         final String feed,
+                         final String eventsPipeline,
+                         final List<Long> events,
+                         final EvalScore score) {
+        final ElasticTestNode node = ElasticTestNode.getOrSkip();
+        final Map<String, Object> spec = EvalCases.elasticIndex(evalCase);
+        final String example = EvalCases.exampleIndexTemplate(evalCase);
+        if (example == null) {
+            throw new AssertionError("An Elasticsearch case's reference pastes the case's example_index_template");
+        }
+        final int firstCall = client.called().size();
+        final String indexName = ElasticTestNode.createIndexName("eval-" + String.valueOf(evalCase.get("id"))
+                .split("_", 2)[0]);
+        String committed = null;
+        try {
+            final DocRef cluster = liveElasticCluster(node, "Eval cluster " + indexName);
+            final String template = elasticEventsTemplate("Eval Events to Elasticsearch " + indexName,
+                    "Fixture for " + evalCase.get("id"));
+            // The fields named as the user chooses in the naming form: no example asked for here.
+            answering(choosing(String.valueOf(spec.get("naming_choice")), "Keep as is"));
+            final Map<String, Object> plan;
+            try {
+                plan = map(agreed("draft_index_mapping", args("backend", "elasticsearch", "index_name", indexName,
+                        "convention", spec.get("convention"), "custom_namespaces", spec.get("custom_namespaces"),
+                        "events_stream_ids", events)), "plan");
+            } finally {
+                answering(choosing("Keep as is"));
+            }
+            final String indexingName = feed + " - Indexing";
+            final String xslt = uuidOf(json("save_xslt", args("build", build, "name", indexingName,
+                    "index_plan", plan)));
+            final String pipeline = uuidOf(agreed("create_indexing_pipeline", args("build", build,
+                    "name", indexingName, "template_uuid", template, "xslt_uuid", xslt, "index_name", indexName,
+                    "cluster_uuid", cluster.getUuid())));
+            final Map<String, Object> stepped = stepSample(pipeline, events);
+            if (!"clean".equals(stepped.get("verdict"))) {
+                score.problem("indexing pipeline stepping: " + stepped.get("verdict") + ": "
+                              + firstLines(String.valueOf(stepped.get("groups"))));
+            }
+
+            // No example yet: asked in a form, the user will paste theirs, so nothing is built.
+            answering(choosing(EXAMPLE_PASTED, "Keep as is"));
+            final Map<String, Object> asked;
+            try {
+                asked = json("propose_index_template", args("pipeline_uuid", pipeline, "plan", plan,
+                        "events_stream_ids", events));
+            } finally {
+                answering(choosing("Keep as is"));
+            }
+            if (!"example_template".equals(asked.get("needs")) || asked.containsKey("dev_tools")) {
+                score.problem("propose_index_template with no example built a template, or asked for no example: "
+                              + firstLines(String.valueOf(asked)));
+            }
+            // The example pasted, exactly as given: the template built from it, shown, agreed and kept.
+            final Map<String, Object> agreedTemplate = agreed("propose_index_template", args("pipeline_uuid",
+                    pipeline, "plan", plan, "events_stream_ids", events, "example_template", example));
+            final String devTools = (String) agreedTemplate.get("dev_tools");
+            committed = applyDevTools(node, devTools);
+            final Map<String, Object> checked = json("check_index_template", args("pipeline_uuid", pipeline,
+                    "template", devTools, "events_stream_ids", events));
+            if (!Boolean.TRUE.equals(checked.get("compatible"))) {
+                score.problem("the committed template checks as not compatible: "
+                              + firstLines(String.valueOf(checked.get("blocking"))));
+            }
+            final Map<String, Object> started = agreed("create_processor_filter", args("pipeline_uuid", pipeline,
+                    "stream_ids", events, "source_pipeline_uuid", eventsPipeline, "template_committed_by_user",
+                    true));
+            processAll();
+            final Map<String, Object> gate = json("wait_for_processing", args("pipeline_uuid", pipeline,
+                    "stream_ids", events, "expect_events", false, "filter_id", started.get("filter_id"),
+                    "timeout_seconds", 10));
+            node.refresh(indexName);
+            final String indexDoc = uuidOf(agreed("create_index_doc", args("build", build, "backend",
+                    "elasticsearch", "name", feed + " - Index", "time_field", plan.get("time_field"),
+                    "index_name", indexName, "cluster_uuid", cluster.getUuid())));
+            final Map<String, Object> verified = agreed("verify_index", args("build", build, "index_uuid", indexDoc,
+                    "backend", "elasticsearch", "stream_ids", events, "expected_documents", score.events(),
+                    "fields", List.of(STREAM_ID, EVENT_ID), "pipeline_uuid", pipeline));
+            final boolean indexed = "pass".equals(gate.get("gate")) && Boolean.TRUE.equals(verified.get("passed"));
+            score.indexed(indexed);
+            if (!indexed) {
+                score.problem("indexing: gate " + gate.get("gate") + " " + firstLines(String.valueOf(
+                        gate.get("problems"))) + ", " + node.count(indexName, null) + " documents, searches "
+                              + firstLines(String.valueOf(verified.get("checks"))));
+            }
+            agreed("write_documentation", args("build", build, "pipeline_uuid", pipeline, "markdown", DOC_SKELETON,
+                    "change", "Created", "stream_ids", events));
+            scoreElasticIndex(evalCase, score, build, indexName, client.called().subList(firstCall,
+                    client.called().size()));
+            return new Indexed(indexDoc, indexName, pipeline);
+        } finally {
+            node.deleteIndices(indexName + "*");
+            if (committed != null) {
+                node.deleteIndexTemplate(committed);
+            }
+        }
+    }
+
+    /// Scores an Elasticsearch build case's index and index template against its `expected.elastic_index`
+    /// ([EvalScore#scoreElasticIndex]), from Stroom as the build left it, whoever built it (a reference run or an
+    /// agent): the build's index docs (each with the Elasticsearch index an Elastic Index doc names), the agreed
+    /// templates kept with the build's pipelines, and the build's calls.
+    ///
+    /// @param evalCase  The case.
+    /// @param score     Its score.
+    /// @param build     The build.
+    /// @param indexName The Elasticsearch index the user gave the build.
+    /// @param calls     The build's tool calls, in the order made.
+    void scoreElasticIndex(final Map<String, Object> evalCase,
+                           final EvalScore score,
+                           final String build,
+                           final String indexName,
+                           final List<McpTestClient.Called> calls) {
+        if (EvalCases.map(EvalCases.map(evalCase.get("expected")).get("elastic_index")).isEmpty()) {
+            return;
+        }
+        final List<Map<String, Object>> indexDocs = new ArrayList<>();
+        final List<Map<String, Object>> agreedTemplates = new ArrayList<>();
+        for (final Map<String, Object> doc : list(json("build_status", args("build", build, "full", true)),
+                "documents")) {
+            final String uuid = (String) doc.get("uuid");
+            if (uuid == null) {
+                continue;
+            }
+            if (ElasticIndexDoc.TYPE.equals(doc.get("type")) || LuceneIndexDoc.TYPE.equals(doc.get("type"))) {
+                final Map<String, Object> indexDoc = new LinkedHashMap<>();
+                indexDoc.put("type", doc.get("type"));
+                indexDoc.put("name", doc.get("name"));
+                if (ElasticIndexDoc.TYPE.equals(doc.get("type"))) {
+                    indexDoc.put("index_name", asUser(admin, () -> elasticIndexStore.readDocument(
+                            new DocRef(ElasticIndexDoc.TYPE, uuid)).getIndexName()));
+                }
+                indexDocs.add(indexDoc);
+            } else if (PipelineDoc.TYPE.equals(doc.get("type"))) {
+                KeptMapping.readAgreedTemplate(readPipeline(uuid).getDescription()).ifPresent(agreedTemplates::add);
+            }
+        }
+        score.scoreElasticIndex(evalCase, indexName, indexDocs, agreedTemplates, calls.stream()
+                .map(call -> new EvalScore.Call(call.tool(), jsonOf(call.arguments()), callText(call),
+                        call.result() != null && Boolean.TRUE.equals(call.result().isError())))
+                .toList());
     }
 
     // The ERROR, FATAL and WARN lines of the Error streams a processing round wrote, up to a limit a stream.

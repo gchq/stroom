@@ -17,6 +17,7 @@
 package stroom.mcp.impl.e2e;
 
 import stroom.ai.impl.tools.generation.DataNames;
+import stroom.ai.impl.tools.indexing.IndexTemplates;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -236,6 +237,34 @@ class TestEvalCases {
                 .containsEntry("pre_process", "vpn_op_codes_pre.xsl");
         assertThat(EvalCases.map(EvalCases.handWritten(EvalCases.load("107_json_describe_in_place_shared_two_feeds"))
                 .get("shared_with"))).containsEntry("feed", "EVAL-107-B");
+    }
+
+    @Test
+    void anElasticBuildCasesExampleIsAnIndexTemplateItsExpectationsFollow() {
+        final List<String> elastic = EvalCases.IDS.stream()
+                .filter(id -> !EvalCases.elasticIndex(EvalCases.load(id)).isEmpty())
+                .toList();
+        assertThat(elastic).containsExactly("153_jsonl_mft_elastic_example_template");
+        for (final String id : elastic) {
+            final Map<String, Object> evalCase = EvalCases.load(id);
+            final IndexTemplates.NamedTemplate example = IndexTemplates.parseTemplate(
+                    EvalCases.exampleIndexTemplate(evalCase));
+            final Map<String, Object> template = EvalCases.map(EvalCases.map(EvalCases.map(evalCase.get(
+                    "expected")).get("elastic_index")).get("template"));
+            assertThat(EvalCases.strings(evalCase.get("capabilities"))).as(id).contains("elasticsearch");
+            assertThat(EvalCases.elasticIndex(evalCase)).as(id).containsKeys("naming_choice", "convention");
+            // What the template is to carry is the example's own.
+            assertThat(EvalCases.strings(example.body().get("composed_of"))).as(id)
+                    .containsAll(EvalCases.strings(template.get("composed_of")));
+            assertThat(String.valueOf(example.body().get("priority"))).as(id)
+                    .isEqualTo(String.valueOf(template.get("priority")));
+            final Map<String, Object> settings = EvalCases.map(EvalCases.map(EvalCases.map(example.body()
+                    .get("template")).get("settings")).get("index"));
+            EvalCases.map(template.get("settings")).forEach((setting, value) -> assertThat(String.valueOf(
+                    settings.get(setting))).as(id + " " + setting).isEqualTo(String.valueOf(value)));
+        }
+        assertThat(EvalCases.exampleIndexTemplate(Map.of("example_index_template", " "))).isNull();
+        assertThat(EvalCases.elasticIndex(Map.of())).isEmpty();
     }
 
     @Test
