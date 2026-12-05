@@ -20441,36 +20441,6 @@
   "result": {
    "mapping": {
     "input": "data_splitter",
-    "extract": [
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])TTY=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "TTY_2"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])PWD=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "PWD_2"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])USER=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "USER_2"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])COMMAND=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "COMMAND_2"
-      ]
-     }
-    ],
     "common": [
      {
       "path": "EventTime/TimeCreated",
@@ -20536,26 +20506,6 @@
         "path": "EventDetail/Process/Data",
         "data_name": "pwd",
         "field": "pwd"
-       },
-       {
-        "path": "EventDetail/Process/Data",
-        "data_name": "TTY",
-        "field": "TTY_2"
-       },
-       {
-        "path": "EventDetail/Process/Data",
-        "data_name": "PWD",
-        "field": "PWD_2"
-       },
-       {
-        "path": "EventDetail/Process/Data",
-        "data_name": "USER",
-        "field": "USER_2"
-       },
-       {
-        "path": "EventDetail/Process/Data",
-        "data_name": "COMMAND",
-        "field": "COMMAND_2"
        }
       ]
      }
@@ -20580,7 +20530,7 @@
    "records": 2,
    "kinds": [],
    "notes": [
-    "'message' holds key/value pairs: 4 keys are fields of their own through pairs ('TTY_2', 'PWD_2', 'USER_2', 'COMMAND_2'), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 2 values (80% read), e.g. 'grace', 'restart nginx', 'henry', 'pull': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'message' is the text the splitter's body regex reads into fields: its key/value pairs are fields already, so the text isn't read again or mapped.",
     "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
     "Every record runs a command ('command'): drafted as Process (Action Execute, Type Application), the account it runs as in EventSource/RunAs. Check it, and split the program from its arguments (Process/Arguments) if you want them apart.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
@@ -20589,11 +20539,7 @@
     "pri",
     "tty",
     "pwd",
-    "command",
-    "TTY_2",
-    "PWD_2",
-    "USER_2",
-    "COMMAND_2"
+    "command"
    ],
    "time_zones": {
     "examples": {
@@ -20615,11 +20561,7 @@
     "tty",
     "pwd",
     "run_as",
-    "command",
-    "TTY_2",
-    "PWD_2",
-    "USER_2",
-    "COMMAND_2"
+    "command"
    ]
   }
  },

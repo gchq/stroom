@@ -553,6 +553,56 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void aBodyTheSplittersRegexReadsIsNotReadAgainForPairs() {
+        // Eval case 07 on Haiku (2026-12-06): the splitter's body regex read the sudo message's TTY, PWD, USER and
+        // COMMAND as tty, pwd, run_as and command, and the draft read the message for its key=value pairs again,
+        // writing each value twice (tty and TTY_2).
+        final String sudo = """
+                <85>Sep 28 14:00:01 web02 sudo:    grace : TTY=pts/0 ; PWD=/home/grace ; USER=root ; \
+                COMMAND=/usr/bin/systemctl restart nginx
+                <85>Sep 28 14:10:44 web02 sudo:    henry : TTY=pts/1 ; PWD=/var/www ; USER=www-data ; \
+                COMMAND=/usr/bin/git pull
+                <85>Sep  8 09:03:07 web03 sudo:    grace : TTY=pts/0 ; PWD=/root ; USER=root ; \
+                COMMAND=/usr/bin/apt-get upgrade
+                """;
+        final SplitterSpec splitter = specOf("""
+                {"kind": "syslog", "rfc": "rfc3164", "body": {"kind": "regex",
+                 "pattern": "^\\\\s*(\\\\S+)\\\\s*:\\\\s*TTY=(\\\\S+)\\\\s*;\\\\s*PWD=(\\\\S+)\
+                \\\\s*;\\\\s*USER=(\\\\S+)\\\\s*;\\\\s*COMMAND=(.*)$",
+                 "names": ["user", "tty", "pwd", "run_as", "command"]}}""");
+        final Map<String, Object> draft = DraftMapping.draft(List.of(sudo), "sudo", "sudo", "Prod", null, null,
+                splitter);
+        final Map<String, Object> mapping = mappingOf(draft);
+
+        assertThat(mapping).doesNotContainKey("extract").doesNotContainKey("pairs");
+        assertThat(JsonValues.strings(draft.get("fields_seen"))).contains("tty", "pwd", "run_as", "command")
+                .noneMatch(field -> field.endsWith("_2"));
+        assertThat(String.valueOf(mapping)).doesNotContain("_2").doesNotContain("field=message");
+        // Nor written whole beside its parts (DESIGN.md decision 15, 2026-12-02).
+        assertThat(notes(draft)).noneMatch(note -> note.startsWith("'message' holds key/value pairs"))
+                .anyMatch(note -> note.startsWith("'message' is the text the splitter's body regex reads into fields"));
+        assertThat(generate(mapping, SCHEMA, "4.1.0").problems()).isEmpty();
+    }
+
+    @Test
+    void pairsARegexBodyLeavesUnreadAreStillReadFromItsText() {
+        // The body's regex reads only the user: the action= pair is in no field of the record, so the message is
+        // still read for its pairs.
+        final String text = IntStream.range(0, 4)
+                .mapToObj(r -> "<22>Nov 10 10:00:0" + r + " host01 app[123]: user=u" + r + " action=login"
+                               + " port=" + (4000 + r))
+                .collect(Collectors.joining("\n"));
+        final SplitterSpec splitter = specOf("""
+                {"kind": "syslog", "rfc": "rfc3164", "body": {"kind": "regex",
+                 "pattern": "^user=(\\\\S+) .*$", "names": ["who"]}}""");
+        final Map<String, Object> draft = DraftMapping.draft(List.of(text), "App", "App", "Prod", null, null,
+                splitter);
+
+        assertThat(JsonValues.strings(draft.get("fields_seen"))).contains("who", "action", "port");
+        assertThat(notes(draft)).noneMatch(note -> note.contains("the splitter's body regex reads into fields"));
+    }
+
+    @Test
     void theDeviceAnEventHappenedAtIsDraftedFromTheFieldNamingIt() {
         // Eval cases 28 and 34 on Haiku: a door controller's door left as Data, with the sender's address
         // (stroom:meta('RemoteAddress')) as the device; a NAC's switch and the joining device's MAC put elsewhere.
