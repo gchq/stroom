@@ -153,7 +153,32 @@ class TestMappingChanges {
                 "{\"events\": [{\"name\": \"allow\", \"fields\": [{\"path\": \"EventDetail/Unknown/Data\", "
                 + "\"remove\": true}]}]}")))
                 .hasMessageContaining("which the mapping does not have")
-                .hasMessageContaining("remove one of these by its data_name");
+                .hasMessageContaining("remove one of these by its path and data_name");
+    }
+
+    @Test
+    void aRefusedRemovalNamesEachEntryOfThePathByWhatTellsThemApart() {
+        // Seen in eval case 56 (Haiku): the refusal listed "entry 'EventDetail/View/Data', entry
+        // 'EventDetail/View/Data' (Data 'event.Folders')": one with no name, and several of one path, so the agent
+        // couldn't tell which it meant, and sent the same call again.
+        final Map<String, Object> base = json("""
+                {"events": [{"name": "view", "fields": [
+                    {"path": "EventDetail/View/Data", "pair": {"list": "props", "name_key": "Name",
+                                                               "value_key": "Value"}},
+                    {"path": "EventDetail/View/Data", "data_name": "folders", "for_each": {"array": "folders"},
+                     "fields": [{"path": "Data", "data_name": "id", "field": "id"}]},
+                    {"path": "EventDetail/View/Data", "data_name": "client", "xpath": "substring-after(client, '=')"},
+                    {"path": "EventDetail/View/User/Id", "field": "owner"}]}]}""");
+
+        assertThatThrownBy(() -> MappingChanges.applyChanges(base, json("""
+                {"events": [{"name": "view", "fields": [
+                    {"path": "EventDetail/View/Data", "data_name": "nope", "remove": true}]}]}""")))
+                .hasMessage("changes.events removes rule 'view' entry 'EventDetail/View/Data' (Data 'nope'), which "
+                            + "the mapping does not have (it has rule 'view' entry 'EventDetail/View/Data' (no "
+                            + "data_name; pair 'props'), rule 'view' entry 'EventDetail/View/Data' (Data 'folders'; "
+                            + "for_each 'folders'), rule 'view' entry 'EventDetail/View/Data' (Data 'client'; xpath "
+                            + "'substring-after(client, '=')'): remove one of these by its path and data_name, one "
+                            + "with no data_name by its path alone)");
     }
 
     @TestFactory

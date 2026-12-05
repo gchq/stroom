@@ -50,6 +50,12 @@ public final class MappingChanges {
     private static final String ALREADY_GONE = " was already removed, by an earlier call (changes build on the "
                                                + "mapping last sent, a refused call's changes too): nothing removed";
 
+    // The keys an entry reads its value by, in the order a refused removal names the first it has.
+    private static final List<String> SOURCE_KEYS = List.of("field", "any_of", "value", "xpath", "meta", "lookup",
+            "dictionary", "join", "pair", "for_each");
+    // The most of what an entry reads that a refused removal shows: an xpath can be long.
+    private static final int MAX_READS_LENGTH = 80;
+
     // The keys of an extract entry that reads one key's value as a pairs entry would: nothing else set on it.
     private static final Set<String> PAIR_EXTRACT_KEYS = Set.of("field", "regex", "names");
 
@@ -387,12 +393,13 @@ public final class MappingChanges {
                 final List<String> samePath = entries.stream()
                         .filter(other -> other instanceof final Map<?, ?> map && found.getFirst().equals(
                                 commonKey(map).getFirst()))
-                        .map(other -> said(in, commonKey((Map<?, ?>) other)))
+                        .map(other -> told((Map<?, ?>) other, in))
                         .toList();
                 throw new ToolRefusal(changes + " removes " + said(in, found) + ", which the mapping does not have"
                                       + (samePath.isEmpty()
                         ? ""
-                        : " (it has " + String.join(", ", samePath) + ": remove one of these by its data_name)"));
+                        : " (it has " + String.join(", ", samePath) + ": remove one of these by its path and "
+                          + "data_name, one with no data_name by its path alone)"));
             }
             entries.remove(at);
             done.add(said(in, found) + " removed");
@@ -420,6 +427,48 @@ public final class MappingChanges {
         return in + " '" + key.get(0) + "'" + (key.get(1).isEmpty()
                 ? ""
                 : " (Data '" + key.get(1) + "')");
+    }
+
+    // An entry as a refusal lists it, told apart from the others of its path (seen in eval case 56: several entries
+    // 'EventDetail/View/Data', one with no name, listed by path alone, and the agent sent the same call again): its
+    // Data name, or that it has none, and what it reads, e.g. `entry 'EventDetail/View/Data' (no data_name; pair
+    // 'props')`.
+    private static String told(final Map<?, ?> entry, final String in) {
+        final List<String> key = commonKey(entry);
+        final List<String> parts = new ArrayList<>();
+        parts.add(key.get(1).isEmpty()
+                ? "no data_name"
+                : "Data '" + key.get(1) + "'");
+        reads(entry).ifPresent(parts::add);
+        return in + " '" + key.get(0) + "' (" + String.join("; ", parts) + ")";
+    }
+
+    // What an entry reads, by the first of its keys that says: `field 'user'`, `pair 'props'` (a key holding an
+    // object by its first text), `any_of ['a', 'b']`; empty if none does.
+    private static Optional<String> reads(final Map<?, ?> entry) {
+        for (final String key : SOURCE_KEYS) {
+            final Object value = entry.get(key);
+            if (!JsonValues.truthy(value)) {
+                continue;
+            }
+            if (value instanceof final Map<?, ?> map) {
+                return Optional.of(map.values().stream()
+                        .filter(String.class::isInstance)
+                        .findFirst()
+                        .map(text -> key + " '" + shortened((String) text) + "'")
+                        .orElse(key));
+            }
+            return Optional.of(value instanceof final String text
+                    ? key + " '" + shortened(text) + "'"
+                    : key + " " + shortened(ToolText.repr(value)));
+        }
+        return Optional.empty();
+    }
+
+    private static String shortened(final String text) {
+        return text.length() <= MAX_READS_LENGTH
+                ? text
+                : text.substring(0, MAX_READS_LENGTH) + "...";
     }
 
     @SuppressWarnings("unchecked")

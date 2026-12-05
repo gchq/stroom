@@ -8344,6 +8344,11 @@ through the model. A call runs in this order:
    read one of the new pairs' keys from the same text as a pairs entry would (any style; `changes_applied` names
    them); an entry of another shape giving the same name is still refused as two fields of one name (eval case 140:
    pairs over extracted texts refused five calls running, "'devname' is the name of two extracted fields").
+   An entry's removal that matches none is refused naming each entry of that path by what tells them apart: its
+   Data name (or `no data_name`, removed by its path alone) and what it reads, by its first source key (`field`,
+   `xpath`, `pair`, `for_each`, ...; an xpath cut at 80 characters), e.g. `entry 'EventDetail/View/Data' (no
+   data_name; pair 'props')` (Haiku eval case 56: several entries listed by the same path, one with no name, and the
+   agent sent the same call again).
 2. **The version**: a saved XSLT's own (kept with it), else `EventVersions.target`.
 3. **Generation** (`TranslationBuilds.generated`): `XsltGenerator.generate` with the imports standing instructions
    require added, then compiled as Stroom compiles it (`XsltCompileCheck`): one that doesn't compile is a problem
