@@ -3028,6 +3028,17 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         return referenceFeed;
     }
 
+    // A new version's name for a pipeline: its last version token's minor number counted on ('X Indexing V1.0' to
+    // 'X Indexing V1.1'), or -V1.1 after a name with none, as copy_pipeline takes it.
+    private static String newerVersion(final String name) {
+        final Matcher versioned = Pattern.compile("(.*\\bV)(\\d+)\\.(\\d+)(\\D*)").matcher(name);
+        if (versioned.matches()) {
+            return versioned.group(1) + versioned.group(2) + "." + (Long.parseLong(versioned.group(3)) + 1)
+                   + versioned.group(4);
+        }
+        return name + "-V1.1";
+    }
+
     // The events in a Lucene index, through its pipeline, found by the verification searches. A later build's new
     // group gets an index of its own, named like the setup group's; the setup's group, joined, indexes into its own
     // index through a working copy of its indexing pipeline, the build's plan written to the copy's XSLT.
@@ -3070,9 +3081,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (joins) {
             index = before.index();
             // The group's indexing pipeline as its new version, named as a new version of its predecessor (its
-            // name with -V1.1 after it, as it has no version token), writing to the group's index.
+            // version token made newer, or -V1.1 after it where it has none), writing to the group's index.
             final Map<String, Object> copied = agreed("copy_pipeline", args("build", build, "source_uuid",
-                    before.pipeline(), "new_name", nameOf(before.pipeline()) + "-V1.1"));
+                    before.pipeline(), "new_name", newerVersion(nameOf(before.pipeline()))));
             pipeline = uuidOf(copied);
             final String xslt = list(copied, "copied_documents").stream()
                     .filter(doc -> "XSLT".equals(doc.get("type")))
