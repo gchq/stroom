@@ -177,7 +177,9 @@ class TestE2eExistingFeed extends AbstractE2eTest {
                 .isEqualTo(ids);
         assertThat((Map<String, Object>) state.get("shapes")).hasSize(4);
         assertThat(state).containsEntry("saturated", true);
-        assertThat(record).contains("## Kinds of event", "\"action\": \"passwd_change\"", "Stream ");
+        assertThat(record).contains("## Kinds of event", "\"action\": \"passwd_change\"", "## Examples");
+        // The Examples section gives each kind's example locations as stream:part:record.
+        assertThat(record).containsPattern("action=passwd_change`: \\d+:\\d+:\\d+");
 
         // 5b. The survey found a kind of event since the catalogue was confirmed (passwd_change): the catalogue is to
         // do again (decided by the user, 2026-12-01: a build's outputs know their inputs), and confirmed again.
