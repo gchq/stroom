@@ -434,18 +434,19 @@ public final class DraftMapping {
         final String source = sourceName == null
                 ? ""
                 : sourceName;
+        final List<String> texts = List.copyOf(named.values());
         if (read.spec() != null && SplitterSpec.ALTERNATIVES.equals(read.spec().kind())) {
-            return VariantDrafts.draft(read, (variant, records) -> new Drafting(records, source, matches)
+            return VariantDrafts.draft(read, (variant, records) -> new Drafting(records, texts, source, matches)
                     .draft(systemName, environment, sourceNotes, detailCheck));
         }
         final Optional<SplitterSpec.ConverterVariants> formats = read.spec() == null
                 ? Optional.empty()
                 : read.spec().converterVariants();
         if (formats.isPresent()) {
-            return VariantDrafts.draft(read, formats.get(), (variant, records) -> new Drafting(records, source, matches)
-                    .draft(systemName, environment, sourceNotes, detailCheck));
+            return VariantDrafts.draft(read, formats.get(), (variant, records) -> new Drafting(records, texts, source,
+                    matches).draft(systemName, environment, sourceNotes, detailCheck));
         }
-        final Map<String, Object> drafted = new Drafting(read, source, matches).draft(systemName, environment,
+        final Map<String, Object> drafted = new Drafting(read, texts, source, matches).draft(systemName, environment,
                 sourceNotes, detailCheck);
         final String quotes = read.spec() == null
                 ? null
@@ -1254,6 +1255,8 @@ public final class DraftMapping {
         private final Map<String, Object> info;
         private final List<Map<String, Object>> records;
         private final SplitterSpec spec;
+        // The sample's texts the records were read from: a saved splitter's quoted values are found in them.
+        private final List<String> texts;
         private final String sourceName;
         private final PairMatches matches;
         private final String fmt;
@@ -1299,13 +1302,15 @@ public final class DraftMapping {
         private Catalogue catalogue;
 
         /// @param read       The sample as the draft reads it.
+        /// @param texts      The sample's texts the records were read from.
         /// @param sourceName The source's name.
         /// @param matches    The call's regex matches, kept for its other parts.
-        Drafting(final Records read, final String sourceName, final PairMatches matches) {
+        Drafting(final Records read, final List<String> texts, final String sourceName, final PairMatches matches) {
             this.matches = matches;
             this.info = read.info();
             this.records = read.records();
             this.spec = read.spec();
+            this.texts = texts;
             this.sourceName = sourceName;
             this.fmt = (String) info.get("format");
         }
@@ -1396,8 +1401,8 @@ public final class DraftMapping {
             nilValues();
             // Quoted CSV values with a doubled quote keep it doubled in Stroom: read with unescape_quotes, wherever
             // the spec nests the delimited spec (a syslog body, an alternatives part).
-            EscapedQuotes.undouble(spec, records, mapping, notes);
-            EscapedQuotes.unescape(spec, records, mapping, notes);
+            EscapedQuotes.undouble(spec, records, texts, mapping, notes);
+            EscapedQuotes.unescape(spec, records, texts, mapping, notes);
             // Pairs joined by '&' (a form body, a query string) are URL-encoded: read decoded by default.
             UrlEncodedPairs.decode(mapping, notes);
             repeatedKeys();

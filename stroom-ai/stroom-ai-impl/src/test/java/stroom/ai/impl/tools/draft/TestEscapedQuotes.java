@@ -16,6 +16,7 @@
 
 package stroom.ai.impl.tools.draft;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -48,8 +50,8 @@ class TestEscapedQuotes {
     @Test
     void aTopLevelKeyValueSpecsEscapedValuesAreUnescaped() {
         final Map<String, Object> mapping = mapping("msg", "user");
-        EscapedQuotes.unescape(SplitterSpec.fromMap(Map.of("kind", "key_value", "quote", "\"")), RECORDS, mapping,
-                new ArrayList<>());
+        EscapedQuotes.unescape(SplitterSpec.fromMap(Map.of("kind", "key_value", "quote", "\"")), RECORDS, List.of(),
+                mapping, new ArrayList<>());
 
         assertThat(transforms(mapping)).containsEntry("msg", "unescape_backslashes").containsEntry("user", null);
     }
@@ -61,7 +63,7 @@ class TestEscapedQuotes {
         final Map<String, Object> mapping = mapping("msg", "user", "structured", "message");
         final List<String> notes = new ArrayList<>();
         EscapedQuotes.unescape(SplitterSpec.fromMap(Map.of("kind", "syslog", "rfc", "rfc5424", "body",
-                Map.of("kind", "key_value", "quote", "\""))), RECORDS, mapping, notes);
+                Map.of("kind", "key_value", "quote", "\""))), RECORDS, List.of(), mapping, notes);
 
         assertThat(transforms(mapping)).containsEntry("msg", "unescape_backslashes")
                 .containsEntry("user", null)
@@ -77,7 +79,7 @@ class TestEscapedQuotes {
                 "body", Map.of("kind", "key_value", "quote", "\""));
         final Map<String, Object> pairsPart = Map.of("kind", "key_value", "quote", "'", "variant", "pairs");
         EscapedQuotes.unescape(SplitterSpec.fromMap(Map.of("kind", "alternatives", "variant_field", "format",
-                "parts", List.of(pairsPart, syslogPart))), RECORDS, mapping, new ArrayList<>());
+                "parts", List.of(pairsPart, syslogPart))), RECORDS, List.of(), mapping, new ArrayList<>());
 
         assertThat(transforms(mapping)).containsEntry("msg", "unescape_backslashes");
     }
@@ -87,12 +89,12 @@ class TestEscapedQuotes {
         final Map<String, Object> unquoted = mapping("msg");
         final List<String> notes = new ArrayList<>();
         EscapedQuotes.unescape(SplitterSpec.fromMap(Map.of("kind", "syslog", "rfc", "rfc5424", "body",
-                Map.of("kind", "key_value"))), RECORDS, unquoted, notes);
+                Map.of("kind", "key_value"))), RECORDS, List.of(), unquoted, notes);
         assertThat(transforms(unquoted)).containsEntry("msg", null);
 
         final Map<String, Object> plain = mapping("msg");
         EscapedQuotes.unescape(SplitterSpec.fromMap(Map.of("kind", "key_value", "quote", "\"")),
-                List.of(Map.of("msg", "ok")), plain, notes);
+                List.of(Map.of("msg", "ok")), List.of(), plain, notes);
         assertThat(transforms(plain)).containsEntry("msg", null);
         assertThat(notes).isEmpty();
     }
@@ -102,8 +104,7 @@ class TestEscapedQuotes {
         final Map<String, Object> mapping = mapping("msg", "user");
         final List<String> notes = new ArrayList<>();
         EscapedQuotes.undouble(SplitterSpec.fromMap(Map.of("kind", "delimited", "quote", "\"", "header", true)),
-                DOUBLED, mapping,
-                notes);
+                DOUBLED, List.of(), mapping, notes);
 
         // At the top level every field is the spec's own: those of the records holding a doubled quote too.
         assertThat(transforms(mapping)).containsEntry("msg", "unescape_quotes").containsEntry("user", null);
@@ -115,8 +116,8 @@ class TestEscapedQuotes {
     void aSyslogBodysDoubledQuotesAreUndoubledButNotTheHeadersOrTheBodysText() {
         final Map<String, Object> mapping = mapping("msg", "user", "structured", "message");
         EscapedQuotes.undouble(SplitterSpec.fromMap(Map.of("kind", "syslog", "rfc", "rfc5424", "body",
-                Map.of("kind", "delimited", "quote", "\"", "header", List.of("user", "msg")))), DOUBLED, mapping,
-                new ArrayList<>());
+                Map.of("kind", "delimited", "quote", "\"", "header", List.of("user", "msg")))), DOUBLED, List.of(),
+                mapping, new ArrayList<>());
 
         assertThat(transforms(mapping)).containsEntry("msg", "unescape_quotes")
                 .containsEntry("user", null)
@@ -131,7 +132,7 @@ class TestEscapedQuotes {
                 "body", Map.of("kind", "delimited", "quote", "\"", "header", List.of("user", "msg")));
         final Map<String, Object> pairsPart = Map.of("kind", "key_value", "quote", "\"", "variant", "pairs");
         EscapedQuotes.undouble(SplitterSpec.fromMap(Map.of("kind", "alternatives", "variant_field", "format",
-                "parts", List.of(pairsPart, syslogPart))), DOUBLED, mapping, new ArrayList<>());
+                "parts", List.of(pairsPart, syslogPart))), DOUBLED, List.of(), mapping, new ArrayList<>());
 
         assertThat(transforms(mapping)).containsEntry("msg", "unescape_quotes");
     }
@@ -141,15 +142,76 @@ class TestEscapedQuotes {
         final List<String> notes = new ArrayList<>();
         final Map<String, Object> unquoted = mapping("msg");
         EscapedQuotes.undouble(SplitterSpec.fromMap(Map.of("kind", "syslog", "rfc", "rfc5424", "body",
-                Map.of("kind", "delimited", "header", List.of("user", "msg")))), DOUBLED, unquoted, notes);
+                Map.of("kind", "delimited", "header", List.of("user", "msg")))), DOUBLED, List.of(), unquoted,
+                notes);
         assertThat(transforms(unquoted)).containsEntry("msg", null);
 
         final Map<String, Object> pairs = mapping("msg");
-        EscapedQuotes.undouble(SplitterSpec.fromMap(Map.of("kind", "key_value", "quote", "\"")), DOUBLED, pairs,
-                notes);
+        EscapedQuotes.undouble(SplitterSpec.fromMap(Map.of("kind", "key_value", "quote", "\"")), DOUBLED, List.of(),
+                pairs, notes);
         assertThat(transforms(pairs)).containsEntry("msg", null);
-        EscapedQuotes.undouble(null, DOUBLED, pairs, notes);
+        EscapedQuotes.undouble(null, DOUBLED, List.of(), pairs, notes);
         assertThat(notes).isEmpty();
+    }
+
+    @Test
+    void aSavedSplittersEscapedPairValuesAreUnescapedAsTheSpecsAre() {
+        // Seen in the agent eval (case 25, 2026-12-06): build_data_splitter saved a syslog splitter with a quoted
+        // key_value body, the draft read the records with the saved converter (no spec) and msg kept its escapes.
+        final String text = """
+                <134>1 2026-10-02T11:00:00.000Z wf01 webfilter 2211 - - user=alice action=allow msg="ok"
+                <134>1 2026-10-02T11:00:05.000Z wf01 webfilter 2211 - - user=bob action=block \
+                msg="blocked \\"x.bin\\": malware"
+                <134>1 2026-10-02T11:01:10.000Z wf01 webfilter 2211 - - user=carol action=allow msg="ok"
+                """;
+        final SplitterSpec spec = SplitterSpec.fromMap(Map.of("kind", "syslog", "rfc", "rfc5424", "body",
+                Map.of("kind", "key_value", "delimiter", " ", "quote", "\"")));
+        final Map<String, Object> bySpec = DraftMapping.draft(List.of(text), "Web filter", "Web filter", "Prod",
+                null, null, spec);
+        final Map<String, Object> bySaved = DraftMapping.draft(List.of(text), "Web filter", "Web filter", "Prod",
+                null, null, SplitterSpec.ofConverter(SplitterXml.converter(spec)));
+
+        assertThat(transformsOf(bySpec, "msg")).containsOnly("unescape_backslashes");
+        assertThat(transformsOf(bySaved, "msg")).containsOnly("unescape_backslashes");
+        assertThat(transformsOf(bySaved, "user")).containsOnly((String) null);
+        assertThat(transformsOf(bySaved, "host")).containsOnly((String) null);
+        assertThat(notesOf(bySaved))
+                .anyMatch(note -> note.startsWith("['msg'] hold quotes escaped with a backslash"));
+    }
+
+    @Test
+    void aSavedSplittersDoubledQuotesAreUndoubledAsTheSpecsAre() {
+        final String text = """
+                user,msg
+                alice,"say ""hi""\"
+                bob,ok
+                carol,"a, b"
+                """;
+        final SplitterSpec spec = SplitterSpec.fromMap(Map.of("kind", "delimited", "delimiter", ",", "quote", "\"",
+                "header", true));
+        final Map<String, Object> bySpec = DraftMapping.draft(List.of(text), "App", "App", "Prod", null, null, spec);
+        final Map<String, Object> bySaved = DraftMapping.draft(List.of(text), "App", "App", "Prod", null, null,
+                SplitterSpec.ofConverter(SplitterXml.converter(spec)));
+
+        assertThat(transformsOf(bySpec, "msg")).containsOnly("unescape_quotes");
+        assertThat(transformsOf(bySaved, "msg")).containsOnly("unescape_quotes");
+        assertThat(transformsOf(bySaved, "user")).containsOnly((String) null);
+    }
+
+    @Test
+    void aSavedSplitterLeavesValuesAloneThatAreNoQuotedValueInTheText() {
+        // A backslash and quote in an unquoted value, and a doubled quote outside quotes: not escapes a quoted value
+        // holds, so read as written.
+        final String text = """
+                user=alice path=C:\\x\\"y\\" note=ok
+                user=bob path=C:\\z note=a""b
+                """;
+        final SplitterSpec spec = SplitterSpec.fromMap(Map.of("kind", "key_value", "delimiter", " "));
+        final Map<String, Object> bySaved = DraftMapping.draft(List.of(text), "App", "App", "Prod", null, null,
+                SplitterSpec.ofConverter(SplitterXml.converter(spec)));
+
+        assertThat(transformsOf(bySaved, "path")).containsOnly((String) null);
+        assertThat(transformsOf(bySaved, "note")).containsOnly((String) null);
     }
 
     // A mapping whose common entries read each field, and one rule reading the first again.
@@ -184,5 +246,21 @@ class TestEscapedQuotes {
                 mapping.get("events")).getFirst().get("fields")).getFirst();
         assertThat(ruleEntry.get("transform")).isEqualTo(transforms.get(String.valueOf(ruleEntry.get("field"))));
         return transforms;
+    }
+
+    // The transform of each entry of a draft's mapping reading the field (null for none), common and rules' alike.
+    private static List<String> transformsOf(final Map<String, Object> draft, final String field) {
+        final Map<String, Object> mapping = JsonValues.map(draft.get("mapping"));
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        final List<String> transforms = new ArrayList<>();
+        entries.stream().filter(entry -> field.equals(entry.get("field")))
+                .forEach(entry -> transforms.add((String) entry.get("transform")));
+        assertThat(transforms).as("entries reading " + field).isNotEmpty();
+        return transforms;
+    }
+
+    private static List<String> notesOf(final Map<String, Object> draft) {
+        return ((List<?>) draft.get("notes")).stream().map(Objects::toString).toList();
     }
 }

@@ -7834,7 +7834,11 @@ holding
 `say \"hi\"`), wherever the splitter spec holds the quoted delimited or key_value spec: its own, a syslog (or other)
 header's `body`, an alternatives part or a part's body (seen in the agent eval, case 25: a syslog body's escapes
 kept; the delimited spec's doubled quotes likewise since 2026-11-19), never the header's fields or the body's text it
-was read from. `ActionRules` reads each rule's own records for its action: connections allowed or denied become
+was read from. Drafted from the build's saved Data Splitter (its XML, no spec: no `splitter` given), the same is
+found from the sample's text (2026-12-06, Haiku eval case 25: the saved splitter's escapes were kept): a field whose
+values hold a backslash-escaped quote where the text writes it as a key, a separator and the value in quotes, and
+a field whose values hold a doubled quote where the text writes the value in quotes. `ActionRules` reads each
+rule's own records for its action: connections allowed or denied become
 Network/Permit or Deny, logons and logoffs Authenticate, configuration changes Update, a service started or
 stopped Process, health and state records Alert. With `build`, the build's source notes are followed: the field
 dictionary's fields go where it puts them (record_source_notes), and the catalogue of event types
