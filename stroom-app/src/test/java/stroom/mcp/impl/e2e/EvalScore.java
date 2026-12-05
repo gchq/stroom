@@ -1920,18 +1920,32 @@ final class EvalScore {
         return out;
     }
 
+    /// Scores the forms the user was shown in the build against the case's `expected.forms`, with no calls to
+    /// stand in for a form ([#scoreForms(Map, List, List)]).
+    ///
+    /// @param evalCase The case.
+    /// @param forms    The forms shown, in order.
+    void scoreForms(final Map<String, Object> evalCase, final List<Map<String, Object>> forms) {
+        scoreForms(evalCase, forms, List.of());
+    }
+
     /// Scores the forms the user was shown in the build against the case's `expected.forms`: `asked`, each a form
     /// that must have been shown (its `message`, a regular expression found in the form's message), where an
     /// `answer` is given answered with a value starting with it, and where `at_most` is given shown no more times than
     /// that (a form asked again and again is a loop), and where `required: false` is given it may not have been shown
-    /// at all (a catch-all form, shown only while records are left uncatalogued); `not_asked`, each a regular
-    /// expression no form's message may hold, or a `message` and an `offering`, a regular expression none of such a
-    /// form's options may match (a kind field form offering a time field, say).
+    /// at all (a catch-all form, shown only while records are left uncatalogued), and where `or_given` is given (an
+    /// argument's name) it may not have been shown where a call that didn't fail was given that argument, not blank
+    /// (what the form asks for got from the user another way: the agent asked in its own words); `not_asked`, each a
+    /// regular expression no form's message may hold, or a `message` and an `offering`, a regular expression none of
+    /// such a form's options may match (a kind field form offering a time field, say).
     ///
     /// @param evalCase The case.
     /// @param forms    The forms shown, in order: each its `message`, the `content` it was answered with and the
     ///                 `options` its fields offered (their choices and examples), where recorded.
-    void scoreForms(final Map<String, Object> evalCase, final List<Map<String, Object>> forms) {
+    /// @param calls    The build's calls, in the order made, for `or_given`.
+    void scoreForms(final Map<String, Object> evalCase,
+                    final List<Map<String, Object>> forms,
+                    final List<Call> calls) {
         final Map<String, Object> expected = maps(maps(evalCase.get("expected")).get("forms"));
         for (final Map<String, Object> asked : (List<Map<String, Object>>) expected.getOrDefault("asked",
                 List.of())) {
@@ -1944,11 +1958,17 @@ final class EvalScore {
                     .values().stream().anyMatch(value -> String.valueOf(value).startsWith(answer)));
             // required: false, a form that may not be shown at all (its at_most still holds where it is).
             final boolean mayBeUnshown = Boolean.FALSE.equals(asked.get("required")) && shown.isEmpty();
-            check("form " + message + " asked", mayBeUnshown || (!shown.isEmpty() && answered), shown.isEmpty()
-                    ? "no form asked '" + message + "'"
-                    : "the form '" + message + "' wasn't answered '" + answer + "…': " + shown.stream()
-                            .map(form -> form.get("content"))
-                            .toList());
+            // or_given: what the form asks for given to the tools another way (the agent asked in its own words).
+            final boolean givenOtherwise = asked.get("or_given") instanceof final String argument
+                                           && givenTo(calls, argument);
+            check("form " + message + " asked", mayBeUnshown || givenOtherwise || (!shown.isEmpty() && answered),
+                    shown.isEmpty()
+                            ? "no form asked '" + message + "'" + (asked.get("or_given") == null
+                                    ? ""
+                                    : ", and no call was given " + asked.get("or_given"))
+                            : "the form '" + message + "' wasn't answered '" + answer + "…': " + shown.stream()
+                                    .map(form -> form.get("content"))
+                                    .toList());
             if (asked.get("at_most") instanceof final Number most) {
                 check("form " + message + " asked at most " + most, shown.size() <= most.intValue(),
                         "the form '" + message + "' was asked " + shown.size() + " times, at most " + most
@@ -1967,6 +1987,14 @@ final class EvalScore {
                                                                  + "should");
             }
         }
+    }
+
+    // Whether a call that didn't fail was given the argument, not blank.
+    private static boolean givenTo(final List<Call> calls, final String argument) {
+        return calls.stream()
+                .filter(call -> !call.error())
+                .map(call -> jsonMap(call.arguments()).get(argument))
+                .anyMatch(value -> value != null && !String.valueOf(value).isBlank());
     }
 
     /// Scores where a case's group's pipeline was promoted to (`expected.source_types.layout`, a regular expression

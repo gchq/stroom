@@ -1436,6 +1436,50 @@ class TestEvalScore {
     }
 
     @Test
+    void aFormGivenOtherwiseNeedNotBeShown() {
+        // Haiku eval case 153 (2026-12-06): the agent asked for the example index template in its own words and gave
+        // it to propose_index_template, which asks its own form only when no example is given; agents are free to
+        // ask in their own words (decided by the user 2026-12-06).
+        final Map<String, Object> evalCase = expecting(Map.of("forms", Map.of("asked", List.of(Map.of(
+                "message", "example index template", "answer", "I'll paste", "at_most", 2,
+                "or_given", "example_template")))));
+        final Map<String, Object> form = Map.of("message", "Do you have an example index template for this index?",
+                "content", Map.of("choice", "I'll paste one in the chat"));
+        final EvalScore.Call given = new EvalScore.Call("propose_index_template",
+                "{\"example_template\":\"PUT _index_template/x {}\"}", "{}", false);
+
+        final EvalScore asked = new EvalScore("c");
+        asked.scoreForms(evalCase, List.of(form), List.of());
+        assertThat((List<String>) asked.toMap().get("problems")).isEmpty();
+
+        final EvalScore otherwise = new EvalScore("c");
+        otherwise.scoreForms(evalCase, List.of(), List.of(given));
+        assertThat((List<String>) otherwise.toMap().get("problems")).isEmpty();
+
+        // A failed call, a blank example or another argument is no example given.
+        final EvalScore failed = new EvalScore("c");
+        failed.scoreForms(evalCase, List.of(), List.of(
+                new EvalScore.Call("propose_index_template", "{\"example_template\":\"PUT x\"}", "refused", true),
+                new EvalScore.Call("draft_index_mapping", "{\"example_template\":\" \"}", "{}", false),
+                new EvalScore.Call("propose_index_template", "{\"without_example\":true}", "{}", false)));
+        assertThat((List<String>) failed.toMap().get("problems")).containsExactly(
+                "no form asked 'example index template', and no call was given example_template");
+
+        // Without or_given, a call is no stand-in for the form.
+        final EvalScore strict = new EvalScore("c");
+        strict.scoreForms(expecting(Map.of("forms", Map.of("asked", List.of(Map.of(
+                "message", "example index template"))))), List.of(), List.of(given));
+        assertThat((List<String>) strict.toMap().get("problems")).containsExactly(
+                "no form asked 'example index template'");
+
+        // Asked too often is still a loop.
+        final EvalScore looped = new EvalScore("c");
+        looped.scoreForms(evalCase, List.of(form, form, form), List.of(given));
+        assertThat((List<String>) looped.toMap().get("problems")).containsExactly(
+                "the form 'example index template' was asked 3 times, at most 2 expected");
+    }
+
+    @Test
     void aRuleNamedByANumberIsAProblem() {
         final Map<String, Object> evalCase = expecting(Map.of("rule_names", Map.of("forbidden", List.of("_\\d+$"))));
 

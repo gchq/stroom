@@ -84,9 +84,11 @@ expected:
   catalogue: {catch_all_confirmed: true, no_overlaps: true}
   forms:
     asked:
-      # The example form, answered as the user has one to paste.
+      # The example form, answered as the user has one to paste; or the example got from the user another way (the
+      # agent asking in its own words, decided by the user 2026-12-06) and given to the tools as example_template,
+      # which propose_index_template's form is asked only without. The elastic_index template checks stay strict.
       - {message: 'Do you have an example index template for this index\?', answer: "I'll paste one in the chat",
-         at_most: 2}
+         at_most: 2, or_given: example_template}
   # The build's Elastic Index doc and the template agreed for its index (EvalScore.scoreElasticIndex).
   elastic_index:
     template:

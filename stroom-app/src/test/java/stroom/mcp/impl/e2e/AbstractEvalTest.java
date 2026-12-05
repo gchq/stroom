@@ -630,7 +630,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         scoreBuildChecks(score, build, feed, pipeline, finalEvents, client.called().subList(firstCall,
                 client.called().size()));
         score.scoreRuleNames(evalCase, ruleNames(xslt));
-        score.scoreForms(evalCase, formsAnswered());
+        score.scoreForms(evalCase, formsAnswered(), evalCalls(client.called().subList(firstCall,
+                client.called().size())));
     }
 
     /// A flow case's mapping grown by what its later streams' new shapes need (`flow.later`): each list it gives
@@ -2484,7 +2485,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                                 client.called().size())));
             }
         }
-        score.scoreForms(evalCase, formsAnswered());
+        score.scoreForms(evalCase, formsAnswered(), evalCalls(client.called().subList(firstCall,
+                client.called().size())));
         score.scoreSurveyKinds(evalCase, replies(client.called().subList(firstCall, client.called().size()),
                 "survey_feed"));
         return built;
@@ -3385,10 +3387,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                 KeptMapping.readAgreedTemplate(readPipeline(uuid).getDescription()).ifPresent(agreedTemplates::add);
             }
         }
-        score.scoreElasticIndex(evalCase, indexName, indexDocs, agreedTemplates, calls.stream()
-                .map(call -> new EvalScore.Call(call.tool(), jsonOf(call.arguments()), callText(call),
-                        call.result() != null && Boolean.TRUE.equals(call.result().isError())))
-                .toList());
+        score.scoreElasticIndex(evalCase, indexName, indexDocs, agreedTemplates, evalCalls(calls));
     }
 
     // The ERROR, FATAL and WARN lines of the Error streams a processing round wrote, up to a limit a stream.
@@ -3513,10 +3512,18 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         if (EvalCases.map(EvalCases.map(evalCase.get("expected")).get("calls")).isEmpty()) {
             return;
         }
-        score.scoreCalls(evalCase, calls.stream()
+        score.scoreCalls(evalCase, evalCalls(calls));
+    }
+
+    /// The calls as [EvalScore] scores them: each its tool, arguments and result as text, and whether it failed.
+    ///
+    /// @param calls The calls, in the order made.
+    /// @return The calls to score.
+    static List<EvalScore.Call> evalCalls(final List<McpTestClient.Called> calls) {
+        return calls.stream()
                 .map(call -> new EvalScore.Call(call.tool(), jsonOf(call.arguments()), callText(call),
                         call.result() != null && Boolean.TRUE.equals(call.result().isError())))
-                .toList());
+                .toList();
     }
 
     // A call's result as text: its structured content (as the harness keeps an agent's), else its text.

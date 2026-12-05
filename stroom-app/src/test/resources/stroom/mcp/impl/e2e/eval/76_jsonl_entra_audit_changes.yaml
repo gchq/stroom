@@ -52,10 +52,14 @@ expected:
         - "Update/After/User/Id|Update/After/User/EmailAddress|Update/After/Object/Id"
       # A property's name is a Data Name, never an element's text.
       not_typed: [DisplayName, JobTitle, Department, AssignedLicense, Included Updated Properties]
+    # Or an Authorise adding the user to the group (AddGroups/Group): the schema's element for a membership given
+    # (DESIGN.md 2026-12-02, as cases 60 and 134 accept it).
     - select: {text: Add member to group}
       paths:
-        - "Update/After/User/Id|Update/After/User/EmailAddress|Update/After/Object/Id"
-        - "Update/After/Group/Id|Update/After/Group/Name|Update/After/Object/Name|Update/After/Object/Id"
+        - "Update/After/User/Id|Update/After/User/EmailAddress|Update/After/Object/Id|Authorise/User/Id\
+          |Authorise/User/EmailAddress"
+        - "Update/After/Group/Id|Update/After/Group/Name|Update/After/Object/Name|Update/After/Object/Id\
+          |Authorise/AddGroups/Group/Id|Authorise/AddGroups/Group/Name"
       not_typed: [Group.ObjectID, Group.DisplayName]
     - select: {text: Update group}
       paths:
