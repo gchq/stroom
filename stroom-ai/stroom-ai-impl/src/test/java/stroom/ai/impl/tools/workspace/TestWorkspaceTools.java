@@ -28,15 +28,20 @@ import stroom.ai.impl.db.AiDbModule;
 import stroom.ai.impl.tools.BuiltInTools;
 import stroom.ai.impl.tools.StroomTool;
 import stroom.ai.impl.tools.ToolCall;
+import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolCalls;
 import stroom.ai.impl.tools.ToolResource;
 import stroom.ai.impl.tools.ToolResult;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.query.FetchEventsTool;
 import stroom.ai.impl.tools.query.IndexEvents;
 import stroom.ai.impl.tools.query.SearchEventsTool;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.MockSourceDocModule;
+import stroom.ai.impl.workspace.SessionWorkspace;
 import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.impl.workspace.WorkspaceStore;
 import stroom.ai.shared.AiAttachmentType;
@@ -279,6 +284,64 @@ class TestWorkspaceTools {
                 .startsWith("Error: There is no file");
         assertThat(tool.execute(request("{\"path\":\"/outputs/events.log\"}"),
                 ToolCalls.outsideChat()).text()).startsWith("Error:");
+    }
+
+    @Test
+    void aFileMissingOverMcpSaysEarlierSessionsFilesAreGoneAndWhichToolToCallAgain() {
+        // Seen in eval case 56: in a new MCP session, jq on a result an earlier session had saved said only "There
+        // is no file", and the agent listed /outputs before calling the tool again.
+        final String path = "\"/outputs/draft_index_mapping/EVAL_Messaging.json\"";
+        final List<String> calls = List.of(
+                runOverMcp(new JqTool(workspace), "{\"path\":" + path + ",\"query\":\".plan\"}"),
+                runOverMcp(new ReadFileTool(workspace), "{\"path\":" + path + "}"),
+                runOverMcp(new GrepTool(workspace), "{\"path\":" + path + ",\"pattern\":\"x\"}"),
+                runOverMcp(new WcTool(workspace), "{\"path\":" + path + "}"));
+
+        assertThat(calls).allSatisfy(result -> assertThat(result)
+                .startsWith("Error: There is no file /outputs/draft_index_mapping/EVAL_Messaging.json.")
+                .contains("Files from an earlier session are gone")
+                .contains("call draft_index_mapping again"));
+        // table reads tables, not JSON; /outputs/tables/ is no tool's folder.
+        assertThat(runOverMcp(tableTool(), "{\"path\":\"/outputs/tables/counts.csv\"}"))
+                .startsWith("Error: There is no file /outputs/tables/counts.csv.")
+                .contains("Files from an earlier session are gone")
+                .doesNotContain("again");
+    }
+
+    @Test
+    void aFileMissingOverMcpInAFolderNoToolIsNamedForNamesNoTool() {
+        final String result = runOverMcp(new ReadFileTool(workspace), "{\"path\":\"/outputs/mappings/x.json\"}");
+
+        assertThat(result)
+                .startsWith("Error: There is no file /outputs/mappings/x.json.")
+                .contains("Files from an earlier session are gone")
+                .doesNotContain("again");
+    }
+
+    @Test
+    void aFileMissingOverMcpOutsideOutputsOrInAChatSaysNothingOfEarlierSessions() {
+        // Only /outputs/ holds what tools saved; a chat's workspace is its own, and lasts.
+        assertThat(runOverMcp(new ReadFileTool(workspace), "{\"path\":\"/attachments/9.md\"}"))
+                .startsWith("Error: There is no file /attachments/9.md.")
+                .doesNotContain("earlier session");
+        assertThat(run(new JqTool(workspace), "{\"path\":\"/outputs/draft_index_mapping/x.json\","
+                                              + "\"query\":\".\"}"))
+                .startsWith("Error: There is no file /outputs/draft_index_mapping/x.json.")
+                .doesNotContain("earlier session");
+        // A directory with files below it is still said to be one.
+        assertThat(runOverMcp(new ReadFileTool(workspace), "{\"path\":\"/outputs\"}"))
+                .doesNotContain("earlier session");
+    }
+
+    @Test
+    void anEmptyFolderListedOverMcpSaysEarlierSessionsFilesAreGone() {
+        assertThat(runOverMcp(new LsTool(workspace), "{\"path\":\"/outputs/draft_index_mapping\"}"))
+                .startsWith("There are no files in /outputs/draft_index_mapping.")
+                .contains("Files from an earlier session are gone")
+                .contains("call draft_index_mapping again");
+        assertThat(new LsTool(workspace).execute(request("{\"path\":\"/outputs/draft_index_mapping\"}"),
+                ToolCalls.inChat(otherChatId, workspace)).text())
+                .isEqualTo("There are no files in /outputs/draft_index_mapping.");
     }
 
     @Test
@@ -705,6 +768,17 @@ class TestWorkspaceTools {
 
     private String run(final StroomTool tool, final String arguments) {
         return tool.execute(request(arguments), ToolCalls.inChat(chatId, workspace)).text();
+    }
+
+    // A call in an MCP session whose workspace is the chat's, draft_index_mapping its one known tool.
+    private String runOverMcp(final StroomTool tool, final String arguments) {
+        final ToolCallContext context = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP,
+                        "mcp-session-1", new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .workspace(SessionWorkspace.forItsSessionOnly(workspace, chatId,
+                        Set.of("draft_index_mapping")::contains))
+                .userQuestions(UserQuestions.NONE)
+                .build();
+        return tool.execute(request(arguments), context).text();
     }
 
     private static ToolCall request(final String arguments) {

@@ -298,7 +298,9 @@ class McpTools {
                                     final McpCallSlot slot,
                                     final ChatWorkspace chatWorkspace) {
         return ToolCallContext.builder(session.toolSession())
-                .workspace(new SessionWorkspace(chatWorkspace, workspaces.chatIdFor(session)))
+                // Gone with the session: a file missing from it names the tool to call again.
+                .workspace(SessionWorkspace.forItsSessionOnly(chatWorkspace, workspaces.chatIdFor(session),
+                        name -> builtInToolsProvider.get().tool(name).isPresent()))
                 .userWorkspace(userWorkspace(session, chatWorkspace))
                 .userQuestions(new McpUserQuestions(session, exchange, forms, slot))
                 .progress(progress(session, exchange, request.progressToken()))

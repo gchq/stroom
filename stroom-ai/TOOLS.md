@@ -306,7 +306,9 @@ outside Stroom with a session workspace, a result of `survey_feed`, `catalogue_e
 to `/outputs/<tool>/<build, else a stable key>.json` (a list's entries one a line, a long text a line a list entry)
 and given with its large parts outlined, each tool's own steps in order while it is still too large, then the parts
 not kept cut (a list says how many more, `(N more in the saved file ...)`). `whole_result` says where (`saved`), what
-was `outlined` or `cut`, `text_lines`, and how to read a part with jq. Never outlined: status, hint, next, problems
+was `outlined` or `cut`, `text_lines`, and how to read a part with jq; its `read` says the file is saved "(for this
+session only)", as an MCP session's workspace goes with it (2026-12-06; not in the chat's outline, whose workspace
+lasts). Never outlined: status, hint, next, problems
 and refusals, review ids and forms, saved documents, and `user_chose` (what the user chose in a form; seen in chat
 183: told it only in part, the agent asked again). Stroom AI's chat, a result within the limit, no workspace or a
 failed write: the result whole, as before. Test clients read an outlined result back whole (`WholeResults`).
@@ -1024,7 +1026,12 @@ either side.
 Each session has a workspace of files under virtual paths (`ChatWorkspace`, `SessionWorkspace`, `WorkspacePath`):
 rows in the database, never files on disk, and only ever the workspace of the session the call is made in. A chat
 holds its own; an MCP session's is held by a hidden chat of its user, made when a call first needs it and deleted
-when the session ends (`McpWorkspaces`). The areas are:
+when the session ends (`McpWorkspaces`). So over MCP a file missing from `/outputs/` (any read: `read_file`, `jq`,
+`grep`, `wc`, `table` and others, through `SessionWorkspace`), or an empty `/outputs/` folder `ls` lists, adds "Files
+from an earlier session are gone", and "call <tool> again to make it anew" when the path's first folder is a
+built-in tool's name (`SessionWorkspace.forItsSessionOnly`, `earlierSessionNote`; 2026-12-06, seen in eval case 56:
+in a new session the agent ran jq on a result an earlier session had saved, then listed `/outputs`, before calling
+the tool again). A chat's own workspace lasts, so its errors don't say it. The areas are:
 
 * `/attachments/` - tables the user attached, each with a `.profile.md` summary; read-only. A model with tools is
   given a small table (at most 200 rows and 20,000 characters) in full with its path, and a larger one as its path

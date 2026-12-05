@@ -42,6 +42,7 @@ import stroom.ai.impl.tools.time.PreferredTimeZones;
 import stroom.ai.impl.tools.time.UserTimeZones;
 import stroom.ai.impl.workspace.ChatWorkspace;
 import stroom.ai.impl.workspace.ToolDeadline;
+import stroom.ai.impl.workspace.WorkspacePath;
 import stroom.ai.shared.AiToolAccess;
 import stroom.ai.shared.AiToolCategory;
 import stroom.config.common.UriFactory;
@@ -265,6 +266,13 @@ class TestStroomMcpServer {
                 assertThat(context.session().kind()).isEqualTo(ToolSession.Kind.MCP);
                 assertThat(context.session().chatId()).isEmpty();
                 assertThat(context.workspace()).isPresent();
+                // The workspace is the session's alone: a file missing from it names the tool to call again.
+                assertThat(context.workspace().orElseThrow()
+                        .earlierSessionNote(WorkspacePath.parse("/outputs/read_thing/x.json")))
+                        .contains("Files from an earlier session are gone: call read_thing again");
+                assertThat(context.workspace().orElseThrow()
+                        .earlierSessionNote(WorkspacePath.parse("/outputs/no_such_tool/x.json")))
+                        .isEqualTo(" Files from an earlier session are gone.");
                 assertThat(context.links().stream(12L)).contains("https://stroom.example.com/?action=open-stream");
             });
             Mockito.verify(auditLog).toolCall(Mockito.any(), Mockito.eq("read_thing"), Mockito.eq("{\"q\":\"x\"}"),
@@ -1056,6 +1064,15 @@ class TestStroomMcpServer {
             final InitializeResult initialized = client.initialize();
             assertThat(initialized.instructions()).isEqualTo(StroomMcpServer.INSTRUCTIONS);
         }
+    }
+
+    @Test
+    void theInstructionsSayAnEarlierSessionsFilesAreGone() {
+        // Seen in eval case 56: in a new session, the agent looked for a result an earlier session had saved.
+        final String text = String.join(" ", StroomMcpServer.INSTRUCTIONS.split("\\s+"));
+
+        assertThat(text).contains("A large result is saved to this session's workspace (a path under /outputs/)")
+                .contains("files from an earlier session are gone.");
     }
 
     @Test

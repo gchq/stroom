@@ -29,6 +29,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /// The workspace of one session, as a tool call sees it: the files of a [ChatWorkspace] for one chat, so a tool
 /// doesn't need to know which chat it is called in, and can only reach that chat's files. The workspace is still
@@ -36,6 +38,11 @@ import java.util.concurrent.ConcurrentHashMap;
 ///
 /// One is made for each tool call, and it keeps the files written through it (and not since deleted), so the
 /// call's result can say which files it wrote (see [#written()]).
+///
+/// A chat's workspace lasts as long as the chat. An MCP session's lasts only as long as the session
+/// ([#forItsSessionOnly]), so a file missing from its `/outputs/` is said to be gone with an earlier session, and
+/// which tool to call again to make it ([#earlierSessionNote]): seen in eval case 56, an agent in a new session ran
+/// jq on a result an earlier session had saved, then listed `/outputs`, before calling the tool again.
 public final class SessionWorkspace {
 
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
@@ -50,12 +57,47 @@ public final class SessionWorkspace {
     private final Set<WorkspacePath> holds = ConcurrentHashMap.newKeySet();
     // The files written through this, in the order first written, less any since deleted.
     private final Set<WorkspacePath> written = Collections.synchronizedSet(new LinkedHashSet<>());
+    // For a workspace that lasts only as long as its session, whether a name is a tool's (a folder of /outputs/
+    // named for the tool that writes it); null for one that lasts (a chat's).
+    private final Predicate<String> toolNames;
 
     /// @param workspace The workspaces of all chats.
     /// @param chatId    The chat whose workspace this is.
     public SessionWorkspace(final ChatWorkspace workspace, final int chatId) {
+        this(workspace, chatId, null);
+    }
+
+    private SessionWorkspace(final ChatWorkspace workspace, final int chatId, final Predicate<String> toolNames) {
         this.workspace = Objects.requireNonNull(workspace, "workspace");
         this.chatId = chatId;
+        this.toolNames = toolNames;
+    }
+
+    /// @param workspace The workspaces of all chats.
+    /// @param chatId    The (hidden) chat holding the session's workspace.
+    /// @param toolNames Whether a name is a tool's, to name the tool that writes a folder of `/outputs/`.
+    /// @return The workspace of a session it lasts only as long as (an MCP session's): a file missing from its
+    ///         `/outputs/` is said to be gone with an earlier session ([#earlierSessionNote]).
+    public static SessionWorkspace forItsSessionOnly(final ChatWorkspace workspace,
+                                                     final int chatId,
+                                                     final Predicate<String> toolNames) {
+        return new SessionWorkspace(workspace, chatId, Objects.requireNonNull(toolNames, "toolNames"));
+    }
+
+    /// @param path A path in the workspace with no file (or no files below it).
+    /// @return For a workspace that lasts only as long as its session and a path in `/outputs/`, a sentence (with
+    ///         a leading space) saying files from an earlier session are gone and, when the path's first folder is
+    ///         named for a tool, to call it again; else empty.
+    public String earlierSessionNote(final WorkspacePath path) {
+        if (toolNames == null || path.area() != WorkspacePath.Area.OUTPUTS) {
+            return "";
+        }
+        final String folder = path.segments().isEmpty()
+                ? null
+                : path.segments().getFirst();
+        return folder != null && toolNames.test(folder)
+                ? " Files from an earlier session are gone: call " + folder + " again to make it anew."
+                : " Files from an earlier session are gone.";
     }
 
     /// @return The id of the chat whose workspace this is: a chat's own, or the hidden chat holding an MCP
@@ -67,7 +109,7 @@ public final class SessionWorkspace {
     /// @return A workspace of the same chat for another call (e.g. a step one call makes), keeping its own record
     /// of the files written through it ([#written()]).
     public SessionWorkspace forAnotherCall() {
-        return new SessionWorkspace(workspace, chatId);
+        return new SessionWorkspace(workspace, chatId, toolNames);
     }
 
     /// A new file's path for a tool's output, named by the time: `<prefix>-<yyyyMMdd-HHmmss><extension>`, or with
@@ -111,7 +153,7 @@ public final class SessionWorkspace {
     /// @return The file's id.
     /// @throws WorkspaceException if there is no such file.
     public int fileId(final WorkspacePath path) {
-        return workspace.fileId(chatId, path);
+        return withEarlierSessionNote(() -> workspace.fileId(chatId, path));
     }
 
     /// @param path A file's path.
@@ -125,31 +167,31 @@ public final class SessionWorkspace {
     /// @param max      The most lines to read.
     /// @return Lines of the file.
     public List<String> readLines(final WorkspacePath path, final long fromLine, final int max) {
-        return workspace.readLines(chatId, path, fromLine, max);
+        return withEarlierSessionNote(() -> workspace.readLines(chatId, path, fromLine, max));
     }
 
     /// @param path A file's path.
     /// @return How many lines the file has.
     public long lineCount(final WorkspacePath path) {
-        return workspace.lineCount(chatId, path);
+        return withEarlierSessionNote(() -> workspace.lineCount(chatId, path));
     }
 
     /// @param path A file's path.
     /// @return The file's size in bytes.
     public long size(final WorkspacePath path) {
-        return workspace.size(chatId, path);
+        return withEarlierSessionNote(() -> workspace.size(chatId, path));
     }
 
     /// @param path A file's path.
     /// @return The file's source document (for files made from it to record), or null.
     public String sourceDocUuid(final WorkspacePath path) {
-        return workspace.sourceDocUuid(chatId, path);
+        return withEarlierSessionNote(() -> workspace.sourceDocUuid(chatId, path));
     }
 
     /// @param path A file's path.
     /// @return This node's local copy of the file, for reading it all (e.g. to query it).
     public Path localFile(final WorkspacePath path) {
-        return workspace.localFile(chatId, path);
+        return withEarlierSessionNote(() -> workspace.localFile(chatId, path));
     }
 
     /// Writes a file, replacing any already at the path.
@@ -258,8 +300,25 @@ public final class SessionWorkspace {
     ///
     /// @param path The file's path; must be in a writable area.
     public void delete(final WorkspacePath path) {
-        workspace.delete(chatId, path);
+        withEarlierSessionNote(() -> {
+            workspace.delete(chatId, path);
+            return null;
+        });
         written.remove(path);
+    }
+
+    // Runs a read of a file, a missing file's error saying, where the workspace lasts only as long as its session,
+    // that an earlier session's files are gone.
+    private <T> T withEarlierSessionNote(final Supplier<T> read) {
+        try {
+            return read.get();
+        } catch (final NoSuchWorkspaceFileException e) {
+            final String note = earlierSessionNote(e.path());
+            if (note.isEmpty()) {
+                throw e;
+            }
+            throw new NoSuchWorkspaceFileException(e.path(), e.getMessage() + note);
+        }
     }
 
     /// @return The files written through this (i.e. by the call it was made for) that are still there, in the

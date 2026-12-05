@@ -84,7 +84,7 @@ public class LsTool extends AbstractWorkspaceTool {
                 : WorkspacePath.parse(raw);
         final List<Entry> entries = workspace.list(dir);
         if (entries.isEmpty()) {
-            return ToolResult.text("There are no files in " + dir + ".");
+            return ToolResult.text("There are no files in " + dir + "." + workspace.earlierSessionNote(dir));
         }
         final StringBuilder sb = new StringBuilder();
         for (final Entry entry : entries.subList(0, Math.min(entries.size(), MAX_ENTRIES))) {

@@ -147,7 +147,8 @@ public class ChatWorkspace {
             return new WorkspaceException(path + " is a directory (" + below + " file(s) below it), not a file. "
                                           + "List it with ls " + path + "/ and give a file's path.");
         }
-        return new WorkspaceException("There is no file " + path + ". List the workspace to see what there is.");
+        return new NoSuchWorkspaceFileException(path, "There is no file " + path
+                                                     + ". List the workspace to see what there is.");
     }
 
     /// @return The file's id, if the chat has a file at the path.
@@ -401,7 +402,7 @@ public class ChatWorkspace {
     public void delete(final int chatId, final WorkspacePath path) {
         checkWritable(path);
         final int fileId = find(chatId, path)
-                .orElseThrow(() -> new WorkspaceException("There is no file " + path + "."));
+                .orElseThrow(() -> new NoSuchWorkspaceFileException(path, "There is no file " + path + "."));
         workspaceDao.deleteFile(fileId);
         workspaceStore.deleteLocalCopy(fileId);
     }

@@ -35,6 +35,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestSessionWorkspace {
 
@@ -155,6 +156,45 @@ class TestSessionWorkspace {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void aWorkspaceForItsSessionOnlySaysAMissingOutputIsGoneWithAnEarlierSession() {
+        final ChatWorkspace chatWorkspace = Mockito.mock(ChatWorkspace.class);
+        final WorkspacePath path = WorkspacePath.parse("/outputs/survey_feed/acme.json");
+        Mockito.when(chatWorkspace.readLines(ArgumentMatchers.anyInt(), ArgumentMatchers.eq(path),
+                        ArgumentMatchers.anyLong(), ArgumentMatchers.anyInt()))
+                .thenThrow(new NoSuchWorkspaceFileException(path, "There is no file " + path + "."));
+        final SessionWorkspace forSession = SessionWorkspace.forItsSessionOnly(chatWorkspace,
+                CHAT_IDS.incrementAndGet(), Set.of("survey_feed")::contains);
+
+        assertThatThrownBy(() -> forSession.readLines(path, 0, 10))
+                .isInstanceOf(NoSuchWorkspaceFileException.class)
+                .hasMessage("There is no file /outputs/survey_feed/acme.json. Files from an earlier session are "
+                            + "gone: call survey_feed again to make it anew.");
+        // Another call's workspace of the same session says the same.
+        assertThatThrownBy(() -> forSession.forAnotherCall().readLines(path, 0, 10))
+                .hasMessageContaining("call survey_feed again");
+        // A chat's workspace lasts: its error is as the chat's workspace gives it.
+        assertThatThrownBy(() -> new SessionWorkspace(chatWorkspace, 1).readLines(path, 0, 10))
+                .hasMessage("There is no file /outputs/survey_feed/acme.json.");
+    }
+
+    @Test
+    void theEarlierSessionNoteNamesOnlyAToolAndOnlyInOutputs() {
+        final SessionWorkspace forSession = SessionWorkspace.forItsSessionOnly(workspaceWith(Set.of()),
+                CHAT_IDS.incrementAndGet(), Set.of("survey_feed")::contains);
+
+        assertThat(forSession.earlierSessionNote(WorkspacePath.parse("/outputs/choices/a.json")))
+                .isEqualTo(" Files from an earlier session are gone.");
+        assertThat(forSession.earlierSessionNote(WorkspacePath.parse("/outputs/survey_feed")))
+                .isEqualTo(" Files from an earlier session are gone: call survey_feed again to make it anew.");
+        assertThat(forSession.earlierSessionNote(WorkspacePath.parse("/outputs"))).isEqualTo(
+                " Files from an earlier session are gone.");
+        assertThat(forSession.earlierSessionNote(WorkspacePath.parse("/attachments/survey_feed/a.md"))).isEmpty();
+        assertThat(forSession.earlierSessionNote(WorkspacePath.ROOT)).isEmpty();
+        assertThat(new SessionWorkspace(workspaceWith(Set.of()), 1)
+                .earlierSessionNote(WorkspacePath.parse("/outputs/survey_feed/a.json"))).isEmpty();
     }
 
     // A chat workspace holding files at these paths.
