@@ -134,8 +134,8 @@ class TestCatalogueFromMapping {
 
         assertThat(read.catalogue().eventTypes()).extracting(EventType::typeId).containsExactly("Authenticate-Logon");
         assertThat(read.catalogue().keptUnknown()).containsExactly(new Catalogue.KeptUnknown("heartbeat",
-                List.of(Condition.fromJson(Map.of("field", "action", "equals", "ping"))), "heartbeats, no user activity", true, "Unknown",
-                "Heartbeat"));
+                List.of(Condition.fromJson(Map.of("field", "action", "equals", "ping"))),
+                "heartbeats, no user activity", true, "Unknown", "Heartbeat"));
         assertThat(read.said()).containsExactly("kept as Unknown: rule heartbeat (action = ping)");
         assertThat(read.notRead()).isEmpty();
         // Read again over it: nothing new to say.
