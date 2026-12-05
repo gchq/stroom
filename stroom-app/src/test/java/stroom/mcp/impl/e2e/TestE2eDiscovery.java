@@ -370,6 +370,9 @@ class TestE2eDiscovery extends AbstractE2eTest {
         final DocRef cluster = liveCluster();
         final Map<String, Object> plan = map(client.json("draft_index_mapping", args("backend", "elasticsearch",
                 "index_name", index, "discovery", obj("timestamp_field", "time"))), "plan");
+        // The existing feed named to the build first, as agents do: with no feed the build is refused an example
+        // index template (decided by the user 2026-12-06: none kept, or asked for, without the build's feed).
+        json("start_build", args("build", build, "feeds", List.of(source)));
         final String pipeline = discoveryPipeline(build, index, plan, template, cluster);
         final List<Long> newest = ids.subList(1, 3);
         assertThat(stepSample(pipeline, newest)).as("the newest streams stepped clean, in place")
