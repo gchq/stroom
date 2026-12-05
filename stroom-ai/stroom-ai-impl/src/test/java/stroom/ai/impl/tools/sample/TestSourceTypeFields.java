@@ -157,6 +157,25 @@ class TestSourceTypeFields {
     }
 
     @Test
+    void freeTextInsideAnObjectTheRecordHoldsIsAPayloadNotItsMessage() {
+        // Seen in chat 211: audit records' mail and chat bodies (event.Item.Body.Content) profiled as their
+        // messages ("xml html", parse failures, heartbeat words).
+        final Map<String, Object> audit = new LinkedHashMap<>();
+        audit.put("Operation", "Send");
+        audit.put("UserId", "alice@example.org");
+        audit.put("event.Item.Body.Content", "<html><body><p>Please find the figures attached for the "
+                                             + "quarter</p></body></html>");
+
+        assertThat(SourceTypeFields.messageField(audit)).isNull();
+        assertThat(SourceTypeFields.held(audit).format()).isEqualTo(SourceTypeFields.NO_MESSAGE);
+        // A record's own free text is still its message, and a field named like one wherever it is.
+        audit.put("Summary", "User alice sent a message to three recipients outside the organisation");
+        assertThat(SourceTypeFields.messageField(audit)).isEqualTo("Summary");
+        assertThat(SourceTypeFields.messageField(Map.of("log.message", "connect from 10.0.0.1"))).isEqualTo(
+                "log.message");
+    }
+
+    @Test
     void aValueIsReadAsTextWithNilValuesAside() {
         assertThat(SourceTypeFields.valueOf(Map.of("a", 5), "a")).isEqualTo("5");
         assertThat(SourceTypeFields.valueOf(Map.of("a", "-"), "a")).isNull();

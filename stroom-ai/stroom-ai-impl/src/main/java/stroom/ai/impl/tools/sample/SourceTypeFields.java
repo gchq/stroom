@@ -211,7 +211,7 @@ public final class SourceTypeFields {
 
     /// @param record A record, parsed.
     /// @return The field holding its message: one named like a message (`message`, `msg`, `body`...) with text,
-    /// else its longest free-text field; null when it has neither.
+    /// else its longest free-text field of its own (not one inside an object it holds); null when it has neither.
     public static String messageField(final Map<String, Object> record) {
         String longest = null;
         for (final Map.Entry<String, Object> entry : record.entrySet()) {
@@ -223,7 +223,10 @@ public final class SourceTypeFields {
             if (ToolText.search(Shapes.MESSAGE, ToolText.lastPart(entry.getKey(), '.'))) {
                 return entry.getKey();
             }
-            if (text.length() >= FREE_TEXT && ToolText.count(text, " ") >= 5
+            // Free text inside an object the record holds is a payload the record carries (a mail's body, a chat
+            // message's content), not the record's own message: seen in chat 211, mail and chat bodies profiled as
+            // the audit records' messages ("xml html 82", "94 failed to parse", heartbeat words in 6.5%).
+            if (entry.getKey().indexOf('.') < 0 && text.length() >= FREE_TEXT && ToolText.count(text, " ") >= 5
                 && (longest == null || text.length() > ((String) record.get(longest)).length())) {
                 longest = entry.getKey();
             }
