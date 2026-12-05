@@ -26,12 +26,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /// A question's records too many to keep in a CSV resource (a `lucene_index`'s or `data_connections` entry's
 /// `generate: {kind, ...}` in place of its `events` or `csv`, [EvalCases#table]): made from a seed, the same records
 /// every run, so that the answer the case gives (worked out by brute force in `TestEvalCases`) is theirs.
 final class EvalQuestionRecords {
 
+    // An event-logging EventDetail element's name, as a record's Element column may give it.
+    private static final Pattern ELEMENT_NAME = Pattern.compile("[A-Z][A-Za-z]*");
     private static final DateTimeFormatter ISO_MILLIS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
             .withZone(ZoneOffset.UTC);
     private static final long DAY_SECONDS = 24 * 60 * 60;
@@ -83,8 +86,9 @@ final class EvalQuestionRecords {
 
     /// A question table's record as an Events XML event, for the stream its index's StreamId and EventId lead to, so
     /// `fetch_events` and `stream_meta` read it as a user's data would be read: its time the table's time field
-    /// (`EventTime/TimeCreated`), the table's name as the system, and each column a `Data` of an `Unknown` event
-    /// detail, by its column name, in the table's column order.
+    /// (`EventTime/TimeCreated`), the table's name as the system, and each column a `Data`, by its column name, in
+    /// the table's column order, of the event detail the record names (its `Element` column, with its `Action`
+    /// column as the element's Action), else of an `Unknown` one.
     ///
     /// @param table  The question's table.
     /// @param record One of its records.
@@ -94,12 +98,22 @@ final class EvalQuestionRecords {
         final String time = timeField == null || record.get(timeField) == null || record.get(timeField).isBlank()
                 ? "2001-01-01T00:00:00.000Z"
                 : record.get(timeField);
+        final String named = record.get("Element");
+        final String element = named != null && ELEMENT_NAME.matcher(named).matches()
+                ? named
+                : "Unknown";
         final StringBuilder sb = new StringBuilder("<Event><EventTime><TimeCreated>")
                 .append(escapeText(time))
                 .append("</TimeCreated></EventTime><EventSource><System><Name>")
                 .append(escapeText(table.name()))
                 .append("</Name><Environment>Eval</Environment></System><Generator>e2e</Generator><Device><Name>")
-                .append("e2e</Name></Device></EventSource><EventDetail><TypeId>Record</TypeId><Unknown>");
+                .append("e2e</Name></Device></EventSource><EventDetail><TypeId>Record</TypeId><")
+                .append(element)
+                .append('>');
+        final String action = record.get("Action");
+        if (!"Unknown".equals(element) && action != null && !action.isBlank()) {
+            sb.append("<Action>").append(escapeText(action)).append("</Action>");
+        }
         for (final String column : table.types().keySet()) {
             final String value = record.get(column);
             if (value != null) {
@@ -107,7 +121,7 @@ final class EvalQuestionRecords {
                         .append(escapeAttribute(value)).append("\"/>");
             }
         }
-        return sb.append("</Unknown></EventDetail></Event>").toString();
+        return sb.append("</").append(element).append("></EventDetail></Event>").toString();
     }
 
     private static String escapeAttribute(final String text) {

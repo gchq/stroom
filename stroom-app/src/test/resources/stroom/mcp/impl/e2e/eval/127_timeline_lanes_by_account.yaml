@@ -11,6 +11,9 @@ capabilities: [timeline, elasticsearch, accounts, lanes]
 elastic_index:
   name: Staff logons
   generate: {kind: timeline_scenes, scene: linked_accounts, seed: 124}
+  # Each record's Events XML in the stream the index leads to, so the agent can read the admin account's events there
+  # (fetch_events) as it tried to in a Haiku run (2026-12-06).
+  events_xml: records
   fields: {EventTime: date, Login: text, Workstation: text, Action: text}
 agents: |
   # Staff logons

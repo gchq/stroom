@@ -866,7 +866,10 @@ class TestEvalCases {
         // at another desk only.
         final Map<String, Object> byRule = EvalCases.load("124_accounts_admin_account_by_rule");
         final Map<String, Object> byAccount = EvalCases.load("127_timeline_lanes_by_account");
-        assertThat(byAccount.get("elastic_index")).isEqualTo(byRule.get("elastic_index"));
+        // The same records; case 127 also keeps their Events XML in its stream (events_xml).
+        final Map<String, Object> sameRecords = new LinkedHashMap<>(EvalCases.map(byAccount.get("elastic_index")));
+        sameRecords.remove("events_xml");
+        assertThat(sameRecords).isEqualTo(byRule.get("elastic_index"));
         assertThat(byAccount.get("agents")).isEqualTo(byRule.get("agents"));
         assertThat(String.valueOf(byRule.get("agents"))).contains("- any domain: admin {user}_a");
         final List<Map<String, String>> logons = EvalCases.table(EvalCases.map(byRule.get("elastic_index")))
@@ -1053,5 +1056,20 @@ class TestEvalCases {
         assertThat(EvalQuestionRecords.tableEventXml(new EvalCases.QuestionTable("Logons", types, List.of(record)),
                 record)).contains("<TimeCreated>2001-01-01T00:00:00.000Z</TimeCreated>")
                 .contains("<Data Name=\"Login\" Value=\"mclark\"/>");
+    }
+
+    @Test
+    void aQuestionTablesRecordNamingItsElementIsThatElementsEvent() {
+        final Map<String, String> types = new LinkedHashMap<>();
+        types.put("EventTime", "date");
+        types.put("Element", "text");
+        types.put("Action", "text");
+        final Map<String, String> record = Map.of("EventTime", "2026-11-17T09:00:00.000Z", "Element",
+                "Authenticate", "Action", "Connect");
+
+        assertThat(EvalQuestionRecords.tableEventXml(new EvalCases.QuestionTable("Site access", types,
+                List.of(record)), record)).contains("<EventDetail><TypeId>Record</TypeId><Authenticate>"
+                                                    + "<Action>Connect</Action>")
+                .endsWith("</Authenticate></EventDetail></Event>");
     }
 }

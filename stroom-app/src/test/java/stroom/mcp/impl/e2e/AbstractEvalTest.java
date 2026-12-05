@@ -203,6 +203,11 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
 
     // An elastic_index's events_xml: its records' Events XML stored, as the any-source records' sources wrote them.
     private static final String ANY_SOURCE_XML = "any_source";
+    // An elastic_index's events_xml: each record's Events XML stored as the record says it ([#questionStream]), so a
+    // call reading the stream (fetch_events, stream_meta) finds it. Not by default: activity_timeline reads the
+    // Events XML of the events its index doesn't type, and a stand-in event read there replaces what the index says
+    // (seen in cases 113 and 119, 2026-12-06: the badge events read as unknown, no periods).
+    private static final String RECORDS_XML = "records";
     // The streams a question's proxy uploads are in.
     private static final int QUESTION_STREAMS = 10;
     // The fields that say which event a question's record is.
@@ -797,7 +802,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         final String indexName = ElasticTestNode.createIndexName("eval-" + String.valueOf(evalCase.get("id"))
                 .split("_", 2)[0] + "-more-" + place);
-        seedElastic(node, indexName, table, questionStream(indexName, table));
+        seedElastic(node, indexName, table, RECORDS_XML.equals(spec.get("events_xml"))
+                ? questionStream(indexName, table)
+                : questionStreams(indexName, 1).getFirst());
         final DocRef cluster = liveElasticCluster(node, "Eval cluster " + indexName);
         final ExplorerNode created = create(ElasticIndexDoc.TYPE, String.valueOf(spec.get("name")),
                 templateFolder());
@@ -815,7 +822,8 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// index of their own, in streams in Stroom, behind an Elastic Index doc of the case's name beside the standard
     /// templates. An `insider_events` case with `streams: true` has its records' Events XML in that stream
     /// ([EvalQuestionRecords#insiderEventXml]); one with `events_xml: any_source` the Events XML its sources wrote of
-    /// each record of the any-source data ([EvalQuestionRecords#anySourceEventXml]). Skips the case without an
+    /// each record of the any-source data ([EvalQuestionRecords#anySourceEventXml]); one with `events_xml: records`
+    /// each record's Events XML as the record says it ([EvalQuestionRecords#tableEventXml]). Skips the case without an
     /// Elasticsearch node
     /// ([ElasticTestNode#getOrSkip]).
     ///
@@ -843,10 +851,12 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             streams = List.of(storeEvents(feed, table.records().stream()
                     .map(EvalQuestionRecords::anySourceEventXml)
                     .toList()));
-        } else if (table != null) {
+        } else if (RECORDS_XML.equals(spec.get("events_xml")) && table != null) {
             streams = List.of(questionStream(indexName, table));
         } else {
-            streams = questionStreams(indexName, QUESTION_STREAMS);
+            streams = questionStreams(indexName, table == null
+                    ? QUESTION_STREAMS
+                    : 1);
         }
         final String timeField;
         if (table == null) {
@@ -3600,8 +3610,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     }
 
     // A stream holding a question table's records as Events XML, an event a record in the table's order (as the
-    // index's EventIds number them), in a feed of the index's name: so fetch_events and stream_meta read the events
-    // the index leads to (seen in case 127, 2026-12-06: "Unable to find any volume" for a stream of no data).
+    // index's EventIds number them), in a feed of the index's name (`events_xml: records`): so fetch_events and
+    // stream_meta read the events the index leads to (seen in case 127, 2026-12-06: "Unable to find any volume" for
+    // a stream of no data).
     private long questionStream(final String indexName, final EvalCases.QuestionTable table) {
         return storeEvents("EVAL-QUESTION-" + indexName.toUpperCase(Locale.ROOT), table.records().stream()
                 .map(record -> EvalQuestionRecords.tableEventXml(table, record))
@@ -3674,7 +3685,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                     .build());
             return indexStore.readDocument(created.getDocRef());
         });
-        final long stream = questionStream(table.name().replaceAll("\\W+", "-"), table);
+        final long stream = questionStreams(table.name().replaceAll("\\W+", "-"), 1).getFirst();
         final IndexShardKey key = IndexShardKey.createKey(doc);
         securityContext.asProcessingUser(() -> {
             for (int i = 0; i < table.records().size(); i++) {
