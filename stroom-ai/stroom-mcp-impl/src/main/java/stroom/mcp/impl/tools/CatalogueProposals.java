@@ -16,10 +16,13 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueOrder;
+import stroom.ai.impl.tools.catalogue.EventMeaning;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.Placement;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.catalogue.TypeIds;
 import stroom.ai.impl.tools.catalogue.Way;
@@ -27,6 +30,7 @@ import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.generation.MappingError;
 import stroom.ai.impl.tools.generation.ModelReader;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.validation.EventSchema;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -76,6 +80,8 @@ final class CatalogueProposals {
     // The most dropped ways a note shows of one event type.
     private static final int MAX_DROPPED_SHOWN = 5;
     private static final String BASIS = "basis";
+    private static final String EVENT_DETAIL = "event_detail";
+    private static final String ACTION = "action";
 
     private CatalogueProposals() {
         // Static only.
@@ -153,6 +159,62 @@ final class CatalogueProposals {
                 : catalogue.catchAll();
         return new Applied(new Catalogue(CatalogueOrder.ordered(types), catchAll, catalogue.scope(),
                 catalogue.checkedFeeds()), refused, appliedTypeIds);
+    }
+
+    /// The proposals with each Action left out where the event type's action element has none (chat 211: View,
+    /// Send, Create and Move given an Action, each such proposal refused and the agent sending them again): an add or
+    /// change giving one, and a change to an action element with none of an event type that has one. An Action the
+    /// element doesn't allow is still refused by the check.
+    ///
+    /// @param catalogue The catalogue so far.
+    /// @param proposals The proposals, in the order given.
+    /// @param schema    The event-logging schema, or null (nothing left out).
+    /// @return The proposals as applied, and what was left out of which, in words.
+    static ActionsLeftOut withoutActions(final Catalogue catalogue,
+                                        final List<Map<?, ?>> proposals,
+                                        final EventSchema schema) {
+        if (schema == null) {
+            return new ActionsLeftOut(proposals, List.of());
+        }
+        final List<Map<?, ?>> out = new ArrayList<>();
+        final List<String> said = new ArrayList<>();
+        for (final Map<?, ?> proposal : proposals) {
+            final String op = ToolText.str(proposal.get(OP)).strip().toLowerCase(Locale.ROOT);
+            final String typeId = text(proposal.get(TYPE_ID));
+            final int at = at(catalogue.eventTypes(), typeId);
+            final EventType existing = CHANGE.equals(op) && at >= 0
+                    ? catalogue.eventTypes().get(at)
+                    : null;
+            final boolean adding = ADD.equals(op);
+            if (!adding && existing == null) {
+                out.add(proposal);
+                continue;
+            }
+            final String detail = proposal.containsKey(EVENT_DETAIL) || existing == null
+                    ? text(proposal.get(EVENT_DETAIL))
+                    : existing.eventDetail();
+            final String action = proposal.containsKey(ACTION) || existing == null
+                    ? text(proposal.get(ACTION))
+                    : existing.action();
+            final String why = EventMeaning.actionLeftOut(schema, ToolText.strip(Objects.requireNonNullElse(detail,
+                    ""), "/"), action);
+            if (why == null) {
+                out.add(proposal);
+                continue;
+            }
+            final Map<Object, Object> without = new LinkedHashMap<>(proposal);
+            if (adding) {
+                without.remove(ACTION);
+            } else {
+                without.put(ACTION, null);
+            }
+            out.add(without);
+            said.add((typeId == null
+                    ? "the event type added"
+                    : typeId) + ": action '" + action + "' left out, as " + why + " (the kind stays in type_id "
+                     + "and description)");
+        }
+        return new ActionsLeftOut(out, said);
     }
 
     /// The ways of recognising its records that a change's recognised_by dropped from each event type (decided by the
@@ -258,6 +320,10 @@ final class CatalogueProposals {
         given.remove(STATUS);
         final EventType existing = types.get(at);
         final Map<String, Object> json = new LinkedHashMap<>(existing.toJson());
+        final String merged = mergeEntries(json, given, existing.eventDetail());
+        if (merged != null) {
+            return merged;
+        }
         json.putAll(given);
         dropsAsTheUsers(json);
         if (given.containsKey(EventType.TIMELINE_ROLE)) {
@@ -277,6 +343,89 @@ final class CatalogueProposals {
                 : EventType.PROPOSED);
         types.set(at, EventType.read(new ModelReader(), json, List.of()));
         return null;
+    }
+
+    // A change's placements and kept_as_data merged into the event type's (chat 211: kept_as_data sent for a few
+    // fields dropped those kept before, as each key given replaced its own whole): placements by their path (a
+    // for_each group by its path and its source, as groups over two lists may write one element), kept_as_data by
+    // field; {path, remove: true} removes the placements at a path, a field given null its kept_as_data. The merged
+    // lists are put in given, over the event type's own; why a removal can't be made, or null.
+    private static String mergeEntries(final Map<String, Object> json,
+                                       final Map<String, Object> given,
+                                       final String detailWas) {
+        if (given.get(EventType.KEPT_AS_DATA) instanceof final Map<?, ?> kept) {
+            final Map<String, Object> out = new LinkedHashMap<>(JsonValues.mapOrEmpty(json.get(
+                    EventType.KEPT_AS_DATA)));
+            kept.forEach((field, why) -> {
+                final String name = String.valueOf(field).strip();
+                if (why == null) {
+                    out.remove(name);
+                } else {
+                    out.put(name, why);
+                }
+            });
+            given.put(EventType.KEPT_AS_DATA, out);
+        }
+        final Object placements = given.get(EventType.PLACEMENTS);
+        if (placements instanceof List<?> || placements instanceof Map<?, ?>) {
+            final String detail = given.get(EVENT_DETAIL) instanceof final String newDetail
+                                  && !newDetail.isBlank()
+                    ? newDetail
+                    : Objects.requireNonNullElse(detailWas, "");
+            final List<Object> out = new ArrayList<>(JsonValues.listOrEmpty(json.get(EventType.PLACEMENTS)));
+            final List<?> entries = placements instanceof final List<?> list
+                    ? list
+                    : List.of(placements);
+            for (final Object entry : entries) {
+                if (!(entry instanceof final Map<?, ?> map) || map.get(Placement.PATH) == null) {
+                    // Refused by the reader, as before.
+                    out.add(entry);
+                    continue;
+                }
+                final Placement placement = new Placement(keys(map));
+                if (removal(map)) {
+                    final String path = placement.fullPath(detail);
+                    if (!out.removeIf(had -> had instanceof final Map<?, ?> hadMap
+                                             && path.equals(new Placement(keys(hadMap)).fullPath(detail)))) {
+                        return "placements: nothing is placed at '" + placement.path() + "' to remove";
+                    }
+                    continue;
+                }
+                final String key = placementKey(placement, detail);
+                final int same = indexOf(out, key, detail);
+                if (same >= 0) {
+                    out.set(same, entry);
+                } else {
+                    out.add(entry);
+                }
+            }
+            given.put(EventType.PLACEMENTS, out);
+        }
+        return null;
+    }
+
+    // A placements entry that removes those at its path: {path, remove: true}.
+    private static boolean removal(final Map<?, ?> entry) {
+        final Object remove = entry.get(REMOVE);
+        return Boolean.TRUE.equals(remove) || "true".equalsIgnoreCase(String.valueOf(remove));
+    }
+
+    // What a placement is merged by: its path from the event's root, and a group's source.
+    private static String placementKey(final Placement placement, final String detail) {
+        return placement.fullPath(detail) + (placement.group()
+                ? " " + ToolJson.dumpsSortedKeys(placement.entry().get(Placement.FOR_EACH))
+                : "");
+    }
+
+    // Where in the placements the one merged by the key is; -1 when none is.
+    private static int indexOf(final List<Object> placements, final String key, final String detail) {
+        for (int i = 0; i < placements.size(); i++) {
+            if (placements.get(i) instanceof final Map<?, ?> had && had.get(Placement.PATH) != null
+                && key.equals(placementKey(new Placement(keys(had)), detail))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     // An event type removed; why not, or null.
@@ -393,6 +542,23 @@ final class CatalogueProposals {
                     .filter(one -> one.typeId() != null && one.why().endsWith(NOT_IN_CATALOGUE_END))
                     .map(Refused::typeId)
                     .toList();
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The proposals with each Action left out where the action element has none.
+    ///
+    /// @param proposals The proposals as applied.
+    /// @param said      What was left out of which, in words; none when nothing was.
+    record ActionsLeftOut(List<Map<?, ?>> proposals, List<String> said) {
+
+        /// Copies the lists.
+        ActionsLeftOut {
+            proposals = List.copyOf(proposals);
+            said = List.copyOf(said);
         }
     }
 

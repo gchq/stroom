@@ -76,6 +76,27 @@ public final class EventMeaning {
         return new Parts(allowed.get(), problems);
     }
 
+    /// Whether an Action given would be left out, as the action element has no Action (View, Send, Create, Move...):
+    /// what to say of it. Chat 211: proposals giving the kind's name as an Action (View, Send) were refused with "has
+    /// no Action, so leave action out", every such proposal of a call with them; the catalogue drops it instead.
+    ///
+    /// @param schema The event-logging schema.
+    /// @param detail Its event detail, e.g. `View`.
+    /// @param action Its Action, or null or empty for none.
+    /// @return Why the Action is left out, with the action element it names where it names another, e.g.
+    /// `EventDetail/View has no Action`; null when none is given or the element has an Action.
+    public static String actionLeftOut(final EventSchema schema, final String detail, final String action) {
+        if (action == null || action.isBlank() || detail == null || detail.isBlank()) {
+            return null;
+        }
+        final String own = detail.strip();
+        final String element = "EventDetail/" + own;
+        if (SourceNotes.detailProblem(schema, own) != null || schema.hasPath(element + "/Action")) {
+            return null;
+        }
+        return element + " has no Action" + ownElement(schema, own, action);
+    }
+
     // An Action that names an action element of its own (Move, Delete, Copy), said to be one. Seen in eval case 56
     // (2026-11-20): Update with the action Move, told only to leave action out, kept as Update.
     private static String ownElement(final EventSchema schema, final String detail, final String action) {

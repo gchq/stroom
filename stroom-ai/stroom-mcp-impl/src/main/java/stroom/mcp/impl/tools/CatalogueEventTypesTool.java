@@ -387,8 +387,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                              + "placements [{path (below event_detail, or from "
                                              + "EventSource/), field or value, "
                                              + "transform, time_format, map, for_each...}: the mapping's fields "
-                                             + "entries], basis, confidence, one_type_because}. change gives only "
-                                             + "the keys that change; adopt takes another source type group's "
+                                             + "entries], kept_as_data, basis, confidence, one_type_because}. change "
+                                             + "gives only the keys that change, placements merged by path and "
+                                             + "kept_as_data by field ({path, remove: true} or field: null "
+                                             + "removes one); adopt takes another source type group's "
                                              + "event type (other_groups), with this group's recognised_by.")
                                 .items(ObjectSchema.builder()
                                         .addStringProperty(CatalogueProposals.OP, "add, change, remove or adopt.")
@@ -399,8 +401,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                         .addStringProperty("description", "Written into every event of the "
                                                                           + "type (EventDetail/Description): what "
                                                                           + "happened, in a sentence. Never counts "
-                                                                          + "or notes about the build (those go in "
-                                                                          + "basis).")
+                                                                          + "or notes about the build.")
                                         .required(CatalogueProposals.OP)
                                         .build())
                                 .build())
@@ -1068,7 +1069,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // The check
 
 
-    private Map<String, Object> proposed(final Calling calling, final List<Map<?, ?>> proposals) {
+    private Map<String, Object> proposed(final Calling calling, final List<Map<?, ?>> given) {
+        // An Action where the action element has none is left out, said in the result, not refused (chat 211).
+        final CatalogueProposals.ActionsLeftOut leftOut = CatalogueProposals.withoutActions(calling.catalogue(),
+                given, notes.schemaOrNull(calling.context(), calling.build()));
+        final List<Map<?, ?>> proposals = leftOut.proposals();
         final CatalogueReading.Records read = read(calling);
         // Problems the proposals bring are refused, not those the catalogue had already.
         final Set<String> before = new LinkedHashSet<>();
@@ -1103,6 +1108,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, CHECKED);
         result.put("recorded", recorded);
+        if (!leftOut.said().isEmpty()) {
+            result.put("actions_left_out", leftOut.said());
+        }
         final String notRecordedWhy = notRecordedWhy(brought, withheld, applied.refused());
         // Kept for the catch-all's turn where the proposals bring problems (a proposal for the uncatalogued records
         // the check refuses, as seen): one naming no event type of the catalogue is said in refused alone.

@@ -17,9 +17,17 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.Placement;
+import stroom.ai.impl.tools.validation.EventSchema;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// Proposals applied to a catalogue: what is refused, and the reason the agent is shown.
 class TestCatalogueProposals {
+
+    private static final EventSchema SCHEMA = schema();
 
     // Chat 194: every proposal's recognised_by written as bare strings ("evt=logon"); each was refused with only
     // "Input should be a valid dictionary or instance of Condition", and the agent read the mapping guide to find
@@ -117,6 +127,186 @@ class TestCatalogueProposals {
                 "Authenticate-Logon")))).isEmpty();
         assertThat(CatalogueProposals.droppedWays(before, after, List.of(Map.of("op", "change", "type_id",
                 "Other-Thing", "recognised_by", List.of())))).isEmpty();
+    }
+
+    // Chat 211: kept_as_data sent for a few fields dropped those kept before, as a change replaced each key whole.
+    @Test
+    void aChangeMergesKeptAsDataByFieldAndRemovesAFieldGivenNull() {
+        final Catalogue before = sendType(List.of(Map.of("path", "Email/Subject", "field", "event.Subject")),
+                Map.of("event.A", "an internal id", "event.B", "a version"));
+        final Map<String, Object> kept = new LinkedHashMap<>();
+        kept.put("event.C", "a flag of the client");
+        kept.put("event.A", "an internal id of the store");
+        kept.put("event.B", null);
+
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(before, List.of(Map.of(
+                "op", "change", "type_id", "Send-Email", "kept_as_data", kept)));
+
+        assertThat(applied.refused()).isEmpty();
+        final EventType type = applied.catalogue().eventTypes().getFirst();
+        assertThat(type.keptAsData()).containsExactly(Map.entry("event.A", "an internal id of the store"),
+                Map.entry("event.C", "a flag of the client"));
+        assertThat(type.placements()).hasSize(1);
+    }
+
+    // Chat 211: placements sent for a few fields dropped those placed before.
+    @Test
+    void aChangeMergesPlacementsByPathAndRemovesThoseAtAPathGivenRemove() {
+        final Catalogue before = sendType(List.of(
+                Map.of("path", "Email/Subject", "field", "event.Subject"),
+                Map.of("path", "Email/From/EmailAddress", "field", "event.From"),
+                Map.of("path", "Email/To", "for_each", Map.of("array", "event.To"), "fields",
+                        List.of(Map.of("path", "EmailAddress", "item", true)))), Map.of());
+
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(before, List.of(Map.of(
+                "op", "change", "type_id", "Send-Email", "placements", List.of(
+                        Map.of("path", "EventDetail/Send/Email/Subject", "field", "event.Title"),
+                        Map.of("path", "Email/From/EmailAddress", "remove", true),
+                        Map.of("path", "Email/To", "for_each", Map.of("array", "event.Cc"), "fields",
+                                List.of(Map.of("path", "EmailAddress", "item", true))),
+                        Map.of("path", "Email/Id", "field", "event.MessageId")))));
+
+        assertThat(applied.refused()).isEmpty();
+        final List<Map<String, Object>> placements = applied.catalogue().eventTypes().getFirst().placements()
+                .stream().map(Placement::entry).toList();
+        assertThat(placements).extracting(entry -> entry.get("field") == null
+                        ? entry.get("path") + " " + entry.get("for_each")
+                        : entry.get("path") + " " + entry.get("field"))
+                .containsExactly("EventDetail/Send/Email/Subject event.Title",
+                        "Email/To {array=event.To}",
+                        "Email/To {array=event.Cc}",
+                        "Email/Id event.MessageId");
+    }
+
+    @Test
+    void aChangeRemovingAPlacementNothingIsAtIsRefused() {
+        final Catalogue before = sendType(List.of(Map.of("path", "Email/Subject", "field", "event.Subject")),
+                Map.of());
+
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(before, List.of(Map.of(
+                "op", "change", "type_id", "Send-Email", "placements",
+                List.of(Map.of("path", "Email/Bcc", "remove", true)))));
+
+        assertThat(applied.refused()).singleElement().extracting(CatalogueProposals.Refused::why)
+                .isEqualTo("placements: nothing is placed at 'Email/Bcc' to remove");
+        assertThat(applied.catalogue()).isEqualTo(before);
+    }
+
+    @Test
+    void aChangesOtherKeysStillReplaceTheirOwn() {
+        final Catalogue before = sendType(List.of(), Map.of());
+
+        final Catalogue after = CatalogueProposals.apply(before, List.of(Map.of(
+                "op", "change", "type_id", "Send-Email", "recognised_by", List.of(way("Deliver"))))).catalogue();
+
+        assertThat(after.eventTypes().getFirst().recognisedBy()).hasSize(1)
+                .singleElement().extracting(way -> way.toJson().toString()).asString().contains("Deliver");
+    }
+
+    // Chat 211: View, Send, Create and Move proposals given an Action were all refused ("has no Action, so leave
+    // action out"); the Action is left out and said so instead.
+    @Test
+    void anActionWhereTheActionElementHasNoneIsLeftOutAndSaidSo() {
+        final Catalogue before = sendType(List.of(), Map.of());
+        final Map<String, Object> view = new LinkedHashMap<>();
+        view.put("op", "add");
+        view.put("type_id", "View-MailItems");
+        view.put("event_detail", "View");
+        view.put("action", "View");
+        final Map<String, Object> send = Map.of("op", "change", "type_id", "Send-Email", "action", "Send");
+        final Map<String, Object> update = Map.of("op", "add", "type_id", "Update-Folder", "event_detail", "Update",
+                "action", "Move");
+        final Map<String, Object> logon = Map.of("op", "add", "type_id", "Authenticate-Logon", "event_detail",
+                "Authenticate", "action", "Logon");
+
+        final CatalogueProposals.ActionsLeftOut leftOut = CatalogueProposals.withoutActions(before,
+                List.of(view, send, update, logon), SCHEMA);
+
+        assertThat(leftOut.said()).containsExactly(
+                "View-MailItems: action 'View' left out, as EventDetail/View has no Action (the kind stays in "
+                + "type_id and description)",
+                "Send-Email: action 'Send' left out, as EventDetail/Send has no Action (the kind stays in type_id "
+                + "and description)",
+                "Update-Folder: action 'Move' left out, as EventDetail/Update has no Action; Move is an action "
+                + "element of its own: event_detail Move, if that is what the records are (the kind stays in "
+                + "type_id and description)");
+        assertThat(new LinkedHashMap<Object, Object>(leftOut.proposals().get(0))).doesNotContainKey("action")
+                .containsEntry("event_detail", "View");
+        assertThat(new LinkedHashMap<Object, Object>(leftOut.proposals().get(1))).containsEntry("action", null);
+        assertThat(leftOut.proposals().get(3)).isSameAs(logon);
+        // The change applied: the event type keeps no Action.
+        final Catalogue after = CatalogueProposals.apply(before, leftOut.proposals().subList(1, 2)).catalogue();
+        assertThat(after.eventTypes().getFirst().action()).isNull();
+    }
+
+    @Test
+    void anActionTheElementAllowsOrNoSchemaLeavesTheProposalsAsSent() {
+        final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
+        final List<Map<?, ?>> proposals = List.of(Map.of("op", "add", "type_id", "Authorise-Role", "event_detail",
+                "Authorise", "action", "Create"));
+
+        // Authorise takes only Request or Modify: still refused by the check, not left out here.
+        assertThat(CatalogueProposals.withoutActions(empty, proposals, SCHEMA).said()).isEmpty();
+        assertThat(CatalogueProposals.withoutActions(empty, proposals, null).proposals()).isEqualTo(proposals);
+    }
+
+    // Chat 211: a basis written as a note was refused with "Input should be 'draft', 'agent_knowledge', ...", and
+    // the agent needed two rounds to send one of them.
+    @Test
+    void aBasisWrittenAsANoteIsRefusedPlainlyNamingEachBasisAndWhatItIsFor() {
+        final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
+        final Map<String, Object> proposal = new LinkedHashMap<>();
+        proposal.put("op", "add");
+        proposal.put("type_id", "Send-Email");
+        proposal.put("event_detail", "Send");
+        proposal.put("recognised_by", List.of(way("Send")));
+        proposal.put("basis", "Audit records with Operation Send");
+
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(empty, List.of(proposal));
+
+        assertThat(applied.refused()).singleElement().extracting(CatalogueProposals.Refused::why).asString()
+                .isEqualTo("basis: 'Audit records with Operation Send' is no basis: a basis says only where the "
+                           + "event type comes from, and is one of draft (the draft's seed, as the evidence lists "
+                           + "it), agent_knowledge (what you know of the product), documentation (the vendor's "
+                           + "documentation), user_confirmed (the user's, given only by their form, or with a drop "
+                           + "they asked for) or existing_pipeline (read back from a pipeline the build started "
+                           + "from). What the records are goes in description, a doubt in doubt")
+                .doesNotContain("Input should be");
+        // Each basis is still read, and none given is the agent's knowledge.
+        proposal.put("basis", "documentation");
+        assertThat(CatalogueProposals.apply(empty, List.of(proposal)).catalogue().eventTypes().getFirst().basis())
+                .isEqualTo("documentation");
+        proposal.remove("basis");
+        assertThat(CatalogueProposals.apply(empty, List.of(proposal)).catalogue().eventTypes().getFirst().basis())
+                .isEqualTo("agent_knowledge");
+    }
+
+    // A catalogue of one Send-Email event type with the placements and kept_as_data given.
+    private static Catalogue sendType(final List<Map<String, Object>> placements, final Map<String, String> kept) {
+        final Map<String, Object> type = new LinkedHashMap<>();
+        type.put("type_id", "Send-Email");
+        type.put("title", "Send email");
+        type.put("description", "A user sent an email.");
+        type.put("event_detail", "Send");
+        type.put("recognised_by", List.of(way("Send")));
+        type.put("basis", "agent_knowledge");
+        type.put("confidence", "high");
+        type.put("placements", placements);
+        type.put("kept_as_data", kept);
+        final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
+        final Map<String, Object> add = new LinkedHashMap<>(type);
+        add.put("op", "add");
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(empty, List.of(add));
+        assertThat(applied.refused()).isEmpty();
+        return applied.catalogue();
+    }
+
+    private static EventSchema schema() {
+        try (final InputStream in = TestConfirmedEventTypes.class.getResourceAsStream("event-logging-v4.1.0.xsd")) {
+            return EventSchema.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static Map<String, Object> way(final String action) {

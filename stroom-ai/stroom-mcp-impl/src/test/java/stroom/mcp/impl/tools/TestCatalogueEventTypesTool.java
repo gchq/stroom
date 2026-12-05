@@ -403,6 +403,32 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void anActionWhereTheActionElementHasNoneIsLeftOutAndTheProposalRecorded() {
+        // Chat 211: View, Send, Create and Move proposals given an Action were refused ("has no Action, so leave
+        // action out"), every such proposal of the call, and sent again.
+        final Map<String, Object> checked = propose(List.of(
+                withKeys(type("Export-Report", "Export", "high", "export"), "action", "Export"),
+                withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon")));
+
+        assertThat(checked).containsEntry("recorded", true).doesNotContainKey("refused");
+        assertThat(checked.get("actions_left_out")).isEqualTo(List.of("Export-Report: action 'Export' left out, "
+                                                                      + "as EventDetail/Export has no Action (the "
+                                                                      + "kind stays in type_id and description)"));
+        final Catalogue kept = SourceNotes.catalogue(notes());
+        assertThat(kept.eventType("Export-Report").action()).isNull();
+        assertThat(kept.eventType("Authenticate-Logon").action()).isEqualTo("Logon");
+    }
+
+    @Test
+    void anActionTheActionElementDoesntAllowIsStillRefused() {
+        final Map<String, Object> refused = propose(List.of(withKeys(type("Authorise-Role", "Authorise", "high",
+                "login"), "action", "Create")));
+
+        assertThat(refused).containsEntry("recorded", false).doesNotContainKey("actions_left_out");
+        assertThat(String.valueOf(refused.get("not_recorded"))).contains("EventDetail/Authorise/Action takes only");
+    }
+
+    @Test
     void anEventDetailOfDataBelowAnActionElementIsRefusedByItsTypeId() {
         // Eval case 136 (2026-12-03): event_detail Network/Data recorded, and refused only once the translation was
         // built (Data is no action element: the schema lets Network hold Data, and Data holds Data).

@@ -94,6 +94,8 @@ public record EventType(String typeId,
     /// Read back from the XSLT of an existing pipeline a build started from (2026-11-24): its TypeId kept as that
     /// pipeline writes it, Verb-Object or not, so the new version's Events keep it.
     public static final String EXISTING_PIPELINE = "existing_pipeline";
+    /// The key of where an event type comes from.
+    public static final String BASIS = "basis";
     /// The bases an event type may have.
     public static final List<String> BASES = List.of(DRAFT, AGENT_KNOWLEDGE, DOCUMENTATION, USER_CONFIRMED,
             EXISTING_PIPELINE);
@@ -174,7 +176,7 @@ public record EventType(String typeId,
                 fields.optionalString("affected_as"),
                 fields.models("recognised_by", (value, at) -> Way.read(reader, value, at)),
                 fields.bool("drop", false),
-                fields.literal("basis", AGENT_KNOWLEDGE, BASES),
+                basis(reader, fields),
                 fields.literal("confidence", "medium", CONFIDENCES),
                 fields.optionalString("one_type_because"),
                 fields.literal("status", PROPOSED, STATUSES),
@@ -230,6 +232,26 @@ public record EventType(String typeId,
                 : fromText.kind(), key != null
                 ? key
                 : NullSafe.get(fromText, TimelinePeriod::key));
+    }
+
+    // Where it comes from, one of the bases, agent_knowledge when not given; any other value refused plainly with the
+    // five and what each is for (chat 211: a basis written as a note, "Exchange Online audit records with Operation
+    // Send", was refused with "Input should be 'draft', 'agent_knowledge', ...", and the agent needed two rounds).
+    private static String basis(final ModelReader reader, final ModelReader.Fields fields) {
+        if (!fields.input().containsKey(BASIS)) {
+            return AGENT_KNOWLEDGE;
+        }
+        final Object given = fields.input().get(BASIS);
+        if (given instanceof final String text && BASES.contains(text)) {
+            return text;
+        }
+        reader.error(ModelReader.at(fields.loc(), BASIS), "basis_error", "'" + given + "' is no basis: a basis "
+                + "says only where the event type comes from, and is one of " + DRAFT + " (the draft's seed, as the "
+                + "evidence lists it), " + AGENT_KNOWLEDGE + " (what you know of the product), " + DOCUMENTATION
+                + " (the vendor's documentation), " + USER_CONFIRMED + " (the user's, given only by their form, or "
+                + "with a drop they asked for) or " + EXISTING_PIPELINE + " (read back from a pipeline the build "
+                + "started from). What the records are goes in description, a doubt in doubt", given);
+        return null;
     }
 
     // The fields kept as Data, each with why: an object of field names to reasons, every reason given.

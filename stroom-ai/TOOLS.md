@@ -5853,7 +5853,10 @@ the mapping's `transform`, `time_format`, `timezone`, `map`, `default`, `repeat`
 a `for_each` group with `fields` (refused over a name/value list, 2026-11-23: each setting would be one element, its
 value in an element meaning something else, as chat 187 wrote View/Object Name=MailAccessType, Description=Bind;
 the pair form is suggested; over an old/new list, the change form); `also_data: true` keeps the field (a pair: as a Data of its name) as Data too; a `change`
-giving `placements` replaces the list; one giving `recognised_by` replaces the list too, and the result's
+giving `placements` merges them by path (a `for_each` group by its path and its source), each replacing the one it
+matches or added, `{path, remove: true}` removing those at a path (refused where none is), and one giving
+`kept_as_data` merges it by field, a field given `null` removed (2026-12-05, chat 211: kept_as_data sent for a few
+fields dropped those kept before); one giving `recognised_by` replaces the list too, and the result's
 `ways_dropped` says per event type how many of its ways the change dropped, with them, to send again to keep them:
 2026-12-03, eval case 140), `recognised_by` (`[{when: [conditions], names: []}]`, each way an AND of conditions; a second way
 when the type is written two ways), `drop`, `basis` (`draft`, `agent_knowledge`, `documentation`), `confidence`
@@ -5864,7 +5867,12 @@ e.g. `Process-SOAPService`). A **drop rule** (`drop: true`) writes no event: its
 (`TypeIds.dropProblem`: letters, digits, spaces and `_ . , ( ) / ' -`, at most 60), its title (else its description's
 first words) where none is given, never a made-up Verb-Object (2026-11-26, seen in testing:
 `Drop-PEGAOperational`, "sounds like a rule"). A proposed or changed event type is `proposed` whatever the proposal says, until the user
-confirms it; a change of any event type puts a confirmed catch-all back to the user. `basis: user_confirmed` is
+confirms it; a change of any event type puts a confirmed catch-all back to the user. An `action` given where the
+event type's action element has no Action (View, Send, Create, Move...), or kept by a change to such an element, is
+left out and the proposal applied, said in `actions_left_out` (with the action element an Action like Move names);
+an Action the element doesn't allow (Authorise takes only Request or Modify) is still refused (2026-12-05, chat 211:
+every such proposal of a call was refused). A `basis` other than the five is refused plainly, naming each and what it
+is for (2026-12-05, chat 211: a note sent as the basis got a Pydantic-style enum message). `basis: user_confirmed` is
 refused (only the user's form gives it), but for `drop: true`, the user's word relayed by the agent, which is still
 put to them in the form. Each proposal that can't be applied is in `refused` (its place, TypeId and why: not
 Verb-Object, an add of a TypeId there already, a change or remove of one not there, said plainly as NOT in the
