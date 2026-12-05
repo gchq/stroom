@@ -147,6 +147,10 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// The most rounds [#answered] answers of one gated call: enough for 1,000 fields described 25 a round, and a
     /// review or two.
     static final int MOST_ROUNDS = 40;
+    // create_index_doc's refusal of a plan the user hasn't confirmed, and the next call it gives.
+    private static final String CREATE_INDEX_DOC = "create_index_doc";
+    private static final String UNCONFIRMED = "Not created: the user hasn't confirmed the index plan";
+    private static final Pattern NEXT_CALL = Pattern.compile("next (\\{.*\\})\\. Once they accept it");
 
     /// The event-logging version the content pack holds.
     static final String VERSION = "4.1.0";
@@ -262,7 +266,37 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     /// @param arguments Its arguments.
     /// @return Its answer.
     Map<String, Object> json(final String tool, final Map<String, Object> arguments) {
+        if (CREATE_INDEX_DOC.equals(tool)) {
+            final CallToolResult tried = client.call(tool, arguments);
+            final String text = McpTestClient.text(tried);
+            if (!tried.isError()) {
+                return JsonUtil.readValue(text, Map.class);
+            }
+            if (text.startsWith(UNCONFIRMED)) {
+                confirmPlan(text);
+            }
+        }
         return client.json(tool, arguments);
+    }
+
+    /// The index plan confirmed as an agent following create_index_doc's refusal does (decided by the user,
+    /// 2026-12-05: a new index doc is made from a plan the user confirmed in draft_index_mapping's own form): the
+    /// refusal's next call (draft_index_mapping confirm=true) is made and its form agreed, the table shown again
+    /// first where it asks.
+    ///
+    /// @param refused create_index_doc's refusal for an unconfirmed plan.
+    @SuppressWarnings("unchecked")
+    void confirmPlan(final String refused) {
+        final Matcher next = NEXT_CALL.matcher(refused);
+        assertThat(next.find()).as("no next call in: %s", refused).isTrue();
+        final Map<String, Object> call = JsonUtil.readValue(next.group(1), Map.class);
+        final Map<String, Object> confirm = (Map<String, Object>) call.get("arguments");
+        Map<String, Object> answer = client.json((String) call.get("tool"), confirm);
+        if ("needs_showing".equals(answer.get("status"))) {
+            // Shown again first; the form follows on the call after.
+            answer = client.json((String) call.get("tool"), confirm);
+        }
+        assertThat(answer.get("status")).as("plan confirmation: %s", answer).isEqualTo("confirmed");
     }
 
     /// A gated call made as a user agreeing would: the forms are agreed by the client; a `needs_review` reply (what to

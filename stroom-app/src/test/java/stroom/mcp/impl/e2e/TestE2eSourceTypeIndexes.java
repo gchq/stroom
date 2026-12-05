@@ -29,6 +29,8 @@ import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.mcp.impl.McpTestClient;
+import stroom.pipeline.PipelineStore;
+import stroom.pipeline.shared.PipelineDoc;
 import stroom.query.api.datasource.Field;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.security.api.SecurityContext;
@@ -83,6 +85,8 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
     private Store streamStore;
     @Inject
     private SecurityContext securityContext;
+    @Inject
+    private PipelineStore pipelineStore;
 
     @ParameterizedTest
     @ValueSource(strings = {"lucene", "elasticsearch"})
@@ -498,10 +502,10 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         // given a field the production index lacks, is stepped and processed over the sample's Events.
         final String later = "pega-idx-wc-2";
         assertThat(refusal("copy_pipeline", args("build", later, "source_uuid", securityIndexing, "new_name",
-                securityIndex + " - Indexing", "working_copy", true))).contains("never a working copy",
+                newVersionName(securityIndexing), "working_copy", true))).contains("never a working copy",
                 "Nothing was copied");
         final Map<String, Object> copied = agreed("copy_pipeline", args("build", later, "source_uuid",
-                securityIndexing, "new_name", securityIndex + " - Indexing"));
+                securityIndexing, "new_name", newVersionName(securityIndexing)));
         dump("copy_pipeline indexing new version", copied);
         assertThat(copied).doesNotContainKey("working_copy");
         final String copy = uuidOf(copied);
@@ -640,7 +644,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
         dump("promote_build review " + later, review);
         assertThat(review).containsEntry("status", "needs_review").doesNotContainKey("follow_on_filters");
         assertThat(strings(review, "follow_on_filters_passed_over")).singleElement().satisfies(said ->
-                assertThat(said).contains("'" + group.index() + " - Indexing': no new filter",
+                assertThat(said).contains("'" + pipelineName(group.indexing()) + "': no new filter",
                         "into the same index"));
         final Map<String, Object> promoted = json("promote_build", args("build", later, "destinations",
                 destinations, "reviewed", review.get("review_id")));
@@ -672,7 +676,7 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
         // The copy of the production indexing pipeline writes to the build's test index from the start.
         final Map<String, Object> copied = agreed("copy_pipeline", args("build", later, "source_uuid",
-                group.indexing(), "new_name", group.index() + " - Indexing"));
+                group.indexing(), "new_name", newVersionName(group.indexing())));
         dump("copy_pipeline indexing " + later, copied);
         final String copy = uuidOf(copied);
         // Each defect said apart: checked softly until the review.
@@ -1009,6 +1013,19 @@ class TestE2eSourceTypeIndexes extends AbstractE2eTest {
 
     // A source type group as promoted by [#promotedGroup]: its feed and folder, the raw sample's stream, the group's
     // events pipeline (its UUID and name), its indexing pipeline, index doc and plan, and the indexing template.
+    // A source type group's indexing pipeline is named `<feed> <group> Indexing V1.0` (decided by the user,
+    // 2026-12-05): its next version's name.
+    private String newVersionName(final String pipelineUuid) {
+        final String name = pipelineName(pipelineUuid);
+        assertThat(name).endsWith(" Indexing V1.0");
+        return name.replaceFirst(" V1\\.0$", " V1.1");
+    }
+
+    private String pipelineName(final String pipelineUuid) {
+        return securityContext.asProcessingUserResult(() -> pipelineStore.readDocument(
+                new DocRef(PipelineDoc.TYPE, pipelineUuid)).getName());
+    }
+
     private record Promoted(String feed,
                             String folder,
                             String index,
