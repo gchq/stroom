@@ -61,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /// `draft_translation_mapping` - a starting translation mapping drafted from the sample, to edit rather than write from
@@ -353,6 +354,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 : drafted(samples, call, draftName, system.environment(), ChangeSides.withSides(sourceNotes, all),
                         detailCheck, splitter, forEach);
         ChangeSides.noted(result, sides);
+        DraftMapping.withSchemaSays(result, schemaSays(context, build, version));
         if (readWith != null) {
             result.put("read_with", "the build's Data Splitter '" + readWith + "'");
         }
@@ -754,6 +756,27 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
             LOGGER.debug(() -> LogUtil.message("The catalogue's event details not checked: {}", e.getMessage()));
             return null;
         }
+    }
+
+    // What the build's schema says of a path below Event, as write_documentation's schemas_say gives it; "" where
+    // it says nothing, or the schema can't be read.
+    private Function<String, String> schemaSays(final ToolCallContext context,
+                                                final String build,
+                                                final String version) {
+        final EventSchema schema;
+        try {
+            schema = eventVersions.eventSchema(context, build, version);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The schema's descriptions not read: {}", e.getMessage()));
+            return path -> "";
+        }
+        return path -> {
+            try {
+                return schema.describe(schema.resolve(path));
+            } catch (final RuntimeException e) {
+                return "";
+            }
+        };
     }
 
     // The required imports' templates added to the draft as shared calls, with notes on those left to the agent;

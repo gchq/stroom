@@ -665,6 +665,40 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
+    void theNoHostNotePairsEachKindOfDeviceWithItsElementAHostsNameFirstWithWhatTheSchemaSays() {
+        // Eval cases 41 and 69 on Haiku: a host put in Device/Name, which the note named first with the kinds
+        // unpaired.
+        final Map<String, Object> plain = draft(List.of("{\"time\": \"2026-10-02T12:00:00Z\", \"user\": \"alice\"}\n"),
+                "S", "S", "Prod");
+        final String note = notes(plain).stream().filter(n -> n.startsWith(DraftMapping.NO_HOST_NOTE)).findFirst()
+                .orElseThrow();
+        assertThat(note).isEqualTo(DraftMapping.noHostNote(path -> ""))
+                .contains("Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to "
+                          + "Device/IPAddress; Device/Name for something named rather than a network host (a door, "
+                          + "a reader, a cloud service); or a constant; stroom:meta('RemoteAddress')")
+                .doesNotContain("The schema says");
+        assertThat(note.indexOf("Device/HostName")).isLessThan(note.indexOf("Device/Name"));
+
+        // What the build's schema says of HostName and Name, read from the schema, as write_documentation gives it.
+        DraftMapping.withSchemaSays(plain, path -> SCHEMA.describe(SCHEMA.resolve(path)));
+        assertThat(notes(plain)).filteredOn(n -> n.startsWith(DraftMapping.NO_HOST_NOTE)).singleElement()
+                .asString()
+                .endsWith("names none. The schema says Device/HostName: 'The network host name of the device, e.g. "
+                          + "someserver.somenet.org.uk.'; Device/Name: \"A descriptive name of the device, e.g. "
+                          + "'Sun Fire X4600', 'HP LaserJet 4+'.\".");
+        // A schema that says nothing of them (or can't be read): the note as it was; other notes untouched.
+        final Map<String, Object> again = draft(List.of("{\"time\": \"2026-10-02T12:00:00Z\", \"user\": \"alice\"}\n"),
+                "S", "S", "Prod");
+        final List<String> before = notes(again);
+        DraftMapping.withSchemaSays(again, path -> "");
+        assertThat(notes(again)).isEqualTo(before);
+        // A draft with no notes is left alone.
+        final Map<String, Object> none = new LinkedHashMap<>();
+        DraftMapping.withSchemaSays(none, path -> "said");
+        assertThat(none).isEmpty();
+    }
+
+    @Test
     void theNoTimestampNoteIsSaidOnlyWhenNoTimeWasMapped() {
         // Seen: the note hung on the time zone test, so a draft that mapped EventTime said no timestamp was
         // recognised.

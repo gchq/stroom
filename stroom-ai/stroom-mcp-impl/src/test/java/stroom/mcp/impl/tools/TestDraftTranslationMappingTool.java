@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
@@ -79,6 +80,21 @@ class TestDraftTranslationMappingTool {
 
         assertThat(((Map<?, ?>) draft.get("mapping")).get("input")).isEqualTo("data_splitter");
         Mockito.verify(world.sampleStreamTexts).read(List.of(7L));
+    }
+
+    @Test
+    void theNoHostNoteSaysWhatTheBuildsSchemaSaysOfHostNameAndName() {
+        // Eval cases 41 and 69 on Haiku: a host put in Device/Name. The schema's own words, from the build's schema.
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", CSV), List.of()));
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7)));
+
+        assertThat(JsonValues.strings(draft.get("notes"))).filteredOn(note -> note.startsWith(
+                DraftMapping.NO_HOST_NOTE)).singleElement().asString()
+                .contains("Map a host's name (a server, an appliance, a gateway) to Device/HostName")
+                .contains("The schema says Device/HostName: 'The network host name of the device")
+                .contains("Device/Name: \"A descriptive name of the device");
     }
 
     @Test

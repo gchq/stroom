@@ -254,6 +254,10 @@ public final class DraftMapping {
     // Values naming what emitted the events: Generator's.
     private static final GeneratorValues.Verdict GENERATOR_NAMES = GeneratorValues.Verdict.NAMES;
     private static final String EVENTS = "events";
+    /// The start of the note of a draft where no host field was recognised ([#noHostNote]).
+    public static final String NO_HOST_NOTE = "No host field was recognised: ";
+    private static final String DEVICE_HOST_NAME = "Device/HostName";
+    private static final String DEVICE_NAME = "Device/Name";
     // Said when the draft has no catalogue of event types to follow.
     private static final String UNCATALOGUED_NOTE = "No catalogue of event types yet: these rules are the draft's own "
                                                     + "guesses from the sample's values, a draft to be catalogued. "
@@ -275,6 +279,48 @@ public final class DraftMapping {
                 ? ""
                 : offer + " ") + "Both are required: if the user doesn't know one, use a value they agree to (such "
                + "as Unknown) and record it as an open item, rather than stopping.";
+    }
+
+    /// The note of a draft where no host field was recognised: each kind of device paired with its element, a
+    /// host's name first (seen in eval cases 41 and 69 on Haiku: a host put in Device/Name, which the note named
+    /// first), with what the schema says of HostName and Name, as write_documentation's `schemas_say` gives it.
+    ///
+    /// @param schemaSays What the schema says of a path below Event (e.g. `EventSource/Device/HostName`), or ""
+    ///                   where it says nothing or can't be read.
+    /// @return The note.
+    public static String noHostNote(final Function<String, String> schemaSays) {
+        final List<String> said = new ArrayList<>();
+        for (final String element : List.of(DEVICE_HOST_NAME, DEVICE_NAME)) {
+            final String says = NullSafe.string(schemaSays.apply("EventSource/" + element)).strip();
+            if (!says.isEmpty()) {
+                said.add(element + ": " + ToolText.repr(says));
+            }
+        }
+        return NO_HOST_NOTE + "EventSource/Device is the device where the event happened, and the schema requires "
+               + "it (an event without one fails validation: never offer to leave it out). Map a host's name (a "
+               + "server, an appliance, a gateway) to " + DEVICE_HOST_NAME + ", its address to Device/IPAddress; "
+               + DEVICE_NAME + " for something named rather than a network host (a door, a reader, a cloud "
+               + "service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record "
+               + "names none." + (said.isEmpty()
+                ? ""
+                : " The schema says " + String.join("; ", said) + ".");
+    }
+
+    /// Puts what the schema says of Device/HostName and Device/Name into a draft's no-host note ([#noHostNote]),
+    /// where it has one.
+    ///
+    /// @param drafted    What [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec)] returned;
+    ///                   its notes are changed in place.
+    /// @param schemaSays What the build's schema says of a path below Event, or "".
+    public static void withSchemaSays(final Map<String, Object> drafted, final Function<String, String> schemaSays) {
+        if (drafted.get("notes") instanceof final List<?> notes) {
+            final String plain = noHostNote(path -> "");
+            final List<Object> out = new ArrayList<>(notes);
+            out.replaceAll(note -> plain.equals(note)
+                    ? noHostNote(schemaSays)
+                    : note);
+            drafted.put("notes", out);
+        }
     }
 
     private static Map<String, Object> dict(final Object... keysAndValues) {
@@ -2764,11 +2810,7 @@ public final class DraftMapping {
             if (common.stream().noneMatch(e -> ((String) e.get(PATH)).startsWith("EventSource/Device/"))) {
                 // Required by the schema (seen in chat 182: the agent offered the user "Leave it empty", which
                 // fails validation).
-                notes.add("No host field was recognised: EventSource/Device is the device where the event happened, "
-                          + "and the schema requires it (an event without one fails validation: never offer to "
-                          + "leave it out). Map the field that names it (a door, a reader, a switch, a host) to "
-                          + "Device/Name, HostName or IPAddress, or a constant; stroom:meta('RemoteAddress'), the "
-                          + "sender's address, only when the record names none.");
+                notes.add(noHostNote(path -> ""));
             }
         }
 
