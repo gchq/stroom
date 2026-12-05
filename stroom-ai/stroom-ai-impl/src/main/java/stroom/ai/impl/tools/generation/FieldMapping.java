@@ -128,7 +128,12 @@ public record FieldMapping(String path,
     /// The transforms an input may be given.
     public static final List<String> TRANSFORMS = List.of("lower", "upper", "trim", "strip_domain", "domain",
             "digits", "unescape_quotes", "unescape_backslashes", "strip_control", "clean", Pairs.URL_DECODE,
-            FieldMapping.LEAVE_OUT, FieldMapping.NO_TRANSFORM);
+            FieldMapping.LEAVE_OUT, FieldMapping.NO_TRANSFORM, FieldMapping.UNWRAP_JSON);
+    /// The transform unwrapping a value held as JSON text of one string or scalar (`"Sam T"`, `["Sam T"]`,
+    /// `[true]`) to it; any other text (a longer array, an object, text not JSON) as it is. As the change form writes
+    /// an old/new list's values ([ListChange], decided 2026-11-23), wherever such a list is written as Data (decided
+    /// by the user 2026-12-06).
+    public static final String UNWRAP_JSON = "unwrap_json";
     /// The transform writing a long value of binary data as its media type and length, not the value
     /// (`BinaryText.leftOut`, the user's `long_values` choice to leave binary data out, 2026-12-03).
     public static final String LEAVE_OUT = "leave_out";

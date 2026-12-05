@@ -2481,9 +2481,12 @@ public final class XsltGenerator {
                            + "('').");
         }
         final boolean usesDictMap = m.allEntries().stream().anyMatch(entry -> isSet(entry.dictionary()));
-        // A change (ListChange) unwraps values held as JSON text with the guarded json-to-xml.
+        // A change (ListChange), and the unwrap_json transform, unwrap values held as JSON text with the guarded
+        // json-to-xml.
         final boolean callsJson = JSON_CALL.matcher(ToolJson.dumps(m.toJson(DumpMode.WITHOUT_NONE))).find()
-                                  || m.everyEntry().stream().anyMatch(entry -> entry.change() != null);
+                                  || m.everyEntry().stream().anyMatch(entry -> entry.change() != null
+                                                                               || FieldMapping.UNWRAP_JSON.equals(
+                                          entry.transform()));
         final boolean usesJson = !m.jsonFields().isEmpty() || !m.xmlFields().isEmpty() || callsJson
                                  || !ownFunctions.isEmpty() || !keyedFunctions.isEmpty() || zoneFunctionWanted
                                  || dataFunctionWanted || module != null || fillsTemplates || namesMasks

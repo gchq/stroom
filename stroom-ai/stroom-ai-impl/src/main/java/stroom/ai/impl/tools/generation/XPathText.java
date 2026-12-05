@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.sample.BinaryText;
 import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
+import stroom.ai.impl.tools.sample.NameValueLists;
 
 import java.util.List;
 import java.util.Map;
@@ -398,6 +399,10 @@ public final class XPathText {
             // A long value of binary data as its media type and length (the user's long_values choice to leave it
             // out).
             case FieldMapping.LEAVE_OUT -> BinaryText.leftOutExpression(one);
+            // JSON text of one string or scalar unwrapped, as ListChange's values are; else as it is.
+            case FieldMapping.UNWRAP_JSON -> "(" + one + ") ! (if (matches(string(.), "
+                                             + literal(NameValueLists.JSON_ONE_VALUE_REGEX) + ")) then "
+                                             + "string(mcp:json-to-xml(string(.))) else string(.))";
             case Pairs.URL_DECODE -> "(for $v in " + one + " return if (matches($v, " + literal(Pairs.NOT_URL_ENCODED)
                                      + ")) then string($v) else stroom:decode-url(string($v)))";
             default -> one;

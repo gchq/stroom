@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.draft;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DataNames;
+import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.sample.NameValueLists;
 import stroom.ai.impl.tools.sample.NameValueLists.ChangeList;
@@ -622,7 +623,23 @@ final class ListFields {
                                           final List<String> values) {
         final Map<String, Object> group = arrayGroup(path, field, keys);
         group.put(FIELDS, itemData(keys, listKeys, values, String.valueOf(group.get("as"))));
+        unwrapChanges(group, values);
         return group;
+    }
+
+    // An old/new list's ([NameValueLists#changes]) two value keys, written as Data of each item, unwrapped where held
+    // as JSON text of one value (decided by the user 2026-12-06: as the change form writes them in snapshots,
+    // wherever such a list is written as Data). Its items' other keys, and any other list, as they are.
+    private static void unwrapChanges(final Map<String, Object> group, final List<String> values) {
+        NameValueLists.changes(values).ifPresent(changes -> {
+            final Set<String> sides = Set.of(changes.oldKey(), changes.newKey());
+            for (final Map<String, Object> data : JsonValues.maps(group.get(FIELDS))) {
+                if (!data.containsKey("for_each") && data.get(FIELD) instanceof final String key
+                    && sides.contains(key)) {
+                    data.put("transform", FieldMapping.UNWRAP_JSON);
+                }
+            }
+        });
     }
 
     /// The Data entries of a group's items for keys of them it doesn't otherwise read (relative to the item): a Data
@@ -658,6 +675,7 @@ final class ListFields {
                 if (outer.equals(inner.get("as"))) {
                     inner.put("as", outer + "2");
                 }
+                unwrapChanges(inner, held);
                 fields.add(inner);
             } else if (valueArrays(held)) {
                 // A group of its own (repeat goes with a field outside groups): a Data per value.

@@ -8047,7 +8047,11 @@ records in the sample (severity, names, addresses kept), then takes what the cat
   one Data group over the same array at the action element, matched to the items only by position. An old/new list
   inside the items of a group in an Update's Before or After is not among them: the snapshots write it, a Data per
   property of each side with its JSON text unwrapped (2026-12-06, eval case 76: the targets' `modifiedProperties`
-  were also written raw, `["Sam T"]`, in a Data group at the Update). The draft's own Data groups over arrays of objects write such inner lists the same way (they were
+  were also written raw, `["Sam T"]`, in a Data group at the Update). Elsewhere (an Authorise's User, or an old/new
+  list of the record drafted as a Data group) an old/new list stays Data of each item, its two value keys' Data given
+  `transform: unwrap_json` (decided by the user 2026-12-06): JSON text of one string or scalar (`"Admins"`,
+  `["Sam T"]`, `[true]`) unwrapped as the snapshots unwrap it, a longer array or an object kept as its JSON text, other
+  text as it is; told by the list's old/new shape (`NameValueLists.changes`), never by key names. The draft's own Data groups over arrays of objects write such inner lists the same way (they were
   only named in a "Not drafted" note, which now names only those left out: an old/new list, a list deeper down).
 
 With variants (mixed lines, alternatives, a saved converter), a way goes into the variants whose sampled records it

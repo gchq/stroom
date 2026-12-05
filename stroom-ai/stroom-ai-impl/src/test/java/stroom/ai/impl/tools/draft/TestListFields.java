@@ -359,6 +359,20 @@ class TestListFields extends DraftFixtures {
     }
 
     @Test
+    void anOldNewListOutsideSnapshotsHasItsValuesUnwrapped() {
+        // Decided by the user 2026-12-06: wherever an old/new list is written as Data, its two value keys' Data are
+        // unwrapped (unwrap_json); its name key as it is. (A list inside targets' items is the catalogue's item keys'
+        // case, TestDraftedSnapshotData.)
+        final Map<String, Object> record = ruleMapping("""
+                {"path": "EventDetail/Authorise/Data", "data_name": "ModifiedProperties",
+                 "field": "ModifiedProperties"}""");
+        ListFields.propose(record, Map.of("ModifiedProperties", CHANGES), true);
+        assertThat(JsonValues.maps(fieldsOf(record).get(1).get("fields")))
+                .extracting(data -> data.get("field") + ":" + data.get("transform"))
+                .containsExactly("Name:null", "OldValue:unwrap_json", "NewValue:unwrap_json");
+    }
+
+    @Test
     void targetsPlacedAsAGroupInAfterAloneAreWrittenInBothSnapshotsWithADataPerProperty() {
         // Seen in eval case 76 (Haiku): the catalogue's targets as a group in After alone, its one field the id,
         // never the change form: no property's old or new value was written.

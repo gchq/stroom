@@ -140,7 +140,7 @@ public final class ReadShapes {
     private static Map<String, XPathNode> transforms() {
         final Map<String, XPathNode> out = new LinkedHashMap<>();
         for (final String transform : List.of("lower", "upper", "trim", "strip_domain", "domain", "digits",
-                "clean")) {
+                "clean", FieldMapping.UNWRAP_JSON)) {
             out.put(transform, shape(XPathText.transformExpression(transform, expr(1) + "[1]")));
         }
         return Collections.unmodifiableMap(out);

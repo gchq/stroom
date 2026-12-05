@@ -480,6 +480,20 @@ class TestXsltReaderGroups extends XsltRuns {
                         "not read"));
     }
 
+    @Test
+    void anOldNewListsUnwrappedValuesAreReadBackWithTheirTransform() {
+        // The draft's Data of an old/new list's values outside snapshots, unwrap_json (decided 2026-12-06).
+        final TranslationMapping mapping = sendMapping("json", entry("""
+                {"path": "EventDetail/Send/Destination/User/Id", "field": "sender"}"""), entry("""
+                {"path": "EventDetail/Send/Data", "data_name": "recipients", "for_each": {"array": "recipients"},
+                 "as": "recipient",
+                 "fields": [{"path": "Data", "data_name": "id", "field": "id"},
+                            {"path": "Data", "data_name": "domain", "field": "domain",
+                             "transform": "unwrap_json"}]}"""));
+
+        assertRoundTrip(mapping, JSON_RECORDS);
+    }
+
     // --- helpers ----------------------------------------------------------------------------------------------------
 
     // Generated, read back lost and kept: lost, the groups read back are the mapping's and write the same events;

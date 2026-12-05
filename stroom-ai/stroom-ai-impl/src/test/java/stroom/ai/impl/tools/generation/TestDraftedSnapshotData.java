@@ -92,6 +92,26 @@ class TestDraftedSnapshotData extends XsltRuns {
             <string key="newValue">["Sam Taylor"]</string></map>
             </array></map></array></map></map>""";
 
+    private static final String ADD_RECORD = """
+            <map xmlns="http://www.w3.org/2013/XSL/json"><map>
+            <string key="id">e3</string><string key="activityDateTime">2026-11-01T10:02:00Z</string>
+            <string key="activityDisplayName">Add member to group</string>
+            <map key="initiatedBy"><map key="user"><string key="id">u0</string>
+            <string key="userPrincipalName">admin@example.org</string></map></map>
+            <string key="result">success</string>
+            <array key="targetResources"><map><string key="id">u1</string>
+            <string key="userPrincipalName">sam@example.org</string><string key="type">User</string>
+            <array key="modifiedProperties">
+            <map><string key="displayName">Group.DisplayName</string><null key="oldValue"/>
+            <string key="newValue">"Admins"</string></map>
+            <map><string key="displayName">AccountEnabled</string><string key="oldValue">[false]</string>
+            <string key="newValue">[true]</string></map>
+            <map><string key="displayName">Licences</string><string key="oldValue">["E3"]</string>
+            <string key="newValue">["E3","E5"]</string></map>
+            <map><string key="displayName">Note</string><string key="oldValue">plain</string>
+            <string key="newValue">text</string></map>
+            </array></map></array></map></map>""";
+
     @Test
     void anOldNewListPlacedInTheSnapshotsIsNotWrittenAgainAsData() {
         // The targets' User takes Data: their other keys are Data inside it.
@@ -131,6 +151,27 @@ class TestDraftedSnapshotData extends XsltRuns {
                                                            || tree.contains("[\"Sam T\"]"));
         // The targets' other keys are still kept, as Data.
         assertThat(allDataTrees(update)).anyMatch(tree -> tree.contains("type=User"));
+        assertThat(logged).noneSatisfy(line -> assertThat(line).contains(XsltGenerator.UNREAD_FIELD));
+    }
+
+    @Test
+    void anOldNewListOfTargetsPlacedOutsideTheSnapshotsIsDataWithItsJsonTextUnwrapped() {
+        // Decided by the user 2026-12-06: a JSON string or one-scalar array is unwrapped wherever an old/new list is
+        // written as Data, not only in an Update's snapshots (case 76's Add member to group, an Authorise); a longer
+        // array stays as its JSON text, and a value not JSON as it is.
+        final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(drafted(
+                DetailCheck.of(SCHEMA))), SCHEMA, "4.1.0");
+        assertThat(result.ok()).as("%s", result.problems()).isTrue();
+        final List<String> logged = new ArrayList<>();
+        final XmlElement events = transform(result.xslt(), ADD_RECORD, Map.of(), logged);
+
+        assertThat(invalid(events, XSD)).isEmpty();
+        final XmlElement user = find(children(events, "Event").getFirst(), "EventDetail/Authorise/User");
+        assertThat(TestListChange.dataTrees(user)).containsExactly("type=User",
+                "modifiedProperties{displayName=Group.DisplayName, newValue=Admins}",
+                "modifiedProperties{displayName=AccountEnabled, oldValue=false, newValue=true}",
+                "modifiedProperties{displayName=Licences, oldValue=E3, newValue=[\"E3\",\"E5\"]}",
+                "modifiedProperties{displayName=Note, oldValue=plain, newValue=text}");
         assertThat(logged).noneSatisfy(line -> assertThat(line).contains(XsltGenerator.UNREAD_FIELD));
     }
 

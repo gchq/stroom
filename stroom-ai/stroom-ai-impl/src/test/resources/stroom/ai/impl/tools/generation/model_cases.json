@@ -1542,7 +1542,7 @@
      "transform"
     ],
     "type": "literal_error",
-    "msg": "Input should be 'lower', 'upper', 'trim', 'strip_domain', 'domain', 'digits', 'unescape_quotes', 'unescape_backslashes', 'strip_control', 'clean', 'url_decode', 'leave_out' or 'none'",
+    "msg": "Input should be 'lower', 'upper', 'trim', 'strip_domain', 'domain', 'digits', 'unescape_quotes', 'unescape_backslashes', 'strip_control', 'clean', 'url_decode', 'leave_out', 'none' or 'unwrap_json'",
     "input": "nope"
    },
    {
