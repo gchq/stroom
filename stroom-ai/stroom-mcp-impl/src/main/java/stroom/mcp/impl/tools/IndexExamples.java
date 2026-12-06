@@ -25,6 +25,7 @@ import stroom.ai.api.ElasticIndexTemplates.Status;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.indexing.EcsSchema;
 import stroom.ai.impl.tools.indexing.IndexNamePatterns;
@@ -502,6 +503,62 @@ class IndexExamples {
         return memory.components(parsed, names);
     }
 
+    /// The component templates given or remembered, with those of the names still missing filled in from the
+    /// build: first from the example kept for the index ([#keptExample]), then from those kept with the template
+    /// agreed for the pipeline (decided by the user 2026-12-06: in a new session, where the session's remembered
+    /// components were gone, a template agreed on component templates asked the user for them again). A kept
+    /// component whose name the template doesn't compose is never added; a name kept nowhere stays missing.
+    ///
+    /// @param components   The component templates given or remembered, by name.
+    /// @param names        The names the template composes.
+    /// @param pipelineUuid The indexing pipeline.
+    /// @param indexNames   The index names the example may be kept under.
+    /// @param agreed       The component templates kept with the agreed template, as Dev Tools requests.
+    /// @return The component templates, by name, and the names filled in from the build.
+    Filled withKeptComponents(final Map<String, Map<String, Object>> components,
+                              final List<String> names,
+                              final String pipelineUuid,
+                              final List<String> indexNames,
+                              final List<String> agreed) {
+        final List<String> missing = names.stream()
+                .filter(name -> !components.containsKey(name))
+                .toList();
+        if (missing.isEmpty()) {
+            return new Filled(components, List.of());
+        }
+        final List<String> kept = keptExample(pipelineUuid, indexNames)
+                .map(Kept::components)
+                .orElse(List.of());
+        final Map<String, Map<String, Object>> fromExample = parsedComponents(kept);
+        final Map<String, Map<String, Object>> fromAgreement = parsedComponents(agreed);
+        final Map<String, Map<String, Object>> all = new LinkedHashMap<>(components);
+        final List<String> filled = new ArrayList<>();
+        for (final String name : missing) {
+            final Map<String, Object> body = fromExample.containsKey(name)
+                    ? fromExample.get(name)
+                    : fromAgreement.get(name);
+            if (body != null) {
+                all.put(name, body);
+                filled.add(name);
+            }
+        }
+        return new Filled(all, filled);
+    }
+
+    // Component templates kept as Dev Tools requests, by name; none for one that can't be read.
+    private static Map<String, Map<String, Object>> parsedComponents(final List<String> requests) {
+        final Map<String, Map<String, Object>> parsed = new LinkedHashMap<>();
+        for (final String request : NullSafe.list(requests)) {
+            try {
+                parsed.putAll(stroom.ai.impl.tools.indexing.IndexTemplates.parseComponentTemplates(
+                        List.of(request)));
+            } catch (final IllegalArgumentException e) {
+                LOGGER.debug(() -> LogUtil.message("A kept component template not read: {}", e.getMessage()));
+            }
+        }
+        return parsed;
+    }
+
     /// @param text A text.
     /// @return True if it reads as an index template (or an index's mapping).
     static boolean isTemplate(final String text) {
@@ -684,5 +741,21 @@ class IndexExamples {
     /// @param how        Where it came from.
     record Kept(String example, List<String> components, String how) {
 
+    }
+
+    /// Component templates, with those filled in from the build.
+    ///
+    /// @param components The component templates, by name.
+    /// @param fromBuild  The names filled in from the build, not given or remembered in the session.
+    record Filled(Map<String, Map<String, Object>> components, List<String> fromBuild) {
+
+        /// @return A note of those filled in from the build, so the agent doesn't ask the user for them; empty when
+        /// none were.
+        Optional<String> note() {
+            return fromBuild.isEmpty()
+                    ? Optional.empty()
+                    : Optional.of("component templates " + ToolText.list(fromBuild) + " are those kept in the "
+                                  + "build (given before): not asked for again");
+        }
     }
 }

@@ -366,6 +366,96 @@ class TestIndexTemplateTools {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void testANewSessionChecksATemplateAgreedOnComponentsWithoutAskingForThemAgain() {
+        // Decided by the user 2026-12-06: in a new session, where the components remembered for the session are
+        // gone, check_index_template reviewed=<id> (as propose_index_template's already_agreed reply says) asked the
+        // user for the component templates the agreed template was agreed on. Kept with the agreement, they are
+        // found. Here no example is kept: the user's own template, agreed through check_index_template.
+        documents = withoutSourceIp();
+        final String text = "PUT _index_template/ecs-acme-v2\n" + ToolJson.dumps(composedTemplate("ecs-base",
+                "ecs-source"));
+        final Map<String, Object> shown = check(args("template", text, "component_templates", COMPONENTS));
+        assertThat(shown).containsEntry("status", "needs_review");
+        assertThat(check(args("reviewed", shown.get("review_id")), BuildToolCalls.user(Map.of("value", true))))
+                .containsEntry("agreed", true);
+        final Map<String, Object> kept = KeptMapping.readAgreedTemplate(description()).orElseThrow();
+        assertThat(JsonValues.strings(kept.get(TemplateReviews.COMPONENT_REQUESTS))).hasSize(2)
+                .anySatisfy(request -> assertThat(request).startsWith("PUT _component_template/ecs-base\n"))
+                .anySatisfy(request -> assertThat(request).startsWith("PUT _component_template/ecs-source\n"));
+
+        // A new session: the example question answered by the agreed template, then the check it points at.
+        user("bob");
+        final Map<String, Object> answered = propose(args("plan", plan().toJson()));
+        assertThat(answered).containsEntry("status", "already_agreed")
+                .containsEntry("review_id", shown.get("review_id"));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+        final Map<String, Object> checked = check(args("reviewed", answered.get("review_id")), user);
+
+        assertThat(checked).doesNotContainKey("status").doesNotContainKey("missing").containsEntry("agreed", true)
+                .containsEntry("component_templates", List.of("ecs-base", "ecs-source"));
+        assertThat(JsonValues.strings(checked.get("notes"))).contains("component templates ['ecs-base', "
+                                                                      + "'ecs-source'] are those kept in the build "
+                                                                      + "(given before): not asked for again");
+        assertThat(user.forms()).isEmpty();
+
+        // Another, never shown the template: the review id of the agreed one stands for it.
+        user("carol");
+        assertThat(check(args("reviewed", shown.get("review_id")))).containsEntry("agreed", true)
+                .doesNotContainKey("status");
+        // Another id is no agreed template's: refused as before.
+        assertThat(refused(checkTool(), CheckIndexTemplateTool.NAME, args("reviewed", "0123456789ab")))
+                .contains("Give template");
+    }
+
+    @Test
+    void testComponentsKeptWithTheExampleAreFoundAndOnlyThoseTheTemplateComposes() {
+        // Decided by the user 2026-12-06: those kept with the build's example are found in a new session, by
+        // check_index_template and by propose_index_template given the example again; a kept one the template
+        // doesn't compose is never added, and a name kept nowhere is still asked for.
+        keepingExamples("ACME");
+        final FieldPlan plan = plan();
+        propose(args("plan", plan.toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS));
+
+        user("bob");
+        final Map<String, Object> checked = check(args("template", "PUT _index_template/ecs-acme-v2\n"
+                                                                   + ToolJson.dumps(composedTemplate("ecs-base",
+                "ecs-source"))));
+        assertThat(checked).doesNotContainEntry("status", "needs_components")
+                .containsEntry("component_templates", List.of("ecs-base", "ecs-source"));
+        user("carol");
+        assertThat(propose(args("plan", plan.toJson(), "example_template", EXAMPLE)))
+                .doesNotContainEntry("status", "needs_components").containsKey("dev_tools");
+
+        // Composed of one kept and one not: only the one not kept is asked for.
+        user("dave");
+        final String other = "PUT _index_template/ecs-acme-v2\n" + ToolJson.dumps(composedTemplate("ecs-base",
+                "ecs-other"));
+        final Map<String, Object> asked = check(args("template", other));
+        assertThat(asked).containsEntry("status", "needs_components").containsEntry("missing", List.of("ecs-other"))
+                .containsEntry("given", List.of("ecs-base"));
+        // Checked without it: ecs-source, kept but not composed, isn't added.
+        final Map<String, Object> without = check(args("template", other, "without_components",
+                List.of("ecs-other")));
+        assertThat(without).containsEntry("component_templates", List.of("ecs-base"));
+    }
+
+    @Test
+    void testWithNoExampleKeptAndAnAgreementKeepingOnlyNamesComponentsAreAskedFor() {
+        // Agreed before components were kept with the agreement (names only), and no example kept: nothing to
+        // find them in, so the user is asked, as before.
+        documents = withoutSourceIp();
+        final String devTools = "PUT _index_template/ecs-acme-v2\n" + ToolJson.dumps(composedTemplate("ecs-base",
+                "ecs-source"));
+        agreed("ecs-acme-v2", devTools, XsltCode.digest());
+
+        final Map<String, Object> asked = check(args("reviewed", Consent.reviewId(devTools)));
+
+        assertThat(asked).containsEntry("status", "needs_components")
+                .containsEntry("missing", List.of("ecs-base", "ecs-source"));
+    }
+
+    @Test
     void testAnIndexFedByAnotherPipelineGetsATemplateHoldingBothPlansFields() {
         final FieldPlan plan = FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
                 PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
@@ -774,13 +864,24 @@ class TestIndexTemplateTools {
     // The documents are those EXAMPLE's template fits (it is strict): without source.ip.
     private void keepingExamples(final String... feeds) {
         world.feeds.facts.sources = List.of(feeds);
-        documents = DOCS.stream().map(doc -> {
+        documents = withoutSourceIp();
+        examples = new IndexExamples(world.world.documentAccess, null, null, null, world.world.guard(),
+                world.feeds.plan, memory, new DocumentWrites(world.world.documentAccess));
+    }
+
+    private static List<Map<String, Object>> withoutSourceIp() {
+        return DOCS.stream().map(doc -> {
             final Map<String, Object> copy = new LinkedHashMap<>(doc);
             copy.remove("source.ip");
             return copy;
         }).toList();
-        examples = new IndexExamples(world.world.documentAccess, null, null, null, world.world.guard(),
-                world.feeds.plan, memory, new DocumentWrites(world.world.documentAccess));
+    }
+
+    // The good template composed of the given component templates.
+    private static Map<String, Object> composedTemplate(final String... components) {
+        final Map<String, Object> body = template(good());
+        body.put("composed_of", List.of(components));
+        return body;
     }
 
     private String keptDocUuid() {

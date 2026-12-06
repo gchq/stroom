@@ -372,7 +372,9 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             final Map<String, Object> exampleBody = parsed.body();
             final List<String> composition = ExampleTemplates.composition(
                     JsonValues.strings(exampleBody.get("composed_of")), include, exclude);
-            components = components(componentTemplates, composition, example);
+            final IndexExamples.Filled filled = components(componentTemplates, composition, example, pipelineUuid,
+                    index, without);
+            components = filled.components();
             // Kept in the build before anything is asked or checked, so a later call that leaves it out still
             // follows it (decided by the user 2026-12-06).
             final Optional<String> keptIn = keep(pipelineUuid, index, example, keptExample, givenTemplate,
@@ -399,6 +401,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                 notes.add("the example is kept in " + keptIn.get() + ": later calls follow it even when it isn't "
                           + "given again");
             }
+            filled.note().ifPresent(notes::add);
         }
         final String link = context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid));
         final Optional<String> exampleAnswer = example == null && !withoutExample
@@ -436,7 +439,9 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         }
         List<String> planNotes = new ArrayList<>();
         if (example == null && (!include.isEmpty() || !exclude.isEmpty())) {
-            components = components(componentTemplates, include, null);
+            final IndexExamples.Filled filled = components(componentTemplates, include, null, pipelineUuid, index,
+                    without);
+            components = filled.components();
             final Map<String, Object> wanted = IndexingHelpers.componentsWanted(Map.of("composed_of", include),
                     components, without);
             if (wanted != null) {
@@ -447,6 +452,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             body = built.body();
             planNotes = new ArrayList<>(choices.notes());
             planNotes.addAll(built.notes());
+            filled.note().ifPresent(planNotes::add);
         }
         inputs.requireInput(pipelineUuid, streamIds, plan);
         progress.say("Stepping up to " + RECORDS + " records of the indexing pipeline for the documents it writes");
@@ -579,14 +585,29 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         return chosen;
     }
 
-    private Map<String, Map<String, Object>> components(final Object given,
-                                                        final List<String> names,
-                                                        final String example) {
+    // The component templates given or remembered, with any still missing filled in from those kept in the build
+    // (with the index's example, or with the agreed template): the user is never asked again for those they gave
+    // (decided by the user 2026-12-06).
+    private IndexExamples.Filled components(final Object given,
+                                            final List<String> names,
+                                            final String example,
+                                            final String pipelineUuid,
+                                            final String index,
+                                            final List<String> without) {
+        final Map<String, Map<String, Object>> found;
         try {
-            return examples.givenComponents(given, names, example);
+            found = examples.givenComponents(given, names, example);
         } catch (final IllegalArgumentException e) {
             throw new ToolRefusal(e.getMessage());
         }
+        final List<String> missing = names.stream()
+                .filter(name -> !found.containsKey(name) && !without.contains(name))
+                .toList();
+        if (missing.isEmpty()) {
+            return new IndexExamples.Filled(found, List.of());
+        }
+        return examples.withKeptComponents(found, missing, pipelineUuid, List.of(index),
+                reviews.agreedComponents(pipelineUuid));
     }
 
     /// Says when the session's time limit cut the stepping short.

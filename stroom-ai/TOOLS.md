@@ -10255,7 +10255,8 @@ kept, answers the question (decided by the user 2026-12-06; seen in eval case 15
 was agreed, the user was asked for the example once more): no form and no `needs`, but `status: already_agreed`
 with the template's name, `review_id` and `agreed_at`, and a hint pointing at `check_index_template reviewed=<id>`
 (`TemplateReviews.agreedFor` keeps its request for the session under that id), which checks it against what the
-pipeline writes now and, where the indexing XSLT changed since, has the user confirm it again; a new one is built
+pipeline writes now (its component templates found in the build, below) and, where the indexing XSLT changed
+since, has the user confirm it again; a new one is built
 only if the user asks (`example_template=`, or `without_example=true`). Its feed isn't required, as nothing is
 asked for or kept. A template agreed for another index (renamed since) doesn't answer it. With neither an example
 nor an agreed template, nothing is built: the reply (`agreed: false`, `needs: example_template`) says to ask the user to paste one
@@ -10360,11 +10361,25 @@ changed. A compatible index template (one with `index_patterns`) is agreed as `p
 then confirmed, then kept. A compatible mapping is not agreed: the hint says to give it to `propose_index_template`
 as the example.
 
+Component templates it composes that weren't given, or remembered for the session, are found in the build before
+the user is asked for them (`IndexExamples.withKeptComponents`, decided by the user 2026-12-06; seen: in a new
+session, `reviewed=` of a template agreed on component templates, as `propose_index_template`'s `already_agreed` reply
+says, asked the user for them again): first those kept with the index's example (`IndexExamples.keepExampleOf`, or
+when the plan was drafted), then those kept with the agreed template, whose agreement keeps each component it composes
+as a Dev Tools request (`component_requests`, beside the names in `component_templates`; `TemplateReviews.agree`).
+Only names the template composes are taken; one kept nowhere (or an agreement from before they were kept, names only)
+is still asked for (`needs_components`, with only the missing names). A note says which came from the build (not to
+be asked for). `propose_index_template` fills its example's components (and a standing instruction's, without an
+example) the same way.
+
 * **Arguments**: `pipeline_uuid` (required); `template` (Dev Tools request, JSON body, or GET output; left out with
-  `reviewed`, the template that review showed, kept for the session so it is never retyped); `events_stream_ids`
-  (required); `component_templates`; `without_components`; `max_records` (1 to 500, default 50); `reviewed`.
+  `reviewed`, the template that review showed, kept for the session so it is never retyped, or, in a session never
+  shown it, the template agreed for the pipeline when the id is its own: `TemplateReviews.agreedTemplate`);
+  `events_stream_ids` (required); `component_templates`; `without_components`; `max_records` (1 to 500, default 50);
+  `reviewed`.
 * **Returns**: `compatible`, `blocking`, `pipeline_changes`, `notes` (standing instructions' components missing or
-  excluded, components not given and so unchecked, ECS fields mapped twice), `warnings` (not blocking: a pattern
+  excluded, components kept in the build, components not given and so unchecked, ECS fields mapped twice),
+  `warnings` (not blocking: a pattern
   ending in a digit then `*`, which also covers longer numbers, unless it is the index name with its variables as
   `*`; another agreed template, kept in another pipeline's description, whose `index_patterns` also cover the index
   on the same cluster at the same priority, named with its pipeline and patterns, to narrow or out-prioritise:

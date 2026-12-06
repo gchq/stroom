@@ -195,23 +195,29 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
         final Object reviewed = argsMap(call).get(REVIEWED_ARG);
         final List<String> without = ToolArgs.strings(call, WITHOUT_COMPONENTS_ARG);
         final String given = rawArg(call, TEMPLATE_ARG);
+        // Left out with reviewed=: the template shown in this session, or the one agreed for the pipeline, which
+        // propose_index_template's already_agreed reply points at (decided by the user 2026-12-06).
         final String template = NullSafe.isBlankString(given)
-                ? memory.shownTemplate(reviewed).orElse(null)
+                ? memory.shownTemplate(reviewed)
+                        .or(() -> reviews.agreedTemplate(pipelineUuid, reviewed))
+                        .orElse(null)
                 : given;
         if (template == null) {
             throw new ToolRefusal("Give template: the index template as the user gave it (or reviewed= the review_id "
-                                  + "of one shown in this session)");
+                                  + "of one shown in this session, or of the template agreed for the pipeline)");
         }
         final NamedTemplate parsed = ProposeIndexTemplateTool.parse(template);
         final String name = parsed.name();
         final List<String> composedOf = JsonValues.strings(parsed.body().get("composed_of"));
-        final Map<String, Map<String, Object>> components;
+        final Map<String, Map<String, Object>> givenComponents;
         try {
-            components = examples.givenComponents(ToolArgs.raw(call, COMPONENT_TEMPLATES_ARG), composedOf,
+            givenComponents = examples.givenComponents(ToolArgs.raw(call, COMPONENT_TEMPLATES_ARG), composedOf,
                     template);
         } catch (final IllegalArgumentException e) {
             throw new ToolRefusal(e.getMessage());
         }
+        final IndexExamples.Filled filled = keptComponents(pipelineUuid, givenComponents, composedOf, without);
+        final Map<String, Map<String, Object>> components = filled.components();
         final Map<String, Object> wanted = IndexingHelpers.componentsWanted(parsed.body(), components, without);
         if (wanted != null) {
             return wanted;
@@ -266,6 +272,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
                 maxRecords, NAME);
         final Map<String, Object> result = TemplateCheck.compare(composed.body(), documents.docs(), index, ecs);
         final List<String> notes = new ArrayList<>(ruled);
+        filled.note().ifPresent(notes::add);
         notes.addAll(IndexingHelpers.componentNotes(composed.missing()));
         notes.addAll(JsonValues.strings(result.get("notes")));
         result.put("notes", notes);
@@ -301,6 +308,24 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
         }
         result.put("agreed", true);
         return reviews.afterAgreement(context, result, pipelineUuid, templateName, destination, streamIds);
+    }
+
+    // The component templates given or remembered, with any still missing filled in from those kept in the build:
+    // with the index's example, or with the agreed template (decided by the user 2026-12-06: the user is never asked
+    // again for those they gave).
+    private IndexExamples.Filled keptComponents(final String pipelineUuid,
+                                                final Map<String, Map<String, Object>> given,
+                                                final List<String> composedOf,
+                                                final List<String> without) {
+        final List<String> missing = composedOf.stream()
+                .filter(name -> !given.containsKey(name) && !without.contains(name))
+                .toList();
+        if (missing.isEmpty()) {
+            return new IndexExamples.Filled(given, List.of());
+        }
+        final String index = String.valueOf(pipelines.destination(pipelineUuid).get("index name"));
+        return examples.withKeptComponents(given, missing, pipelineUuid, List.of(index),
+                reviews.agreedComponents(pipelineUuid));
     }
 
     private int maxRecords(final ToolCall call) {

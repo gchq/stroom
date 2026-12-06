@@ -16,6 +16,7 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
@@ -48,6 +49,9 @@ import java.util.function.Supplier;
 /// agreed one, which create_processor_filter asks the user to confirm is committed to the cluster. Nothing is written
 /// to Elasticsearch: the user's cluster admin commits the template.
 class TemplateReviews {
+
+    // The agreed template's component templates, as Dev Tools requests, kept with it.
+    static final String COMPONENT_REQUESTS = "component_requests";
 
     private final Consent consent;
     private final IndexingMemory memory;
@@ -164,6 +168,9 @@ class TemplateReviews {
         agreed.put("index", destination.get("index name"));
         agreed.put("cluster", destination.get("cluster"));
         agreed.put("component_templates", new ArrayList<>(new TreeSet<>(components.keySet())));
+        // Those it composes, as given: a later session checks it without asking the user for them again
+        // (decided by the user 2026-12-06).
+        agreed.put(COMPONENT_REQUESTS, IndexExamples.asRequests(composedComponents(body, components)));
         agreed.put("xslt", digest);
         agreed.put("agreed", clock.get().truncatedTo(ChronoUnit.SECONDS).toString());
         agreed.put("dev_tools", devTools);
@@ -198,6 +205,40 @@ class TemplateReviews {
                 kept.get("agreed") == null
                         ? null
                         : String.valueOf(kept.get("agreed")), xsltChanged));
+    }
+
+    /// @param pipelineUuid The indexing pipeline.
+    /// @return The component templates kept with the template agreed for it, as Dev Tools requests; none when no
+    /// template is agreed, or it was agreed before they were kept.
+    List<String> agreedComponents(final String pipelineUuid) {
+        final PipelineDoc doc = pipelineDocs.read(pipelineUuid);
+        final Map<String, Object> kept = KeptMapping.readAgreedTemplate(doc.getDescription())
+                .orElse(Map.of());
+        return JsonValues.strings(kept.get(COMPONENT_REQUESTS));
+    }
+
+    /// The template agreed for the pipeline, when the review id given is its own: check_index_template's reviewed=
+    /// stands for it in a session that was never shown it (decided by the user 2026-12-06). It is kept for the
+    /// session under that id.
+    ///
+    /// @param pipelineUuid The indexing pipeline.
+    /// @param reviewed     The review id given, or null.
+    /// @return The agreed template's request; empty when none is agreed, or the id is another's.
+    Optional<String> agreedTemplate(final String pipelineUuid, final Object reviewed) {
+        if (reviewed == null) {
+            return Optional.empty();
+        }
+        final PipelineDoc doc = pipelineDocs.read(pipelineUuid);
+        final Object devTools = KeptMapping.readAgreedTemplate(doc.getDescription())
+                .orElse(Map.of())
+                .get("dev_tools");
+        if (devTools == null || String.valueOf(devTools).isBlank()
+            || !Consent.reviewId(String.valueOf(devTools)).equals(String.valueOf(reviewed).strip()
+                .toLowerCase(Locale.ROOT))) {
+            return Optional.empty();
+        }
+        memory.showTemplate(String.valueOf(devTools));
+        return Optional.of(String.valueOf(devTools));
     }
 
     /// The template in a few short lines, for the confirmation form: the user reviews the whole request, with its
@@ -416,6 +457,19 @@ class TemplateReviews {
                && Objects.equals(kept.get("cluster"), destination.get("cluster"))
                && keptComponents.equals(components.keySet().stream().sorted().toList())
                && Objects.equals(kept.get("xslt"), digest);
+    }
+
+    // The component templates given that the template composes, with their bodies.
+    private static Map<String, Map<String, Object>> composedComponents(final Map<String, Object> body,
+                                                                       final Map<String, ?> components) {
+        final List<String> composedOf = JsonValues.strings(body.get("composed_of"));
+        final Map<String, Map<String, Object>> composed = new LinkedHashMap<>();
+        components.forEach((name, component) -> {
+            if (composedOf.contains(name) && component instanceof final Map<?, ?> map) {
+                composed.put(name, castMap(map));
+            }
+        });
+        return composed;
     }
 
     @SuppressWarnings("unchecked")
