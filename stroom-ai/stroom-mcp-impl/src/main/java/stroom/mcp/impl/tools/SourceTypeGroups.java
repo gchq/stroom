@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
+import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.HelpersXslt;
@@ -2039,6 +2040,10 @@ class SourceTypeGroups {
         for (final String key : List.of("pairs", "extract", "json_fields", "xml_fields", "for_each", "drop_when",
                 "ignored_fields", "unmatched", "log_unmapped_fields", "imports", "functions", "module")) {
             json.remove(key);
+        }
+        if (!"json".equals(json.get("input"))) {
+            // Its wrappers are keys of the JSON json_fields held, no longer read here.
+            json.remove(DataNaming.WRAPPER_FIELDS);
         }
         json.put("common", commonEntries);
         json.put("events", List.of(Map.of("name", COMMON_RULE)));

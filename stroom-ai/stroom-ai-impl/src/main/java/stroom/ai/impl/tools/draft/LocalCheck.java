@@ -1996,6 +1996,7 @@ public final class LocalCheck {
                 return dict("records", 0, "problems", problems, "warnings", warnings, "fields_seen", List.of());
             }
             final List<String> seen = seenFields();
+            checkWrappers(seen);
             final Map<Wanted, List<String>> wanted = wanted();
             final Set<String> suggested = lookedUp(wanted, seen);
             checkTimeFormats();
@@ -2022,6 +2023,19 @@ public final class LocalCheck {
                 out.put("kept_unknown", coverage.kept());
             }
             return out;
+        }
+
+        // Each of wrapper_fields a JSON object of the sample's records: keys below it, and no value of its own.
+        private void checkWrappers(final List<String> seen) {
+            for (final String wrapper : mapping.wrapperFields()) {
+                if (seen.contains(wrapper)) {
+                    problems.add("wrapper_fields '" + wrapper + "' has a value of its own in the sample records, "
+                                 + "not keys: wrapper_fields are JSON objects");
+                } else if (seen.stream().noneMatch(name -> JsonFieldNames.below(wrapper, name) != null)) {
+                    problems.add("wrapper_fields '" + wrapper + "' is no JSON object of the " + records.size()
+                                 + " sample records: it holds none of their fields");
+                }
+            }
         }
 
         private List<String> seenFields() {

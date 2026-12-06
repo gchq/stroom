@@ -103,6 +103,86 @@ class TestDataNames {
         assertThat(DataNames.fullName("event['log.level']", json)).isEqualTo("event_log.level");
     }
 
+    // Chat 212 (2026-12-07): an audit record's `event` object wrapping each workload's own fields named its keys'
+    // Data event_Item_Attachments. The model marks a wrapper (wrapper_fields, decided by the user 2026-12-07): its
+    // keys named from below it, as a key of held JSON is named from below its holder.
+    @Test
+    void aKeyBelowAWrapperIsNamedByItsPathBelowTheWrapper() {
+        final DataNaming wrapped = new DataNaming(true, List.of(), List.of(), List.of("event"));
+        final DataNaming unmarked = new DataNaming(true, List.of(), List.of());
+
+        assertThat(DataNames.itemName("event.Item.Attachments", wrapped)).isEqualTo("Item_Attachments");
+        assertThat(DataNames.itemName("event.MailboxOwnerUPN", wrapped)).isEqualTo("MailboxOwnerUPN");
+        assertThat(DataNames.itemName("event._Version", wrapped)).isEqualTo("Version");
+        // Any other object keeps the whole path; a key outside every object is itself.
+        assertThat(DataNames.itemName("user.name", wrapped)).isEqualTo("user_name");
+        assertThat(DataNames.itemName("Workload", wrapped)).isEqualTo("Workload");
+        // Its whole path where told apart.
+        assertThat(DataNames.fullName("event.Item.Attachments", wrapped)).isEqualTo("event_Item_Attachments");
+        // Unmarked, as before.
+        assertThat(DataNames.itemName("event.Item.Attachments", unmarked)).isEqualTo("event_Item_Attachments");
+        assertThat(new DataNaming(true, List.of(), List.of()).wrapperFields()).isEmpty();
+    }
+
+    @Test
+    void theInnermostOfAWrapperAndAFieldHoldingJsonNamesTheKey() {
+        // JSON text held in a key below a wrapper.
+        final DataNaming heldInWrapper = new DataNaming(true, List.of("event.payload"), List.of(), List.of("event"));
+        assertThat(DataNames.itemName("event.payload.user.name", heldInWrapper)).isEqualTo("user_name");
+        assertThat(DataNames.itemName("event.client.ip", heldInWrapper)).isEqualTo("client_ip");
+        // A wrapper inside JSON a field holds as text.
+        final DataNaming wrapperInHeld = new DataNaming(false, List.of("message"), List.of(),
+                List.of("message.detail"));
+        assertThat(DataNames.itemName("message.detail.Item.Id", wrapperInHeld)).isEqualTo("Item_Id");
+        assertThat(DataNames.itemName("message.kind", wrapperInHeld)).isEqualTo("kind");
+        assertThat(DataNames.fullName("message.detail.Item.Id", wrapperInHeld))
+                .isEqualTo("message_detail_Item_Id");
+        // Nested wrappers: the inner one.
+        final DataNaming nested = new DataNaming(true, List.of(), List.of(), List.of("data", "data.event"));
+        assertThat(DataNames.itemName("data.event.Item.Id", nested)).isEqualTo("Item_Id");
+        assertThat(DataNames.itemName("data.host", nested)).isEqualTo("host");
+        // XML held below a wrapper is XML still.
+        final DataNaming xmlBelow = new DataNaming(true, List.of(), List.of("event.payload"), List.of("event"));
+        assertThat(DataNames.itemName("event.payload/Root/User", xmlBelow)).isEqualTo("User");
+    }
+
+    @Test
+    void keysBelowAWrapperNamedAlikeTakeTheirWholePaths() {
+        final DataNaming wrapped = new DataNaming(true, List.of(), List.of(), List.of("event"));
+
+        final Map<String, String> names = DataNames.itemNames(List.of("event.Id", "Id", "event.Item.Id",
+                "event.ClientIP"), wrapped);
+
+        assertThat(names).containsEntry("event.Id", "event_Id")
+                .containsEntry("Id", "Id")
+                .containsEntry("event.Item.Id", "Item_Id")
+                .containsEntry("event.ClientIP", "ClientIP");
+        assertThat(DataNames.dataListNames(List.of("event.Workload"), wrapped, Map.of("Workload", "Workload")))
+                .containsEntry("event.Workload", "event_Workload");
+    }
+
+    @Test
+    void anAtSignKeyBelowAWrapperIsAKeyOfJson() {
+        final DataNaming wrapped = new DataNaming(true, List.of(), List.of(), List.of("event"));
+
+        assertThat(wrapped.keysBelowHolder("event.@timestamp")).containsExactly("@timestamp");
+        assertThat(DataNames.itemName("event.@timestamp", wrapped)).isEqualTo("timestamp");
+        assertThat(DataNames.itemName("event.meta.@version", wrapped)).isEqualTo("meta_version");
+        assertThat(DataNames.fullName("event.@timestamp", wrapped)).isEqualTo("event_timestamp");
+    }
+
+    @Test
+    void aMappingsWrapperFieldsAreReadForNaming() {
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "json");
+        mapping.put(DataNaming.WRAPPER_FIELDS, List.of("event"));
+
+        assertThat(DataNaming.of(mapping).wrapperFields()).containsExactly("event");
+        assertThat(DataNames.itemName("event.Item.Id", DataNaming.of(mapping))).isEqualTo("Item_Id");
+        mapping.remove(DataNaming.WRAPPER_FIELDS);
+        assertThat(DataNaming.of(mapping).wrapperFields()).isEmpty();
+    }
+
     @Test
     void aFieldThatIsNoKeyOfJsonIsNamedAsBefore() {
         final DataNaming xmlInJson = new DataNaming(true, List.of("event"), List.of("event.payload"));
@@ -359,6 +439,28 @@ class TestDataNames {
                 .toList()).containsExactly("type_2", "type", "level", "unnamed");
     }
 
+    // Chat 212 (2026-12-07): a rule's data list names a key below a wrapper the mapping marks from below it.
+    @Test
+    void aRulesDataListNamesKeysBelowAWrapperFromBelowIt() {
+        final Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put("name", "mail_access");
+        rule.put("fields", List.of(
+                Map.of("path", "EventDetail/TypeId", "value", "MailItemsAccessed"),
+                Map.of("path", "EventDetail/Process/Action", "value", "Execute")));
+        rule.put("data", List.of("event.Item.Attachments", "event.MailboxOwnerUPN", "user.name", "Workload"));
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "json");
+        mapping.put("events", List.of(rule));
+
+        assertThat(dataNamesOf(TranslationMapping.fromJson(mapping)))
+                .containsExactly("event_Item_Attachments", "event_MailboxOwnerUPN", "user_name", "Workload");
+
+        mapping.put("wrapper_fields", List.of("event"));
+
+        assertThat(dataNamesOf(TranslationMapping.fromJson(mapping)))
+                .containsExactly("Item_Attachments", "MailboxOwnerUPN", "user_name", "Workload");
+    }
+
     @Test
     void aSelectorLikeDataNameIsRefusedWithTheItemsName() {
         for (final String selector : List.of("EventData/Data/@Name", "@Name", "Data[@Name='X']", "count(x)", "a*",
@@ -392,6 +494,13 @@ class TestDataNames {
                 .isInstanceOf(MappingValidationException.class)
                 .hasMessageContaining("data_name 'EventData/Data/@Name' reads like a path or selector")
                 .hasMessageContaining("data_name 'Name'");
+    }
+
+    private static List<String> dataNamesOf(final TranslationMapping mapping) {
+        return mapping.events().getFirst().fields().stream()
+                .map(FieldMapping::dataName)
+                .filter(name -> name != null)
+                .toList();
     }
 
     // A fields entry: a Data where named, else an element reading the field.

@@ -59,6 +59,19 @@ class TestDraftTranslationMappingTool {
     // The start of the question on values longer than the JSON parser keeps.
     private static final String LONG_VALUES_QUESTION = "Some values are longer than Stroom's JSON parser keeps";
 
+    // Audit records (synthetic) whose `event` object wraps each workload's own fields.
+    private static final String WRAPPED_AUDIT = """
+            {"CreationTime":"2026-12-07T01:00:00Z","Id":"a1","Operation":"MailItemsAccessed","Workload":"Exchange",\
+            "UserId":"ann@example.com","event":{"MailboxOwnerUPN":"ann@example.com","LogonType":"0",\
+            "Item":{"Attachments":"report.pdf","Subject":"Hello"},"ClientInfoString":"Client=OWA"}}
+            {"CreationTime":"2026-12-07T01:05:00Z","Id":"a2","Operation":"FileAccessed","Workload":"SharePoint",\
+            "UserId":"bob@example.com","event":{"SiteUrl":"https://example.com/sites/a","SourceFileName":"a.docx",\
+            "ItemType":"File","ListId":"l1"}}
+            {"CreationTime":"2026-12-07T01:06:00Z","Id":"a3","Operation":"MailItemsAccessed","Workload":"Exchange",\
+            "UserId":"cat@example.com","event":{"MailboxOwnerUPN":"cat@example.com","LogonType":"1",\
+            "Item":{"Attachments":"","Subject":"Re"},"ClientInfoString":"Client=REST"}}
+            """;
+
     private final TranslationWorld world = new TranslationWorld();
     private final DraftTranslationMappingTool tool = world.draftTool();
 
@@ -285,6 +298,46 @@ class TestDraftTranslationMappingTool {
             arguments.put("splitter", splitter);
         }
         return world.call(tool, arguments);
+    }
+
+    // Chat 212 (2026-12-07): the model marks an object wrapping the source's own fields (decided by the user
+    // 2026-12-07); the draft keeps the mark in its mapping and names the keys' Data from below it, and a redraft in
+    // the build keeps it unless given again.
+    @Test
+    void wrapperFieldsGivenAreKeptInTheMappingAndARedraftInTheBuildKeepsThem() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", WRAPPED_AUDIT), List.of()));
+        world.world.folder("System/" + BuildWorld.WORKSPACE + "/audit");
+
+        final Map<String, Object> marked = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
+                "wrapper_fields", List.of("event")));
+
+        assertThat(marked).doesNotContainKey("error");
+        assertThat(JsonValues.strings(((Map<?, ?>) marked.get("mapping")).get("wrapper_fields")))
+                .containsExactly("event");
+        assertThat(String.valueOf(marked.get("mapping"))).contains("data_name=Item_Attachments")
+                .doesNotContain("event_Item_Attachments");
+
+        final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+        assertThat(String.valueOf(again.get("mapping"))).contains("wrapper_fields=[event]",
+                "data_name=Item_Attachments");
+
+        final Map<String, Object> unmarked = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
+                "wrapper_fields", List.of()));
+        assertThat(String.valueOf(unmarked.get("mapping"))).doesNotContain("wrapper_fields")
+                .contains("data_name=event_Item_Attachments");
+        assertThat(JsonValues.strings(unmarked.get("notes")))
+                .anyMatch(note -> note.contains("draft again with wrapper_fields=['event']"));
+    }
+
+    @Test
+    void aWrapperThatIsNoObjectOfTheRecordsIsRefused() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", WRAPPED_AUDIT), List.of()));
+
+        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "wrapper_fields",
+                List.of("Workload"))).get("error")))
+                .contains("wrapper_fields 'Workload' has a value of its own in the records");
     }
 
     @Test

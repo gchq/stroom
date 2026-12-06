@@ -156,6 +156,33 @@ class TestLocalCheck extends DraftFixtures {
                 .contains("'f12', 'f13'", "'f20']").doesNotContain("...");
     }
 
+    // wrapper_fields (decided by the user 2026-12-07) name JSON objects of the records: one that is a field with a
+    // value, or holds none of the records' fields, is a problem.
+    @Test
+    void aWrapperThatIsNoObjectOfTheSampleRecordsIsAProblem() {
+        final String sample = """
+                {"ts": "2026-10-01T10:00:00Z", "Workload": "Exchange", "event": {"Item": {"Id": "1"}, "UPN": "a"}}""";
+        for (final Map.Entry<String, String> wrapper : Map.of(
+                "event", "",
+                "event.Item", "",
+                "Workload", "wrapper_fields 'Workload' has a value of its own in the sample records, not keys",
+                "evnt", "wrapper_fields 'evnt' is no JSON object of the 1 sample records").entrySet()) {
+            final TranslationMapping mapping = mapping(json("""
+                    {"input": "json", "json_layout": "lines", "wrapper_fields": ["%s"], "common": [
+                     {"path": "EventTime/TimeCreated", "field": "ts"}],
+                     "events": [{"name": "a", "fields": [{"path": "EventDetail/TypeId", "value": "x"}]}]}"""
+                    .formatted(wrapper.getKey())));
+
+            final List<String> problems = problems(LocalCheck.checkMapping(mapping, records(mapping, sample, null)));
+
+            if (wrapper.getValue().isEmpty()) {
+                assertThat(problems).as(wrapper.getKey()).noneMatch(problem -> problem.contains("wrapper_fields"));
+            } else {
+                assertThat(problems).as(wrapper.getKey()).anyMatch(problem -> problem.startsWith(wrapper.getValue()));
+            }
+        }
+    }
+
     @Test
     void aFieldTheMappingLeavesOutOnPurposeIsNotSaidToBeReadByNothing() {
         // Seen in eval case 105 on Haiku: src_ip listed in ignored_fields, as the user asked, and still warned of as

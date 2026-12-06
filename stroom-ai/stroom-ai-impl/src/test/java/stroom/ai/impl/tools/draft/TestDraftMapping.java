@@ -62,6 +62,18 @@ class TestDraftMapping extends DraftFixtures {
             "action":"ALLOW","rule_id":7,"bytes_sent":0,"bytes_received":0,"username":"alice",\
             "message":"Admin login"}
             """;
+    /// Audit records (synthetic) whose `event` object wraps each workload's own fields.
+    static final String WRAPPED_AUDIT = """
+            {"CreationTime":"2026-12-07T01:00:00","Id":"a1","Operation":"MailItemsAccessed","Workload":"Exchange",\
+            "UserId":"ann@example.com","event":{"MailboxOwnerUPN":"ann@example.com","LogonType":"0",\
+            "Item":{"Attachments":"report.pdf","Subject":"Hello"},"ClientInfoString":"Client=OWA"}}
+            {"CreationTime":"2026-12-07T01:05:00","Id":"a2","Operation":"FileAccessed","Workload":"SharePoint",\
+            "UserId":"bob@example.com","event":{"SiteUrl":"https://example.com/sites/a","SourceFileName":"a.docx",\
+            "ItemType":"File","ListId":"l1"}}
+            {"CreationTime":"2026-12-07T01:06:00","Id":"a3","Operation":"MailItemsAccessed","Workload":"Exchange",\
+            "UserId":"cat@example.com","event":{"MailboxOwnerUPN":"cat@example.com","LogonType":"1",\
+            "Item":{"Attachments":"","Subject":"Re"},"ClientInfoString":"Client=REST"}}
+            """;
     /// A firewall's CSV: TRAFFIC, SYSTEM and ADMIN records.
     static final String FIREWALL_CSV = """
             timestamp,device,event_type,severity,src_ip,src_port,dst_ip,dst_port,protocol,action,rule_id,username,\
@@ -113,6 +125,83 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(rules).containsKeys("deliver", "reject");
         assertThat(dataNames(rules.get("deliver"))).contains(RARE_DELIVER_FIELD).doesNotContain(RARE_REJECT_FIELD);
         assertThat(dataNames(rules.get("reject"))).contains(RARE_REJECT_FIELD).doesNotContain(RARE_DELIVER_FIELD);
+    }
+
+    // Chat 212 (2026-12-07): audit records whose `event` object wraps each workload's own fields named their Data
+    // event_Item_Attachments. Marked by the model as a wrapper (wrapper_fields, decided by the user 2026-12-07), its
+    // keys' Data are named from below it; unmarked, as before.
+    @Test
+    void aWrapperTheModelMarksNamesItsKeysDataFromBelowIt() {
+        final Map<String, Object> wrapped = wrappedDraft(List.of("event"));
+
+        assertThat(JsonValues.strings(mappingOf(wrapped).get("wrapper_fields"))).containsExactly("event");
+        assertThat(dataNamesByField(mappingOf(wrapped)))
+                .containsEntry("event.Item.Attachments", Set.of("Item_Attachments"))
+                .containsEntry("event.MailboxOwnerUPN", Set.of("MailboxOwnerUPN"))
+                .containsEntry("event.SiteUrl", Set.of("SiteUrl"));
+        assertThat(notes(wrapped)).noneMatch(note -> note.contains("wrapper_fields"));
+
+        final Map<String, Object> unmarked = wrappedDraft(List.of());
+
+        assertThat(mappingOf(unmarked)).doesNotContainKey("wrapper_fields");
+        assertThat(dataNamesByField(mappingOf(unmarked)))
+                .containsEntry("event.Item.Attachments", Set.of("event_Item_Attachments"))
+                .containsEntry("event.MailboxOwnerUPN", Set.of("event_MailboxOwnerUPN"));
+    }
+
+    // The draft says an object holding most of the records' fields may be a wrapper, and how to mark it; it never
+    // marks one itself (decided by the user 2026-12-07).
+    @Test
+    void anObjectHoldingMostOfTheRecordsFieldsIsSaidToBeAWrapperPerhaps() {
+        assertThat(notes(wrappedDraft(List.of()))).anyMatch(note -> note.startsWith("'event' holds ")
+                && note.contains("draft again with wrapper_fields=['event']")
+                && note.contains("(event.a.b as a_b)"));
+        // An object holding a few of many fields isn't.
+        assertThat(notes(draft(List.of("""
+                {"time":"2026-12-07T01:00:00Z","host":"h1","user":"ann","action":"read","bytes":"10",\
+                "geo":{"country":"AU","city":"Canberra"}}
+                """), "App"))).noneMatch(note -> note.contains("wrapper_fields"));
+    }
+
+    @Test
+    void aWrapperThatIsNoObjectOfTheRecordsIsRefused() {
+        assertThatThrownBy(() -> wrappedDraft(List.of("Workload")))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("wrapper_fields 'Workload' has a value of its own in the records");
+        assertThatThrownBy(() -> wrappedDraft(List.of("evnt")))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("wrapper_fields 'evnt' holds none of the records' fields");
+        final String held = """
+                {"time":"2026-12-07T01:00:00Z","message":"{\\"user\\":\\"ann\\",\\"op\\":\\"read\\"}"}
+                {"time":"2026-12-07T01:00:01Z","message":"{\\"user\\":\\"bob\\",\\"op\\":\\"write\\"}"}
+                {"time":"2026-12-07T01:00:02Z","message":"{\\"user\\":\\"cat\\",\\"op\\":\\"read\\"}"}
+                """;
+        assertThatThrownBy(() -> wrappedDraft(held, List.of("message")))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("wrapper_fields 'message' holds JSON as text");
+    }
+
+    // Records shaped like chat 212's (synthetic): an audit record's own fields, and `event` wrapping each workload's.
+    private static Map<String, Object> wrappedDraft(final List<String> wrappers) {
+        return wrappedDraft(WRAPPED_AUDIT, wrappers);
+    }
+
+    private static Map<String, Object> wrappedDraft(final String text, final List<String> wrappers) {
+        final Map<String, String> named = Map.of("audit.json", text);
+        return DraftMapping.draft(named, DraftMapping.records(named, null, null), "Audit", null, null, null, null,
+                PairMatches.create(), Map.of(), wrappers);
+    }
+
+    // Each field read as Data anywhere in a mapping, with the Names its Data take.
+    private static Map<String, Set<String>> dataNamesByField(final Map<String, Object> mapping) {
+        final Map<String, Set<String>> out = new LinkedHashMap<>();
+        final List<Map<String, Object>> entries = new ArrayList<>(JsonValues.maps(mapping.get("common")));
+        JsonValues.maps(mapping.get("events")).forEach(rule -> entries.addAll(JsonValues.maps(rule.get("fields"))));
+        entries.stream()
+                .filter(entry -> entry.get("data_name") != null && entry.get("field") != null)
+                .forEach(entry -> out.computeIfAbsent(String.valueOf(entry.get("field")), key -> new LinkedHashSet<>())
+                        .add(String.valueOf(entry.get("data_name"))));
+        return out;
     }
 
     /// @param samples The samples.

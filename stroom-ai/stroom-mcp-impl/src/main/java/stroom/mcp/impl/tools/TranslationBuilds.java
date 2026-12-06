@@ -867,7 +867,8 @@ class TranslationBuilds {
     /// @return It with them.
     static TranslationMapping withImports(final TranslationMapping mapping, final List<String> imports) {
         return new TranslationMapping(mapping.input(), mapping.root(), mapping.record(), mapping.xmlNamespace(),
-                mapping.jsonLayout(), mapping.jsonFields(), mapping.xmlFields(), mapping.columns(), mapping.pairs(),
+                mapping.jsonLayout(), mapping.jsonFields(), mapping.xmlFields(), mapping.wrapperFields(),
+                mapping.columns(), mapping.pairs(),
                 mapping.extract(),
                 mapping.forEach(), mapping.nilValues(), mapping.dropWhen(), mapping.common(), mapping.events(),
                 mapping.unmatched(), mapping.ignoredFields(), mapping.logUnmappedFields(), mapping.style(), imports,

@@ -8165,6 +8165,15 @@ EventSource, a list's Data group and a code a map loses (`MappedCodes`). Where t
 would be named alike, each key of JSON among them takes its whole path underscored (`event_user_name`;
 `DataNames.apartInEvents` over the draft's rules with the common entries). A path into XML and a Data Splitter's field
 are named as before. A `data_name` given (a saved mapping's included) is kept as given.
+An object that only wraps the source's own fields is named in the mapping's `wrapper_fields` (decided by the user
+2026-12-07, seen in chat 212: `event_Item_Attachments`): a key below it is named by its path below it, as below a field
+holding JSON as text (`event.Item.Attachments` is `Item_Attachments`, whole path `event_Item_Attachments` on a clash),
+the innermost of a wrapper and a `json_fields` holder winning; every other object keeps the whole path. Naming only,
+the keys read as any other key. `wrapper_fields=` (argument) marks them for the draft and is kept in its mapping; left
+out, the build's latest mapping's are kept (`[]` clears them); a wrapper with a value of its own, or holding none of the
+records' fields, or one of `json_fields`, is refused, nothing drafted. The draft never marks one: where one top-level
+object holds at least 3 and over half the records' fields, a note says it may be a wrapper and to draft again with
+`wrapper_fields=['<it>']`.
 
 * **Returns** (`schema_check.unfilled` says when rules' action elements need parts the draft couldn't fill):
   `mapping`, `source_notes`, `splitter`, `format`, `records`, `kinds`, `notes`, `unmapped_fields`,
@@ -8385,6 +8394,9 @@ A rule's `data` list names each key of JSON by its path below the field holding 
 draft_translation_mapping names Data: `event.user.name` with `event` in `json_fields` is `user_name`); one whose name
 the rule's own Data of the action element already gives another field takes its whole path (`event_user_name`;
 `DataNames.dataListNames`, also where `changes` makes the list Data entries); the rule's own entries keep their names.
+A key below one of the mapping's `wrapper_fields` (2026-12-07) is named from below it the same way
+(`event.Item.Attachments` is `Item_Attachments`); a wrapper is refused when blank, one of `json_fields`, XML, no key of
+JSON, or a selector, and the sample check reports one with a value of its own or holding none of the records' fields.
 A code a map loses (`MappedCodes`) is named the same way.
 
 A split Id written with `repeat` (a User the schema lets repeat, its Id not) becomes a `for_each: {array: <field>}`

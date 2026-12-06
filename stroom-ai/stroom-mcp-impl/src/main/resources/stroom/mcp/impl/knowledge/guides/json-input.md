@@ -112,6 +112,10 @@ element: the whole JSON line ends up in it.
  "events": [{"name": "login", "when": [{"field": "message.event_type", "equals": "login"}], "fields": [...]}]}
 ```
 
+A key's Data is named by its path below the field holding the JSON (`message.user.name` is `user_name`); a key of the
+records' own JSON by its whole path (`user.name` is `user_name`), unless an object it is in only wraps the source's own
+fields and is named in `wrapper_fields` (`event.Item.Id` is `Item_Id` with `wrapper_fields: ["event"]`).
+
 The generated XSLT reads it safely: a record whose field is empty, or isn't JSON, gives nothing for it rather than
 stopping processing (a bare `json-to-xml()` on such a value is a fatal error). An `xpath` using `json-to-xml()`, as
 in `json-to-xml(*[@key='message'])/*/*[@key='user']`, is read the same safe way; its output is in the

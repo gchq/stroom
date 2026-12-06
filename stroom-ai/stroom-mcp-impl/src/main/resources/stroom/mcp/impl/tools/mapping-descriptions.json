@@ -28,6 +28,10 @@
    "description": "Input fields holding XML text (a SOAP payload, an XML audit record inside a JSON or CSV record): a path inside one is the field <field>/<path>, its steps element names matched whatever their namespace (payload/Envelope/Body/Login/User), '//' for anywhere below (payload//User), '@name' for an attribute. Read safely: a record whose field is empty, or isn't XML, gives nothing. Never map the field itself into an element.",
    "model": null
   },
+  "wrapper_fields": {
+   "description": "JSON objects that only wrap the source's own fields (keys of the json input, or of JSON in json_fields), e.g. ['event']: a key's Data below one is named by its path below it (event.Item.Id as Item_Id), as a key of JSON in json_fields is. Naming only: the keys are still read as <wrapper>.<key>. Never a field holding JSON text or XML. Set it with draft_translation_mapping wrapper_fields=, so the draft's Data are named so.",
+   "model": null
+  },
   "columns": {
    "description": "data_splitter input whose Data Splitter writes its cells unnamed (positional: true, for over 100 columns): each position's field name, in order ('' for one not read). The fields then use these names; the XSLT reads data[n]. draft_translation_mapping proposes them.",
    "model": null
