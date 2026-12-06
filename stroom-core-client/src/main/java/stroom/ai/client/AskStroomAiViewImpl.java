@@ -121,8 +121,6 @@ public class AskStroomAiViewImpl extends ViewWithUiHandlers<AskStroomAiUiHandler
     InlineSvgButton tabToggle;
     @UiField
     InlineSvgButton menu;
-    @UiField
-    Label emptyPrompt;
 
     @UiField
     SimplePanel markdownPreview;

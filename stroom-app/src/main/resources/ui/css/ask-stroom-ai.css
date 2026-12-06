@@ -846,20 +846,6 @@
     overflow: auto;
 }
 
-/* ---- Empty state: the input stays at the bottom, as in a chat with messages, with a prompt above it ---- */
-.askStroomAiViewImpl-emptyPrompt {
-    display: none;
-    font-size: 1.25em;
-    color: var(--control__text-color--disabled);
-    margin-bottom: 12px;
-    text-align: center;
-    user-select: none;
-}
-
-.askStroomAiViewImpl.empty .askStroomAiViewImpl-emptyPrompt {
-    display: block;
-}
-
 /* ---- Message footer (timestamp + copy) ---- */
 
 .ai-message-header,

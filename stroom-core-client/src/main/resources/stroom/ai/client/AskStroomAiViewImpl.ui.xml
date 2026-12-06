@@ -63,7 +63,6 @@
             <g:FlowPanel ui:field="followUps" styleName="askStroomAiViewImpl-followUps"/>
         </g:FlowPanel>
         <g:FlowPanel styleName="dock-container-vertical dock-min askStroomAiViewImpl-bottom">
-            <g:Label ui:field="emptyPrompt" styleName="askStroomAiViewImpl-emptyPrompt" text="How can I help?"/>
             <g:FlowPanel ui:field="taskList" styleName="dock-min askStroomAiViewImpl-taskList">
                 <g:Button ui:field="taskListHeader" styleName="allow-focus askStroomAiViewImpl-taskList-header"/>
                 <g:HTML ui:field="taskListItems" styleName="askStroomAiViewImpl-taskList-items"/>
