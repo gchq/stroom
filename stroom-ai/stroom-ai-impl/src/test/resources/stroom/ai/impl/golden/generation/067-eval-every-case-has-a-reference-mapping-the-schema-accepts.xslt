@@ -201,12 +201,9 @@
       <System>
         <Name>Billing Service</Name>
         <Environment>Eval</Environment>
+        <xsl:sequence select="mcp:data('logger', data[@name='logger']/@value)"/>
       </System>
-      <xsl:if test="data[@name='logger']/@value[normalize-space(.)]">
-        <Generator>
-          <xsl:value-of select="(data[@name='logger']/@value)[1]"/>
-        </Generator>
-      </xsl:if>
+      <Generator>Billing Service</Generator>
       <Device>
         <HostName>billing01</HostName>
       </Device>
