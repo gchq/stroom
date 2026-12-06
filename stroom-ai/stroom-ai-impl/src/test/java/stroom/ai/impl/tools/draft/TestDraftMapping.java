@@ -687,8 +687,8 @@ class TestDraftMapping extends DraftFixtures {
         DraftMapping.withSchemaSays(plain, path -> SCHEMA.describe(SCHEMA.resolve(path)));
         assertThat(notes(plain)).filteredOn(n -> n.startsWith(DraftMapping.NO_HOST_NOTE)).singleElement()
                 .asString()
-                .endsWith("doesn't keep it. The schema says Device/HostName: 'The network host name of the device, e.g. "
-                          + "someserver.somenet.org.uk.'; Device/Name: \"A descriptive name of the device, e.g. "
+                .endsWith("doesn't keep it. The schema says Device/HostName: 'The network host name of the device, "
+                          + "e.g. someserver.somenet.org.uk.'; Device/Name: \"A descriptive name of the device, e.g. "
                           + "'Sun Fire X4600', 'HP LaserJet 4+'.\".");
         // A schema that says nothing of them (or can't be read): the note as it was; other notes untouched.
         final Map<String, Object> again = draft(List.of("{\"time\": \"2026-10-02T12:00:00Z\", \"user\": \"alice\"}\n"),
