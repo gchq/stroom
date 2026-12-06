@@ -62,6 +62,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// `draft_translation_mapping` - a starting translation mapping drafted from the sample, to edit rather than write from
@@ -101,6 +102,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                          + "them itself.";
 
     private static final Pattern SENTENCE_END = Pattern.compile("(?<=\\.) ");
+    // A grouped problem's leading rule list (MappingCompaction.grouped).
+    private static final Pattern RULES_FIRST = Pattern.compile("^\\[([^\\]]+)\\] (.*)$", Pattern.DOTALL);
+    private static final int MAX_RULES_SHOWN = 3;
 
     private final EventVersions eventVersions;
     private final SampleStreamTexts sampleStreamTexts;
@@ -906,18 +910,23 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         return check;
     }
 
-    /// @param text A problem.
-    /// @return Its first sentence, cut at a word near 220 characters.
+    /// The problem's own first sentence is never cut: in chat 212 eight rules' names filled the old 200-character cut,
+    /// and "Event/EventSource/Device is required by the schema; map it" was lost. A long rule list is shortened to its
+    /// first names and how many more instead.
+    ///
+    /// @param text A problem, perhaps led by the rules it is for (`[rule1, rule2] ...`).
+    /// @return Its first sentence, with a rule list over four names shortened to the first three and "and N more".
     static String firstSentence(final String text) {
-        final String first = SENTENCE_END.split(text, 2)[0];
-        if (first.length() <= 220) {
-            return first;
+        final Matcher ruled = RULES_FIRST.matcher(text);
+        if (!ruled.matches()) {
+            return SENTENCE_END.split(text, 2)[0];
         }
-        final String start = first.substring(0, 200);
-        final int space = start.lastIndexOf(' ');
-        return (space < 0
-                ? start
-                : start.substring(0, space)) + " …";
+        final List<String> rules = List.of(ruled.group(1).split(", "));
+        final String shownRules = rules.size() <= MAX_RULES_SHOWN + 1
+                ? ruled.group(1)
+                : String.join(", ", rules.subList(0, MAX_RULES_SHOWN)) + " and "
+                  + (rules.size() - MAX_RULES_SHOWN) + " more";
+        return "[" + shownRules + "] " + SENTENCE_END.split(ruled.group(2), 2)[0];
     }
 
 

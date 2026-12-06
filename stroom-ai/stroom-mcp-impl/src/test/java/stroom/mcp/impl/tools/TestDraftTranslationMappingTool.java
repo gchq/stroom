@@ -63,6 +63,37 @@ class TestDraftTranslationMappingTool {
     private final DraftTranslationMappingTool tool = world.draftTool();
 
     @Test
+    void testFirstSentenceKeepsAProblemWhoseRuleListIsLong() {
+        // Chat 212: eight rules' names filled the cut, and the problem itself was lost.
+        final String problem = "[view_mail_items_accessed, send_message, create_inbox_rule, move_to_deleted_items, "
+                               + "send_teams_message, update_team_member_added, view_meeting_participant_detail, "
+                               + "uncatalogued] Event/EventSource/Device is required by the schema; map it. "
+                               + "A second sentence.";
+
+        final String shown = DraftTranslationMappingTool.firstSentence(problem);
+
+        assertThat(shown).isEqualTo("[view_mail_items_accessed, send_message, create_inbox_rule and 5 more] "
+                                    + "Event/EventSource/Device is required by the schema; map it.");
+    }
+
+    @Test
+    void testFirstSentenceKeepsAShortRuleListWhole() {
+        assertThat(DraftTranslationMappingTool.firstSentence("[a, b, c, d] X is required. More."))
+                .isEqualTo("[a, b, c, d] X is required.");
+        assertThat(DraftTranslationMappingTool.firstSentence("[a] X is required"))
+                .isEqualTo("[a] X is required");
+        assertThat(DraftTranslationMappingTool.firstSentence("No rule list here. More."))
+                .isEqualTo("No rule list here.");
+    }
+
+    @Test
+    void testFirstSentenceNeverCutsTheProblemsOwnText() {
+        final String body = "Event/EventDetail/Thing is required by the schema " + "and more words ".repeat(30);
+
+        assertThat(DraftTranslationMappingTool.firstSentence("[a, b] " + body)).isEqualTo("[a, b] " + body);
+    }
+
+    @Test
     void theDataPlacementNoteHoldsKeepingAsDataAsGoodAsPlacing() {
         // Decision 6 (2026-12-01): the agent accounts for each Data field, placed or kept with why, neither better.
         assertThat(DraftTranslationMappingTool.DATA_PLACEMENT_NOTE)

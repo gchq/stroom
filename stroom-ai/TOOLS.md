@@ -8161,7 +8161,7 @@ are named as before. A `data_name` given (a saved mapping's included) is kept as
   `fields_seen`; `long_strings` (JSON values longer than the JSON parser keeps, with those of events too long to
   sample, each with `binary` (`image/png, 4.6 MB`) where its longest value is binary data) and `long_values` (the
   user's choice: `choice`, `json_parser_stringTruncateLength` when kept whole or left out, `left_out` (the binary
-  fields) when left out, and where it is kept); `time_candidates` (when two times could each be the event's); `schema_check` (`ok`, each problem's first sentence cut near 220 characters, at most 6 warnings;
+  fields) when left out, and where it is kept); `time_candidates` (when two times could each be the event's); `schema_check` (`ok`, each problem's first sentence, never cut, with a list of over four rules leading it shortened to three and "and N more" (chat 212, 2026-12-07), at most 6 warnings;
   `ok: null` and `note` when the schema can't be read); `schema_version` and `schema_version_settled`;
   `current_translation` when the build's feed is already translated by a pipeline whose XSLT looks values up; for
   XML fragments, `xml_namespace` set to the namespace of the environment's wrapper; `hint`. Or the version question
