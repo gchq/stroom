@@ -258,6 +258,76 @@ class IndexPlans {
         }
     }
 
+    /// The plan a draft under a new index name carries over (decided by the user 2026-12-07; seen in chat 212: the
+    /// plan amended and confirmed, then drafted under the index name the user chose, came back fresh without the
+    /// fields added). The same plan is one drafted or amended in this session from the same Events streams (as a
+    /// set), for the same backend and under the same convention (none given counts as the same); of several, the
+    /// one drafted or amended last. None where the index has a plan of its own (in the session or the build), nor
+    /// where the build's translation mapping changed under the plan (drafted again from it, as before).
+    ///
+    /// @param build      The build, or null.
+    /// @param backend    The backend asked for.
+    /// @param convention The convention asked for, or null for none given.
+    /// @param indexName  The new index name.
+    /// @param streamIds  The Events streams asked for.
+    /// @return The plan to carry over, under its old index name; empty for a fresh draft.
+    Optional<FieldPlan> toCarryOver(final String build,
+                                    final String backend,
+                                    final String convention,
+                                    final String indexName,
+                                    final List<Long> streamIds) {
+        if (NullSafe.isBlankString(indexName) || NullSafe.isEmptyCollection(streamIds)) {
+            return Optional.empty();
+        }
+        final Map<String, FieldPlan> drafted = drafted();
+        if (drafted.containsKey(indexName) || latest(build, indexName).isPresent()) {
+            return Optional.empty();
+        }
+        final Set<Long> streams = Set.copyOf(streamIds);
+        FieldPlan found = null;
+        for (final Map.Entry<String, FieldPlan> entry : drafted.entrySet()) {
+            final FieldPlan plan = entry.getValue();
+            if (plan.discovery() == null
+                && plan.backend().equals(backend)
+                && (convention == null || convention.equals(plan.convention()))
+                && streams.equals(Set.copyOf(memory.planStreams(entry.getKey())))) {
+                // The plans are in the order last drafted or amended: the last one stands.
+                found = plan;
+            }
+        }
+        return Optional.ofNullable(found)
+                .filter(plan -> latestBehindMapping(build, plan.indexName()).isEmpty());
+    }
+
+    /// Carries a plan over to its new index name ([#toCarryOver]): what the session knows of it (its Events, the
+    /// user's choices, the rows they were shown), the sources its draft proposed, and the user's confirmation. A
+    /// confirmation stands under the new name where nothing in the plan but its name changed: the confirmation is
+    /// of its fields, and the index name is put to the user in create_index_doc's own form. The plan itself is kept
+    /// by the caller, as a draft's is.
+    ///
+    /// @param build The build, or null.
+    /// @param from  The plan under its old index name.
+    /// @param to    The plan under its new index name.
+    /// @return True if the user had confirmed the plan, and it stands confirmed under the new name (its fields as
+    /// they were).
+    boolean carryOver(final String build, final FieldPlan from, final FieldPlan to) {
+        memory.carryPlan(from.indexName(), to.indexName());
+        final Set<String> proposed = proposedBefore(build, from.indexName());
+        if (proposed != null && !NullSafe.isBlankString(build)) {
+            try {
+                recordsProvider.get().rememberIndexPlanProposal(build, to.indexName(), List.copyOf(proposed));
+            } catch (final RuntimeException e) {
+                LOGGER.debug(() -> LogUtil.message("Proposal for {} not carried to {} in build {}: {}",
+                        from.indexName(), to.indexName(), build, e.getMessage()), e);
+            }
+        }
+        final boolean confirmedBefore = confirmed(build, from) && rows(from).equals(rows(to));
+        if (confirmedBefore) {
+            confirm(build, to);
+        }
+        return confirmedBefore;
+    }
+
     /// Where the pipeline's saved indexing XSLT was made from an earlier plan than the build's latest for its index
     /// (amended since by draft_index_mapping changes=, or drafted again).
     ///

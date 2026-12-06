@@ -1008,6 +1008,93 @@ class TestDraftIndexMappingTool {
                 .contains("No plan for index 'nope' to confirm");
     }
 
+    // --------------------------------------------------------------------------------
+    // A new index name for the plan
+    // --------------------------------------------------------------------------------
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aNewIndexNameKeepsTheBuildsPlanWithItsChangesAndItsConfirmation() {
+        // Seen in chat 212: the plan amended and confirmed, then drafted under the index name the user chose, came
+        // back fresh without the two fields added, which were added and confirmed again (decided by the user
+        // 2026-12-07: the plan and its changes carried over, no confirmation again for the name alone).
+        final DraftIndexMappingTool tool = toolInBuild();
+        final Map<String, Object> drafted = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "events_stream_ids", List.of(1), "convention", "ecs", "without_example", true);
+        call(tool, drafted);
+        call(tool, ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1", "changes",
+                Map.of("fields", List.of(ordered("name", "firewall_edge.alert.kind", "type", "keyword",
+                        "source", "EventDetail/Alert/Type")))));
+        assertThat(call(tool, ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1", "confirm", true)))
+                .containsEntry("status", "confirmed");
+        final int forms = world.asked.size();
+
+        final Map<String, Object> renamedArgs = new LinkedHashMap<>(drafted);
+        renamedArgs.put("index_name", "stroom-firewall-edge-v1");
+        final Map<String, Object> renamed = call(tool, renamedArgs);
+
+        assertThat(fieldNames(renamed)).contains("firewall_edge.alert.kind");
+        assertThat(((Map<String, Object>) renamed.get("plan")).get("index_name")).isEqualTo("stroom-firewall-edge-v1");
+        assertThat((Map<String, Object>) renamed.get("renamed_from")).containsEntry("index", "firewall-edge-v1");
+        // Shown before under the old name: not shown again.
+        assertThat(renamed).doesNotContainKeys("status", "table");
+        assertThat(String.valueOf(renamed.get("hint"))).contains("confirmed", CreateIndexDocTool.NAME);
+        final FieldPlan plan = world.plans.drafted().get("stroom-firewall-edge-v1");
+        assertThat(world.plans.latest(IndexingWorld.BUILD, "stroom-firewall-edge-v1")).contains(plan);
+        assertThat(world.plans.confirmed(IndexingWorld.BUILD, plan)).isTrue();
+        // Put to the user again: confirmed already, no form.
+        assertThat(call(tool, ordered("backend", "elasticsearch", "index_name", "stroom-firewall-edge-v1",
+                "confirm", true))).containsEntry("status", "confirmed");
+        assertThat(world.asked).hasSize(forms);
+    }
+
+    @Test
+    void aNewIndexNameForAPlanNotYetConfirmedKeepsItsChangesAndIsPutToTheUserAsUsual() {
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        call(Map.of("backend", "elasticsearch", "index_name", "firewall-edge-v1", "changes",
+                Map.of("fields", List.of(ordered("name", "firewall_edge.alert.kind", "type", "keyword",
+                        "source", "EventDetail/Alert/Type")))), IndexingWorld.noForms());
+
+        final Map<String, Object> renamed = draft("stroom-firewall-edge-v1",
+                Map.of("convention", "ecs", "without_example", true), agreeing());
+
+        assertThat(fieldNames(renamed)).contains("firewall_edge.alert.kind");
+        assertThat(String.valueOf(renamed.get("hint"))).contains("confirm=true");
+        assertThat(world.plans.confirmed(null, world.plans.drafted().get("stroom-firewall-edge-v1"))).isFalse();
+        final int forms = world.asked.size();
+        assertThat(call(ordered("backend", "elasticsearch", "index_name", "stroom-firewall-edge-v1", "confirm", true),
+                agreeing())).containsEntry("status", "confirmed");
+        assertThat(world.asked).hasSize(forms + 1);
+        assertThat(world.asked.getLast()).startsWith("Index plan for 'stroom-firewall-edge-v1'");
+    }
+
+    @Test
+    void aNewIndexNameIsDraftedAfreshWhereTheStreamsBackendConventionOrDraftInputsDiffer() {
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        call(Map.of("backend", "elasticsearch", "index_name", "firewall-edge-v1", "changes",
+                Map.of("fields", List.of(ordered("name", "firewall_edge.alert.kind", "type", "keyword",
+                        "source", "EventDetail/Alert/Type")))), IndexingWorld.noForms());
+        final String added = "firewall_edge.alert.kind";
+
+        // Other streams.
+        final Map<String, Object> others = draft("other-streams-v1", Map.of("convention", "ecs", "without_example",
+                true, "events_stream_ids", List.of(1, 9)), agreeing());
+        assertThat(fieldNames(others)).doesNotContain(added);
+        assertThat(others).doesNotContainKey("renamed_from");
+        // Another convention.
+        assertThat(fieldNames(draft("flat-v1", Map.of("convention", "stroom-flat", "without_example", true),
+                agreeing()))).doesNotContain(added);
+        // Another backend.
+        assertThat(fieldNames(draft("lucene-v1", Map.of("backend", "lucene", "convention", "ecs",
+                "without_example", true), agreeing()))).doesNotContain(added);
+        // An input that shapes the draft (fields of the agent's own).
+        final Map<String, Object> extra = draft("extra-v1", Map.of("convention", "ecs", "without_example", true,
+                "extra_fields", List.of(ordered("name", "firewall_edge.severity", "type", "keyword", "source",
+                        "EventDetail/Alert/Severity"))), agreeing());
+        assertThat(fieldNames(extra)).contains("firewall_edge.severity").doesNotContain(added);
+        assertThat(extra).doesNotContainKey("renamed_from");
+    }
+
     private Map<String, Object> draft(final Map<String, Object> arguments, final ToolCallContext context) {
         return draft("firewall-edge-v1", arguments, context);
     }
@@ -1039,8 +1126,9 @@ class TestDraftIndexMappingTool {
         final Map<String, Integer> idOnly = new LinkedHashMap<>(both);
         idOnly.remove(RECIPIENT + "/Domain");
         world.populated(idOnly, Map.of());
+        // Other Events (another stream): from the same, the plan drafted for mail-v2 would be carried over.
         final Map<String, Object> first = call(tool, Map.of("backend", backend, "index_name", "mail-v1",
-                "events_stream_ids", List.of(1), "convention", convention, "without_example", true));
+                "events_stream_ids", List.of(9), "convention", convention, "without_example", true));
         assertThat(recipientFields(first)).extracting(PlannedField::source).containsExactly(RECIPIENT + "/Id");
 
         final Map<String, Object> amended = call(tool, Map.of("backend", backend, "index_name", "mail-v1",

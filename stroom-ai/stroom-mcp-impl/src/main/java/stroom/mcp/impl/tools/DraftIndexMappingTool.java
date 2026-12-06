@@ -115,6 +115,11 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
     static final String CONFIRM_QUESTION = "Accept the index plan, or say what to change";
     // The confirmation form's field for the user's answer: the acceptance, or their amendments.
     private static final String AMENDMENTS = "amendments";
+    // The inputs that shape a draft beyond its Events, backend and convention: given, a new index name is drafted
+    // afresh, not carried over from the plan of another.
+    private static final List<String> DRAFT_INPUTS = List.of(EXTRA_FIELDS_ARG, DROP_WHEN_ARG, LIKE_INDEX_ARG,
+            EXAMPLE_TEMPLATE_ARG, COMPONENT_TEMPLATES_ARG, WITHOUT_COMPONENTS_ARG, SHARED_ARG, REPLACES_ARG,
+            CUSTOM_NAMESPACES_ARG);
     // What the user may say for accepting the plan, where they answer in the chat.
     private static final List<String> ACCEPTED = List.of("true", "yes", "y", "accept", "accepted", "ok", "okay",
             "agreed", "confirm", "confirmed");
@@ -402,6 +407,11 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
             inputs.requireEvents(streamIds);
         }
         final Draft draft = new Draft(call);
+        final Optional<Map<String, Object>> carried = carriedOver(call, context, backend, indexName, streamIds,
+                draft.convention);
+        if (carried.isPresent()) {
+            return withOldEvents(carried.get(), streamIds);
+        }
         final Optional<Map<String, Object>> asked = askNaming(call, context, backend, indexName, draft, streamIds);
         if (asked.isPresent()) {
             return asked.get();
@@ -564,6 +574,61 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         final Map<String, Object> said = new LinkedHashMap<>(result);
         said.put("old_events", old.get());
         return said;
+    }
+
+    // A draft under a new index name: the plan drafted for the same Events, backend and convention carried over,
+    // with every change made to it, and its confirmation where its fields are as confirmed (decided by the user
+    // 2026-12-07; seen in chat 212: drafted again under the index name the user chose, the plan came back fresh
+    // without the two fields added, which were added and confirmed again). Drafted afresh where the call gives an
+    // input that shapes a draft (an example, fields of the agent's own, ...), or there is no such plan
+    // (IndexPlans#toCarryOver). Empty to draft.
+    private Optional<Map<String, Object>> carriedOver(final ToolCall call,
+                                                      final ToolCallContext context,
+                                                      final String backend,
+                                                      final String indexName,
+                                                      final List<Long> streamIds,
+                                                      final String convention) {
+        if (streamIds.isEmpty() || DRAFT_INPUTS.stream().anyMatch(arg -> ToolArgs.raw(call, arg) != null)) {
+            return Optional.empty();
+        }
+        final String build = buildOf(context, streamIds);
+        final Optional<FieldPlan> from = plans.toCarryOver(build, backend, convention, indexName, streamIds);
+        if (from.isEmpty()) {
+            return Optional.empty();
+        }
+        final String before = from.get().indexName();
+        FieldPlan plan = from.get().withIndexName(indexName);
+        // An aggregated feed's source type group: checked against its index, as a draft is.
+        Map<String, Object> feedIndex = Map.of();
+        if (feedIndexes != null) {
+            final FeedIndexDecisions.ForPlan forFeed = feedIndexes.get().forPlan(call, context, build, streamIds,
+                    plan, NAME);
+            plan = forFeed.plan();
+            feedIndex = forFeed.said();
+        }
+        final boolean confirmed = plans.carryOver(build, from.get(), plan);
+        examples.carryExample(build, before, indexName);
+        final Map<String, Object> reply = plans.reply(plan, memory.planPopulation(indexName),
+                inputs.translationWrites(streamIds));
+        plans.keepForBuild(build, plan);
+        final Map<String, Object> result = new LinkedHashMap<>();
+        final Map<String, Object> renamedFrom = new LinkedHashMap<>();
+        renamedFrom.put("index", before);
+        renamedFrom.put("note", "The plan for '" + before + "' (drafted from these Events, for this backend and "
+                                + "convention), with every change made to it, under this index name: nothing "
+                                + "else changed.");
+        result.put("renamed_from", renamedFrom);
+        result.putAll(reply);
+        if (confirmed) {
+            result.put("hint", "The user confirmed this plan's fields for '" + before + "': it stands confirmed "
+                               + "under this name, as only the name changed. Don't put it to them again: "
+                               + CreateIndexDocTool.NAME + " (next) takes it from here.");
+            result.put("next", confirmed(plan, build, "").get("next"));
+        }
+        if (!feedIndex.isEmpty()) {
+            result.put("feed_index", feedIndex);
+        }
+        return Optional.of(result);
     }
 
     // The build of the Events refused where it has no feed yet: an example is kept in a doc named for its feed

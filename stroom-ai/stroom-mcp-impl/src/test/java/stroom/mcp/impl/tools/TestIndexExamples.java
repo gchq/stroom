@@ -70,6 +70,31 @@ class TestIndexExamples {
     }
 
     @Test
+    void anExampleIsCarriedToTheNewNameOfItsIndexWithoutReplacingOneKeptThere() {
+        // Decided by the user 2026-12-07: a plan carried over to a new index name keeps the example it was drafted
+        // from (chat 212).
+        world.processing.feeds.facts.sources = List.of("ACME");
+        world.world.inBuild("acme-b", PipelineDoc.TYPE, "ACME indexing", "p1");
+        world.examples.keepExample("acme-b", "acme-v1", "{\"a\": 1}", List.of("{\"c\": 3}"), IndexExamples.PASTED);
+        world.examples.keepExample("acme-b", "acme-v3", "{\"z\": 9}", List.of(), IndexExamples.PASTED);
+
+        world.examples.carryExample("acme-b", "acme-v1", "stroom-acme-v1");
+        world.examples.carryExample("acme-b", "acme-v1", "acme-v3");
+        world.examples.carryExample("acme-b", "nothing-kept", "acme-v4");
+        world.examples.carryExample(null, "acme-v1", "acme-v5");
+
+        assertThat(world.examples.keptExample("p1", List.of("stroom-acme-v1"))).hasValueSatisfying(kept -> {
+            assertThat(kept.example()).isEqualTo("{\"a\": 1}");
+            assertThat(kept.components()).containsExactly("{\"c\": 3}");
+        });
+        assertThat(world.examples.keptExample("p1", List.of("acme-v1"))).isPresent();
+        assertThat(world.examples.keptExample("p1", List.of("acme-v3")))
+                .hasValueSatisfying(kept -> assertThat(kept.example()).isEqualTo("{\"z\": 9}"));
+        assertThat(world.examples.keptExample("p1", List.of("acme-v4"))).isEmpty();
+        assertThat(world.examples.keptExample("p1", List.of("acme-v5"))).isEmpty();
+    }
+
+    @Test
     void anExampleIsNotKeptForABuildWithNoFeedYet() {
         // Decided by the user 2026-12-06, as for record_source_notes: the doc is named for the build's feed, so a
         // build with none is refused, nothing made (never a bare 'Example index template').

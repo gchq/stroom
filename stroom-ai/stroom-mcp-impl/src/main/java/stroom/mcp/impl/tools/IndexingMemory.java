@@ -291,6 +291,29 @@ class IndexingMemory {
         return planStreams.getOrDefault(user() + "\n" + indexName, List.of());
     }
 
+    /// Carries what this user's session knows of a plan to the plan's new index name: the Events it was drafted from
+    /// and their population, the stand-ins and time field the user chose, and the rows the user was shown (so the
+    /// plan under its new name isn't shown again). The confirmation isn't carried here: its digest names the index
+    /// ([IndexPlans#carryOver]).
+    ///
+    /// @param from The index name the plan had.
+    /// @param to   Its new index name.
+    void carryPlan(final String from, final String to) {
+        final String user = user();
+        copy(planPopulations, user + "\n" + from, user + "\n" + to);
+        copy(planStreams, user + "\n" + from, user + "\n" + to);
+        copy(standIns, user + "\n" + from, user + "\n" + to);
+        copy(times, user + "\n" + from, user + "\n" + to);
+        copy(shownPlans, user + "\n" + from, user + "\n" + to);
+    }
+
+    private static <V> void copy(final Map<String, V> map, final String from, final String to) {
+        final V value = map.get(from);
+        if (value != null) {
+            map.put(to, value);
+        }
+    }
+
     /// @return The plans this user drafted or amended, by index name, as kept (JSON).
     Map<String, Map<String, Object>> plans() {
         final String prefix = user() + "\n";

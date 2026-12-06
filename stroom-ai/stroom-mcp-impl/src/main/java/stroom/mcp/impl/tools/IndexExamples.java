@@ -311,6 +311,37 @@ class IndexExamples {
         return name;
     }
 
+    /// Keeps the example kept in the build for an index under the index's new name too, as a plan carried over to
+    /// a new index name keeps the example it was drafted from (the build's example doc holds one per index). A
+    /// convenience: nothing kept is no failure.
+    ///
+    /// @param build The build, or null (nothing kept).
+    /// @param from  The index name the example is kept under.
+    /// @param to    The new index name.
+    void carryExample(final String build, final String from, final String to) {
+        if (NullSafe.isBlankString(build)) {
+            return;
+        }
+        try {
+            final String name = exampleDocName(build);
+            final Optional<WriteGuard.BuildDoc> there = guard.folderContents(build).stream()
+                    .filter(doc -> DocumentationDoc.TYPE.equals(doc.type()) && name.equals(doc.name()))
+                    .findFirst();
+            if (there.isEmpty()) {
+                return;
+            }
+            final Map<String, Object> byIndex = new LinkedHashMap<>(examplesIn(documentWrites.text(
+                    there.get().docRef())));
+            if (byIndex.containsKey(from) && !byIndex.containsKey(to)) {
+                byIndex.put(to, byIndex.get(from));
+                documentWrites.writeText(there.get().docRef(), exampleText(name, byIndex));
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Example for {} not carried to {} in build {}: {}", from, to, build,
+                    e.getMessage()), e);
+        }
+    }
+
     /// Refuses a build with no feed yet: its example doc is named for its feed (`<feed> - Example index
     /// template`), and none is made with a bare name (decided by the user 2026-12-06, as record_source_notes
     /// refuses).

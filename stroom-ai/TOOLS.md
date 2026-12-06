@@ -9988,6 +9988,20 @@ value over the example's mapping of the name (`FromExample`).
   XSLT is behind it says so (`indexing_xslt`: `save_xslt uuid=<it> with no code next`). Seen in external test note
   7(b): an amended namespace lost behind the plan kept with the XSLT. Events a build's pipeline made before its code
   last changed are said (`old_events`), not refused: the plan is only read from them.
+* **A new index name (decided by the user, 2026-12-07).** A draft for an index with no plan of its own (in the
+  session or the build) carries over the plan drafted or amended last in the session from the same Events streams
+  (as a set), for the same backend and under the same convention (none given counts as the same), with every
+  change made to it (`IndexPlans.toCarryOver`, `carryOver`): renamed (`FieldPlan.withIndexName`), kept as the
+  build's latest, with the session's Events, stand-ins, time field and rows shown (`IndexingMemory.carryPlan`, so
+  the table isn't shown again), the sources its draft proposed and the build's kept example
+  (`IndexExamples.carryExample`). The reply has `renamed_from` (`index`, a note). A confirmation stands under the
+  new name where its fields are as confirmed (the user confirmed the fields; the index name is put to them in
+  create_index_doc's own form), with the hint and `next` of a confirmed plan. Drafted afresh, as before, where
+  the call gives an input that shapes a draft (`extra_fields`, `drop_when`, `like_index`, `example_template`,
+  `component_templates`, `without_components`, `shared`, `replaces`, `custom_namespaces`), where the streams,
+  backend or convention differ, or where the build's translation mapping changed under the plan (drafted again
+  from it, above). Seen in chat 212: drafted again under the name the user chose, the plan came back fresh
+  without the two fields added, which were added and confirmed again.
 * **Returns**: `status: needs_showing` and `table` first (`IndexPlans.shown`): the plan's fields as a
   Markdown table (`#`, field, type, source path; an object field's parts a row each), which Stroom AI's chat shows
   the user itself after the call (the model's copy says it was shown, `ToolOutputs.forModel`) and another client's
