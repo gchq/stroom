@@ -46,7 +46,8 @@ expected:
     # Each of SecurityEventLogger's event types its own TypeId, and SOAPService's requests not its responses'.
   unknown_at_most: 0
   data:
-    - {name: logger_name, at: 'EventSource/System'}
+    # The logger as Data of the system or of the action: the model decides where (decided by the user 2026-12-06).
+    - {name: logger_name, at: 'EventSource/System|EventDetail/*'}
   catalogue: {catch_all_confirmed: true, no_overlaps: true,
               no_condition_on_source_type_field: true}
   source_types:

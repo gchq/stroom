@@ -169,6 +169,10 @@ final class EvalScore {
     private static final String CONFIRMED = "confirmed";
     private static final String DOCUMENTATION = "documentation";
     private static final String DATA = "Data";
+    // A user's Id with a domain, as the build tool's domain transform reads it: DOMAIN\name (the domain before the
+    // first backslash) or name@domain (after the first @).
+    private static final Pattern DOMAIN_QUALIFIED = Pattern.compile("^(?:([^\\\\]*)\\\\.*|[^@]*@(.*))$");
+    private static final String USER_ID = "/User/Id";
     // The tool an Elasticsearch build's index template is proposed by ([#scoreElasticIndex]).
     private static final String PROPOSE_INDEX_TEMPLATE = "propose_index_template";
     // The key a mapped field's dotted name is kept under ([#mappedFields]), and the prefix of an index setting.
@@ -266,7 +270,9 @@ final class EvalScore {
         boolean valuesMissing = false;
         for (final Map.Entry<String, Object> entry : maps(expected.get("values")).entrySet()) {
             final Set<String> held = pathValues(read, entry.getKey());
-            final List<String> absent = strings(entry.getValue()).stream().filter(v -> !held.contains(v)).toList();
+            final List<String> absent = strings(entry.getValue()).stream()
+                    .filter(v -> !held.contains(v) && !heldSplit(read, entry.getKey(), v))
+                    .toList();
             if (!absent.isEmpty()) {
                 valuesMissing = true;
                 problems.add("no event has " + entry.getKey() + " = " + absent);
@@ -3691,6 +3697,39 @@ final class EvalScore {
             for (final Element node : find(event, alternative)) {
                 if (!node.getTextContent().strip().isEmpty() || !children(node).isEmpty()) {
                     return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Whether some event holds a user's Id value (name@domain or DOMAIN\name) with its domain split off, as the
+    // build tool offers ("Split the domain off the users' Ids?", the user's choice): at a path (alternatives split
+    // by '|') ending User/Id, a User whose Id is the name and whose Domain is the domain, both as the tool's
+    // strip_domain and domain transforms read them (XPathText). A value with no domain, or another path, is never.
+    private static boolean heldSplit(final List<Element> events, final String path, final String value) {
+        final Matcher qualified = DOMAIN_QUALIFIED.matcher(value);
+        if (!qualified.matches()) {
+            return false;
+        }
+        final String id = value.replaceFirst("^[^\\\\]*\\\\", "").replaceFirst("@.*$", "");
+        final String domain = qualified.group(1) != null
+                ? qualified.group(1)
+                : qualified.group(2);
+        for (final Element event : events) {
+            for (final String alternative : path.split("\\|")) {
+                if (!alternative.endsWith(USER_ID)) {
+                    continue;
+                }
+                final String userPath = alternative.substring(0, alternative.length() - "/Id".length());
+                for (final Element user : find(event, userPath)) {
+                    final boolean idHeld = named(user, "Id").stream()
+                            .anyMatch(element -> id.equals(directText(element).strip()));
+                    final boolean domainHeld = named(user, "Domain").stream()
+                            .anyMatch(element -> domain.equals(directText(element).strip()));
+                    if (idHeld && domainHeld) {
+                        return true;
+                    }
                 }
             }
         }

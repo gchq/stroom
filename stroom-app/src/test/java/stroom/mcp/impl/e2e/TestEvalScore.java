@@ -512,6 +512,57 @@ class TestEvalScore {
     }
 
     @Test
+    void aUsersIdWithItsDomainSplitOffHoldsTheWholeId() {
+        // Seen in a Sonnet run of case 76 (2026-12-06): "Split the domain off the users' Ids?" answered Split, the
+        // events held <User><Id>svc-batch</Id><Domain>contoso.example</Domain>, and the case's check for
+        // EventSource/User/Id = svc-batch@contoso.example failed.
+        final String whole = userEvent("<Id>kate.jones@contoso.example</Id>");
+        final String split = userEvent("<Id>kate.jones</Id><Domain>contoso.example</Domain>");
+        final String backslash = userEvent("<Id>alice</Id><Domain>ACME</Domain>");
+        final String otherDomain = userEvent("<Id>kate.jones</Id><Domain>fabrikam.example</Domain>");
+        final String noDomain = userEvent("<Id>kate.jones</Id>");
+        final String named = userEvent("<Id>x</Id><Name>kate.jones</Name><Domain>contoso.example</Domain>");
+
+        assertThat(valuesProblems("EventSource/User/Id", "kate.jones@contoso.example", whole)).isEmpty();
+        assertThat(valuesProblems("EventSource/User/Id", "kate.jones@contoso.example", split)).isEmpty();
+        assertThat(valuesProblems("EventDetail/*/User/Id|EventSource/User/Id", "kate.jones@contoso.example",
+                split)).isEmpty();
+        assertThat(valuesProblems("EventSource/User/Id", "ACME\\alice", backslash)).isEmpty();
+        assertThat(valuesProblems("EventSource/User/Id", "kate.jones@contoso.example", otherDomain))
+                .containsExactly("no event has EventSource/User/Id = [kate.jones@contoso.example]");
+        assertThat(valuesProblems("EventSource/User/Id", "kate.jones@contoso.example", noDomain))
+                .containsExactly("no event has EventSource/User/Id = [kate.jones@contoso.example]");
+        // The Id and Domain the other way round aren't the value.
+        assertThat(valuesProblems("EventSource/User/Id", "ACME\\alice", userEvent("<Id>ACME</Id><Domain>alice"
+                                                                                  + "</Domain>")))
+                .containsExactly("no event has EventSource/User/Id = [ACME\\alice]");
+        // A value without a domain is held only whole.
+        assertThat(valuesProblems("EventSource/User/Id", "kate.jones", split)).isEmpty();
+        assertThat(valuesProblems("EventSource/User/Id", "jo", split))
+                .containsExactly("no event has EventSource/User/Id = [jo]");
+        // Only a user's Id: its Name with a Domain beside it isn't the whole value.
+        assertThat(valuesProblems("EventSource/User/Name", "kate.jones@contoso.example", named))
+                .containsExactly("no event has EventSource/User/Name = [kate.jones@contoso.example]");
+    }
+
+    // The problems of a case expecting the path to hold the value, scored on the one event.
+    private static List<String> valuesProblems(final String path, final String value, final String event) {
+        final EvalScore score = new EvalScore("c");
+        score.scoreEvents(expecting(Map.of("records", 1, "values", Map.of(path, List.of(value)))), List.of(event),
+                List.of(true), null);
+        return ((List<String>) score.toMap().get("problems")).stream()
+                .filter(problem -> problem.startsWith("no event has"))
+                .toList();
+    }
+
+    // An event whose EventSource has a User of these elements.
+    private static String userEvent(final String user) {
+        return "<Events xmlns=\"event-logging:3\"><Event>" + TIME + "<EventSource><User>" + user
+               + "</User></EventSource><EventDetail><TypeId>Logon</TypeId><Authenticate><Action>Logon</Action>"
+               + "</Authenticate></EventDetail></Event></Events>";
+    }
+
+    @Test
     void dataIsLookedForWhereItBelongsInEveryEventOrSome() {
         final Map<String, Object> every = Map.of("name", "gateway", "at", "EventDetail/Authenticate");
         final Map<String, Object> some = Map.of("name", "gateway", "value", "vpn-gw1",
