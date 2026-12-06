@@ -66,13 +66,48 @@ class TestBuildDocumentation {
         final Map<String, Object> first = BuildDocumentation.needsDescriptions(described, List.of());
 
         assertThat((List<?>) first.get("fields")).hasSize(BuildDocumentation.DESCRIPTIONS_ROUND);
-        assertThat(String.valueOf(first.get("hint"))).contains("the first 25 of the 60 to describe", "no markdown");
+        assertThat(String.valueOf(first.get("hint"))).startsWith("60 descriptions to give, the first 25 below; the "
+                                                                 + "rest follow a round at a time. The documentation "
+                                                                 + "is saved once the last is given: it isn't done "
+                                                                 + "until then.")
+                .contains("no markdown")
+                .doesNotContain("NOT WRITTEN", "Kept");
 
         // A last round of fewer says nothing of more to come.
         final Descriptions few = Descriptions.asking(true);
         few.of("one", "EventSource/User/Id", List.of("alice"), "");
         assertThat(String.valueOf(BuildDocumentation.needsDescriptions(few, List.of()).get("hint")))
                 .doesNotContain("the rest follow");
+    }
+
+    @Test
+    void aLaterRoundSaysTheDescriptionsGivenAreKept() {
+        // Chat 212: Haiku read "NOT WRITTEN. Nothing is written yet" as its 24 descriptions refused, though they were
+        // kept. Said as progress, with the not-done signal (chat 144: documentation called done with nothing written).
+        final Map<String, String> given = new LinkedHashMap<>();
+        for (int i = 0; i < 49; i++) {
+            given.put("field" + i, "Described " + i + ".");
+        }
+        final Descriptions described = new Descriptions(given, true);
+        for (int i = 0; i < 86; i++) {
+            described.of("field" + i, "EventDetail/Data[@Name='field" + i + "']/@Value", List.of("a"), "");
+        }
+
+        final Map<String, Object> round = BuildDocumentation.needsDescriptions(described, List.of());
+
+        assertThat(round).containsEntry("written", false).containsEntry("status", "needs_descriptions");
+        assertThat((List<?>) round.get("fields")).hasSize(BuildDocumentation.DESCRIPTIONS_ROUND);
+        assertThat(String.valueOf(round.get("hint"))).startsWith("Kept 49 of 86 descriptions; 37 to go, the next 25 "
+                                                                 + "below; the rest follow a round at a time. The "
+                                                                 + "documentation is saved once the last is given: "
+                                                                 + "it isn't done until then.");
+
+        // One left to give, nothing kept: said in the singular, with nothing of more to come.
+        final Descriptions one = Descriptions.asking(true);
+        one.of("one", "EventSource/User/Id", List.of("alice"), "");
+        assertThat(String.valueOf(BuildDocumentation.needsDescriptions(one, List.of()).get("hint")))
+                .startsWith("1 description to give, below. The documentation is saved once the last is given: it "
+                            + "isn't done until then.");
     }
 
     @Test
@@ -93,8 +128,8 @@ class TestBuildDocumentation {
 
         final List<?> fields = (List<?>) round.get("fields");
         assertThat(fields).hasSizeBetween(15, BuildDocumentation.DESCRIPTIONS_ROUND - 1);
-        assertThat(String.valueOf(round.get("hint"))).contains("the first " + fields.size() + " of the 40 to "
-                                                               + "describe");
+        assertThat(String.valueOf(round.get("hint"))).startsWith("40 descriptions to give, the first "
+                                                                 + fields.size() + " below; the rest follow");
         final String path = "/outputs/turn-1/call-2.txt";
         final String stub = ToolOutputs.stub(ToolOutputs.forSaving(JsonUtil.writeValueAsString(round, false)), path,
                 null);
@@ -113,7 +148,7 @@ class TestBuildDocumentation {
         final Map<String, Object> round = BuildDocumentation.needsDescriptions(described, List.of());
 
         assertThat((List<?>) round.get("fields")).hasSize(1);
-        assertThat(String.valueOf(round.get("hint"))).contains("the first 1 of the 2 to describe");
+        assertThat(String.valueOf(round.get("hint"))).startsWith("2 descriptions to give, the first 1 below");
     }
 
     @Test

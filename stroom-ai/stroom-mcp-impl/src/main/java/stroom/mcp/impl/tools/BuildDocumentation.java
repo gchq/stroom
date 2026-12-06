@@ -440,6 +440,23 @@ class BuildDocumentation {
         return String.join("\n", lines) + "\n";
     }
 
+    // How far the descriptions have come, as progress with the not-done signal: chat 212, Haiku read "NOT WRITTEN.
+    // Nothing is written yet" as its descriptions refused, though they were kept; chat 144, an agent called the
+    // documentation done with nothing written.
+    private static String progress(final int kept, final int toGo, final int inRound) {
+        final String these = toGo > inRound
+                ? (kept == 0
+                        ? "the first "
+                        : "the next ") + inRound + " below; the rest follow a round at a time"
+                : "below";
+        return (kept == 0
+                ? toGo + (toGo == 1
+                        ? " description"
+                        : " descriptions") + " to give, "
+                : "Kept " + kept + " of " + (kept + toGo) + " descriptions; " + toGo + " to go, ")
+               + these + ". The documentation is saved once the last is given: it isn't done until then.";
+    }
+
     /// `needs_descriptions`: the round asking the agent what each field means (asked for by the user: the schema's
     /// generic words, or 'the x value recorded in a Data element of Send', add nothing a reader can't see for
     /// themselves).
@@ -483,15 +500,11 @@ class BuildDocumentation {
         final Map<String, Object> round = new LinkedHashMap<>();
         round.put("status", "needs_descriptions");
         round.put("written", false);
-        round.put("hint", "NOT WRITTEN. Nothing is written yet, nor until every field is described: the "
-                          + "documentation is not done. Call write_documentation again with "
-                          + "field_descriptions={field: description} for "
+        round.put("hint", progress(described.matched().size(), wanted, fields.size())
+                          + " Call write_documentation again with field_descriptions={field: description} for "
                           + "the " + fields.size() + " field(s) below, keyed as listed, and nothing else (no "
                           + "markdown): the markdown and the descriptions already given are kept, so give only the "
-                          + "new ones." + (wanted > fields.size()
-                ? " These are the first " + fields.size() + " of the " + wanted + " to describe: the rest follow, a "
-                  + "round at a time, once these are given."
-                : "") + " Describe each in one "
+                          + "new ones. Describe each in one "
                           + "short sentence for this source, for someone searching the data, from its name, from, "
                           + "values and the user's source notes; build on schemas_say (the vendor's first) without "
                           + "only repeating it; where the values don't make it clear, say so rather than guess: "

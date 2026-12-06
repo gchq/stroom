@@ -9394,7 +9394,11 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
   DESCRIPTIONS_ROUND_CHARS`, the room its stub gives a round's fields in full; always at least one; 2026-11-22, seen
   in chats 184 to 186: 25 fields of 7,000 to 8,000 characters cut at 4,000, and the rest read back 30 times), a
   field's `from` past 1,000 characters cut to its first lines, saying how many more (a value each rule sets lists
-  every rule: eval case 68's TypeId and Description, 300 lines each) (the rest follow once those are given; its hint asks for no code meaning the values or source notes don't show, and whose an Id is only where
+  every rule: eval case 68's TypeId and Description, 300 lines each) (the rest follow once those are given; its hint opens
+  with progress, `Kept 49 of 86 descriptions; 37 to go, the next 25 below; ... The documentation is saved once the last
+  is given: it isn't done until then.`, 2026-12-07: chat 212, Haiku read the old `NOT WRITTEN. Nothing is written yet`
+  as its descriptions refused, though they were kept; `written: false` stays, as in chat 144 an agent called the
+  documentation done with nothing written; it asks for no code meaning the values or source notes don't show, and whose an Id is only where
   its name or the notes say, 2026-11-22; no element or event type its from doesn't read, in British English,
   2026-12-05, chat 211: user.name "the user in an Authorise", read from no Authorise path, and "organization"), each with where it comes from, sample values, `schemas_say` (the vendor notes and the schemas), `under`
   for a Data name, `was` for one whose source changed.

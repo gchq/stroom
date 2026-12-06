@@ -426,7 +426,8 @@ class TestWriteDocumentationTool {
         assertThat(((List<?>) asked.get("fields")).stream()
                 .map(field -> String.valueOf(((Map<?, ?>) field).get("field"))))
                 .containsExactly("new");
-        assertThat(String.valueOf(asked.get("hint"))).contains("field_descriptions").contains("Nothing is written yet");
+        assertThat(String.valueOf(asked.get("hint"))).contains("field_descriptions")
+                .contains("it isn't done until then");
         assertThat(world.world.body("d")).isEqualTo(before);
     }
 
@@ -457,7 +458,11 @@ class TestWriteDocumentationTool {
         // matching nothing is named.
         assertThat(first).containsEntry("status", "needs_descriptions").containsEntry("written", false)
                 .containsEntry("unmatched", List.of("nothing/here"));
-        assertThat(String.valueOf(first.get("hint"))).startsWith("NOT WRITTEN");
+        // Said as progress, the descriptions given kept, with the not-done signal (chat 212: Haiku read "NOT WRITTEN"
+        // as the descriptions refused; chat 144: an agent called documentation done with nothing written).
+        assertThat(String.valueOf(first.get("hint"))).startsWith("Kept 2 of 3 descriptions; 1 to go, below. The "
+                                                                 + "documentation is saved once the last is given: "
+                                                                 + "it isn't done until then.");
         assertThat(((List<?>) first.get("fields")).stream()
                 .map(field -> String.valueOf(((Map<?, ?>) field).get("field"))))
                 .containsExactly("EventDetail/Send/Data[@Name='subject']/@Value");
