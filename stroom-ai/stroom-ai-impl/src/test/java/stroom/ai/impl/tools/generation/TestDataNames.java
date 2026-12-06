@@ -219,6 +219,19 @@ class TestDataNames {
     }
 
     @Test
+    void theRenamedNoteNamesAKeyOfHeldJsonWhoseLeadingUnderscoreIsDropped() {
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "json");
+        mapping.put("json_fields", List.of("event"));
+        mapping.put("events", List.of(Map.of("name", "x", "fields", List.of(
+                entry("EventDetail/Process/Data", "timestamp", "event._timestamp"),
+                entry("EventDetail/Process/Data", "elapsedMs", "event.elapsedMs")))));
+
+        assertThat(DataNames.renamedNote(mapping)).contains("'_timestamp' -> 'timestamp'")
+                .doesNotContain("elapsedMs");
+    }
+
+    @Test
     void itemsNamedAlikeAreToldApartByTheStepsBeforeThem() {
         final Map<String, String> names = DataNames.itemNames(List.of("Root/User", "Root/Target/User", "Root/Ip",
                 "payload.op"));

@@ -296,7 +296,9 @@ public final class DataNames {
     /// @return The note, or null where no name is changed.
     public static String renamedNote(final Object mapping) {
         final Map<String, String> renamed = new LinkedHashMap<>();
-        renamed(mapping, renamed, 0);
+        renamed(mapping, renamed, 0, mapping instanceof final Map<?, ?> map
+                ? DataNaming.of(stringKeyed(map))
+                : DataNaming.NONE);
         if (renamed.isEmpty()) {
             return null;
         }
@@ -311,7 +313,10 @@ public final class DataNames {
                + "its element is numbered _2, _3). Search and map them by the new names.";
     }
 
-    private static void renamed(final Object json, final Map<String, String> out, final int depth) {
+    private static void renamed(final Object json,
+                                final Map<String, String> out,
+                                final int depth,
+                                final DataNaming naming) {
         if (depth > MAX_NOTE_DEPTH) {
             return;
         }
@@ -320,7 +325,10 @@ public final class DataNames {
                 if (name.startsWith("_")) {
                     out.putIfAbsent(name, dataName(name));
                 } else if (map.get("field") instanceof final String field) {
-                    final String raw = rawItemName(field);
+                    final List<String> keys = naming.keysBelowHolder(field);
+                    final String raw = keys == null
+                            ? rawItemName(field)
+                            : keysName(keys, false);
                     if (raw != null && raw.startsWith("_") && name.equals(dataName(raw))) {
                         out.putIfAbsent(raw, name);
                     }
@@ -346,10 +354,17 @@ public final class DataNames {
                         .filter(key -> key.startsWith("_"))
                         .forEach(key -> out.putIfAbsent(key, Pairs.keyName(key)));
             }
-            map.values().forEach(value -> renamed(value, out, depth + 1));
+            map.values().forEach(value -> renamed(value, out, depth + 1, naming));
         } else if (json instanceof final List<?> list) {
-            list.forEach(value -> renamed(value, out, depth + 1));
+            list.forEach(value -> renamed(value, out, depth + 1, naming));
         }
+    }
+
+    // A map's entries by their keys as text.
+    private static Map<String, Object> stringKeyed(final Map<?, ?> map) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        map.forEach((key, value) -> out.put(String.valueOf(key), value));
+        return out;
     }
 
     /// @param dataName A data_name.
