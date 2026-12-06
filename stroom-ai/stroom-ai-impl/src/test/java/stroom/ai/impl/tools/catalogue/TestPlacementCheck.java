@@ -163,6 +163,55 @@ class TestPlacementCheck {
     }
 
     @Test
+    void anActorTheRecordsHaventIsRefusedNamingTheFieldsItMayHaveMeant() {
+        // Eval case 76 (Haiku, 2026-12-06): actor given as initiatedBy.user, an object of the records, not a field;
+        // recorded unchecked, the draft then wrote the common user in its place and only noted why (decided
+        // 2026-11-07: an actor must be a field of the records, as classify_kinds refused others).
+        final List<String> lines = new ArrayList<>();
+        for (int n = 0; n < 3; n++) {
+            lines.add(ToolJson.dumps(Map.of("event", Map.of("Operation", "Update user.", "Initiator",
+                    Map.of("Id", "g-" + n, "Upn", "jo@acme.com"), "Targets", List.of(Map.of("Id", "t-" + n))))));
+        }
+        final CatalogueSample sample = CatalogueSample.read(READING, String.join("\n", lines), null,
+                LocalCheck.JSON_PARSER_CUT, null);
+        final EventType anObject = EventType.builder()
+                .typeId("Update-User")
+                .title("Update user")
+                .eventDetail("Update")
+                .actor("event.Initiator")
+                .recognisedBy(List.of(way("Update user.")))
+                .basis(EventType.AGENT_KNOWLEDGE)
+                .confidence("high")
+                .status(EventType.PROPOSED)
+                .placements(List.of(placement(placement("After/User/Id", "event.Initiator.Upn"))))
+                .build();
+        final EventType misspelt = anObject.copy().actor("event.Initiator.Upm").build();
+        final EventType aField = anObject.copy().actor("event.Initiator.Upn").build();
+        final EventType aList = anObject.copy().actor("event.Targets").build();
+
+        final CatalogueCheckResult refused = CatalogueCheck.check(catalogue(anObject), sample, SCHEMA);
+        assertThat(refused.refused()).isTrue();
+        assertThat(said(refused.problems())).singleElement().asString()
+                .contains("Update-User", "actor 'event.Initiator' holds fields of its own", "event.Initiator.Id",
+                        "event.Initiator.Upn");
+        assertThat(said(CatalogueCheck.check(catalogue(misspelt), sample, SCHEMA).problems())).singleElement()
+                .asString().contains("actor 'event.Initiator.Upm'", "no record has the field event.Initiator.Upm",
+                        "event.Initiator.Upn");
+        assertThat(said(CatalogueCheck.check(catalogue(aList), sample, SCHEMA).problems())).singleElement()
+                .asString().contains("actor 'event.Targets' holds items with fields of their own");
+        assertThat(said(CatalogueCheck.check(catalogue(aField), sample, SCHEMA).problems())).isEmpty();
+    }
+
+    @Test
+    void anActorOfAnEventTypeWithNoSampledRecordIsLeftUnchecked() {
+        // One from the documentation: its actor may be a field this sample never holds.
+        final EventType documented = type("Delete-Mail", "Delete", "HardDelete", List.of(
+                placement("Email/Subject", "event.Subject"))).copy().actor("event.Deleter").build();
+
+        assertThat(said(check(documented).problems())).isEmpty();
+    }
+
+    @Test
     void anEventTypeWithNoSampledRecordHasItsFieldsLeftUncheckedButItsPathsChecked() {
         // One from the documentation: its fields may be ones this sample never holds.
         final EventType documented = type("Delete-Mail", "Delete", "HardDelete", List.of(

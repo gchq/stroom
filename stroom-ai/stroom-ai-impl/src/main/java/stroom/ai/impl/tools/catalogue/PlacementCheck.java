@@ -79,7 +79,9 @@ import java.util.regex.Pattern;
 ///   name/value list (each setting would be one element, its value in an element meaning something else); a change
 ///   (2026-11-23) on an action element with no Before and After, of a list that isn't an old/new list
 ///   ([NameValueLists#changes(java.util.Collection)]), with keys that aren't its items', or no property of its name,
-///   and a for_each group over an old/new list (its path checked in both snapshots, its values both sides').
+///   and a for_each group over an old/new list (its path checked in both snapshots, its values both sides'); an
+///   actor (2026-12-06, as decided 2026-11-07) that isn't a field of the records: one no record has, or an object
+///   holding fields of its own (naming them).
 /// * **Not checked** (said, never refused): the values of a placement read by an xpath or a lookup (2026-11-22),
 ///   which only the translation reads; its path, and a lookup's key field, are checked as the others are.
 /// * **Unplaced** (refuses confirmation, never proposals): an element the schema requires of the action element (or
@@ -246,6 +248,7 @@ final class PlacementCheck {
                                             + recognised.cardinality());
             }
         }
+        actorProblem(type, recognised).ifPresent(problem -> problems.add(label + ": " + problem));
         keptProblems(type).forEach(problem -> problems.add(label + ": " + problem));
         written.addAll(givenElsewhere(type, detail));
         written.addAll(drafted(detail, recognised));
@@ -568,6 +571,36 @@ final class PlacementCheck {
                 leafNames(child.decl(), at + "/" + child.name(), depth - 1, out);
             }
         }
+    }
+
+    // An actor that isn't a field of the records (decided 2026-11-07, as classify_kinds refused it; eval case 76:
+    // an object of the records, initiatedBy.user, recorded unchecked, and the draft wrote the common user in its
+    // place): refused, with the fields it may have meant. Unchecked for an event type with no sampled record, and
+    // for a field the records' reading can't tell here, as a placement's field is.
+    private Optional<String> actorProblem(final EventType type, final BitSet recognised) {
+        final String actor = NullSafe.isNonBlankString(type.actor())
+                ? type.actor().strip()
+                : null;
+        if (actor == null || recognised.isEmpty() || index.untold(actor)) {
+            return Optional.empty();
+        }
+        // An object, as the records' flat view spells its fields (initiatedBy.user.id).
+        final List<String> inside = new ArrayList<>();
+        if (!index.fieldNames().contains(actor) && !index.extractedHeldNames().contains(actor)) {
+            index.fieldNames().stream().filter(name -> name.startsWith(actor + ".")).forEach(inside::add);
+        }
+        if (!inside.isEmpty()) {
+            return Optional.of("actor '" + actor + "' holds fields of its own, not who acted: name the one that "
+                               + "is (" + String.join(", ", inside) + ")");
+        }
+        // Objects as read: a list of things, each with keys of its own.
+        if (itemKeys(actor, recognised, false) != null) {
+            return Optional.of("actor '" + actor + "' holds items with fields of their own, not who acted: name the "
+                               + "field of the records that is");
+        }
+        return index.anyHas(actor)
+                ? Optional.empty()
+                : Optional.of("actor '" + actor + "': " + nearest(actor));
     }
 
     // A field no record has, with the record fields it may have meant: by its last name, else by spelling.

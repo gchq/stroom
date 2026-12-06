@@ -6054,7 +6054,10 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
   enumeration, pattern or XSD type refuses, naming up to three and the fix (at an `.../IPAddress`, values every one
   an address with a port, IPv4, `[IPv6]` or a host name then `:` and a number, are given the extract that splits
   them, `{field: 'f', regex: '^(.+):(\d+)$', names: ['f.address', 'f.port']}` in the reading, and the two
-  placements, the port at the sibling `Port` where the schema has one; 2026-12-02, eval case 136). An `xpath`'s or a
+  placements, the port at the sibling `Port` where the schema has one; 2026-12-02, eval case 136); and an `actor`
+  that isn't a field of the records (2026-12-06, eval case 76: one no record has, with the fields it may have meant,
+  or an object holding fields of its own, `initiatedBy.user`, naming them; unchecked for an event type with no
+  sampled record), which the draft would otherwise replace by the common user. An `xpath`'s or a
   `lookup`'s values
   aren't read here (said in `not_checked`, 2026-11-22); its path, repetition and a lookup's key field are checked.
   A path from `EventSource/` (2026-11-22, chat 183: `event.ClientInfoString`, "Client=OWA", kept as Data while the
