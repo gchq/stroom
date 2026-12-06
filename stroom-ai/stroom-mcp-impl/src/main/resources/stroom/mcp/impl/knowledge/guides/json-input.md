@@ -114,7 +114,9 @@ element: the whole JSON line ends up in it.
 
 A key's Data is named by its path below the field holding the JSON (`message.user.name` is `user_name`); a key of the
 records' own JSON by its whole path (`user.name` is `user_name`), unless an object it is in only wraps the source's own
-fields and is named in `wrapper_fields` (`event.Item.Id` is `Item_Id` with `wrapper_fields: ["event"]`).
+fields and is named in `wrapper_fields` (`event.Item.Id` is `Item_Id` with `wrapper_fields: ["event"]`). The keys are
+joined in the source's own style, kept as `data_name_join` (`ItemId` for TitleCase or camelCase keys, `Item.Id` for
+dotted ones).
 
 The generated XSLT reads it safely: a record whose field is empty, or isn't JSON, gives nothing for it rather than
 stopping processing (a bare `json-to-xml()` on such a value is a fatal error). An `xpath` using `json-to-xml()`, as

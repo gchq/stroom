@@ -18,11 +18,11 @@ package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.IpAddresses;
 import stroom.ai.impl.tools.JsonValues;
-import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueOrder;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.generation.DataNameJoin;
 import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.FieldHomes;
@@ -114,7 +114,7 @@ public final class DraftMapping {
     private static final int MIN_ID_RECORDS = 3;
     // The most passes over JSON and XML held in each other.
     private static final int MAX_HELD_PASSES = 4;
-    // The fewest fields a top-level JSON object holds for the draft to say it may be a wrapper (wrapper_fields).
+    // The fewest fields a top-level JSON object holds for the draft to ask if it is a wrapper (wrapper_fields).
     private static final int MIN_WRAPPED_FIELDS = 3;
     // The records a naming field's values must each be in one of, a value a record, for it to read as an
     // identifier rather than kinds.
@@ -139,6 +139,10 @@ public final class DraftMapping {
     /// order) and an example item,
     /// for the draft's tool to ask the user which key holds the value before the change.
     public static final String CHANGE_LISTS = "change_lists";
+    /// The draft result's top-level JSON object that may only wrap the source's own fields, for the user to say
+    /// (decided by the user 2026-12-07): `object`, `holds` (its fields), `fields` (the records'), and `examples` (up
+    /// to two of its keys: `field`, its Name `below` the object, and its Name with the object, `whole`).
+    public static final String WRAPPER_CANDIDATE = "wrapper_candidate";
     /// The key a drafted time entry carries while its time is one of several the agent must choose from: the
     /// fields, the one drafted first. build_translation_xslt refuses the mapping until it is removed.
     public static final String CHOOSE_FROM = "choose_from";
@@ -485,12 +489,15 @@ public final class DraftMapping {
                                             final PairMatches matches,
                                             final Map<Integer, String> columnNames) {
         return draft(named, split, sourceName, systemName, environment, sourceNotes, detailCheck, matches,
-                columnNames, List.of());
+                columnNames, List.of(), null);
     }
 
     /// [#draft(Map, Records, String, String, String, Map, DetailCheck, PairMatches, Map)] with the JSON objects the
-    /// model marked as wrapping the source's own fields (`wrapper_fields`, decided by the user 2026-12-07): kept in
-    /// the mapping, their keys' Data named from below them as a key of held JSON is named from below its holder.
+    /// user said wrap the source's own fields (`wrapper_fields`, decided by the user 2026-12-07): kept in the mapping,
+    /// their keys' Data named from below them as a key of held JSON is named from below its holder; a wrapper the
+    /// records hold no object of is left out. And with the join of a JSON path's keys into a Data Name the build
+    /// keeps (`data_name_join`), or, for none, the join of the style most of the records' keys are written in
+    /// ([DataNameJoin#ofKeys]).
     ///
     /// @param named         The samples by name, as the records were read from.
     /// @param split         The records, as [#records(Map, SplitterSpec, String)] read them from those samples.
@@ -502,8 +509,9 @@ public final class DraftMapping {
     /// @param matches       The call's regex matches.
     /// @param columnNames   The names of columns read by position, by position from 1.
     /// @param wrapperFields The JSON objects wrapping the source's own fields (empty for none).
-    /// @return What [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec)] returns.
-    /// @throws ToolRefusal if a wrapper isn't a JSON object of the records.
+    /// @param join          The join of a JSON path's keys into a Data Name, or null to take the records' own style.
+    /// @return What [#draft(Object, String, String, String, Map, DetailCheck, SplitterSpec)] returns, with
+    /// [#WRAPPER_CANDIDATE] where one top-level object may be a wrapper.
     @SuppressWarnings("checkstyle:ParameterNumber")
     public static Map<String, Object> draft(final Map<String, String> named,
                                             final Records split,
@@ -514,7 +522,8 @@ public final class DraftMapping {
                                             final DetailCheck detailCheck,
                                             final PairMatches matches,
                                             final Map<Integer, String> columnNames,
-                                            final List<String> wrapperFields) {
+                                            final List<String> wrapperFields,
+                                            final DataNameJoin join) {
         final List<String> wrappers = List.copyOf(Objects.requireNonNullElse(wrapperFields, List.of()));
         final List<Map<String, Object>> copies = new ArrayList<>(split.records().size());
         split.records().forEach(record -> copies.add(new LinkedHashMap<>(record)));
@@ -526,16 +535,16 @@ public final class DraftMapping {
         final List<String> texts = List.copyOf(named.values());
         if (read.spec() != null && SplitterSpec.ALTERNATIVES.equals(read.spec().kind())) {
             return VariantDrafts.draft(read, (variant, records) -> new Drafting(records, texts, source, matches,
-                    wrappers).draft(systemName, environment, sourceNotes, detailCheck));
+                    wrappers, join).draft(systemName, environment, sourceNotes, detailCheck));
         }
         final Optional<SplitterSpec.ConverterVariants> formats = read.spec() == null
                 ? Optional.empty()
                 : read.spec().converterVariants();
         if (formats.isPresent()) {
             return VariantDrafts.draft(read, formats.get(), (variant, records) -> new Drafting(records, texts, source,
-                    matches, wrappers).draft(systemName, environment, sourceNotes, detailCheck));
+                    matches, wrappers, join).draft(systemName, environment, sourceNotes, detailCheck));
         }
-        final Map<String, Object> drafted = new Drafting(read, texts, source, matches, wrappers).draft(systemName,
+        final Map<String, Object> drafted = new Drafting(read, texts, source, matches, wrappers, join).draft(systemName,
                 environment, sourceNotes, detailCheck);
         final String quotes = read.spec() == null
                 ? null
@@ -1350,6 +1359,10 @@ public final class DraftMapping {
         private final PairMatches matches;
         // The JSON objects the model marked as wrapping the source's own fields (wrapper_fields).
         private final List<String> wrapperFields;
+        // The join of a JSON path's keys into a Data Name the build keeps, or null to take the records' style.
+        private final DataNameJoin givenJoin;
+        // The top-level object that may only wrap the source's own fields, for the user to say, or null.
+        private Map<String, Object> wrapperCandidate;
         private final String fmt;
         private final List<String> notes = new ArrayList<>();
         private final Map<String, Object> mapping = new LinkedHashMap<>();
@@ -1397,13 +1410,16 @@ public final class DraftMapping {
         /// @param sourceName The source's name.
         /// @param matches    The call's regex matches, kept for its other parts.
         /// @param wrappers   The JSON objects wrapping the source's own fields (wrapper_fields).
+        /// @param join       The join of a JSON path's keys into a Data Name, or null to take the records' style.
         Drafting(final Records read,
                  final List<String> texts,
                  final String sourceName,
                  final PairMatches matches,
-                 final List<String> wrappers) {
+                 final List<String> wrappers,
+                 final DataNameJoin join) {
             this.matches = matches;
             this.wrapperFields = wrappers;
+            this.givenJoin = join;
             this.info = read.info();
             this.records = read.records();
             this.spec = read.spec();
@@ -1457,6 +1473,7 @@ public final class DraftMapping {
             taken.addAll(heldFields);
             notMapped.addAll(heldFields);
             wrappers();
+            dataNameJoin();
             wrappedLines();
             final String keyTime = keyedTime();
             final String timeField = keyTime != null
@@ -1518,7 +1535,7 @@ public final class DraftMapping {
             // The records hold a JSON array as its text: a condition on one is written over its items.
             ArrayConditions.overItems(mapping);
             enclosingRecordScoped();
-            wrapperNote();
+            wrapperCandidate();
             // Two Data of one event named alike from keys of JSON told apart by their whole paths (2026-12-06).
             DataNames.apartInEvents(mapping);
             // Data Names without the leading underscores their sources spell them with (2026-12-02).
@@ -1544,6 +1561,9 @@ public final class DraftMapping {
                 result.put(TIME_CANDIDATES, timeCandidates);
             }
             result.put("fields_seen", names);
+            if (wrapperCandidate != null) {
+                result.put(WRAPPER_CANDIDATE, wrapperCandidate);
+            }
             if (!changeLists.isEmpty()) {
                 result.put(CHANGE_LISTS, changeLists);
             }
@@ -1557,34 +1577,35 @@ public final class DraftMapping {
             return result;
         }
 
-        // The JSON objects the model marked as wrappers (wrapper_fields), kept in the mapping before any Data is named:
-        // each an object of the records (keys below it, no value of its own), never a field holding JSON as text.
+        // The JSON objects the user said wrap the source's own fields (wrapper_fields), kept in the mapping before any
+        // Data is named: each an object of the records (keys below it, no value of its own), never a field holding JSON
+        // as text; one the records hold no such object of (a build's answer, the sample changed) is left out.
         private void wrappers() {
-            if (wrapperFields.isEmpty()) {
-                return;
-            }
             final List<String> heldJson = JsonValues.strings(mapping.get("json_fields"));
-            for (final String wrapper : wrapperFields) {
-                final String said = "wrapper_fields '" + wrapper + "'";
-                if (heldJson.contains(wrapper)) {
-                    throw new ToolRefusal(said + " holds JSON as text, read through json_fields: its keys are "
-                                          + "named from below it already. Nothing drafted.");
-                }
-                if (names.contains(wrapper)) {
-                    throw new ToolRefusal(said + " has a value of its own in the records, not keys: "
-                                          + "wrapper_fields are JSON objects. Nothing drafted.");
-                }
-                if (names.stream().noneMatch(name -> JsonFieldNames.below(wrapper, name) != null)) {
-                    throw new ToolRefusal(said + " holds none of the records' fields: wrapper_fields are JSON "
-                                          + "objects of the records. Nothing drafted.");
-                }
+            final List<String> kept = wrapperFields.stream()
+                    .filter(wrapper -> !heldJson.contains(wrapper) && !names.contains(wrapper)
+                                       && names.stream().anyMatch(name -> JsonFieldNames.below(wrapper, name) != null))
+                    .toList();
+            if (!kept.isEmpty()) {
+                mapping.put(DataNaming.WRAPPER_FIELDS, kept);
             }
-            mapping.put(DataNaming.WRAPPER_FIELDS, wrapperFields);
         }
 
-        // One top-level JSON object holding most of the records' fields may only wrap the source's own: said, for the
-        // model to mark (wrapper_fields), never marked here (decided by the user 2026-12-07).
-        private void wrapperNote() {
+        // The join of a JSON path's keys into a Data Name (decided by the user 2026-12-07): the build's, else the style
+        // most of the records' keys of JSON are written in; kept in the mapping where it isn't underscores.
+        private void dataNameJoin() {
+            final DataNaming naming = DataNaming.of(mapping);
+            final DataNameJoin join = givenJoin != null
+                    ? givenJoin
+                    : DataNameJoin.ofKeys(names.stream().filter(name -> naming.keysBelowHolder(name) != null).toList());
+            if (join != DataNameJoin.UNDERSCORE) {
+                mapping.put(DataNameJoin.KEY, join.value());
+            }
+        }
+
+        // One top-level JSON object (not JSON text) holding at least 3 and over half of the records' fields may only
+        // wrap the source's own: said, for the user to answer (decided by the user 2026-12-07), never marked here.
+        private void wrapperCandidate() {
             if (!wrapperFields.isEmpty() || !"json".equals(mapping.get("input"))) {
                 return;
             }
@@ -1600,11 +1621,25 @@ public final class DraftMapping {
                     .filter(entry -> !names.contains(entry.getKey()) && !heldJson.contains(entry.getKey()))
                     .max(Map.Entry.comparingByValue())
                     .filter(entry -> entry.getValue() >= MIN_WRAPPED_FIELDS && entry.getValue() * 2 > names.size())
-                    .ifPresent(entry -> notes.add(ToolText.repr(entry.getKey()) + " holds " + entry.getValue()
-                                                  + " of the records' " + names.size() + " fields. If it only wraps "
-                                                  + "the source's own, draft again with wrapper_fields=["
-                                                  + ToolText.repr(entry.getKey()) + "]: its keys' Data are then named "
-                                                  + "from below it (" + entry.getKey() + ".a.b as a_b)."));
+                    .ifPresent(entry -> wrapperCandidate = candidate(entry.getKey(), entry.getValue()));
+        }
+
+        // The object that may be a wrapper: its share of the fields, and two of its keys named both ways (one nested
+        // below it first, where it has one).
+        private Map<String, Object> candidate(final String object, final int holds) {
+            final DataNaming naming = DataNaming.of(mapping);
+            final DataNaming wrapped = new DataNaming(naming.jsonInput(), naming.jsonFields(), naming.xmlFields(),
+                    List.of(object), naming.join());
+            final List<String> keys = names.stream().filter(name -> JsonFieldNames.below(object, name) != null)
+                    .toList();
+            final List<String> picked = new ArrayList<>();
+            keys.stream().filter(name -> JsonFieldNames.keys(name).size() > 2).findFirst().ifPresent(picked::add);
+            keys.stream().filter(name -> !picked.contains(name)).limit(2 - picked.size()).forEach(picked::add);
+            final List<Map<String, Object>> examples = picked.stream()
+                    .map(field -> dict("field", field, "below", DataNames.itemName(field, wrapped), "whole",
+                            DataNames.itemName(field, naming)))
+                    .toList();
+            return dict("object", object, "holds", holds, "fields", names.size(), "examples", examples);
         }
 
         // Records whose lines after the first (a stack trace) are kept as the continuation: the exception its first

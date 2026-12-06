@@ -113,6 +113,26 @@ class TestTranslationMapping {
                 .hasMessageContaining("wrapper_fields: a wrapper is a JSON object's field name, not blank");
     }
 
+    @Test
+    void theDataNameJoinIsKeptAndWrittenOnlyWhereItIsntUnderscores() {
+        final Map<String, Object> joined = mapping("json");
+        joined.put("data_name_join", "dot");
+
+        final TranslationMapping read = TranslationMapping.fromJson(joined);
+
+        assertThat(read.dataNameJoin()).isEqualTo(DataNameJoin.DOT);
+        assertThat(read.toJson(DumpMode.COMPACT)).containsEntry("data_name_join", "dot");
+        assertThat(TranslationMapping.fromJson(mapping("json")).dataNameJoin()).isEqualTo(DataNameJoin.UNDERSCORE);
+        for (final DumpMode mode : DumpMode.values()) {
+            assertThat(TranslationMapping.fromJson(mapping("json")).toJson(mode)).doesNotContainKey("data_name_join");
+        }
+        final Map<String, Object> other = mapping("json");
+        other.put("data_name_join", "camel");
+        assertThatThrownBy(() -> TranslationMapping.fromJson(other))
+                .isInstanceOf(MappingValidationException.class)
+                .hasMessageContaining("data_name_join");
+    }
+
     // A mapping of one rule, of the given input.
     private static Map<String, Object> mapping(final String input) {
         final Map<String, Object> mapping = new LinkedHashMap<>();

@@ -29,7 +29,11 @@
    "model": null
   },
   "wrapper_fields": {
-   "description": "JSON objects that only wrap the source's own fields (keys of the json input, or of JSON in json_fields), e.g. ['event']: a key's Data below one is named by its path below it (event.Item.Id as Item_Id), as a key of JSON in json_fields is. Naming only: the keys are still read as <wrapper>.<key>. Never a field holding JSON text or XML. Set it with draft_translation_mapping wrapper_fields=, so the draft's Data are named so.",
+   "description": "JSON objects that only wrap the source's own fields (keys of the json input, or of JSON in json_fields), e.g. ['event']: a key's Data below one is named by its path below it (event.Item.Id as ItemId or Item_Id, as data_name_join joins keys), as a key of JSON in json_fields is. Naming only: the keys are still read as <wrapper>.<key>. Never a field holding JSON text or XML. The draft asks the user; on a yes given in the chat, send it with changes= (the draft's Data are renamed).",
+   "model": null
+  },
+  "data_name_join": {
+   "description": "How a JSON path's keys are joined into a Data Name, as the draft found the source's keys written: underscore (the default: Item_Id), concatenate (TitleCase or camelCase keys: ItemId) or dot (dotted keys: Item.Id). Keep the draft's.",
    "model": null
   },
   "columns": {

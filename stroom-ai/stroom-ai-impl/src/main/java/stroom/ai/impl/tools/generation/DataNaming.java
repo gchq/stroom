@@ -35,8 +35,10 @@ import java.util.regex.Pattern;
 /// @param wrapperFields The mapping's wrapper_fields: JSON objects wrapping the source's own fields (decided by the
 ///                      user 2026-12-07), its keys named from below the object as a key of held JSON is named from
 ///                      below its holder. For naming only: the keys are read as any other key of JSON is.
+/// @param join          How a path's keys are joined into one Name (`data_name_join`, decided by the user 2026-12-07:
+///                      the source's own key style); [DataNameJoin#UNDERSCORE] for null.
 public record DataNaming(boolean jsonInput, List<String> jsonFields, List<String> xmlFields,
-                         List<String> wrapperFields) {
+                         List<String> wrapperFields, DataNameJoin join) {
 
     /// The mapping key naming the JSON objects that wrap the source's own fields.
     public static final String WRAPPER_FIELDS = "wrapper_fields";
@@ -55,6 +57,9 @@ public record DataNaming(boolean jsonInput, List<String> jsonFields, List<String
         jsonFields = copy(jsonFields);
         xmlFields = copy(xmlFields);
         wrapperFields = copy(wrapperFields);
+        join = join == null
+                ? DataNameJoin.UNDERSCORE
+                : join;
     }
 
     /// A mapping's fields' naming with no wrapper_fields.
@@ -63,7 +68,20 @@ public record DataNaming(boolean jsonInput, List<String> jsonFields, List<String
     /// @param jsonFields The mapping's json_fields.
     /// @param xmlFields  The mapping's xml_fields.
     public DataNaming(final boolean jsonInput, final List<String> jsonFields, final List<String> xmlFields) {
-        this(jsonInput, jsonFields, xmlFields, List.of());
+        this(jsonInput, jsonFields, xmlFields, List.of(), DataNameJoin.UNDERSCORE);
+    }
+
+    /// A mapping's fields' naming, its keys joined with underscores.
+    ///
+    /// @param jsonInput     Whether the records are JSON.
+    /// @param jsonFields    The mapping's json_fields.
+    /// @param xmlFields     The mapping's xml_fields.
+    /// @param wrapperFields The mapping's wrapper_fields.
+    public DataNaming(final boolean jsonInput,
+                      final List<String> jsonFields,
+                      final List<String> xmlFields,
+                      final List<String> wrapperFields) {
+        this(jsonInput, jsonFields, xmlFields, wrapperFields, DataNameJoin.UNDERSCORE);
     }
 
     /// @param mapping A mapping, or null.
@@ -73,18 +91,19 @@ public record DataNaming(boolean jsonInput, List<String> jsonFields, List<String
             return NONE;
         }
         return new DataNaming("json".equals(mapping.input()), mapping.jsonFields(), mapping.xmlFields(),
-                mapping.wrapperFields());
+                mapping.wrapperFields(), mapping.dataNameJoin());
     }
 
-    /// @param mapping A mapping as JSON-like values (its `input`, `json_fields`, `xml_fields` and `wrapper_fields`
-    ///                read), or null.
+    /// @param mapping A mapping as JSON-like values (its `input`, `json_fields`, `xml_fields`, `wrapper_fields` and
+    ///                `data_name_join` read), or null.
     /// @return Its fields' naming; [#NONE] for null.
     public static DataNaming of(final Map<String, ?> mapping) {
         if (mapping == null) {
             return NONE;
         }
         return new DataNaming("json".equals(mapping.get("input")), JsonValues.strings(mapping.get("json_fields")),
-                JsonValues.strings(mapping.get("xml_fields")), JsonValues.strings(mapping.get(WRAPPER_FIELDS)));
+                JsonValues.strings(mapping.get("xml_fields")), JsonValues.strings(mapping.get(WRAPPER_FIELDS)),
+                DataNameJoin.of(mapping.get(DataNameJoin.KEY)));
     }
 
     /// @param field A field's name, as the mapping reads it.

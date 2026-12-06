@@ -52,6 +52,36 @@ class TestMappingChanges {
                                          {"path": "EventDetail/Unknown/Data", "data_name": "a", "field": "a"}],
              "events": [{"name": "logon", "fields": []}, {"name": "other", "fields": []}]}""";
 
+    // Decided by the user 2026-12-07: where the user says an object only wraps the source's own fields and no form
+    // could ask, the agent sends wrapper_fields with changes=, and the Data the draft named are named from below it;
+    // a name given otherwise is kept.
+    @SuppressWarnings("unchecked")
+    @Test
+    void wrapperFieldsSentWithChangesRenameTheDraftsData() {
+        final Map<String, Object> base = json("""
+                {"input": "json", "data_name_join": "concatenate",
+                 "events": [{"name": "read", "fields": [{"path": "EventDetail/TypeId", "value": "Read"},
+                    {"path": "EventDetail/View/Data", "data_name": "eventItemAttachments",
+                     "field": "event.Item.Attachments"},
+                    {"path": "EventDetail/View/Data", "data_name": "eventMailboxOwnerUPN",
+                     "field": "event.MailboxOwnerUPN"},
+                    {"path": "EventDetail/View/Data", "data_name": "Owner", "field": "event.Owner"},
+                    {"path": "EventDetail/View/Data", "data_name": "Workload", "field": "Workload"}]}]}
+                """);
+
+        final MappingChanges.Applied applied = MappingChanges.applyChanges(base, json("""
+                {"wrapper_fields": ["event"]}
+                """));
+
+        final Map<String, Object> rule = ((List<Map<String, Object>>) applied.merged().get("events")).getFirst();
+        assertThat(((List<Map<String, Object>>) rule.get("fields")).stream()
+                .filter(field -> field.get("data_name") != null)
+                .map(field -> field.get("data_name")))
+                .containsExactly("ItemAttachments", "MailboxOwnerUPN", "Owner", "Workload");
+        assertThat(applied.done()).contains("'wrapper_fields' replaced",
+                "2 Data renamed as the changed wrapper_fields or data_name_join names them");
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void oneEntryOfARuleIsChangedRemovedOrAddedAndTheRestKept() {

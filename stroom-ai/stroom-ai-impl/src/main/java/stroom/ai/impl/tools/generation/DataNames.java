@@ -131,7 +131,7 @@ public final class DataNames {
         final List<String> keys = naming.keysBelowHolder(field);
         return keys == null
                 ? itemName(field)
-                : keysName(keys, true);
+                : keysName(keys, true, naming.join());
     }
 
     /// The Name a key of JSON falls back to where another Data of its element would be named alike (decided by the
@@ -146,7 +146,7 @@ public final class DataNames {
         final List<String> keys = naming.keys(field);
         return keys == null
                 ? itemName(field)
-                : keysName(keys, true);
+                : keysName(keys, true, naming.join());
     }
 
     /// The Names of fields' Data written in one element ([#itemName(String, DataNaming)]): two keys of JSON named
@@ -177,10 +177,10 @@ public final class DataNames {
                 raw.put(field, Objects.requireNonNullElse(rawItemName(field), named.get(field)));
             } else if (counts.get(named.get(field)) > 1) {
                 told.put(field, fullName(field, naming));
-                raw.put(field, keysName(naming.keys(field), false));
+                raw.put(field, keysName(naming.keys(field), false, naming.join()));
             } else {
                 told.put(field, named.get(field));
-                raw.put(field, keysName(naming.keysBelowHolder(field), false));
+                raw.put(field, keysName(naming.keysBelowHolder(field), false, naming.join()));
             }
         }
         return apartByNumber(distinct, told, raw);
@@ -263,21 +263,22 @@ public final class DataNames {
                 .toList();
     }
 
-    // A key of JSON's name of its keys: a key alone as itemName names it; several joined by underscores, each key's
-    // selector characters underscores. With leading underscores dropped, or as spelt.
-    private static String keysName(final List<String> keys, final boolean dropped) {
+    // A key of JSON's name of its keys: a key alone as itemName names it; several joined as the mapping joins them
+    // (underscores, unless its data_name_join says otherwise), each key's selector characters underscores. With
+    // leading underscores dropped, or as spelt.
+    private static String keysName(final List<String> keys, final boolean dropped, final DataNameJoin join) {
         if (keys.size() == 1) {
             final String field = JsonFieldNames.of(keys);
             return dropped
                     ? itemName(field)
                     : Objects.requireNonNullElse(rawItemName(field), field);
         }
-        final String joined = keys.stream()
+        final String joined = join.join(keys.stream()
                 .map(key -> selectorLike(key)
                         ? ToolText.strip(NOT_NAME.matcher(key).replaceAll("_"), "_")
                         : key)
                 .filter(key -> !key.isEmpty())
-                .collect(Collectors.joining("_"));
+                .toList());
         if (!dropped) {
             return joined;
         }
@@ -328,7 +329,7 @@ public final class DataNames {
                     final List<String> keys = naming.keysBelowHolder(field);
                     final String raw = keys == null
                             ? rawItemName(field)
-                            : keysName(keys, false);
+                            : keysName(keys, false, naming.join());
                     if (raw != null && raw.startsWith("_") && name.equals(dataName(raw))) {
                         out.putIfAbsent(raw, name);
                     }

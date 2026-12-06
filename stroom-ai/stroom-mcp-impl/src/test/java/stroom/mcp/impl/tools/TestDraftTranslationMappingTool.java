@@ -300,44 +300,59 @@ class TestDraftTranslationMappingTool {
         return world.call(tool, arguments);
     }
 
-    // Chat 212 (2026-12-07): the model marks an object wrapping the source's own fields (decided by the user
-    // 2026-12-07); the draft keeps the mark in its mapping and names the keys' Data from below it, and a redraft in
-    // the build keeps it unless given again.
+    // Chat 212 (2026-12-07): whether an object only wraps the source's own fields is the user's to say, in the
+    // draft's form (decided by the user 2026-12-07); the answer is kept with the build, so a redraft doesn't ask again,
+    // and user_changed asks again.
     @Test
-    void wrapperFieldsGivenAreKeptInTheMappingAndARedraftInTheBuildKeepsThem() {
+    void theUserSaysInAFormWhetherAnObjectOnlyWrapsAndTheBuildKeepsTheAnswer() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", WRAPPED_AUDIT), List.of()));
         world.world.folder("System/" + BuildWorld.WORKSPACE + "/audit");
+        world.forms = true;
+        world.answers.put("'event' holds", WrapperChoice.YES);
 
-        final Map<String, Object> marked = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
-                "wrapper_fields", List.of("event")));
+        final Map<String, Object> marked = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
 
         assertThat(marked).doesNotContainKey("error");
+        assertThat(world.asked).filteredOn(question -> question.startsWith("'event' holds")).singleElement()
+                .asString().contains("Does it only wrap the source's own fields?",
+                        "event.Item.Attachments as ItemAttachments rather than eventItemAttachments",
+                        "hard to change after promotion");
         assertThat(JsonValues.strings(((Map<?, ?>) marked.get("mapping")).get("wrapper_fields")))
                 .containsExactly("event");
-        assertThat(String.valueOf(marked.get("mapping"))).contains("data_name=Item_Attachments")
-                .doesNotContain("event_Item_Attachments");
+        assertThat(String.valueOf(marked.get("mapping"))).contains("data_name=ItemAttachments")
+                .doesNotContain("eventItemAttachments");
 
+        world.asked.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+        assertThat(world.asked).noneMatch(question -> question.startsWith("'event' holds"));
         assertThat(String.valueOf(again.get("mapping"))).contains("wrapper_fields=[event]",
-                "data_name=Item_Attachments");
+                "data_name=ItemAttachments");
 
-        final Map<String, Object> unmarked = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
-                "wrapper_fields", List.of()));
-        assertThat(String.valueOf(unmarked.get("mapping"))).doesNotContain("wrapper_fields")
-                .contains("data_name=event_Item_Attachments");
-        assertThat(JsonValues.strings(unmarked.get("notes")))
-                .anyMatch(note -> note.contains("draft again with wrapper_fields=['event']"));
+        world.answers.put("'event' holds", WrapperChoice.no("event"));
+        final Map<String, Object> changed = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
+                "user_changed", true));
+        assertThat(world.asked).filteredOn(question -> question.startsWith("'event' holds")).hasSize(1);
+        assertThat(String.valueOf(changed.get("mapping"))).doesNotContain("wrapper_fields")
+                .contains("data_name=eventItemAttachments");
+        world.asked.clear();
+        world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+        assertThat(world.asked).noneMatch(question -> question.startsWith("'event' holds"));
     }
 
+    // With no form to ask in, the draft's note tells the agent to ask, and to send wrapper_fields with changes=.
     @Test
-    void aWrapperThatIsNoObjectOfTheRecordsIsRefused() {
+    void withNoFormsTheDraftsNoteSaysToAskTheUser() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", WRAPPED_AUDIT), List.of()));
 
-        assertThat(String.valueOf(world.call(tool, Map.of("stream_ids", List.of(7), "wrapper_fields",
-                List.of("Workload"))).get("error")))
-                .contains("wrapper_fields 'Workload' has a value of its own in the records");
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7)));
+
+        assertThat(String.valueOf(draft.get("mapping"))).doesNotContain("wrapper_fields");
+        assertThat(JsonValues.strings(draft.get("notes"))).anyMatch(note -> note.startsWith("'event' holds ")
+                && note.contains("Ask the user if it only wraps the source's own fields; if so, send "
+                                 + "wrapper_fields: ['event'] in changes="));
+        assertThat(tool.definition().toString()).doesNotContain("wrapper_fields");
     }
 
     @Test

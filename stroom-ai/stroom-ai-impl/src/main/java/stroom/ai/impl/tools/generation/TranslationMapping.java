@@ -50,6 +50,8 @@ import java.util.stream.Stream;
 ///                     wrap the source's own fields: their keys' Data are named from below them, as a key of held
 ///                     JSON is named from below its holder ([DataNaming], decided by the user 2026-12-07). For
 ///                     naming only: the keys are read as any other key is.
+/// @param dataNameJoin `data_name_join`: how a JSON path's keys are joined into a Data Name, in the source's own key
+///                     style ([DataNameJoin], decided by the user 2026-12-07); underscores when not given.
 /// @param columns      data_splitter input: the names of a record's unnamed data elements, by position (a
 ///                     positional Data Splitter's cells, [stroom.ai.impl.tools.sample.PositionalColumns]); "" for a
 ///                     position not read. The mapping's fields use the names; the XSLT reads `data[n]`.
@@ -85,6 +87,7 @@ public record TranslationMapping(String input,
                                  List<String> jsonFields,
                                  List<String> xmlFields,
                                  List<String> wrapperFields,
+                                 DataNameJoin dataNameJoin,
                                  List<String> columns,
                                  List<KeyValuePairs> pairs,
                                  List<Extraction> extract,
@@ -113,6 +116,7 @@ public record TranslationMapping(String input,
         jsonFields = copy(jsonFields);
         xmlFields = copy(xmlFields);
         wrapperFields = copy(wrapperFields);
+        dataNameJoin = Objects.requireNonNullElse(dataNameJoin, DataNameJoin.UNDERSCORE);
         columns = copy(columns);
         pairs = copy(pairs);
         extract = copy(extract);
@@ -165,7 +169,10 @@ public record TranslationMapping(String input,
         final List<String> wrapperFields = fields.strings(DataNaming.WRAPPER_FIELDS);
         // How a rule's data list names its Data: by what the fields are (keys of JSON, decided by the user
         // 2026-12-06), and which objects wrap the source's own fields (2026-12-07).
-        final DataNaming naming = new DataNaming("json".equals(inputKind), jsonFields, xmlFields, wrapperFields);
+        final DataNameJoin dataNameJoin = DataNameJoin.of(fields.literal(DataNameJoin.KEY,
+                DataNameJoin.UNDERSCORE.value(), DataNameJoin.VALUES));
+        final DataNaming naming = new DataNaming("json".equals(inputKind), jsonFields, xmlFields, wrapperFields,
+                dataNameJoin);
         final TranslationMapping mapping = new TranslationMapping(
                 inputKind,
                 root,
@@ -175,6 +182,7 @@ public record TranslationMapping(String input,
                 jsonFields,
                 xmlFields,
                 wrapperFields,
+                dataNameJoin,
                 fields.strings("columns"),
                 fields.models("pairs", (value, at) -> KeyValuePairs.read(reader, value, at)),
                 fields.models("extract", (value, at) -> Extraction.read(reader, value, at)),
@@ -308,7 +316,7 @@ public record TranslationMapping(String input,
                 .map(rule -> rule.withFields(listsRead(rule.fields())))
                 .toList();
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, listsRead(common), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -345,7 +353,7 @@ public record TranslationMapping(String input,
                 .map(rule -> rule.withFields(excepted(rule.fields(), rule.fields())))
                 .toList();
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, excepted(common, List.of()), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -365,7 +373,7 @@ public record TranslationMapping(String input,
                 })
                 .toList();
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, changesExcepted(common, changesRead(common)), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -494,7 +502,7 @@ public record TranslationMapping(String input,
             }
         }
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, List.of(),
+                wrapperFields, dataNameJoin, columns, List.of(),
                 entries, forEach, nilValues, dropWhen, common, events, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared,
                 functions, module, seenSourceTypes);
@@ -512,7 +520,7 @@ public record TranslationMapping(String input,
                 .map(rule -> rule.withFields(underscoresDropped(rule.fields())))
                 .toList();
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, underscoresDropped(common), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports,
                 shared, functions, module, seenSourceTypes);
@@ -574,7 +582,7 @@ public record TranslationMapping(String input,
                 .map(rule -> rule.withFields(namedInStyle(rule.fields())))
                 .toList();
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, namedInStyle(common), rules, unmatched,
                 ignoredFields, logUnmappedFields, style, imports,
                 shared, functions, module, seenSourceTypes);
@@ -607,7 +615,7 @@ public record TranslationMapping(String input,
     /// @return This mapping with those rules.
     public TranslationMapping withEvents(final List<EventRule> events) {
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared,
                 functions, module, seenSourceTypes);
@@ -617,7 +625,7 @@ public record TranslationMapping(String input,
     /// @return This mapping with those.
     public TranslationMapping withIgnoredFields(final List<String> ignored) {
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignored, logUnmappedFields, style,
                 imports, shared, functions, module, seenSourceTypes);
     }
@@ -626,7 +634,7 @@ public record TranslationMapping(String input,
     /// @return This mapping with that set.
     public TranslationMapping withLogUnmappedFields(final boolean log) {
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, log, style, imports,
                 shared, functions, module, seenSourceTypes);
     }
@@ -635,7 +643,7 @@ public record TranslationMapping(String input,
     /// @return This mapping as that module.
     public TranslationMapping withModule(final SourceTypeModule module) {
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
                 style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -644,7 +652,7 @@ public record TranslationMapping(String input,
     /// @return This mapping with those.
     public TranslationMapping withSeenSourceTypes(final SeenSourceTypes seen) {
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
                 style, imports, shared, functions, module, seen);
     }
@@ -654,7 +662,7 @@ public record TranslationMapping(String input,
     /// @return This mapping with those.
     public TranslationMapping withCommonAndShared(final List<FieldMapping> common, final List<SharedTemplate> shared) {
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
-                wrapperFields, columns, pairs,
+                wrapperFields, dataNameJoin, columns, pairs,
                 extract, forEach, nilValues, dropWhen, common, events, unmatched, ignoredFields, logUnmappedFields,
                 style, imports, shared, functions, module, seenSourceTypes);
     }
@@ -688,6 +696,9 @@ public record TranslationMapping(String input,
                 .putIfSet(DataNaming.WRAPPER_FIELDS, wrapperFields.isEmpty()
                         ? null
                         : wrapperFields)
+                .putIfSet(DataNameJoin.KEY, dataNameJoin == DataNameJoin.UNDERSCORE
+                        ? null
+                        : dataNameJoin.value())
                 // Added after mappings were first kept: written only when given, so the others are as they were.
                 .putIfSet("columns", columns.isEmpty()
                         ? null

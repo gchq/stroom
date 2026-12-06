@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.NulDelimitedFixtures;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.DataNameJoin;
 import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.MappingCompaction;
@@ -128,57 +129,92 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     // Chat 212 (2026-12-07): audit records whose `event` object wraps each workload's own fields named their Data
-    // event_Item_Attachments. Marked by the model as a wrapper (wrapper_fields, decided by the user 2026-12-07), its
-    // keys' Data are named from below it; unmarked, as before.
+    // event_Item_Attachments. Where the user says it only wraps them (wrapper_fields, decided by the user 2026-12-07),
+    // its keys' Data are named from below it; unsaid, as before. The records' keys are TitleCase, so a path's keys are
+    // concatenated (decided by the user 2026-12-07).
     @Test
-    void aWrapperTheModelMarksNamesItsKeysDataFromBelowIt() {
+    void aWrapperTheUserMarksNamesItsKeysDataFromBelowIt() {
         final Map<String, Object> wrapped = wrappedDraft(List.of("event"));
 
         assertThat(JsonValues.strings(mappingOf(wrapped).get("wrapper_fields"))).containsExactly("event");
+        assertThat(mappingOf(wrapped)).containsEntry("data_name_join", "concatenate");
         assertThat(dataNamesByField(mappingOf(wrapped)))
-                .containsEntry("event.Item.Attachments", Set.of("Item_Attachments"))
+                .containsEntry("event.Item.Attachments", Set.of("ItemAttachments"))
                 .containsEntry("event.MailboxOwnerUPN", Set.of("MailboxOwnerUPN"))
                 .containsEntry("event.SiteUrl", Set.of("SiteUrl"));
-        assertThat(notes(wrapped)).noneMatch(note -> note.contains("wrapper_fields"));
+        assertThat(wrapped).doesNotContainKey(DraftMapping.WRAPPER_CANDIDATE);
 
         final Map<String, Object> unmarked = wrappedDraft(List.of());
 
         assertThat(mappingOf(unmarked)).doesNotContainKey("wrapper_fields");
         assertThat(dataNamesByField(mappingOf(unmarked)))
-                .containsEntry("event.Item.Attachments", Set.of("event_Item_Attachments"))
-                .containsEntry("event.MailboxOwnerUPN", Set.of("event_MailboxOwnerUPN"));
+                .containsEntry("event.Item.Attachments", Set.of("eventItemAttachments"))
+                .containsEntry("event.MailboxOwnerUPN", Set.of("eventMailboxOwnerUPN"));
     }
 
-    // The draft says an object holding most of the records' fields may be a wrapper, and how to mark it; it never
-    // marks one itself (decided by the user 2026-12-07).
+    // The draft finds an object holding most of the records' fields, for the user to say whether it only wraps them;
+    // it never marks one itself (decided by the user 2026-12-07).
     @Test
-    void anObjectHoldingMostOfTheRecordsFieldsIsSaidToBeAWrapperPerhaps() {
-        assertThat(notes(wrappedDraft(List.of()))).anyMatch(note -> note.startsWith("'event' holds ")
-                && note.contains("draft again with wrapper_fields=['event']")
-                && note.contains("(event.a.b as a_b)"));
+    void anObjectHoldingMostOfTheRecordsFieldsIsACandidateWrapper() {
+        assertThat(wrappedDraft(List.of()).get(DraftMapping.WRAPPER_CANDIDATE)).isEqualTo(Map.of(
+                "object", "event", "holds", 9, "fields", 14, "examples", List.of(
+                        Map.of("field", "event.Item.Attachments", "below", "ItemAttachments", "whole",
+                                "eventItemAttachments"),
+                        Map.of("field", "event.MailboxOwnerUPN", "below", "MailboxOwnerUPN", "whole",
+                                "eventMailboxOwnerUPN"))));
+        assertThat(notes(wrappedDraft(List.of()))).noneMatch(note -> note.contains("wrapper_fields"));
         // An object holding a few of many fields isn't.
-        assertThat(notes(draft(List.of("""
+        assertThat(draft(List.of("""
                 {"time":"2026-12-07T01:00:00Z","host":"h1","user":"ann","action":"read","bytes":"10",\
                 "geo":{"country":"AU","city":"Canberra"}}
-                """), "App"))).noneMatch(note -> note.contains("wrapper_fields"));
+                """), "App")).doesNotContainKey(DraftMapping.WRAPPER_CANDIDATE);
     }
 
+    // A wrapper the build kept that the records hold no object of (the sample changed) is left out.
     @Test
-    void aWrapperThatIsNoObjectOfTheRecordsIsRefused() {
-        assertThatThrownBy(() -> wrappedDraft(List.of("Workload")))
-                .isInstanceOf(ToolRefusal.class)
-                .hasMessageContaining("wrapper_fields 'Workload' has a value of its own in the records");
-        assertThatThrownBy(() -> wrappedDraft(List.of("evnt")))
-                .isInstanceOf(ToolRefusal.class)
-                .hasMessageContaining("wrapper_fields 'evnt' holds none of the records' fields");
+    void aWrapperThatIsNoObjectOfTheRecordsIsLeftOut() {
+        assertThat(mappingOf(wrappedDraft(List.of("Workload")))).doesNotContainKey("wrapper_fields");
+        assertThat(mappingOf(wrappedDraft(List.of("evnt")))).doesNotContainKey("wrapper_fields");
         final String held = """
                 {"time":"2026-12-07T01:00:00Z","message":"{\\"user\\":\\"ann\\",\\"op\\":\\"read\\"}"}
                 {"time":"2026-12-07T01:00:01Z","message":"{\\"user\\":\\"bob\\",\\"op\\":\\"write\\"}"}
                 {"time":"2026-12-07T01:00:02Z","message":"{\\"user\\":\\"cat\\",\\"op\\":\\"read\\"}"}
                 """;
-        assertThatThrownBy(() -> wrappedDraft(held, List.of("message")))
-                .isInstanceOf(ToolRefusal.class)
-                .hasMessageContaining("wrapper_fields 'message' holds JSON as text");
+        assertThat(mappingOf(wrappedDraft(held, List.of("message")))).doesNotContainKey("wrapper_fields");
+    }
+
+    // Decided by the user 2026-12-07: a JSON path's keys joined in the records' own key style, kept in the mapping;
+    // the build's join wins over the sample's.
+    @Test
+    void aPathsKeysAreJoinedInTheRecordsOwnKeyStyle() {
+        final String camel = """
+                {"eventTime":"2026-12-07T01:00:00Z","userName":"ann","actionType":"read",\
+                "source":{"ipAddress":"192.0.2.1","ruleName":"a"}}
+                {"eventTime":"2026-12-07T01:00:01Z","userName":"bob","actionType":"write",\
+                "source":{"ipAddress":"192.0.2.2","ruleName":"b"}}
+                """;
+        final Map<String, Object> camelDraft = wrappedDraft(camel, List.of());
+        assertThat(mappingOf(camelDraft)).containsEntry("data_name_join", "concatenate");
+        assertThat(dataNamesByField(mappingOf(camelDraft)).values().stream().flatMap(Set::stream))
+                .contains("sourceRuleName").doesNotContain("source_ruleName");
+
+        final String snake = """
+                {"event_time":"2026-12-07T01:00:00Z","user_name":"ann","action_type":"read",\
+                "source":{"ip_address":"192.0.2.1","rule_name":"a"}}
+                {"event_time":"2026-12-07T01:00:01Z","user_name":"bob","action_type":"write",\
+                "source":{"ip_address":"192.0.2.2","rule_name":"b"}}
+                """;
+        final Map<String, Object> snakeDraft = wrappedDraft(snake, List.of());
+        assertThat(mappingOf(snakeDraft)).doesNotContainKey("data_name_join");
+        assertThat(dataNamesByField(mappingOf(snakeDraft)).values().stream().flatMap(Set::stream))
+                .contains("source_rule_name");
+
+        final Map<String, String> named = Map.of("a.json", camel);
+        final Map<String, Object> pinned = DraftMapping.draft(named, DraftMapping.records(named, null, null), "App",
+                null, null, null, null, PairMatches.create(), Map.of(), List.of(), DataNameJoin.UNDERSCORE);
+        assertThat(mappingOf(pinned)).doesNotContainKey("data_name_join");
+        assertThat(dataNamesByField(mappingOf(pinned)).values().stream().flatMap(Set::stream))
+                .contains("source_ruleName");
     }
 
     // Records shaped like chat 212's (synthetic): an audit record's own fields, and `event` wrapping each workload's.
@@ -189,7 +225,7 @@ class TestDraftMapping extends DraftFixtures {
     private static Map<String, Object> wrappedDraft(final String text, final List<String> wrappers) {
         final Map<String, String> named = Map.of("audit.json", text);
         return DraftMapping.draft(named, DraftMapping.records(named, null, null), "Audit", null, null, null, null,
-                PairMatches.create(), Map.of(), wrappers);
+                PairMatches.create(), Map.of(), wrappers, null);
     }
 
     // Each field read as Data anywhere in a mapping, with the Names its Data take.

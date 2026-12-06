@@ -119,7 +119,53 @@ public final class MappingChanges {
         }
         // A field these changes place takes its Data copies with it (chat 194: four more builds to remove them).
         done.addAll(PlacedCopies.afterChanges(merged, given));
+        if (given.containsKey(DataNaming.WRAPPER_FIELDS) || given.containsKey(DataNameJoin.KEY)) {
+            done.addAll(renamedForNaming(base, merged));
+        }
         return new Applied(merged, done);
+    }
+
+    // The Data the mapping named as its naming then named them (a key of JSON's Name, or its whole-path Name) named
+    // again as its changed wrapper_fields or data_name_join name them (decided by the user 2026-12-07: the agent sends
+    // wrapper_fields with changes= where the user said an object only wraps); a Name given otherwise is kept.
+    private static List<String> renamedForNaming(final Map<String, Object> base, final Map<String, Object> merged) {
+        final DataNaming before = DataNaming.of(base);
+        final DataNaming after = DataNaming.of(merged);
+        int renamed = 0;
+        final List<Object> lists = new ArrayList<>();
+        lists.add(merged.get("common"));
+        if (merged.get("events") instanceof final List<?> rules) {
+            rules.forEach(rule -> {
+                if (rule instanceof final Map<?, ?> map) {
+                    lists.add(map.get("fields"));
+                }
+            });
+        }
+        for (final Object list : lists) {
+            if (!(list instanceof final List<?> entries)) {
+                continue;
+            }
+            for (final Object item : entries) {
+                if (item instanceof final Map<?, ?> map && map.get("data_name") instanceof final String name
+                    && map.get("field") instanceof final String field && before.keysBelowHolder(field) != null) {
+                    final String now = name.equals(DataNames.itemName(field, before))
+                            ? DataNames.itemName(field, after)
+                            : name.equals(DataNames.fullName(field, before))
+                                    ? DataNames.fullName(field, after)
+                                    : name;
+                    if (!now.equals(name)) {
+                        @SuppressWarnings("unchecked") final Map<String, Object> entry = (Map<String, Object>) map;
+                        entry.put("data_name", now);
+                        renamed++;
+                    }
+                }
+            }
+        }
+        DataNames.apartInEvents(merged);
+        return renamed == 0
+                ? List.of()
+                : List.of(renamed + " Data renamed as the changed " + DataNaming.WRAPPER_FIELDS + " or "
+                          + DataNameJoin.KEY + " names them");
     }
 
     /// Seen in Ask Stroom AI: a 50-field plan pasted inline to five tools, and drafted again whole to add a field,

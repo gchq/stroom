@@ -107,8 +107,9 @@ class TestDraftedItemData extends XsltRuns {
         assertThat(children(find(search, "Query/Advanced"), "Term")).extracting(term -> text(term, "Name"))
                 .containsExactly("subject", "to");
         assertThat(TestListChange.dataTrees(search)).filteredOn(tree -> tree.contains("Boost"))
-                // The group's Data named by the JSON record's key's whole path, underscored (2026-12-06).
-                .containsExactly("event_Terms{Boost=2}", "event_Terms{Boost=3}");
+                // The group's Data named by the JSON record's key's whole path (2026-12-06), joined as the records'
+                // TitleCase keys are (concatenated, decided by the user 2026-12-07).
+                .containsExactly("eventTerms{Boost=2}", "eventTerms{Boost=3}");
         assertThat(logged).noneSatisfy(line -> assertThat(line).contains(XsltGenerator.UNREAD_FIELD));
     }
 

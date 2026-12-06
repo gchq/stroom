@@ -183,6 +183,52 @@ class TestDataNames {
         assertThat(DataNaming.of(mapping).wrapperFields()).isEmpty();
     }
 
+    // Decided by the user 2026-12-07: a path's keys joined in the source's own key style, the whole-path fallback and
+    // a bracketed key's name too.
+    @Test
+    void aPathsKeysAreJoinedAsTheMappingsDataNameJoinSays() {
+        final DataNaming concatenated = new DataNaming(true, List.of(), List.of(), List.of("event"),
+                DataNameJoin.CONCATENATE);
+        final DataNaming dotted = new DataNaming(true, List.of(), List.of(), List.of("event"), DataNameJoin.DOT);
+
+        assertThat(DataNames.itemName("event.Item.Attachments", concatenated)).isEqualTo("ItemAttachments");
+        assertThat(DataNames.itemName("user.name", concatenated)).isEqualTo("userName");
+        assertThat(DataNames.fullName("event.Item.Attachments", concatenated)).isEqualTo("eventItemAttachments");
+        assertThat(DataNames.itemName("event._Version", concatenated)).isEqualTo("Version");
+        assertThat(DataNames.itemName("_meta.id", concatenated)).isEqualTo("metaId");
+        assertThat(DataNames.itemName("event.meta.@version", concatenated)).isEqualTo("metaVersion");
+        assertThat(DataNames.itemName("event.Item.Attachments", dotted)).isEqualTo("Item.Attachments");
+        assertThat(DataNames.fullName("event.Item.Attachments", dotted)).isEqualTo("event.Item.Attachments");
+        assertThat(DataNames.itemName("labels['app.kubernetes.io/name']", dotted))
+                .isEqualTo("labels.app.kubernetes.io_name");
+        assertThat(DataNames.itemName("labels['app.kubernetes.io/name']", concatenated))
+                .isEqualTo("labelsApp.kubernetes.io_name");
+        // A key alone is named as it is.
+        assertThat(DataNames.itemName("['log.level']", dotted)).isEqualTo("log.level");
+        // Every joined name is a name, no selector.
+        for (final String name : List.of("Item.Attachments", "labels.app.kubernetes.io_name", "ItemAttachments")) {
+            assertThat(DataNames.problem("EventDetail/View/Data", name, null)).as(name).isNull();
+        }
+        // Told apart by the whole path, joined alike.
+        assertThat(DataNames.itemNames(List.of("event.Id", "Id"), concatenated))
+                .containsEntry("event.Id", "eventId").containsEntry("Id", "Id");
+    }
+
+    @Test
+    void aMappingsDataNameJoinIsRead() {
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "json");
+        mapping.put("data_name_join", "concatenate");
+        mapping.put("events", List.of(Map.of("name", "a", "fields", List.of(
+                Map.of("path", "EventDetail/TypeId", "value", "A"),
+                Map.of("path", "EventDetail/Process/Action", "value", "Execute")), "data", List.of("user.name"))));
+
+        assertThat(DataNaming.of(mapping).join()).isEqualTo(DataNameJoin.CONCATENATE);
+        assertThat(dataNamesOf(TranslationMapping.fromJson(mapping))).containsExactly("userName");
+        mapping.remove("data_name_join");
+        assertThat(dataNamesOf(TranslationMapping.fromJson(mapping))).containsExactly("user_name");
+    }
+
     @Test
     void aFieldThatIsNoKeyOfJsonIsNamedAsBefore() {
         final DataNaming xmlInJson = new DataNaming(true, List.of("event"), List.of("event.payload"));

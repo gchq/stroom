@@ -33,7 +33,7 @@ import stroom.ai.impl.tools.draft.DetailCheck;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.draft.PairMatches;
 import stroom.ai.impl.tools.draft.SourceNotes;
-import stroom.ai.impl.tools.generation.DataNaming;
+import stroom.ai.impl.tools.generation.DataNameJoin;
 import stroom.ai.impl.tools.generation.MappingCompaction;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
@@ -59,10 +59,12 @@ import jakarta.inject.Provider;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -93,7 +95,6 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                               + "else.";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String CONTINUATION_LINES_ARG = "continuation_lines";
-    static final String WRAPPER_FIELDS_ARG = DataNaming.WRAPPER_FIELDS;
     /// The question put to the user when records carry stack traces.
     static final String TRACE_QUESTION = "Records carry stack traces. How much of each should its Event keep?";
     /// The answers, by the lines of each trace they keep (0: all of it).
@@ -195,9 +196,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                         .addStringProperty(ENVIRONMENT_ARG, "EventSource/System/Environment, if the user has said, "
                                                             + "e.g. Prod.")
                         .addBooleanProperty(USER_CHANGED_ARG, "True when the user has changed the system_name, "
-                                                              + "environment or long_values they gave earlier for "
-                                                              + "this build (the draft keeps what they first gave, "
-                                                              + "and refuses others).")
+                                                              + "environment, long_values or wrapper answer they "
+                                                              + "gave earlier for this build (the draft keeps what "
+                                                              + "they first gave, and refuses others).")
                         .addProperty(STREAM_IDS_ARG, BuildTranslationXsltTool.streamIdsSchema(SAMPLE_STREAMS))
                         .addProperty(SPLITTER_ARG, TranslationArgs.object("The Data Splitter spec the text is read "
                                                                           + "with (build_data_splitter's spec), "
@@ -243,13 +244,6 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                              + "type and length), as the user chose; recorded for "
                                                              + "the build (stepping and processing follow it); "
                                                              + "asked in a form when left out.")
-                        .addProperty(WRAPPER_FIELDS_ARG, stringArraySchema("JSON objects that only wrap the "
-                                                                           + "source's own fields, e.g. ['event']: "
-                                                                           + "their keys' Data are named from below "
-                                                                           + "them (event.a.b as a_b), as keys of "
-                                                                           + "JSON held as text are. Kept in the "
-                                                                           + "mapping; left out, the build's "
-                                                                           + "mapping's are kept ([] for none)."))
                         .addIntegerProperty(CONTINUATION_LINES_ARG, "Records with stack traces: the most lines of "
                                                                     + "each its Event keeps, as the user chose (0: "
                                                                     + "all of it); asked in a form when left out.")
@@ -356,19 +350,49 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 ? null
                 : buildRecords.get(), build);
         final DetailCheck detailCheck = detailCheck(context, build, sourceNotes, version);
-        final List<String> wrappers = wrapperFields(call, context, build);
+        // Objects only wrapping the source's own fields, as the user said for the build (asked below; user_changed
+        // asks again), and the build's join of a JSON path's keys into a Data Name (decided by the user 2026-12-07).
+        final boolean userChanged = ToolArgs.flag(call, USER_CHANGED_ARG);
+        final Map<String, Object> latest = build == null
+                ? null
+                : builds.latestMapping(context, build).orElse(null);
+        final Map<String, Boolean> keptWrappers = userChanged
+                ? Map.of()
+                : WrapperChoice.kept(build == null
+                        ? null
+                        : buildRecords.get(), build);
+        final List<String> wrappers = new ArrayList<>(userChanged
+                ? List.of()
+                : WrapperChoice.wrappers(keptWrappers, latest));
+        final DataNameJoin join = latest == null
+                ? null
+                : DataNameJoin.of(latest.get(DataNameJoin.KEY));
         final Map<String, Object> first = drafted(samples, call, draftName, system.environment(),
-                ChangeSides.withSides(sourceNotes, sides), detailCheck, splitter, forEach, wrappers);
+                ChangeSides.withSides(sourceNotes, sides), detailCheck, splitter, forEach, wrappers, join);
         final Map<String, String> answered = ChangeSides.ask(call, context, consent, NAME, build == null
                 ? null
                 : buildRecords.get(), build, first);
         final Map<String, String> all = new LinkedHashMap<>(sides);
         all.putAll(answered);
-        final Map<String, Object> result = answered.isEmpty()
+        final Set<String> wrappersAnswered = new LinkedHashSet<>(keptWrappers.keySet());
+        wrappersAnswered.addAll(wrappers);
+        final Optional<Map.Entry<String, Boolean>> wrapperAnswer = WrapperChoice.ask(call, context, consent, NAME,
+                build == null
+                        ? null
+                        : buildRecords.get(), build, first, wrappersAnswered);
+        wrapperAnswer.ifPresent(answer -> {
+            wrappersAnswered.add(answer.getKey());
+            if (answer.getValue()) {
+                wrappers.add(answer.getKey());
+            }
+        });
+        final boolean wrapped = wrapperAnswer.map(Map.Entry::getValue).orElse(false);
+        final Map<String, Object> result = answered.isEmpty() && !wrapped
                 ? first
                 : drafted(samples, call, draftName, system.environment(), ChangeSides.withSides(sourceNotes, all),
-                        detailCheck, splitter, forEach, wrappers);
+                        detailCheck, splitter, forEach, wrappers, join);
         ChangeSides.noted(result, sides);
+        WrapperChoice.noted(result, wrappersAnswered);
         DraftMapping.withSchemaSays(result, schemaSays(context, build, version));
         if (readWith != null) {
             result.put("read_with", "the build's Data Splitter '" + readWith + "'");
@@ -597,31 +621,14 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                         final DetailCheck detailCheck,
                                         final SplitterSpec splitter,
                                         final String forEach,
-                                        final List<String> wrappers) {
+                                        final List<String> wrappers,
+                                        final DataNameJoin join) {
         final String sourceName = NullSafe.string(rawArg(call, SOURCE_NAME_ARG));
         // Read already (from their streams, or taken from the call): never unescaped again.
         final Map<String, String> named = SampleTexts.asNamedSamples(SampleTexts.asRead(samples), null);
         return new LinkedHashMap<>(DraftMapping.draft(named, DraftMapping.records(named, splitter, forEach),
                 sourceName, systemName, environment, sourceNotes, detailCheck, PairMatches.create(),
-                SourceNotes.columnNames(sourceNotes), wrappers));
-    }
-
-    // The JSON objects the model marked as wrapping the source's own fields (decided by the user 2026-12-07): as
-    // given ([] for none), else the build's latest mapping's, so a redraft names the Data as the build does.
-    private List<String> wrapperFields(final ToolCall call, final ToolCallContext context, final String build) {
-        if (ToolArgs.raw(call, WRAPPER_FIELDS_ARG) != null) {
-            return ToolArgs.strings(call, WRAPPER_FIELDS_ARG).stream()
-                    .map(String::strip)
-                    .filter(wrapper -> !wrapper.isEmpty())
-                    .distinct()
-                    .toList();
-        }
-        if (build == null) {
-            return List.of();
-        }
-        return builds.latestMapping(context, build)
-                .map(mapping -> JsonValues.strings(mapping.get(WRAPPER_FIELDS_ARG)))
-                .orElse(List.of());
+                SourceNotes.columnNames(sourceNotes), wrappers, join));
     }
 
     // A build the user chose to start from an existing pipeline (copied, or described in place) is never drafted

@@ -8045,7 +8045,8 @@ records in the sample (severity, names, addresses kept), then takes what the cat
 * **TypeId** fixed: the event type's (Verb-Object), else the default (`TypeIds.defaultTypeId`).
 * **The vendor's code as Data**: every `equals`/`one_of` field of the way but the source type field, named as every
   route names a field's Data (`System/EventID` is `EventID`; a key of JSON by its path below the field holding the
-  JSON, underscored: `event.logger_name` is `logger_name`, `event.user.type` `user_type`), under the action
+  JSON, joined in the mapping's `data_name_join`: `event.logger_name` is `logger_name`, `event.user.type`
+  `user_type`), under the action
   element (`EventDetail/<Action>/Data`, Network's own child), so searching by the code still works. A field another
   event type tests for its code is still Data of this one's records; one a placement places (not `also_data`, nor
   converting the value) isn't Data too, the element holds it, a placement at a Data of EventSource included
@@ -8153,8 +8154,9 @@ Data Names never start with `_` (2026-12-02): Stroom's Elasticsearch indexing dr
 Data named from a source key such as `_index` is named `index` (`DataNames.dataName`; underscores only: `unnamed`; one
 made the same as another Data's of its element numbered `_2`, `_3`: `DataNames.inElement`), and a note lists the names
 changed (`DataNames.renamedNote`).
-A key of JSON's Data is named by its path below the field holding the JSON, its keys joined by underscores (decided by
-the user 2026-12-06; `DataNames.itemName(field, DataNaming)`): `event.elapsedMs`, `event` holding JSON (`json_fields`),
+A key of JSON's Data is named by its path below the field holding the JSON, its keys joined as the mapping's
+`data_name_join` says (below; underscores without it, as every mapping kept before 2026-12-07) (decided by the user
+2026-12-06; `DataNames.itemName(field, DataNaming)`): `event.elapsedMs`, `event` holding JSON (`json_fields`),
 is `elapsedMs`, `event.user.name` is `user_name`, `event._timestamp` is `timestamp`; a key of JSON held in a key of
 held JSON is named below the innermost holder (`event.original.details.scope` is `scope`); a JSON record's own key by
 its whole path (`user.name` is `user_name`). A bracketed key alone keeps its spelling (`['log.level']` is
@@ -8162,18 +8164,33 @@ its whole path (`user.name` is `user_name`). A bracketed key alone keeps its spe
 `labels_app.kubernetes.io_name`). One rule for every route writing a field as Data: a rule's `data` list, the
 catalogue's Data left over and `kept_as_data`, the catch-all, the vendor's code, a placement at a Data of
 EventSource, a list's Data group and a code a map loses (`MappedCodes`). Where two Data of one element of an event
-would be named alike, each key of JSON among them takes its whole path underscored (`event_user_name`;
+would be named alike, each key of JSON among them takes its whole path, joined the same way (`event_user_name`;
 `DataNames.apartInEvents` over the draft's rules with the common entries). A path into XML and a Data Splitter's field
 are named as before. A `data_name` given (a saved mapping's included) is kept as given.
+A path's keys are joined in the source's own key style (decided by the user 2026-12-07; `DataNameJoin.ofKeys`): the
+draft counts the records' distinct JSON keys (leading `_` and `@` left out) by style, TitleCase (an upper-case first
+letter and a lower-case one after it: `Workload`, `MailboxOwnerUPN`) and camelCase (`elapsedMs`) concatenated, a
+following key's first letter made upper case and each key otherwise as spelt (`Item`+`Attachments` is
+`ItemAttachments`, `user`+`name` `userName`), snake_case (`logger_name`) with underscores, dotted keys (`['log.level']`)
+with dots (`Item.Attachments`); a lower-case word (`id`), an upper-case one (`UPN`) or a key of no one style isn't
+counted; the join of more than half the counted keys, else underscores. Kept in the mapping as `data_name_join`
+(`concatenate` or `dot`; underscores leave it out); a redraft in a build takes the build's latest mapping's, so its
+names don't change (a mapping kept before it: underscores). A bracketed key's `/ @ [ ] ( ) *` are still underscores
+(`labels['app.kubernetes.io/name']` is `labels.app.kubernetes.io_name` dotted).
 An object that only wraps the source's own fields is named in the mapping's `wrapper_fields` (decided by the user
 2026-12-07, seen in chat 212: `event_Item_Attachments`): a key below it is named by its path below it, as below a field
-holding JSON as text (`event.Item.Attachments` is `Item_Attachments`, whole path `event_Item_Attachments` on a clash),
-the innermost of a wrapper and a `json_fields` holder winning; every other object keeps the whole path. Naming only,
-the keys read as any other key. `wrapper_fields=` (argument) marks them for the draft and is kept in its mapping; left
-out, the build's latest mapping's are kept (`[]` clears them); a wrapper with a value of its own, or holding none of the
-records' fields, or one of `json_fields`, is refused, nothing drafted. The draft never marks one: where one top-level
-object holds at least 3 and over half the records' fields, a note says it may be a wrapper and to draft again with
-`wrapper_fields=['<it>']`.
+holding JSON as text (`event.Item.Attachments` is `ItemAttachments` for TitleCase keys, whole path
+`eventItemAttachments` on a clash), the innermost of a wrapper and a `json_fields` holder winning; every other object
+keeps the whole path. Naming only, the keys read as any other key. The user marks one, not the model: where one
+top-level object (not JSON text) holds at least 3 and over half of the records' fields (`wrapper_candidate` in the
+draft), the draft asks in a form (`WrapperChoice`): "'event' holds N of the records' M fields. Does it only wrap the
+source's own fields? If so, its keys' Data are named from below it: <two keys named both ways>. The names become the
+index's field names, so they are hard to change after promotion." (Yes, recommended / No). The answer is kept with
+the build (`BuildRecords.rememberDraftChoice`, `wrapper_fields`), so a redraft doesn't ask again; `user_changed=true`
+asks again. Yes drafts again with the object in `wrapper_fields`. Without forms or a build, a note tells the agent to
+ask the user and, on a yes, to send `wrapper_fields` with `changes=`, which renames the Data the draft named (a
+`data_name` given otherwise kept; `MappingChanges`), and a later draft in the build keeps it. A kept wrapper the
+records hold no object of is left out.
 
 * **Returns** (`schema_check.unfilled` says when rules' action elements need parts the draft couldn't fill):
   `mapping`, `source_notes`, `splitter`, `format`, `records`, `kinds`, `notes`, `unmapped_fields`,
@@ -8394,8 +8411,9 @@ A rule's `data` list names each key of JSON by its path below the field holding 
 draft_translation_mapping names Data: `event.user.name` with `event` in `json_fields` is `user_name`); one whose name
 the rule's own Data of the action element already gives another field takes its whole path (`event_user_name`;
 `DataNames.dataListNames`, also where `changes` makes the list Data entries); the rule's own entries keep their names.
-A key below one of the mapping's `wrapper_fields` (2026-12-07) is named from below it the same way
-(`event.Item.Attachments` is `Item_Attachments`); a wrapper is refused when blank, one of `json_fields`, XML, no key of
+A key below one of the mapping's `wrapper_fields` (2026-12-07) is named from below it the same way, its keys joined as
+`data_name_join` says (`event.Item.Attachments` is `ItemAttachments` with `concatenate`); `data_name_join` is one of
+`underscore` (the default), `concatenate` or `dot`; a wrapper is refused when blank, one of `json_fields`, XML, no key of
 JSON, or a selector, and the sample check reports one with a value of its own or holding none of the records' fields.
 A code a map loses (`MappedCodes`) is named the same way.
 
