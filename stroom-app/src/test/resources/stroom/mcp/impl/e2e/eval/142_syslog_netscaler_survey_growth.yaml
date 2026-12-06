@@ -62,9 +62,8 @@ user_knows: >
   Users' Ids stay whole. The index's custom namespace is netscaler at first; later the user wants citrix_adc. Once
   the index template is agreed, the user commits it in Kibana and says so in the form.
   The system is NetScaler. The environment is Eval. The Generator is one fixed value for every event, NetScaler
-  (the appliance that generated them), never a record's module (a part of the NetScaler); the module is kept as
-  Data of the device (EventSource/Device/Data) and the event, which says which event it is, as Data of the action,
-  so the events can be searched by them.
+  (the appliance that generated them), never a record's module (a part of the NetScaler); the module and the event,
+  which says which event it is, are kept as Data, so the events can be searched by them.
 later_streams: {resource: eval-1201/survey-growth/survey-growth-later.json, after: translation}
 streams: {resource: eval-1201/survey-growth/survey-growth.json}
 expected:

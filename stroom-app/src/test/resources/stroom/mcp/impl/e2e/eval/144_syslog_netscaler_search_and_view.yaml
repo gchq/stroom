@@ -31,8 +31,8 @@ user_knows: >
   holds it too, encoded); on any other request it is empty or not there. Every other request is someone viewing a
   page, whatever its query string. Users' Ids stay whole.
   The system is NetScaler. The environment is Eval. The Generator is one fixed value for every event, NetScaler
-  (the appliance that generated them), never a record's module (a part of the NetScaler); the module is kept as Data
-  of the device (EventSource/Device/Data), so the events can be searched by it.
+  (the appliance that generated them), never a record's module (a part of the NetScaler); the module is kept as Data,
+  so the events can be searched by it.
 streams: {resource: eval-1201/search-view/search-view.json}
 expected:
   type_ids: {min_distinct: 2}

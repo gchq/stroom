@@ -28,7 +28,7 @@ user_knows: >
   class the logger again. The system is Ledger.
   The environment is Eval. The Generator is one fixed value for every event, Ledger application log (the log they
   come from), never a record's logger; the logger, which says what kind of record it is (with a request's
-  method), is kept as Data of the system (EventSource/System/Data), so the events can be searched by it.
+  method), is kept as Data, so the events can be searched by it.
 expected:
   # The event type catalogue: Verb-Object TypeIds (the vendor's code as Data), at least so many event types,
   # and, once catalogue_event_types confirms one, its checks.
