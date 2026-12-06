@@ -45,7 +45,8 @@ reference:
       - {path: EventTime/TimeCreated, field: time, time_format: 'yyyy-MM-dd HH:mm:ss,SSS', timezone: UTC}
       - {path: EventSource/System/Name, value: Billing Service}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: logger}
+      - {path: EventSource/Generator, value: Billing Service}
+      - {path: EventSource/System/Data, data_name: logger, field: logger}
       - {path: EventSource/Device/HostName, value: billing01}
       - {path: EventSource/User/Id, any_of: [user, failed_user, customer, admin]}
       # Not the Python server's reference, whose TypeId was the logger, the same class for logons, logoffs and

@@ -93,7 +93,8 @@ reference:
       - {path: EventTime/TimeCreated, field: fields.orig_rt, time_format: epoch_ns}
       - {path: EventSource/System/Name, value: ACME platform}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: event.logger_name}
+      - {path: EventSource/Generator, value: ACME platform}
+      - {path: EventSource/System/Data, data_name: logger_name, field: event.logger_name}
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventSource/User/Id, field: event.user}
       - {path: EventSource/Client/IPAddress, field: event.src_ip}

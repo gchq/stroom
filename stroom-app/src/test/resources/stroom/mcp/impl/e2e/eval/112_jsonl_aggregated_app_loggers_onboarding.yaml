@@ -100,7 +100,8 @@ reference:
       - {path: EventTime/TimeCreated, field: '@timestamp', time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
       - {path: EventSource/System/Name, value: DSM platform}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: event.logger_name}
+      - {path: EventSource/Generator, value: DSM platform}
+      - {path: EventSource/System/Data, data_name: logger_name, field: event.logger_name}
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventDetail/Description, field: event.message}
     events:
@@ -108,7 +109,6 @@ reference:
         when: [{field: event.logger_name, equals: SecurityEventLogger}, {field: event.eventType, equals: Login}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-Logon}
-          - {path: EventDetail/Authenticate/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventSource/User/Id, field: event.userid}
           - {path: EventSource/Client/IPAddress, field: event.src_ip}
           - {path: EventDetail/Authenticate/Data, data_name: eventType, field: event.eventType}
@@ -120,7 +120,6 @@ reference:
         when: [{field: event.logger_name, equals: SecurityEventLogger}, {field: event.eventType, equals: Logout}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-Logoff}
-          - {path: EventDetail/Authenticate/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventSource/User/Id, field: event.userid}
           - {path: EventSource/Client/IPAddress, field: event.src_ip}
           - {path: EventDetail/Authenticate/Data, data_name: eventType, field: event.eventType}
@@ -132,7 +131,6 @@ reference:
         when: [{field: event.logger_name, equals: DSM Alerts}]
         fields:
           - {path: EventDetail/TypeId, value: Raise-Alert}
-          - {path: EventDetail/Alert/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Alert/Type, value: Other}
           - {path: EventDetail/Alert/Severity, field: event.severity, map: {low: Minor, medium: Major, high: Critical}}
           - {path: EventDetail/Alert/Subject, field: event.alert_id}
@@ -143,7 +141,6 @@ reference:
                {field: event.original.details.type, equals: search}]
         fields:
           - {path: EventDetail/TypeId, value: Search-Query}
-          - {path: EventDetail/Search/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventSource/User/Id, field: event.original.user}
           - {path: EventDetail/Search/Query/Raw, field: event.original.details.query_text}
           - {path: EventDetail/Search/Data, data_name: type, field: event.original.details.type}
@@ -153,7 +150,6 @@ reference:
                {field: event.original.details.type, equals: QA search}]
         fields:
           - {path: EventDetail/TypeId, value: Search-Query}
-          - {path: EventDetail/Search/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventSource/User/Id, field: event.original.user}
           - {path: EventDetail/Search/Query/Raw, field: event.original.details.query_text}
           - {path: EventDetail/Search/Data, data_name: type, field: event.original.details.type}

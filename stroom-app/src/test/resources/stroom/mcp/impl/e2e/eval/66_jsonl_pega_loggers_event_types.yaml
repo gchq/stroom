@@ -46,7 +46,7 @@ expected:
     # Each of SecurityEventLogger's event types its own TypeId, and SOAPService's requests not its responses'.
   unknown_at_most: 0
   data:
-    - {name: logger_name, at: 'EventDetail/*'}
+    - {name: logger_name, at: 'EventSource/System'}
   catalogue: {catch_all_confirmed: true, no_overlaps: true,
               no_condition_on_source_type_field: true}
   source_types:
@@ -73,7 +73,8 @@ reference:
       - {path: EventTime/TimeCreated, field: time, time_format: epoch_ms}
       - {path: EventSource/System/Name, value: Pega Platform}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: event.logger_name}
+      - {path: EventSource/Generator, value: Pega Platform}
+      - {path: EventSource/System/Data, data_name: logger_name, field: event.logger_name}
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventSource/User/Id, field: event.userid}
       - {path: EventDetail/Description, field: event.message}
@@ -83,7 +84,6 @@ reference:
                {field: event.eventType, equals: Operator record change}]
         fields:
           - {path: EventDetail/TypeId, value: Update-Operator}
-          - {path: EventDetail/Update/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Update/Data, data_name: eventType, field: event.eventType}
           - {path: EventDetail/Update/After/User/Id, field: event.target}
       - name: access group change
@@ -91,7 +91,6 @@ reference:
                {field: event.eventType, equals: Access group change}]
         fields:
           - {path: EventDetail/TypeId, value: Update-AccessGroup}
-          - {path: EventDetail/Update/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Update/Data, data_name: eventType, field: event.eventType}
           - {path: EventDetail/Update/After/User/Id, field: event.target}
       - name: password change
@@ -99,7 +98,6 @@ reference:
                {field: event.eventType, equals: Password change}]
         fields:
           - {path: EventDetail/TypeId, value: Update-Password}
-          - {path: EventDetail/Update/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Update/Data, data_name: eventType, field: event.eventType}
           - {path: EventDetail/Update/After/User/Id, field: event.target}
       - name: ruleset unlock
@@ -107,7 +105,6 @@ reference:
                {field: event.eventType, equals: Ruleset unlock}]
         fields:
           - {path: EventDetail/TypeId, value: Unlock-Ruleset}
-          - {path: EventDetail/Update/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Update/Data, data_name: eventType, field: event.eventType}
           - {path: EventDetail/Update/After/Object/Type, value: Ruleset}
           - {path: EventDetail/Update/After/Object/Name, field: event.target}
@@ -118,7 +115,6 @@ reference:
                {field: event.message, matches: '^Response: .*<soapenv:Fault>'}]
         fields:
           - {path: EventDetail/TypeId, value: Process-SOAPFault}
-          - {path: EventDetail/Process/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Process/Action, value: Execute}
           - {path: EventDetail/Process/Type, value: Service}
           - {path: EventDetail/Process/Command, field: event.serviceMethod}
@@ -129,7 +125,6 @@ reference:
                {field: event.message, matches: '^Response: '}, {field: event.status, equals: Success}]
         fields:
           - {path: EventDetail/TypeId, value: Process-SOAPResponse}
-          - {path: EventDetail/Process/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Process/Data, data_name: status, field: event.status}
           - {path: EventDetail/Process/Action, value: Execute}
           - {path: EventDetail/Process/Type, value: Service}
@@ -140,7 +135,6 @@ reference:
                {field: event.message, matches: '^Request: '}]
         fields:
           - {path: EventDetail/TypeId, value: Process-SOAPRequest}
-          - {path: EventDetail/Process/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Process/Action, value: Execute}
           - {path: EventDetail/Process/Type, value: Service}
           - {path: EventDetail/Process/Command, field: event.serviceMethod}
@@ -149,7 +143,6 @@ reference:
         when: [{field: event.logger_name, equals: com.pega.pegarules.integration.engine.internal.services.rest.RESTServiceRequestProcessorImpl}]
         fields:
           - {path: EventDetail/TypeId, value: Process-RESTRequest}
-          - {path: EventDetail/Process/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Process/Action, value: Execute}
           - {path: EventDetail/Process/Type, value: Service}
           - {path: EventDetail/Process/Command, field: event.path}
@@ -159,7 +152,6 @@ reference:
         when: [{field: event.logger_name, equals: com.pega.pegarules.integration.engine.internal.client.http.HTTPClientConnectorRequestProcessor}]
         fields:
           - {path: EventDetail/TypeId, value: Process-ConnectREST}
-          - {path: EventDetail/Process/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Process/Action, value: Execute}
           - {path: EventDetail/Process/Type, value: Service}
           - {path: EventDetail/Process/Command, field: event.endpoint}
@@ -168,7 +160,6 @@ reference:
         when: [{field: event.logger_name, equals: com.pega.pegarules.integration.engine.internal.services.email.EmailListenerServiceImpl}]
         fields:
           - {path: EventDetail/TypeId, value: Process-EmailPoll}
-          - {path: EventDetail/Process/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Process/Action, value: Execute}
           - {path: EventDetail/Process/Type, value: Service}
           - {path: EventDetail/Process/Command, field: event.mailbox}
@@ -177,7 +168,6 @@ reference:
         when: [{field: event.logger_name, equals: com.pega.pegarules.session.internal.authentication.service.AuthenticationServiceProviderImpl}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-Logon}
-          - {path: EventDetail/Authenticate/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Authenticate/Action, value: Logon}
           - {path: EventDetail/Authenticate/User/Id, field: event.userid}
           - {path: EventDetail/Authenticate/Outcome/Success, field: event.outcome, map: {success: 'true', failure: 'false'}}
@@ -187,7 +177,6 @@ reference:
         when: [{field: event.logger_name, equals: com.pega.pegarules.session.internal.authorization.context.AuthorizationContextManagerImpl}]
         fields:
           - {path: EventDetail/TypeId, value: Authorise-Privilege}
-          - {path: EventDetail/Authorise/Data, data_name: logger_name, field: event.logger_name}
           - {path: EventDetail/Authorise/Action, value: Request}
           - {path: EventDetail/Authorise/User/Id, field: event.userid}
           - {path: EventDetail/Authorise/Outcome/Success, field: event.granted}

@@ -31,8 +31,8 @@ user_knows: >
   holds it too, encoded); on any other request it is empty or not there. Every other request is someone viewing a
   page, whatever its query string. Users' Ids stay whole.
   The system is NetScaler. The environment is Eval. The Generator is one fixed value for every event, NetScaler
-  (the appliance that generated them), never a record's module (a part of the NetScaler); the module is kept as Data,
-  so the events can be searched by it.
+  (the appliance that generated them), never a record's module (a part of the NetScaler); the module is kept as Data
+  of the device (EventSource/Device/Data), so the events can be searched by it.
 streams: {resource: eval-1201/search-view/search-view.json}
 expected:
   type_ids: {min_distinct: 2}
@@ -98,6 +98,7 @@ reference:
       - {path: EventSource/System/Name, value: NetScaler}
       - {path: EventSource/System/Environment, value: Eval}
       - {path: EventSource/Generator, value: NetScaler}
+      - {path: EventSource/Device/Data, data_name: Module, field: module}
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventSource/User/Id, field: user}
       - {path: EventSource/Client/IPAddress, field: client_ip}
@@ -110,7 +111,6 @@ reference:
           - {path: EventDetail/Description, value: A user searched an intranet site}
           - {path: EventDetail/Search/DataSources/DataSource, field: url_host}
           - {path: EventDetail/Search/Query/Raw, field: search_string}
-          - {path: EventDetail/Search/Data, data_name: Module, field: module}
           - {path: EventDetail/Search/Data, data_name: Event, field: event}
           - {path: EventDetail/Search/Data, data_name: HTTP_resource_accessed, field: url}
           - {path: EventDetail/Search/Data, data_name: Method, field: method}
@@ -131,7 +131,6 @@ reference:
           - {path: EventDetail/View/Resource/SessionId, field: session_id}
           - {path: EventDetail/View/Resource/HTTPMethod, field: method}
           - {path: EventDetail/View/Resource/ResponseCode, field: status}
-          - {path: EventDetail/View/Data, data_name: Module, field: module}
           - {path: EventDetail/View/Data, data_name: Event, field: event}
           - {path: EventDetail/View/Data, data_name: Response_size, field: response_size}
           - {path: EventDetail/View/Data, data_name: Context, field: context}

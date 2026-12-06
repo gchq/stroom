@@ -79,7 +79,8 @@ reference:
       - {path: EventTime/TimeCreated, field: line.@timestamp, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
       - {path: EventSource/System/Name, value: Workflow platform}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: line.logger_name}
+      - {path: EventSource/Generator, value: Workflow platform}
+      - {path: EventSource/System/Data, data_name: logger_name, field: line.logger_name}
       - {path: EventSource/Device/HostName, field: line.host}
       - {path: EventSource/User/Id, field: line.operator}
       - {path: EventDetail/Description, field: line.message}
@@ -88,7 +89,6 @@ reference:
         when: [{field: line.logger_name, equals: Activity_Rule.Operator_Login}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-Logon}
-          - {path: EventDetail/Authenticate/Data, data_name: logger_name, field: line.logger_name}
           - {path: EventSource/Client/IPAddress, field: line.client_ip}
           - {path: EventDetail/Authenticate/Action, value: Logon}
           - {path: EventDetail/Authenticate/User/Id, field: line.operator}
@@ -97,7 +97,6 @@ reference:
         when: [{field: line.logger_name, equals: Activity_Rule.Operator_Login_Failed}]
         fields:
           - {path: EventDetail/TypeId, value: Authenticate-FailedLogon}
-          - {path: EventDetail/Authenticate/Data, data_name: logger_name, field: line.logger_name}
           - {path: EventSource/Client/IPAddress, field: line.client_ip}
           - {path: EventDetail/Authenticate/Action, value: Logon}
           - {path: EventDetail/Authenticate/User/Id, field: line.operator}
@@ -107,7 +106,6 @@ reference:
         when: [{field: line.logger_name, equals: Activity_Rule.Role_Grant}]
         fields:
           - {path: EventDetail/TypeId, value: Authorise-RoleGrant}
-          - {path: EventDetail/Authorise/Data, data_name: logger_name, field: line.logger_name}
           - {path: EventDetail/Authorise/User/Id, field: line.target_user}
           - {path: EventDetail/Authorise/Action, value: Modify}
           - {path: EventDetail/Authorise/AddGroups/Group/Name, field: line.role}
@@ -118,7 +116,6 @@ reference:
           - {path: EventDetail/TypeId, value: Create-Case}
           - {path: EventDetail/Create/Object/Type, value: Case}
           - {path: EventDetail/Create/Object/Id, field: line.case_id}
-          - {path: EventDetail/Create/Data, data_name: logger_name, field: line.logger_name}
           - {path: EventDetail/Create/Data, data_name: case_type, field: line.case_type}
       - name: case_reassigned
         when: [{field: line.logger_name, equals: Activity_Rule.Case_Reassign}]
@@ -126,6 +123,5 @@ reference:
           - {path: EventDetail/TypeId, value: Update-CaseAssignment}
           - {path: EventDetail/Update/After/Object/Type, value: Case}
           - {path: EventDetail/Update/After/Object/Id, field: line.case_id}
-          - {path: EventDetail/Update/Data, data_name: logger_name, field: line.logger_name}
           - {path: EventDetail/Update/Data, data_name: from_operator, field: line.from_operator}
           - {path: EventDetail/Update/Data, data_name: to_operator, field: line.to_operator}

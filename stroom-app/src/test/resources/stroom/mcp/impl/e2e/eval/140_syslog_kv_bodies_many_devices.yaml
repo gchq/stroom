@@ -166,7 +166,7 @@ reference:
           - {path: EventDetail/Authenticate/Outcome/Success, value: "true"}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Authenticate/Data, data_name: Code, field: ns_code}
@@ -190,7 +190,7 @@ reference:
           - {path: EventDetail/Authenticate/User/Id, field: ns_session_user}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Authenticate/Data, data_name: Code, field: ns_code}
@@ -231,7 +231,7 @@ reference:
           - {path: EventDetail/Network/Close/Destination/Port, field: ns_destination_port}
           - {path: EventDetail/Network/Close/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Network/Close/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Network/Close/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Network/Close/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Network/Close/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Network/Close/Data, data_name: Code, field: ns_code}
@@ -266,7 +266,7 @@ reference:
           - {path: EventDetail/Network/Close/Destination/Port, field: ns_destination_port}
           - {path: EventDetail/Network/Close/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Network/Close/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Network/Close/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Network/Close/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Network/Close/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Network/Close/Data, data_name: Code, field: ns_code}
@@ -293,7 +293,7 @@ reference:
           - {path: EventDetail/View/Resource/URL, field: ns_http_resource_accessed}
           - {path: EventDetail/View/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/View/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/View/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/View/Data, data_name: event, field: ns_event}
           - {path: EventDetail/View/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/View/Data, data_name: Code, field: ns_code}
@@ -320,7 +320,7 @@ reference:
           - {path: EventDetail/Network/Open/Destination/Application, field: ns_applicationname}
           - {path: EventDetail/Network/Open/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Network/Open/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Network/Open/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Network/Open/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Network/Open/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Network/Open/Data, data_name: Code, field: ns_code}
@@ -344,7 +344,7 @@ reference:
           - {path: EventDetail/Network/Close/Destination/Port, field: ns_destination_port}
           - {path: EventDetail/Network/Close/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Network/Close/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Network/Close/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Network/Close/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Network/Close/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Network/Close/Data, data_name: Code, field: ns_code}
@@ -374,7 +374,7 @@ reference:
           - {path: EventDetail/Create/Object/Id, field: tsd_session_id}
           - {path: EventDetail/Create/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Create/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Create/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Create/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Create/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Create/Data, data_name: Code, field: ns_code}
@@ -397,7 +397,7 @@ reference:
           - {path: EventDetail/Network/Open/Destination/Device/HostName, field: tsd_sta_server}
           - {path: EventDetail/Network/Open/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Network/Open/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Network/Open/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Network/Open/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Network/Open/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Network/Open/Data, data_name: Code, field: ns_code}
@@ -419,7 +419,7 @@ reference:
           - {path: EventDetail/Authenticate/User/Id, field: ns_trace_user}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Authenticate/Data, data_name: Code, field: ns_code}
@@ -444,7 +444,7 @@ reference:
           - {path: EventDetail/Authenticate/Outcome/Description, field: ns_failure_reason}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: Partition, field: ns_partition}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: SequenceNumber, field: ns_record_id}
           - {path: EventDetail/Authenticate/Data, data_name: Code, field: ns_code}
@@ -812,7 +812,7 @@ reference:
           - {path: EventDetail/Authenticate/Data, data_name: pid, field: pid}
           - {path: EventDetail/Authenticate/Data, data_name: level, field: app_level}
           - {path: EventDetail/Authenticate/Data, data_name: thread, field: app_thread}
-          - {path: EventDetail/Authenticate/Data, data_name: logger, field: app_logger}
+          - {path: EventSource/System/Data, data_name: logger, field: app_logger}
           - {path: EventDetail/Authenticate/Data, data_name: action, field: au_action}
           - {path: EventDetail/Authenticate/Data, data_name: result, field: au_result}
           - {path: EventDetail/Authenticate/Data, data_name: detail, field: au_detail}
@@ -830,7 +830,7 @@ reference:
           - {path: EventDetail/Authenticate/Data, data_name: pid, field: pid}
           - {path: EventDetail/Authenticate/Data, data_name: level, field: app_level}
           - {path: EventDetail/Authenticate/Data, data_name: thread, field: app_thread}
-          - {path: EventDetail/Authenticate/Data, data_name: logger, field: app_logger}
+          - {path: EventSource/System/Data, data_name: logger, field: app_logger}
           - {path: EventDetail/Authenticate/Data, data_name: action, field: au_action}
           - {path: EventDetail/Authenticate/Data, data_name: result, field: au_result}
           - {path: EventDetail/Authenticate/Data, data_name: detail, field: au_detail}
@@ -846,7 +846,7 @@ reference:
           - {path: EventDetail/Export/Data, data_name: pid, field: pid}
           - {path: EventDetail/Export/Data, data_name: level, field: app_level}
           - {path: EventDetail/Export/Data, data_name: thread, field: app_thread}
-          - {path: EventDetail/Export/Data, data_name: logger, field: app_logger}
+          - {path: EventSource/System/Data, data_name: logger, field: app_logger}
           - {path: EventDetail/Export/Data, data_name: action, field: au_action}
           - {path: EventDetail/Export/Data, data_name: result, field: au_result}
           - {path: EventDetail/Export/Data, data_name: detail, field: au_detail}
@@ -864,7 +864,7 @@ reference:
           - {path: EventDetail/Approval/Data, data_name: pid, field: pid}
           - {path: EventDetail/Approval/Data, data_name: level, field: app_level}
           - {path: EventDetail/Approval/Data, data_name: thread, field: app_thread}
-          - {path: EventDetail/Approval/Data, data_name: logger, field: app_logger}
+          - {path: EventSource/System/Data, data_name: logger, field: app_logger}
           - {path: EventDetail/Approval/Data, data_name: action, field: au_action}
           - {path: EventDetail/Approval/Data, data_name: result, field: au_result}
           - {path: EventDetail/Approval/Data, data_name: detail, field: au_detail}
@@ -884,7 +884,7 @@ reference:
           - {path: EventDetail/View/Data, data_name: pid, field: pid}
           - {path: EventDetail/View/Data, data_name: level, field: app_level}
           - {path: EventDetail/View/Data, data_name: thread, field: app_thread}
-          - {path: EventDetail/View/Data, data_name: logger, field: app_logger}
+          - {path: EventSource/System/Data, data_name: logger, field: app_logger}
           - {path: EventDetail/View/Data, data_name: durationMs, field: rq_json.durationMs}
       - name: request_post
         when: [{field: rq_json.method, equals: POST}]
@@ -901,7 +901,7 @@ reference:
           - {path: EventDetail/Update/Data, data_name: pid, field: pid}
           - {path: EventDetail/Update/Data, data_name: level, field: app_level}
           - {path: EventDetail/Update/Data, data_name: thread, field: app_thread}
-          - {path: EventDetail/Update/Data, data_name: logger, field: app_logger}
+          - {path: EventSource/System/Data, data_name: logger, field: app_logger}
           - {path: EventDetail/Update/Data, data_name: durationMs, field: rq_json.durationMs}
       - name: portal_search
         # An access log line with a query string: its pairs read one by one (tag twice), decoded.

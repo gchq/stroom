@@ -330,7 +330,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
@@ -357,7 +357,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
@@ -397,7 +397,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
@@ -419,7 +419,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/Network/Close/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/Network/Close/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/Network/Close/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Network/Close/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Network/Close/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Network/Close/Data, data_name: partition, field: ns_partition}
@@ -456,7 +456,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/Network/Open/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/Network/Open/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/Network/Open/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Network/Open/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Network/Open/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Network/Open/Data, data_name: partition, field: ns_partition}
@@ -482,7 +482,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/View/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/View/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/View/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/View/Data, data_name: event, field: ns_event}
           - {path: EventDetail/View/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/View/Data, data_name: partition, field: ns_partition}
@@ -506,7 +506,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/Process/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/Process/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/Process/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Process/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Process/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Process/Data, data_name: partition, field: ns_partition}
@@ -534,7 +534,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}
@@ -561,7 +561,7 @@ reference:
           - {path: EventSource/Device/IPAddress, field: HostIP}
           - {path: EventDetail/Authenticate/Data, data_name: Facility, field: Facility}
           - {path: EventDetail/Authenticate/Data, data_name: SeverityLevel, field: SeverityLevel}
-          - {path: EventDetail/Authenticate/Data, data_name: module, field: ns_module}
+          - {path: EventSource/Device/Data, data_name: module, field: ns_module}
           - {path: EventDetail/Authenticate/Data, data_name: event, field: ns_event}
           - {path: EventDetail/Authenticate/Data, data_name: PPE, field: ns_ppe}
           - {path: EventDetail/Authenticate/Data, data_name: partition, field: ns_partition}

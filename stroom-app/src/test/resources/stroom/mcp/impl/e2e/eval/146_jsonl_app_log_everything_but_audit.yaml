@@ -63,6 +63,7 @@ reference:
       - {path: EventSource/System/Name, value: Acme Billing}
       - {path: EventSource/System/Environment, value: Eval}
       - {path: EventSource/Generator, value: acme-billing}
+      - {path: EventSource/System/Data, data_name: logger, field: logger}
       - {path: EventSource/Device/HostName, field: host}
       - {path: EventDetail/Description, field: message}
     events:
@@ -74,7 +75,6 @@ reference:
           - {path: EventSource/Client/IPAddress, field: client_ip}
           - {path: EventDetail/Authenticate/Action, value: Logon}
           - {path: EventDetail/Authenticate/User/Id, field: user}
-          - {path: EventDetail/Authenticate/Data, data_name: logger, field: logger}
           - {path: EventDetail/Authenticate/Data, data_name: level, field: level}
           - {path: EventDetail/Authenticate/Data, data_name: thread, field: thread}
       - name: logoff
@@ -85,7 +85,6 @@ reference:
           - {path: EventSource/Client/IPAddress, field: client_ip}
           - {path: EventDetail/Authenticate/Action, value: Logoff}
           - {path: EventDetail/Authenticate/User/Id, field: user}
-          - {path: EventDetail/Authenticate/Data, data_name: logger, field: logger}
           - {path: EventDetail/Authenticate/Data, data_name: level, field: level}
           - {path: EventDetail/Authenticate/Data, data_name: thread, field: thread}
       - name: export
@@ -95,7 +94,6 @@ reference:
           - {path: EventSource/User/Id, field: user}
           - {path: EventSource/Client/IPAddress, field: client_ip}
           - {path: EventDetail/Export/Source/File/Name, field: file}
-          - {path: EventDetail/Export/Data, data_name: logger, field: logger}
           - {path: EventDetail/Export/Data, data_name: level, field: level}
           - {path: EventDetail/Export/Data, data_name: thread, field: thread}
       # Every other logger's record: the audit logger's left out by its own test, negated.
@@ -105,6 +103,5 @@ reference:
           - {path: EventDetail/TypeId, value: Alert-ApplicationMessage}
           - {path: EventDetail/Alert/Type, value: Other}
           - {path: EventDetail/Alert/Severity, field: level, map: {ERROR: Major, WARN: Minor}, default: Info}
-          - {path: EventDetail/Alert/Data, data_name: logger, field: logger}
           - {path: EventDetail/Alert/Data, data_name: level, field: level}
           - {path: EventDetail/Alert/Data, data_name: thread, field: thread}
