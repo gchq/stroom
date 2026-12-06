@@ -235,6 +235,22 @@ class TestEvalScore {
         assertThat(EvalGenericChecks.related("_name", "name")).isTrue();
     }
 
+    // Decided by the user 2026-12-07: a key of JSON's path joined in the source's key style, TitleCase and camelCase
+    // keys concatenated, dotted keys with dots.
+    @Test
+    void aKeyOfJsonsConcatenatedOrDottedPathAndItsLastKeysAreOneField() {
+        assertThat(EvalGenericChecks.related("eventMailboxOwnerUPN", "MailboxOwnerUPN")).isTrue();
+        assertThat(EvalGenericChecks.related("sourceIpAddress", "ipAddress")).isTrue();
+        assertThat(EvalGenericChecks.related("ItemAttachments", "Attachments")).isTrue();
+        assertThat(EvalGenericChecks.related("Item.Attachments", "Attachments")).isTrue();
+        assertThat(EvalGenericChecks.related("AUID", "ID")).isFalse();
+        assertThat(EvalGenericChecks.related("username", "name")).isFalse();
+        assertThat(EvalScore.namedAfter("ItemAttachments", "event.Item.Attachments")).isTrue();
+        assertThat(EvalScore.namedAfter("eventItemAttachments", "event.Item.Attachments")).isTrue();
+        assertThat(EvalScore.namedAfter("Item.Attachments", "event.Item.Attachments")).isTrue();
+        assertThat(EvalScore.namedAfter("itemAttachments", "event.item.attachments")).isTrue();
+    }
+
     @Test
     void aDataIsNamedAfterAFieldByItsLastSegmentOrItsUnderscoredPath() {
         assertThat(EvalScore.namedAfter("eventType", "event.eventType")).isTrue();

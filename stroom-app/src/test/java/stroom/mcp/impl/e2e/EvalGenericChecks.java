@@ -253,7 +253,8 @@ final class EvalGenericChecks {
     // Whether two Names are one source node's: the same name without case, separators or a numbered copy's suffix
     // (`EventID` and `event_id`, `src` and `src_2`); a path or selector whose last name is the other, a plain name
     // (`ad.policyname` and `policyname`, `Data[@Name='IpAddress']` and `IpAddress`), a key of JSON's underscored path
-    // among them (`initiatedBy_user_userPrincipalName` and `userPrincipalName`); two selectors of one name; or two
+    // among them (`initiatedBy_user_userPrincipalName` and `userPrincipalName`), or its concatenated path
+    // (`eventMailboxOwnerUPN` and `MailboxOwnerUPN`); two selectors of one name; or two
     // paths to one node, a `//` standing for any steps (`event.EventData//Data` and `event.EventData/EventData/Data`),
     // not two nodes of one name (`System/Channel` and `RenderingInfo/Channel`). Distinct names that merely hold one
     // another (auditd's `AUID` and `ID`) are not one node's.
@@ -280,7 +281,23 @@ final class EvalGenericChecks {
         if (bPath) {
             return plain(lastName(other)).equals(a);
         }
-        return underscoredPathOf(name, other) || underscoredPathOf(other, name);
+        return underscoredPathOf(name, other) || underscoredPathOf(other, name)
+               || concatenatedPathOf(name, other) || concatenatedPathOf(other, name);
+    }
+
+    // Whether a Name is a key of JSON's concatenated path whose last keys spell the other Name, its first letter made
+    // upper case (`eventMailboxOwnerUPN` and `MailboxOwnerUPN`, `sourceIpAddress` and `ipAddress`): a path's keys are
+    // joined in the source's key style, TitleCase and camelCase keys concatenated (decided by the user 2026-12-07). The
+    // other Name starts a new word of the path (after a lower-case letter or a digit), so `AUID` doesn't hold `ID`.
+    private static boolean concatenatedPathOf(final String path, final String name) {
+        final String whole = path.strip();
+        final String part = name.strip();
+        if (part.isEmpty() || whole.length() <= part.length()) {
+            return false;
+        }
+        final String capitalised = Character.toUpperCase(part.charAt(0)) + part.substring(1);
+        final char before = whole.charAt(whole.length() - part.length() - 1);
+        return whole.endsWith(capitalised) && (Character.isLowerCase(before) || Character.isDigit(before));
     }
 
     // Whether a Name is a key of JSON's underscored path whose last keys spell the other Name as it is
@@ -304,7 +321,8 @@ final class EvalGenericChecks {
             return false;
         }
         final boolean pathAndPlainName = PATH_SHAPED.matcher(name).find() != PATH_SHAPED.matcher(other).find()
-                                         || underscoredPathOf(name, other) || underscoredPathOf(other, name);
+                                         || underscoredPathOf(name, other) || underscoredPathOf(other, name)
+                                         || concatenatedPathOf(name, other) || concatenatedPathOf(other, name);
         return !pathAndPlainName || parents.stream().anyMatch(otherParents::contains);
     }
 
