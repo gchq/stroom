@@ -79,7 +79,7 @@ reference:
       - {path: EventTime/TimeCreated, field: line.@timestamp, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSX"}
       - {path: EventSource/System/Name, value: Workflow platform}
       - {path: EventSource/System/Environment, value: Eval}
-      - {path: EventSource/Generator, field: line.logger_name}
+      - {path: EventSource/Generator, value: Workflow platform}
       - {path: EventSource/Device/HostName, field: line.host}
       - {path: EventSource/User/Id, field: line.operator}
       - {path: EventDetail/Description, field: line.message}
