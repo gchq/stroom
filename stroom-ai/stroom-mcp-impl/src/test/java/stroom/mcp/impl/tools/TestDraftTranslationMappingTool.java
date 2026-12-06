@@ -302,7 +302,7 @@ class TestDraftTranslationMappingTool {
 
     // Chat 212 (2026-12-07): whether an object only wraps the source's own fields is the user's to say, in the
     // draft's form (decided by the user 2026-12-07); the answer is kept with the build, so a redraft doesn't ask again,
-    // and user_changed asks again.
+    // not even one with user_changed.
     @Test
     void theUserSaysInAFormWhetherAnObjectOnlyWrapsAndTheBuildKeepsTheAnswer() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
@@ -329,15 +329,14 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(again.get("mapping"))).contains("wrapper_fields=[event]",
                 "data_name=ItemAttachments");
 
-        world.answers.put("'event' holds", WrapperChoice.no("event"));
-        final Map<String, Object> changed = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
-                "user_changed", true));
-        assertThat(world.asked).filteredOn(question -> question.startsWith("'event' holds")).hasSize(1);
-        assertThat(String.valueOf(changed.get("mapping"))).doesNotContain("wrapper_fields")
-                .contains("data_name=eventItemAttachments");
+        // Chat 214 (2026-12-07): a redraft with user_changed for the System Name asked the wrapper form again. The
+        // answer stands: user_changed is for system_name, environment and long_values.
         world.asked.clear();
-        world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+        final Map<String, Object> renamed = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
+                "system_name", "Acme", "user_changed", true));
         assertThat(world.asked).noneMatch(question -> question.startsWith("'event' holds"));
+        assertThat(String.valueOf(renamed.get("mapping"))).contains("wrapper_fields=[event]",
+                "data_name=ItemAttachments");
     }
 
     // With no form to ask in, the draft's note tells the agent to ask, and to send wrapper_fields with changes=.

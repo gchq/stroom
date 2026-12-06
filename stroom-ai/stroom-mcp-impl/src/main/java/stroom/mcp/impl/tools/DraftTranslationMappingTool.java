@@ -196,7 +196,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                         .addStringProperty(ENVIRONMENT_ARG, "EventSource/System/Environment, if the user has said, "
                                                             + "e.g. Prod.")
                         .addBooleanProperty(USER_CHANGED_ARG, "True when the user has changed the system_name, "
-                                                              + "environment, long_values or wrapper answer they "
+                                                              + "environment or long_values they "
                                                               + "gave earlier for this build (the draft keeps what "
                                                               + "they first gave, and refuses others).")
                         .addProperty(STREAM_IDS_ARG, BuildTranslationXsltTool.streamIdsSchema(SAMPLE_STREAMS))
@@ -350,20 +350,17 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                 ? null
                 : buildRecords.get(), build);
         final DetailCheck detailCheck = detailCheck(context, build, sourceNotes, version);
-        // Objects only wrapping the source's own fields, as the user said for the build (asked below; user_changed
-        // asks again), and the build's join of a JSON path's keys into a Data Name (decided by the user 2026-12-07).
-        final boolean userChanged = ToolArgs.flag(call, USER_CHANGED_ARG);
+        // Objects only wrapping the source's own fields, as the user said for the build (asked below, once: not
+        // again on user_changed, which is for system_name, environment and long_values; seen in chat 214, a redraft
+        // for the System Names asked it again), and the build's join of a JSON path's keys into a Data Name (decided
+        // by the user 2026-12-07).
         final Map<String, Object> latest = build == null
                 ? null
                 : builds.latestMapping(context, build).orElse(null);
-        final Map<String, Boolean> keptWrappers = userChanged
-                ? Map.of()
-                : WrapperChoice.kept(build == null
-                        ? null
-                        : buildRecords.get(), build);
-        final List<String> wrappers = new ArrayList<>(userChanged
-                ? List.of()
-                : WrapperChoice.wrappers(keptWrappers, latest));
+        final Map<String, Boolean> keptWrappers = WrapperChoice.kept(build == null
+                ? null
+                : buildRecords.get(), build);
+        final List<String> wrappers = new ArrayList<>(WrapperChoice.wrappers(keptWrappers, latest));
         final DataNameJoin join = latest == null
                 ? null
                 : DataNameJoin.of(latest.get(DataNameJoin.KEY));

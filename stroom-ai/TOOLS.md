@@ -8186,8 +8186,8 @@ top-level object (not JSON text) holds at least 3 and over half of the records' 
 draft), the draft asks in a form (`WrapperChoice`): "'event' holds N of the records' M fields. Does it only wrap the
 source's own fields? If so, its keys' Data are named from below it: <two keys named both ways>. The names become the
 index's field names, so they are hard to change after promotion." (Yes, recommended / No). The answer is kept with
-the build (`BuildRecords.rememberDraftChoice`, `wrapper_fields`), so a redraft doesn't ask again; `user_changed=true`
-asks again. Yes drafts again with the object in `wrapper_fields`. Without forms or a build, a note tells the agent to
+the build (`BuildRecords.rememberDraftChoice`, `wrapper_fields`), so a redraft doesn't ask again, not even one with
+`user_changed=true` (that is for system_name, environment and long_values; 2026-12-07, chat 214). Yes drafts again with the object in `wrapper_fields`. Without forms or a build, a note tells the agent to
 ask the user and, on a yes, to send `wrapper_fields` with `changes=`, which renames the Data the draft named (a
 `data_name` given otherwise kept; `MappingChanges`), and a later draft in the build keeps it. A kept wrapper the
 records hold no object of is left out.

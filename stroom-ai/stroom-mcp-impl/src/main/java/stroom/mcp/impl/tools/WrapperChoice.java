@@ -39,7 +39,8 @@ import java.util.Set;
 /// say, never the model's. Where the draft finds one object holding most of the records' fields
 /// ([DraftMapping#WRAPPER_CANDIDATE]), in a build with forms it asks the user, showing two of its keys named both
 /// ways; the answer is kept in the build's record ([BuildRecords#rememberDraftChoice], as the old/new list sides are),
-/// so a redraft doesn't ask again, and `user_changed=true` asks again. Yes keeps the object in the mapping's
+/// so a redraft doesn't ask again, not even one with `user_changed=true` (seen in chat 214: a redraft for
+/// the System Names asked it again). Yes keeps the object in the mapping's
 /// `wrapper_fields`, its keys' Data named from below it. Without forms, or a build, the draft's note tells the agent
 /// to ask, and to send `wrapper_fields` with `changes=` on a yes.
 final class WrapperChoice {
