@@ -252,7 +252,8 @@ final class EvalGenericChecks {
 
     // Whether two Names are one source node's: the same name without case, separators or a numbered copy's suffix
     // (`EventID` and `event_id`, `src` and `src_2`); a path or selector whose last name is the other, a plain name
-    // (`ad.policyname` and `policyname`, `Data[@Name='IpAddress']` and `IpAddress`); two selectors of one name; or two
+    // (`ad.policyname` and `policyname`, `Data[@Name='IpAddress']` and `IpAddress`), a key of JSON's underscored path
+    // among them (`initiatedBy_user_userPrincipalName` and `userPrincipalName`); two selectors of one name; or two
     // paths to one node, a `//` standing for any steps (`event.EventData//Data` and `event.EventData/EventData/Data`),
     // not two nodes of one name (`System/Channel` and `RenderingInfo/Channel`). Distinct names that merely hold one
     // another (auditd's `AUID` and `ID`) are not one node's.
@@ -276,7 +277,20 @@ final class EvalGenericChecks {
         if (aPath) {
             return plain(lastName(name)).equals(b);
         }
-        return bPath && plain(lastName(other)).equals(a);
+        if (bPath) {
+            return plain(lastName(other)).equals(a);
+        }
+        return underscoredPathOf(name, other) || underscoredPathOf(other, name);
+    }
+
+    // Whether a Name is a key of JSON's underscored path whose last keys spell the other Name as it is
+    // (`initiatedBy_user_userPrincipalName` and `userPrincipalName`): a key of JSON's Data is named by its path below
+    // the field holding the JSON, its keys joined by underscores (decided by the user 2026-12-06), so the underscores
+    // stand where a path's dots stood.
+    private static boolean underscoredPathOf(final String path, final String name) {
+        final String plainName = name.strip();
+        return !plainName.isEmpty() && path.strip().length() > plainName.length() + 1
+               && path.strip().endsWith("_" + plainName);
     }
 
     // Whether two Data Names, written in the elements given, read one source field: related Names ([#related]),
@@ -289,7 +303,8 @@ final class EvalGenericChecks {
         if (!related(name, other)) {
             return false;
         }
-        final boolean pathAndPlainName = PATH_SHAPED.matcher(name).find() != PATH_SHAPED.matcher(other).find();
+        final boolean pathAndPlainName = PATH_SHAPED.matcher(name).find() != PATH_SHAPED.matcher(other).find()
+                                         || underscoredPathOf(name, other) || underscoredPathOf(other, name);
         return !pathAndPlainName || parents.stream().anyMatch(otherParents::contains);
     }
 

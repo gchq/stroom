@@ -887,16 +887,15 @@ final class EvalScore {
         return held;
     }
 
-    // Whether an event holds, for each of the selector's fields, a Data element named after the field (the last
-    // segment of either name, any case, its punctuation left out: `event.eventType` is `eventType`) with the value:
-    // the vendor's code, as every event type's rule writes it.
+    // Whether an event holds, for each of the selector's fields, a Data element named after the field ([#namedAfter])
+    // with the value: the vendor's code, as every event type's rule writes it.
     private static boolean matches(final Element event, final Map<String, Object> selector) {
         final NodeList data = event.getElementsByTagNameNS(EVT, "Data");
         for (final Map.Entry<String, Object> entry : selector.entrySet()) {
             boolean found = false;
             for (int i = 0; i < data.getLength() && !found; i++) {
                 final Element element = (Element) data.item(i);
-                found = fieldName(element.getAttribute("Name")).equals(fieldName(entry.getKey()))
+                found = namedAfter(element.getAttribute("Name"), entry.getKey())
                         && String.valueOf(entry.getValue()).equals(element.getAttribute("Value"));
             }
             if (!found) {
@@ -904,6 +903,30 @@ final class EvalScore {
             }
         }
         return true;
+    }
+
+    /// Whether a Data Name is named after a field, any case, punctuation left out: the Name's last segment (after a
+    /// ., /, > or @) is the field's last segment (`eventType` of `event.eventType`), or its last segments joined, as a
+    /// key of JSON's Data is named by its path below the field holding the JSON, underscored (decided by the user
+    /// 2026-12-06: `user_type` of `event.user.type`, `event_user_type` told apart by its whole path).
+    ///
+    /// @param dataName A Data element's Name.
+    /// @param field    A field, as a selector names it.
+    /// @return True if the Data is named after the field.
+    static boolean namedAfter(final String dataName, final String field) {
+        final String name = fieldName(dataName);
+        if (name.isEmpty()) {
+            return false;
+        }
+        final String[] segments = field.split("[./>@]");
+        String joined = "";
+        for (int i = segments.length - 1; i >= 0; i--) {
+            joined = segments[i] + joined;
+            if (fieldName(joined).equals(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // A field's name, compared: its last segment (after a ., /, > or @), lower case, letters and digits only.

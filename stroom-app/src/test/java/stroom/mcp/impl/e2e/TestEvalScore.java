@@ -211,6 +211,43 @@ class TestEvalScore {
     }
 
     @Test
+    void aKeyOfJsonsUnderscoredPathAndItsLastKeyAreOneFieldOnlyInOneElement() {
+        // Data Names of keys of JSON are their paths underscored (decided by the user 2026-12-06): case 76's shape
+        // with the record's path named so.
+        final String selfAdded = event(TIME, "<TypeId>Add-GroupMember</TypeId><Authorise><Action>Modify</Action>"
+                                             + "<Group><Id>g-1</Id>"
+                                             + "<Data Name=\"userPrincipalName\" Value=\"kate.jones@example.org\"/>"
+                                             + "</Group>"
+                                             + "<Data Name=\"initiatedBy_user_userPrincipalName\""
+                                             + " Value=\"kate.jones@example.org\"/>"
+                                             + "</Authorise>");
+        final String siblings = event(TIME, "<TypeId>Add-GroupMember</TypeId><Authorise><Action>Modify</Action>"
+                                            + "<Data Name=\"userPrincipalName\" Value=\"kate.jones@example.org\"/>"
+                                            + "<Data Name=\"initiatedBy_user_userPrincipalName\""
+                                            + " Value=\"kate.jones@example.org\"/>"
+                                            + "</Authorise>");
+
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(selfAdded)))).isEmpty();
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(siblings)))).containsExactly(
+                "Add-GroupMember: userPrincipalName and initiatedBy_user_userPrincipalName = kate.jones@example.org");
+        assertThat(EvalGenericChecks.related("user_name", "name")).isTrue();
+        assertThat(EvalGenericChecks.related("username", "name")).isFalse();
+        assertThat(EvalGenericChecks.related("_name", "name")).isTrue();
+    }
+
+    @Test
+    void aDataIsNamedAfterAFieldByItsLastSegmentOrItsUnderscoredPath() {
+        assertThat(EvalScore.namedAfter("eventType", "event.eventType")).isTrue();
+        assertThat(EvalScore.namedAfter("event.eventType", "event.eventType")).isTrue();
+        assertThat(EvalScore.namedAfter("user_type", "event.user.type")).isTrue();
+        assertThat(EvalScore.namedAfter("event_user_type", "event.user.type")).isTrue();
+        assertThat(EvalScore.namedAfter("type", "event.user.type")).isTrue();
+        assertThat(EvalScore.namedAfter("EventID", "System/EventID")).isTrue();
+        assertThat(EvalScore.namedAfter("user", "event.user.type")).isFalse();
+        assertThat(EvalScore.namedAfter("kind", "event.user.type")).isFalse();
+    }
+
+    @Test
     void markupsAttributesInATextAreNotPairsButPairsInItsTextAre() {
         // Case 133: EventData's XML held as text, its xmlns and Data Names read as pairs left unread; case 143: an
         // HTML body's attributes, raw and escaped.
