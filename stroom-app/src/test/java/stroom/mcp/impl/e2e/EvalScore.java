@@ -313,7 +313,9 @@ final class EvalScore {
                         ? "not every"
                         : "no") + " event has Data '" + data.get("name") + "'" + (data.containsKey("value")
                         ? " = '" + data.get("value") + "'"
-                        : "") + " under " + data.get("at"));
+                        : "") + " under " + data.get("at") + (data.get("or_path") == null
+                        ? ""
+                        : " or at " + data.get("or_path")));
             }
         }
         // Values placed in their own element and not repeated as Data (a query text in Query/Raw, say).
@@ -3708,11 +3710,13 @@ final class EvalScore {
     }
 
     // data_held: every event (or, with every: false, some event) has a Data element of that Name, with a value
-    // (or that value), directly under the element at.
+    // (or that value), directly under the element at. With or_path, an element at that path (alternatives split by
+    // '|') whose own text is the value (or, with no value, isn't empty) counts as well: the value placed by name in
+    // a typed element instead of a Data.
     private static boolean dataHeld(final List<Element> events, final Map<String, Object> spec) {
         final List<Boolean> found = new ArrayList<>();
         for (final Element event : events) {
-            boolean held = false;
+            boolean held = spec.get("or_path") != null && elementHolds(event, (String) spec.get("or_path"), spec);
             for (final String alternative : ((String) spec.get("at")).split("\\|")) {
                 for (final Element node : find(event, alternative)) {
                     for (final Element data : named(node, "Data")) {
@@ -3732,6 +3736,22 @@ final class EvalScore {
         return !found.isEmpty() && (every
                 ? found.stream().allMatch(Boolean::booleanValue)
                 : found.stream().anyMatch(Boolean::booleanValue));
+    }
+
+    // Whether an element at the path (alternatives split by '|') has the data spec's value as its own text, or,
+    // with no value, any text.
+    private static boolean elementHolds(final Element event, final String path, final Map<String, Object> spec) {
+        for (final String alternative : path.split("\\|")) {
+            for (final Element node : find(event, alternative)) {
+                final String text = directText(node).strip();
+                if (spec.containsKey("value")
+                        ? Objects.equals(String.valueOf(spec.get("value")), text)
+                        : !text.isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     // ElementPath's findall of a path of event-logging elements, step by step: * is any one of them.

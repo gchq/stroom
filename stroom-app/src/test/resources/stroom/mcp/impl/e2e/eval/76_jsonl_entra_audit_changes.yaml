@@ -38,11 +38,13 @@ expected:
   # JSON text kept whole, or the property names typed: in none.
   forbidden_texts: ['["Sam T"]', '["Sam Taylor"]', '[true]', '[false]']
   data:
-    # The other properties are Data of the object, named by the property, each side's value.
+    # The other properties are Data of the object, named by the property, each side's value. AccountEnabled may
+    # instead be placed by name in the object's State ("Any state information about the object"; the by-name rule of
+    # 2026-11-23, decided by the user 2026-12-06).
     - {at: "EventDetail/Update/Before/User|EventDetail/Update/Before/Object", name: AccountEnabled, value: 'true',
-       every: false}
+       or_path: "EventDetail/Update/Before/User/State|EventDetail/Update/Before/Object/State", every: false}
     - {at: "EventDetail/Update/After/User|EventDetail/Update/After/Object", name: AccountEnabled, value: 'false',
-       every: false}
+       or_path: "EventDetail/Update/After/User/State|EventDetail/Update/After/Object/State", every: false}
     - {at: "EventDetail/Update/After/User|EventDetail/Update/After/Object", name: JobTitle, every: false}
   typed:
     - select: {text: Update user}

@@ -187,6 +187,30 @@ class TestEvalScore {
     }
 
     @Test
+    void aRepeatedItemsFieldHoldingTheValueOfAPathOfTheRecordIsNotItWrittenTwice() {
+        // Case 76 (Sonnet, 2026-12-06): an actor adding themselves to a group, their id read from the record's
+        // initiatedBy.user.userPrincipalName at the action, and from the target's own userPrincipalName in the
+        // target's element: two source fields.
+        final String selfAdded = event(TIME, "<TypeId>Add-GroupMember</TypeId><Authorise><Action>Modify</Action>"
+                                             + "<Group><Id>g-1</Id>"
+                                             + "<Data Name=\"userPrincipalName\" Value=\"kate.jones@example.org\"/>"
+                                             + "</Group>"
+                                             + "<Data Name=\"initiatedBy.user.userPrincipalName\""
+                                             + " Value=\"kate.jones@example.org\"/>"
+                                             + "</Authorise>");
+        // The same path and its last name side by side in one element: one field read twice.
+        final String siblings = event(TIME, "<TypeId>Add-GroupMember</TypeId><Authorise><Action>Modify</Action>"
+                                            + "<Data Name=\"userPrincipalName\" Value=\"kate.jones@example.org\"/>"
+                                            + "<Data Name=\"initiatedBy.user.userPrincipalName\""
+                                            + " Value=\"kate.jones@example.org\"/>"
+                                            + "</Authorise>");
+
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(selfAdded)))).isEmpty();
+        assertThat(EvalGenericChecks.valuesWrittenTwice(EvalScore.parsedEvents(List.of(siblings)))).containsExactly(
+                "Add-GroupMember: userPrincipalName and initiatedBy.user.userPrincipalName = kate.jones@example.org");
+    }
+
+    @Test
     void markupsAttributesInATextAreNotPairsButPairsInItsTextAre() {
         // Case 133: EventData's XML held as text, its xmlns and Data Names read as pairs left unread; case 143: an
         // HTML body's attributes, raw and escaped.
@@ -500,6 +524,33 @@ class TestEvalScore {
                 .containsExactly("not every event has Data 'gateway' under EventDetail/Authenticate");
         assertThat(problems(List.of(elsewhere), List.of(LOGON)))
                 .containsExactly("not every event has Data 'gateway' under EventDetail/Authenticate/User");
+    }
+
+    @Test
+    void dataOrItsValuePlacedByNameInATypedElementIsHeld() {
+        // Case 76 (2026-12-06): AccountEnabled's old value as Data of the user, or placed by name in its State.
+        final Map<String, Object> enabled = Map.of("name", "AccountEnabled", "value", "true",
+                "at", "EventDetail/Update/Before/User|EventDetail/Update/Before/Object",
+                "or_path", "EventDetail/Update/Before/User/State|EventDetail/Update/Before/Object/State",
+                "every", false);
+        final String asData = event(TIME, "<TypeId>Disable-Account</TypeId><Update><Before><User><Id>sam</Id>"
+                                          + "<Data Name=\"AccountEnabled\" Value=\"true\"/></User></Before>"
+                                          + "<After><User><Id>sam</Id></User></After></Update>");
+        final String inState = event(TIME, "<TypeId>Disable-Account</TypeId><Update><Before><Object><Id>sam</Id>"
+                                           + "<State>true</State></Object></Before>"
+                                           + "<After><User><Id>sam</Id></User></After></Update>");
+        // Neither: the State another value, the Data elsewhere, the right State under After.
+        final String neither = event(TIME, "<TypeId>Disable-Account</TypeId><Update><Before><User><Id>sam</Id>"
+                                           + "<State>false</State></User></Before>"
+                                           + "<After><User><Id>sam</Id><State>true</State></User></After>"
+                                           + "<Data Name=\"AccountEnabled\" Value=\"true\"/></Update>");
+
+        assertThat(problems(List.of(enabled), List.of(asData))).isEmpty();
+        assertThat(problems(List.of(enabled), List.of(inState))).isEmpty();
+        assertThat(problems(List.of(enabled), List.of(neither))).containsExactly(
+                "no event has Data 'AccountEnabled' = 'true' under EventDetail/Update/Before/User"
+                + "|EventDetail/Update/Before/Object or at EventDetail/Update/Before/User/State"
+                + "|EventDetail/Update/Before/Object/State");
     }
 
     @Test

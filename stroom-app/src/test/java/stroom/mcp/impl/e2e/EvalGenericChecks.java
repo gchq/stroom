@@ -112,29 +112,34 @@ final class EvalGenericChecks {
     /// Values written as Data under two different Names in one event: the same value (not a short or common one)
     /// where the Names are one source node's ([#related]: `EventID` and `event_id`; `src` and `src_2`; a selector and
     /// its alias). Two Names that are two nodes holding the same value (`System/Channel` and
-    /// `RenderingInfo/Channel`, `ItemName` and `DatasetName`) aren't the value read twice, however long it is.
+    /// `RenderingInfo/Channel`, `ItemName` and `DatasetName`) aren't the value read twice, however long it is. A
+    /// path and a plain name that is its last step are one node only where both Data sit in one element: a plain
+    /// name in an element of its own (a repeated item's, the item's `userPrincipalName` in its `Group`) is that
+    /// item's field, not the record's path beside the action (`initiatedBy.user.userPrincipalName`) — case 76's
+    /// actor adding themselves to a group.
     ///
     /// @param events The events.
     /// @return Each fault, `<TypeId>: <Name> and <Name> = <value>`, each once, in the order found.
     static List<String> valuesWrittenTwice(final List<Element> events) {
         final Set<String> found = new LinkedHashSet<>();
         for (final Element event : events) {
-            final Map<String, List<String>> namesByValue = new LinkedHashMap<>();
+            // Each value's Names, each with the elements holding a Data of that Name and value.
+            final Map<String, Map<String, Set<Node>>> namesByValue = new LinkedHashMap<>();
             for (final Element data : dataElements(event)) {
                 final String value = data.getAttribute("Value").strip();
                 if (value.length() < SHORTEST_VALUE || TRIVIAL.matcher(value).matches()) {
                     continue;
                 }
-                final List<String> names = namesByValue.computeIfAbsent(value, key -> new ArrayList<>());
-                final String name = data.getAttribute("Name");
-                if (!names.contains(name)) {
-                    names.add(name);
-                }
+                namesByValue.computeIfAbsent(value, key -> new LinkedHashMap<>())
+                        .computeIfAbsent(data.getAttribute("Name"), key -> new LinkedHashSet<>())
+                        .add(data.getParentNode());
             }
-            namesByValue.forEach((value, names) -> {
+            namesByValue.forEach((value, parentsByName) -> {
+                final List<String> names = List.copyOf(parentsByName.keySet());
                 for (int i = 0; i < names.size(); i++) {
                     for (int j = i + 1; j < names.size(); j++) {
-                        if (related(names.get(i), names.get(j))) {
+                        if (oneSourceField(names.get(i), parentsByName.get(names.get(i)),
+                                names.get(j), parentsByName.get(names.get(j)))) {
                             found.add(typeId(event) + ": " + names.get(i) + " and " + names.get(j) + " = "
                                       + shortened(value));
                         }
@@ -272,6 +277,20 @@ final class EvalGenericChecks {
             return plain(lastName(name)).equals(b);
         }
         return bPath && plain(lastName(other)).equals(a);
+    }
+
+    // Whether two Data Names, written in the elements given, read one source field: related Names ([#related]),
+    // where a path and a plain name (its last step) share an element. A plain name written in an element of its own
+    // is read from that element's item, so it is not the path's node.
+    private static boolean oneSourceField(final String name,
+                                          final Set<Node> parents,
+                                          final String other,
+                                          final Set<Node> otherParents) {
+        if (!related(name, other)) {
+            return false;
+        }
+        final boolean pathAndPlainName = PATH_SHAPED.matcher(name).find() != PATH_SHAPED.matcher(other).find();
+        return !pathAndPlainName || parents.stream().anyMatch(otherParents::contains);
     }
 
     // Whether two paths' steps reach one node: one's steps, a `//` (an empty step) standing for any number of
