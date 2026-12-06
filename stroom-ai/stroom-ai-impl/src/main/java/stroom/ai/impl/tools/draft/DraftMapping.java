@@ -251,6 +251,10 @@ public final class DraftMapping {
     private static final String EXTRACT = "extract";
     private static final String DATA_NAME = "data_name";
     private static final String GENERATOR = "EventSource/Generator";
+    // Where a code naming the component that wrote the record belongs (decided by the user 2026-12-06): it says
+    // where the record came from, not what happened. The agent places it; the draft keeps it as the action's Data.
+    static final String COMPONENT_HOME = "A component's name (a logger's class) belongs in EventSource/System/Data, "
+                                         + "an appliance's module in EventSource/Device/Data, not the action's Data.";
     // Values naming what emitted the events: Generator's.
     private static final GeneratorValues.Verdict GENERATOR_NAMES = GeneratorValues.Verdict.NAMES;
     private static final String EVENTS = "events";
@@ -2880,13 +2884,17 @@ public final class DraftMapping {
                 final List<String> held = values.get(name);
                 // A field of addresses (a firewall's source) is plainly no Generator: nothing to say.
                 if (!fits.test(name) && !(!held.isEmpty() && addresses(held))) {
+                    final GeneratorValues.Verdict verdict = generatorVerdict(name);
                     notes.add(ToolText.repr(name) + " would be " + GENERATOR + " by its name, but "
-                              + generatorVerdict(name).why() + (held.isEmpty()
+                              + verdict.why() + (held.isEmpty()
                             ? ""
                             : " (e.g. " + ToolText.repr(held.getFirst()) + ")")
                               + ": not drafted there. Generator is what emitted the event (an application, a "
                               + "service, an OS component), and may differ per record; if no field names it, it "
-                              + "is a constant, so ask the user what writes these events.");
+                              + "is a constant, so ask the user what writes these events."
+                              + (verdict == GeneratorValues.Verdict.COMPONENT_PATHS
+                            ? " " + COMPONENT_HOME
+                            : ""));
                 }
             }
             final List<String> fitting = candidates.stream().filter(fits).toList();

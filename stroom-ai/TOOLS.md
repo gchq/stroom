@@ -5907,7 +5907,10 @@ the catalogue is never sent whole. `change` gives only the keys that change. An 
 below `event_detail`, or (2026-11-22) from `EventSource/`, e.g. `{path: "EventSource/Client/Name", field:
 "event.ClientInfoString"}`, written in the event type's rule, not in common, with `field`, a constant `value`, `any_of`, `join`, an `xpath` or a `lookup` (2026-11-22: an
 element the schema requires is often read by an xpath, e.g. a value out of an array of name/value pairs; `data_name`
-and `data_parent` stay refused), or (2026-11-23) a `pair` of a name/value list read by its name, `{path:
+and `data_parent` stay refused; 2026-12-06: a Data of an element of EventSource the build's schema gives one,
+`EventSource/System/Data` or `EventSource/Device/Data` in 4.1.0 (3.5.2's System has none: `EventSource/Data`), for
+one `field`, the Data named after it as the vendor's code is, any value, not refused for a Data the common entries
+write there; a constant, a Data inside a Data or a path the schema lacks refused), or (2026-11-23) a `pair` of a name/value list read by its name, `{path:
 "Configuration/Name", pair: {list: "event.Parameters", name: "Name"}}` (the list told by shape, `NameValueLists`;
 the tool fills the items' `name_key` and `value_key` from the sample, reads the list where the generator reads it
 (2026-12-02, `ListItems`: the JSON input's, the XML input's, or JSON or XML a field holds, a held column's array of
@@ -7849,8 +7852,10 @@ a host put in Device/Name, which the note named first); a field for
 EventSource/Generator, which the schema requires, only when it is named as one might be (`FieldHomes.GENERATOR_NAMES`:
 the home's names, a record's source or provider) and its values read as the names of what generated the events
 (`GeneratorValues`, 2026-12-02: words, not numbers, ids, addresses, times or paths; few for the records; not
-classes' paths, components inside an application such as a logger's class; other dotted names, a service's address,
-unclear; never the source type field), so a Windows
+classes' paths, components inside an application such as a logger's class, whose note ends saying a component's name
+belongs in EventSource/System/Data and an appliance's module in EventSource/Device/Data, not the action's Data
+(`DraftMapping.COMPONENT_HOME`, 2026-12-06; the draft still writes it as the action's Data, the agent places it);
+other dotted names, a service's address, unclear; never the source type field), so a Windows
 event's `Source`, a provider's `System/Provider/@Name` or a syslog `ProcessName` varies per record; one named so whose
 values don't fit, or more than one that fits, is said in a note and the constant stands; and only when it is filled
 in the sample records of every catalogued event type, else the constant stands and a note names the event types
@@ -8021,7 +8026,10 @@ records in the sample (severity, names, addresses kept), then takes what the cat
   field's last segment (`System/EventID` is `EventID`; a bracketed key's last key as written), under the action
   element (`EventDetail/<Action>/Data`, Network's own child), so searching by the code still works. A field another
   event type tests for its code is still Data of this one's records; one a placement places (not `also_data`, nor
-  converting the value) isn't Data too, the element holds it.
+  converting the value) isn't Data too, the element holds it, a placement at a Data of EventSource included
+  (2026-12-06: a logger's class at `EventSource/System/Data`, an appliance's module at `EventSource/Device/Data`, the
+  agent's choice; written there alone, in the rule, beside any other Data at that path); one written at
+  EventSource/Generator isn't either. Event codes (what happened: an EventID, a logid) stay the action's Data.
 * **Description**: the record's own message, alone, where the records carry one; else the event type's description
   (the vendor documentation's text, or the agent's) as fixed text.
 * The action element's Action and outcome, who acted (a field naming a person, not an address), the type's

@@ -410,15 +410,31 @@ final class PlacementCheck {
                 return;
             }
         }
+        if (placement.eventSourceData()) {
+            // A Data of an element of EventSource (a logger's name at EventSource/System/Data): one field kept there,
+            // any value (decided by the user 2026-12-06).
+            final String problem = sourceDataProblem(placement);
+            if (problem != null) {
+                problems.add(said + ": " + problem);
+                return;
+            }
+        }
         final String form = formProblem(completed(placement), detail);
         if (form != null) {
             problems.add(said + ": " + form);
             return;
         }
         final Map<String, Child> leaves = new LinkedHashMap<>();
-        for (final String path : source
-                ? placement.writesFromRoot(detail)
-                : placement.writes(detail)) {
+        // A Data in EventSource is checked above; it takes any value.
+        final List<String> paths;
+        if (placement.eventSourceData()) {
+            paths = List.of();
+        } else if (source) {
+            paths = placement.writesFromRoot(detail);
+        } else {
+            paths = placement.writes(detail);
+        }
+        for (final String path : paths) {
             final String problem = pathProblem(base, path, leaves);
             if (problem != null) {
                 problems.add(said + ": " + problem);
@@ -528,6 +544,28 @@ final class PlacementCheck {
         } catch (final IllegalArgumentException e) {
             return e.getMessage();
         }
+    }
+
+    // Why a placement at a Data of an element of EventSource isn't one; null when it is: the schema gives that
+    // element a Data (EventSource/System/Data in 4.1.0, not 3.5.2), and it reads one field of the records, the Data
+    // named after it.
+    private String sourceDataProblem(final Placement placement) {
+        final String path = placement.path();
+        final List<Child> chain;
+        try {
+            chain = schema.resolve(path);
+        } catch (final IllegalArgumentException e) {
+            return e.getMessage();
+        }
+        if (chain.stream().limit(chain.size() - 1).anyMatch(child -> DATA.equals(child.name()))) {
+            return path + " is inside a Data: place the field at the Data of an element of EventSource (e.g. "
+                   + "EventSource/System/Data)";
+        }
+        if (placement.field() == null) {
+            return "a Data in EventSource keeps one field of the records, named after it: give field (and no value, "
+                   + "xpath, lookup, pair or change)";
+        }
+        return null;
     }
 
     // A path below the base (the action element's, or the root for EventSource's) the schema has, to a leaf, not

@@ -135,6 +135,8 @@ class TestDraftGenerator extends DraftFixtures {
         assertThat(common(draft).get(GENERATOR)).containsEntry("value", "Windows").doesNotContainKey("field");
         assertThat(notes(draft)).anyMatch(note -> note.startsWith("'ProcessName' would be " + GENERATOR
                                                                   + " by its name, but"));
+        // Its values are no component's names: nothing said of where one belongs.
+        assertThat(notes(draft)).noneMatch(note -> note.contains(DraftMapping.COMPONENT_HOME));
     }
 
     @Test
@@ -157,8 +159,13 @@ class TestDraftGenerator extends DraftFixtures {
 
         assertThat(common(draft).get(GENERATOR)).containsEntry("value", "Ledger").doesNotContainKey("field");
         assertThat(notes(draft)).anyMatch(note -> note.startsWith("'logger' would be " + GENERATOR + " by its name")
-                                                  && note.contains("classes' paths"));
+                                                  && note.contains("classes' paths")
+                                                  && note.endsWith(DraftMapping.COMPONENT_HOME));
+        // Decided by the user 2026-12-06: the note says where a component's name belongs; the agent places it
+        // there, and the draft's own default stays Data of the action element.
+        assertThat(DraftMapping.COMPONENT_HOME).contains("EventSource/System/Data", "EventSource/Device/Data");
         assertThat(rules(draft).values()).allSatisfy(rule -> assertThat(dataNames(rule)).contains("logger"));
+
     }
 
     @Test

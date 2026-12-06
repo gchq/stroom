@@ -326,6 +326,20 @@ final class CatalogueTranslation {
         return dataNames.getOrDefault(field, DataNames.itemName(field));
     }
 
+    // Whether a field is a key of JSON (the JSON input's, or JSON a field holds): its dots separate keys.
+    private boolean jsonKeys(final String field) {
+        return "json".equals(mapping.get("input"))
+               || MappingFacts.heldJsonField(JsonValues.strings(mapping.get("json_fields")), field) != null;
+    }
+
+    // What an entry writes: its path, and a Data's name with it (several Data share a path).
+    private static String writtenKey(final Map<String, Object> entry) {
+        final String path = ToolText.str(entry.get(PATH));
+        return entry.get(DATA_NAME) == null
+                ? path
+                : path + "[" + entry.get(DATA_NAME) + "]";
+    }
+
     static String vendorCodeName(final String fieldName, final boolean jsonKeys) {
         return VendorCode.dataName(fieldName, jsonKeys);
     }
@@ -695,9 +709,7 @@ final class CatalogueTranslation {
                 read.add(code);
                 continue;
             }
-            final String dataName = vendorCodeName(code, "json".equals(mapping.get("input"))
-                                                          || MappingFacts.heldJsonField(
-                    JsonValues.strings(mapping.get("json_fields")), code) != null);
+            final String dataName = vendorCodeName(code, jsonKeys(code));
             fields.removeIf(field -> code.equals(field.get(FIELD)) && JsonValues.truthy(field.get(DATA_NAME))
                                      && ToolText.str(field.get(PATH)).endsWith("/Data"));
             fields.add(entry(PATH, prefix + "Data", DATA_NAME, dataName, FIELD, code));
@@ -814,7 +826,7 @@ final class CatalogueTranslation {
             if (!placement.inEventSource() && placement.pathBelow(detail) == null) {
                 continue;
             }
-            if (placement.inEventSource() && placement.writesFromRoot(detail).stream()
+            if (placement.inEventSource() && !placement.eventSourceData() && placement.writesFromRoot(detail).stream()
                     .anyMatch(commonPaths::contains)) {
                 // The common entries write it for every event (the catalogue's check refuses such a placement).
                 unread.add(typeId + ": placement '" + placement.path() + "' is written by the common entries for "
@@ -846,15 +858,22 @@ final class CatalogueTranslation {
             if (entries.size() > 1 && otherSidePlaced(type, keyed, detail)) {
                 entries.removeIf(entry -> !keyed.fullPath(detail).equals(entry.get(PATH)));
             }
+            if (keyed.eventSourceData()) {
+                // A Data of an element of EventSource (a logger's name at EventSource/System/Data, decided by the
+                // user 2026-12-06): named as the vendor's code is, after the field's last segment.
+                final String dataName = vendorCodeName(keyed.field(), jsonKeys(keyed.field()));
+                entries.forEach(entry -> entry.put(DATA_NAME, dataName));
+            }
+            // What it writes: an element by its path, a Data by its path and name (another Data there is kept).
             final Set<String> paths = new HashSet<>();
-            entries.forEach(entry -> paths.add(ToolText.str(entry.get(PATH))));
+            entries.forEach(entry -> paths.add(writtenKey(entry)));
             // What it reads, an xpath's fields too (seen in testing: a key of JSON held in a field, placed by an
             // xpath, kept as Data as well).
             final Set<String> inputs = placement.reads(heldJson());
             // Another placement of the same field is kept: a field may be typed in two places.
             fields.removeIf(existing -> {
                 final String path = ToolText.str(existing.get(PATH));
-                return paths.contains(path)
+                return paths.contains(writtenKey(existing))
                        || !written.contains(existing) && path.startsWith(prefix)
                           && existing.get(FIELD) instanceof final String read && inputs.contains(read)
                           && !(keepsData(placement) && path.endsWith("/Data"));

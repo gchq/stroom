@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.catalogue;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.ModelReader;
 import stroom.ai.impl.tools.generation.XPathFieldReads;
 
@@ -47,7 +48,9 @@ import java.util.Set;
 /// snapshots); `also_data: true` keeps the field as Data too.
 /// The agent places a field from what it knows of the source; nothing matches field names to schema names. A path
 /// starting `EventSource/` (2026-11-22: `EventSource/Client/Name` for a field naming the client application) is
-/// written by the event type's rule in its EventSource, checked the same way.
+/// written by the event type's rule in its EventSource, checked the same way. One there may be a Data the schema
+/// gives an element of EventSource (2026-12-06: `EventSource/System/Data` for a logger's name, a code naming the
+/// component that wrote the record), reading one field, the Data named after it ([#eventSourceData()]).
 ///
 /// @param entry The entry as given (its path below the action element, or from `EventDetail/<element>/`).
 public record Placement(Map<String, Object> entry) {
@@ -203,6 +206,12 @@ public record Placement(Map<String, Object> entry) {
     /// type's rule there, not below its action element.
     public boolean inEventSource() {
         return path().startsWith(EVENT_SOURCE);
+    }
+
+    /// @return True if it writes a Data of an element of EventSource (`EventSource/System/Data`), not a group: its
+    /// field kept there, named after it, rather than as Data of the action element (decided by the user 2026-12-06).
+    public boolean eventSourceData() {
+        return inEventSource() && !group() && path().endsWith("/Data");
     }
 
     /// @param detail The event type's action element, e.g. `Send` or `Network/Permit`.
@@ -434,6 +443,10 @@ public record Placement(Map<String, Object> entry) {
         out.remove(ALSO_DATA);
         if (!snapshots()) {
             out.put(PATH, fullPath(detail));
+            if (eventSourceData() && field() != null) {
+                // Named after its field, as the translation names Data; the translation may name it its own way.
+                out.put("data_name", DataNames.itemName(field()));
+            }
             return List.of(out);
         }
         if (group()) {

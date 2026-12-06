@@ -1091,6 +1091,37 @@ class TestCatalogueTranslation extends DraftFixtures {
                 .containsOnlyOnce("evt");
     }
 
+    // Decided by the user 2026-12-06: a code naming the component that wrote the record (a logger's class) placed
+    // at EventSource/System/Data is kept there, named after its field, with no Data copy at the action element.
+    @Test
+    void aVendorCodePlacedAtADataOfEventSourceIsKeptThereAlone() {
+        final Map<String, Object> placed = type("Authenticate-Logon", "Logon", "Authenticate", "Logon", null,
+                way(eq("evt", "4624")));
+        placed.put("placements", List.of(Map.of("path", "EventSource/System/Data", "field", "evt"),
+                Map.of("path", "EventSource/Device/Data", "field", "src")));
+        final Map<String, Object> rule = rules(draft(CODES, notes(List.of(placed), true))).get("authenticate_logon");
+        final List<Map<String, Object>> entries = JsonValues.maps(rule.get("fields"));
+
+        // Two Data in EventSource, neither taking the other's place.
+        assertThat(entries).filteredOn(entry -> "EventSource/System/Data".equals(entry.get("path")))
+                .singleElement()
+                .satisfies(entry -> assertThat(entry).containsEntry("data_name", "evt").containsEntry("field", "evt"));
+        assertThat(entries).filteredOn(entry -> "EventSource/Device/Data".equals(entry.get("path")))
+                .singleElement()
+                .satisfies(entry -> assertThat(entry).containsEntry("data_name", "src").containsEntry("field", "src"));
+        assertThat(entries).filteredOn(entry -> ToolText.str(entry.get("path")).startsWith("EventDetail/"))
+                .noneMatch(entry -> "evt".equals(entry.get("field")) || "src".equals(entry.get("field")));
+        assertThat(dataNames(rule)).containsOnlyOnce("evt", "src");
+
+        // The translation writes them.
+        final Map<String, Object> mapping = mappingOf(draft(CODES, notes(List.of(placed), true)));
+        final List<Object> common = new ArrayList<>(JsonValues.listOrEmpty(mapping.get("common")));
+        common.add(Map.of("path", "EventSource/Device/HostName", "field", "host"));
+        mapping.put("common", common);
+        final XsltGenerator.Generated generated = generate(mapping);
+        assertThat(generated.problems()).as("generates").isEmpty();
+    }
+
     @Test
     void aLaterWayIsNamedByWhatTellsItApartElseByItsNumber() {
         final Map<String, Object> draft = draft(searches(), notes(List.of(type("SearchQuery", "Search", "Search",

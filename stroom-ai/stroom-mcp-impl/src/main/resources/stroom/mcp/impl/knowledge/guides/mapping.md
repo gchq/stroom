@@ -78,7 +78,9 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
 - **Placements**: where the event type's fields go in the schema, from what you know of the source: each a mapping
   fields entry (An entry, below) whose `path` is below `event_detail` (`Email/Subject`, `After/Object/Name`,
   `Source/User/EmailAddress`), or in EventSource from `EventSource/` (`EventSource/Client/Name` for a field naming
-  the client application; not an element the common entries already write), with `field`, a constant `value`, an `xpath` or a `lookup` (not `data_name`), and the
+  the client application; not an element the common entries already write; a code naming the component that wrote
+  the record, a logger's class, at `EventSource/System/Data`, an appliance's module at `EventSource/Device/Data`,
+  where a code saying what happened stays the action's Data), with `field`, a constant `value`, an `xpath` or a `lookup` (not `data_name`), and the
   entry's conversions (`transform`,
   `time_format`, `timezone`, `map`, `default`, `repeat`); a list goes to an element that repeats with `for_each`
   (Groups, below), e.g. `{path: "Email/To", for_each: {array: "Recipients"}, fields: [{path: "EmailAddress", item:
@@ -98,7 +100,7 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
   Authorise), one side's value is a `pair` with `value_key` the new value's key. The objects under an action element are Email, File, Folder, Group, User, Configuration, Object, Chat,
   GroupChat, Document...: `read_document type=XMLSchema element=EventDetail/<element>` lists them. The draft writes
   each as a typed entry of the event type's rule; every field no placement takes is kept as Data, each field once
-  (`also_data: true` keeps a placed one as Data too; the vendor's code is always Data too). `affected` with
+  (`also_data: true` keeps a placed one as Data too; the vendor's code is Data too unless placed). `affected` with
   `affected_as` is one placement (the affected field at that object's Id, Name, Path or Title), checked as the others
   are.
 - **What placements are checked for**: the path is the schema's below the action element, to a leaf, not Data; the

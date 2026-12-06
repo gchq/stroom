@@ -28,6 +28,10 @@ import stroom.ai.impl.tools.validation.HeldSchemasWorld;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -760,6 +764,55 @@ class TestPlacementCheck {
                 "1 of 1");
     }
 
+    // Decided by the user 2026-12-06: a code naming the component that wrote the record goes to a Data of
+    // EventSource's System (a logger's class) or Device (an appliance's module), placed by the agent.
+    @Test
+    void aFieldPlacedAtADataOfEventSourceIsAcceptedWhereTheSchemaHasIt() {
+        final EventType logon = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
+                placement("User/Id", "event.UserId"),
+                placement("EventSource/System/Data", "event.ClientInfoString"),
+                placement("EventSource/Device/Data", "event.ClientIP")));
+        final CatalogueCheck.Drafted inCommon = CatalogueCheck.Drafted.of(Map.of("common", List.of(
+                Map.of("path", "EventSource/System/Data", "data_name", "env_code", "field", "event.UserId"))));
+
+        final CatalogueCheckResult check = CatalogueCheck.check(catalogue(logon), clientSample(), SCHEMA, inCommon);
+
+        assertThat(check.problems()).isEmpty();
+        assertThat(check.typing().get("Authenticate-Logon").fill()).containsEntry("event.ClientInfoString",
+                "1 of 1").containsEntry("event.ClientIP", "1 of 1");
+
+        // 3.5.2's System has no Data; its EventSource and Device have.
+        final EventSchema schema352 = EventSchema.parse(resource(
+                "/stroom/ai/impl/tools/generation/event-logging-v3.5.2.xsd"));
+        assertThat(said(CatalogueCheck.check(catalogue(logon), clientSample(), schema352).problems()))
+                .singleElement().asString().contains("placement 'EventSource/System/Data'", "has no child 'Data'");
+        final EventType in352 = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
+                placement("User/Id", "event.UserId"),
+                placement("EventSource/Data", "event.ClientInfoString"),
+                placement("EventSource/Device/Data", "event.ClientIP")));
+        assertThat(CatalogueCheck.check(catalogue(in352), clientSample(), schema352).problems()).isEmpty();
+    }
+
+    @Test
+    void aDataOfEventSourceReadsOneFieldAndIsNoDataInsideAData() {
+        final EventType constant = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
+                placement("User/Id", "event.UserId"),
+                Map.of("path", "EventSource/System/Data", "value", "Pega")));
+        final EventType nested = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
+                placement("User/Id", "event.UserId"),
+                placement("EventSource/System/Data/Data", "event.ClientInfoString")));
+        final EventType misspelt = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
+                placement("User/Id", "event.UserId"),
+                placement("EventSource/System/Data", "event.ClientInfoStrng")));
+
+        assertThat(said(CatalogueCheck.check(catalogue(constant), clientSample(), SCHEMA).problems()))
+                .singleElement().asString().contains("keeps one field of the records", "give field");
+        assertThat(said(CatalogueCheck.check(catalogue(nested), clientSample(), SCHEMA).problems()))
+                .singleElement().asString().contains("is inside a Data");
+        assertThat(said(CatalogueCheck.check(catalogue(misspelt), clientSample(), SCHEMA).problems()))
+                .singleElement().asString().contains("event.ClientInfoString");
+    }
+
     @Test
     void anEventSourcePlacementOfWhatTheCommonEntriesWriteIsRefused() {
         final EventType logon = type("Authenticate-Logon", "Authenticate", "UserLoggedIn", List.of(
@@ -1382,6 +1435,15 @@ class TestPlacementCheck {
         out.put("Name", name);
         out.put("Value", value);
         return out;
+    }
+
+    private static String resource(final String name) {
+        try (final InputStream in = TestPlacementCheck.class.getResourceAsStream(name)) {
+            assertThat(in).as(name).isNotNull();
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static CatalogueCheckResult check(final EventType... types) {
