@@ -3718,7 +3718,7 @@ final class EvalScore {
         for (final Element event : events) {
             boolean held = spec.get("or_path") != null && elementHolds(event, (String) spec.get("or_path"), spec);
             for (final String alternative : ((String) spec.get("at")).split("\\|")) {
-                for (final Element node : find(event, alternative)) {
+                for (final Element node : dataHomes(event, alternative)) {
                     for (final Element data : named(node, "Data")) {
                         final String value = data.getAttribute("Value");
                         if (Objects.equals(spec.get("name"), data.getAttribute("Name"))
@@ -3769,6 +3769,20 @@ final class EvalScore {
             at = next;
         }
         return at;
+    }
+
+    // The elements a data check's at names. EventDetail/* is the event's action element, as the generator writes it
+    // (MappingFacts.actionHome): for a Network event its own child too (Network/Send), the Network itself kept.
+    private static List<Element> dataHomes(final Element event, final String path) {
+        final List<Element> found = new ArrayList<>(find(event, path));
+        if ("EventDetail/*".equals(path)) {
+            for (final Element network : find(event, "EventDetail/Network")) {
+                children(network).stream()
+                        .filter(child -> !"Data".equals(child.getLocalName()))
+                        .forEach(found::add);
+            }
+        }
+        return found;
     }
 
     // Every text an event holds: its elements' own text and its Data elements' Values, each stripped.

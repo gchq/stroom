@@ -566,6 +566,30 @@ class TestEvalScore {
                 .containsExactly("1000 events in the Events streams; 1 read and checked");
     }
 
+    // The generator writes a Network event's Data under Network's own child (Network/Send/Data: MappingFacts'
+    // action home), so EventDetail/* looks there as well as directly under Network.
+    @Test
+    void dataAtTheActionElementIsFoundUnderNetworksOwnChild() {
+        final Map<String, Object> atAction = Map.of("name", "logger_name", "at", "EventDetail/*");
+        final String send = event("", "<TypeId>Process-ConnectREST</TypeId><Network><Send><Source><Device>"
+                                      + "<HostName>pega01</HostName></Device></Source>"
+                                      + "<Data Name=\"logger_name\" Value=\"HTTPClient\"/></Send></Network>");
+        final String direct = event("", "<TypeId>Network-Other</TypeId><Network>"
+                                        + "<Data Name=\"logger_name\" Value=\"HTTPClient\"/></Network>");
+        final String nested = event("", "<TypeId>Network-Other</TypeId><Network><Data Name=\"outer\">"
+                                        + "<Data Name=\"logger_name\" Value=\"HTTPClient\"/></Data></Network>");
+
+        assertThat(problems(List.of(atAction), List.of(send))).isEmpty();
+        assertThat(problems(List.of(atAction), List.of(direct))).isEmpty();
+        assertThat(problems(List.of(atAction), List.of(LOGON.replace("gateway", "logger_name"), send))).isEmpty();
+        // A Data nested in another is not the action element's own.
+        assertThat(problems(List.of(atAction), List.of(nested)))
+                .containsExactly("not every event has Data 'logger_name' under EventDetail/*");
+        // Only EventDetail/* reaches into Network's child.
+        assertThat(problems(List.of(Map.of("name", "logger_name", "at", "EventDetail/Network")), List.of(send)))
+                .containsExactly("not every event has Data 'logger_name' under EventDetail/Network");
+    }
+
     @Test
     void noEventsReadIsNoPass() {
         final EvalScore score = new EvalScore("c");
