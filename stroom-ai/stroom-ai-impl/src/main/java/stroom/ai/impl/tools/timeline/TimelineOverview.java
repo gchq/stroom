@@ -164,13 +164,18 @@ final class TimelineOverview {
         return new SourceDays(source.name(), typeField, byDay, byType, cut);
     }
 
-    // A source's user can be filtered on in an aggregate: one field, matched exactly (a transform is a script).
-    private static boolean countable(final Source source, final String timeField) {
+    /// @param source    A source.
+    /// @param timeField Its index's time field, or null.
+    /// @return True if its user can be filtered on in an ES|QL query: one field, matched exactly (a transform is a
+    /// script), and a time field to order by.
+    static boolean countable(final Source source, final String timeField) {
         return timeField != null && source.transforms().isEmpty() && source.alsoUserFields().isEmpty()
                && !source.values().isEmpty();
     }
 
-    private static ExpressionOperator filter(final Source source) {
+    /// @param source A source that is [#countable].
+    /// @return The filter on its user: its user field in the values read.
+    static ExpressionOperator filter(final Source source) {
         return ExpressionOperator.builder()
                 .addTerm(ExpressionTerm.builder().field(source.userField()).condition(Condition.IN)
                         .value(String.join(",", source.values())).build())

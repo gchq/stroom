@@ -2450,6 +2450,17 @@ unnamed, as the timeline's do.
 * A period's key from the codes' classification: the side call is shown the index's keyword fields and may answer
   `period_start on_site by Site, Zone` (fields the index has, at most three); those fields, unread, are read again
   for the source (`TimelineReader.more`) and joined by document, so the run's periods are keyed.
+* The refusal for codes nothing classified gives the roles and that a period role may end `by <field>, <field>`
+  (`EventCodes.unclassified`; the side call's role list is unchanged).
+* A kind's periods paired by kind alone (all keys empty, or all one value, e.g. a custom kind's constant host) are
+  said with the fields that would key them (`PeriodKeyHints`, 2026-12-06): per source with an event-type field, one
+  ES|QL query (rows <= 1,000) keeps the keyword fields of the user's events of that kind's codes over the period
+  (never the time, StreamId, EventId, user, event-type or key fields); the rows are paired as the periods were, and a
+  field is a candidate where every pair has it at both ends, it is equal within at least 90% of the pairs and it
+  has more than one value across them (at most three, in name order). One sentence each in `periods.unkeyed`, and a
+  line after the periods' kinds in the chat, e.g. `on_site periods are paired by kind alone (no key value found);
+  Site, Zone hold one value through each of their periods and differ between them, so "period_start on_site by
+  Site, Zone" would key them.` Nothing is said where ES|QL can't be used or the user can't be filtered on in it.
 * Unmapped fields (`TimelineFieldHints`): a thing nothing names a field for is named with the index's fields whose
   names have its own words and at most one more (`not_mapped`, e.g. `event type (maybe EventCode)`; in the
   no-user refusal `maybe UserName`), never used unasked; where no source has a user field, the refusal ends with

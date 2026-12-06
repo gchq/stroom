@@ -73,6 +73,8 @@ import java.util.Set;
 /// @param laneChoice     The spans view's lanes as chosen, each event's values of them and the choices a
 ///                       recommendation is made from ([TimelineLanes]).
 /// @param eventLabels    Each event's label in the imperative, and the spans' ([EventLabels]).
+/// @param unkeyedPeriods The kinds whose periods were paired by kind alone, each with the fields that would key them
+///                       ([PeriodKeyHints]); empty for none.
 record TimelineRun(String entity,
                    Period period,
                    long capMs,
@@ -103,10 +105,12 @@ record TimelineRun(String entity,
                    String skill,
                    TimelineAccounts.Outcome accounts,
                    TimelineLanes.Applied laneChoice,
-                   EventLabels eventLabels) {
+                   EventLabels eventLabels,
+                   List<PeriodKeyHints.Hint> unkeyedPeriods) {
 
-    /// Without a lane choice: none; without labels: the events' own.
+    /// Without a lane choice: none; without labels: the events' own; without unkeyed periods: none.
     TimelineRun {
+        unkeyedPeriods = List.copyOf(NullSafe.list(unkeyedPeriods));
         laneChoice = Objects.requireNonNullElse(laneChoice, TimelineLanes.Applied.NONE);
         eventLabels = Objects.requireNonNullElse(eventLabels, EventLabels.PLAIN);
     }

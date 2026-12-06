@@ -1327,6 +1327,9 @@ final class TimelineResult {
         map.put("end_not_seen", (int) periods.stream()
                 .filter(period -> !TimelinePeriods.SEEN.equals(period.endSeen())).count());
         map.put("means", TimelinePeriods.MEANS);
+        if (!run.unkeyedPeriods().isEmpty()) {
+            map.put("unkeyed", unkeyedTexts(run));
+        }
         final List<Map<String, Object>> listed = new ArrayList<>();
         for (final TimelinePeriods.Period period : periods.stream().limit(PERIODS_LISTED).toList()) {
             final Map<String, Object> one = new LinkedHashMap<>();
@@ -1608,6 +1611,13 @@ final class TimelineResult {
         return out;
     }
 
+    // The kinds whose periods were paired by kind alone, each in a sentence naming its source where there are
+    // several.
+    private static List<String> unkeyedTexts(final TimelineRun run) {
+        final boolean named = run.sources().size() > 1;
+        return run.unkeyedPeriods().stream().map(hint -> hint.text(named)).toList();
+    }
+
     // The chat's lines of the periods: by kind, then each up to [#PERIODS_SHOWN].
     private static String periodsText(final TimelineRun run, final Files files) {
         final List<TimelinePeriods.Period> periods = NullSafe.list(run.periods());
@@ -1619,6 +1629,9 @@ final class TimelineResult {
         byKind(periods).forEach((kind, count) -> kinds.add(kind + " " + count));
         final StringBuilder sb = new StringBuilder("\nPeriods (").append(TimelinePeriods.MEANS).append("): ")
                 .append(String.join(", ", kinds)).append("; in ").append(files.periods()).append(".\n");
+        if (!run.unkeyedPeriods().isEmpty()) {
+            sb.append(String.join(" ", unkeyedTexts(run))).append('\n');
+        }
         for (final TimelinePeriods.Period period : periods.stream().limit(PERIODS_SHOWN).toList()) {
             sb.append("- ").append(period.id()).append(" ").append(period.shown()).append(", ")
                     .append(local(period.start(), zone)).append(" to ").append(local(period.end(), zone));

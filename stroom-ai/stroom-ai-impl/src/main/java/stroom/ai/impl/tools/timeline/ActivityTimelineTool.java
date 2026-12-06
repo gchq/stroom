@@ -997,6 +997,12 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         // The periods, beside the sessions: a state the person was in, implying no activity.
         final List<TimelinePeriods.Period> periods = TimelinePeriods.build(kept, classification.byId(),
                 period.fromMs(), period.toMs(), options);
+        // A kind's periods paired by kind alone, with the fields that would key them, from their values (decided by
+        // the user 2026-12-06: eval case 113, a flat badge index's on-site periods unkeyed and nothing said so).
+        final List<PeriodKeyHints.Hint> unkeyed = PeriodKeyHints.find(periods, periodEnds(sources, kept,
+                        keyed.extras(), classification.byId(), plan.fields()),
+                i -> periodIndex(sources.get(i), plan.fields().get(i)), esql(plan.filters()), period.timeRange(),
+                deadline, context.stopped());
 
         // Each event's values of the lanes' parts and the choices a recommendation is made from, worked out before
         // the model effort is asked, so where the default lanes collapse one form asks both (decided by the user
@@ -1109,7 +1115,7 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                 characterised, view, drawnLanes, learned, zone, ranges, targets, hostLanes, reading, described, noise,
                 levels, keptWithWhole, silences, skill == null
                         ? null
-                        : skill.name(), accountsDecided, laneChoice, eventLabels);
+                        : skill.name(), accountsDecided, laneChoice, eventLabels, unkeyed);
         context.progress().report("Writing the timeline's tables");
         final Files files = TimelineTables.write(workspace, folder, run);
         removeOldFiles(workspace, folder);
@@ -3130,6 +3136,60 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         return extras == null
                 ? read
                 : read.with(read.events(), extras);
+    }
+
+    // The periods' start and end events of the sources with an event-type field ([PeriodKeyHints]): each one's code
+    // and the index fields its period's key names (its host's field for `host`).
+    private static Map<String, PeriodKeyHints.End> periodEnds(final List<Source> sources,
+                                                              final List<Event> events,
+                                                              final Map<String, Map<String, String>> extras,
+                                                              final Map<String, Classified> classified,
+                                                              final Map<Integer, Fields> fields) {
+        final Map<String, PeriodKeyHints.End> out = new LinkedHashMap<>();
+        for (final Event event : events) {
+            final Fields found = fields.get(event.source());
+            if (!event.role().isPeriod() || found == null || found.eventType() == null) {
+                continue;
+            }
+            final String code = extras.getOrDefault(event.id(), Map.of()).get(found.eventType());
+            if (code == null) {
+                continue;
+            }
+            final Classified c = classified.get(event.id());
+            final String key = c != null && c.period() != null
+                    ? c.period().effectiveKey()
+                    : TimelinePeriod.defaultKey(TimelinePeriod.kindOf(event.kind()));
+            final Source source = sources.get(event.source());
+            final Set<String> keyFields = new LinkedHashSet<>();
+            TimelinePeriod.parts(key).forEach(part -> part.forEach(field -> {
+                if (!TimelinePeriod.HOST.equalsIgnoreCase(field)) {
+                    keyFields.add(field);
+                } else {
+                    NullSafe.consume(source.hostField(), keyFields::add);
+                }
+            }));
+            out.put(event.id(), new PeriodKeyHints.End(event.source(), event.role() == Role.PERIOD_START, code,
+                    keyFields));
+        }
+        return out;
+    }
+
+    // A source's index as its periods' fields are read from it ([PeriodKeyHints]); null where it has no event-type
+    // field, no time field, or its user can't be filtered on in ES|QL.
+    private PeriodKeyHints.SourceIndex periodIndex(final Source source, final Fields fields) {
+        if (fields == null || fields.eventType() == null) {
+            return null;
+        }
+        final String timeField = timeField(source.doc());
+        if (!TimelineOverview.countable(source, timeField)) {
+            return null;
+        }
+        final Set<String> leftOut = new LinkedHashSet<>(List.of(timeField, EqlSequenceResults.STREAM_ID,
+                EqlSequenceResults.EVENT_ID, fields.eventType()));
+        NullSafe.consume(source.userField(), leftOut::add);
+        leftOut.addAll(source.alsoUserFields());
+        return new PeriodKeyHints.SourceIndex(source.name(), source.doc(), timeField, fields.eventType(),
+                keywordFields(source.doc()), leftOut, TimelineOverview.filter(source));
     }
 
     // An index's keyword fields, a period's key may name (the time, StreamId and EventId never), in name order.

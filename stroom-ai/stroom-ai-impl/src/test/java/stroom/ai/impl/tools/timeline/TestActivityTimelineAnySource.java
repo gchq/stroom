@@ -592,6 +592,53 @@ class TestActivityTimelineAnySource {
     }
 
     @Test
+    void periodsOfAFlatIndexPairedByKindAloneSayWhichFieldsWouldKeyThemAndKeyedOnesSayNothing() {
+        // Eval case 113 (2026-12-06): typeRoles copied from the refusal with no key, the on-site kind's default key
+        // naming no field of the flat index, so its periods are paired by kind alone.
+        badge("08:00", "badge.enter", "HQ", "L2", "north");
+        badge("09:00", "badge.leave", "HQ", "L2", "south");
+        badge("10:00", "badge.enter", "Depot", "Yard", "gate-1");
+        badge("11:00", "badge.leave", "Depot", "Yard", "gate-2");
+        badge("12:00", "badge.enter", "HQ", "L1", "north");
+        badge("13:00", "badge.leave", "HQ", "L1", "east");
+        final List<ElasticEsql.Request> asked = keptRowsAnswered();
+        final Map<String, Object> unkeyed = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
+                "typeRoles", Map.of("badge.enter", "period_start on_site", "badge.leave", "period_end on_site"));
+
+        final Map<String, Object> result = json(mcp(), arguments(Map.of("sources", List.of(unkeyed))));
+
+        final Map<String, Object> periods = (Map<String, Object>) result.get("periods");
+        assertThat(periods).containsEntry("by_kind", Map.of("on_site", 3L));
+        assertThat((List<String>) periods.get("unkeyed")).containsExactly("on_site periods are paired by kind alone "
+                                                                          + "(no key value found); Site, Zone hold "
+                                                                          + "one value through each of their "
+                                                                          + "periods and differ between them, so "
+                                                                          + "\"period_start on_site by Site, Zone\" "
+                                                                          + "would key them.");
+        // One capped read of the user's enters and leaves, never their user, time or code as a candidate.
+        assertThat(asked).singleElement().satisfies(request -> {
+            assertThat(request.pipeline()).startsWith("| WHERE TO_STRING(`code`) IN (")
+                    .contains("\"badge.enter\"", "\"badge.leave\"").doesNotContain("`user`", "`@timestamp`, ");
+            assertThat(request.limit()).isEqualTo(PeriodKeyHints.MAX_ROWS);
+        });
+        // In the chat, the line after the periods' kinds.
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments(Map.of("sources", List.of(unkeyed))), false)), chat(new Questions(Map.of()),
+                model(new ArrayList<>(), "[]"))).text();
+        assertThat(text).containsPattern("\nPeriods \\([^\n]*: on_site 3; in [^\n]*\\.\non_site periods are "
+                                         + "paired by kind alone \\(no key value found\\); Site, Zone hold");
+
+        // The same call keyed by them: nothing said, nothing read.
+        asked.clear();
+        final Map<String, Object> keyed = Map.of("index", "Codes", "user", "user", "eventTypeField", "code",
+                "typeRoles", Map.of("badge.enter", "period_start on_site by Site, Zone", "badge.leave",
+                        "period_end on_site by Site, Zone"));
+        final Map<String, Object> again = json(mcp(), arguments(Map.of("sources", List.of(keyed))));
+        assertThat((Map<String, Object>) again.get("periods")).doesNotContainKey("unkeyed");
+        assertThat(asked).isEmpty();
+    }
+
+    @Test
     void aPeriodKeyTheCodesClassificationGivesHasItsFieldsReadAgainSoTheRunsPeriodsAreKeyed() {
         // Eval case 119 (2026-11-27): no typeRoles, the codes classified by the model as on-site periods; the key it
         // gives (Site, Zone) names fields the first read didn't fetch, so they are read again for those codes.
@@ -3655,6 +3702,43 @@ class TestActivityTimelineAnySource {
     }
 
     // A badge event of pat's in the codes index: its code, where (site and zone) and by which door.
+    // ES|QL answering a KEEP of the codes index's events from its documents: those of the codes its WHERE names, in
+    // time order, with the fields it keeps. Any other query is answered with nothing.
+    private List<ElasticEsql.Request> keptRowsAnswered() {
+        final List<ElasticEsql.Request> asked = new ArrayList<>();
+        Mockito.when(elasticEsql.query(Mockito.any())).thenAnswer(invocation -> {
+            final ElasticEsql.Request request = invocation.getArgument(0);
+            if (request.pipeline() == null || !request.pipeline().contains(" | KEEP ")) {
+                return null;
+            }
+            asked.add(request);
+            final String pipeline = request.pipeline();
+            final List<String> kept = java.util.Arrays.stream(pipeline.substring(pipeline.indexOf(" | KEEP ") + 8)
+                    .split(", ")).map(name -> name.replace("`", "")).toList();
+            final String in = pipeline.substring(pipeline.indexOf(" IN (") + 5, pipeline.indexOf(")", pipeline
+                    .indexOf(" IN (")));
+            final List<List<Object>> rows = new ArrayList<>();
+            codes.stream()
+                    .filter(doc -> in.contains("\"" + doc.get("code") + "\""))
+                    .sorted(java.util.Comparator.comparingLong(doc -> (Long) doc.get("@timestamp")))
+                    .forEach(doc -> {
+                        final List<Object> row = new ArrayList<>();
+                        kept.forEach(field -> row.add(doc.get(field)));
+                        rows.add(row);
+                    });
+            return ElasticEsql.Result.builder()
+                    .query("FROM codes")
+                    .indexName("codes")
+                    .columns(kept.stream().map(field -> new ElasticEsql.Column(field, "keyword")).toList())
+                    .rows(rows)
+                    .tookMs(1)
+                    .limit(PeriodKeyHints.MAX_ROWS)
+                    .version("9.5.3")
+                    .build();
+        });
+        return asked;
+    }
+
     private void badge(final String time, final String code, final String site, final String zone,
                        final String door) {
         codes.add(new LinkedHashMap<>(Map.of("@timestamp", at(time), "user", "pat", "code", code, "Site", site,
