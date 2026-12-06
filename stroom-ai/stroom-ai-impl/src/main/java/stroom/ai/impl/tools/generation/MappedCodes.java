@@ -73,6 +73,7 @@ public final class MappedCodes {
             return new Kept(mapping, Map.of());
         }
         final Map<FieldMapping, String> mappedAt = new IdentityHashMap<>();
+        final DataNaming naming = DataNaming.of(mapping);
         final List<FieldMapping> common = new ArrayList<>(mapping.common());
         // Common codes kept in each rule that doesn't write them itself, as some rule does.
         final Set<FieldMapping> perRule = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -80,13 +81,13 @@ public final class MappedCodes {
             final String beside = lossy(entry) && !inEventDetail(entry)
                     ? besideHome(entry, schema)
                     : null;
-            if (beside == null || written(common, entry)) {
+            if (beside == null || written(common, entry, naming)) {
                 continue;
             }
-            if (mapping.events().stream().anyMatch(rule -> !rule.drop() && written(rule.fields(), entry))) {
+            if (mapping.events().stream().anyMatch(rule -> !rule.drop() && written(rule.fields(), entry, naming))) {
                 perRule.add(entry);
             } else {
-                final FieldMapping data = FieldMapping.data(beside, DataNames.itemName(entry.field()), entry.field());
+                final FieldMapping data = FieldMapping.data(beside, name(common, entry, naming), entry.field());
                 common.add(data);
                 mappedAt.put(data, entry.strippedPath());
             }
@@ -94,7 +95,7 @@ public final class MappedCodes {
         final List<EventRule> rules = new ArrayList<>();
         boolean changed = common.size() != mapping.common().size();
         for (final EventRule rule : mapping.events()) {
-            final EventRule kept = kept(rule, mapping.common(), common, perRule, schema, mappedAt);
+            final EventRule kept = kept(rule, mapping.common(), common, perRule, schema, mappedAt, naming);
             changed |= kept != rule;
             rules.add(kept);
         }
@@ -120,7 +121,8 @@ public final class MappedCodes {
                                   final List<FieldMapping> common,
                                   final Set<FieldMapping> perRule,
                                   final EventSchema schema,
-                                  final Map<FieldMapping, String> mappedAt) {
+                                  final Map<FieldMapping, String> mappedAt,
+                                  final DataNaming naming) {
         if (rule.drop()) {
             return rule;
         }
@@ -136,16 +138,16 @@ public final class MappedCodes {
                 continue;
             }
             if (inEventDetail(entry)) {
-                keep(entry, actionData, all, added, mappedAt);
+                keep(entry, actionData, all, added, mappedAt, naming);
             } else if (perRule.contains(entry)) {
-                keep(entry, besideHome(entry, schema), all, added, mappedAt);
+                keep(entry, besideHome(entry, schema), all, added, mappedAt, naming);
             }
         }
         for (final FieldMapping entry : rule.fields()) {
             if (lossy(entry)) {
                 keep(entry, inEventDetail(entry)
                         ? actionData
-                        : besideHome(entry, schema), all, added, mappedAt);
+                        : besideHome(entry, schema), all, added, mappedAt, naming);
             }
         }
         if (added.isEmpty()) {
@@ -161,11 +163,12 @@ public final class MappedCodes {
                              final String home,
                              final List<FieldMapping> all,
                              final List<FieldMapping> added,
-                             final Map<FieldMapping, String> mappedAt) {
-        if (home == null || written(all, entry)) {
+                             final Map<FieldMapping, String> mappedAt,
+                             final DataNaming naming) {
+        if (home == null || written(all, entry, naming)) {
             return;
         }
-        final FieldMapping data = FieldMapping.data(home, DataNames.itemName(entry.field()), entry.field());
+        final FieldMapping data = FieldMapping.data(home, name(all, entry, naming), entry.field());
         all.add(data);
         added.add(data);
         mappedAt.put(data, entry.strippedPath());
@@ -190,9 +193,23 @@ public final class MappedCodes {
         return null;
     }
 
+    // The Name of the Data keeping a lossy entry's field, as every route names a field's Data (decided by the user
+    // 2026-12-06): a key of JSON's whole path where another entry's Data, reading another field, has its name.
+    private static String name(final List<FieldMapping> entries, final FieldMapping lossy, final DataNaming naming) {
+        final String name = DataNames.itemName(lossy.field(), naming);
+        final boolean taken = entries.stream()
+                .anyMatch(other -> other != lossy && name.equals(other.dataName())
+                                   && !Objects.equals(other.field(), lossy.field()));
+        return taken && naming.keysBelowHolder(lossy.field()) != null
+                ? DataNames.fullName(lossy.field(), naming)
+                : name;
+    }
+
     // True if another of the entries writes the lossy entry's field as it is, or a Data of its name.
-    private static boolean written(final List<FieldMapping> entries, final FieldMapping lossy) {
-        final String name = DataNames.itemName(lossy.field());
+    private static boolean written(final List<FieldMapping> entries,
+                                   final FieldMapping lossy,
+                                   final DataNaming naming) {
+        final String name = name(entries, lossy, naming);
         return entries.stream().anyMatch(other -> other != lossy && writes(other, lossy.field(), name));
     }
 

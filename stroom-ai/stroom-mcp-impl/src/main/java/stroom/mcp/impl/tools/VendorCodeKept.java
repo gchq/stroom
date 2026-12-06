@@ -22,9 +22,9 @@ import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.draft.CheckedRecords;
 import stroom.ai.impl.tools.draft.VendorCode;
+import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.EventRule;
 import stroom.ai.impl.tools.generation.FieldMapping;
-import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 
@@ -133,7 +133,7 @@ final class VendorCodeKept {
         if (rule.data() != null && rule.data().contains(code)) {
             return true;
         }
-        final String name = VendorCode.dataName(code, jsonKeys(mapping, code));
+        final String name = VendorCode.dataName(code, DataNaming.of(mapping));
         final List<FieldMapping> entries = new ArrayList<>();
         if (rule.fields() != null) {
             entries.addAll(rule.fields());
@@ -146,13 +146,9 @@ final class VendorCodeKept {
                                                   || GENERATOR.equals(entry.path()) && code.equals(entry.field()));
     }
 
-    private static boolean jsonKeys(final TranslationMapping mapping, final String code) {
-        return "json".equals(mapping.input()) || MappingFacts.heldJsonField(mapping.jsonFields(), code) != null;
-    }
-
     private static String warning(final TranslationMapping mapping, final Missing one) {
         final List<String> said = one.fields().stream()
-                .map(code -> code + " (as Data named '" + VendorCode.dataName(code, jsonKeys(mapping, code)) + "')")
+                .map(code -> code + " (as Data named '" + VendorCode.dataName(code, DataNaming.of(mapping)) + "')")
                 .toList();
         return "confirmed event type " + one.typeId() + ": rule '" + one.rule() + "' no longer writes the vendor's "
                + "code of its records, " + String.join(", ", said) + ", so searching by that code won't find "

@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueCheck;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueSample;
 import stroom.ai.impl.tools.catalogue.Placement;
+import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.ModelReader;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
@@ -465,15 +466,51 @@ class TestCatalogueTranslation extends DraftFixtures {
     }
 
     @Test
-    void theVendorCodesDataNameIsItsFieldsLastSegment() {
-        assertThat(CatalogueTranslation.vendorCodeName("System/EventID", false)).isEqualTo("EventID");
-        assertThat(CatalogueTranslation.vendorCodeName("event.logger_name", true)).isEqualTo("logger_name");
-        assertThat(CatalogueTranslation.vendorCodeName("event.logger_name", false)).isEqualTo("event.logger_name");
-        assertThat(CatalogueTranslation.vendorCodeName("['log.level']", true)).isEqualTo("log.level");
-        assertThat(CatalogueTranslation.vendorCodeName("labels['app.kubernetes.io/name']", true))
-                .isEqualTo("app.kubernetes.io/name");
-        assertThat(CatalogueTranslation.vendorCodeName("Header/@id", false)).isEqualTo("id");
-        assertThat(CatalogueTranslation.vendorCodeName("evt", false)).isEqualTo("evt");
+    void theVendorCodesDataNameIsNamedAsEveryRouteNamesAFieldsData() {
+        final DataNaming held = new DataNaming(true, List.of("event"), List.of());
+        final DataNaming plainJson = new DataNaming(true, List.of(), List.of());
+        assertThat(CatalogueTranslation.vendorCodeName("System/EventID", DataNaming.NONE)).isEqualTo("EventID");
+        // A key of held JSON by its path below the field holding it, underscored (decided by the user 2026-12-06).
+        assertThat(CatalogueTranslation.vendorCodeName("event.logger_name", held)).isEqualTo("logger_name");
+        assertThat(CatalogueTranslation.vendorCodeName("event.user.type", held)).isEqualTo("user_type");
+        // The JSON input's own key by its whole path.
+        assertThat(CatalogueTranslation.vendorCodeName("event.logger_name", plainJson))
+                .isEqualTo("event_logger_name");
+        assertThat(CatalogueTranslation.vendorCodeName("event.logger_name", DataNaming.NONE))
+                .isEqualTo("event.logger_name");
+        assertThat(CatalogueTranslation.vendorCodeName("['log.level']", plainJson)).isEqualTo("log.level");
+        assertThat(CatalogueTranslation.vendorCodeName("labels['app.kubernetes.io/name']", plainJson))
+                .isEqualTo("labels_app.kubernetes.io_name");
+        assertThat(CatalogueTranslation.vendorCodeName("Header/@id", DataNaming.NONE)).isEqualTo("id");
+        assertThat(CatalogueTranslation.vendorCodeName("evt", DataNaming.NONE)).isEqualTo("evt");
+    }
+
+    // Eval case 66 (Haiku, 2026-12-06): a key of held JSON kept as Data was named by its whole path
+    // (event.elapsedMs) beside the vendor's code named by its last key (logger_name). Every route names a key of JSON
+    // by its path below the field holding the JSON, underscored (decided by the user 2026-12-06).
+    @Test
+    void theVendorCodeAndAFieldKeptAsDataAreNamedAlikeBelowTheFieldHoldingTheJson() {
+        final List<Map<String, Object>> records = List.of(
+                heldRecord("SOAPService", "12", "ann"),
+                heldRecord("SOAPService", "7", "bob"));
+        final Catalogue catalogue = SourceNotes.catalogue(notes(List.of(type("Process-Soap", "SOAP call",
+                "Process", null, null, way(eq("event.logger_name", "SOAPService")))), true));
+        final Map<String, Object> mapping = countedMapping(List.of());
+        mapping.put("json_fields", new ArrayList<>(List.of("event")));
+
+        applyHeld(mapping, catalogue, records);
+
+        final List<Map<String, Object>> rules = JsonValues.maps(mapping.get("events"));
+        assertThat(rules).extracting(rule -> rule.get("name")).containsExactly("process_soap", "uncatalogued");
+        for (final Map<String, Object> rule : rules) {
+            assertThat(dataNamesByField(rule))
+                    .as("the vendor's code, the fields kept as Data and the catch-all's alike: %s", rule.get("name"))
+                    .containsEntry("event.logger_name", "logger_name")
+                    .containsEntry("event.elapsedMs", "elapsedMs")
+                    .containsEntry("event.user.name", "user_name")
+                    .containsEntry("event._timestamp", "timestamp")
+                    .containsEntry("host", "host");
+        }
     }
 
     @Test
@@ -1070,9 +1107,12 @@ class TestCatalogueTranslation extends DraftFixtures {
         assertThat(fields(rule).get("EventDetail/Search/Query/Raw")).containsEntry("xpath", xpath);
         assertThat(JsonValues.maps(rule.get("fields")))
                 .noneMatch(field -> "event.original.details.query_text".equals(field.get("field")));
-        // The held JSON's other keys are Data; the texts holding them aren't, as the plain draft leaves them out.
-        assertThat(dataNames(rule)).contains("event.original.details.scope", "event.original.client")
-                .doesNotContain("event.original", "event.original.details");
+        // The held JSON's other keys are Data, each named by its path below the field holding its JSON, the
+        // innermost (decided by the user 2026-12-06); the texts holding them aren't, as the plain draft leaves them
+        // out.
+        assertThat(dataNames(rule)).contains("scope", "client")
+                .doesNotContain("event.original", "event.original.details", "original", "details", "original_details",
+                        "event.original.details.scope", "event.original.client");
     }
 
     @Test
@@ -1492,6 +1532,47 @@ class TestCatalogueTranslation extends DraftFixtures {
         }
         return CatalogueTranslation.apply(mapping, new ArrayList<>(names), values, catalogue, null, List.of(),
                 null, records, PairMatches.create(), Map.of(), List.of());
+    }
+
+    // A record of held JSON, flattened as the draft reads it: the holding field's keys as fields of their own.
+    private static Map<String, Object> heldRecord(final String logger, final String elapsed, final String user) {
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("host", "web1");
+        record.put("event.logger_name", logger);
+        record.put("event.elapsedMs", elapsed);
+        record.put("event.user.name", user);
+        record.put("event._timestamp", "2026-12-06T10:00:00Z");
+        return record;
+    }
+
+    private static Map<String, Object> applyHeld(final Map<String, Object> mapping,
+                                                 final Catalogue catalogue,
+                                                 final List<Map<String, Object>> records) {
+        final List<String> names = new ArrayList<>(List.of("event"));
+        final Map<String, List<String>> values = new LinkedHashMap<>();
+        values.put("event", List.of("{}"));
+        for (final Map<String, Object> record : records) {
+            record.forEach((name, value) -> {
+                if (!names.contains(name)) {
+                    names.add(name);
+                }
+                final List<String> held = values.computeIfAbsent(name, key -> new ArrayList<>());
+                if (!held.contains(String.valueOf(value))) {
+                    held.add(String.valueOf(value));
+                }
+            });
+        }
+        return CatalogueTranslation.apply(mapping, names, values, catalogue, null, List.of(), CHECK, records,
+                PairMatches.create(), Map.of(), List.of(), List.of(), LocalCheck.JSON_PARSER_CUT, Set.of("event"));
+    }
+
+    // Each Data entry's field, with its Name.
+    private static Map<Object, Object> dataNamesByField(final Map<String, Object> rule) {
+        final Map<Object, Object> out = new LinkedHashMap<>();
+        JsonValues.maps(rule.get("fields")).stream()
+                .filter(field -> field.get("data_name") != null && field.get("field") != null)
+                .forEach(field -> out.put(field.get("field"), field.get("data_name")));
+        return out;
     }
 
     private static Map<String, Object> countedMapping(final List<Map<String, Object>> drops) {

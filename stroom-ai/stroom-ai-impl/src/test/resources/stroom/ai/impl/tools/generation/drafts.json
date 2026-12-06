@@ -1067,7 +1067,7 @@
      },
      {
       "path": "EventDetail/Authenticate/Data",
-      "data_name": "message.timestamp",
+      "data_name": "timestamp",
       "field": "message.timestamp"
      }
     ]
@@ -1099,7 +1099,7 @@
      },
      {
       "path": "EventDetail/Authenticate/Data",
-      "data_name": "message.timestamp",
+      "data_name": "timestamp",
       "field": "message.timestamp"
      }
     ]
@@ -1114,7 +1114,7 @@
      },
      {
       "path": "EventDetail/Unknown/Data",
-      "data_name": "message.timestamp",
+      "data_name": "timestamp",
       "field": "message.timestamp"
      }
     ],

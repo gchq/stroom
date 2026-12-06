@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.draft;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DataNames;
+import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.MappingFacts;
 import stroom.ai.impl.tools.sample.NameValueLists;
@@ -155,6 +156,8 @@ final class ListFields {
         // Each field examined once, though many rules carry its Data.
         final Set<String> examined = new HashSet<>();
         final List<String> jsonFields = JsonValues.strings(mapping.get(JSON_FIELDS));
+        // A group's Data named as every route names a field's (decided by the user 2026-12-06).
+        final DataNaming naming = DataNaming.of(mapping);
         for (final Map<String, Object> entry : entries(mapping)) {
             if (!plainData(entry)) {
                 continue;
@@ -215,13 +218,16 @@ final class ListFields {
                         nestedListKeys(held).stream()
                                 .filter(key -> !targetLists.containsKey(field)
                                                || !key.equals(targetLists.get(field).getKey()))
-                                .toList(), held));
+                                .toList(), held, naming));
                 grouped.add(field);
             } else if (repeated.contains(field)) {
                 // Stroom's JSON as XML runs an array's values together as its text: a Data per value.
                 entry.put("repeat", true);
             } else if (splits.containsKey(field)) {
-                replace(entry, splitGroup((String) entry.get(PATH), field, splits.get(field).separator()));
+                final Map<String, Object> split = splitGroup((String) entry.get(PATH), field,
+                        splits.get(field).separator());
+                split.put(DATA_NAME, DataNames.itemName(field, naming));
+                replace(entry, split);
             }
         }
         insertAfters(mapping, afters);
@@ -615,13 +621,17 @@ final class ListFields {
     /// @param keys     The objects' keys holding no list.
     /// @param listKeys The objects' keys holding a list ([#nestedListKeys]).
     /// @param values   The field's values, as JSON text.
+    /// @param naming   What the mapping's fields are, naming the group's Data as every route names a field's
+    ///                 ([DataNames#itemName(String, DataNaming)]).
     /// @return The group entry.
     static Map<String, Object> arrayGroup(final String path,
                                           final String field,
                                           final List<String> keys,
                                           final List<String> listKeys,
-                                          final List<String> values) {
+                                          final List<String> values,
+                                          final DataNaming naming) {
         final Map<String, Object> group = arrayGroup(path, field, keys);
+        group.put(DATA_NAME, DataNames.itemName(field, naming));
         group.put(FIELDS, itemData(keys, listKeys, values, String.valueOf(group.get("as"))));
         unwrapChanges(group, values);
         return group;

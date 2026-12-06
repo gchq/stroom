@@ -305,17 +305,17 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "process.pid",
+        "data_name": "process_pid",
         "field": "process.pid"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "process.executable",
+        "data_name": "process_executable",
         "field": "process.executable"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "process.args",
+        "data_name": "process_args",
         "field": "process.args"
        }
       ],
@@ -419,7 +419,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "message.ok",
+        "data_name": "ok",
         "field": "message.ok"
        }
       ]
@@ -448,7 +448,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "message.ok",
+        "data_name": "ok",
         "field": "message.ok"
        }
       ]
@@ -463,7 +463,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "message.ok",
+        "data_name": "ok",
         "field": "message.ok"
        }
       ],
@@ -1596,7 +1596,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "payload.level",
+        "data_name": "level",
         "field": "payload.level"
        },
        {
@@ -1630,7 +1630,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "payload.level",
+        "data_name": "level",
         "field": "payload.level"
        },
        {
@@ -1650,7 +1650,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "payload.level",
+        "data_name": "level",
         "field": "payload.level"
        },
        {
@@ -2848,7 +2848,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.resource",
+        "data_name": "resource",
         "field": "event.resource"
        }
       ]
@@ -2893,7 +2893,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.resource",
+        "data_name": "resource",
         "field": "event.resource"
        }
       ]
@@ -2932,7 +2932,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.resource",
+        "data_name": "resource",
         "field": "event.resource"
        }
       ],
@@ -6242,12 +6242,12 @@
        },
        {
         "path": "EventDetail/Alert/Data",
-        "data_name": "actor.alternateId",
+        "data_name": "actor_alternateId",
         "field": "actor.alternateId"
        },
        {
         "path": "EventDetail/Alert/Data",
-        "data_name": "outcome.reason",
+        "data_name": "outcome_reason",
         "field": "outcome.reason"
        }
       ]
@@ -6263,17 +6263,17 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "actor.alternateId",
+        "data_name": "actor_alternateId",
         "field": "actor.alternateId"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "outcome.result",
+        "data_name": "outcome_result",
         "field": "outcome.result"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "outcome.reason",
+        "data_name": "outcome_reason",
         "field": "outcome.reason"
        }
       ]
@@ -6289,12 +6289,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "actor.alternateId",
+        "data_name": "actor_alternateId",
         "field": "actor.alternateId"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "outcome.result",
+        "data_name": "outcome_result",
         "field": "outcome.result"
        }
       ]
@@ -6310,12 +6310,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "actor.alternateId",
+        "data_name": "actor_alternateId",
         "field": "actor.alternateId"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "outcome.result",
+        "data_name": "outcome_result",
         "field": "outcome.result"
        }
       ]
@@ -6412,12 +6412,12 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "actor.alternateId",
+        "data_name": "actor_alternateId",
         "field": "actor.alternateId"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "outcome.result",
+        "data_name": "outcome_result",
         "field": "outcome.result"
        },
        {
@@ -6432,7 +6432,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "outcome.reason",
+        "data_name": "outcome_reason",
         "field": "outcome.reason"
        }
       ],
@@ -11608,17 +11608,17 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "userIdentity.principalId",
+        "data_name": "userIdentity_principalId",
         "field": "userIdentity.principalId"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "userIdentity.arn",
+        "data_name": "userIdentity_arn",
         "field": "userIdentity.arn"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "userIdentity.accountId",
+        "data_name": "userIdentity_accountId",
         "field": "userIdentity.accountId"
        },
        {
@@ -11663,17 +11663,17 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "responseElements.ConsoleLogin",
+        "data_name": "responseElements_ConsoleLogin",
         "field": "responseElements.ConsoleLogin"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "requestParameters.bucketName",
+        "data_name": "requestParameters_bucketName",
         "field": "requestParameters.bucketName"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "requestParameters.key",
+        "data_name": "requestParameters_key",
         "field": "requestParameters.key"
        }
       ]
@@ -11688,17 +11688,17 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "userIdentity.principalId",
+        "data_name": "userIdentity_principalId",
         "field": "userIdentity.principalId"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "userIdentity.arn",
+        "data_name": "userIdentity_arn",
         "field": "userIdentity.arn"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "userIdentity.accountId",
+        "data_name": "userIdentity_accountId",
         "field": "userIdentity.accountId"
        },
        {
@@ -11743,17 +11743,17 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "responseElements.ConsoleLogin",
+        "data_name": "responseElements_ConsoleLogin",
         "field": "responseElements.ConsoleLogin"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "requestParameters.bucketName",
+        "data_name": "requestParameters_bucketName",
         "field": "requestParameters.bucketName"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "requestParameters.key",
+        "data_name": "requestParameters_key",
         "field": "requestParameters.key"
        }
       ],
@@ -15144,23 +15144,23 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "ecs.version",
+        "data_name": "ecs_version",
         "field": "ecs.version"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "event.type",
+        "data_name": "event_type",
         "field": "event.type",
         "repeat": true
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "event.action",
+        "data_name": "event_action",
         "field": "event.action"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "event.outcome",
+        "data_name": "event_outcome",
         "field": "event.outcome"
        }
       ]
@@ -15176,33 +15176,33 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "ecs.version",
+        "data_name": "ecs_version",
         "field": "ecs.version"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.type",
+        "data_name": "event_type",
         "field": "event.type",
         "repeat": true
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.action",
+        "data_name": "event_action",
         "field": "event.action"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.outcome",
+        "data_name": "event_outcome",
         "field": "event.outcome"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "file.path",
+        "data_name": "file_path",
         "field": "file.path"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "file.name",
+        "data_name": "file_name",
         "field": "file.name"
        }
       ]
@@ -15212,33 +15212,33 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "ecs.version",
+        "data_name": "ecs_version",
         "field": "ecs.version"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.type",
+        "data_name": "event_type",
         "field": "event.type",
         "repeat": true
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.action",
+        "data_name": "event_action",
         "field": "event.action"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.outcome",
+        "data_name": "event_outcome",
         "field": "event.outcome"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "file.path",
+        "data_name": "file_path",
         "field": "file.path"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "file.name",
+        "data_name": "file_name",
         "field": "file.name"
        }
       ],
@@ -15349,23 +15349,23 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "ecs.version",
+        "data_name": "ecs_version",
         "field": "ecs.version"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "event.type",
+        "data_name": "event_type",
         "field": "event.type",
         "repeat": true
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "event.action",
+        "data_name": "event_action",
         "field": "event.action"
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "event.outcome",
+        "data_name": "event_outcome",
         "field": "event.outcome"
        }
       ]
@@ -15381,33 +15381,33 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "ecs.version",
+        "data_name": "ecs_version",
         "field": "ecs.version"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.type",
+        "data_name": "event_type",
         "field": "event.type",
         "repeat": true
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.action",
+        "data_name": "event_action",
         "field": "event.action"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.outcome",
+        "data_name": "event_outcome",
         "field": "event.outcome"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "file.path",
+        "data_name": "file_path",
         "field": "file.path"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "file.name",
+        "data_name": "file_name",
         "field": "file.name"
        }
       ]
@@ -15417,33 +15417,33 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "ecs.version",
+        "data_name": "ecs_version",
         "field": "ecs.version"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.type",
+        "data_name": "event_type",
         "field": "event.type",
         "repeat": true
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.action",
+        "data_name": "event_action",
         "field": "event.action"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "event.outcome",
+        "data_name": "event_outcome",
         "field": "event.outcome"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "file.path",
+        "data_name": "file_path",
         "field": "file.path"
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "file.name",
+        "data_name": "file_name",
         "field": "file.name"
        }
       ],
@@ -16522,7 +16522,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16546,7 +16546,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16570,7 +16570,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16580,7 +16580,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ],
@@ -16692,7 +16692,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16716,7 +16716,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16740,7 +16740,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16750,7 +16750,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ],
@@ -16862,7 +16862,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16886,7 +16886,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16910,7 +16910,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ]
@@ -16920,7 +16920,7 @@
       "fields": [
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "json.result",
+        "data_name": "result",
         "field": "json.result"
        }
       ],
@@ -22285,7 +22285,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "message.timestamp",
+        "data_name": "timestamp",
         "field": "message.timestamp"
        }
       ]
@@ -22317,7 +22317,7 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "message.timestamp",
+        "data_name": "timestamp",
         "field": "message.timestamp"
        }
       ]
@@ -22332,7 +22332,7 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "message.timestamp",
+        "data_name": "timestamp",
         "field": "message.timestamp"
        }
       ],

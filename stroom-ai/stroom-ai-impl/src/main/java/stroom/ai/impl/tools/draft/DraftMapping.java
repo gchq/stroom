@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueOrder;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.generation.DataNames;
+import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.FieldHomes;
 import stroom.ai.impl.tools.generation.PairScanner;
 import stroom.ai.impl.tools.generation.Pairs;
@@ -1470,6 +1471,8 @@ public final class DraftMapping {
             // The records hold a JSON array as its text: a condition on one is written over its items.
             ArrayConditions.overItems(mapping);
             enclosingRecordScoped();
+            // Two Data of one event named alike from keys of JSON told apart by their whole paths (2026-12-06).
+            DataNames.apartInEvents(mapping);
             // Data Names without the leading underscores their sources spell them with (2026-12-02).
             final String renamed = DataNames.renamedNote(mapping);
             if (renamed != null) {
@@ -3353,11 +3356,17 @@ public final class DraftMapping {
         }
 
         // The Name of a field's Data: the item it holds (decided by the user 2026-12-01: `TargetUserName`, never a
-        // path), told apart from another field's of the same item name over all the records' fields.
+        // path), told apart from another field's of the same item name over all the records' fields. A key of JSON
+        // by its path below the field holding the JSON (decided by the user 2026-12-06), told apart from another
+        // Data of its event only where one is named alike (DataNames.apartInEvents, once the draft is made).
         private String dataName(final String field) {
             final String key = pairKeys.get(field);
             if (key != null && !DataNames.selectorLike(key)) {
                 return key;
+            }
+            final DataNaming naming = DataNaming.of(mapping);
+            if (naming.keysBelowHolder(field) != null) {
+                return DataNames.itemName(field, naming);
             }
             if (dataNames == null || dataNamesOf != names) {
                 dataNames = DataNames.itemNames(names);

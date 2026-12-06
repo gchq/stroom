@@ -59,8 +59,9 @@ class TestXsltGeneratorReads extends XsltRuns {
 
         final XmlElement event = events(mapping, records).getFirst();
 
-        // The draft's local view: two items, each a Data named by its key.
-        assertThat(having(event, EVT, "Data", "Name", "msg.files")).as(XmlSerialiser.toXml(event)).hasSize(2);
+        // The draft's local view: two items, each a Data named by its key below the field holding the JSON
+        // (decided by the user 2026-12-06).
+        assertThat(having(event, EVT, "Data", "Name", "files")).as(XmlSerialiser.toXml(event)).hasSize(2);
     }
 
     // An object nested more than four levels deep in the record (not held as text): the profiler flattened only four
@@ -73,11 +74,12 @@ class TestXsltGeneratorReads extends XsltRuns {
             records.add(record(i, "deep", Map.of("l1", Map.of("l2", Map.of("l3", Map.of("l4", l4))))));
         }
         final Map<String, Object> mapping = drafted(records);
-        assertThat(dataNames(mapping)).as("the draft's Data").contains("deep.l1.l2.l3.l4.l5");
+        // A JSON record's own key named by its whole path, underscored (decided by the user 2026-12-06).
+        assertThat(dataNames(mapping)).as("the draft's Data").contains("deep_l1_l2_l3_l4_l5");
 
         final XmlElement event = events(mapping, records).getFirst();
 
-        assertThat(values(event, "deep.l1.l2.l3.l4.l5")).as(XmlSerialiser.toXml(event)).containsExactly("five-0");
+        assertThat(values(event, "deep_l1_l2_l3_l4_l5")).as(XmlSerialiser.toXml(event)).containsExactly("five-0");
     }
 
     // A top-level key that is empty (""): the profiler named it as a value that isn't an object, "(value)".
@@ -174,7 +176,8 @@ class TestXsltGeneratorReads extends XsltRuns {
 
         final XmlElement event = events(mapping, records).getFirst();
 
-        final List<String> written = new ArrayList<>(values(event, "msg.ref"));
+        // Its own Data named by its key below the field holding the JSON (decided by the user 2026-12-06).
+        final List<String> written = new ArrayList<>(values(event, "ref"));
         final XmlElement document = descendant(event, "Document");
         if (document != null) {
             written.add(text(document, "Id"));

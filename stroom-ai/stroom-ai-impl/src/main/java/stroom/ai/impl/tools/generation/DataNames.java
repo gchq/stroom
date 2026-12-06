@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -30,6 +31,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// The Names of Data elements (decided by the user 2026-12-01): a Data is named by the item it holds
 /// (`TargetUserName`), never by the path or selector its value is read by (`EventData/Data[@Name='TargetUserName']`,
@@ -111,6 +113,178 @@ public final class DataNames {
         return clashes == 0
                 ? own
                 : own + "_" + (clashes + 1);
+    }
+
+    /// The Name of a field's Data, as every route writing a field as Data names it (decided by the user
+    /// 2026-12-06): a key of JSON by its path below the field holding the JSON (from the record's top for the JSON
+    /// input's own fields), its keys joined by underscores: `event.user.name`, `event` holding JSON, is `user_name`,
+    /// `event.elapsedMs` is `elapsedMs`, a JSON record's `user.name` is `user_name`. A key alone is named as
+    /// [#itemName(String)] names it (a bracketed key as it is spelt, `['log.level']` is `log.level`); of several, each
+    /// key's selector characters (`/ @ [ ] ( ) *`) are underscores. Leading underscores are dropped
+    /// ([#dataName(String)]: `event._timestamp` is `timestamp`). Any other field is named as [#itemName(String)]
+    /// names it.
+    ///
+    /// @param field  A field, as the mapping reads it.
+    /// @param naming What the mapping's fields are.
+    /// @return Its Data's Name.
+    public static String itemName(final String field, final DataNaming naming) {
+        final List<String> keys = naming.keysBelowHolder(field);
+        return keys == null
+                ? itemName(field)
+                : keysName(keys, true);
+    }
+
+    /// The Name a key of JSON falls back to where another Data of its element would be named alike (decided by the
+    /// user 2026-12-06): its whole path from the record's top, the holding field's name included, its keys joined by
+    /// underscores (`event.user.name` is `event_user_name`). Any other field is named as [#itemName(String)] names
+    /// it.
+    ///
+    /// @param field  A field, as the mapping reads it.
+    /// @param naming What the mapping's fields are.
+    /// @return Its Data's Name, told apart.
+    public static String fullName(final String field, final DataNaming naming) {
+        final List<String> keys = naming.keys(field);
+        return keys == null
+                ? itemName(field)
+                : keysName(keys, true);
+    }
+
+    /// The Names of fields' Data written in one element ([#itemName(String, DataNaming)]): two keys of JSON named
+    /// alike, or one named as another field is, each take their whole path ([#fullName(String, DataNaming)]); any
+    /// other field named as [#itemNames(Collection)] names it; names still alike because dropping leading underscores
+    /// made them so numbered (`id_2`), as [#inElement(List, int)] numbers them.
+    ///
+    /// @param fields The fields, as the mapping reads them.
+    /// @param naming What the mapping's fields are.
+    /// @return Each field's Data's Name.
+    public static Map<String, String> itemNames(final Collection<String> fields, final DataNaming naming) {
+        final List<String> distinct = new ArrayList<>(new LinkedHashSet<>(fields));
+        final List<String> others = distinct.stream().filter(field -> naming.keysBelowHolder(field) == null).toList();
+        final Map<String, String> otherNames = itemNames(others);
+        final Map<String, String> named = new LinkedHashMap<>();
+        for (final String field : distinct) {
+            named.put(field, otherNames.containsKey(field)
+                    ? otherNames.get(field)
+                    : itemName(field, naming));
+        }
+        final Map<String, Long> counts = named.values().stream()
+                .collect(Collectors.groupingBy(name -> name, Collectors.counting()));
+        final Map<String, String> told = new LinkedHashMap<>();
+        final Map<String, String> raw = new LinkedHashMap<>();
+        for (final String field : distinct) {
+            if (otherNames.containsKey(field)) {
+                told.put(field, named.get(field));
+                raw.put(field, Objects.requireNonNullElse(rawItemName(field), named.get(field)));
+            } else if (counts.get(named.get(field)) > 1) {
+                told.put(field, fullName(field, naming));
+                raw.put(field, keysName(naming.keys(field), false));
+            } else {
+                told.put(field, named.get(field));
+                raw.put(field, keysName(naming.keysBelowHolder(field), false));
+            }
+        }
+        return apartByNumber(distinct, told, raw);
+    }
+
+    /// The Names of a rule's `data` list's Data, written in its action element beside the rule's own Data entries
+    /// ([#itemNames(Collection, DataNaming)]): a key of JSON named as an entry already names another field's Data
+    /// of that element takes its whole path ([#fullName(String, DataNaming)]) instead; the entry, given its name, keeps
+    /// it.
+    ///
+    /// @param data    The data list's fields.
+    /// @param naming  What the mapping's fields are.
+    /// @param written The Names of the Data of the action element the rule's entries write already (with no
+    ///                data_parent), each with the field it reads (null for none: a value, an xpath).
+    /// @return Each field's Data's Name.
+    public static Map<String, String> dataListNames(final List<String> data,
+                                                    final DataNaming naming,
+                                                    final Map<String, String> written) {
+        final Map<String, String> names = new LinkedHashMap<>(itemNames(data, naming));
+        names.replaceAll((field, name) -> written.containsKey(name) && !Objects.equals(written.get(name), field)
+                                          && naming.keysBelowHolder(field) != null
+                ? fullName(field, naming)
+                : name);
+        return names;
+    }
+
+    /// Tells apart the Data of each event of a drafted mapping that would be named alike (decided by the user
+    /// 2026-12-06): where two Data entries of one element (the same path and data_parent, a rule's with the common
+    /// entries') name two fields alike, each named as [#itemName(String, DataNaming)] names its field, a key of JSON,
+    /// takes its whole path ([#fullName(String, DataNaming)]). A Data whose name was given otherwise keeps it.
+    ///
+    /// @param mapping A drafted mapping, as JSON (changed in place).
+    public static void apartInEvents(final Map<String, Object> mapping) {
+        final DataNaming naming = DataNaming.of(mapping);
+        final List<Map<String, Object>> common = entries(mapping.get("common"));
+        if (!(mapping.get("events") instanceof final List<?> rules)) {
+            return;
+        }
+        for (final Object rule : rules) {
+            if (rule instanceof final Map<?, ?> map) {
+                final List<Map<String, Object>> entries = new ArrayList<>(common);
+                entries.addAll(entries(map.get("fields")));
+                apart(entries, naming);
+            }
+        }
+    }
+
+    // The Data entries of one event named alike from two fields told apart by their whole paths.
+    private static void apart(final List<Map<String, Object>> entries, final DataNaming naming) {
+        final Map<List<Object>, Map<String, Set<String>>> byElement = new LinkedHashMap<>();
+        for (final Map<String, Object> entry : entries) {
+            if (entry.get("data_name") instanceof final String name && entry.get("field") instanceof final String field
+                && entry.get("path") instanceof final String path) {
+                byElement.computeIfAbsent(Arrays.asList(ToolText.strip(path, "/"), entry.get("data_parent")),
+                                ignored -> new LinkedHashMap<>())
+                        .computeIfAbsent(name, ignored -> new LinkedHashSet<>())
+                        .add(field);
+            }
+        }
+        for (final Map<String, Object> entry : entries) {
+            if (entry.get("data_name") instanceof final String name && entry.get("field") instanceof final String field
+                && entry.get("path") instanceof final String path
+                && byElement.get(Arrays.asList(ToolText.strip(path, "/"), entry.get("data_parent")))
+                           .get(name).size() > 1
+                && naming.keysBelowHolder(field) != null && name.equals(itemName(field, naming))) {
+                entry.put("data_name", fullName(field, naming));
+            }
+        }
+    }
+
+    // The entries of a fields list that are maps.
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> entries(final Object fields) {
+        if (!(fields instanceof final List<?> list)) {
+            return List.of();
+        }
+        return list.stream()
+                .filter(Map.class::isInstance)
+                .map(entry -> (Map<String, Object>) entry)
+                .toList();
+    }
+
+    // A key of JSON's name of its keys: a key alone as itemName names it; several joined by underscores, each key's
+    // selector characters underscores. With leading underscores dropped, or as spelt.
+    private static String keysName(final List<String> keys, final boolean dropped) {
+        if (keys.size() == 1) {
+            final String field = JsonFieldNames.of(keys);
+            return dropped
+                    ? itemName(field)
+                    : Objects.requireNonNullElse(rawItemName(field), field);
+        }
+        final String joined = keys.stream()
+                .map(key -> selectorLike(key)
+                        ? ToolText.strip(NOT_NAME.matcher(key).replaceAll("_"), "_")
+                        : key)
+                .filter(key -> !key.isEmpty())
+                .collect(Collectors.joining("_"));
+        if (!dropped) {
+            return joined;
+        }
+        final String name = dataName(joined);
+        return name.isEmpty()
+                ? UNNAMED
+                : name;
     }
 
     /// The note saying which Data Names a mapping (as JSON: a draft's, or one sent to be built) writes without the

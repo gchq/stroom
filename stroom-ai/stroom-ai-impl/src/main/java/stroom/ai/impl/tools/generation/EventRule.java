@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.generation;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -76,7 +77,7 @@ public record EventRule(String name,
     /// @throws MappingValidationException if it doesn't validate.
     public static EventRule fromJson(final Map<String, Object> json) {
         final ModelReader reader = new ModelReader();
-        return reader.orThrow("EventRule", read(reader, json, List.of()));
+        return reader.orThrow("EventRule", read(reader, json, List.of(), DataNaming.NONE));
     }
 
     /// Reads one from JSON-like values: lax types, defaults and the model's own checks, every error collected.
@@ -84,8 +85,12 @@ public record EventRule(String name,
     /// @param reader The reader, collecting the errors.
     /// @param input  The value given.
     /// @param loc    Where it is.
+    /// @param naming What the mapping's fields are, naming the Data its data list makes.
     /// @return It, or null (with the errors noted) if it doesn't validate.
-    static EventRule read(final ModelReader reader, final Object input, final List<Object> loc) {
+    static EventRule read(final ModelReader reader,
+                          final Object input,
+                          final List<Object> loc,
+                          final DataNaming naming) {
         final ModelReader.Fields fields = reader.fields(input, loc, "EventRule");
         if (fields == null) {
             return null;
@@ -130,13 +135,19 @@ public record EventRule(String name,
             return null;
         }
         final Set<List<String>> have = new HashSet<>();
+        final Map<String, String> written = new HashMap<>();
         for (final FieldMapping entry : entries) {
             // With the Data it is in (data_parent): one of the name in another Data isn't this one.
             have.add(Arrays.asList(entry.strippedPath(), entry.dataKey()));
+            if (entry.dataName() != null && entry.dataParent() == null && (home + "/Data").equals(
+                    entry.strippedPath())) {
+                written.putIfAbsent(entry.dataName(), entry.field());
+            }
         }
         final List<FieldMapping> expanded = new ArrayList<>(entries);
-        // Each Data named by the item its field holds (decided by the user 2026-12-01), never by a path.
-        final Map<String, String> dataNames = DataNames.itemNames(data);
+        // Each Data named by the item its field holds (decided by the user 2026-12-01), never by a path; a key of
+        // JSON by its path below the field holding the JSON, underscored (2026-12-06).
+        final Map<String, String> dataNames = DataNames.dataListNames(data, naming, written);
         for (final String field : data) {
             final String dataName = dataNames.get(field);
             if (!have.contains(Arrays.asList(home + "/Data", dataName))) {

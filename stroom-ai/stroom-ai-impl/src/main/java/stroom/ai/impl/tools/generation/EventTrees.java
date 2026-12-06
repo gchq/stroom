@@ -203,7 +203,7 @@ final class EventTrees {
                 ? home
                 : "EventDetail/" + steps.get(1) + "/<the action>/Data");
         suggested.put("data_name", isSet(entry.field())
-                ? DataNames.itemName(entry.field())
+                ? DataNames.itemName(entry.field(), DataNaming.of(m))
                 : steps.getLast());
         if (isSet(entry.field())) {
             suggested.put("field", entry.field());

@@ -8033,8 +8033,9 @@ by name. Each rule starts from the draft's rule that took the way's
 records in the sample (severity, names, addresses kept), then takes what the catalogue says:
 
 * **TypeId** fixed: the event type's (Verb-Object), else the default (`TypeIds.defaultTypeId`).
-* **The vendor's code as Data**: every `equals`/`one_of` field of the way but the source type field, named after the
-  field's last segment (`System/EventID` is `EventID`; a bracketed key's last key as written), under the action
+* **The vendor's code as Data**: every `equals`/`one_of` field of the way but the source type field, named as every
+  route names a field's Data (`System/EventID` is `EventID`; a key of JSON by its path below the field holding the
+  JSON, underscored: `event.logger_name` is `logger_name`, `event.user.type` `user_type`), under the action
   element (`EventDetail/<Action>/Data`, Network's own child), so searching by the code still works. A field another
   event type tests for its code is still Data of this one's records; one a placement places (not `also_data`, nor
   converting the value) isn't Data too, the element holds it, a placement at a Data of EventSource included
@@ -8142,6 +8143,18 @@ Data Names never start with `_` (2026-12-02): Stroom's Elasticsearch indexing dr
 Data named from a source key such as `_index` is named `index` (`DataNames.dataName`; underscores only: `unnamed`; one
 made the same as another Data's of its element numbered `_2`, `_3`: `DataNames.inElement`), and a note lists the names
 changed (`DataNames.renamedNote`).
+A key of JSON's Data is named by its path below the field holding the JSON, its keys joined by underscores (decided by
+the user 2026-12-06; `DataNames.itemName(field, DataNaming)`): `event.elapsedMs`, `event` holding JSON (`json_fields`),
+is `elapsedMs`, `event.user.name` is `user_name`, `event._timestamp` is `timestamp`; a key of JSON held in a key of
+held JSON is named below the innermost holder (`event.original.details.scope` is `scope`); a JSON record's own key by
+its whole path (`user.name` is `user_name`). A bracketed key alone keeps its spelling (`['log.level']` is
+`log.level`); joined to other keys its `/ @ [ ] ( ) *` are underscores (`labels['app.kubernetes.io/name']` is
+`labels_app.kubernetes.io_name`). One rule for every route writing a field as Data: a rule's `data` list, the
+catalogue's Data left over and `kept_as_data`, the catch-all, the vendor's code, a placement at a Data of
+EventSource, a list's Data group and a code a map loses (`MappedCodes`). Where two Data of one element of an event
+would be named alike, each key of JSON among them takes its whole path underscored (`event_user_name`;
+`DataNames.apartInEvents` over the draft's rules with the common entries). A path into XML and a Data Splitter's field
+are named as before. A `data_name` given (a saved mapping's included) is kept as given.
 
 * **Returns** (`schema_check.unfilled` says when rules' action elements need parts the draft couldn't fill):
   `mapping`, `source_notes`, `splitter`, `format`, `records`, `kinds`, `notes`, `unmapped_fields`,
@@ -8357,6 +8370,12 @@ and in the XSLT `mcp:data-name` for the names a Data per pair, per property or a
 from the records), as Stroom's Elasticsearch indexing drops any key starting with `_`: `_type` is `type`, underscores
 only `unnamed`, a name made the same as another of its element numbered `_2`, `_3`; a warning lists the mapping's names
 so changed.
+
+A rule's `data` list names each key of JSON by its path below the field holding the JSON, underscored (2026-12-06, as
+draft_translation_mapping names Data: `event.user.name` with `event` in `json_fields` is `user_name`); one whose name
+the rule's own Data of the action element already gives another field takes its whole path (`event_user_name`;
+`DataNames.dataListNames`, also where `changes` makes the list Data entries); the rule's own entries keep their names.
+A code a map loses (`MappedCodes`) is named the same way.
 
 A split Id written with `repeat` (a User the schema lets repeat, its Id not) becomes a `for_each: {array: <field>}`
 group at the User, its fields `Id` (`item: true`, `transform: strip_domain`, the entry's other settings kept) and

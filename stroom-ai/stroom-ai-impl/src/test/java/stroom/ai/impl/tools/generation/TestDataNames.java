@@ -16,13 +16,17 @@
 
 package stroom.ai.impl.tools.generation;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 class TestDataNames {
 
@@ -41,6 +45,177 @@ class TestDataNames {
         assertThat(DataNames.itemName("labels['app.kubernetes.io/name']")).isEqualTo("app.kubernetes.io/name");
         // A key value no name holds as it is.
         assertThat(DataNames.itemName("EventData/Data[@Name='a/b']")).isEqualTo("a_b");
+    }
+
+    // Decided by the user 2026-12-06: a key of JSON is named by its path below the field holding the JSON, the
+    // path's delimiter an underscore.
+    @Test
+    void aKeyOfHeldJsonIsNamedByItsPathBelowTheFieldHoldingIt() {
+        final DataNaming held = new DataNaming(true, List.of("event"), List.of());
+
+        assertThat(DataNames.itemName("event.elapsedMs", held)).isEqualTo("elapsedMs");
+        assertThat(DataNames.itemName("event.user.name", held)).isEqualTo("user_name");
+        assertThat(DataNames.itemName("event.logger_name", held)).isEqualTo("logger_name");
+        // Leading underscores still dropped.
+        assertThat(DataNames.itemName("event._timestamp", held)).isEqualTo("timestamp");
+        assertThat(DataNames.itemName("event._meta.id", held)).isEqualTo("meta_id");
+        // Held by no json_fields: the JSON input's own key, by its whole path.
+        assertThat(DataNames.itemName("host", held)).isEqualTo("host");
+        assertThat(DataNames.itemName("source.ip", held)).isEqualTo("source_ip");
+    }
+
+    @Test
+    void aKeyOfJsonHeldInAKeyOfHeldJsonIsNamedBelowTheInnermostHolder() {
+        final DataNaming nested = new DataNaming(false, List.of("event", "event.original", "event.original.details"),
+                List.of());
+
+        assertThat(DataNames.itemName("event.original.details.scope", nested)).isEqualTo("scope");
+        assertThat(DataNames.itemName("event.original.client.id", nested)).isEqualTo("client_id");
+        assertThat(DataNames.itemName("event.kind", nested)).isEqualTo("kind");
+        assertThat(DataNames.fullName("event.original.details.scope", nested))
+                .isEqualTo("event_original_details_scope");
+    }
+
+    @Test
+    void aJsonRecordsKeyWithNoHolderIsNamedByItsWholePath() {
+        final DataNaming json = new DataNaming(true, List.of(), List.of());
+
+        assertThat(DataNames.itemName("user.name", json)).isEqualTo("user_name");
+        assertThat(DataNames.itemName("elapsedMs", json)).isEqualTo("elapsedMs");
+        assertThat(DataNames.itemName("_id", json)).isEqualTo("id");
+        assertThat(DataNames.fullName("user.name", json)).isEqualTo("user_name");
+    }
+
+    @Test
+    void aBracketedKeyIsOneKeyItsDotsItsOwn() {
+        final DataNaming json = new DataNaming(true, List.of("event"), List.of());
+
+        // Alone, as it is spelt (as before 2026-12-06).
+        assertThat(DataNames.itemName("['log.level']", json)).isEqualTo("log.level");
+        assertThat(DataNames.itemName("event['log.level']", json)).isEqualTo("log.level");
+        assertThat(DataNames.itemName("['app.kubernetes.io/name']", json)).isEqualTo("app.kubernetes.io/name");
+        // Joined to another key, its selector characters underscores, so the Name reads as no path.
+        assertThat(DataNames.itemName("labels['app.kubernetes.io/name']", json))
+                .isEqualTo("labels_app.kubernetes.io_name");
+        assertThat(DataNames.itemName("event.labels['app.kubernetes.io/name']", json))
+                .isEqualTo("labels_app.kubernetes.io_name");
+        assertThat(DataNames.selectorLike(DataNames.itemName("labels['app.kubernetes.io/name']", json))).isFalse();
+        assertThat(DataNames.fullName("event['log.level']", json)).isEqualTo("event_log.level");
+    }
+
+    @Test
+    void aFieldThatIsNoKeyOfJsonIsNamedAsBefore() {
+        final DataNaming xmlInJson = new DataNaming(true, List.of("event"), List.of("event.payload"));
+
+        // A path into held XML (held more closely than by the JSON): the item it holds.
+        assertThat(DataNames.itemName("event.payload/Root/User", xmlInJson)).isEqualTo("User");
+        assertThat(DataNames.itemName("EventData/Data[@Name='TargetUserName']", xmlInJson))
+                .isEqualTo("TargetUserName");
+        // A Data Splitter's field: its name as it is, dots and all.
+        assertThat(DataNames.itemName("cs.uri", DataNaming.NONE)).isEqualTo("cs.uri");
+        assertThat(DataNames.itemName("cs.uri", new DataNaming(false, List.of(), List.of()))).isEqualTo("cs.uri");
+    }
+
+    @Test
+    void keysOfJsonNamedAlikeInOneElementEachTakeTheirWholePath() {
+        final DataNaming held = new DataNaming(true, List.of("event"), List.of());
+
+        final Map<String, String> names = DataNames.itemNames(List.of("event.user.name", "user.name",
+                "event.elapsedMs", "event.status", "status"), held);
+
+        assertThat(names).containsEntry("event.user.name", "event_user_name")
+                .containsEntry("user.name", "user_name")
+                .containsEntry("event.elapsedMs", "elapsedMs")
+                .containsEntry("event.status", "event_status")
+                .containsEntry("status", "status");
+    }
+
+    @Test
+    void keysOfAJsonRecordNamedAlikeOnceTheirUnderscoresAreDroppedAreNumbered() {
+        final Map<String, String> names = DataNames.itemNames(List.of("_id", "id"), new DataNaming(true, List.of(),
+                List.of()));
+
+        assertThat(names).containsEntry("id", "id").containsEntry("_id", "id_2");
+    }
+
+    @Test
+    void aDataListsKeyNamedAsAnEntryOfTheElementNamesAnotherFieldTakesItsWholePath() {
+        final DataNaming held = new DataNaming(true, List.of("event"), List.of());
+
+        final Map<String, String> names = DataNames.dataListNames(List.of("event.user.name", "event.elapsedMs",
+                "event.status"), held, Map.of("user_name", "actor", "status", "event.status"));
+
+        assertThat(names).containsEntry("event.user.name", "event_user_name")
+                .containsEntry("event.elapsedMs", "elapsedMs")
+                // The entry reads the same field: the same Data, left for the rule to skip.
+                .containsEntry("event.status", "status");
+    }
+
+    @Test
+    void twoDataOfOneEventNamedAlikeAreToldApartByTheirWholePaths() {
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "json");
+        mapping.put("json_fields", List.of("event"));
+        mapping.put("common", new ArrayList<>(List.of(entry("EventSource/Device/HostName", null, "host"))));
+        final Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put("name", "soap");
+        rule.put("fields", new ArrayList<>(List.of(
+                entry("EventDetail/Process/Data", "user_name", "event.user.name"),
+                entry("EventDetail/Process/Data", "user_name", "user.name"),
+                entry("EventDetail/Process/Data", "elapsedMs", "event.elapsedMs"),
+                // Named so by hand: kept.
+                entry("EventDetail/Process/Data", "status", "event.result"),
+                entry("EventDetail/Process/Data", "status", "status"),
+                // Another element's Data of the same name.
+                entry("EventDetail/Process/Outcome/Data", "elapsedMs", "elapsedMs"))));
+        final Map<String, Object> other = new LinkedHashMap<>();
+        other.put("name", "rest");
+        other.put("fields", new ArrayList<>(List.of(entry("EventDetail/Process/Data", "user_name",
+                "event.user.name"))));
+        mapping.put("events", new ArrayList<>(List.of(rule, other)));
+
+        DataNames.apartInEvents(mapping);
+
+        assertThat(rule.get("fields")).asInstanceOf(InstanceOfAssertFactories.LIST)
+                .containsExactly(
+                        entry("EventDetail/Process/Data", "event_user_name", "event.user.name"),
+                        entry("EventDetail/Process/Data", "user_name", "user.name"),
+                        entry("EventDetail/Process/Data", "elapsedMs", "event.elapsedMs"),
+                        entry("EventDetail/Process/Data", "status", "event.result"),
+                        entry("EventDetail/Process/Data", "status", "status"),
+                        entry("EventDetail/Process/Outcome/Data", "elapsedMs", "elapsedMs"));
+        // Per event: the other rule's Data has no other of its name.
+        assertThat(other.get("fields")).asInstanceOf(InstanceOfAssertFactories.LIST)
+                .containsExactly(entry("EventDetail/Process/Data", "user_name", "event.user.name"));
+    }
+
+    @Test
+    void aRulesDataListNamesKeysOfHeldJsonBelowTheirHolderAndKeepsTheRulesOwnNames() {
+        final Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put("name", "soap");
+        rule.put("fields", List.of(
+                Map.of("path", "EventDetail/Process/Action", "value", "Execute"),
+                // Named by hand, the old way: kept as given.
+                Map.of("path", "EventDetail/Process/Data", "data_name", "event.endpoint", "field", "event.endpoint"),
+                Map.of("path", "EventDetail/Process/Data", "data_name", "status", "field", "event.result")));
+        rule.put("data", List.of("event.logger_name", "event.elapsedMs", "event.status", "event._timestamp"));
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "json");
+        mapping.put("json_fields", List.of("event"));
+        mapping.put("events", List.of(rule));
+
+        final EventRule read = TranslationMapping.fromJson(mapping).events().getFirst();
+
+        assertThat(read.fields()).filteredOn(field -> field.dataName() != null)
+                .extracting(FieldMapping::field, FieldMapping::dataName)
+                .containsExactly(
+                        tuple("event.endpoint", "event.endpoint"),
+                        tuple("event.result", "status"),
+                        tuple("event.logger_name", "logger_name"),
+                        tuple("event.elapsedMs", "elapsedMs"),
+                        // The rule's own status Data reads another field: this one takes its whole path.
+                        tuple("event.status", "event_status"),
+                        tuple("event._timestamp", "timestamp"));
     }
 
     @Test
@@ -168,5 +343,16 @@ class TestDataNames {
                 .isInstanceOf(MappingValidationException.class)
                 .hasMessageContaining("data_name 'EventData/Data/@Name' reads like a path or selector")
                 .hasMessageContaining("data_name 'Name'");
+    }
+
+    // A fields entry: a Data where named, else an element reading the field.
+    private static Map<String, Object> entry(final String path, final String dataName, final String field) {
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("path", path);
+        if (dataName != null) {
+            entry.put("data_name", dataName);
+        }
+        entry.put("field", field);
+        return entry;
     }
 }

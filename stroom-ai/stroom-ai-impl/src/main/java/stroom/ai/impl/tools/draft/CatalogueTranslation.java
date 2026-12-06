@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.catalogue.TypeIds;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.DataNames;
+import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.DumpMode;
 import stroom.ai.impl.tools.generation.ListChange;
 import stroom.ai.impl.tools.generation.MappingFacts;
@@ -312,24 +313,25 @@ final class CatalogueTranslation {
                 .apply(catchAllReason);
     }
 
-    /// @param fieldName A field's name, as conditions name it.
-    /// @param jsonKeys  Whether it is a key of JSON (the JSON input's, or JSON a field holds): its dots separate keys.
-    /// @return The Data name the vendor's code in it is written under: its last segment (`System/EventID` is
-    /// `EventID`, `event.logger_name` is `logger_name`, `@id` is `id`; a key in brackets as written). A Data
-    /// Splitter's field is named as it is.
     // The Name of a field's Data: the item it holds, told apart from another field's of the same item name over the
-    // records' fields (decided by the user 2026-12-01: never a path).
+    // records' fields (decided by the user 2026-12-01: never a path). A key of JSON by its path below the field
+    // holding the JSON (decided by the user 2026-12-06), told apart from another Data of its event only where one is
+    // named alike (DataNames.apartInEvents, once the draft is made).
     private String dataName(final String field) {
+        final DataNaming naming = naming();
+        if (naming.keysBelowHolder(field) != null) {
+            return DataNames.itemName(field, naming);
+        }
         if (dataNames == null) {
             dataNames = DataNames.itemNames(names);
         }
         return dataNames.getOrDefault(field, DataNames.itemName(field));
     }
 
-    // Whether a field is a key of JSON (the JSON input's, or JSON a field holds): its dots separate keys.
-    private boolean jsonKeys(final String field) {
-        return "json".equals(mapping.get("input"))
-               || MappingFacts.heldJsonField(JsonValues.strings(mapping.get("json_fields")), field) != null;
+    // What the mapping's fields are, as their Data are named: keys of JSON named by their path below the field
+    // holding the JSON (decided by the user 2026-12-06).
+    private DataNaming naming() {
+        return DataNaming.of(mapping);
     }
 
     // What an entry writes: its path, and a Data's name with it (several Data share a path).
@@ -340,8 +342,11 @@ final class CatalogueTranslation {
                 : path + "[" + entry.get(DATA_NAME) + "]";
     }
 
-    static String vendorCodeName(final String fieldName, final boolean jsonKeys) {
-        return VendorCode.dataName(fieldName, jsonKeys);
+    /// @param fieldName A field's name, as conditions name it.
+    /// @param naming    What the mapping's fields are.
+    /// @return The Data name the vendor's code in it is written under ([VendorCode#dataName(String, DataNaming)]).
+    static String vendorCodeName(final String fieldName, final DataNaming naming) {
+        return VendorCode.dataName(fieldName, naming);
     }
 
     @SuppressWarnings("unchecked")
@@ -709,7 +714,7 @@ final class CatalogueTranslation {
                 read.add(code);
                 continue;
             }
-            final String dataName = vendorCodeName(code, jsonKeys(code));
+            final String dataName = vendorCodeName(code, naming());
             fields.removeIf(field -> code.equals(field.get(FIELD)) && JsonValues.truthy(field.get(DATA_NAME))
                                      && ToolText.str(field.get(PATH)).endsWith("/Data"));
             fields.add(entry(PATH, prefix + "Data", DATA_NAME, dataName, FIELD, code));
@@ -860,8 +865,8 @@ final class CatalogueTranslation {
             }
             if (keyed.eventSourceData()) {
                 // A Data of an element of EventSource (a logger's name at EventSource/System/Data, decided by the
-                // user 2026-12-06): named as the vendor's code is, after the field's last segment.
-                final String dataName = vendorCodeName(keyed.field(), jsonKeys(keyed.field()));
+                // user 2026-12-06): named as the vendor's code is, as every route names a field's Data.
+                final String dataName = vendorCodeName(keyed.field(), naming());
                 entries.forEach(entry -> entry.put(DATA_NAME, dataName));
             }
             // What it writes: an element by its path, a Data by its path and name (another Data there is kept).
@@ -955,7 +960,8 @@ final class CatalogueTranslation {
                                      && ToolText.str(field.get(PATH)).endsWith("/Data"));
             final Map<String, Object> host = holdingData(fields, array, elementsOf.get(array));
             if (host == null) {
-                fields.add(ListFields.arrayGroup(EVENT_DETAIL + detail + "/Data", array, keys, lists, held));
+                fields.add(ListFields.arrayGroup(EVENT_DETAIL + detail + "/Data", array, keys, lists, held,
+                        naming()));
                 return;
             }
             // The first group's element taking Data holds them, once (another group over the same array, a Move's

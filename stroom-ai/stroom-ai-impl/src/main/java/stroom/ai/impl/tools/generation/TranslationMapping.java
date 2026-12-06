@@ -149,14 +149,24 @@ public record TranslationMapping(String input,
         if (fields == null) {
             return null;
         }
+        final String inputKind = fields.requiredLiteral("input", INPUTS);
+        final String root = fields.optionalString("root");
+        final String record = fields.optionalString("record");
+        final String xmlNamespace = fields.string("xml_namespace", "");
+        final String jsonLayout = fields.literal("json_layout", "array", List.of("array", "lines"));
+        final List<String> jsonFields = fields.strings("json_fields");
+        final List<String> xmlFields = fields.strings("xml_fields");
+        // How a rule's data list names its Data: by what the fields are (keys of JSON, decided by the user
+        // 2026-12-06).
+        final DataNaming naming = new DataNaming("json".equals(inputKind), jsonFields, xmlFields);
         final TranslationMapping mapping = new TranslationMapping(
-                fields.requiredLiteral("input", INPUTS),
-                fields.optionalString("root"),
-                fields.optionalString("record"),
-                fields.string("xml_namespace", ""),
-                fields.literal("json_layout", "array", List.of("array", "lines")),
-                fields.strings("json_fields"),
-                fields.strings("xml_fields"),
+                inputKind,
+                root,
+                record,
+                xmlNamespace,
+                jsonLayout,
+                jsonFields,
+                xmlFields,
                 fields.strings("columns"),
                 fields.models("pairs", (value, at) -> KeyValuePairs.read(reader, value, at)),
                 fields.models("extract", (value, at) -> Extraction.read(reader, value, at)),
@@ -164,7 +174,7 @@ public record TranslationMapping(String input,
                 fields.strings("nil_values"),
                 fields.models("drop_when", (value, at) -> DropRule.read(reader, value, at)),
                 fields.models("common", (value, at) -> FieldMapping.read(reader, value, at)),
-                fields.requiredModels("events", (value, at) -> EventRule.read(reader, value, at), 1),
+                fields.requiredModels("events", (value, at) -> EventRule.read(reader, value, at, naming), 1),
                 fields.literal("unmatched", "warn", List.of("warn", "skip")),
                 fields.strings("ignored_fields"),
                 fields.bool("log_unmapped_fields", true),

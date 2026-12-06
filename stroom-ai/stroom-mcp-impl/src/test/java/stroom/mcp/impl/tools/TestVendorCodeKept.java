@@ -64,7 +64,7 @@ class TestVendorCodeKept {
 
         assertThat(VendorCodeKept.missing(lost, RECORDS, catalogue(logon()), null)).singleElement()
                 .satisfies(warning -> assertThat(warning).contains("Authenticate-Logon", "rule 'Authenticate-Logon'",
-                        "event.code", "Data named 'code'"));
+                        "event.code", "Data named 'event_code'"));
     }
 
     @Test

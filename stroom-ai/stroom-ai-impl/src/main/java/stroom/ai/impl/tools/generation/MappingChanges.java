@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.ToolText;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -101,7 +102,8 @@ public final class MappingChanges {
         final List<String> done = new ArrayList<>();
         for (final Map.Entry<String, Object> change : given.entrySet()) {
             switch (change.getKey()) {
-                case "events" -> changeRules(listIn(merged, "events"), change.getValue(), done, earlier);
+                case "events" -> changeRules(listIn(merged, "events"), change.getValue(), done, earlier,
+                        DataNaming.of(merged));
                 case "common" -> changeCommon(listIn(merged, "common"), change.getValue(), done);
                 case "extract" -> changeExtracts(listIn(merged, "extract"), change.getValue(), done, earlier);
                 case "pairs" -> {
@@ -273,7 +275,8 @@ public final class MappingChanges {
     private static void changeRules(final List<Object> rules,
                                     final Object value,
                                     final List<String> done,
-                                    final Map<String, Object> earlier) {
+                                    final Map<String, Object> earlier,
+                                    final DataNaming naming) {
         for (final Object rule : each(value)) {
             if (!(rule instanceof final Map<?, ?> named) || !JsonValues.truthy(named.get("name"))) {
                 throw new ToolRefusal("Each rule in changes.events needs its name: it changes the rule of that "
@@ -311,7 +314,7 @@ public final class MappingChanges {
                 rules.set(at, withoutReplace(named));
                 done.add("rule '" + str(name) + "' replaced whole");
             } else {
-                rules.set(at, changedRule((Map<?, ?>) rules.get(at), named, done));
+                rules.set(at, changedRule((Map<?, ?>) rules.get(at), named, done, naming));
             }
         }
     }
@@ -326,11 +329,12 @@ public final class MappingChanges {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> changedRule(final Map<?, ?> rule,
                                                    final Map<?, ?> given,
-                                                   final List<String> done) {
+                                                   final List<String> done,
+                                                   final DataNaming naming) {
         final Map<String, Object> changed = (Map<String, Object>) copy(rule);
         final String said = "rule '" + str(given.get("name")) + "'";
         if (given.containsKey("fields")) {
-            dataAsEntries(changed);
+            dataAsEntries(changed, naming);
         }
         for (final Map.Entry<?, ?> key : given.entrySet()) {
             final String name = String.valueOf(key.getKey());
@@ -360,7 +364,7 @@ public final class MappingChanges {
     // in the saved mapping the agent read, but not in the mapping the changes merged into, so removing one was refused
     // as one the mapping does not have, twice. A rule with no action element keeps its list, for validation to refuse
     // saying why.
-    private static void dataAsEntries(final Map<String, Object> rule) {
+    private static void dataAsEntries(final Map<String, Object> rule, final DataNaming naming) {
         final List<String> data = JsonValues.strings(rule.get("data"));
         if (data.isEmpty()) {
             return;
@@ -378,7 +382,18 @@ public final class MappingChanges {
         if (home == null) {
             return;
         }
-        final Map<String, String> dataNames = DataNames.itemNames(data);
+        // Named as validating the rule names them (EventRule): beside the action element's own Data.
+        final Map<String, String> written = new HashMap<>();
+        for (final Object entry : fields) {
+            if (entry instanceof final Map<?, ?> map && map.get("data_name") instanceof final String name
+                && !JsonValues.truthy(map.get("data_parent"))
+                && (home + "/Data").equals(ToolText.strip(str(map.get("path")), "/"))) {
+                written.putIfAbsent(name, map.get("field") instanceof final String field
+                        ? field
+                        : null);
+            }
+        }
+        final Map<String, String> dataNames = DataNames.dataListNames(data, naming, written);
         for (final String field : data) {
             final String dataName = dataNames.get(field);
             if (have.add(List.of(home + "/Data", dataName))) {

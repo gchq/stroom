@@ -20,7 +20,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.ai.impl.tools.generation.DataNames;
-import stroom.ai.impl.tools.sample.JsonFieldNames;
+import stroom.ai.impl.tools.generation.DataNaming;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -29,8 +29,8 @@ import java.util.Set;
 
 /// The vendor's code an event type's records carry: every `equals`/`one_of` field of a way of recognising the type
 /// (not a `not`), except the build's source type field, written as Data of the action element named after the
-/// field's last segment, so searching by the vendor's code still works. One definition, for the draft that writes it
-/// ([CatalogueTranslation]) and the build check that it is still written.
+/// field ([#dataName(String, DataNaming)]), so searching by the vendor's code still works. One definition, for the
+/// draft that writes it ([CatalogueTranslation]) and the build check that it is still written.
 public final class VendorCode {
 
     private VendorCode() {
@@ -56,11 +56,16 @@ public final class VendorCode {
     }
 
     /// @param fieldName A field's name, as conditions name it.
-    /// @param jsonKeys  Whether it is a key of JSON (the JSON input's, or JSON a field holds): its dots separate keys.
-    /// @return The Data name the vendor's code in it is written under: its last segment (`System/EventID` is
-    /// `EventID`, `event.logger_name` is `logger_name`, `@id` is `id`; a key in brackets as written). A Data
-    /// Splitter's field is named as it is.
-    public static String dataName(final String fieldName, final boolean jsonKeys) {
+    /// @param naming    What the mapping's fields are: a key of JSON (the JSON input's, or JSON a field holds) is
+    ///                  named by its path below the field holding the JSON, underscored.
+    /// @return The Data name the vendor's code in it is written under, as every route writing a field as Data names
+    /// it (decided by the user 2026-12-06, [DataNames#itemName(String, DataNaming)]): a key of JSON by its path below
+    /// the field holding the JSON (`event.logger_name` is `logger_name`, `event.user.type` is `user_type`); a path
+    /// its last segment (`System/EventID` is `EventID`, `@id` is `id`). A Data Splitter's field is named as it is.
+    public static String dataName(final String fieldName, final DataNaming naming) {
+        if (naming.keysBelowHolder(fieldName) != null) {
+            return DataNames.itemName(fieldName, naming);
+        }
         if (fieldName.contains("[@") || fieldName.contains("//") || fieldName.contains("@*:")) {
             // A path into XML: the item it holds, never the path (decided by the user 2026-12-01).
             return DataNames.itemName(fieldName);
@@ -69,11 +74,6 @@ public final class VendorCode {
         final int slash = last.lastIndexOf('/');
         if (slash >= 0 && !last.contains("[")) {
             last = last.substring(slash + 1);
-        } else if (jsonKeys) {
-            final List<String> keys = JsonFieldNames.keys(last);
-            if (!keys.isEmpty()) {
-                last = keys.getLast();
-            }
         }
         return last.startsWith("@")
                 ? last.substring(1)
