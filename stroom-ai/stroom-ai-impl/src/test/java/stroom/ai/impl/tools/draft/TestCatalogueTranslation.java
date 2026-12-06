@@ -473,6 +473,9 @@ class TestCatalogueTranslation extends DraftFixtures {
         // A key of held JSON by its path below the field holding it, underscored (decided by the user 2026-12-06).
         assertThat(CatalogueTranslation.vendorCodeName("event.logger_name", held)).isEqualTo("logger_name");
         assertThat(CatalogueTranslation.vendorCodeName("event.user.type", held)).isEqualTo("user_type");
+        // A key holding '@' is a key of JSON, not an attribute (eval case 66: event.@timestamp).
+        assertThat(CatalogueTranslation.vendorCodeName("event.@timestamp", held)).isEqualTo("timestamp");
+        assertThat(CatalogueTranslation.vendorCodeName("@metadata.beat", plainJson)).isEqualTo("metadata_beat");
         // The JSON input's own key by its whole path.
         assertThat(CatalogueTranslation.vendorCodeName("event.logger_name", plainJson))
                 .isEqualTo("event_logger_name");

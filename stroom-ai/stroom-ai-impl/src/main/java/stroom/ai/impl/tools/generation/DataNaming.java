@@ -39,8 +39,9 @@ public record DataNaming(boolean jsonInput, List<String> jsonFields, List<String
 
     // A JSON key in brackets and quotes, its doubled quotes included.
     private static final Pattern BRACKETED = Pattern.compile("\\['(?:[^']|'')*']");
-    // What a key of JSON outside brackets never holds: a path into XML, a predicate, an attribute.
-    private static final Pattern NOT_JSON = Pattern.compile("[/@\\[\\]]");
+    // What a key of JSON outside brackets never holds: a path into XML's steps, a predicate. An '@' is a key's own
+    // (`@timestamp`, `event.@version`): an attribute is a path's step, after a slash or in a predicate.
+    private static final Pattern NOT_JSON = Pattern.compile("[/\\[\\]]");
 
     /// Copies the lists, null as empty.
     public DataNaming {
@@ -95,7 +96,7 @@ public record DataNaming(boolean jsonInput, List<String> jsonFields, List<String
     }
 
     // Whether a field is a key of JSON: held by json_fields more closely than by xml_fields, or the JSON input's own
-    // and no path into XML.
+    // and no path into XML (no slash, no predicate; an '@' in a dotted key is the key's own).
     private boolean jsonKey(final String field) {
         if (field == null || field.isEmpty()) {
             return false;

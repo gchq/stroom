@@ -116,6 +116,42 @@ class TestDataNames {
         assertThat(DataNames.itemName("cs.uri", new DataNaming(false, List.of(), List.of()))).isEqualTo("cs.uri");
     }
 
+    // Eval case 66 (Haiku, 2026-12-06): event.@timestamp, event holding JSON, was named event._timestamp, its '@'
+    // read as a path into XML.
+    @Test
+    void aJsonKeyHoldingAnAtSignIsAKeyOfJson() {
+        final DataNaming held = new DataNaming(false, List.of("event"), List.of());
+        final DataNaming json = new DataNaming(true, List.of(), List.of());
+
+        // A key of held JSON: named below its holder, its leading '@' dropped.
+        assertThat(held.keysBelowHolder("event.@timestamp")).containsExactly("@timestamp");
+        assertThat(DataNames.itemName("event.@timestamp", held)).isEqualTo("timestamp");
+        assertThat(DataNames.fullName("event.@timestamp", held)).isEqualTo("event_timestamp");
+        assertThat(DataNames.itemNames(List.of("event.@timestamp", "timestamp"), held))
+                .containsEntry("event.@timestamp", "event_timestamp")
+                .containsEntry("timestamp", "timestamp");
+        // The JSON input's own keys.
+        assertThat(DataNames.itemName("@timestamp", json)).isEqualTo("timestamp");
+        assertThat(DataNames.itemName("@metadata.beat", json)).isEqualTo("metadata_beat");
+        assertThat(DataNames.itemName("x.@version", json)).isEqualTo("x_version");
+        assertThat(DataNames.itemName("user@host.name", json)).isEqualTo("user_host_name");
+    }
+
+    @Test
+    void anAtSignInAPathIntoXmlKeepsItXml() {
+        final DataNaming xmlInJson = new DataNaming(true, List.of("event"), List.of("event.payload"));
+        final DataNaming xmlInput = new DataNaming(false, List.of(), List.of());
+
+        // A path's attribute, a predicate, a path into held XML: no keys of JSON, named as before.
+        assertThat(xmlInJson.keysBelowHolder("a/@b")).isNull();
+        assertThat(DataNames.itemName("a/@b", xmlInJson)).isEqualTo("b");
+        assertThat(xmlInJson.keysBelowHolder("event.x[@name='y']")).isNull();
+        assertThat(xmlInJson.keysBelowHolder("event.payload/@id")).isNull();
+        assertThat(DataNames.itemName("event.payload/Root/@id", xmlInJson)).isEqualTo("id");
+        assertThat(xmlInput.keysBelowHolder("@id")).isNull();
+        assertThat(DataNames.itemName("@id", xmlInput)).isEqualTo("id");
+    }
+
     @Test
     void keysOfJsonNamedAlikeInOneElementEachTakeTheirWholePath() {
         final DataNaming held = new DataNaming(true, List.of("event"), List.of());
