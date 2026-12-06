@@ -1807,7 +1807,7 @@ public class BuildPlan {
         } else {
             final Map<String, Object> shown = new LinkedHashMap<>();
             shown.put("step", "promoted");
-            shown.put("do", "Everything is in place: promote_build with the user's approval");
+            shown.put("do", "Everything is in place: promote_build (the user approves its layout in its form)");
             shown.put("call", call.call());
             shown.put("then", call.then());
             result.put("next", shown);
@@ -2266,7 +2266,7 @@ public class BuildPlan {
             case "cef_documented" -> call("write_documentation", args("build", build, "pipeline_uuid", cx,
                     "stream_ids", events, "markdown", DOCUMENTATION), "the CEF section is generated");
             case "promoted" -> call("promote_build", args("build", build, "destinations",
-                    "<the folders sibling sources use, by type>"), "with the user's approval");
+                    "<the folders sibling sources use, by type>"), "the user approves the layout in its form");
             default -> throw new IllegalArgumentException("No plan step '" + step + "'");
         };
     }

@@ -602,6 +602,31 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void theLayoutIsShownThenPutToTheUserInItsApprovalFormAlone() {
+        // Seen in chat 212: told to ask the user to confirm the layout in the chat, then call with reviewed= for a
+        // short form, the agent asked in the chat and the form asked again. Decided by the user 2026-12-07: shown,
+        // then the form straight away, as propose_index_template's template is; the form is where they approve
+        // it or say what to change.
+        listed(doc(PipelineDoc.TYPE, "p", "ACME-Events", null));
+        final Map<String, Object> destinations = Map.of("Pipeline", "/Feeds/Acme");
+
+        final Map<String, Object> shown = review(destinations);
+
+        assertThat(String.valueOf(shown.get("hint")))
+                .contains("Show the user the layout", "without asking them anything or waiting for a reply",
+                        "reviewed='" + shown.get("review_id") + "'", "where they approve it or say what to change")
+                .doesNotContain("ask them to confirm it", "Once they confirm it");
+        // What they say to change, sent instead of approving: made through promote_build with no reviewed.
+        final SequencedUser user = new SequencedUser(List.of((schema, intro) -> new ElicitResult(
+                ElicitResult.Action.CANCEL, null, Map.of(McpElicitations.SENT_INSTEAD, "put it in /Feeds/Other"))));
+        final String told = docs.refusal(tool, asking(user), DocumentationWorld.args(args(destinations,
+                shown.get("review_id"))));
+        assertThat(told).contains("sent a message instead", "put it in /Feeds/Other",
+                "call promote_build again with their changes as destinations and no reviewed");
+        assertThat(user.intros()).singleElement().asString().startsWith("Promote build");
+    }
+
+    @Test
     void onlyWhatTheBuildsPipelinesUseIsPromotedAndTheRestIsListed() {
         // Seen in a user test (2026-11-18): an older Data Splitter the build had replaced was promoted with the rest.
         // Decided by the user (2026-11-18): what nothing uses stays in the build, listed in the approval.

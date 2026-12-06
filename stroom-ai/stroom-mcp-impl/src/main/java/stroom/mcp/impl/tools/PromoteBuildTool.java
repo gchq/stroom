@@ -236,8 +236,8 @@ class PromoteBuildTool extends AbstractBuiltInTool {
 
     @Override
     public boolean confirmsItself() {
-        // The user reviews the layout in the chat, then approves it in a short form bound to it, before anything
-        // is changed.
+        // The layout is shown in the chat, then the user approves it in a form bound to it (their one confirmation),
+        // before anything is changed.
         return true;
     }
 
@@ -269,8 +269,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                 .description(BuildPlan.onboardingLabel(NAME)
                              + "Promote a build out of the workspace, after the user has seen where everything goes "
                              + "and approved it. The first call returns the layout as a tree (needs_review) to show "
-                             + "in the chat; once the user confirms it (or after the destinations they asked for), "
-                             + "call again with reviewed=<its review_id> for a short approval bound to that layout. "
+                             + "in the chat; then, without asking first, call again with reviewed=<its review_id>: "
+                             + "its approval form, bound to that layout, is where the user approves it or says what "
+                             + "to change. "
                              + "Documents with no destination are named all at once, to ask the user about "
                              + "together. A build's documents go in a folder of the source's own: a folder given by "
                              + "type that holds other sources' folders becomes <it>/<feed>, as the siblings have. The "
@@ -324,9 +325,9 @@ class PromoteBuildTool extends AbstractBuiltInTool {
                                 + "this: they are written back over their originals. 'keep' for a document UUID "
                                 + "leaves it in the build's workspace folder, not promoted (a test feed made while "
                                 + "fixing, say). Documents with no destination are named all at once."))
-                        .addStringProperty(REVIEWED_ARG, "The review_id of the needs_review reply, once the user has "
-                                                         + "been shown its layout in the chat and confirmed it: they "
-                                                         + "then approve it in a short form. Not true: a layout "
+                        .addStringProperty(REVIEWED_ARG, "The review_id of the needs_review reply, once its layout "
+                                                         + "is shown in the chat (not asked about first): the user "
+                                                         + "then approves it in its form. Not true: a layout "
                                                          + "that changes (other destinations) gets a new id, to "
                                                          + "show again. Left out, the layout last shown in this "
                                                          + "chat, if unchanged.")
@@ -719,12 +720,15 @@ class PromoteBuildTool extends AbstractBuiltInTool {
             consent.require(call, context, tidy.offeredIn(Consent.Request.approval(NAME,
                     "Promote build '" + build + "' as shown in the chat", tidy.inForm(shortForm)).boundTo(bound)));
         } catch (final Consent.SentInstead e) {
-            // Seen in chat 194: the user said where a role's documents should go instead of approving, and the
-            // agent's correction ({'Feed': <the feed's folder>}) changed nothing: it is told what does.
-            if (rolesHint == null) {
-                throw e;
-            }
-            throw new ToolRefusal(e.getMessage() + " " + rolesHint);
+            // The form is where the user says what to change (decided by the user 2026-12-07): their words go back
+            // through promote_build as destinations. Seen in chat 194: the user said where a role's documents
+            // should go instead of approving, and the agent's correction ({'Feed': <the feed's folder>}) changed
+            // nothing: it is told what does.
+            throw new ToolRefusal(e.getMessage() + " If it asks for a change, call promote_build again with their "
+                                  + "changes as destinations and no reviewed: the new layout is shown the same way."
+                                  + (rolesHint == null
+                    ? ""
+                    : " " + rolesHint));
         }
         final boolean tidying = !tidy.items().isEmpty() && consent.option(context, PromotionTidyUp.TIDY_UP, true);
         final List<String> done = new ArrayList<>();

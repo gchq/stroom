@@ -169,22 +169,26 @@ class PromotionReview {
             result.put("role_locations", locations);
         }
         final boolean asked = roots.stream().allMatch(root -> !root.toAsk());
-        result.put("hint", "Show the user the layout in the chat exactly as it is (a code block), with any warnings "
-                           + "and the processing after promotion, and ask them to confirm it or say what to change "
-                           + "(a folder: destinations by type or document uuid; a role's location: destinations "
-                           + "keyed by the role, e.g. {'Indexing': '/Elastic Indices'})"
+        // The approval form is the user's one confirmation (decided by the user 2026-12-07; seen in chat 212: told
+        // to ask them to confirm the layout in the chat first, the agent asked, and the form asked again). Shown
+        // first all the same: the form takes only this layout's review_id.
+        result.put("hint", "Show the user the layout in your reply exactly as it is (a code block), with any "
+                           + "warnings and the processing after promotion"
                            + (asked
-                ? ""
-                : "; and where each role's documents go (role_locations: the first option is proposed, the "
-                  + "others are the feed's own folder or a folder the user names): their answer goes in "
-                  + "destinations keyed by the role, then show the tree again")
+                ? ". Then, in the same turn, without asking them anything or waiting for a reply,"
+                : ". First ask them where each role's documents go (role_locations: the first option is proposed, "
+                  + "the others are the feed's own folder or a folder the user names): their answer goes in "
+                  + "destinations keyed by the role, then show the tree again; once it is settled, without "
+                  + "asking them anything else,")
+                           + " call promote_build again with the same destinations and reviewed='"
+                           + Consent.reviewId(bound) + "' (this layout's review_id): its approval form is where "
+                           + "they approve it or say what to change. If they change something (a folder: "
+                           + "destinations by type or document uuid; a role's location: destinations keyed by the "
+                           + "role, e.g. {'Indexing': '/Elastic Indices'}), call again with their changes and no "
+                           + "reviewed: the new layout is shown the same way"
                            + (rolesHint == null
-                ? ""
-                : ". " + rolesHint.substring(0, rolesHint.length() - 1))
-                           + ". Once they confirm it, promote_build again with the same destinations and reviewed='"
-                           + Consent.reviewId(bound) + "' (this layout's review_id): they approve it "
-                           + "in a short form. If they change something, call again with their changes and no "
-                           + "reviewed: the new layout is shown the same way." + Consent.reviewNote(reviewed));
+                ? "."
+                : ". " + rolesHint) + Consent.reviewNote(reviewed));
         return result;
     }
 

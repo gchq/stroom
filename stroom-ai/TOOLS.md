@@ -4682,11 +4682,16 @@ over (imports rewritten by text, in the code and the kept mapping) and the regis
 
 Promotes a build out of the workspace in two calls. The first works out the whole layout and returns it without
 changing anything (`status: needs_review`, a `layout` tree from `PromotionLayout.promotionTree`, and a `review_id`,
-the first 12 hex characters of the tree's SHA-256). The agent shows the tree in the chat; once the user confirms it,
-the second call passes `reviewed=<review_id>` and the user approves a short form bound to that layout (build, document
-count, folders, role locations, warnings, processing after promotion, follow-on filters; the review id isn't shown,
-but the answer is
-bound to it through `Consent.Request.boundTo`). `reviewed=true`, or an id
+the first 12 hex characters of the tree's SHA-256). The agent shows the tree in the chat and, in the same turn,
+without asking the user anything, the second call passes `reviewed=<review_id>`: the approval form, bound to that
+layout (build, document count, folders, role locations, warnings, processing after promotion, follow-on filters; the
+review id isn't shown, but the answer is bound to it through `Consent.Request.boundTo`), is the user's one
+confirmation, where they approve it or say what to change (decided by the user, 2026-12-07, as
+propose_index_template's template; seen in chat 212: the hint said to ask them to confirm the layout in the chat
+first, so they confirmed it twice). What they say to change, sent in the chat instead of approving
+(`Consent.SentInstead`), comes back with the call to make: `promote_build` again with their changes as
+`destinations` and no `reviewed`, the new layout shown the same way. The role-location form before the review
+(below) is unchanged. `reviewed=true`, or an id
 for another layout, gets the review again (seen: `reviewed=true` on the first call, and the user approved a form whose
 layout was never shown). Any change of destinations changes the tree and so the id; a role's location is bound by
 where it goes, not by who settled it (`PromotionRoleRoots.rootsBound`: the same locations given keyed by role after
