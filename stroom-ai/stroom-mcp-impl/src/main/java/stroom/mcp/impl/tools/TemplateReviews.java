@@ -172,6 +172,34 @@ class TemplateReviews {
         return Optional.empty();
     }
 
+    /// The index template already agreed for the pipeline's index, which answers whether the user has an example
+    /// (decided by the user 2026-12-06: seen in an eval run, propose_index_template called again after the template
+    /// was agreed asked for the example once more). Its request is kept for the session under its review id, so
+    /// check_index_template can be given that id rather than the template.
+    ///
+    /// @param pipelineUuid The indexing pipeline.
+    /// @param destination  Where it writes (`index name`, `cluster`).
+    /// @return The template agreed for this index and cluster; empty when none is, or it was agreed for another
+    /// index or cluster (renamed since).
+    Optional<Agreed> agreedFor(final String pipelineUuid, final Map<String, Object> destination) {
+        final PipelineDoc doc = pipelineDocs.read(pipelineUuid);
+        final Map<String, Object> kept = KeptMapping.readAgreedTemplate(doc.getDescription()).orElse(Map.of());
+        final String devTools = kept.get("dev_tools") == null
+                ? ""
+                : String.valueOf(kept.get("dev_tools"));
+        if (devTools.isBlank()
+            || !Objects.equals(kept.get("index"), destination.get("index name"))
+            || !Objects.equals(kept.get("cluster"), destination.get("cluster"))) {
+            return Optional.empty();
+        }
+        memory.showTemplate(devTools);
+        final boolean xsltChanged = !Objects.equals(kept.get("xslt"), agreements.indexingXsltDigest(pipelineUuid));
+        return Optional.of(new Agreed(String.valueOf(kept.get("name")), Consent.reviewId(devTools),
+                kept.get("agreed") == null
+                        ? null
+                        : String.valueOf(kept.get("agreed")), xsltChanged));
+    }
+
     /// The template in a few short lines, for the confirmation form: the user reviews the whole request, with its
     /// notes, in the chat first (seen in VS Code: the form showed it as one long unformatted line, and an invalid
     /// template was agreed). Seen in testing: with every field, note and component template in it, the form ran to
@@ -393,5 +421,19 @@ class TemplateReviews {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> castMap(final Map<?, ?> map) {
         return (Map<String, Object>) map;
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// An index template already agreed for an indexing pipeline's index.
+    ///
+    /// @param name        The template's name.
+    /// @param reviewId    The review id of its request, kept for the session.
+    /// @param agreedAt    When it was agreed, or null.
+    /// @param xsltChanged Whether the indexing XSLT changed since it was agreed.
+    record Agreed(String name, String reviewId, String agreedAt, boolean xsltChanged) {
+
     }
 }

@@ -10015,8 +10015,8 @@ value over the example's mapping of the name (`FromExample`).
     `propose_index_template`'s example form ("Do you have an example index template for this index?") and its
     "needs example_template" reply, with the same wording. A draft from a convention with no example
     (`without_example=true`, confirmed), and a template built from the plan, still go on.
-    `propose_index_template` keeps nothing itself: it reads the kept example, and an `example_template=` given to it
-    is used as given.
+    `propose_index_template` keeps an `example_template=` given to it the same way (2026-12-06, below), under the
+    same feed rule.
   * A field read from one named Data entry (`.../Data[@Name='x']/@Value`) is counted by that entry's population,
     so it isn't reported as not in the sample.
   * `replaces` exists because an agent comparing its draft with the old XSLT by reading it from a spilled file fell
@@ -10236,9 +10236,26 @@ Builds the final Elasticsearch index template (not a Stroom pipeline template) f
 destination index, for the cluster admin to apply. It follows the user's example index template or mapping and the
 component templates it is composed of (`ExampleTemplates.fromExample`): their settings and `composed_of`, the new
 index's own pattern, fields they map left as they map them, new fields mapped in their style for the type (keyword
-`ignore_above`, text sub-fields, date formats), and names unlike theirs reported to rename in the plan. Given no
-example (or text that isn't a template), it follows the one kept in the build when the plan was drafted. With
-neither, nothing is built: the reply (`agreed: false`, `needs: example_template`) says to ask the user to paste one
+`ignore_above`, text sub-fields, date formats), and names unlike theirs reported to rename in the plan. An example
+given to it that reads as an index template is kept in the build (`IndexExamples.keepExampleOf`, decided by the user
+2026-12-06; seen in eval case 153: the call after the review, `reviewed=` with the example left out, asked the user
+for it again), in the doc `draft_index_mapping` keeps one in (`<feed> - Example index template`), under the
+destination index's name, verbatim, with the component templates it composes as Dev Tools requests; the reply's
+`from_example` says where. Kept before the components are asked for or the template is checked, so a later call
+that leaves it out still follows it. Nothing is written when the doc already holds exactly that example and those
+components; component templates given with no example, beside the kept one, are kept with it. A build with no feed
+yet is refused before anything is built or kept, as for `draft_index_mapping`; a pipeline in no build keeps nothing,
+and text that isn't a template is never kept. Given no example (or text that isn't a template), it follows the one
+kept in the build (when the plan was drafted, or given here before) for this index, never another index's. A
+template already agreed for this index and cluster (`KeptMapping.withAgreedTemplate`), with no example given or
+kept, answers the question (decided by the user 2026-12-06; seen in eval case 153: called again after the template
+was agreed, the user was asked for the example once more): no form and no `needs`, but `status: already_agreed`
+with the template's name, `review_id` and `agreed_at`, and a hint pointing at `check_index_template reviewed=<id>`
+(`TemplateReviews.agreedFor` keeps its request for the session under that id), which checks it against what the
+pipeline writes now and, where the indexing XSLT changed since, has the user confirm it again; a new one is built
+only if the user asks (`example_template=`, or `without_example=true`). Its feed isn't required, as nothing is
+asked for or kept. A template agreed for another index (renamed since) doesn't answer it. With neither an example
+nor an agreed template, nothing is built: the reply (`agreed: false`, `needs: example_template`) says to ask the user to paste one
 and end the turn, as a template handed out unagreed would be applied without the user's conventions (seen: a
 plan-only template committed to the cluster unagreed, and indexing still refused). Only `without_example=true`,
 when the user has said they have none, builds it from the plan alone. Where a form can be shown, the user is asked

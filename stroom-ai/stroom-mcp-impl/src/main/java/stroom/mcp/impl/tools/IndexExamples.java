@@ -344,9 +344,56 @@ class IndexExamples {
         build.ifPresent(this::requireFeed);
     }
 
+    /// Keeps the example given to propose_index_template (and its component templates) in the build of the indexing
+    /// pipeline, as [#keepExample] keeps one given when the plan is drafted (decided by the user 2026-12-06: seen in
+    /// an eval run, the call after the review left the example out, and the user was asked for it again). Nothing
+    /// is written when the build already keeps exactly this example and these components for the index.
+    ///
+    /// @param pipelineUuid The indexing pipeline.
+    /// @param indexName    The index the example is for.
+    /// @param example      The example, as given.
+    /// @param components   Its component templates.
+    /// @param how          Where it came from.
+    /// @return The build and the name of the doc it is kept in; empty for a pipeline in no build, an example kept
+    /// already, or one that couldn't be kept (logged: the template stands without it).
+    /// @throws ToolRefusal If the build has no feed yet ([#requireFeed]).
+    Optional<String> keepExampleOf(final String pipelineUuid,
+                                   final String indexName,
+                                   final String example,
+                                   final List<String> components,
+                                   final String how) {
+        final Optional<String> build;
+        try {
+            build = plan.buildOf(new DocRef(PipelineDoc.TYPE, pipelineUuid));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No build read for {}: {}", pipelineUuid, e.getMessage()));
+            return Optional.empty();
+        }
+        if (build.isEmpty()) {
+            return Optional.empty();
+        }
+        final Optional<Kept> there = keptExample(pipelineUuid, List.of(indexName));
+        if (there.isPresent() && there.get().example().equals(example)
+            && there.get().components().equals(components)) {
+            return Optional.empty();
+        }
+        try {
+            final String name = keepExample(build.get(), indexName, example, components, how);
+            return Optional.of("build " + build.get() + " ('" + name + "')");
+        } catch (final ToolRefusal e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            // Keeping it is a convenience; the template stands without it.
+            LOGGER.warn(() -> LogUtil.message("Couldn't keep the example index template in build {}: {}",
+                    build.get(), e.getMessage()));
+            return Optional.empty();
+        }
+    }
+
     /// @param pipelineUuid The indexing pipeline.
     /// @param indexNames   The index names the example may be kept under.
-    /// @return The example kept in the pipeline's build when the plan was drafted, if any.
+    /// @return The example kept in the pipeline's build (when the plan was drafted, or given to
+    /// propose_index_template), if any.
     Optional<Kept> keptExample(final String pipelineUuid, final List<String> indexNames) {
         try {
             final Optional<String> build = plan.buildOf(new DocRef("Pipeline", pipelineUuid));
@@ -373,6 +420,15 @@ class IndexExamples {
             LOGGER.debug(() -> LogUtil.message("No example read for {}: {}", pipelineUuid, e.getMessage()));
             return Optional.empty();
         }
+    }
+
+    /// @param components Component templates, by name, as a PUT takes them.
+    /// @return Each as a Dev Tools request, as an example's components are kept.
+    static List<String> asRequests(final Map<String, Map<String, Object>> components) {
+        final List<String> requests = new ArrayList<>();
+        components.forEach((name, body) -> requests.add("PUT _component_template/" + name + "\n"
+                                                        + ToolJson.dumps(body)));
+        return requests;
     }
 
     // The name of the build's example doc: for its feed.

@@ -109,7 +109,8 @@ class TestIndexTemplateTools {
     private final TemplatePipelines pipelines = Mockito.mock(TemplatePipelines.class);
     private final IndexSurveys indexSurveys = Mockito.mock(IndexSurveys.class);
     private final BuildPlan buildPlan = Mockito.mock(BuildPlan.class);
-    private final IndexExamples examples = new IndexExamples(Mockito.mock(DocumentAccess.class), null, null, null,
+    // Mocks keep nothing; a test that keeps the user's example sets the world's own ([#keepingExamples]).
+    private IndexExamples examples = new IndexExamples(Mockito.mock(DocumentAccess.class), null, null, null,
             Mockito.mock(WriteGuard.class), buildPlan, memory, Mockito.mock(DocumentWrites.class));
     private final TemplateReviews reviews = new TemplateReviews(world.feeds.consent, memory, world.pipelineDocs,
             world.world.guard(), world.agreements, world.clusterTemplates);
@@ -205,6 +206,163 @@ class TestIndexTemplateTools {
         assertThat(refused.text()).contains("build acme-b has no feed yet", "create_feed build=acme-b");
         assertThat(user.shown()).isEmpty();
         assertThat(propose(args("plan", plan.toJson(), "without_example", true))).containsKey("dev_tools");
+    }
+
+    @Test
+    void testAnExampleGivenToProposeIsKeptAndFollowedWhenACallLeavesItOut() {
+        // Decided by the user 2026-12-06 (eval case 153, calls #35 and #36): the example was given, and the call after
+        // the review left it out, so the user was asked for it again. Kept in the build, as draft_index_mapping
+        // keeps one, it is followed.
+        keepingExamples("ACME");
+        final FieldPlan plan = plan();
+        final ProposeIndexTemplateTool tool = proposeTool();
+        tool.setConsent(world.feeds.consent);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> shown = run(tool, ProposeIndexTemplateTool.NAME, args("pipeline_uuid", "p1",
+                "plan", plan.toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS), user);
+
+        assertThat(shown).containsEntry("status", "needs_review");
+        assertThat(JsonValues.strings(shown.get("from_example"))).anySatisfy(note -> assertThat(note)
+                .startsWith("the example is kept in build acme-v1 ('ACME - Example index template')"));
+        final IndexExamples.Kept kept = examples.keptExample("p1", List.of("ecs-acme-v2")).orElseThrow();
+        assertThat(kept.example()).isEqualTo(EXAMPLE);
+        assertThat(kept.how()).isEqualTo(IndexExamples.PASTED);
+        assertThat(kept.components()).hasSize(2).anySatisfy(component -> assertThat(component)
+                .startsWith("PUT _component_template/ecs-base\n")).anySatisfy(component -> assertThat(component)
+                .startsWith("PUT _component_template/ecs-source\n"));
+
+        // Another session (its components not remembered): the call after the review, the example and components
+        // left out, builds the same template from the kept ones and goes on to the confirmation.
+        user("bob");
+        final Map<String, Object> agreed = run(tool, ProposeIndexTemplateTool.NAME, args("pipeline_uuid", "p1",
+                "plan", plan.toJson(), "reviewed", shown.get("review_id")), user);
+
+        assertThat(agreed).containsEntry("agreed", true).doesNotContainKey("needs")
+                .containsEntry("dev_tools", shown.get("dev_tools"));
+        assertThat(JsonValues.strings(agreed.get("from_example")).getFirst())
+                .isEqualTo("the example index template as the user pasted it, kept in the build");
+        assertThat(user.shown()).noneMatch(form -> form.startsWith(ProposeIndexTemplateTool.EXAMPLE_QUESTION));
+        assertThat(user.forms()).extracting(form -> form.get("status")).containsExactly("needs_confirmation");
+        // Given again as it is kept: not written again.
+        final String text = world.world.body(keptDocUuid());
+        run(tool, ProposeIndexTemplateTool.NAME, args("pipeline_uuid", "p1", "plan", plan.toJson(),
+                "example_template", EXAMPLE), user);
+        assertThat(world.world.body(keptDocUuid())).isEqualTo(text);
+    }
+
+    @Test
+    void testAnExampleGivenToProposeForABuildWithNoFeedIsRefusedAndNotKept() {
+        // The same rule as draft_index_mapping's (2026-12-06): kept in a doc named for the build's feed.
+        keepingExamples();
+
+        final ToolResult refused = proposeTool().execute(call(ProposeIndexTemplateTool.NAME, args("pipeline_uuid",
+                "p1", "plan", plan().toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS,
+                "events_stream_ids", List.of(8))), context(UserQuestions.NONE));
+
+        assertThat(refused.isError()).as(refused.text()).isTrue();
+        assertThat(refused.text()).contains("build acme-v1 has no feed yet", "create_feed build=acme-v1");
+        assertThat(world.world.created).noneMatch(made -> made.startsWith("Documentation:"));
+    }
+
+    @Test
+    void testTextThatIsNotATemplateIsNeverKeptAsTheExample() {
+        keepingExamples("ACME");
+        final FieldPlan plan = plan();
+
+        // Nothing kept yet: refused as it can't be read, and nothing kept.
+        final ToolResult refused = proposeTool().execute(call(ProposeIndexTemplateTool.NAME, args("pipeline_uuid",
+                "p1", "plan", plan.toJson(), "example_template", "the one the VPN index uses",
+                "events_stream_ids", List.of(8))), context(UserQuestions.NONE));
+        assertThat(refused.isError()).as(refused.text()).isTrue();
+        assertThat(examples.keptExample("p1", List.of("ecs-acme-v2"))).isEmpty();
+
+        // With one kept: it is followed, and stays as it was.
+        propose(args("plan", plan.toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS));
+        final Map<String, Object> followed = propose(args("plan", plan.toJson(), "example_template",
+                "the one the VPN index uses"));
+        assertThat(JsonValues.strings(followed.get("from_example")).getFirst())
+                .endsWith("; what was given as example_template is not an index template");
+        assertThat(examples.keptExample("p1", List.of("ecs-acme-v2")).orElseThrow().example()).isEqualTo(EXAMPLE);
+    }
+
+    @Test
+    void testAnExampleKeptForAnotherIndexIsNotFollowed() {
+        keepingExamples("ACME");
+        final FieldPlan plan = plan();
+        propose(args("plan", plan.toJson(), "example_template", EXAMPLE, "component_templates", COMPONENTS));
+
+        // The pipeline now writes to another index: its example is asked for, not the other index's taken.
+        destination("ecs-acme-v3");
+        final Map<String, Object> other = propose(args("plan", plan.toJson()));
+
+        assertThat(other).containsEntry("needs", "example_template").doesNotContainKey("dev_tools");
+    }
+
+    @Test
+    void testATemplateAgreedForTheIndexAnswersTheExampleQuestion() {
+        // Decided by the user 2026-12-06 (eval case 153, call #45): once a template is agreed for the index, a call
+        // without an example is not asked for one, in a form or a needs reply. Here none is kept (agreed from the
+        // user's own template, or before examples were kept), and the build has no feed, which only an example
+        // would need.
+        Mockito.when(buildPlan.buildOf(P1)).thenReturn(Optional.of("acme-b"));
+        final String devTools = "PUT _index_template/ecs-acme-v2\n" + ToolJson.dumps(template(good()));
+        agreed("ecs-acme-v2", devTools, XsltCode.digest());
+        final ProposeIndexTemplateTool tool = proposeTool();
+        tool.setConsent(world.feeds.consent);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice", ProposeIndexTemplateTool.PASTE));
+
+        final Map<String, Object> result = run(tool, ProposeIndexTemplateTool.NAME, args("pipeline_uuid", "p1",
+                "plan", plan().toJson()), user);
+
+        final String reviewId = Consent.reviewId(devTools);
+        assertThat(user.shown()).isEmpty();
+        assertThat(result).containsEntry("status", "already_agreed").doesNotContainKey("needs")
+                .doesNotContainKey("dev_tools").containsEntry("template_name", "ecs-acme-v2")
+                .containsEntry("review_id", reviewId).containsEntry("agreed_at", "2026-12-06T09:00:00Z");
+        assertThat(String.valueOf(result.get("hint"))).contains("already agreed for this index")
+                .contains("check_index_template with reviewed='" + reviewId + "' and events_stream_ids=[8]")
+                .doesNotContain("XSLT changed");
+        // The review id given to check_index_template stands for the agreed template: checked, already agreed.
+        final Map<String, Object> checked = check(args("reviewed", reviewId));
+        assertThat(checked).containsEntry("agreed", true).doesNotContainKey("status");
+
+        // The indexing XSLT changed since: the user confirms it again there.
+        agreed("ecs-acme-v2", devTools, "older-xslt");
+        assertThat(String.valueOf(propose(args("plan", plan().toJson())).get("hint")))
+                .contains("The indexing XSLT changed since it was agreed: check_index_template with reviewed='"
+                          + reviewId + "'");
+        // Given an example, or without_example: a template is built as asked.
+        assertThat(propose(args("plan", plan().toJson(), "without_example", true))).containsKey("dev_tools");
+    }
+
+    @Test
+    void testATemplateAgreedForAnotherIndexDoesNotAnswerTheExampleQuestion() {
+        // Agreed before the index was renamed: the new index's example is asked for.
+        agreed("ecs-acme-v1", "PUT _index_template/ecs-acme-v1\n" + ToolJson.dumps(template(good())),
+                XsltCode.digest());
+
+        final Map<String, Object> result = propose(args("plan", plan().toJson()));
+
+        assertThat(result).containsEntry("needs", "example_template").doesNotContainKey("status");
+    }
+
+    @Test
+    void testAnExampleKeptAfterTheTemplateWasAgreedIsFollowedRatherThanTheAgreedOne() {
+        // With the example kept, a later call rebuilds from it: the same template, agreed already, isn't put to the
+        // user again; a plan that changed is shown for review.
+        keepingExamples("ACME");
+        final FieldPlan plan = plan();
+        final Map<String, Object> shown = propose(args("plan", plan.toJson(), "example_template", EXAMPLE,
+                "component_templates", COMPONENTS));
+        propose(args("plan", plan.toJson(), "reviewed", shown.get("review_id")),
+                BuildToolCalls.user(Map.of("value", true)));
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("value", true));
+
+        final Map<String, Object> again = propose(args("plan", plan.toJson()), user);
+
+        assertThat(again).containsEntry("agreed", true).doesNotContainKey("status");
+        assertThat(user.shown()).isEmpty();
     }
 
     @Test
@@ -610,6 +768,50 @@ class TestIndexTemplateTools {
         assertThat(indexes.otherIndex(build, "acme-v1", null)).isEmpty();
         indexDoc("acme-2026");
         assertThat(indexes.otherIndex(build, "acme-{_year}", null)).isEmpty();
+    }
+
+    // The world's own examples, kept in its build, whose feeds are those given (none: a build with no feed yet).
+    // The documents are those EXAMPLE's template fits (it is strict): without source.ip.
+    private void keepingExamples(final String... feeds) {
+        world.feeds.facts.sources = List.of(feeds);
+        documents = DOCS.stream().map(doc -> {
+            final Map<String, Object> copy = new LinkedHashMap<>(doc);
+            copy.remove("source.ip");
+            return copy;
+        }).toList();
+        examples = new IndexExamples(world.world.documentAccess, null, null, null, world.world.guard(),
+                world.feeds.plan, memory, new DocumentWrites(world.world.documentAccess));
+    }
+
+    private String keptDocUuid() {
+        return world.world.guard().folderContents(ProcessingWorld.BUILD).stream()
+                .filter(doc -> "ACME - Example index template".equals(doc.name()))
+                .findFirst()
+                .orElseThrow()
+                .docRef()
+                .getUuid();
+    }
+
+    // A template agreed for the pipeline, as TemplateReviews keeps it.
+    private void agreed(final String index, final String devTools, final String xslt) {
+        final Map<String, Object> agreed = new LinkedHashMap<>();
+        agreed.put("name", index);
+        agreed.put("index", index);
+        agreed.put("cluster", "ES_DEV");
+        agreed.put("component_templates", List.of());
+        agreed.put("xslt", xslt);
+        agreed.put("agreed", "2026-12-06T09:00:00Z");
+        agreed.put("dev_tools", devTools);
+        world.world.docs.put(P1.getUuid(), world.pipelineDoc(P1.getUuid()).copy()
+                .description(KeptMapping.withAgreedTemplate("Indexes Acme.", agreed)).build());
+    }
+
+    private static FieldPlan plan() {
+        return FieldPlan.of("elasticsearch", "whatever", "@timestamp", List.of(
+                PlannedField.of("StreamId", "id", "@StreamId"), PlannedField.of("EventId", "id", "@EventId"),
+                PlannedField.of("@timestamp", "date", "EventTime/TimeCreated"),
+                PlannedField.of("user.name", "keyword", "EventSource/User/Id"),
+                PlannedField.of("event.outcome", "keyword", "EventDetail/Authenticate/Outcome/Success")));
     }
 
     private void indexDoc(final String indexName) {

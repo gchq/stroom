@@ -55,9 +55,10 @@ import java.util.Map;
 import java.util.Optional;
 
 /// `propose_index_template` - builds the final Elasticsearch index template for an indexing pipeline's destination
-/// index, from the user's example index template (pasted, or kept in the build when the plan was drafted) and its
-/// component templates, checks it against the documents the pipeline writes, and has the user agree it. The agreed
-/// template is kept with the pipeline; the user's cluster admin commits it: nothing is written to Elasticsearch.
+/// index, from the user's example index template (pasted, or kept in the build when the plan was drafted or when it
+/// was given here before) and its component templates, checks it against the documents the pipeline writes, and has
+/// the user agree it. The agreed template is kept with the pipeline; the user's cluster admin commits it: nothing is
+/// written to Elasticsearch. A template already agreed for the index answers whether the user has an example.
 class ProposeIndexTemplateTool extends AbstractBuiltInTool {
 
     static final String NAME = "propose_index_template";
@@ -214,7 +215,8 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                                                                  + "_index_template/<name>, or a Dev Tools request), "
                                                                  + "or an existing index's mapping (GET "
                                                                  + "<index>/_mapping). Ask the user for it: the final "
-                                                                 + "template follows it.")
+                                                                 + "template follows it. Kept in the build once "
+                                                                 + "given: leave it out after.")
                         .addProperty(COMPONENT_TEMPLATES_ARG, stringArraySchema("Only if the example lists any in "
                                                                                 + "composed_of: those component "
                                                                                 + "templates, as the user gave them "
@@ -304,8 +306,22 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         final Optional<String> existing = production.isPresent()
                 ? production
                 : ExistingIndexes.warning(existingIndexes.check(destination), destination);
-        if (!withoutExample && NullSafe.isBlankString(rawArg(call, EXAMPLE_TEMPLATE_ARG))
-            && examples.keptExample(pipelineUuid, List.of(index, NullSafe.string(plan.indexName()))).isEmpty()) {
+        final String given = rawArg(call, EXAMPLE_TEMPLATE_ARG);
+        final boolean givenTemplate = !withoutExample && !NullSafe.isBlankString(given)
+                                      && IndexExamples.isTemplate(given);
+        if (givenTemplate) {
+            // Kept in a doc named for the build's feed, as draft_index_mapping keeps one: with no feed yet, refused
+            // first (decided by the user 2026-12-06).
+            examples.requireFeedOf(pipelineUuid);
+        } else if (!withoutExample && NullSafe.isBlankString(given)
+                   && examples.keptExample(pipelineUuid, List.of(index, NullSafe.string(plan.indexName()))).isEmpty()) {
+            // A template agreed for this index answers whether the user has an example: they aren't asked again
+            // (decided by the user 2026-12-06).
+            final Optional<TemplateReviews.Agreed> agreed = reviews.agreedFor(pipelineUuid, destination);
+            if (agreed.isPresent()) {
+                return alreadyAgreed(agreed.get(), index, destination, existing, streamIds,
+                        context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid)));
+            }
             // The user would be asked for an example to paste, which is kept in a doc named for the build's feed:
             // with no feed yet, refused first, before any form (decided by the user 2026-12-06).
             examples.requireFeedOf(pipelineUuid);
@@ -321,18 +337,19 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         final List<String> include = choices.include();
         final List<String> exclude = choices.exclude();
 
-        final String given = rawArg(call, EXAMPLE_TEMPLATE_ARG);
         String example = NullSafe.isBlankString(given)
                 ? null
                 : given;
-        Object componentTemplates = ToolArgs.raw(call, COMPONENT_TEMPLATES_ARG);
+        final Object givenComponents = ToolArgs.raw(call, COMPONENT_TEMPLATES_ARG);
+        Object componentTemplates = givenComponents;
         String keptNote = null;
-        if (!withoutExample && (example == null || !IndexExamples.isTemplate(example))) {
+        IndexExamples.Kept keptExample = null;
+        if (!withoutExample && !givenTemplate) {
             final Optional<IndexExamples.Kept> kept = examples.keptExample(pipelineUuid,
                     List.of(index, NullSafe.string(plan.indexName())));
             if (kept.isPresent()) {
-                keptNote = "the example index template " + kept.get().how() + ", kept in the build when the plan "
-                           + "was drafted"
+                keptExample = kept.get();
+                keptNote = "the example index template " + kept.get().how() + ", kept in the build"
                            + (kept.get().how().endsWith(IndexExamples.FIELDS_ONLY)
                         ? ": its settings, component templates, keyword sub-fields and ignore_above aren't readable "
                           + "through Stroom, so Elasticsearch's defaults; the user may paste its index template for "
@@ -342,7 +359,12 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                         ? "; what was given as example_template is not an index template"
                         : "");
                 example = kept.get().example();
-                componentTemplates = kept.get().components();
+                // Those given now as well (after the kept ones, so a name given again is the new one's).
+                final List<Object> both = new ArrayList<>(kept.get().components());
+                if (givenComponents != null) {
+                    both.add(givenComponents);
+                }
+                componentTemplates = both;
             }
         }
         if (example != null) {
@@ -351,6 +373,10 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             final List<String> composition = ExampleTemplates.composition(
                     JsonValues.strings(exampleBody.get("composed_of")), include, exclude);
             components = components(componentTemplates, composition, example);
+            // Kept in the build before anything is asked or checked, so a later call that leaves it out still
+            // follows it (decided by the user 2026-12-06).
+            final Optional<String> keptIn = keep(pipelineUuid, index, example, keptExample, givenTemplate,
+                    givenComponents, components, composition);
             final Map<String, Object> wanted = IndexingHelpers.componentsWanted(Map.of("composed_of", composition),
                     components, without);
             if (wanted != null) {
@@ -368,6 +394,10 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
             notes.addAll(built.notes());
             if (keptNote != null) {
                 notes.addFirst(keptNote);
+            }
+            if (keptIn.isPresent()) {
+                notes.add("the example is kept in " + keptIn.get() + ": later calls follow it even when it isn't "
+                          + "given again");
             }
         }
         final String link = context.links().documentTarget(new DocRef(PipelineDoc.TYPE, pipelineUuid));
@@ -474,6 +504,64 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
         }
         result.put("agreed", true);
         return reviews.afterAgreement(context, result, pipelineUuid, name, destination, streamIds);
+    }
+
+    // Keeps the example given in this call, or the kept one with component templates given now, in the build.
+    private Optional<String> keep(final String pipelineUuid,
+                                  final String index,
+                                  final String example,
+                                  final IndexExamples.Kept keptExample,
+                                  final boolean givenTemplate,
+                                  final Object givenComponents,
+                                  final Map<String, Map<String, Object>> components,
+                                  final List<String> composition) {
+        if (!givenTemplate && (keptExample == null || givenComponents == null)) {
+            return Optional.empty();
+        }
+        final Map<String, Map<String, Object>> composed = new LinkedHashMap<>();
+        components.forEach((componentName, componentBody) -> {
+            if (composition.contains(componentName)) {
+                composed.put(componentName, componentBody);
+            }
+        });
+        final String how = givenTemplate
+                ? IndexExamples.PASTED
+                : keptExample.how();
+        return examples.keepExampleOf(pipelineUuid, index, example, IndexExamples.asRequests(composed), how);
+    }
+
+    // A template already agreed for the index, and no example given or kept: not asked for one again. The agent is
+    // pointed at check_index_template, which checks the agreed template against what the pipeline writes now (and,
+    // where the indexing XSLT changed, has the user confirm it again), as the review and agreement go.
+    private static Map<String, Object> alreadyAgreed(final TemplateReviews.Agreed agreed,
+                                                     final String index,
+                                                     final Map<String, Object> destination,
+                                                     final Optional<String> existing,
+                                                     final List<Long> streamIds,
+                                                     final String link) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", "already_agreed");
+        result.put("template_name", agreed.name());
+        result.put("index", index);
+        result.put("cluster", destination.get("cluster"));
+        existing.ifPresent(warning -> result.put(EXISTING_INDEX, warning));
+        if (agreed.agreedAt() != null) {
+            result.put("agreed_at", agreed.agreedAt());
+        }
+        result.put("review_id", agreed.reviewId());
+        result.put("pipeline_link", link);
+        final String check = CheckIndexTemplateTool.NAME + " with reviewed='" + agreed.reviewId()
+                             + "' and events_stream_ids=" + streamIds;
+        result.put("hint", "Index template '" + agreed.name() + "' is already agreed for this index and kept with "
+                           + "the pipeline, so no example is needed and none is asked for. "
+                           + (agreed.xsltChanged()
+                ? "The indexing XSLT changed since it was agreed: " + check + ", which checks it against the "
+                  + "documents the pipeline now writes, so the user confirms it again."
+                : "To check it against what the pipeline writes (or once the user says it is committed): " + check
+                  + ".")
+                           + " Build a new one only if the user asks: " + NAME + " with example_template= their "
+                           + "example, or without_example=true if they have none.");
+        return result;
     }
 
     // Whether the user has an example, asked in a form (seen in chat 211: the agent asked in prose "until the user
