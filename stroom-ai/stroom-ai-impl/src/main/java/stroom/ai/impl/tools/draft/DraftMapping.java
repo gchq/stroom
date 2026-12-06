@@ -306,7 +306,9 @@ public final class DraftMapping {
                + "server, an appliance, a gateway) to " + DEVICE_HOST_NAME + ", its address to Device/IPAddress; "
                + DEVICE_NAME + " for something named rather than a network host (a door, a reader, a cloud "
                + "service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record "
-               + "names none." + (said.isEmpty()
+               + "names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. "
+               + "{\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft "
+               + "doesn't keep it." + (said.isEmpty()
                 ? ""
                 : " The schema says " + String.join("; ", said) + ".");
     }

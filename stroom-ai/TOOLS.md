@@ -7859,7 +7859,9 @@ host, client and server addresses and ports, user, event type, message: `FieldHo
 (`DraftMapping.noHostNote`) pairing each kind of device with its element, a host's name to Device/HostName first,
 its address to Device/IPAddress, Device/Name for something named rather than a network host, and what the build's
 schema says of HostName and Name, read from the schema as write_documentation's `schemas_say` (eval cases 41 and 69:
-a host put in Device/Name, which the note named first); a field for
+a host put in Device/Name, which the note named first; and, chat 212, that the user's answer goes to
+build_translation_xslt in changes= as a `common` entry, as draft_translation_mapping has no Device argument and a
+redraft lost it); a field for
 EventSource/Generator, which the schema requires, only when it is named as one might be (`FieldHomes.GENERATOR_NAMES`:
 the home's names, a record's source or provider) and its values read as the names of what generated the events
 (`GeneratorValues`, 2026-12-02: words, not numbers, ids, addresses, times or paths; few for the records; not

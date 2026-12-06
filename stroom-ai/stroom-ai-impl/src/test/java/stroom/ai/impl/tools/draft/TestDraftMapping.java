@@ -678,12 +678,16 @@ class TestDraftMapping extends DraftFixtures {
                           + "a reader, a cloud service); or a constant; stroom:meta('RemoteAddress')")
                 .doesNotContain("The schema says");
         assertThat(note.indexOf("Device/HostName")).isLessThan(note.indexOf("Device/Name"));
+        // Chat 212: the user's Device answer was lost on redraft (the draft takes no Device argument).
+        assertThat(note).endsWith("names none. The user's answer goes to build_translation_xslt in changes= as a "
+                                  + "common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\","
+                                  + "\"value\":\"<it>\"}]}: a redraft doesn't keep it.");
 
         // What the build's schema says of HostName and Name, read from the schema, as write_documentation gives it.
         DraftMapping.withSchemaSays(plain, path -> SCHEMA.describe(SCHEMA.resolve(path)));
         assertThat(notes(plain)).filteredOn(n -> n.startsWith(DraftMapping.NO_HOST_NOTE)).singleElement()
                 .asString()
-                .endsWith("names none. The schema says Device/HostName: 'The network host name of the device, e.g. "
+                .endsWith("doesn't keep it. The schema says Device/HostName: 'The network host name of the device, e.g. "
                           + "someserver.somenet.org.uk.'; Device/Name: \"A descriptive name of the device, e.g. "
                           + "'Sun Fire X4600', 'HP LaserJet 4+'.\".");
         // A schema that says nothing of them (or can't be read): the note as it was; other notes untouched.
