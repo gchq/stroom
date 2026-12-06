@@ -27,6 +27,8 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +46,7 @@ public class EventStreams {
     }
 
     /// @param streamIds Events streams.
-    /// @param cap       The most records read in all.
+    /// @param cap       The most records read in all, shared between the streams ([#shares]).
     /// @return Their events as one document, and how many records of each were read. The document is XML 1.1, with
     /// its declaration, where any record declares 1.1 (as Stroom writes Events), else XML 1.0 with no declaration.
     /// @throws ToolRefusal             if a stream can't be read or is not Events, or there are none, or a record
@@ -56,8 +58,8 @@ public class EventStreams {
         // written as a character reference (&#xc;) XML 1.0 forbids: the merged document keeps the version, else it
         // isn't well-formed when read back (seen in chat 181).
         String xmlVersion = XmlTrees.XML_1_0;
-        final Map<Long, Map<String, Object>> read = new LinkedHashMap<>();
-        int checked = 0;
+        final Map<Long, Fetched> firsts = new LinkedHashMap<>();
+        final Map<Long, Long> totals = new LinkedHashMap<>();
         for (final Long streamId : streamIds) {
             final Fetched first = streamReader.fetch(streamId, 0, null);
             if (!first.errors().isEmpty()) {
@@ -72,13 +74,20 @@ public class EventStreams {
             final long count = first.totalItems() == null
                     ? 0
                     : first.totalItems();
-            final long total = count == 0
+            firsts.put(streamId, first);
+            totals.put(streamId, count == 0
                     ? 1
-                    : count;
-            final int take = (int) Math.min(total, cap - checked);
+                    : count);
+        }
+        final Map<Long, Integer> shares = shares(totals, cap);
+        final Map<Long, Map<String, Object>> read = new LinkedHashMap<>();
+        for (final Map.Entry<Long, Fetched> entry : firsts.entrySet()) {
+            final long streamId = entry.getKey();
+            final long total = totals.get(streamId);
+            final int take = shares.get(streamId);
             final List<Fetched> bodies = new ArrayList<>();
             final List<Long> indexes = new ArrayList<>();
-            bodies.add(first);
+            bodies.add(entry.getValue());
             indexes.add(0L);
             // A block at the head and the rest spread over the stream (RecordPicks): seen in testing, the first 500
             // of 6,000 events were almost all of one kind, and a clean check was taken to cover the rest.
@@ -88,7 +97,7 @@ public class EventStreams {
                 bodies.add(streamReader.fetch(streamId, index, null));
                 indexes.add(index);
             }
-            for (int i = 0; i < Math.max(0, Math.min(take, bodies.size())); i++) {
+            for (int i = 0; i < Math.min(take, bodies.size()); i++) {
                 final Element root = parseRecord(streamId, indexes.get(i), bodies.get(i));
                 if (XmlTrees.XML_1_1.equals(root.getOwnerDocument().getXmlVersion())) {
                     xmlVersion = XmlTrees.XML_1_1;
@@ -103,22 +112,43 @@ public class EventStreams {
                 }
             }
             final Map<String, Object> counts = new LinkedHashMap<>();
-            counts.put("checked", Math.max(take, 0));
+            counts.put("checked", take);
             counts.put("records", total);
-            if (take < total) {
+            if (take > 0 && take < total) {
                 counts.put("spread", "the events checked are a block at the stream's start and the rest spread "
                                      + "over it");
             }
             read.put(streamId, counts);
-            checked += Math.max(take, 0);
-            if (checked >= cap) {
-                break;
-            }
         }
         if (merged == null) {
             throw new ToolRefusal("No Events records to check in those streams");
         }
         return new Read(XmlTrees.serialise(merged, xmlVersion), read);
+    }
+
+    /// The cap shared between the streams (seen in chat 212: the whole cap went to the first stream, and the second
+    /// wasn't checked): each an even share of what is left, the smallest first, so a stream smaller than its share is
+    /// read whole and the rest of its share goes to the others.
+    ///
+    /// @param totals Each stream's records.
+    /// @param cap    The most records read in all.
+    /// @return The records to read of each stream, never more than it holds, together no more than the cap.
+    static Map<Long, Integer> shares(final Map<Long, Long> totals, final int cap) {
+        final List<Long> smallestFirst = totals.keySet().stream()
+                .sorted(Comparator.comparing(totals::get))
+                .toList();
+        final Map<Long, Integer> shares = new HashMap<>();
+        int left = Math.max(0, cap);
+        int streamsLeft = smallestFirst.size();
+        for (final Long streamId : smallestFirst) {
+            // Rounded up, so a cap smaller than the streams reads one of each until it is spent.
+            final int even = (left + streamsLeft - 1) / streamsLeft;
+            final int share = (int) Math.min(totals.get(streamId), even);
+            shares.put(streamId, share);
+            left -= share;
+            streamsLeft--;
+        }
+        return shares;
     }
 
     // One record, as a document; a record that is not well-formed is refused naming its stream and event number

@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.validation;
 
 import stroom.ai.impl.tools.ToolRefusal;
+import stroom.ai.impl.tools.streams.RecordPicks;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamReader.Fetched;
 
@@ -32,6 +33,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /// The Events of processed streams read by the tool itself: Qwen in VS Code read 50 processed events back 23 at a
 /// time, 47 s a read, to send them to check_events.
 class TestEventStreams {
+
+    private static final String SPREAD = "the events checked are a block at the stream's start and the rest spread "
+                                         + "over it";
 
     private final StreamReader streamReader = Mockito.mock(StreamReader.class);
     private final EventStreams eventStreams = new EventStreams(streamReader);
@@ -123,19 +127,71 @@ class TestEventStreams {
     }
 
     @Test
-    void testNoMoreThanTheCapIsRead() {
+    void testNoMoreThanTheCapIsReadSharedBetweenTheStreams() {
         Mockito.when(streamReader.fetch(Mockito.eq(1L), Mockito.anyLong(), Mockito.isNull()))
                 .thenReturn(fetched("Events", TestEventChecks.EVENT, 10));
         Mockito.when(streamReader.fetch(Mockito.eq(2L), Mockito.anyLong(), Mockito.isNull()))
                 .thenReturn(fetched("Events", TestEventChecks.EVENT, 10));
         final EventStreams.Read read = eventStreams.read(List.of(1L, 2L), 4);
-        assertThat(read.read()).isEqualTo(Map.of(1L, Map.of("checked", 4, "records", 10L, "spread",
-                "the events checked are a block at the stream's start and the rest spread over it")));
-        // A block at its head, the rest spread over the stream, not its first four: seen in testing, the first 500 of
-        // 6,000 events were almost all of one kind.
-        for (final long index : List.of(0L, 1L, 4L, 7L)) {
+        assertThat(read.read()).isEqualTo(Map.of(
+                1L, Map.of("checked", 2, "records", 10L, "spread", SPREAD),
+                2L, Map.of("checked", 2, "records", 10L, "spread", SPREAD)));
+        assertThat(EventChecks.checkEventQuality(read.eventsXml()).get("events_checked")).isEqualTo(4);
+        // Each stream's share read as RecordPicks picks it: a block at its head, the rest spread over the stream.
+        for (final long index : RecordPicks.headAndSpread(10, 2)) {
             Mockito.verify(streamReader).fetch(1L, index, null);
+            Mockito.verify(streamReader).fetch(2L, index, null);
         }
+    }
+
+    @Test
+    void testEveryStreamGivenIsCheckedNotOnlyTheFirst() {
+        // Chat 212: the whole cap went to the first stream, 500 of its 1,207 events, and the second wasn't checked.
+        Mockito.when(streamReader.fetch(Mockito.eq(1L), Mockito.anyLong(), Mockito.isNull()))
+                .thenReturn(fetched("Events", TestEventChecks.EVENT, 1207));
+        Mockito.when(streamReader.fetch(Mockito.eq(2L), Mockito.anyLong(), Mockito.isNull()))
+                .thenReturn(fetched("Events", TestEventChecks.EVENT, 900));
+
+        final EventStreams.Read read = eventStreams.read(List.of(1L, 2L), 500);
+
+        assertThat(read.read()).isEqualTo(Map.of(
+                1L, Map.of("checked", 250, "records", 1207L, "spread", SPREAD),
+                2L, Map.of("checked", 250, "records", 900L, "spread", SPREAD)));
+        assertThat(EventChecks.checkEventQuality(read.eventsXml()).get("events_checked")).isEqualTo(500);
+    }
+
+    @Test
+    void testASmallStreamIsReadWholeAndTheRestOfItsShareGoesToTheOthers() {
+        Mockito.when(streamReader.fetch(Mockito.eq(1L), Mockito.anyLong(), Mockito.isNull()))
+                .thenReturn(fetched("Events", TestEventChecks.EVENT, 100));
+        Mockito.when(streamReader.fetch(Mockito.eq(2L), Mockito.anyLong(), Mockito.isNull()))
+                .thenReturn(fetched("Events", TestEventChecks.EVENT, 3));
+        Mockito.when(streamReader.fetch(Mockito.eq(3L), Mockito.anyLong(), Mockito.isNull()))
+                .thenReturn(fetched("Events", TestEventChecks.EVENT, 100));
+
+        final EventStreams.Read read = eventStreams.read(List.of(1L, 2L, 3L), 20);
+
+        // 3 of the small stream, whole; its share's other 3 shared by the large ones, the cap kept.
+        assertThat(read.read()).isEqualTo(Map.of(
+                1L, Map.of("checked", 9, "records", 100L, "spread", SPREAD),
+                2L, Map.of("checked", 3, "records", 3L),
+                3L, Map.of("checked", 8, "records", 100L, "spread", SPREAD)));
+        assertThat(EventChecks.checkEventQuality(read.eventsXml()).get("events_checked")).isEqualTo(20);
+    }
+
+    @Test
+    void testMoreStreamsThanTheCapReadOneEachUntilItIsSpent() {
+        for (long id = 1; id <= 3; id++) {
+            Mockito.when(streamReader.fetch(Mockito.eq(id), Mockito.anyLong(), Mockito.isNull()))
+                    .thenReturn(fetched("Events", TestEventChecks.EVENT, 5));
+        }
+
+        final EventStreams.Read read = eventStreams.read(List.of(1L, 2L, 3L), 2);
+
+        assertThat(read.read().values().stream().mapToInt(counts -> (Integer) counts.get("checked")).sum())
+                .isEqualTo(2);
+        assertThat(EventChecks.checkEventQuality(read.eventsXml()).get("events_checked")).isEqualTo(2);
+        assertThat(read.read().get(3L)).isEqualTo(Map.of("checked", 0, "records", 5L));
     }
 
     @Test

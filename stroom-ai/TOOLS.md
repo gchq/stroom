@@ -7411,7 +7411,10 @@ indexing). `events_xml` has no records: its values are judged by shape alone.
 Given `stream_ids`, it reads the Events streams itself (`EventStreams`) rather than have the agent read them back:
 an agent once read 50 events back 23 at a time, 47 s a read, to check them. A stream holding more events than are
 checked (500 in all) is read at events spread over it, not its start (`spread` in `read`): seen in testing, the first
-500 of 6,000 events were almost all of one kind.
+500 of 6,000 events were almost all of one kind. The 500 are shared between the streams given (`EventStreams.shares`,
+2026-12-07): each an even share of what is left, the smallest stream first, so a small stream is read whole and the
+rest of its share goes to the others; seen in chat 212, the whole cap went to the first stream (500 of its 1,207) and
+the second wasn't checked. review_coverage and draft_cef_mapping read Events streams the same way.
 Events are read as the XML version they declare: Stroom writes Events streams as XML 1.1, where a control character
 in a source's value (a form feed, bell or escape) is written as a character reference (`&#xc;`) XML 1.0 forbids.
 The merged events of `stream_ids` keep the 1.1 declaration when any record has it, and an `events_xml` with a 1.1
