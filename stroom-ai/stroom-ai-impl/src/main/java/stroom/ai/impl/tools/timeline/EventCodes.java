@@ -182,7 +182,9 @@ final class EventCodes {
         return "Source '" + source + "': its events have no Events XML or element field to go by, and their codes ("
                + field + ") couldn't be classified (" + why + "), so a timeline would have no focus, idle or "
                + "window. Classify them yourself and call again with the source's typeRoles, {\"<code>\": "
-               + "\"<role>\"}, each role one of: " + ROLES_TEXT + " A code left out is an action of its own name. "
+               + "\"<role>\"}, each role one of: " + ROLES_TEXT + " A period role may end \"by <field>, <field>\", the "
+               + "fields that tell one period from another (e.g. \"period_start on_site by Site, Zone\"). "
+               + "A code left out is an action of its own name. "
                + "Its codes and events, the commonest first: " + String.join(", ", shown)
                + (counts.size() > shown.size()
                 ? " and " + (counts.size() - shown.size()) + " more"

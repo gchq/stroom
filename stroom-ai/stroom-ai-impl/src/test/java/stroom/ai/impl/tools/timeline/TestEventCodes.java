@@ -165,6 +165,8 @@ class TestEventCodes {
                 .contains("call again with the source's typeRoles, {\"<code>\": \"<role>\"}",
                         "\"idle\" (the user went idle", "\"focus\" (the user's attention moved",
                         "A code left out is an action of its own name.")
+                .contains("A period role may end \"by <field>, <field>\", the fields that tell one period from "
+                          + "another (e.g. \"period_start on_site by Site, Zone\"). A code left out")
                 .contains("the commonest first: clipboard 127, focus 55, lock 11, unlock 11.")
                 .endsWith("offer them as an AGENTS doc's '## Event types' lines (- <code>: <role>) where the index is, "
                           + "with propose_instructions.");
