@@ -172,30 +172,90 @@ final class TimelineFieldHints {
     ///
     /// @param hints The likely fields of the things not mapped, by thing ([#unmapped]).
     /// @return e.g. "no field holding the user was found (maybe UserName); also not mapped: host (maybe Host),
-    /// object (maybe Object); give sources [{index, user, host, object}], or ## Fields lines in the AGENTS doc where
-    /// it is".
+    /// object (maybe Object)"; where no field's name suggests the user, "no field holding the user was found, and
+    /// no field's name suggests one".
     static String noUser(final Map<String, List<String>> hints) {
         final List<String> user = NullSafe.list(hints.get(InstructionRules.USER_FIELD));
         final StringBuilder sb = new StringBuilder("no field holding the user was found");
-        if (!user.isEmpty()) {
-            sb.append(" (maybe ").append(String.join(" or ", user)).append(')');
-        }
+        sb.append(user.isEmpty()
+                ? ", and no field's name suggests one"
+                : " (maybe " + String.join(" or ", user) + ")");
         final List<String> things = new ArrayList<>();
-        final List<String> keys = new ArrayList<>(List.of(callKey(InstructionRules.USER_FIELD)));
         hints.forEach((thing, fields) -> {
             if (!InstructionRules.USER_FIELD.equals(thing)) {
                 things.add(thing + " (maybe " + String.join(" or ", fields) + ")");
-                NullSafe.consume(callKey(thing), keys::add);
             }
         });
         if (!things.isEmpty()) {
             sb.append("; also not mapped: ").append(String.join(", ", things));
         }
-        return sb.append("; give sources [{index, ").append(String.join(", ", keys)).append("}], or ")
-                .append(things.isEmpty()
-                        ? "a ## Fields line"
-                        : "## Fields lines")
-                .append(" in the AGENTS doc where it is").toString();
+        return sb.toString();
+    }
+
+    /// The note of a source with no field holding the user, where other sources were read: [#noUser], and the
+    /// source to add to the call once its roles are right.
+    ///
+    /// @param index The source's index's name.
+    /// @param hints The likely fields of the things not mapped, by thing ([#unmapped]).
+    /// @return e.g. "no field holding the user was found (maybe UserName); once the roles are right, add
+    /// {index:'Badges', user:'UserName'} to the call's sources, or ## Fields lines to the AGENTS doc where it is".
+    static String noUserNote(final String index, final Map<String, List<String>> hints) {
+        return noUser(hints) + "; once the roles are right, add " + sourceCall(index, hints)
+               + (hints.containsKey(InstructionRules.USER_FIELD)
+                ? ""
+                : " with its user field")
+               + " to the call's sources, or ## Fields lines to the AGENTS doc where it is";
+    }
+
+    /// The call to make next, where no source has a field holding the user (seen in eval case 113 on Sonnet,
+    /// 2026-12-06: the keys to give named, not their fields, and the timeline given up for esql_query; decided by the
+    /// user 2026-12-06). Built from the likely fields, the first of each thing's; never used by the tool itself.
+    ///
+    /// @param sources The sources with no field holding the user: their index's name, and the likely fields of the
+    ///                things they don't map ([#unmapped]).
+    /// @return e.g. "Call again with sources=[{index:'Site access', user:'UserName', host:'Host'}] once the roles
+    /// are right (guessed from the field names; the user can correct them), or give ## Fields lines in the AGENTS
+    /// doc where the index is."; with a sentence for each source no field's name suggests the user of.
+    static String nextCall(final Map<String, Map<String, List<String>>> sources) {
+        final List<String> calls = new ArrayList<>();
+        final List<String> noUser = new ArrayList<>();
+        sources.forEach((index, hints) -> {
+            calls.add(sourceCall(index, hints));
+            if (!hints.containsKey(InstructionRules.USER_FIELD)) {
+                noUser.add(quoted(index));
+            }
+        });
+        final StringBuilder sb = new StringBuilder("Call again with sources=[").append(String.join(", ", calls))
+                .append("] once the roles are right (guessed from the field names; the user can correct them), or "
+                        + "give ## Fields lines in the AGENTS doc where the index is.");
+        if (!noUser.isEmpty()) {
+            sb.append(" No field's name suggests the user of ").append(String.join(" or ", noUser))
+                    .append(noUser.size() == 1
+                            ? ": give its user field."
+                            : ": give each one's user field.");
+        }
+        return sb.toString();
+    }
+
+    /// @param index The source's index's name.
+    /// @param hints The likely fields of the things not mapped, by thing ([#unmapped]).
+    /// @return The source as the call gives it, each thing with a likely field given its first, e.g.
+    /// "{index:'Site access', user:'UserName', eventTypeField:'EventCode', spanBy:['SessionId']}"; a session's field
+    /// is given as spanBy, a thing with no likely field left out.
+    static String sourceCall(final String index, final Map<String, List<String>> hints) {
+        final List<String> keys = new ArrayList<>(List.of("index:" + quoted(index)));
+        THINGS.forEach(thing -> {
+            final List<String> fields = NullSafe.list(hints.get(thing));
+            if (!fields.isEmpty()) {
+                final String key = callKey(thing);
+                if (key != null) {
+                    keys.add(key + ":" + quoted(fields.getFirst()));
+                } else if (InstructionRules.SESSION_FIELD.equals(thing)) {
+                    keys.add("spanBy:[" + quoted(fields.getFirst()) + "]");
+                }
+            }
+        });
+        return "{" + String.join(", ", keys) + "}";
     }
 
     /// @param thing A thing ([InstructionRules#USER_FIELD] and so on).
@@ -262,6 +322,11 @@ final class TimelineFieldHints {
         } catch (final RuntimeException e) {
             // Not kept: a later call hints again rather than asking.
         }
+    }
+
+    // A name or field in single quotes, as the call's sources are written, its own quotes escaped.
+    private static String quoted(final String value) {
+        return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'";
     }
 
     // A thing's own words, as the tools name it: the event type is the codes it is told by.

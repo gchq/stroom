@@ -2452,7 +2452,10 @@ unnamed, as the timeline's do.
   for the source (`TimelineReader.more`) and joined by document, so the run's periods are keyed.
 * Unmapped fields (`TimelineFieldHints`): a thing nothing names a field for is named with the index's fields whose
   names have its own words and at most one more (`not_mapped`, e.g. `event type (maybe EventCode)`; in the
-  no-user refusal `maybe UserName`), never used unasked; a later call in the chat still leaving the user or event
+  no-user refusal `maybe UserName`), never used unasked; where no source has a user field, the refusal ends with
+  the call to make next, `sources=[{index:'<name>', user:'UserName', eventTypeField:'EventCode', host:'Host', ...}]`
+  (each thing's first likely field, a session's as `spanBy`; a thing with none left out, a source with no likely
+  user field said), to give once the roles are right; beside a source read, the one to add is given; a later call in the chat still leaving the user or event
   type unmapped asks in one form (`timeline-hinted-fields`), the answer kept for the chat
   (`/outputs/timelines/field-hints.json`) and offered as a `## Fields` line.
 * Activities view: `activity-levels.csv` (`ThematicSpans`), levels 1 to 3 with `id`, `parent`, `how` and

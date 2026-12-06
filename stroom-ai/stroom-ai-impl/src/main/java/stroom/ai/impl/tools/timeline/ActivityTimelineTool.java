@@ -1753,6 +1753,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
         }
         final Map<Integer, Fields> fields = new LinkedHashMap<>();
         final List<Map<?, ?>> kept = new ArrayList<>();
+        // The sources with no field holding the user, by their note's place: the call to make next is built from
+        // their likely fields, never used here (decided by the user 2026-12-06).
+        final Map<Integer, Automatic> noUser = new LinkedHashMap<>();
         for (final Prepared one : prepared) {
             if (one.source() != null) {
                 sources.add(one.source());
@@ -1763,6 +1766,9 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
             }
             final Automatic automatic = one.automatic();
             if (automatic.user() == null) {
+                if (who.person() == null) {
+                    noUser.put(notes.size(), automatic);
+                }
                 notes.add(new SourceNote(automatic.name(), automatic.doc().getName(), null, null, null,
                         who.person() == null
                                 ? TimelineFieldHints.noUser(automatic.hints())
@@ -1850,8 +1856,19 @@ public class ActivityTimelineTool extends AbstractWorkspaceTool {
                             automatic.values(), deadline, filters))
                     .toList();
             sb.append(TimelineResult.rangesText(ranges, timeZone(request, context).zone()));
+            if (!noUser.isEmpty()) {
+                final Map<String, Map<String, List<String>>> next = new LinkedHashMap<>();
+                noUser.values().forEach(automatic -> next.put(automatic.doc().getName(), automatic.hints()));
+                sb.append("\n\n").append(TimelineFieldHints.nextCall(next));
+            }
             throw new WorkspaceException(sb.toString());
         }
+        // Other sources read: each one with no field holding the user says how to add it.
+        noUser.forEach((at, automatic) -> {
+            final SourceNote note = notes.get(at);
+            notes.set(at, new SourceNote(note.name(), note.index(), null, null, null,
+                    TimelineFieldHints.noUserNote(note.index(), automatic.hints()), null, null, List.of()));
+        });
         final List<KeyRule> keys = new ArrayList<>(keysOf(kept));
         // A session's key mapped for an index (an AGENTS doc's `session:`, an index plan's EventSource/SessionId)
         // bounds its spans, as the call's spanBy would.

@@ -1323,8 +1323,38 @@ class TestActivityTimelineAnySource {
         assertThat(tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
                 arguments(sources), false)), mcp()).text()).contains("no field holding the user was found (maybe "
                                                                       + "UserName); also not mapped: host (maybe "
-                                                                      + "Host), object (maybe Object); give sources "
-                                                                      + "[{index, user, host, object}]");
+                                                                      + "Host), object (maybe Object)",
+                "Call again with sources=[{index:'Flat', user:'UserName', host:'Host', object:'Object'}] once the "
+                + "roles are right");
+    }
+
+    @Test
+    void aSourceWithNoUserBesideOneReadSaysHowToAddItAndTheTimelineIsDrawnWithoutIt() {
+        badge("08:00", "badge.enter", "HQ", "L2", "north");
+        badge("10:00", "badge.leave", "HQ", "L2", "south");
+        for (int i = 0; i < 2; i++) {
+            final Map<String, Object> doc = new LinkedHashMap<>();
+            doc.put("EventTime", at("09:0" + i));
+            doc.put("UserName", "pat");
+            doc.put("Host", "ws-09");
+            doc.put("StreamId", STREAM);
+            doc.put("EventId", (long) ++eventId);
+            flat.add(doc);
+        }
+        final Map<String, Object> arguments = arguments(Map.of("sources", List.of(Map.of("index", "Codes", "user",
+                "user", "eventTypeField", "code", "typeRoles", Map.of("badge.enter", "period_start on_site by Site, "
+                + "Zone", "badge.leave", "period_end on_site by Site, Zone")), Map.of("index", "Flat")), "userField",
+                "nobody"));
+
+        final String text = tool.execute(ToolCalls.call(ActivityTimelineTool.NAME, JsonUtil.writeValueAsString(
+                arguments, false)), mcp()).text();
+
+        // The guesses not used: Flat left out, with the source to add once its roles are right.
+        assertThat(text).contains("\"events\":2", "no field holding the user was found (maybe UserName); also "
+                                  + "not mapped: event type (maybe EventTypeName), host (maybe Host), object (maybe "
+                                  + "Object); once the roles are right, add {index:'Flat', user:'UserName', "
+                                  + "eventTypeField:'EventTypeName', host:'Host', object:'Object'} to the call's "
+                                  + "sources").doesNotContain("Call again with sources=");
     }
 
     @Test
