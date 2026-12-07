@@ -34,9 +34,10 @@ import java.util.Map;
 import java.util.Set;
 
 /// A set of event types as the user confirms it (decided by the user 2026-11-20: never a table of hundreds of rows,
-/// never many forms): whatever its number and confidence, a short summary grouped by what happened (the action
-/// element each is written under), a few TypeIds each with their records, then the event types worth a look, row by
-/// row. Every row is in the source notes' "Event types" table, which the summary and its form refer to.
+/// never many forms): whatever its number and confidence, a short summary: a table by action (the action element
+/// each is written under), at most a few event types an action each with their records and how they are recognised,
+/// then the event types worth a look in a table of the same columns with why (decided by the user 2026-12-07). Every
+/// row is in the source notes' "Event types" table, which the summary and its form refer to.
 ///
 /// **Worth a look** is a generic rule, explainable to the user in a few words, with no knowledge of any source: an
 /// event type is listed when
@@ -75,13 +76,17 @@ final class CatalogueSummary {
     static final int LONE_FROM = 10;
     /// The most event types an action's rows name, the commonest first.
     static final int MOST_A_ACTION = 5;
+    /// The most characters of how an event type is recognised a row shows.
+    static final int MOST_RECOGNISED_CHARS = 80;
+    // Alphabetical for the user: case aside, then as written.
+    private static final Comparator<String> ALPHABETICAL = String.CASE_INSENSITIVE_ORDER
+            .thenComparing(Comparator.naturalOrder());
     /// The header of the table of event types by action.
-    static final String BY_ACTION_HEADER = "| Action | Event types |";
+    static final String BY_ACTION_HEADER = "| Action | Event type | Records | Recognised by |";
+    /// The header of the table of event types worth a look: the same columns, then why.
+    static final String UNUSUAL_HEADER = BY_ACTION_HEADER + " Worth a look because |";
     /// The most event types worth a look listed row by row; the rest counted.
     static final int MOST_LISTED = 10;
-    /// The header of the table of event types worth a look.
-    static final String UNUSUAL_HEADER = "| Event type | Recognised by | Records | Translated as | Worth a look "
-                                         + "because |";
 
     private static final String HIGH = "high";
     private static final String NO_ELEMENT = "no action element";
@@ -119,7 +124,7 @@ final class CatalogueSummary {
         final List<EventType> drops = set.stream().filter(EventType::drop).toList();
         final List<EventType> types = set.stream().filter(type -> !type.drop()).toList();
         final List<Unusual> unusual = worthALook(types, check, amendments);
-        // Those the table lists are only in the table, not in the list by what happened as well (seen in chat 192:
+        // Those the table lists are only in the table, not in the table by action as well (seen in chat 192:
         // four of seven event types in both).
         final List<Unusual> listed = unusual.subList(0, Math.min(MOST_LISTED, unusual.size()));
         final Set<EventType> inTable = new HashSet<>();
@@ -128,22 +133,24 @@ final class CatalogueSummary {
                 .filter(type -> !inTable.contains(type))
                 .toList();
         final List<String> lines = new ArrayList<>();
-        // A medium or low set is the agent's doubt, each with why (decided by the user 2026-12-07; chats 214 and 216:
-        // "medium-confidence ... each is doubtful" said of event types the agent had given no reason to doubt).
-        lines.add("**" + (doubtful
-                ? counted(types.size(), drops.size()) + " the agent isn't sure of"
-                : counted(types.size(), drops.size(), confidence + "-confidence ")) + "**" + (types.isEmpty()
-                ? ""
-                : ", by what happened" + (doubtful
-                        ? ": each is worth a look below, with why"
-                        : whereListed(listed.size(), rest.size()))) + ". Each one, row by row, is in the source notes "
-                  + notesDoc + "; ask about any of them in the chat.");
+        // Where every row is, for both tables; then each table under a header of its own, as Worth a look's
+        // (decided by the user 2026-12-07). A medium or low set is the agent's doubt, each with why (chats 214 and
+        // 216: "medium-confidence ... each is doubtful" said of event types the agent had given no reason to doubt).
+        lines.add("Each event type, row by row, is in the source notes " + notesDoc + "; ask about any of them in "
+                  + "the chat.");
         lines.add("");
         if (!rest.isEmpty()) {
-            // A table by action, each event type a row of its own (decided by the user 2026-12-07).
+            lines.add("**" + (doubtful
+                    ? "Event types the agent isn't sure of"
+                    : capitalised(confidence) + "-confidence event types") + "**");
+            lines.add("");
+            // A table by action, each event type a row of its own, sorted by action, then event type,
+            // alphabetically (decided by the user 2026-12-07).
             lines.add(BY_ACTION_HEADER);
-            lines.add("| --- | --- |");
-            for (final Group group : groups(rest, check)) {
+            lines.add("| --- | --- | --- | --- |");
+            final List<Group> byAction = new ArrayList<>(groups(rest, check));
+            byAction.sort(Comparator.comparing(Group::whatHappened, ALPHABETICAL));
+            for (final Group group : byAction) {
                 lines.addAll(rows(group, check));
             }
             lines.add("");
@@ -172,10 +179,9 @@ final class CatalogueSummary {
         lines.add("| --- | --- | --- | --- | --- |");
         for (final Unusual one : listed) {
             final EventType type = one.type();
-            lines.add("| " + CatalogueTables.cell("`" + type.typeId() + "` " + NullSafe.string(type.title()))
-                      + " | " + CatalogueTables.cell(CatalogueTables.recognisedBy(type)) + " | "
-                      + CatalogueTables.records(type, check) + " | "
-                      + CatalogueTables.cell(CatalogueTables.translatedAs(type)) + " | "
+            // The same columns as the table by action, then why (decided by the user 2026-12-07).
+            lines.add(row(whatHappened(type), type, String.valueOf(CatalogueTables.records(type, check)))
+                      + " "
                       + CatalogueTables.cell(String.join("; ", one.why())) + " |");
         }
         if (unusual.size() > MOST_LISTED) {
@@ -258,20 +264,6 @@ final class CatalogueSummary {
         return text.isEmpty()
                 ? text
                 : Character.toUpperCase(text.charAt(0)) + text.substring(1);
-    }
-
-    // Where a high set's event types are, when some are worth a look: those in the table aren't in the list too.
-    private static String whereListed(final int listed, final int rest) {
-        if (listed == 0) {
-            return "";
-        }
-        return rest == 0
-                ? "; " + (listed == 1
-                ? "it is"
-                : "all " + listed + " are") + " worth a look, in the table below"
-                : "; the " + listed + " worth a look " + (listed == 1
-                ? "is"
-                : "are") + " in the table below, not in this list";
     }
 
     /// The event types of a set worth a look, by the rule in this class's description, in the order listed: the
@@ -399,28 +391,50 @@ final class CatalogueSummary {
         return out;
     }
 
-    // A group's rows: its action in the first, each event type in its own with its records in brackets, the
-    // commonest first, at most MOST_A_ACTION, then how many more.
+    // A group's rows: its action in the first, each event type in its own with its records and how it is
+    // recognised, alphabetically, at most MOST_A_ACTION, then how many more (decided by the user 2026-12-07).
     private static List<String> rows(final Group group, final CatalogueCheckResult check) {
-        final List<EventType> commonest = group.types().stream()
-                .sorted(Comparator.comparingInt((EventType type) -> -records(type, check)))
+        final List<EventType> listed = group.types().stream()
+                .sorted(Comparator.comparing(EventType::typeId, ALPHABETICAL))
                 .limit(MOST_A_ACTION)
                 .toList();
-        final List<String> named = new ArrayList<>();
-        for (final EventType type : commonest) {
-            named.add(type.typeId() + " (" + records(type, check) + ")");
-        }
-        final int more = group.types().size() - commonest.size();
-        if (more > 0) {
-            named.add("and " + more + " more");
-        }
         final List<String> rows = new ArrayList<>();
-        for (int i = 0; i < named.size(); i++) {
-            rows.add("| " + (i == 0
-                    ? CatalogueTables.cell(group.whatHappened())
-                    : "") + " | " + CatalogueTables.cell(named.get(i)) + " |");
+        for (final EventType type : listed) {
+            rows.add(row(rows.isEmpty()
+                    ? group.whatHappened()
+                    : "", type, String.valueOf(records(type, check))));
+        }
+        final int more = group.types().size() - listed.size();
+        if (more > 0) {
+            final int moreRecords = group.records() - listed.stream().mapToInt(type -> records(type, check)).sum();
+            rows.add("|  | " + CatalogueTables.cell("and " + more + " more") + " | " + moreRecords + " |  |");
         }
         return rows;
+    }
+
+    // An event type's row: its action (or none, under the one before), TypeId and title, records, and how it is
+    // recognised, cut short where long (the whole is in the source notes).
+    private static String row(final String action, final EventType type, final String records) {
+        return "| " + CatalogueTables.cell(action) + " | "
+               + CatalogueTables.cell("`" + type.typeId() + "` " + NullSafe.string(type.title())).strip() + " | "
+               + records + " | " + CatalogueTables.cell(shortened(CatalogueTables.recognisedBy(type))) + " |";
+    }
+
+    private static String shortened(final String text) {
+        final String whole = NullSafe.string(text);
+        if (whole.length() <= MOST_RECOGNISED_CHARS) {
+            return whole;
+        }
+        final int cut = whole.lastIndexOf(' ', MOST_RECOGNISED_CHARS);
+        return whole.substring(0, cut > MOST_RECOGNISED_CHARS / 2
+                ? cut
+                : MOST_RECOGNISED_CHARS) + " …";
+    }
+
+    private static String capitalised(final String text) {
+        return text.isEmpty()
+                ? text
+                : Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     // What happened, for grouping: the action element; the drop rules together.

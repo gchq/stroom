@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// Proposals add event types in batches, as an agent sends them, never the catalogue whole; every reply is compact
 /// (counts and problems, within a budget, as TestE2eSourceDocs measures replies), the full listing saved to the
 /// workspace; the high-confidence event types are confirmed in one form for the source type group, shown as a short
-/// summary by what happened (every row in the source notes), then the medium and then the low ones a form each
+/// summary by action (every row in the source notes), then the medium and then the low ones a form each
 /// (decided by the user 2026-11-20: never many forms; seen: 304 kinds would have been some 30). A client outside
 /// Stroom takes at most 40,000 characters of a reply (seen in eval case 68 on Haiku: replies of 61,000 to 93,000
 /// characters saved by Claude Code to files of its own): past it, a reply is given in outline, saved whole to the
@@ -118,15 +118,22 @@ class TestE2eCatalogueScale extends AbstractE2eTest {
         dump("the summaries", summaries);
         assertThat(summaries).as("three summaries: high, medium and low").hasSize(3);
         assertThat(summaries.getFirst()).as("the high-confidence ones summarised, not a row each")
-                .startsWith("**100 high-confidence event types**, by what happened")
-                .contains("| Action | Event types |", "| Process | Process-Code000 (2) |", "|  | and 95 more |",
-                        "row by row, is in the source notes [", "ask about any of them in the chat")
-                .doesNotContain("| `Process-Code0");
+                .startsWith("Each event type, row by row, is in the source notes [")
+                .contains("ask about any of them in the chat", "**High-confidence event types**",
+                        "| Action | Event type | Records | Recognised by |",
+                        "| Process | `Process-Code000` ", "|  | and 95 more | 190 |  |")
+                .doesNotContain("Translated as");
+        // Five rows of the action, then the rest counted: not a row each.
+        assertThat(summaries.getFirst().lines().filter(line -> line.contains("| `Process-Code"))).hasSize(5);
         // The medium and the low each with the agent's doubt (decided by the user 2026-12-07).
-        assertThat(summaries.get(1)).startsWith("**100 event types the agent isn't sure of**")
-                .contains("| `Process-Code100` ", "E2E: unsure of Process-Code100", "And 90 more worth a look");
-        assertThat(summaries.get(2)).startsWith("**100 event types the agent isn't sure of**")
-                .contains("| `Process-Code200` ", "E2E: unsure of Process-Code200", "And 90 more worth a look");
+        assertThat(summaries.get(1)).contains("**Event types the agent isn't sure of**")
+                .contains("| Process | `Process-Code100` ", "E2E: unsure of Process-Code100",
+                        "And 90 more worth a look")
+                .doesNotContain("High-confidence event types");
+        assertThat(summaries.get(2)).contains("**Event types the agent isn't sure of**")
+                .contains("| Process | `Process-Code200` ", "E2E: unsure of Process-Code200",
+                        "And 90 more worth a look")
+                .doesNotContain("High-confidence event types");
         assertThat(summaries).allSatisfy(summary -> assertThat(summary.length()).isLessThan(4_000));
         final List<Integer> sets = eventTypesPutInEachForm(formsSince(formsBefore));
         assertThat(sets).as("high, medium and low: a form each").containsExactly(TYPES / 3, TYPES / 3, TYPES / 3);

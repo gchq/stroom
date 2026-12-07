@@ -6259,9 +6259,13 @@ used, else `<feed> - Source notes` is made. Every result carries `catalogue`, co
 `several` or problems, saying which. The sets, in the catalogue's order, at most three (decided by the user 2026-11-20:
 never many forms; 300 doubtful types were 30 forms): every high-confidence event type in one, every medium in one,
 every low in one, a confidence with none passed over, then the catch-all. Each set is shown as a summary
-(`CatalogueSummary`), whatever its size and confidence: grouped by action element, each group's count, records and
-commonest three TypeIds, then the event types worth a look in a table with why, up to 10 rows, the rest counted
-(decided by the user 2026-11-20). Worth a look: those changed since the user last saw the set, whoever changed
+(`CatalogueSummary`), whatever its size and confidence: after a line saying every row is in the source notes, a
+header without a count, "**High-confidence event types**" (a medium or low set: "**Event types the agent isn't sure
+of**"), over a table `| Action | Event type | Records | Recognised by |` (TypeId and title; recognised by in words, cut
+at 80 characters), sorted by action, then event type, at most 5 an action, then `and N more` with their records
+(decided by the user 2026-12-07; the header and table left out where every event type is worth a look); then the event
+types worth a look in a table of the same columns plus `Worth a look because`, up to 10 rows, the rest counted
+(decided by the user 2026-11-20); no Translated as column (2026-12-07). Worth a look: those changed since the user last saw the set, whoever changed
 them (`changed since shown: title, recognised by`, decided by the user 2026-11-20, so the user can check their
 amendment landed; those removed are named, `Removed since shown:`), no record in the sample, no action
 element, an action of Other or Unknown, or an Unknown verb, the only one under its element in a set of 10 or more, no
@@ -6275,8 +6279,8 @@ names the element it is written as (`Process-Create` as Process); and (decision 
 whose words name a child of its own action element that at most two action elements have (`QueryText` on a Search:
 `Search/Query`; User, File and Outcome, which most have, say nothing), and a condition's value whose word is another
 action element's name (a `deny` written as Permit): the schema's names word for word, no synonyms, a field of numbers
-or true/false passed over, as `SendBytes`, `DeleteFlag`, `ProcessId` count or flag); in a medium or low set every one (the summary's heading
-"N event types the agent isn't sure of", each worth a look "with why"), its why the agent's `doubt` (its confidence,
+or true/false passed over, as `SendBytes`, `DeleteFlag`, `ProcessId` count or flag); in a medium or low set every one (the summary's header
+"Event types the agent isn't sure of", each worth a look "with why"), its why the agent's `doubt` (its confidence,
 `medium confidence`, only for one recorded with no doubt), and its `one_type_because` only where the event type is
 recognised in more than one way or by more than plain `equals` values (2026-12-07); listed changed first, then those a rule or a doubt
 picks out, then the rest. The summary links the source notes (its Event types part holds every row), says the user

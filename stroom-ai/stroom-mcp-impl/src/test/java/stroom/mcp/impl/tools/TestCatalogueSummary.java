@@ -32,11 +32,15 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// A set's summary (decided by the user 2026-11-20, for every confidence): grouped by what happened, a few TypeIds
-/// each with their records, then those worth a look by a generic rule, the amended and the doubtful among them.
+/// A set's summary (decided by the user 2026-11-20, for every confidence): a table by action, a few TypeIds each with
+/// their records, then those worth a look by a generic rule, the amended and the doubtful among them.
 class TestCatalogueSummary {
 
     private static final String DOC = "'acme source notes'";
+    private static final String WHERE = "Each event type, row by row, is in the source notes 'acme source notes'; "
+                                        + "ask about any of them in the chat.";
+    private static final String HIGH_HEADER = "**High-confidence event types**";
+    private static final String DOUBTED_HEADER = "**Event types the agent isn't sure of**";
 
     @Test
     void eventTypesAreGroupedByTheirActionElementWithTheirRecords() {
@@ -54,16 +58,18 @@ class TestCatalogueSummary {
                 "Authenticate-Logoff");
         assertThat(groups.getFirst().records()).isEqualTo(13);
         assertThat(CatalogueSummary.summary(set, check, DOC))
-                .startsWith("**3 high-confidence event types**, by what happened. Each one, row by row, is in the "
-                            + "source notes 'acme source notes'; ask about any of them in the chat.")
-                .contains("| Action | Event types |\n| --- | --- |\n| Authenticate | Authenticate-Logon (8) |\n"
-                          + "|  | Authenticate-Logoff (5) |\n| Process | Process-Request (3) |")
+                .startsWith(WHERE + "\n\n" + HIGH_HEADER + "\n\n")
+                .contains(CatalogueSummary.BY_ACTION_HEADER + "\n| --- | --- | --- | --- |\n"
+                          + "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 5 | every record |\n"
+                          + "|  | `Authenticate-Logon` Authenticate Logon | 8 | every record |\n"
+                          + "| Process | `Process-Request` Process Request | 3 | every record |")
+                .doesNotContain("Translated as")
                 .contains("Worth a look: none.")
                 .doesNotContain(CatalogueTables.SET_HEADER);
     }
 
     @Test
-    void anEventTypeWorthALookIsOnlyInTheTableNotInTheListByWhatHappenedToo() {
+    void anEventTypeWorthALookIsOnlyInItsTableNotInTheTableByActionToo() {
         // Chat 192: four of seven high-confidence event types were in the list by what happened and again in the
         // table of those worth a look below it.
         final List<EventType> set = List.of(type("Authenticate-Logon", "Authenticate", "Logon"),
@@ -75,12 +81,12 @@ class TestCatalogueSummary {
         final String summary = CatalogueSummary.summary(set, check, DOC);
 
         assertThat(summary)
-                .startsWith("**3 high-confidence event types**, by what happened; the 1 worth a look is in the "
-                            + "table below, not in this list.")
-                .contains("| Authenticate | Authenticate-Logon (8) |")
-                .contains("| Process | Process-Request (3) |")
-                .contains("| `Authenticate-Logoff`");
-        assertThat(summary.lines()).noneMatch(line -> line.contains("Authenticate-Logoff ("));
+                .startsWith(WHERE + "\n\n" + HIGH_HEADER)
+                .contains("| Authenticate | `Authenticate-Logon` Authenticate Logon | 8 |")
+                .contains("| Process | `Process-Request` Process Request | 3 |")
+                .contains("| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 5 | every record | no "
+                          + "description of its own |");
+        assertThat(actionRows(summary)).hasSize(2).noneMatch(line -> line.contains("`Authenticate-Logoff`"));
     }
 
     @Test
@@ -91,8 +97,10 @@ class TestCatalogueSummary {
         final String summary = CatalogueSummary.summary(set, check(set, Map.of("Authenticate-Logon", 8,
                 "Process-Request", 3)), DOC);
 
-        assertThat(summary).startsWith("**2 high-confidence event types**, by what happened; all 2 are worth a "
-                                       + "look, in the table below.");
+        // No header and no table by action: every one is in the table worth a look.
+        assertThat(summary).startsWith(WHERE + "\n\n**Worth a look** (2 event types):")
+                .doesNotContain(HIGH_HEADER, CatalogueSummary.BY_ACTION_HEADER + "\n");
+        assertThat(worthALookRows(summary)).hasSize(2);
         assertThat(summary.lines()).noneMatch(line -> line.startsWith("- "));
     }
 
@@ -109,8 +117,9 @@ class TestCatalogueSummary {
         }
 
         assertThat(CatalogueSummary.summary(set, check(set, counts), DOC))
-                .contains("| Process | Process-Code07 (50) |\n|  | Process-Code00 (2) |")
-                .contains("|  | and 35 more |");
+                .contains("| Process | `Process-Code00` Process Code00 | 2 | every record |\n"
+                          + "|  | `Process-Code01` Process Code01 | 2 | every record |")
+                .contains("|  | and 35 more | 118 |  |");
     }
 
     @Test
@@ -148,7 +157,7 @@ class TestCatalogueSummary {
 
         final String summary = CatalogueSummary.summary(set, check(set, counts), DOC);
         assertThat(summary).contains("**Worth a look** (5 event types):", CatalogueSummary.UNUSUAL_HEADER,
-                "| `Delete-Records` Delete Records | every record | 0 (not in the sample) | Delete | no record of it "
+                "| Delete | `Delete-Records` Delete Records | 0 (not in the sample) | every record | no record of it "
                 + "in the sample; the only one under Delete |");
     }
 
@@ -222,17 +231,18 @@ class TestCatalogueSummary {
         final String summary = CatalogueSummary.summary(set, check, DOC);
 
         assertThat(summary)
-                .startsWith("**2 high-confidence event types and 1 drop rule**, by what happened. Each one, row by "
-                            + "row, is in the source notes 'acme source notes'")
-                .contains("| Authenticate | Authenticate-Logon (2) |")
+                .startsWith(WHERE + "\n\n" + HIGH_HEADER)
+                .contains("| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 1 | every record |")
                 .contains("**Drop rules (not translated)** (1): their records are left untranslated, no event "
                           + "written.")
                 .contains("- `Operational logging` Operational logging: recognised by every record; 4380 records")
                 .contains("Worth a look: none.");
         assertThat(summary).doesNotContain(CatalogueTables.SET_HEADER);
+        assertThat(actionRows(summary)).hasSize(2).noneMatch(line -> line.contains("Operational logging"));
+        // A set of drop rules alone: no table of event types.
         assertThat(CatalogueSummary.summary(List.of(set.getLast()), check, DOC))
-                .startsWith("**1 high-confidence drop rule**. Each one")
-                .doesNotContain("Worth a look");
+                .startsWith(WHERE + "\n\n**Drop rules (not translated)** (1)")
+                .doesNotContain("Worth a look", HIGH_HEADER);
         assertThat(CatalogueSummary.counted(set)).isEqualTo("2 event types and 1 drop rule");
         assertThat(CatalogueSummary.counted(1, 2)).isEqualTo("1 event type and 2 drop rules");
         assertThat(CatalogueSummary.counted(0, 1)).isEqualTo("1 drop rule");
@@ -250,8 +260,8 @@ class TestCatalogueSummary {
 
         final String summary = CatalogueSummary.summary(set, check(set, counts), DOC);
 
-        assertThat(summary.lines().filter(line -> line.startsWith("| `Authenticate-Doc"))).hasSize(
-                CatalogueSummary.MOST_LISTED);
+        assertThat(worthALookRows(summary)).hasSize(CatalogueSummary.MOST_LISTED)
+                .allMatch(line -> line.contains("| `Authenticate-Doc"));
         assertThat(summary).endsWith("And 30 more worth a look, in the source notes 'acme source notes'.");
     }
 
@@ -268,9 +278,12 @@ class TestCatalogueSummary {
 
         final String summary = CatalogueSummary.summary(set, check(set, counts), DOC);
 
+        // Six actions, each five rows and one counting the rest, whatever the set's size.
+        assertThat(actionRows(summary)).hasSize(6 * (CatalogueSummary.MOST_A_ACTION + 1));
         assertThat(summary.length()).as("well under the 40,000 characters a client takes: %s", summary)
-                .isLessThan(2_000);
-        assertThat(summary).contains("| Authenticate | Authenticate-Code000 (2) |", "|  | and 45 more |");
+                .isLessThan(3_000);
+        assertThat(summary).contains("| Authenticate | `Authenticate-Code000` Authenticate Code000 | 2 |",
+                "|  | and 45 more | 90 |  |");
     }
 
     @Test
@@ -294,14 +307,17 @@ class TestCatalogueSummary {
                 CatalogueSummary.Amendments.NONE);
 
         // Said as the agent's doubt, each with why (decided by the user 2026-12-07).
-        assertThat(summary).startsWith("**16 event types the agent isn't sure of**, by what happened: each is worth a "
-                                       + "look below, with why.")
-                // The ten in the table aren't in the list too: the other six are.
-                .contains("| Process | Process-Code08 (3) |")
+        assertThat(summary).startsWith(WHERE + "\n\n" + DOUBTED_HEADER)
+                .doesNotContain(HIGH_HEADER, "Medium-confidence")
+                // The ten in the table aren't in the table by action too: the other six are.
+                .contains("| Process | `Process-Code08` Process Code08 | 3 |")
                 .contains("**Worth a look** (16 event types):")
                 .doesNotContain(CatalogueTables.SET_HEADER + "\n")
                 .endsWith("And 6 more worth a look, in the source notes 'acme source notes'.");
-        assertThat(summary.lines().filter(line -> line.startsWith("| `"))).hasSize(CatalogueSummary.MOST_LISTED);
+        assertThat(worthALookRows(summary)).hasSize(CatalogueSummary.MOST_LISTED);
+        // Five rows, then one more counted.
+        assertThat(actionRows(summary)).hasSize(CatalogueSummary.MOST_A_ACTION + 1)
+                .noneMatch(line -> line.contains("`Process-Code00`") || line.contains("`Update-Password`"));
         // Those the agent's doubt or a rule picks out first, then those doubtful by their confidence alone.
         assertThat(worth).extracting(one -> one.type().typeId()).startsWith("Update-Password", "Process-Batch",
                 "Process-Code00");
@@ -331,7 +347,9 @@ class TestCatalogueSummary {
         final List<CatalogueSummary.Unusual> worth = CatalogueSummary.worthALook(set, check(set, counts),
                 CatalogueSummary.Amendments.NONE);
 
-        assertThat(summary).startsWith("**2 event types the agent isn't sure of**")
+        // Both worth a look, so no table by action.
+        assertThat(summary).startsWith(WHERE + "\n\n**Worth a look** (2 event types):")
+                .doesNotContain(DOUBTED_HEADER)
                 .contains(" | the vendor's docs don't say whether it covers sync |")
                 .doesNotContain("medium confidence", "doubtful");
         assertThat(whyOf(worth, "View-MailItems"))
@@ -355,7 +373,7 @@ class TestCatalogueSummary {
 
         assertThat(summary).contains("Removed since shown: Authenticate-Timeout.",
                 "**Worth a look** (1 event type):",
-                "| `Authenticate-Logoff` Authenticate Logoff | every record | 2 | Authenticate Logoff | changed since "
+                "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 2 | every record | changed since "
                 + "shown: title, recognised by |");
         // Kept in the confirmation's marks between calls.
         assertThat(CatalogueSummary.Amendments.fromJson(amendments.toJson())).isEqualTo(amendments);
@@ -370,6 +388,28 @@ class TestCatalogueSummary {
         assertThat(amendments.none()).isTrue();
         assertThat(CatalogueSummary.Amendments.NONE.with(new CatalogueDiff.Diff(List.of("Update-Password"),
                 List.of(), List.of(), false)).of("update-password")).containsExactly("added");
+    }
+
+    // The rows of the table by action, its header aside.
+    private static List<String> actionRows(final String summary) {
+        return rowsUnder(summary, CatalogueSummary.BY_ACTION_HEADER);
+    }
+
+    // The rows of the table of event types worth a look, its header aside.
+    private static List<String> worthALookRows(final String summary) {
+        return rowsUnder(summary, CatalogueSummary.UNUSUAL_HEADER);
+    }
+
+    // A table's rows: the lines after its header and divider, up to the first that isn't a row.
+    private static List<String> rowsUnder(final String summary, final String header) {
+        final List<String> lines = summary.lines().toList();
+        final int at = lines.indexOf(header);
+        if (at < 0) {
+            return List.of();
+        }
+        return lines.subList(at + 2, lines.size()).stream()
+                .takeWhile(line -> line.startsWith("| "))
+                .toList();
     }
 
     private static List<String> whyOf(final List<CatalogueSummary.Unusual> unusual, final String typeId) {

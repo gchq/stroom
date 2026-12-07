@@ -94,7 +94,7 @@ import java.util.regex.Pattern;
 /// * **confirm**: the next set put to the user, shown in the chat first (`needs_showing`), then a short form
 ///   ("Accept all N event types, or type your amendments, or ask about any of them"): at most three sets, then the
 ///   catch-all for uncatalogued records (decided by the user 2026-11-20: never many forms). The high-confidence, the
-///   medium, then the low event types, however many, each one set shown as a summary by what happened with those
+///   medium, then the low event types, however many, each one set shown as a summary by action with those
 ///   worth a look row by row ([CatalogueSummary]: every medium and low one is, as far as the rows listed go, and
 ///   every one amended since the set was shown); every row in the source notes' "Event types" table, which the
 ///   summary and the form refer to. A confirmation, given only in its form (decided 2026-11-18): amendments come

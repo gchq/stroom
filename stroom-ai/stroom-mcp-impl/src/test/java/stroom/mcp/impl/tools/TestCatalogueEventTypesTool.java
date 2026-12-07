@@ -492,7 +492,8 @@ class TestCatalogueEventTypesTool {
         // No table for the user: only confirm=true's result carries it (decided by the user 2026-11-23, chats 187 to
         // 189: the agent showed the check's table, then the confirmation's was shown too).
         assertThat(checked).doesNotContainKey("table");
-        assertThat(String.valueOf(checked)).doesNotContain("high-confidence event types");
+        assertThat(String.valueOf(checked)).doesNotContain("High-confidence event types",
+                CatalogueSummary.BY_ACTION_HEADER);
         // Each with its timeline role, filled in from the schema's table (decided 2026-11-25).
         assertThat(map(checked.get("catalogue")).get("event_types")).isEqualTo(List.of(
                 Map.of("type_id", "Authenticate-Logon", "title", "Authenticate Logon", "status", "proposed",
@@ -636,8 +637,9 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true),
                 user(McpAnswers.ACCEPT).context());
         assertThat(shown).containsEntry("status", "needs_showing");
-        assertThat(String.valueOf(shown.get("table"))).startsWith("**1 event type the agent isn't sure of**")
-                .contains("Delete-Records").doesNotContain("could_type", "orders");
+        // The low one is worth a look, so no table by action: only the rows worth a look.
+        assertThat(String.valueOf(shown.get("table"))).contains("**Worth a look** (1 event type):")
+                .contains("| Delete | `Delete-Records` Delete Records |").doesNotContain("could_type", "orders");
     }
 
     @Test
@@ -1286,8 +1288,9 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
         assertThat(shown).containsEntry("status", "needs_showing");
         // The high-confidence ones summarised, whatever their number; every row in the source notes.
-        assertThat(String.valueOf(shown.get("table"))).startsWith("**2 high-confidence event types**")
-                .contains("Authenticate-Logon", "Authenticate-Logoff", NOTES_LINK)
+        assertThat(String.valueOf(shown.get("table"))).contains("**High-confidence event types**",
+                        "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 8 | action is logout |\n"
+                        + "|  | `Authenticate-Logon` Authenticate Logon | 8 | action is login |", NOTES_LINK)
                 .doesNotContain("Export-Report", TABLE_HEADER);
         assertThat(map(map(shown.get("next")).get("call"))).containsEntry("tool", "catalogue_event_types");
         assertThat(user.shown()).isEmpty();
@@ -1302,10 +1305,12 @@ class TestCatalogueEventTypesTool {
                 List.of("Authenticate-Logon", "Authenticate-Logoff"));
         // The medium ones as a summary too, each worth a look (decided by the user 2026-11-20).
         // Each with the agent's doubt (decided by the user 2026-12-07).
-        assertThat(String.valueOf(high.get("table"))).startsWith("**1 event type the agent isn't sure of**")
-                .contains("| `Export-Report` Export Report | action is export | 8 | Export | Test: unsure of "
+        // Worth a look, so not in a table by action, nor said to be high-confidence.
+        assertThat(String.valueOf(high.get("table")))
+                .contains("| Export | `Export-Report` Export Report | 8 | action is export | Test: unsure of "
                           + "Export-Report |")
-                .doesNotContain("Delete-Records", TABLE_HEADER + "\n");
+                .doesNotContain("Delete-Records", "Authenticate-Logon", "High-confidence event types",
+                        TABLE_HEADER + "\n");
 
         call(Map.of("build", BUILD, "confirm", true), user.context());
         // The catch-all last: the uncatalogued records.
@@ -1463,7 +1468,7 @@ class TestCatalogueEventTypesTool {
         // The amended event type is worth a look, saying what changed, so the user can check it landed; every row
         // is in the source notes, which the summary refers to.
         assertThat(String.valueOf(again.get("table"))).contains(NOTES_LINK,
-                "| `Authenticate-Logoff` Session timeout | action is logout | 8 | Authenticate | changed since shown: "
+                "| Authenticate | `Authenticate-Logoff` Session timeout | 8 | action is logout | changed since shown: "
                 + "title |");
         assertThat(notesText()).contains("| `Authenticate-Logoff` Session timeout |");
     }
@@ -1755,7 +1760,8 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> review = call(Map.of("build", BUILD, "confirm", true), plain());
         assertThat(review).containsEntry("status", "needs_review").containsKey("review_id");
         // The same summary as a client with forms is shown.
-        assertThat(String.valueOf(review.get("table"))).startsWith("**1 high-confidence event type**");
+        assertThat(String.valueOf(review.get("table"))).contains("**High-confidence event types**",
+                "| Authenticate | `Authenticate-Logon` Authenticate Logon | 8 | action is login |");
         // Not its id: shown again.
         assertThat(call(Map.of("build", BUILD, "confirm", true, "reviewed", "true"), plain()))
                 .containsEntry("status", "needs_review");
@@ -1930,8 +1936,9 @@ class TestCatalogueEventTypesTool {
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
 
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
-        assertThat(String.valueOf(shown.get("table"))).startsWith("**2 high-confidence event types and 1 drop "
-                                                                  + "rule**")
+        assertThat(String.valueOf(shown.get("table"))).contains("**High-confidence event types**",
+                        "| Authenticate | `Authenticate-Logoff` Authenticate Logoff | 8 | action is logout |")
+                .doesNotContain("| `Exports`")
                 .contains("**Drop rules (not translated)** (1)", "- `Exports` Exports: recognised by action is "
                                                                  + "export; 8 records");
         final Map<String, Object> catchAll = call(Map.of("build", BUILD, "confirm", true), user.context());
