@@ -5890,14 +5890,21 @@ set cover over each shape's locations and examples, only the scope's examples fo
 to `maxCharsPerStream`; the first stream read whatever its cost), else the build's newest five raw sample streams
 (2026-12-03, decided by the user: the newest few, and the build's own newest five before the cover, missed a sample's
 rarer kinds). The shapes the streams read don't hold (past the budget, or not in the streams kept or given) are read
-from up to 3 of their survey locations each, in any stream (`SampleStreamTexts.readRecords`: each record as the stream
+from up to 3 of their survey locations each, in any stream (`SampleStreamTexts.readExamples`: each part split once
+for all its records, those past its head read through it once, 2026-12-07; no more of them than the catalogue's
+reading budget holds, those past it counted in `sample_streams`' `examples_cut`; each record as the stream
 holds it, under its part's header line, or written back in its part's container: a JSON array, the object wrapping
 one, an XML document's root, 2026-12-04; outside a container, a record of several lines can't be read alone and is
 said). A stream read holds a shape only where one of its locations is within what was read of it (its part read
-whole, or holding that many records from its start; `CatalogueReading.readAt`, review #12, 2026-12-04). The result's `sample_streams` says
-what was read (`streams`, `shapes_held`, `shapes`, `shapes_from_examples`, `shapes_unread`, `said`, e.g. "8
-stream(s) read for 31 of the 35 kinds of event the survey found; 4 rarer kind(s) read from their survey examples
-only"); with the `splitter` given, else the build's saved Data Splitter (`read_with`). `stream_ids` given are read
+whole, or holding that many records from its start; `CatalogueReading.readAt`, review #12, 2026-12-04; a part read in
+part is split once a call to count its records, 2026-12-07). The result's `sample_streams` says
+what was read (`streams`, `shapes_held`, `shapes`, `shapes_from_examples`, `shapes_unread`, `examples_cut`, `said`,
+e.g. "8 stream(s) read for 31 of the 35 kinds of event the survey found; 4 rarer kind(s) read from their survey
+examples only", and, where the budget cut examples, "; 12 of their example records not read (the catalogue's reading
+budget, 25 MB, holds no more examples)"); while it reads and checks, the call tells a client that asked for progress
+what it is doing ("Reading 8 sample stream(s)", "Reading example records: 300 of 837", "Checking 1,930 records", and
+every 5 s that it is still working), and a cancelled call, or one past its time, stops in the cover, the examples and
+the check (2026-12-07); with the `splitter` given, else the build's saved Data Splitter (`read_with`). `stream_ids` given are read
 by the same cover and budget: those holding the survey's shapes first, then the rest as given while they fit; those
 left out are said in `stream_ids_cut`, the kinds only they hold read from their examples (2026-12-03, replacing a
 fixed 20; from any stream's examples since 2026-12-04). What a call derives from the texts (the draft, the records as processing reads them, those listed
