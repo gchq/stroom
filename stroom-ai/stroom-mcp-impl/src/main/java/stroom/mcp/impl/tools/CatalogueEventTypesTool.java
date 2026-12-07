@@ -982,8 +982,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final CatalogueReading.Records read = read(calling);
         final Catalogue none = new Catalogue(List.of(), Catalogue.CatchAll.PROPOSED, calling.catalogue().scope());
         // The records as no event type recognises them, checked once over the reading kept.
-        final CatalogueCheckResult asIs = read.checks().computeIfAbsent("as is " + catalogueDigest(none),
-                unused -> CatalogueCheck.check(none, read.sample(), null));
+        final CatalogueCheckResult asIs = read.checked("as is " + catalogueDigest(none),
+                () -> CatalogueCheck.check(none, read.sample(), null));
         final List<EventType> seed = seed(read, calling.catalogue().scope().sourceTypeField());
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, LISTED);
@@ -1688,7 +1688,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 latest, sides, schema == null
                         ? null
                         : schema.version(), List.copyOf(longFields))));
-        return read.checks().computeIfAbsent(key, unused -> CatalogueCheck.check(catalogue, read.sample(), schema,
+        return read.checked(key, () -> CatalogueCheck.check(catalogue, read.sample(), schema,
                 CatalogueCheck.Drafted.of(judged).withChangeSides(sides).withDropsOf(latest), longFields));
     }
 

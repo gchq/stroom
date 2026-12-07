@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,6 +45,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// The catalogue's check against the scope's records, read as processing reads them. The records are shaped as the
 /// Pega Platform loggers' (seen in user testing, 2026-11-19): JSON lines whose `event` is a JSON string, the logger
@@ -1217,6 +1219,24 @@ class TestCatalogueCheck {
                                                                           + "(the sample is not XML a parser could "
                                                                           + "read)"))
                 .noneSatisfy(problem -> assertThat(problem).contains("no record has the field"));
+    }
+
+    @Test
+    void aCancelledCallStopsTheCheck() {
+        // Seen in a timed reproduction (2026-12-07): an MCP cancel interrupts the call's thread, which the check's
+        // loops never looked at.
+        final CatalogueSample sample = CatalogueSample.read(READING, line(event(SOAP, "message", "Request: x")),
+                null, 0, null);
+        final Catalogue catalogue = catalogue(soapTypes());
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> CatalogueCheck.check(catalogue, sample, null))
+                    .isInstanceOf(ToolTimeoutException.class);
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(CatalogueCheck.check(catalogue, sample, null).counts()).isNotEmpty();
     }
 
     private static CatalogueCheckResult check(final Catalogue catalogue, final List<String> lines) {

@@ -41,6 +41,7 @@ import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.Shapes;
 import stroom.ai.impl.tools.validation.EventSchema;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -582,6 +583,8 @@ public final class CatalogueCheck {
             // The mapping's own drop_when drops records before any event rule takes them.
             final DropSets dropsFirst = drops(Drafted.Drop::first);
             for (int t = 0; t < types.size(); t++) {
+                // A cancelled call, or one past its time, stops here (an MCP cancel interrupts the thread).
+                ToolDeadline.check();
                 final EventType type = types.get(t);
                 final List<BitSet> ways = new ArrayList<>();
                 final BitSet all = new BitSet(size);

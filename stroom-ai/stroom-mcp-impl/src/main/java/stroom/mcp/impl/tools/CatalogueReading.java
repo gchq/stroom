@@ -17,7 +17,9 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.AbstractBuiltInTool;
+import stroom.ai.impl.tools.CallProgress;
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
@@ -53,6 +55,7 @@ import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -227,7 +230,7 @@ class CatalogueReading {
                         ? null
                         : "the build's Data Splitter '" + readWith + "'", derived.draft(),
                 derived.sample().withFreshMatches(), derived.splitter(), sampled.scopeSaid(), derived.evidenceRecords(),
-                derived.given(), streamsCut, derived.checks(), sampled.sampleSaid());
+                derived.given(), streamsCut, derived.checks(), sampled.sampleSaid(), new Progress(calling.context()));
     }
 
     // What decides the records a call reads from the sample streams, but for how they are then read: the user and
@@ -256,18 +259,22 @@ class CatalogueReading {
                                final Optional<SourceTypeScope> scope,
                                final SampleCover.Costs costs,
                                final Deriving deriving) {
+        final Progress progress = new Progress(calling.context());
         SampleCover.Read cover = picked;
-        final SampleStreamTexts.Texts read = sampleStreamTexts.read(streams);
+        final SampleStreamTexts.Texts read = progress.whileWorking("Reading " + thousands(streams.size())
+                                                                   + " sample stream(s)", () -> sampleStreamTexts
+                .read(streams));
         // The survey's kinds of event the streams hold only past what was read of them: read from their
         // examples too (review #12, 2026-12-04).
         final PartCounts counts = new PartCounts(CatalogueReading::recordCount);
         if (cover != null) {
-            cover = SampleCover.after(states, cover, readAt(read, counts));
+            final SampleCover.Read before = cover;
+            cover = progress.whileWorking("Placing the survey's kinds of event in " + thousands(read.texts()
+                    .size()) + " parts", () -> SampleCover.after(states, before, readAt(read, counts)));
         }
         // The records the documented search found of documented event types in the build's scope join the
         // sample (decided by the user, 2026-12-05).
-        final Covered covered = withExamples(read, cover, costs, said -> {
-        });
+        final Covered covered = withExamples(read, cover, costs, progress::nowAndThen);
         cover = covered.cover();
         final SampleStreamTexts.Texts texts = withDocumented(covered.texts(), calling.notesNow(), counts);
         final SampleStreamTexts.Scoped scoped = scope.map(found -> sampleStreamTexts.scoped(texts, found))
@@ -275,12 +282,18 @@ class CatalogueReading {
         final Map<String, String> samples = scoped == null
                 ? texts.texts()
                 : scoped.texts().texts();
-        return new Sampled(derive(calling, samples, deriving.splitter(), deriving.cutLength(),
-                deriving.columnNames()), cover == null
+        final Derived derived = progress.whileWorking("Reading the sample's records as processing will",
+                () -> derive(calling, samples,
+                deriving.splitter(), deriving.cutLength(), deriving.columnNames()));
+        return new Sampled(derived, cover == null
                 ? null
                 : cover.said(), scoped == null
                 ? null
                 : scoped.said(), characters(samples, texts));
+    }
+
+    private static String thousands(final long number) {
+        return String.format(Locale.ROOT, "%,d", number);
     }
 
     // The characters of the scope's texts a reading is derived from, by which the readings kept are bounded; more
@@ -653,6 +666,7 @@ class CatalogueReading {
     ///                        kept with the reading for the calls after.
     /// @param sampleSaid      The streams read, the survey's kinds of event they hold and those read from their
     ///                        examples ([SampleCover.Read#said()]), or null without a survey.
+    /// @param progress        Tells the call's client how a long check is getting on.
     record Records(List<Long> streams,
                    String readWith,
                    Map<String, Object> draft,
@@ -663,7 +677,29 @@ class CatalogueReading {
                    Map<String, Object> given,
                    String streamsCut,
                    Map<String, CatalogueCheckResult> checks,
-                   Map<String, Object> sampleSaid) {
+                   Map<String, Object> sampleSaid,
+                   Progress progress) {
+
+        /// The check kept with the reading for what it was of, else the one made now, kept: the client told that it
+        /// is checking while it does (seen in a timed reproduction, 2026-12-07: a check of 1,930 records took some
+        /// 10 s with nothing said).
+        ///
+        /// @param key   What the check is of ([CatalogueEventTypesTool]).
+        /// @param check Makes the check.
+        /// @return The check.
+        CatalogueCheckResult checked(final String key, final Supplier<CatalogueCheckResult> check) {
+            final CatalogueCheckResult kept = checks.get(key);
+            if (kept != null) {
+                return kept;
+            }
+            final CatalogueCheckResult made = progress.whileWorking("Checking "
+                                                                    + thousands(sample.records().size())
+                                                                    + " records", check);
+            final CatalogueCheckResult first = checks.putIfAbsent(key, made);
+            return first == null
+                    ? made
+                    : first;
+        }
 
         /// What was read, said in a result.
         ///
@@ -750,6 +786,37 @@ class CatalogueReading {
             final int records = counter.applyAsInt(text);
             counted.put(text, records);
             return records;
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A call's progress, told to its client ([CallProgress]); nothing for a call with no context (a test's).
+    static final class Progress {
+
+        private final CallProgress progress;
+
+        /// @param context The call's context, or null.
+        Progress(final ToolCallContext context) {
+            this.progress = context == null
+                    ? null
+                    : CallProgress.of(context);
+        }
+
+        // Does the work, saying what it is and, now and then until it ends, that it is still working.
+        private <T> T whileWorking(final String message, final Supplier<T> work) {
+            return progress == null
+                    ? work.get()
+                    : progress.whileWorking(message, work);
+        }
+
+        // Says where a loop is, when nothing has been said for a while.
+        private void nowAndThen(final String message) {
+            if (progress != null) {
+                progress.nowAndThen(message);
+            }
         }
     }
 }

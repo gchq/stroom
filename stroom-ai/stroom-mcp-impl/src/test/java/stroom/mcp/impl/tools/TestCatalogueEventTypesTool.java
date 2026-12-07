@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.LongStream;
@@ -2342,6 +2343,22 @@ class TestCatalogueEventTypesTool {
 
         assertThat(readings.size()).isEqualTo(4);
         Mockito.verify(sampleStreamTexts, Mockito.times(4)).read(List.of(7L));
+    }
+
+    @Test
+    void theCallSaysWhatItIsReadingAndChecking() {
+        // Seen in a timed reproduction (2026-12-07): a 100 s call said nothing while it read and checked.
+        final List<String> said = new CopyOnWriteArrayList<>();
+        final ToolCallContext context = ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP,
+                        "mcp-session-progress", new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .userQuestions(UserQuestions.NONE)
+                .progress(said::add)
+                .build();
+
+        call(Map.of("build", BUILD, "stream_ids", List.of(7)), context);
+
+        assertThat(said).contains("Reading 1 sample stream(s)", "Reading the sample's records as processing will")
+                .anySatisfy(message -> assertThat(message).matches("Checking \\d+ records"));
     }
 
     // --------------------------------------------------------------------------------
