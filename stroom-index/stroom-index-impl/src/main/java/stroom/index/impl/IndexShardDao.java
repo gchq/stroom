@@ -123,8 +123,7 @@ public interface IndexShardDao {
     /// that of two nodes that try to open a shard for writing only one can succeed.
     ///
     /// @param id              The database ID of the shard.
-    /// @param nodeName        The name of the node claiming the lease, which becomes the shard's node, or
-    ///                        null to leave the shard's node as it is, e.g. to prune the shard.
+    /// @param nodeName        The name of the node claiming the lease, which becomes the shard's node.
     /// @param instanceId      The id of the process claiming the lease.
     /// @param leaseDurationMs How long the lease lasts if it is not renewed.
     /// @return True if the lease was claimed, false if the shard is not closed or is leased already.

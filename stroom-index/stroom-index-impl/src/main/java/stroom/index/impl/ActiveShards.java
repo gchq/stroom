@@ -16,12 +16,12 @@
 
 package stroom.index.impl;
 
-import stroom.index.impl.db.jooq.tables.IndexVolume;
 import stroom.index.shared.FindIndexShardCriteria;
 import stroom.index.shared.IndexException;
 import stroom.index.shared.IndexShard;
 import stroom.index.shared.IndexShard.IndexShardStatus;
 import stroom.index.shared.IndexShardKey;
+import stroom.index.shared.IndexVolume;
 import stroom.index.shared.IndexVolume.VolumeUseState;
 import stroom.index.shared.LuceneVersion;
 import stroom.index.shared.LuceneVersionUtil;
@@ -375,10 +375,13 @@ public class ActiveShards {
                 LOGGER.debug(e::getMessage, e);
             }
 
-            // Take no more of the shards other nodes wrote than are needed to make up the number wanted.
-            // Every shard in the list gets opened, so taking them all would have one node hold every
-            // closed shard of the partition and leave the other nodes to create new ones.
-            final boolean wanted = ownShardIds.contains(indexShard.getId())
+            // Take no more shards on shared volumes than are needed to make up the number wanted. Every shard
+            // in the list gets opened, so taking them all would have one node hold every closed shard of the
+            // partition and leave the other nodes to create new ones. That goes for the ones this node wrote
+            // too, which are tried first, as a node becomes the node of every shared shard it claims, if
+            // only to prune it. Only this node can write to its shards on local volumes, so it takes them all.
+            final boolean onSharedVolume = NullSafe.test(indexShard.getVolume(), IndexVolume::isShared);
+            final boolean wanted = (ownShardIds.contains(indexShard.getId()) && !onSharedVolume)
                                    || indexShards.size() < shardsPerPartition;
 
             if (wanted

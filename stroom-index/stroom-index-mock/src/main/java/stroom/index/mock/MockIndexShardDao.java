@@ -183,12 +183,7 @@ public class MockIndexShardDao implements IndexShardDao {
             return false;
         }
         leases.put(id, instanceId);
-        map.put(id, indexShard.copy()
-                .nodeName(nodeName == null
-                        ? indexShard.getNodeName()
-                        : nodeName)
-                .status(IndexShardStatus.OPENING)
-                .build());
+        map.put(id, indexShard.copy().nodeName(nodeName).status(IndexShardStatus.OPENING).build());
         return true;
     }
 

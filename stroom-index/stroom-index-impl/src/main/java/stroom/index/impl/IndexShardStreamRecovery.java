@@ -176,14 +176,21 @@ public class IndexShardStreamRecovery {
 
     /// Makes up for anything missed when runs ended as `Committing`: rows still *writing* are marked *written*,
     /// and tasks with nothing left to commit, including any whose rows have all gone, are completed. Each task
-    /// is looked at by one running node.
+    /// is looked at by one running node. That node may not run this job, so a task still held after an hour
+    /// is looked at by every node that does.
     void finishHeldTasks() {
-        final Instant olderThan = Instant.now().minus(HELD_GRACE);
+        final Instant now = Instant.now();
         final LongPredicate isThisNodes = indexShardResponsibility.createHeldTaskTest();
+        finishHeldTasks(now.minus(HELD_GRACE), isThisNodes);
+        // Those this node looked at already are not looked at again.
+        finishHeldTasks(now.minus(WARN_AFTER), taskId -> !isThisNodes.test(taskId));
+    }
+
+    private void finishHeldTasks(final Instant olderThan, final LongPredicate isToBeLookedAt) {
         List<ProcessorTaskState> held = heldProcessorTaskService.findHeld(olderThan, 0, BATCH_SIZE);
         while (!held.isEmpty()) {
             for (final ProcessorTaskState state : held) {
-                if (!isThisNodes.test(state.taskId())) {
+                if (!isToBeLookedAt.test(state.taskId())) {
                     continue;
                 }
                 try {

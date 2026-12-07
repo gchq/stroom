@@ -198,19 +198,6 @@ class TestIndexShardDaoImpl {
     }
 
     @Test
-    void testClaimLease_withNoNode_leavesTheShardsNode() {
-        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
-
-        // As to prune it, which must not make the shard the pruning node's.
-        assertThat(indexShardDao.claimLease(indexShard.getId(), null, PROCESS_B, LEASE_MS)).isTrue();
-
-        final IndexShard claimed = indexShardDao.fetch(indexShard.getId()).orElseThrow();
-        assertThat(claimed.getStatus()).isEqualTo(IndexShardStatus.OPENING);
-        assertThat(claimed.getNodeName()).isEqualTo("node1");
-        assertThat(indexShardDao.findLeasedShardIds(PROCESS_B)).containsExactly(indexShard.getId());
-    }
-
-    @Test
     void testMarkClosing_byTheLeaseHolder() {
         final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
         indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);

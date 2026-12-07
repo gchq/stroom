@@ -125,6 +125,37 @@ class TestActiveShards {
     }
 
     @Test
+    void testShardsOfThisNodeOnASharedVolume_onlyAsManyAsNeededAreTaken() {
+        // Closed shards with room on a shared volume, that this node wrote or pruned last.
+        final IndexVolume sharedVolume = IndexVolume.builder()
+                .bytesUsed(0L)
+                .bytesTotal(1000L)
+                .state(VolumeUseState.ACTIVE)
+                .volumeType(VolumeType.SHARED)
+                .build();
+        for (int i = 0; i < 5; i++) {
+            final IndexShard indexShard = indexShardDao.create(
+                    indexShardKey,
+                    sharedVolume,
+                    nodeInfo.getThisNodeName(),
+                    LuceneVersionUtil.CURRENT_LUCENE_VERSION.getDisplayValue());
+            indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.CLOSED);
+        }
+        Mockito.when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(anotherIndexShardWriter);
+
+        final ActiveShards activeShards = new ActiveShards(nodeInfo, indexShardWriterCache, indexShardDao,
+                indexShardCreator, 2, 100, indexShardKey);
+        for (int i = 0; i < 20; i++) {
+            activeShards.addDocument(new IndexDocument());
+        }
+
+        // Pruning a shard makes it this node's, so a node that pruned many would otherwise hold them all.
+        final ArgumentCaptor<Long> shardIdCaptor = ArgumentCaptor.forClass(Long.class);
+        Mockito.verify(indexShardWriterCache, times(20)).getOrOpenWriter(shardIdCaptor.capture());
+        assertThat(new HashSet<>(shardIdCaptor.getAllValues())).hasSize(2);
+    }
+
+    @Test
     void testShardsOfOtherNodesOnASharedVolume_onlyAsManyAsNeededAreTaken() {
         // Closed shards with room, left on a shared volume by a node that has gone.
         final IndexVolume sharedVolume = IndexVolume.builder()

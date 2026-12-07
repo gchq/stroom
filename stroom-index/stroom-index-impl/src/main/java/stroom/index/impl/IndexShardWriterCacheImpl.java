@@ -438,7 +438,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             try {
                 commitRecorder.closed(result.get());
             } catch (final RuntimeException e) {
-                // The one-minute job completes them.
+                // The job Index Shard Stream Recovery completes them once they have been held for 15 minutes.
                 LOGGER.error("Unable to complete the tasks that index shard {} had committed", indexShardId, e);
             }
         } else {
@@ -520,7 +520,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             // The shard is unleased, so any node may prune it, but only one at a time, and not while
             // another node is writing to it. Holding the lease ensures both. If it can't be claimed
             // another node is pruning it or has opened it, and the writer it opens will do the job.
-            if (openWriter == null && indexShardLeases.claimToPrune(indexShardId)) {
+            if (openWriter == null && indexShardLeases.claim(indexShardId)) {
                 Long pruneCommitsDelayMs = null;
                 try {
                     final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(

@@ -119,7 +119,6 @@ class TestIndexShardWriterCacheImpl {
                 invocation.<Function<Object, Object>>getArgument(1).apply(invocation.getArgument(0)));
         Mockito.when(cacheManager.create(anyString(), any(), any())).thenReturn(cache);
         Mockito.when(indexShardLeases.claim(anyLong())).thenReturn(true);
-        Mockito.when(indexShardLeases.claimToPrune(anyLong())).thenReturn(true);
         Mockito.when(indexShardLeases.leaseCheck(anyLong())).thenReturn(() -> true);
         Mockito.when(indexShardLeases.getInstanceId()).thenReturn(INSTANCE_ID);
 
@@ -170,8 +169,6 @@ class TestIndexShardWriterCacheImpl {
         Mockito.verify(secondWriter).pruneReplacedCommits();
         Mockito.verify(secondWriter).close();
         Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
-        // Claimed so as to leave the shard's node as it is, as pruning does not make it this node's.
-        Mockito.verify(indexShardLeases).claimToPrune(SHARD);
     }
 
     @Test
@@ -191,7 +188,7 @@ class TestIndexShardWriterCacheImpl {
     @Test
     void testPrune_shardThatCanNoLongerBeClaimedIsLeftAlone() {
         // Another node has opened it, or it has been deleted, since it was found.
-        Mockito.when(indexShardLeases.claimToPrune(SHARD)).thenReturn(false);
+        Mockito.when(indexShardLeases.claim(SHARD)).thenReturn(false);
         Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
 
@@ -252,7 +249,7 @@ class TestIndexShardWriterCacheImpl {
 
         writerCache.pruneReplacedCommits();
 
-        Mockito.verify(indexShardLeases, Mockito.never()).claimToPrune(anyLong());
+        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
         Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
         Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
     }

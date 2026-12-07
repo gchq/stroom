@@ -31,6 +31,7 @@ import org.mockito.Mockito;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -126,24 +127,22 @@ class TestIndexShardStreamRecovery {
 
     @Test
     void testFinishHeldTasks_rowsMarkedWrittenThenCompleted() {
-        Mockito.when(heldProcessorTaskService.findHeld(any(), Mockito.eq(0L), anyInt()))
-                .thenReturn(List.of(new ProcessorTaskState(TASK, TaskStatus.COMMITTING, RUN)));
+        heldFor(Duration.ofMinutes(20), TASK);
 
         recovery.finishHeldTasks();
 
         final InOrder inOrder = Mockito.inOrder(taskDao, completion);
         inOrder.verify(taskDao).markWritten(TASK, RUN);
         inOrder.verify(completion).completeIfCommitted(TASK, RUN);
+        // Looked at once, though it is held in both looks.
+        Mockito.verify(completion).completeIfCommitted(Mockito.anyLong(), anyInt());
     }
 
     @Test
     void testFinishHeldTasks_onlyThoseThisNodeLooksAfter_andOnlyOnceTheyHaveWaitedForAFlush() {
         final long otherNodesTask = TASK + 1;
         final Instant before = Instant.now();
-        Mockito.when(heldProcessorTaskService.findHeld(any(), Mockito.eq(0L), anyInt()))
-                .thenReturn(List.of(
-                        new ProcessorTaskState(TASK, TaskStatus.COMMITTING, RUN),
-                        new ProcessorTaskState(otherNodesTask, TaskStatus.COMMITTING, RUN)));
+        heldFor(Duration.ofMinutes(20), TASK, otherNodesTask);
 
         recovery.finishHeldTasks();
 
@@ -153,8 +152,35 @@ class TestIndexShardStreamRecovery {
         Mockito.verify(completion, Mockito.never()).completeIfCommitted(Mockito.eq(otherNodesTask), anyInt());
         // Longer than the shards' 10 minute flush, which completes almost every task itself.
         final ArgumentCaptor<Instant> olderThan = ArgumentCaptor.forClass(Instant.class);
-        Mockito.verify(heldProcessorTaskService).findHeld(olderThan.capture(), Mockito.eq(0L), anyInt());
-        assertThat(olderThan.getValue()).isBefore(before.minus(Duration.ofMinutes(10)));
+        Mockito.verify(heldProcessorTaskService, Mockito.atLeastOnce())
+                .findHeld(olderThan.capture(), Mockito.eq(0L), anyInt());
+        assertThat(olderThan.getAllValues()).allSatisfy(time ->
+                assertThat(time).isBefore(before.minus(Duration.ofMinutes(10))));
+    }
+
+    @Test
+    void testFinishHeldTasks_heldForOverAnHour_everyNodeLooksAtIt() {
+        final long otherNodesTask = TASK + 1;
+        heldFor(Duration.ofMinutes(90), TASK, otherNodesTask);
+
+        recovery.finishHeldTasks();
+
+        // The node it falls to may not run this job, which would leave it Committing for good.
+        Mockito.verify(completion).completeIfCommitted(otherNodesTask, RUN);
+        Mockito.verify(completion).completeIfCommitted(TASK, RUN);
+    }
+
+    // Says the tasks have been held for so long, as findHeld would: they are found by a look for tasks held
+    // since a time after they were held, and not by one for tasks held since before.
+    private void heldFor(final Duration duration, final long... taskIds) {
+        final Instant heldSince = Instant.now().minus(duration);
+        final List<ProcessorTaskState> states = Arrays.stream(taskIds)
+                .mapToObj(taskId -> new ProcessorTaskState(taskId, TaskStatus.COMMITTING, RUN))
+                .toList();
+        Mockito.when(heldProcessorTaskService.findHeld(any(), Mockito.eq(0L), anyInt()))
+                .thenAnswer(invocation -> invocation.<Instant>getArgument(0).isAfter(heldSince)
+                        ? states
+                        : List.of());
     }
 
     @Test

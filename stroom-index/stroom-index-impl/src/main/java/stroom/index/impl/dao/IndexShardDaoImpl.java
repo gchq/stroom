@@ -465,9 +465,7 @@ class IndexShardDaoImpl implements IndexShardDao {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
                 .set(INDEX_SHARD.STATUS, IndexShardStatus.OPENING.getPrimitiveValue())
-                .set(INDEX_SHARD.NODE_NAME, nodeName == null
-                        ? INDEX_SHARD.NODE_NAME
-                        : DSL.val(nodeName))
+                .set(INDEX_SHARD.NODE_NAME, nodeName)
                 .set(INDEX_SHARD.LEASE_INSTANCE_ID, instanceId)
                 .set(INDEX_SHARD.LEASE_EXPIRY_MS, DB_TIME_MS.plus(leaseDurationMs))
                 .where(INDEX_SHARD.ID.eq(id))
