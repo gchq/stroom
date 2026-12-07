@@ -280,11 +280,49 @@ class TestProposeAnnotationTool {
         final Map<String, Object> again = json(call("{\"annotation\": 3, \"comment\": \"Another thing.\", "
                                                     + "\"confirm\": true}", world.mcp(user)));
         assertThat(again).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
-        assertThat((String) again.get("hint")).startsWith("The summary is shown again");
+        assertThat((String) again.get("hint")).startsWith("Shown again: 1 min 30 s passed since it was shown, "
+                                                          + "more than 90 s; show it and call propose_annotation (the "
+                                                          + "same arguments, confirm=true) straight after, in the "
+                                                          + "same turn.");
         assertThat(user.shown()).isEmpty();
 
         json(call("{\"annotation\": 3, \"comment\": \"Another thing.\", \"confirm\": true}", world.mcp(user)));
         assertThat(user.shown()).hasSize(1);
+    }
+
+    @Test
+    void aSummaryShownAgainForTakingTooLongSaysWhy() {
+        // Seen in an external /mcp onboarding (2026-12-07): the same table shown again and again, taken by the agent
+        // for forms not round-tripping in its client. Decided with the user: no fallback, the reason said.
+        world.annotation(3L, "Case", AnnotationWorld.OPEN);
+        final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
+        json(overMcp(arguments, world.mcp(user)));
+        now.addAndGet(4 * 60_000L + 10_000L);
+
+        final Map<String, Object> again = json(overMcp(confirmed(arguments), world.mcp(user)));
+
+        assertThat(again).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
+        assertThat((String) again.get("hint")).startsWith("Shown again: 4 min 10 s passed since it was shown, "
+                                                          + "more than 90 s; show it and call propose_annotation (the "
+                                                          + "same arguments, confirm=true) straight after, in the "
+                                                          + "same turn. Show the user this summary");
+        assertThat(user.shown()).isEmpty();
+    }
+
+    @Test
+    void aChangedSummaryShownAgainLateIsNotSaidToBeShownAgain() {
+        world.annotation(3L, "Case", AnnotationWorld.OPEN);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of());
+        json(overMcp("{\"annotation\": 3, \"comment\": \"One thing.\"}", world.mcp(user)));
+        now.addAndGet(5 * 60_000L);
+
+        final Map<String, Object> changed = json(overMcp(confirmed("{\"annotation\": 3, \"comment\": "
+                                                                   + "\"Another thing.\"}"), world.mcp(user)));
+
+        assertThat(changed).containsEntry("status", ProposeAnnotationTool.NEEDS_SHOWING);
+        assertThat((String) changed.get("hint")).doesNotContain("Shown again")
+                .startsWith("The summary is shown again, as the one the form would ask about isn't in view.");
     }
 
     @Test

@@ -249,6 +249,9 @@ class TestIndexPlans {
         assertThat(plans.inViewForForm(PLAN, "c1")).isFalse();
         now.addAndGet(IndexPlans.SHOWN_FRESH_MS + 1);
         assertThat(plans.inViewForForm(amended, "c1")).isFalse();
+        // Said to be shown again for the time passed only as it was shown: a changed plan is a new table.
+        assertThat(plans.shownAgo(amended)).contains(IndexPlans.SHOWN_FRESH_MS + 1);
+        assertThat(plans.shownAgo(PLAN)).isEmpty();
         plans.formAskedBy(amended, "c1");
         // The call that asked its form, made again with the answer, however long the user took.
         assertThat(plans.inViewForForm(amended, "c1")).isTrue();

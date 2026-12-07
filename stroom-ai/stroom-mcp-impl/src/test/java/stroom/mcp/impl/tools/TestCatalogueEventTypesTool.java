@@ -1346,6 +1346,40 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aTableShownAgainForTakingTooLongSaysWhy() {
+        // Seen in an external /mcp onboarding (2026-12-07): the same table shown again and again, taken by the agent
+        // for forms not round-tripping in its client. Decided with the user: no fallback, the reason said.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        assertThat(overMcp(Map.of("build", BUILD, "confirm", true), user.context()).get("hint").toString())
+                .doesNotContain("Shown again");
+        now.addAndGet(4 * 60_000L + 10_000L);
+
+        final Map<String, Object> again = overMcp(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(again).containsEntry("status", "needs_showing");
+        assertThat(again.get("hint").toString()).startsWith("Shown again: 4 min 10 s passed since it was shown, "
+                                                            + "more than 90 s; show it and call catalogue_event_types "
+                                                            + "build=" + BUILD + " confirm=true straight after, in "
+                                                            + "the same turn. Show the table");
+        assertThat(user.shown()).isEmpty();
+    }
+
+    @Test
+    void aChangedTableShownAgainLateIsNotSaidToBeShownAgain() {
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+        overMcp(Map.of("build", BUILD, "confirm", true), user.context());
+        now.addAndGet(5 * 60_000L);
+        propose(List.of(type("Authenticate-Logoff", "Authenticate", "high", "logout")));
+
+        final Map<String, Object> changed = overMcp(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(changed).containsEntry("status", "needs_showing");
+        assertThat(changed.get("hint").toString()).doesNotContain("Shown again");
+    }
+
+    @Test
     void aSlowCallStillReachesTheFormOverMcp() {
         // Seen in external testing (2026-12-07): on a big feed each call's sample read took minutes, so every
         // confirm=true over /mcp (a new call id each time) found its table shown longer ago than the window and
@@ -2364,6 +2398,14 @@ class TestCatalogueEventTypesTool {
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
         return tool.execute(BuildToolCalls.call(CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
+    }
+
+    // As Stroom's /mcp endpoint makes it: a new call id every call.
+    private Map<String, Object> overMcp(final Map<String, Object> arguments, final ToolCallContext context) {
+        final String text = tool.execute(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+                JsonUtil.writeValueAsString(arguments, false)), context).text();
+        assertThat(text).as("a JSON result").startsWith("{");
+        return BuildToolCalls.json(text);
     }
 
     // confirm=true made again over /mcp (a new call id each time), nothing changed, until a form is asked or the

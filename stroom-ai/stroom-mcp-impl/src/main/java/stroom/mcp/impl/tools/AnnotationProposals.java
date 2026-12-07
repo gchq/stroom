@@ -86,6 +86,19 @@ class AnnotationProposals {
         return startedMs - mark.shownAt() <= SHOWN_FRESH_MS;
     }
 
+    /// @param session   The session.
+    /// @param digest    A summary's digest.
+    /// @param startedMs When the call asking its form started ([#now]).
+    /// @return How long before that call's start this summary was shown, in milliseconds, where that was longer
+    /// ago than [#SHOWN_FRESH_MS]; else empty (never shown, or shown lately).
+    synchronized Optional<Long> shownAgo(final ToolSession session, final String digest, final long startedMs) {
+        final Mark mark = marks(session).get(digest);
+        if (mark == null || startedMs - mark.shownAt() <= SHOWN_FRESH_MS) {
+            return Optional.empty();
+        }
+        return Optional.of(startedMs - mark.shownAt());
+    }
+
     /// Marks the summary's form as asked by a call.
     ///
     /// @param session The session.

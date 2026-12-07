@@ -1721,7 +1721,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!freshlyShown(confirming, digest, calling)) {
             // Shown long ago, or another set: shown again, right before its form (seen in chat 169: a set shown, the
             // agent drafting for some forty calls, then the form asking about a table far up the chat).
-            return presented(calling, catalogue, check, set, shown, confirming);
+            final String confirm = NAME + " build=" + calling.build() + " confirm=true";
+            final String why = shownAgo(confirming, digest, calling)
+                    .map(elapsed -> ShownAgain.why(elapsed, SHOWN_FRESH_MS, confirm, shownByChat(calling)))
+                    .orElse("");
+            return presented(calling, catalogue, check, set, shown, confirming, why);
         }
         asked(calling, catalogue, confirming, digest);
         final Catalogue now;
@@ -1826,7 +1830,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : shownSet(calling, next, check, confirming);
         final Map<String, Object> result;
         if (calling.context().userQuestions().canAsk()) {
-            result = presented(calling, now, check, next, shown, confirming);
+            result = presented(calling, now, check, next, shown, confirming, "");
         } else {
             notes.recordCatalogue(calling.context(), calling.build(), calling.source(), now, confirming);
             result = review(calling, now, check, next, shown);
@@ -2028,7 +2032,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                           final CatalogueCheckResult check,
                                           final List<EventType> set,
                                           final String shown,
-                                          final Map<String, Object> confirming) {
+                                          final Map<String, Object> confirming,
+                                          final String why) {
         final Map<String, Object> result = new LinkedHashMap<>();
         // Shown to the user as it is (seen in testing: a set's table saved to the workspace, then retyped by the
         // agent, shortened and restyled): in Stroom AI's chat, by the chat itself; elsewhere, by the agent.
@@ -2049,12 +2054,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             + "action elements> gives each one's meaning, recognition and example records), then "
                             + "confirm=true puts the set to them again; propose only a change they ask for; only "
                             + "the form accepts.";
-        result.put(HINT, calling.context().session() != null && calling.context().session().isChat()
+        result.put(HINT, why + (shownByChat(calling)
                 ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. Now "
                   + "call " + form
                 : "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, restyle or "
                   + "summarise it), then, in the same turn and without waiting for a reply (the form is what asks "
-                  + "the user), call " + form);
+                  + "the user), call " + form));
         result.put("next", next(calling.build(), Map.of(CONFIRM_ARG, true), "asks the user in a short form"));
         // Marked as shown as late as can be, right before the result goes back: the form follows if the next call
         // starts within SHOWN_FRESH_MS of it.
@@ -2170,6 +2175,26 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
         final Object at = mark.get(AT);
         return at instanceof final Number when && calling.startedMs() - when.longValue() <= SHOWN_FRESH_MS;
+    }
+
+    // How long before this call's start the same set was shown, where that was longer ago than its form may follow
+    // it (said in the result, decided with the user 2026-12-07); else empty (another set, or shown lately).
+    private Optional<Long> shownAgo(final Map<String, Object> confirming,
+                                    final String digest,
+                                    final Calling calling) {
+        final Map<String, Object> mark = JsonValues.map(confirming.get(SHOWN));
+        if (mark == null || !digest.equals(mark.get(DIGEST)) || !(mark.get(AT) instanceof final Number when)) {
+            return Optional.empty();
+        }
+        final long elapsed = calling.startedMs() - when.longValue();
+        return elapsed > SHOWN_FRESH_MS
+                ? Optional.of(elapsed)
+                : Optional.empty();
+    }
+
+    // Whether Stroom AI's chat shows a table itself.
+    private static boolean shownByChat(final Calling calling) {
+        return calling.context().session() != null && calling.context().session().isChat();
     }
 
     // The shown set's mark with the call asking its form.

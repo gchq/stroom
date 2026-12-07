@@ -3777,7 +3777,8 @@ most 500 rows and 50 columns a table entry and 1,000 events linked a call, the r
   a short form bound to that summary by its digest (`Consent.reviewId`): Approve, Discard, or changes typed in it
   (`changes_asked`: the agent revises and calls again, the summary shown again with a fresh form; `answered: true`
   where what they typed was a question answered in the chat). A summary shown more than 90 seconds before the
-  confirming call started is shown again before its form (`AnnotationProposals`). Approval is only ever given in a form: a client that can't show forms, or a chat
+  confirming call started is shown again before its form (`AnnotationProposals`), its hint saying how long had
+  passed (`ShownAgain`). Approval is only ever given in a form: a client that can't show forms, or a chat
   the user is away from, changes nothing (`FormsRequired`). Then `done`, with what was written.
 * **Arguments**: `annotation`, `title`, `subject`, `status` (one of Stroom's), `assignee`, `description`, `rows`
   (`path`, and `where`, `select`, `limit` as `table` takes them), `comment`, `editComments` (`entry`, `text`),
@@ -6211,7 +6212,7 @@ The next call (one starting within 90 seconds of the summary, however long its o
 call made again with the answer; another client's agent is told to make it in the same turn) asks one short plain
 form bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
 counted apart: "Accept all 2 event types and 1 drop rule", and listed in the summary's own "Drop rules (not
-translated)" section). A summary shown longer ago is shown again before its form. Accepted, the set is `confirmed` (the seed's basis becoming `user_confirmed`; documentation's and the
+translated)" section). A summary shown longer ago is shown again before its form, its hint saying how long had passed (`ShownAgain`). Accepted, the set is `confirmed` (the seed's basis becoming `user_confirmed`; documentation's and the
 agent's kept) and the next set's table comes back (`confirmed_now`). Amended, nothing of the set is confirmed:
 `status: needs_confirmation` with the user's `amendments` and the `amended` TypeIds; the agent proposes them
 (`op: change`, or add and remove; `drop: true` only where the user said so), and the set is put to the user again; a
@@ -10011,7 +10012,8 @@ value over the example's mapping of the name (`FromExample`).
   digest of its fields; and the user's memory) and the reply is `status: confirmed` with `next` the
   `create_index_doc` call; amended, `status: amended` with the user's words, for the agent to make as `changes=` and
   put to them again. Where the table was shown long ago (`IndexPlans.SHOWN_FRESH_MS`, 90 s, as catalogue_event_types'
-  sets) or the plan changed since, it is shown whole again first (`needs_showing`) and the next call asks the form;
+  sets) or the plan changed since, it is shown whole again first (`needs_showing`; shown long ago, the hint says how
+  long, `ShownAgain`) and the next call asks the form;
   the call that asked the form, made again with the answer, finds it still in view. Without forms (or where the form
   couldn't be shown: `Consent.takesChatAnswer`) the reply is `status: needs_user`, the agent asks in the chat
   (`Consent.askInChat`) and passes `user_answer`; `true` before it was told to ask is its own wish, not the user's yes.

@@ -694,6 +694,21 @@ class IndexPlans {
                || memory.nowMs() - shown.get().atMs() <= SHOWN_FRESH_MS;
     }
 
+    /// @param plan The plan.
+    /// @return How long ago the user was shown the plan as it is now, in milliseconds, where that was longer ago
+    /// than [#SHOWN_FRESH_MS] (the whole table is then shown again before its form); else empty (never shown,
+    /// changed since, or shown lately).
+    Optional<Long> shownAgo(final FieldPlan plan) {
+        final Optional<IndexingMemory.ShownPlan> shown = memory.shownPlan(plan.indexName());
+        if (shown.isEmpty() || !shown.get().rows().equals(rows(plan))) {
+            return Optional.empty();
+        }
+        final long elapsed = memory.nowMs() - shown.get().atMs();
+        return elapsed > SHOWN_FRESH_MS
+                ? Optional.of(elapsed)
+                : Optional.empty();
+    }
+
     /// The whole table shown again (before the confirmation form), remembered as shown now.
     ///
     /// @param plan The plan.

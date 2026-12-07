@@ -1008,6 +1008,43 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void aPlanShownAgainForTakingTooLongSaysWhy() {
+        // Seen in an external /mcp onboarding (2026-12-07): the same table shown again and again, taken by the agent
+        // for forms not round-tripping in its client. Decided with the user: no fallback, the reason said.
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        world.now.addAndGet(4 * 60_000L + 10_000L);
+        final int forms = world.asked.size();
+
+        final Map<String, Object> again = overMcp(ordered("backend", "elasticsearch", "index_name",
+                "firewall-edge-v1", "confirm", true), agreeing());
+
+        assertThat(again).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(again.get("hint"))).startsWith("Shown again: 4 min 10 s passed since it was "
+                                                                 + "shown, more than 90 s; show it and call "
+                                                                 + "draft_index_mapping index_name=firewall-edge-v1 "
+                                                                 + "confirm=true straight after, in the same turn. "
+                                                                 + "Show the user the plan's fields");
+        assertThat(world.asked).hasSize(forms);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aChangedPlanShownAgainIsNotSaidToBeShownAgain() {
+        final FieldPlan drafted = FieldPlan.fromJson((Map<String, Object>) draft(Map.of("convention", "ecs",
+                "without_example", true), agreeing()).get("plan"));
+        world.now.addAndGet(5 * 60_000L);
+        // Changed since it was shown (kept, not shown): shown whole as a new table, not as one shown again.
+        world.plans.reply(drafted.withFields(drafted.fields().subList(1, drafted.fields().size())), Map.of());
+
+        final Map<String, Object> changed = overMcp(ordered("backend", "elasticsearch", "index_name",
+                "firewall-edge-v1", "confirm", true), agreeing());
+
+        assertThat(changed).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(changed.get("hint"))).doesNotContain("Shown again")
+                .startsWith("Show the user the plan's fields");
+    }
+
+    @Test
     void withoutFormsTheAgentAsksInTheChatAndPassesTheUsersAnswer() {
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         final Map<String, Object> confirm = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
@@ -1243,6 +1280,14 @@ class TestDraftIndexMappingTool {
 
     private Map<String, Object> call(final Map<String, Object> arguments, final ToolCallContext context) {
         final ToolResult result = world.draftTool().execute(BuildToolCalls.call(DraftIndexMappingTool.NAME,
+                ToolJson.dumps(arguments)), context);
+        assertThat(result.isError()).as(result.text()).isFalse();
+        return BuildToolCalls.json(result.text());
+    }
+
+    // As Stroom's /mcp endpoint makes it: a new call id every call.
+    private Map<String, Object> overMcp(final Map<String, Object> arguments, final ToolCallContext context) {
+        final ToolResult result = world.draftTool().execute(BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME,
                 ToolJson.dumps(arguments)), context);
         assertThat(result.isError()).as(result.text()).isFalse();
         return BuildToolCalls.json(result.text());

@@ -496,14 +496,19 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
         }
         if (!plans.inViewForForm(plan, call.id())) {
             // Shown long ago, or changed since: shown whole again, right before its form.
+            final boolean shownByChat = context.session() != null && context.session().isChat();
+            final String confirm = NAME + " index_name=" + indexName + " " + CONFIRM_ARG + "=true";
+            final String why = plans.shownAgo(plan)
+                    .map(elapsed -> ShownAgain.why(elapsed, IndexPlans.SHOWN_FRESH_MS, confirm, shownByChat))
+                    .orElse("");
             final Map<String, Object> result = new LinkedHashMap<>();
             result.put(STATUS, "needs_showing");
             result.put("table", plans.showWhole(plan));
-            result.put("hint", (context.session() != null && context.session().isChat()
+            result.put("hint", why + (shownByChat
                     ? "The chat shows the user the plan's fields (table) itself, as it is: don't repeat it. "
                     : "Show the user the plan's fields (table) in your reply, as it is, whole. ")
-                               + "Then, straight away, call " + NAME + " index_name=" + indexName + " " + CONFIRM_ARG
-                               + "=true again: the form putting it to them follows the table.");
+                               + "Then, straight away, call " + confirm + " again: the form putting it to them "
+                               + "follows the table.");
             return result;
         }
         plans.formAskedBy(plan, call.id());

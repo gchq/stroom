@@ -258,8 +258,12 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         }
         if (!proposals.freshlyShown(context.session(), digest, call.id(), startedMs)) {
             // Shown long ago, or not this one: shown again right before its form, marked as shown as late as can be.
-            final Map<String, Object> result = showing(context, shown, "The summary is shown again, as the one the "
-                                                                       + "form would ask about isn't in view. ");
+            final boolean shownByChat = context.session() != null && context.session().isChat();
+            final String confirm = NAME + " (the same arguments, " + CONFIRM_ARG + "=true)";
+            final String why = proposals.shownAgo(context.session(), digest, startedMs)
+                    .map(elapsed -> ShownAgain.why(elapsed, AnnotationProposals.SHOWN_FRESH_MS, confirm, shownByChat))
+                    .orElse("The summary is shown again, as the one the form would ask about isn't in view. ");
+            final Map<String, Object> result = showing(context, shown, why);
             proposals.shown(context.session(), digest);
             return result;
         }
