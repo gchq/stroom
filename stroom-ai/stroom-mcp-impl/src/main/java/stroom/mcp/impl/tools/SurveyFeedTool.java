@@ -131,6 +131,8 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(SurveyFeedTool.class);
 
     static final String NAME = "survey_feed";
+    /// The result's key saying the source type field changed and the survey started afresh under it.
+    static final String FIELD_CHANGED_KEY = "source_type_field_changed";
     static final String FEED_ARG = "feed";
     static final String STREAM_TYPE_ARG = "stream_type";
     static final String STREAM_IDS_ARG = "stream_ids";
@@ -778,7 +780,15 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : JsonValues.mapOrEmpty(surveyed.get(SurveyDoc.KIND_FIELDS));
         final boolean kindsChanged = givenKinds != null && !keptKinds.isEmpty()
                                      && !givenKinds.equals(JsonValues.strings(keptKinds.get("fields")));
-        final Map<String, Object> state = kindsChanged
+        // The source type field given differs from the one the survey kept (decided by the user, 2026-12-07): the
+        // build's sample is surveyed again under it from the start, as for another kind field, even where every
+        // stream of it was read (seen in external testing: the field switched from event.logger_name to
+        // event.appender_ref was ignored, the sample all read, and the old field's scope and group stood).
+        final Map<String, Object> sourcesBefore = surveyed == null
+                ? Map.of()
+                : JsonValues.mapOrEmpty(surveyed.get(SourceTypeProfiles.STATE_KEY));
+        final boolean fieldChanged = sourceTypeFieldChanged(request.sourceTypeField(), sourcesBefore);
+        final Map<String, Object> state = kindsChanged || fieldChanged
                 ? null
                 : surveyed;
         final Map<String, Object> keptSources = withRegistryScope(build, feed, surveyed == null
@@ -981,7 +991,12 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     limits, censusKinds, heads);
             final Map<String, Object> next = readCensus(context, progress, census);
             if (!wholeFeed || !SourceTypeCensus.complete(next)) {
-                return censusReply(context, census, next, profileBeforeGroup(census, next));
+                final Map<String, Object> reply = new LinkedHashMap<>(censusReply(context, census, next,
+                        profileBeforeGroup(census, next)));
+                if (fieldChanged) {
+                    reply.put(FIELD_CHANGED_KEY, fieldChangedSaid(sourcesBefore, sources.field()));
+                }
+                return reply;
             }
             censusCarried = next;
         }
@@ -1134,6 +1149,9 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         if (censusCarried != null) {
             result.put(SurveyDoc.CENSUS, censusCarried);
+        }
+        if (fieldChanged) {
+            result.put(FIELD_CHANGED_KEY, fieldChangedSaid(sourcesBefore, sources.field()));
         }
         if (kindsChanged) {
             result.put("kind_field_changed", "The user's kind field differs from the one the survey kept ("
@@ -2964,6 +2982,52 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 : givenField(given, heads.get());
         return new SourceDecision(SourceTypeReadings.withRowsProposed(sourcesChosen(field, "user"), field,
                 heads.get(), null), field, null, keptField != null && !keptField.equals(field) || keptNone);
+    }
+
+    /// Whether a source_type_field given is another field than the one the survey kept (or another answer: one
+    /// source for a field, a field for one source): the survey starts afresh under it (decided by the user,
+    /// 2026-12-07). Read by its spelling alone, before any record is read: `.` and `>` alike, any case, spaces
+    /// ignored, and a bare name the same as a kept field or reading ending in it (`appender_ref` is
+    /// `event>appender_ref`).
+    ///
+    /// @param given The source_type_field given, or null.
+    /// @param kept  The survey state's source types, or empty.
+    /// @return True if the given field is another one than the survey kept; false when none is given or kept.
+    static boolean sourceTypeFieldChanged(final String given, final Map<String, Object> kept) {
+        if (NullSafe.isBlankString(given)) {
+            return false;
+        }
+        final String keptField = JsonValues.text(kept.get(SourceTypeProfiles.FIELD));
+        final boolean keptNone = Boolean.FALSE.equals(kept.get("aggregated"));
+        if (saysOneSource(given)) {
+            return !keptField.isBlank();
+        }
+        if (keptField.isBlank()) {
+            return keptNone;
+        }
+        final String said = spellingOf(given);
+        final String was = spellingOf(keptField);
+        return !said.equals(was) && !was.endsWith("." + said);
+    }
+
+    // A field's spelling as compared: any case, '.' and '>' alike, no spaces.
+    private static String spellingOf(final String field) {
+        return field.strip().toLowerCase(Locale.ROOT).replace('>', '.').replace(" ", "");
+    }
+
+    // What the agent is told of a source type field changed: the survey starts afresh under it.
+    private static String fieldChangedSaid(final Map<String, Object> before, final String now) {
+        final String was = JsonValues.text(before.get(SourceTypeProfiles.FIELD));
+        final String wasSaid = was.isBlank()
+                ? "none (one source)"
+                : "'" + was + "'";
+        final String nowSaid = now == null
+                ? "none (one source)"
+                : "'" + now + "'";
+        return "The source type field changed from " + wasSaid + " to " + nowSaid + ": the build's sample is "
+               + "surveyed again under it from the start (the source type census first). The source types counted "
+               + "by the old field, and the group chosen from them, no longer apply: record_source_types lists the "
+               + "new field's source types and the user chooses the build's group again.";
     }
 
     // The records' field (or reading) a source_type_field given names, as they spell it.

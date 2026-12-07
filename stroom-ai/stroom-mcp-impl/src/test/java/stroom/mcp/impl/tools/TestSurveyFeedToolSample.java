@@ -652,6 +652,52 @@ class TestSurveyFeedToolSample {
         assertThat(SourceTypeCensus.holdsSurveyBack(state)).isFalse();
     }
 
+    // Decided by the user (2026-12-07; seen in external testing): another source type field given once every
+    // stream of the sample was read surveys the sample again under it, its census first, and says so; the same
+    // field given again (in another spelling) changes nothing.
+    @Test
+    void anotherSourceTypeFieldAfterTheSampleIsAllReadSurveysTheSampleAgainUnderIt() {
+        hourly(3);
+        metas.forEach(meta -> Mockito.when(streamReader.readHead(eq(meta.getId()), anyInt(), anyInt()))
+                .thenReturn(new StreamReader.RawHead(aggregated(meta.getId()), false, 1)));
+        json(call(build(", \"source_type_field\": \"src\", \"whole_feed\": true"), BuildToolCalls.context()));
+
+        final Map<String, Object> same = json(call(build(", \"source_type_field\": \"SRC\""),
+                BuildToolCalls.context()));
+        assertThat(same).doesNotContainKey(SurveyFeedTool.FIELD_CHANGED_KEY);
+        assertThat(ids(same.get("streams_read"))).isEmpty();
+
+        final Map<String, Object> switched = json(call(build(", \"source_type_field\": \"stream\""),
+                BuildToolCalls.context()));
+
+        assertThat((String) switched.get(SurveyFeedTool.FIELD_CHANGED_KEY))
+                .isEqualTo("The source type field changed from 'src' to 'stream': the build's sample is surveyed "
+                           + "again under it from the start (the source type census first). The source types "
+                           + "counted by the old field, and the group chosen from them, no longer apply: "
+                           + "record_source_types lists the new field's source types and the user chooses the "
+                           + "build's group again.");
+        assertThat(map(switched.get(SurveyDoc.CENSUS))).containsEntry("field", "stream")
+                .containsEntry("complete", true);
+        final Map<String, Object> sources = map(surveyState(switched).get("source_types"));
+        assertThat(sources).containsEntry("field", "stream").doesNotContainKey("whole_feed")
+                .doesNotContainKey("scope");
+    }
+
+    @Test
+    void aSourceTypeFieldIsChangedOnlyByAnotherFieldOrAnswer() {
+        final Map<String, Object> held = Map.of("field", "event>appender_ref");
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged(null, held)).isFalse();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged(" ", held)).isFalse();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged("event>appender_ref", held)).isFalse();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged("event.appender_ref", held)).isFalse();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged("appender_ref", held)).isFalse();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged("event>logger_name", held)).isTrue();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged("none", held)).isTrue();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged("src", Map.of())).isFalse();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged("src", Map.of("aggregated", false))).isTrue();
+        assertThat(SurveyFeedTool.sourceTypeFieldChanged("none", Map.of("aggregated", false))).isFalse();
+    }
+
     // The census carries on across calls: a stream a call's time cut short is read again by the next.
     @Test
     void theCensusCarriesOnAcrossCallsReadingAgainAStreamCutShort() {
