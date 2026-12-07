@@ -55,6 +55,8 @@ public interface S3ClientPool {
     ///
     /// @param key The settings and, optionally, the resolved AWS identity.
     /// @return The pooled client.
+    /// @throws StaleAwsIdentityException If the identity's stored credential changed after it was
+    ///                                   resolved.
     PooledClient<S3Client> getPooledS3Client(S3ClientKey key);
 
     /// Gets a pooled [S3AsyncClient] for the settings and AWS identity in the key. The pooled
@@ -63,10 +65,14 @@ public interface S3ClientPool {
     ///
     /// @param key The settings and, optionally, the resolved AWS identity.
     /// @return The pooled client.
+    /// @throws StaleAwsIdentityException If the identity's stored credential changed after it was
+    ///                                   resolved.
     PooledClient<S3AsyncClient> getPooledS3AsyncClient(S3ClientKey key);
 
-    /// Removes every pooled client built from a stored credential, so the next use builds a new one
-    /// from the credential as it is now. A client in use is closed once its last user is done.
+    /// Removes every pooled client built from a stored credential. A client in use is closed once
+    /// its last user is done. From then on, a key whose identity was resolved before this call is
+    /// refused with [StaleAwsIdentityException], so its caller resolves the identity again and
+    /// uses the credential as it is now.
     ///
     /// @param credentialUuid The UUID of the credential.
     void evictClientsUsingCredential(String credentialUuid);

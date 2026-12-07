@@ -135,7 +135,7 @@ Athena is the main database this feature must serve, so it is a second connectio
 | --- | --- | --- |
 | Licence | AWS IP License: may be redistributed, compiled, inside a product | Apache 2.0, already under Stroom's AWS BOM |
 | AWS SDK | Brings its own SDK v2 (3.8.0 uses 2.46.3; Stroom is on 2.57.3); the uber jar bundles it | The SDK Stroom already uses |
-| Credentials | Its own options: `User`/`Password` keys, `DefaultChain`, `ProfileCredentials`, `InstanceProfile`, or a custom class by name; web identity not documented | Stroom's `AwsCredentials` model and `AwsCredentialsHelper`, as S3 uses, including web identity and assume role |
+| Credentials | Its own options: `User`/`Password` keys, `DefaultChain`, `ProfileCredentials`, `InstanceProfile`, or a custom class by name; web identity not documented | Stroom's shared AWS identity (`AwsIdentity`: a stored credential, an allowed profile or the default identity, plus an optional role), checked by `AwsIdentityRules` and built by `AwsCredentialsProviderFactory`, as S3 uses |
 | Parameters | `?` support not documented | `ExecutionParameters` on `StartQueryExecution` |
 | Cancel | Timeout cancels the query; `cancel()` not documented | `StopQueryExecution` |
 | Cost and progress | Query execution ID by unwrapping | State, data scanned and run time from `GetQueryExecution` |

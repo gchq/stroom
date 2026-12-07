@@ -175,7 +175,7 @@ class TestCredentialsService {
     }
 
     @Test
-    void testDeletingACredentialFiresADeleteEventWithItsName() {
+    void testDeletingACredentialFiresAnUpdateEventWithItsName() {
         when(securityContext.hasDocumentPermission(any(DocRef.class), eq(DocumentPermission.DELETE)))
                 .thenReturn(true);
         when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(createStoredCredential());
@@ -184,7 +184,8 @@ class TestCredentialsService {
 
         verify(credentialsDao).deleteCredentialsAndSecret(UUID);
         assertThat(events).singleElement().satisfies(event -> {
-            assertThat(event.getAction()).isEqualTo(EntityAction.DELETE);
+            // Not DELETE, which would rebuild the explorer tree on every node.
+            assertThat(event.getAction()).isEqualTo(EntityAction.UPDATE);
             assertThat(DocRef.equalsAll(
                     event.getDocRef(), new DocRef(Credential.TYPE, UUID, "a credential"))).isTrue();
             assertThat(event.getOldDocRef()).isNull();

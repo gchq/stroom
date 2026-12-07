@@ -16,9 +16,9 @@
 
 package stroom.aws.common.client.view;
 
+import stroom.aws.common.client.presenter.AwsIdentityChoice;
 import stroom.aws.common.client.presenter.AwsIdentityPresenter.AwsIdentityView;
 import stroom.aws.common.client.presenter.AwsIdentityUiHandlers;
-import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.credentials.shared.Credential;
 import stroom.item.client.SelectionBox;
 import stroom.widget.form.client.DescriptionHTML;
@@ -42,7 +42,7 @@ public class AwsIdentityViewImpl
     @UiField
     DescriptionHTML warning;
     @UiField
-    SelectionBox<AwsIdentitySource> source;
+    SelectionBox<AwsIdentityChoice> source;
     @UiField
     FormGroup credentialGroup;
     @UiField
@@ -81,7 +81,7 @@ public class AwsIdentityViewImpl
     }
 
     @Override
-    public SelectionBox<AwsIdentitySource> getSourceBox() {
+    public SelectionBox<AwsIdentityChoice> getSourceBox() {
         return source;
     }
 

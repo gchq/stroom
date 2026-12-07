@@ -21,6 +21,7 @@ import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.s3.client.presenter.S3ConfigSettingsPresenter.S3ConfigSettingsView;
 import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.editor.client.presenter.EditorPresenter;
+import stroom.util.shared.NullSafe;
 
 import com.google.gwt.user.client.Timer;
 import com.google.inject.Inject;
@@ -73,9 +74,15 @@ public class S3ConfigSettingsPresenter extends MyPresenterWidget<S3ConfigSetting
         view.setEditorView(editorPresenter.getView());
         registerHandler(editorPresenter.addValueChangeHandler(event -> {
             changeHandler.run();
-            recheckTimer.schedule(RECHECK_DELAY_MS);
+            scheduleRecheck();
         }));
         registerHandler(editorPresenter.addFormatHandler(event -> changeHandler.run()));
+    }
+
+    /// Checks the identity again once typing in the editor pauses, as the check covers the
+    /// settings. Each call puts the check off again.
+    void scheduleRecheck() {
+        recheckTimer.schedule(RECHECK_DELAY_MS);
     }
 
     @Override
@@ -96,9 +103,7 @@ public class S3ConfigSettingsPresenter extends MyPresenterWidget<S3ConfigSetting
     public void read(final S3ConfigDoc document, final boolean readOnly) {
         editorPresenter.setReadOnly(readOnly);
         editorPresenter.getFormatAction().setAvailable(!readOnly);
-        if (document.getData() != null) {
-            editorPresenter.setText(document.getData());
-        }
+        editorPresenter.setText(NullSafe.string(document.getData()));
         // After the settings, as checking the identity sends them.
         identityPresenter.read(document.getIdentity());
         identityPresenter.setReadOnly(readOnly);

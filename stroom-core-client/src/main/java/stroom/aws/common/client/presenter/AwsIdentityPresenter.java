@@ -116,13 +116,15 @@ public class AwsIdentityPresenter
         setSources();
     }
 
-    /// For screens that also edit S3 client settings: the check then covers the settings too,
-    /// and, when no identity is chosen, the older `credentials` and `assumeRole` in them, as those
-    /// are used instead.
+    /// For screens that also edit S3 client settings: the check then covers the settings too, and
+    /// the source list offers [AwsIdentityChoice#S3_SETTINGS], no identity, so the older
+    /// `credentials` and `assumeRole` in the settings are used. A document with no identity shows
+    /// that choice. Call it before [#read].
     ///
     /// @param s3ClientConfigJsonSupplier Gives the settings as JSON, as entered.
     public void setS3ClientConfigJsonSupplier(final Supplier<String> s3ClientConfigJsonSupplier) {
         this.s3ClientConfigJsonSupplier = s3ClientConfigJsonSupplier;
+        setSources();
     }
 
     /// Checks the identity again, for example after the S3 client settings beside it change.
@@ -135,18 +137,23 @@ public class AwsIdentityPresenter
         this.changeHandler = Objects.requireNonNull(changeHandler);
     }
 
-    /// Shows an identity and checks it. New documents start with Stored credential and no
-    /// credential chosen.
+    /// Shows an identity and checks it. A document with no identity shows Stored credential with
+    /// no credential chosen, or, on screens with S3 client settings, the choice to use those.
     ///
     /// @param identity The document's identity, or `null` for none.
     public void read(final AwsIdentity identity) {
         stored = identity;
-        final AwsIdentitySource source = NullSafe.getOrElse(
-                identity,
-                AwsIdentity::getSource,
-                AwsIdentitySource.CREDENTIAL);
+        final AwsIdentitySource source = NullSafe.get(identity, AwsIdentity::getSource);
+        final AwsIdentityChoice choice;
+        if (source != null) {
+            choice = AwsIdentityChoice.of(source);
+        } else if (hasS3Settings()) {
+            choice = AwsIdentityChoice.S3_SETTINGS;
+        } else {
+            choice = AwsIdentityChoice.CREDENTIAL;
+        }
         final AwsIdentityView view = getView();
-        view.getSourceBox().setValue(source);
+        view.getSourceBox().setValue(choice);
         setProfiles(NullSafe.get(identity, AwsIdentity::getProfileName));
         view.getProfileBox().setValue(NullSafe.get(identity, AwsIdentity::getProfileName));
         view.setRoleArn(NullSafe.get(identity, AwsIdentity::getRoleArn));
@@ -158,12 +165,18 @@ public class AwsIdentityPresenter
         check();
     }
 
-    /// Builds the identity to save. Fields hidden for the chosen source are left out. A document
-    /// that had no identity keeps none while the user has entered nothing, so reading a document
-    /// and writing it back changes nothing.
+    /// Builds the identity to save. Fields hidden for the chosen source are left out. With S3
+    /// client settings, choosing to use them saves no identity. Otherwise a document that had no
+    /// identity keeps none while the user has entered nothing, so reading a document and writing
+    /// it back changes nothing.
     ///
     /// @return The identity to save, or `null` for none.
     public AwsIdentity write() {
+        if (hasS3Settings()) {
+            return getView().getSourceBox().getValue() == AwsIdentityChoice.S3_SETTINGS
+                    ? null
+                    : entered();
+        }
         return toSave(stored, entered());
     }
 
@@ -202,10 +215,14 @@ public class AwsIdentityPresenter
         check();
     }
 
+    private boolean hasS3Settings() {
+        return s3ClientConfigJsonSupplier != null;
+    }
+
     private AwsIdentity entered() {
         final AwsIdentityView view = getView();
         return build(
-                view.getSourceBox().getValue(),
+                NullSafe.get(view.getSourceBox().getValue(), AwsIdentityChoice::getSource),
                 credentialChoice.getName(),
                 view.getProfileBox().getValue(),
                 view.getRoleArn(),
@@ -213,11 +230,11 @@ public class AwsIdentityPresenter
     }
 
     private void setSources() {
-        final SelectionBox<AwsIdentitySource> sourceBox = getView().getSourceBox();
-        final AwsIdentitySource source = sourceBox.getValue();
+        final SelectionBox<AwsIdentityChoice> sourceBox = getView().getSourceBox();
+        final AwsIdentityChoice choice = sourceBox.getValue();
         sourceBox.clear();
-        sourceBox.addItems(sources(caller));
-        sourceBox.setValue(source);
+        sourceBox.addItems(sources(caller, hasS3Settings()));
+        sourceBox.setValue(choice);
     }
 
     private void setProfiles(final String current) {
@@ -229,10 +246,11 @@ public class AwsIdentityPresenter
 
     private void showFields() {
         final AwsIdentityView view = getView();
-        final AwsIdentitySource source = view.getSourceBox().getValue();
-        final boolean roleShown = source != AwsIdentitySource.ANONYMOUS;
-        view.setCredentialVisible(source == AwsIdentitySource.CREDENTIAL);
-        view.setProfileVisible(source == AwsIdentitySource.PROFILE);
+        final AwsIdentityChoice choice = view.getSourceBox().getValue();
+        // The settings' own role settings are used with their credentials.
+        final boolean roleShown = choice != AwsIdentityChoice.ANONYMOUS && choice != AwsIdentityChoice.S3_SETTINGS;
+        view.setCredentialVisible(choice == AwsIdentityChoice.CREDENTIAL);
+        view.setProfileVisible(choice == AwsIdentityChoice.PROFILE);
         view.setRoleArnVisible(roleShown);
         view.setExternalIdVisible(roleShown && !NullSafe.isBlankString(view.getRoleArn()));
     }
@@ -304,37 +322,42 @@ public class AwsIdentityPresenter
     }
 
     /// The identity sources a feature may choose from. All are listed, even those the
-    /// configuration refuses, but only S3 may use no credentials.
+    /// configuration refuses, but only S3 may use no credentials, and only screens with S3 client
+    /// settings may use those instead.
     ///
-    /// @param caller The kind of feature.
-    /// @return The sources, in the order shown.
-    static List<AwsIdentitySource> sources(final AwsCaller caller) {
-        final List<AwsIdentitySource> sources = new ArrayList<>();
-        sources.add(AwsIdentitySource.CREDENTIAL);
-        sources.add(AwsIdentitySource.PROFILE);
-        sources.add(AwsIdentitySource.DEFAULT);
+    /// @param caller     The kind of feature.
+    /// @param s3Settings Whether the screen also edits S3 client settings.
+    /// @return The choices, in the order shown.
+    static List<AwsIdentityChoice> sources(final AwsCaller caller, final boolean s3Settings) {
+        final List<AwsIdentityChoice> sources = new ArrayList<>();
+        if (s3Settings) {
+            sources.add(AwsIdentityChoice.S3_SETTINGS);
+        }
+        sources.add(AwsIdentityChoice.CREDENTIAL);
+        sources.add(AwsIdentityChoice.PROFILE);
+        sources.add(AwsIdentityChoice.DEFAULT);
         if (caller == AwsCaller.S3) {
-            sources.add(AwsIdentitySource.ANONYMOUS);
+            sources.add(AwsIdentityChoice.ANONYMOUS);
         }
         return sources;
     }
 
     /// The name of a source, marked when the configuration refuses it.
     ///
-    /// @param source The source.
+    /// @param choice The source.
     /// @param check  The last check, or `null` before the first one returns.
     /// @return The name to show.
-    static String sourceName(final AwsIdentitySource source, final AwsIdentityCheck check) {
-        if (source == null) {
+    static String sourceName(final AwsIdentityChoice choice, final AwsIdentityCheck check) {
+        if (choice == null) {
             return "";
         }
-        if (check != null && source == AwsIdentitySource.PROFILE && check.getProfiles().isEmpty()) {
-            return source.getDisplayValue() + " (none allowed)";
+        if (check != null && choice == AwsIdentityChoice.PROFILE && check.getProfiles().isEmpty()) {
+            return choice.getDisplayValue() + " (none allowed)";
         }
-        if (check != null && source == AwsIdentitySource.DEFAULT && !check.isDefaultAllowed()) {
-            return source.getDisplayValue() + " (turned off)";
+        if (check != null && choice == AwsIdentityChoice.DEFAULT && !check.isDefaultAllowed()) {
+            return choice.getDisplayValue() + " (turned off)";
         }
-        return source.getDisplayValue();
+        return choice.getDisplayValue();
     }
 
     /// The name of a profile, marked when the configuration does not allow it.
@@ -439,7 +462,7 @@ public class AwsIdentityPresenter
     public interface AwsIdentityView extends View, HasUiHandlers<AwsIdentityUiHandlers> {
 
         /// @return The choice of identity source.
-        SelectionBox<AwsIdentitySource> getSourceBox();
+        SelectionBox<AwsIdentityChoice> getSourceBox();
 
         /// @return The picker of the AWS access key credential.
         SelectionBox<Credential> getCredentialBox();

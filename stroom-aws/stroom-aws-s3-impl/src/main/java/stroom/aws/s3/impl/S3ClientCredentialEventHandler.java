@@ -31,12 +31,14 @@ import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
 /// Closes pooled S3 clients built from a stored credential when it is changed or deleted, on every
-/// node, so the next use builds a client from the credential as it is now.
+/// node (a delete is sent as an UPDATE, but DELETE is handled too). It also makes the pool refuse
+/// identities resolved before the change, so a running task resolves its identity again and uses
+/// the credential as it is now, or is refused.
 ///
-/// A client built from an old access key is never reused for a new one anyway, as the pool's key
-/// holds a hash of the access key. This frees the old client, and any role session it holds,
-/// straight away rather than when it expires from the pool. A node that misses the event, for
-/// example as it was down, frees it when it expires.
+/// A task that starts later never gets a client built from an old access key anyway, as the pool's
+/// key holds a hash of the access key. A node that misses the event, for example as it was down,
+/// frees the old clients when they expire from the pool, but a task already running there goes on
+/// with the old key until it ends.
 @Singleton
 @EntityEventHandler(type = Credential.TYPE, action = {EntityAction.UPDATE, EntityAction.DELETE})
 class S3ClientCredentialEventHandler implements EntityEvent.Handler {
@@ -45,11 +47,15 @@ class S3ClientCredentialEventHandler implements EntityEvent.Handler {
 
     private final Provider<S3ClientPool> s3ClientPoolProvider;
 
+    /// @param s3ClientPoolProvider Gives the node's pool of S3 clients.
     @Inject
     S3ClientCredentialEventHandler(final Provider<S3ClientPool> s3ClientPoolProvider) {
         this.s3ClientPoolProvider = s3ClientPoolProvider;
     }
 
+    /// Evicts the clients built from the event's credential.
+    ///
+    /// @param event A credential's update or delete event, or `null`, which is ignored.
     @Override
     public void onChange(final EntityEvent event) {
         final String credentialUuid = NullSafe.get(event, EntityEvent::getDocRef, DocRef::getUuid);

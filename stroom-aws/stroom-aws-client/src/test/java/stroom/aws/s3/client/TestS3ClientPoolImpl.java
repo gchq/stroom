@@ -115,11 +115,33 @@ class TestS3ClientPoolImpl {
 
         pool.evictClientsUsingCredential("uuid-1");
 
-        assertThat(clientFor(one)).isNotSameAs(oneClient);
+        // Resolved again, as a caller does when its key is refused.
+        assertThat(clientFor(new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE")))).isNotSameAs(oneClient);
         assertThat(clientFor(other)).isSameAs(otherClient);
         // Closed, so it refuses work.
         assertThatThrownBy(() -> oneClient.listBuckets())
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    /// A task holding an identity resolved before its credential changed must not build a client
+    /// from the old key: the pool refuses the key, so the task resolves the identity again.
+    @Test
+    void keyResolvedBeforeItsCredentialChangedIsRefused() {
+        final S3ClientKey before = new S3ClientKey(CONFIG, credential("uuid-1", "AKIAOLD"));
+        final S3ClientKey otherCredential = new S3ClientKey(CONFIG, credential("uuid-2", "AKIATWO"));
+        final S3ClientKey inline = new S3ClientKey(CONFIG, null);
+
+        pool.evictClientsUsingCredential("uuid-1");
+
+        assertThatThrownBy(() -> pool.getPooledS3Client(before))
+                .isInstanceOf(StaleAwsIdentityException.class)
+                .hasMessageContaining("s3-key");
+        assertThatThrownBy(() -> pool.getPooledS3AsyncClient(before))
+                .isInstanceOf(StaleAwsIdentityException.class);
+        final S3ClientKey after = new S3ClientKey(CONFIG, credential("uuid-1", "AKIANEW"));
+        assertThat(clientFor(after)).isNotNull();
+        assertThat(clientFor(otherCredential)).isNotNull();
+        assertThat(clientFor(inline)).isNotNull();
     }
 
     @Test
@@ -149,7 +171,6 @@ class TestS3ClientPoolImpl {
     /// closed: the borrow gets a new one.
     @Test
     void borrowingWhileEvictingNeverGivesAClosedClient() throws Exception {
-        final S3ClientKey key = new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE"));
         final ExecutorService executor = Executors.newFixedThreadPool(4);
         try {
             final CountDownLatch start = new CountDownLatch(1);
@@ -164,10 +185,14 @@ class TestS3ClientPoolImpl {
                 borrowers[b] = CompletableFuture.runAsync(() -> {
                     await(start);
                     for (int i = 0; i < 200; i++) {
+                        // Resolved afresh each time, as a key made before an eviction is refused.
+                        final S3ClientKey key = new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE"));
                         try (final PooledClient<S3Client> pooled = pool.getPooledS3Client(key)) {
                             // A closed client throws here.
                             pooled.getClient().serviceClientConfiguration();
                             assertThat(pooled.getClient().utilities()).isNotNull();
+                        } catch (final StaleAwsIdentityException e) {
+                            // Evicted after the key was made: refused, never given a closed client.
                         }
                     }
                 }, executor);

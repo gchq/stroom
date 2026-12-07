@@ -97,6 +97,10 @@ public class AwsIdentityRules {
                                                "requests are signed with the server's own AWS identity or an " +
                                                "AWS profile, as anyone on the way could read them. Remove it, " +
                                                "or use a stored credential.";
+    static final String S3_SETTINGS_USE_SERVER_IDENTITY = "These S3 settings hold no access key of their " +
+                                                          "own, so requests are signed with the " +
+                                                          "server's own AWS identity or an AWS profile " +
+                                                          "on it.";
     static final String INLINE_SECRET_KEY = "This AWS secret key is stored in the document, where anyone who " +
                                             "can read it can see it. Put it in a credential and choose AWS " +
                                             "Identity: Stored credential.";
@@ -235,8 +239,10 @@ public class AwsIdentityRules {
         return List.copyOf(problems);
     }
 
-    /// Finds what is unsafe, though allowed, about an S3 Config document or S3 volume: a secret
-    /// key held in its older inline settings. With an identity those settings are not used.
+    /// Finds what is unsafe or easily missed, though allowed, about an S3 Config document or S3
+    /// volume's older inline settings: a secret key held in them, or no key at all, so that the
+    /// server's own identity or a profile signs requests. With an identity those settings are not
+    /// used.
     ///
     /// @param config   The S3 client settings, or `null` for none.
     /// @param identity The AWS identity, or `null` to use the inline settings.
@@ -245,7 +251,16 @@ public class AwsIdentityRules {
         if (identity != null || config == null) {
             return List.of();
         }
-        return findWarnings(config.getCredentials(), config.getAssumeRole());
+        final AwsCredentials credentials = config.getCredentials();
+        final AwsAssumeRole assumeRole = config.getAssumeRole();
+        final List<String> warnings = new ArrayList<>(findWarnings(credentials, assumeRole));
+        // Allowed, but easily missed, as nothing in the settings names the server's identity.
+        // When not allowed, a problem says so instead.
+        if (reachesServerIdentity(signingCredentials(credentials, assumeRole))
+            && findProblems(credentials, assumeRole).isEmpty()) {
+            warnings.add(S3_SETTINGS_USE_SERVER_IDENTITY);
+        }
+        return List.copyOf(warnings);
     }
 
     /// Finds what is unsafe, though allowed, about the older inline S3 credentials: a secret key

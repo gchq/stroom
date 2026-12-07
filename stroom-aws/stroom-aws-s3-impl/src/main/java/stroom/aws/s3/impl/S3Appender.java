@@ -23,6 +23,7 @@ import stroom.aws.common.AwsIdentityRules;
 import stroom.aws.common.ResolvedAwsIdentity;
 import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.s3.client.S3UploadProperties;
+import stroom.aws.s3.client.StaleAwsIdentityException;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.docref.DocRef;
@@ -135,20 +136,60 @@ public class S3Appender extends AbstractAppender {
         if (s3ConfigRef == null) {
             fatal("No S3 config has been provided for S3 appender.");
         }
+        loadSettings();
 
+        super.startProcessing();
+    }
+
+    // Loads the document's settings, checks them and resolves its identity, and makes the S3
+    // manager from them. Fails the task if refused.
+    private void loadSettings() {
         final Optional<S3ClientSettings> optional = s3ClientConfigCache.get(s3ConfigRef);
         if (optional.isEmpty()) {
             fatal("Unable to load S3 client config from " + s3ConfigRef);
         } else {
             final S3ClientSettings settings = optional.get();
             final S3ClientConfig s3ClientConfig = settings.config();
-            LOGGER.debug(() -> LogUtil.message("startProcessing() - s3ClientConfig: {}, identity: {}",
+            LOGGER.debug(() -> LogUtil.message("loadSettings() - s3ClientConfig: {}, identity: {}",
                     s3ClientConfig, settings.identity()));
             resolvedIdentity = resolveIdentity(settings);
             s3Manager = s3ManagerFactory.createS3Manager(s3ClientConfig, resolvedIdentity);
         }
+    }
 
-        super.startProcessing();
+    // Uploads a file. If the identity's stored credential changed since it was resolved, loads the
+    // settings again, so the upload uses the credential as it is now, or the task fails if it is
+    // gone or may no longer be used.
+    private void upload(final String bucketName,
+                        final String key,
+                        final Meta meta,
+                        final AttributeMap attributeMap,
+                        final S3UploadProperties uploadProperties,
+                        final Path file) {
+        try {
+            s3Manager.upload(bucketName, key, meta, attributeMap, uploadProperties, file, allowOverwrite);
+        } catch (final RuntimeException e) {
+            if (!isStaleIdentity(e)) {
+                throw e;
+            }
+            LOGGER.info(() -> LogUtil.message(
+                    "The AWS credential of S3 config {} changed during processing, loading it again",
+                    s3ConfigRef));
+            loadSettings();
+            s3Manager.upload(bucketName, key, meta, attributeMap, uploadProperties, file, allowOverwrite);
+        }
+    }
+
+    // The S3 code may wrap the pool's exception.
+    private static boolean isStaleIdentity(final Throwable e) {
+        Throwable cause = e;
+        while (cause != null) {
+            if (cause instanceof StaleAwsIdentityException) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     // Checks the document's settings against the administrator's rules and, if it has an AWS
@@ -207,14 +248,7 @@ public class S3Appender extends AbstractAppender {
                                 meta, bucketName, key, tempFile, attributeMap);
                         // The appender is potentially creating multiple files so use current time for
                         // time var replacement in s3 keys. This is consistent with FileAppender.
-                        s3Manager.upload(
-                                bucketName,
-                                key,
-                                meta,
-                                attributeMap,
-                                uploadProperties,
-                                tempFile,
-                                allowOverwrite);
+                        upload(bucketName, key, meta, attributeMap, uploadProperties, tempFile);
 
                         LOGGER.debug(
                                 "createOutput() - Uploaded tempFile '{}' to S3, meta: {}, bucketNamePattern: '{}', " +

@@ -188,7 +188,8 @@ public class CredentialsService implements StoredSecrets {
                     new StoredSecret(newCredential, secret, readKeyStore(secret)),
                     false);
             // No event: nothing can have been built from a new credential's secret, and the
-            // explorer tree, which hears every CREATE, would be rebuilt on every node for nothing.
+            // explorer tree, which hears every CREATE and DELETE, would be rebuilt on every node for
+            // nothing.
 
             // Ensure newly created credentials are owned by the current user.
             permissionServiceProvider.get().setPermission(
@@ -485,12 +486,16 @@ public class CredentialsService implements StoredSecrets {
         final Credential existing = credentialsDao.getCredentialByUuid(uuid);
         credentialsDao.deleteCredentialsAndSecret(uuid);
         if (existing != null) {
-            fireEvent(existing.asDocRef(), null, EntityAction.DELETE);
+            // Sent as an UPDATE, as the explorer tree, which hears every DELETE, would be rebuilt on
+            // every node for nothing. Anything built from the secret is dropped the same way.
+            fireEvent(existing.asDocRef(), null, EntityAction.UPDATE);
         }
     }
 
-    /// Tells every node that a credential has changed, so anything built from its secret, such as
-    /// a cached AWS client, can be dropped. Fired only once the change is stored.
+    /// Tells every node that a credential has changed or been deleted, so anything built from its
+    /// secret, such as a cached AWS client, can be dropped. Fired only once the change is stored.
+    /// A delete is sent as an UPDATE too, so the explorer tree, which hears every DELETE but holds
+    /// no credentials, is not rebuilt.
     ///
     /// @param docRef    The credential as it is now, or as it was if deleted.
     /// @param oldDocRef The credential as it was before an update to its settings, or `null`.

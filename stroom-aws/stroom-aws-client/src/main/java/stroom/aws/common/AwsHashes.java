@@ -16,6 +16,7 @@
 
 package stroom.aws.common;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -25,12 +26,16 @@ import java.util.HexFormat;
 /// key.
 final class AwsHashes {
 
+    private static final byte NULL_VALUE = 0;
+    private static final byte PRESENT_VALUE = 1;
+
     private AwsHashes() {
         // Static methods only.
     }
 
-    /// Hashes some values. Each value is followed by a zero byte, so `("ab", "c")` and
-    /// `("a", "bc")` hash differently. A `null` value hashes as if empty but marked as `null`.
+    /// Hashes some values. Each value is marked as present or `null`, and a present one is
+    /// preceded by its length, so different lists of values never hash the same: `("ab", "c")`
+    /// and `("a", "bc")` differ, as do `null` and `""`, whatever characters the values hold.
     ///
     /// @param values The values.
     /// @return The SHA-256 hash in lower case hex.
@@ -44,11 +49,13 @@ final class AwsHashes {
         }
         for (final String value : values) {
             if (value == null) {
-                digest.update((byte) 1);
+                digest.update(NULL_VALUE);
             } else {
-                digest.update(value.getBytes(StandardCharsets.UTF_8));
+                final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+                digest.update(PRESENT_VALUE);
+                digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                digest.update(bytes);
             }
-            digest.update((byte) 0);
         }
         return HexFormat.of().formatHex(digest.digest());
     }

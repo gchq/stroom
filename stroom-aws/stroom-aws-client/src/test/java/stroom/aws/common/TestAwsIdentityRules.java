@@ -607,6 +607,31 @@ class TestAwsIdentityRules {
         assertThat(nothingAllowed().findS3Warnings(null, null)).isEmpty();
     }
 
+    /// Settings with no key of their own sign with the server's identity, which nothing in them
+    /// names, so a warning says so when it is allowed. When it is not, a problem says so instead.
+    @Test
+    void s3SettingsWithoutAKeyWarnThatTheServersIdentityIsUsed() {
+        final S3ClientConfig noKey = S3ClientConfig.builder()
+                .region("eu-west-2")
+                .build();
+        final S3ClientConfig roleAssumedWithTheServersIdentity = S3ClientConfig.builder()
+                .credentials(new AwsBasicCredentials("AKIA", "secret"))
+                .assumeRole(assumeRole(ROLE, new AwsDefaultCredentials()))
+                .build();
+        final S3ClientConfig anonymous = S3ClientConfig.builder()
+                .credentials(new AwsAnonymousCredentials())
+                .build();
+
+        assertThat(everythingAllowed().findS3Warnings(noKey, null))
+                .containsExactly(AwsIdentityRules.S3_SETTINGS_USE_SERVER_IDENTITY);
+        assertThat(everythingAllowed().findS3Warnings(roleAssumedWithTheServersIdentity, null))
+                .contains(AwsIdentityRules.S3_SETTINGS_USE_SERVER_IDENTITY);
+        assertThat(everythingAllowed().findS3Warnings(anonymous, null)).isEmpty();
+        assertThat(everythingAllowed().findS3Warnings(noKey, identity(AwsIdentitySource.DEFAULT))).isEmpty();
+        assertThat(nothingAllowed().findS3Warnings(noKey, null)).isEmpty();
+        assertThat(nothingAllowed().findS3Problems(noKey, null)).isNotEmpty();
+    }
+
     private static AwsWebCredentials webCredentials(final String roleArn, final String tokenFile) {
         return new AwsWebCredentials(roleArn, null, tokenFile, null, null, null, null);
     }
