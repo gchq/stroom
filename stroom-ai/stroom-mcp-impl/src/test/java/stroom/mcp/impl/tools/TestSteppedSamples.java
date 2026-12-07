@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
@@ -307,6 +308,47 @@ class TestSteppedSamples {
         assertThat(located.getValue()).extracting(StepLocation::getMetaId)
                 .filteredOn(stream -> stream < 300L)
                 .containsExactly(100L, 101L, 102L, 103L);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aRecordOfEachOfTheCataloguesEventTypesIsSteppedFirst() {
+        // Decided by the user (2026-12-07): seen from an external tester, some 15,500 shapes, so an event type whose
+        // shapes came past the most records stepped showed "(not in the sample)".
+        final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 400; i++) {
+            final String signature = "json:kind" + i;
+            final String text = "{\"action\": \"a" + i + "\"}";
+            shapes.put(signature, new LinkedHashMap<>(Map.of("signature", signature, "count", 1,
+                    "streams", List.of(1_000L + i), "examples", List.of(Map.of("text", text, "location",
+                            Map.of("stream", 1_000 + i, "part", 0, "record", 0))))));
+        }
+        keepsASurvey(shapes);
+        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
+                .thenReturn(located(false, 300));
+        final InputDigests digests = Mockito.mock(InputDigests.class);
+        final Catalogue catalogue = Catalogue.fromJson(Map.of("event_types", List.of(eventType("Rare", "a399"),
+                eventType("Never", "none"))));
+        Mockito.when(digests.catalogueRead(BUILD)).thenReturn(Optional.of(new InputDigests.CatalogueRead(catalogue,
+                null, null, null, 0)));
+        samples.setInputDigests(() -> digests);
+
+        final SteppedSamples.Sample stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
+                200, BUILD);
+
+        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
+        assertThat(located.getValue()).hasSize(SurveySteps.MOST_RECORDS);
+        assertThat(located.getValue()).extracting(StepLocation::getMetaId).contains(1_399L);
+        assertThat(stepped.said()).contains("one of each of 1 of the 2 event types of the build's catalogue")
+                .contains("No sample record of: Never");
+    }
+
+    // An event type recognised by action = the value given.
+    private static Map<String, Object> eventType(final String typeId, final String action) {
+        return Map.of("type_id", typeId, "title", typeId, "description", "An event", "event_detail", "Authenticate",
+                "action", "Logon", "recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "equals",
+                        action)))), "basis", "user_confirmed", "confidence", "high", "status", "confirmed");
     }
 
     // Keeps the build's survey of the feed, with its shapes.

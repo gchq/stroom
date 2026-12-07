@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.streams.KeptSteppingSessions;
 import stroom.docref.DocRef;
@@ -45,6 +46,7 @@ import java.util.function.LongSupplier;
 
 /// The records the documentation's Field mapping is written from, stepped through the pipeline. Where the build has a
 /// survey that kept where its kinds of event (shapes) are, they are the records [SurveySteps] chooses for coverage:
+/// one of each event type of the build's catalogue first (decided by the user, 2026-12-07: [SurveyEventTypes]), then
 /// one or two of each shape, from the survey's streams that hold them, then those streams' first records up to the
 /// most stepped, each stream captured once (decided by the user,
 /// 2026-12-03: seen in user testing, a 24-hour sample of 1,000 streams surveyed, and the documentation stepped the
@@ -75,6 +77,9 @@ class SteppedSamples {
     // What a stream costs to read, and the catalogue's reading budget; none in tests that make the samples themselves
     // (no budget).
     private Provider<SampleStreamTexts> sampleStreamTexts;
+    // Reads the build's catalogue, whose event types are each stepped first; none in tests that make the samples
+    // themselves (chosen by shape alone).
+    private Provider<InputDigests> inputDigests;
     private final Map<String, Map<String, Kept>> kept = Collections.synchronizedMap(
             new LinkedHashMap<>(16, 0.75F, true) {
                 @Override
@@ -118,6 +123,16 @@ class SteppedSamples {
         this.sampleStreamTexts = sampleStreamTexts;
     }
 
+    /// Where the build's catalogue is read, so a record of each of its event types is stepped first (set by
+    /// injection; tests that make the samples themselves choose by shape alone).
+    ///
+    /// @param inputDigests Reads the build's catalogue and how its records are read
+    ///                     ([InputDigests#catalogueRead]).
+    @Inject
+    void setInputDigests(final Provider<InputDigests> inputDigests) {
+        this.inputDigests = inputDigests;
+    }
+
     /// @param context   The call's context.
     /// @param pipeline  The pipeline.
     /// @param streamIds The sample streams.
@@ -136,10 +151,11 @@ class SteppedSamples {
                    final int cap,
                    final String build) {
         final List<Map<String, Object>> states = surveyStates(build);
-        final SurveySteps.Plan plan = SurveySteps.of(states, stepping.groupScope(pipeline).orElse(null),
-                SurveySteps.MOST_RECORDS, states.isEmpty() || sampleStreamTexts == null
+        final SourceTypeScope scope = stepping.groupScope(pipeline).orElse(null);
+        final SurveySteps.Plan plan = SurveySteps.of(states, scope, SurveySteps.MOST_RECORDS,
+                states.isEmpty() || sampleStreamTexts == null
                         ? null
-                        : sampleStreamTexts.get().costs());
+                        : sampleStreamTexts.get().costs(), typed(build, states, scope));
         final List<StepLocation> chosen = PipelineStepping.inStreamOrder(plan.locations());
         final String key = key(pipeline, streamIds, element, code, cap, chosen);
         final String session = context.session().id();
@@ -176,6 +192,25 @@ class SteppedSamples {
             keep(session, key, new Kept(sample, stepped, clock.getAsLong()));
         }
         return sample;
+    }
+
+    // The survey's examples each event type of the build's catalogue recognises; null without a survey, a catalogue
+    // or anything told (then the records are chosen by shape alone, as before).
+    private SurveyEventTypes.Typed typed(final String build,
+                                         final List<Map<String, Object>> states,
+                                         final SourceTypeScope scope) {
+        if (states.isEmpty() || inputDigests == null) {
+            return null;
+        }
+        try {
+            return inputDigests.get().catalogueRead(build)
+                    .map(read -> SurveyEventTypes.typedKept(read.catalogue(), states, scope, read.reading(),
+                            read.splitterText(), read.splitter(), read.cut()))
+                    .orElse(null);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("No event types told for build {}: {}", build, e.getMessage()), e);
+            return null;
+        }
     }
 
     private void keep(final String session, final String key, final Kept stepped) {

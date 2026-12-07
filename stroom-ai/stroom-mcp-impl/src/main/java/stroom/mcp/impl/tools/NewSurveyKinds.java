@@ -237,9 +237,14 @@ final class NewSurveyKinds {
                 : 0L;
     }
 
-    // How the examples are read: the reading given, else the draft's of them; with the Data Splitter given, else the
-    // one the draft infers. Null where they can't be read.
-    private static Read read(final List<String> texts,
+    /// How a survey's examples are read: the reading given, else the draft's of them; with the Data Splitter given,
+    /// else the one the draft infers.
+    ///
+    /// @param texts    The texts the draft reads the records' form from ([#draftInput]).
+    /// @param given    The catalogue's reading keys, or null for the draft's.
+    /// @param splitter The build's Data Splitter, or null for the one the draft infers.
+    /// @return How they are read; null where they can't be.
+    static Read read(final List<String> texts,
                              final Map<String, Object> given,
                              final SplitterSpec splitter) {
         if (texts.isEmpty()) {
@@ -301,7 +306,7 @@ final class NewSurveyKinds {
     ///
     /// @param reading  The mapping the conditions are evaluated by.
     /// @param splitter The Data Splitter a data_splitter input is read with, or null.
-    private record Read(TranslationMapping reading, SplitterSpec splitter) {
+    record Read(TranslationMapping reading, SplitterSpec splitter) {
 
     }
 }

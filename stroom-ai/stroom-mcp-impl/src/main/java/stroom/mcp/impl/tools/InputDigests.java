@@ -188,30 +188,22 @@ class InputDigests {
         }
         try {
             final String keptKinds = recordsProvider.get().inputDigests(build, CATALOGUE).get(SURVEY_KINDS);
-            final Map<String, Object> notes = TranslationBuilds.notesInBuild(guardProvider.get(), documentAccess,
-                    build);
-            final Catalogue catalogue = SourceNotes.catalogue(notes);
-            if (keptKinds == null || catalogue == null) {
+            if (keptKinds == null) {
                 return changed;
             }
-            final Map<String, Object> reading = JsonValues.map(CatalogueEventTypesTool.confirming(notes)
-                    .get(CatalogueEventTypesTool.READING));
+            final Optional<CatalogueRead> read = catalogueRead(build);
+            if (read.isEmpty()) {
+                return changed;
+            }
+            final Catalogue catalogue = read.get().catalogue();
+            final Map<String, Object> readBy = read.get().reading();
             final List<Map<String, Object>> states = surveyStates(build);
-            final Map<String, Object> readBy = reading != null
-                    ? reading
-                    : keptReading(build);
-            final int cut = LongValues.cutLength(recordsProvider.get(), build);
-            final String splitterText = TranslationBuilds.dataSplitterIn(guardProvider.get(), documentAccess, build)
-                    .map(Map.Entry::getValue)
-                    .orElse(null);
+            final int cut = read.get().cut();
             // Judged once while nothing it is judged from changes (a plan status is computed often).
-            final SplitterSpec splitter = splitterText == null
-                    ? null
-                    : SplitterSpec.ofConverter(splitterText);
             final String key = XsltCode.sha256(ToolJson.dumpsSortedKeys(Arrays.asList(build, surveyDigest(states),
-                    catalogueDigest(catalogue), readBy, splitterText, keptKinds, cut)));
+                    catalogueDigest(catalogue), readBy, read.get().splitterText(), keptKinds, cut)));
             final List<String> unrecognised = NewSurveyKinds.unrecognisedKept(key, catalogue, states,
-                    Set.copyOf(List.of(keptKinds.split("\n"))), readBy, splitter, build, cut);
+                    Set.copyOf(List.of(keptKinds.split("\n"))), readBy, read.get().splitter(), build, cut);
             return unrecognised.isEmpty()
                     ? Optional.empty()
                     : Optional.of(new Changed(SURVEY, "the survey found " + unrecognised.size() + " new kind(s) of "
@@ -225,6 +217,30 @@ class InputDigests {
                     e.getMessage()), e);
             return changed;
         }
+    }
+
+    /// The build's catalogue with how its records are read: the reading its calls were given, else that of the
+    /// translation mapping kept with one of the build's XSLTs, else none (the draft's); the build's Data Splitter;
+    /// and where processing cuts JSON strings.
+    ///
+    /// @param build The build.
+    /// @return Them; empty where the build has no catalogue.
+    Optional<CatalogueRead> catalogueRead(final String build) {
+        final Map<String, Object> notes = TranslationBuilds.notesInBuild(guardProvider.get(), documentAccess, build);
+        final Catalogue catalogue = SourceNotes.catalogue(notes);
+        if (catalogue == null) {
+            return Optional.empty();
+        }
+        final Map<String, Object> reading = JsonValues.map(CatalogueEventTypesTool.confirming(notes)
+                .get(CatalogueEventTypesTool.READING));
+        final String splitterText = TranslationBuilds.dataSplitterIn(guardProvider.get(), documentAccess, build)
+                .map(Map.Entry::getValue)
+                .orElse(null);
+        return Optional.of(new CatalogueRead(catalogue, reading != null
+                ? reading
+                : keptReading(build), splitterText, splitterText == null
+                ? null
+                : SplitterSpec.ofConverter(splitterText), LongValues.cutLength(recordsProvider.get(), build)));
     }
 
     /// @param pipelineUuid A pipeline.
@@ -370,6 +386,21 @@ class InputDigests {
     /// @param input The input ([#SURVEY], [#CODE], [#MAPPING]).
     /// @param said  It in words.
     record Changed(String input, String said) {
+
+    }
+
+    /// A build's catalogue, with how its records are read.
+    ///
+    /// @param catalogue    The catalogue.
+    /// @param reading      Its reading keys, or null for the draft's.
+    /// @param splitterText The build's Data Splitter's text, or null.
+    /// @param splitter     The build's Data Splitter, or null.
+    /// @param cut          Where processing cuts JSON strings.
+    record CatalogueRead(Catalogue catalogue,
+                         Map<String, Object> reading,
+                         String splitterText,
+                         SplitterSpec splitter,
+                         int cut) {
 
     }
 }

@@ -207,6 +207,98 @@ class TestSurveySteps {
         assertThat(plan.locations()).hasSize(6);
     }
 
+    @Test
+    void anEventTypeWhoseShapesFallPastTheMostRecordsIsStillStepped() {
+        // Decided by the user (2026-12-07): seen from an external tester, some 15,500 shapes, so an event type whose
+        // shapes came past the first 300 had no record stepped and its Field mapping rows "(not in the sample)".
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 400; i++) {
+            shapes.put("s" + i, shape(List.of(location(1_000 + i, 0, 0)), List.of()));
+        }
+        final SurveyEventTypes.Typed typed = typed(Map.of("Common", List.of(example("s0", 1_000, 0, 0)), "Rare",
+                List.of(example("s399", 1_399, 0, 0))), List.of());
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS, null,
+                typed);
+
+        assertThat(plan.locations()).hasSize(SurveySteps.MOST_RECORDS);
+        assertThat(plan.locations()).extracting(TestSurveySteps::key).contains("1000:0:0", "1399:0:0");
+        assertThat(plan.typesStepped()).isEqualTo(2);
+        assertThat(plan.missing()).isEmpty();
+    }
+
+    @Test
+    void everyEventTypeIsSteppedBeforeAnyShapesSecondRecord() {
+        // Ten shapes of two records each; three event types seen only in the second records of the last three.
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 10; i++) {
+            shapes.put("s" + i, shape(List.of(), List.of(location(100 + i, 0, 0), location(100 + i, 0, 1))));
+        }
+        final Map<String, List<SurveyEventTypes.Example>> byType = new LinkedHashMap<>();
+        byType.put("T7", List.of(example("s7", 107, 0, 1)));
+        byType.put("T8", List.of(example("s8", 108, 0, 1)));
+        byType.put("T9", List.of(example("s9", 109, 0, 1)));
+        byType.put("Unseen", List.of());
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, 11, null, typed(byType,
+                List.of()));
+
+        // The three event types' records, then the first of each shape not yet stepped (s0 to s6), then one second.
+        assertThat(plan.locations()).extracting(TestSurveySteps::key).containsExactly("100:0:0", "100:0:1",
+                "101:0:0", "102:0:0", "103:0:0", "104:0:0", "105:0:0", "106:0:0", "107:0:1", "108:0:1", "109:0:1");
+        assertThat(plan.shapesStepped()).isEqualTo(10);
+        assertThat(plan.types()).isEqualTo(4);
+        assertThat(plan.typesStepped()).isEqualTo(3);
+        assertThat(plan.missing()).containsExactly("Unseen");
+        assertThat(plan.said()).contains("one of each of 3 of the 4 event types of the build's catalogue")
+                .contains("No sample record of: Unseen (none of the survey's examples read is recognised as it, so "
+                          + "its rules show no sample record here).");
+    }
+
+    @Test
+    void theCatchAllsRecordIsSteppedWithTheEventTypes() {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 5; i++) {
+            shapes.put("s" + i, shape(List.of(location(100 + i, 0, 0)), List.of()));
+        }
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, 2, null, typed(Map.of("T",
+                List.of(example("s3", 103, 0, 0))), List.of(example("s4", 104, 0, 0))));
+
+        assertThat(plan.locations()).extracting(TestSurveySteps::key).containsExactly("103:0:0", "104:0:0");
+    }
+
+    @Test
+    void withNoCatalogueTheChoiceIsAsBefore() {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        shapes.put("a", shape(List.of(location(9, 0, 5), location(1, 0, 3)), List.of(location(1, 0, 3),
+                location(1, 0, 8))));
+        shapes.put("b", shape(List.of(location(1, 0, 4)), List.of()));
+        shapes.put("c", shape(List.of(location(2, 1, 7)), List.of(location(2, 1, 9))));
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS, null,
+                null);
+
+        assertThat(plan.locations()).extracting(TestSurveySteps::key)
+                .containsExactly("1:0:3", "1:0:4", "1:0:8", "2:1:7", "2:1:9");
+        assertThat(plan.types()).isZero();
+        assertThat(plan.said()).doesNotContain("event type").doesNotContain("No sample record");
+    }
+
+    private static SurveyEventTypes.Typed typed(final Map<String, List<SurveyEventTypes.Example>> byType,
+                                                final List<SurveyEventTypes.Example> uncatalogued) {
+        return new SurveyEventTypes.Typed(new LinkedHashMap<>(byType), uncatalogued, 0);
+    }
+
+    // An example of the state's shape, as SurveySteps keys them.
+    private static SurveyEventTypes.Example example(final String signature,
+                                                    final long stream,
+                                                    final long part,
+                                                    final long record) {
+        return new SurveyEventTypes.Example(SurveySteps.shapeKey(0, "ACME", signature), List.of(stream, part, record),
+                "x");
+    }
+
     private static Map<String, Object> thirtyShapes() {
         final Map<String, Object> shapes = new LinkedHashMap<>();
         for (int i = 0; i < 30; i++) {

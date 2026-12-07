@@ -9366,13 +9366,20 @@ tool generates two sections in it and keeps the version control:
   translation's, and the Decoration section's paths) steps the records the survey chooses for coverage, not the
   streams' first records (`SurveySteps`, decided by the user 2026-12-03): the survey's streams that hold its shapes,
   picked as the catalogue picks them, within its reading budget (`SampleCover.coverWithin`, 2026-12-04; a shape past
-  the budget stepped from its own first location), one record of each shape first, then a second of each where
-  one is in a stream already taken, then those streams' first records (an even share a stream, stepped in the walk
+  the budget stepped from its own first location), one record of each event type of the build's catalogue first
+  (`SurveyEventTypes`, decided by the user 2026-12-07: the survey's examples, at most 2,000 taken from both ends of
+  the shapes' record counts, read as the catalogue reads its records and judged by each event type's conditions,
+  drop rules' records left out, one the catch-all takes stepped too; none where the build has no catalogue or none
+  of its event types is told), then one record of each shape not yet stepped, then a second of each where one is
+  in a stream already taken, then those streams' first records (an even share a stream, stepped in the walk
   of its locations) up to 300 in all (`SurveySteps.MOST_RECORDS`), for the kinds of event one shape holds (told by a
   field's value); stream by stream so each stream is captured once, and none for filling alone; a group's pipeline's of its own source types (its shapes' examples of them). The section
-  starts by saying so: "Stepped records chosen from the build's survey: N records, one or two of each of the S record
+  starts by saying so: "Stepped records chosen from the build's survey: N records, [one of each of the T event types
+  of the build's catalogue, then] one or two of each of the S record
   shapes (sets of fields) the survey found in the build's sample (the sample as survey_feed kept it, e.g. `the 24 hours
-  to ..., 1,000 streams`; else the streams surveyed), from K of its streams, then those streams' first records, up to 300 in all." Without survey locations it steps
+  to ..., 1,000 streams`; else the streams surveyed), from K of its streams, then those streams' first records, up to 300 in all.", naming
+  an event type none of the examples judged is recognised as: "No sample record of: X (none of the survey's
+  examples read is recognised as it, so its rules show no sample record here)." Without survey locations it steps
   the sample streams' first records as before (at most 200, `RECORDS`, spread over the streams); the indexing,
   CEF and reference sections always do (they read Events or reference streams, which the survey's locations are
   not of), as does the discovery section (its raw streams' first records). What is stepped is kept for the session (`SteppedSamples`, four hours, by the versions of the pipeline and
