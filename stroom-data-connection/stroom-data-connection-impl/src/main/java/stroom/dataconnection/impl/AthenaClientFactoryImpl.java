@@ -16,8 +16,13 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.credentials.shared.AwsKeySecret;
+import stroom.util.shared.NullSafe;
+
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
@@ -26,7 +31,8 @@ import software.amazon.awssdk.services.athena.AthenaClient;
 
 /// Makes Amazon Athena clients with the AWS SDK.
 ///
-/// A static access key from a Credential is used if the document names one. Otherwise the default
+/// A static access key from a Credential is used if the document names one, with its session token
+/// if it has one. Otherwise the default
 /// credentials chain gives Stroom's own AWS identity: environment variables, system properties, web
 /// identity, the shared profile file or the instance or container role.
 class AthenaClientFactoryImpl implements AthenaClientFactory {
@@ -45,8 +51,17 @@ class AthenaClientFactoryImpl implements AthenaClientFactory {
         if (connection.awsKey() == null) {
             return DefaultCredentialsProvider.builder().build();
         }
-        return StaticCredentialsProvider.create(AwsBasicCredentials.create(
-                connection.awsKey().getAccessKeyId(),
-                connection.awsKey().getSecretAccessKey()));
+        return StaticCredentialsProvider.create(credentials(connection.awsKey()));
+    }
+
+    // Package-private for testing.
+    static AwsCredentials credentials(final AwsKeySecret awsKey) {
+        if (NullSafe.isBlankString(awsKey.getSessionToken())) {
+            return AwsBasicCredentials.create(awsKey.getAccessKeyId(), awsKey.getSecretAccessKey());
+        }
+        return AwsSessionCredentials.create(
+                awsKey.getAccessKeyId(),
+                awsKey.getSecretAccessKey(),
+                awsKey.getSessionToken());
     }
 }

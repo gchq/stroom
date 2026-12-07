@@ -45,6 +45,8 @@ public class AwsKeySecretViewImpl
     PasswordTextBox secretAccessKey;
     @UiField
     InlineSvgButton showSecretAccessKey;
+    @UiField
+    PasswordTextBox sessionToken;
 
     /// @param binder Binds the UiBinder template.
     @Inject
@@ -56,6 +58,7 @@ public class AwsKeySecretViewImpl
         showSecretAccessKey.setTitle("Show Secret Access Key");
         showSecretAccessKey.setEnabled(true);
         secretAccessKey.getElement().setAttribute("placeholder", "Enter Secret Access Key");
+        sessionToken.getElement().setAttribute("placeholder", "Only for temporary credentials");
     }
 
     @Override
@@ -81,6 +84,16 @@ public class AwsKeySecretViewImpl
     @Override
     public void setSecretAccessKey(final String secretAccessKey) {
         this.secretAccessKey.setValue(secretAccessKey);
+    }
+
+    @Override
+    public String getSessionToken() {
+        return sessionToken.getValue();
+    }
+
+    @Override
+    public void setSessionToken(final String sessionToken) {
+        this.sessionToken.setValue(sessionToken);
     }
 
     @Override

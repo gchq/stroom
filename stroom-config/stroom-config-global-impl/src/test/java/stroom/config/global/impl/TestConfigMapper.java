@@ -22,6 +22,7 @@ import stroom.ai.shared.AskStroomAiConfig;
 import stroom.ai.shared.KeyStoreType;
 import stroom.analytics.impl.AnalyticsConfig;
 import stroom.annotation.impl.AnnotationConfig;
+import stroom.aws.common.AwsConfig;
 import stroom.aws.s3.impl.S3Config;
 import stroom.bytebuffer.ByteBufferPoolConfig;
 import stroom.cluster.api.ClusterConfig;
@@ -1104,6 +1105,7 @@ class TestConfigMapper {
                 @JsonProperty(PROP_NAME_ANALYTICS) final AnalyticsConfig analyticsConfig,
                 @JsonProperty(PROP_NAME_ANNOTATION) final AnnotationConfig annotationConfig,
                 @JsonProperty(PROP_NAME_ASK_STROOM_AI) final AskStroomAiConfig askStroomAIConfig,
+                @JsonProperty(PROP_NAME_AWS) final AwsConfig awsConfig,
                 @JsonProperty(PROP_NAME_AUTO_CONTENT_CREATION) final AutoContentCreationConfig autoContentCreationConfig,
                 @JsonProperty(PROP_NAME_BYTE_BUFFER_POOL) final ByteBufferPoolConfig byteBufferPoolConfig,
                 @JsonProperty(PROP_NAME_CLUSTER) final ClusterConfig clusterConfig,
@@ -1176,6 +1178,7 @@ class TestConfigMapper {
                     analyticsConfig,
                     annotationConfig,
                     askStroomAIConfig,
+                    awsConfig,
                     autoContentCreationConfig,
                     byteBufferPoolConfig,
                     clusterConfig,

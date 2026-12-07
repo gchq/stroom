@@ -186,6 +186,10 @@ appConfig:
     - "format"
     - "schema"
     - "schemaversion"
+  aws:
+    allowDefaultCredentials: false
+    allowedProfiles: []
+    allowedRoleArns: []
   byteBufferPool:
     blockOnExhaustedPool: false
     pooledByteBufferCounts:
