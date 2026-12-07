@@ -21,6 +21,8 @@ import stroom.ai.impl.tools.sample.Shapes;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -40,6 +42,10 @@ final class SampleCover {
 
     /// The most of a shape's examples read where no stream read holds it.
     static final int EXAMPLES_A_SHAPE = 3;
+    /// The most kinds of event named as left with no example read.
+    static final int MOST_NAMED = 5;
+    /// The most characters of a kind's signature named.
+    static final int NAME_CHARS = 60;
 
     private SampleCover() {
         // Static methods only.
@@ -157,7 +163,9 @@ final class SampleCover {
         final Map<String, Set<Long>> shapes = shapeStreams(states);
         shapes.values().removeIf(Set::isEmpty);
         final Map<String, List<List<Long>>> locations = shapeLocations(states);
+        final Map<String, Integer> counts = shapeCounts(states);
         final Map<Long, Map<Integer, Set<Long>>> examples = new TreeMap<>();
+        final List<ExampleShape> exampleShapes = new ArrayList<>();
         int held = 0;
         int fromExamples = 0;
         int unread = 0;
@@ -180,12 +188,27 @@ final class SampleCover {
                 continue;
             }
             fromExamples++;
+            exampleShapes.add(new ExampleShape(shape.getKey(), counts.getOrDefault(shape.getKey(), 0), found));
             found.forEach(location -> examples.computeIfAbsent(location.get(0), stream -> new TreeMap<>())
                     .computeIfAbsent(location.get(1).intValue(), part -> new TreeSet<>())
                     .add(location.get(2)));
         }
         return new Read(List.copyOf(streams), held, shapes.size(), fromExamples, unread, examples,
-                List.copyOf(leftOut), budget, full, 0);
+                List.copyOf(exampleShapes), List.copyOf(leftOut), budget, full, 0, List.of());
+    }
+
+    // Each shape's count of records in the survey, by the shape as [#shapeStreams] keys it.
+    private static Map<String, Integer> shapeCounts(final List<Map<String, Object>> states) {
+        final Map<String, Integer> counts = new HashMap<>();
+        for (int i = 0; i < states.size(); i++) {
+            final String feed = i + "\n" + states.get(i).get("feed");
+            JsonValues.mapOrEmpty(states.get(i).get("shapes")).forEach((signature, shape) -> {
+                if (shape instanceof final Map<?, ?> map && map.get("count") instanceof final Number count) {
+                    counts.put(feed + "\n" + signature, count.intValue());
+                }
+            });
+        }
+        return counts;
     }
 
     // Each shape's streams, by the shape (its state and signature): for an aggregated feed's build with a scope, its
@@ -299,34 +322,66 @@ final class SampleCover {
     /// @param fromExamples How many shapes are read from their examples only.
     /// @param unread       How many shapes are read neither way (no example of them where they may be read).
     /// @param examples     The examples' records to read, by stream and part.
+    /// @param exampleShapes The shapes read from their examples, each with its records' count and its examples.
     /// @param leftOut      The streams given and left out.
     /// @param budget       The budget, in characters, or null without one.
     /// @param full         True if the budget held no more streams.
     /// @param examplesCut  How many of the examples' records were left out, past the budget.
+    /// @param noExample    The shapes (their keys) left with no example read, every one of theirs past the budget.
     record Read(List<Long> streams,
                 int held,
                 int shapes,
                 int fromExamples,
                 int unread,
                 Map<Long, Map<Integer, Set<Long>>> examples,
+                List<ExampleShape> exampleShapes,
                 List<Long> leftOut,
                 Long budget,
                 boolean full,
-                int examplesCut) {
+                int examplesCut,
+                List<String> noExample) {
 
         /// @param budget The budget, in characters, or null without one.
         /// @param full   True if the budget held no more streams.
         /// @return This, picked within that budget: what is read is the same, only what is said of the budget
         /// differs.
         Read withBudget(final Long budget, final boolean full) {
-            return new Read(streams, held, shapes, fromExamples, unread, examples, leftOut, budget, full,
-                    examplesCut);
+            return new Read(streams, held, shapes, fromExamples, unread, examples, exampleShapes, leftOut, budget,
+                    full, examplesCut, noExample);
         }
 
-        /// @param cut How many of the examples' records were left out, past the budget.
-        /// @return This, with that said.
-        Read withExamplesCut(final int cut) {
-            return new Read(streams, held, shapes, fromExamples, unread, examples, leftOut, budget, full, cut);
+        /// @param cut The examples' records left out, past the budget (stream, part, record).
+        /// @return This, with how many were left out said, and the shapes left with none of theirs read named.
+        Read withExamplesCut(final Collection<List<Long>> cut) {
+            final Set<List<Long>> cutAt = Set.copyOf(cut);
+            final List<String> none = exampleShapes.stream()
+                    .filter(shape -> cutAt.containsAll(shape.locations()))
+                    .sorted(ExampleShape.RAREST_FIRST)
+                    .map(ExampleShape::key)
+                    .toList();
+            return new Read(streams, held, shapes, fromExamples, unread, examples, exampleShapes, leftOut, budget,
+                    full, cutAt.size(), none);
+        }
+
+        /// The examples' records in the order they are read within the budget (decided by the user 2026-12-07):
+        /// breadth-first, one of every shape's first, then a second of each, then a third; within a round the
+        /// rarest shapes (fewest records in the survey) first, of those as rare by their key. So the budget can't
+        /// leave a rare shape with no example while common shapes keep a second and a third.
+        ///
+        /// @return The records (stream, part, record), each once.
+        List<List<Long>> examplesInOrder() {
+            final List<ExampleShape> rarestFirst = exampleShapes.stream()
+                    .sorted(ExampleShape.RAREST_FIRST)
+                    .toList();
+            final Set<List<Long>> order = new LinkedHashSet<>();
+            for (int round = 0; round < EXAMPLES_A_SHAPE; round++) {
+                for (final ExampleShape shape : rarestFirst) {
+                    if (round < shape.locations().size()) {
+                        order.add(shape.locations().get(round));
+                    }
+                }
+            }
+            return List.copyOf(order);
         }
 
         /// @return What was read, said in a catalogue result; null when the survey found no shapes.
@@ -349,6 +404,18 @@ final class SampleCover {
                 said.put("examples_cut", examplesCut);
                 text.append("; ").append(examplesCut).append(" of their example records not read");
             }
+            if (!noExample.isEmpty()) {
+                final List<String> named = noExample.stream()
+                        .limit(MOST_NAMED)
+                        .map(Read::nameOf)
+                        .toList();
+                said.put("kinds_without_examples", named);
+                text.append(", leaving ").append(noExample.size()).append(" kind(s) with no example read: ")
+                        .append(String.join(", ", named))
+                        .append(noExample.size() > named.size()
+                                ? " and " + (noExample.size() - named.size()) + " more"
+                                : "");
+            }
             if (unread > 0) {
                 said.put("shapes_unread", unread);
                 text.append("; ").append(unread).append(" kind(s) not read (no example of them in the streams that "
@@ -365,6 +432,14 @@ final class SampleCover {
             }
             said.put("said", text.toString());
             return said;
+        }
+
+        // A shape named by its signature (its key's last line), cut short past NAME_CHARS.
+        private static String nameOf(final String key) {
+            final String signature = key.substring(key.lastIndexOf('\n') + 1);
+            return signature.length() > NAME_CHARS
+                    ? signature.substring(0, NAME_CHARS) + "..."
+                    : signature;
         }
 
         // The budget in MB, or ? without one.
@@ -386,6 +461,20 @@ final class SampleCover {
                     ? "; the kinds of event only they hold are read from their survey examples"
                     : "");
         }
+    }
+
+
+    /// A shape read from its examples only.
+    ///
+    /// @param key       The shape, by its state and signature (`<state index>\n<feed>\n<signature>`).
+    /// @param count     Its records in the survey.
+    /// @param locations Its examples' records (stream, part, record), in the order kept, at most
+    ///                  [#EXAMPLES_A_SHAPE].
+    record ExampleShape(String key, int count, List<List<Long>> locations) {
+
+        /// The rarest shapes first (fewest records in the survey), of those as rare by their key.
+        static final Comparator<ExampleShape> RAREST_FIRST = Comparator.comparingInt(ExampleShape::count)
+                .thenComparing(ExampleShape::key);
     }
 
 

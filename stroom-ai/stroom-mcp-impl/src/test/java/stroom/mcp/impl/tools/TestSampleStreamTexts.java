@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
@@ -430,16 +431,94 @@ class TestSampleStreamTexts {
         records.put(5L, Map.of(0, Set.of(0L)));
         final List<String> said = new ArrayList<>();
 
-        final SampleStreamTexts.Examples examples = sampleTexts(reader, new AiConfig()).readExamples(records, 12,
-                said::add);
+        final SampleStreamTexts.Examples examples = sampleTexts(reader, new AiConfig()).readExamples(records,
+                List.of(), 12, said::add);
 
         // Two of stream 4's fit the 12 characters; its third and stream 5's (the budget spent) don't.
         assertThat(examples.texts().texts()).containsExactly(Map.entry("stream 4", "a=1111\na=2222\n"));
-        assertThat(examples.cut()).isEqualTo(2);
+        assertThat(examples.cutAt()).containsExactly(List.of(4L, 0L, 3L), List.of(5L, 0L, 0L));
         assertThat(examples.texts().notes()).isEmpty();
         assertThat(said).first().isEqualTo("Reading example records: 0 of 4");
         Mockito.verify(reader, Mockito.never()).splitRawEach(Mockito.eq(5L), Mockito.anyInt(), Mockito.any(),
                 Mockito.anyInt());
+    }
+
+    @Test
+    void exampleRecordsAreTakenFromTheBudgetInTheOrderGiven() {
+        // Decided by the user 2026-12-07: breadth-first, the rarest kind first. Stream 9's record comes first in the
+        // order, though stream 4's come first by stream; only two fit.
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.partCount(Mockito.anyLong())).thenReturn(1);
+        Mockito.when(reader.splitRawEach(Mockito.eq(4L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(1L, Map.of("records", List.of("a=1111")), 2L, Map.of("records",
+                        List.of("a=2222"))));
+        Mockito.when(reader.splitRawEach(Mockito.eq(9L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(0L, Map.of("records", List.of("z=0000"))));
+        final Map<Long, Map<Integer, Set<Long>>> records = new TreeMap<>();
+        records.put(4L, Map.of(0, new TreeSet<>(Set.of(1L, 2L))));
+        records.put(9L, Map.of(0, Set.of(0L)));
+
+        final SampleStreamTexts.Examples examples = sampleTexts(reader, new AiConfig()).readExamples(records,
+                List.of(List.of(9L, 0L, 0L), List.of(4L, 0L, 1L), List.of(4L, 0L, 2L)), 12, said -> {
+                });
+
+        assertThat(examples.texts().texts()).containsExactly(Map.entry("stream 4", "a=1111\n"),
+                Map.entry("stream 9", "z=0000\n"));
+        assertThat(examples.cutAt()).containsExactly(List.of(4L, 0L, 2L));
+        // Each part split once, for all of its records given.
+        Mockito.verify(reader, Mockito.times(1)).splitRawEach(4L, 0, Set.of(1L, 2L),
+                AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS);
+    }
+
+    @Test
+    void aPartWhoseRecordsAreAllPastTheBudgetIsNotSplit() {
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.partCount(Mockito.anyLong())).thenReturn(1);
+        Mockito.when(reader.splitRawEach(Mockito.eq(9L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(0L, Map.of("records", List.of("z=0000"))));
+        final Map<Long, Map<Integer, Set<Long>>> records = new TreeMap<>();
+        records.put(4L, Map.of(0, Set.of(1L)));
+        records.put(9L, Map.of(0, Set.of(0L)));
+
+        final SampleStreamTexts.Examples examples = sampleTexts(reader, new AiConfig()).readExamples(records,
+                List.of(List.of(9L, 0L, 0L), List.of(4L, 0L, 1L)), 6, said -> {
+                });
+
+        assertThat(examples.texts().texts()).containsExactly(Map.entry("stream 9", "z=0000\n"));
+        assertThat(examples.cutAt()).containsExactly(List.of(4L, 0L, 1L));
+        assertThat(examples.texts().notes()).isEmpty();
+        Mockito.verify(reader, Mockito.never()).splitRawEach(Mockito.eq(4L), Mockito.anyInt(), Mockito.any(),
+                Mockito.anyInt());
+    }
+
+    @Test
+    void withNoBudgetPressureTheOrderReadsTheSameRecords() {
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.partCount(4L)).thenReturn(2);
+        Mockito.when(reader.partCount(9L)).thenReturn(1);
+        Mockito.when(reader.splitRawEach(Mockito.eq(4L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(1L, Map.of("records", List.of("a=1")), 2L, Map.of("records", List.of("a=2"))));
+        Mockito.when(reader.splitRawEach(Mockito.eq(4L), Mockito.eq(1), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(0L, Map.of("header", "h1,h2", "records", List.of("b,0"))));
+        Mockito.when(reader.splitRawEach(Mockito.eq(9L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(0L, Map.of("records", List.of("z=0"))));
+        final Map<Long, Map<Integer, Set<Long>>> records = new TreeMap<>();
+        records.put(4L, new TreeMap<>(Map.of(0, new TreeSet<>(Set.of(1L, 2L)), 1, Set.of(0L))));
+        records.put(9L, Map.of(0, Set.of(0L)));
+        final SampleStreamTexts texts = sampleTexts(reader, new AiConfig());
+
+        final SampleStreamTexts.Examples inOrder = texts.readExamples(records, List.of(), 1_000, said -> {
+        });
+        final SampleStreamTexts.Examples breadthFirst = texts.readExamples(records, List.of(List.of(9L, 0L, 0L),
+                List.of(4L, 1L, 0L), List.of(4L, 0L, 2L), List.of(4L, 0L, 1L)), 1_000, said -> {
+                });
+
+        assertThat(breadthFirst.texts().texts()).containsExactlyInAnyOrderEntriesOf(inOrder.texts().texts())
+                .containsEntry("stream 4 part 0", "a=1\na=2\n")
+                .containsEntry("stream 4 part 1", "h1,h2\nb,0\n")
+                .containsEntry("stream 9", "z=0\n");
+        assertThat(breadthFirst.cutAt()).isEmpty();
+        assertThat(inOrder.cutAt()).isEmpty();
     }
 
     @Test

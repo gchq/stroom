@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.FeedDocNames;
 import stroom.ai.impl.tools.ToolCallContext;
@@ -31,6 +32,7 @@ import stroom.ai.impl.tools.processing.TranslationInputText;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.validation.EventSchema;
 import stroom.ai.impl.tools.validation.HeldSchemas;
 import stroom.ai.impl.workspace.ChatWorkspace;
@@ -171,9 +173,9 @@ class TestCatalogueEventTypesTool {
         Mockito.when(sampleStreamTexts.costs()).thenReturn(costs(1_000_000L, 1_000_000L));
         Mockito.when(sampleStreamTexts.read(List.of(9L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 9", sample()), List.of()));
-        Mockito.when(sampleStreamTexts.readExamples(Mockito.any(), Mockito.anyLong(), Mockito.any())).thenReturn(
-                new SampleStreamTexts.Examples(new SampleStreamTexts.Texts(Map.of("stream 6 part 1",
-                        "time=2026-11-18T10:00:00Z action=reset user=bob\n"), List.of()), 0));
+        Mockito.when(sampleStreamTexts.readExamples(Mockito.any(), Mockito.any(), Mockito.anyLong(), Mockito.any()))
+                .thenReturn(new SampleStreamTexts.Examples(new SampleStreamTexts.Texts(Map.of("stream 6 part 1",
+                        "time=2026-11-18T10:00:00Z action=reset user=bob\n"), List.of()), List.of()));
 
         final Map<String, Object> listed = call(Map.of("build", BUILD), plain());
 
@@ -181,7 +183,8 @@ class TestCatalogueEventTypesTool {
         Mockito.verify(sampleStreamTexts).read(List.of(9L));
         // The examples within the catalogue's reading budget.
         Mockito.verify(sampleStreamTexts).readExamples(Mockito.eq(Map.of(6L, Map.of(1, Set.of(7L)), 4L, Map.of(0,
-                Set.of(2L)))), Mockito.eq(1_000_000L), Mockito.any());
+                Set.of(2L)))), Mockito.eq(List.of(List.of(6L, 1L, 7L), List.of(4L, 0L, 2L))), Mockito.eq(1_000_000L),
+                Mockito.any());
         assertThat(map(listed.get("sample_streams"))).containsEntry("streams", List.of(9))
                 .containsEntry("shapes_from_examples", 1)
                 .containsEntry("said", "1 stream(s) read for 2 of the 3 kinds of event the survey found; 1 rarer "
@@ -189,6 +192,74 @@ class TestCatalogueEventTypesTool {
                                        + "budget, 1 MB, holds no more streams)");
         assertThat(String.valueOf(listed.get("evidence"))).as("the rare record read from its example")
                 .contains("action=reset");
+    }
+
+    @Test
+    void aRareKindsOnlyExampleIsReadBeforeTheCommonKindsExtrasFillTheExamplesAllowance() {
+        // Decided by the user 2026-12-07: the examples are read breadth-first, the rarest kind first, so the
+        // allowance can't leave a rare kind with no example while common kinds keep a second and third. Read in
+        // stream order, login's and logout's examples in streams 1 and 2 used the allowance before reset's only one,
+        // in stream 9.
+        facts.ownRaw = List.of(20L);
+        facts.docs.add(FakeBuildFacts.doc("Feed", "f", "ACME-OWN"));
+        final List<Map<String, Object>> logins = new ArrayList<>();
+        final List<Map<String, Object>> logouts = new ArrayList<>();
+        for (final long stream : List.of(1L, 2L, 3L)) {
+            logins.add(Map.of("stream", stream, "part", 0, "record", 0));
+            logouts.add(Map.of("stream", stream, "part", 0, "record", 1));
+        }
+        Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("feed", "ACME-OWN", "streams_read",
+                List.of(1, 2, 3, 9, 20), "shapes", Map.of(
+                        "kv:action=login", Map.of("count", 500, "locations", logins),
+                        "kv:action=logout", Map.of("count", 400, "locations", logouts),
+                        "kv:action=reset", Map.of("count", 1, "locations", List.of(Map.of("stream", 9, "part", 0,
+                                "record", 0))),
+                        "kv:action=export", Map.of("count", 50, "locations", List.of(Map.of("stream", 20, "part", 0,
+                                "record", 0))),
+                        "kv:action=import", Map.of("count", 50, "locations", List.of(Map.of("stream", 20, "part", 0,
+                                "record", 1))),
+                        "kv:action=purge", Map.of("count", 50, "locations", List.of(Map.of("stream", 20, "part", 0,
+                                "record", 2)))))));
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.partCount(Mockito.anyLong())).thenReturn(1);
+        for (final long stream : List.of(1L, 2L, 3L)) {
+            Mockito.when(reader.splitRawEach(Mockito.eq(stream), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                    .thenReturn(Map.of(0L, Map.of("records", List.of(record("login", stream))), 1L, Map.of(
+                            "records", List.of(record("logof", stream)))));
+        }
+        Mockito.when(reader.splitRawEach(Mockito.eq(9L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(0L, Map.of("records", List.of(record("reset", 9L)))));
+        Mockito.when(world.documentAccess.canViewData()).thenReturn(true);
+        final SampleStreamTexts texts = Mockito.spy(new SampleStreamTexts(reader, world.documentAccess,
+                AiConfig::new));
+        // A stream costs the whole allowance: the cover reads stream 20 (three kinds), the rest from their examples.
+        // Each example is 46 characters: the allowance of 140 holds three.
+        Mockito.doReturn(costs(140L, 140L)).when(texts).costs();
+        Mockito.doReturn(List.of()).when(texts).readingKey(Mockito.any());
+        Mockito.doReturn(new SampleStreamTexts.Texts(Map.of("stream 20", sample()), List.of())).when(texts)
+                .read(List.of(20L));
+        final CatalogueEventTypesTool breadthFirst = new CatalogueEventTypesTool(notesTool, texts, consent, plan,
+                builds, world::records, now::get);
+
+        final Map<String, Object> listed = BuildToolCalls.json(breadthFirst.execute(BuildToolCalls.call(
+                CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(Map.of("build", BUILD), false)),
+                plain()).text());
+
+        assertThat(listed).containsEntry("status", "listed");
+        // The rare kind's only example read, and one of each common kind (stream 20 holds 8 logins), their extras
+        // cut. Read in stream order: two logins and a logout, and no reset.
+        assertThat(list(map(listed.get("evidence")).get("fields")))
+                .filteredOn(field -> "action".equals(field.get("field")))
+                .singleElement().satisfies(field -> assertThat(map(field.get("values"))).containsEntry("reset", 1)
+                        .containsEntry("login", 9)
+                        .containsEntry("logof", 1));
+        assertThat(map(listed.get("sample_streams"))).containsEntry("examples_cut", 4)
+                .doesNotContainKey("kinds_without_examples");
+    }
+
+    // An example record of 46 characters.
+    private static String record(final String action, final long stream) {
+        return "time=2026-11-18T10:00:00Z action=" + action + " user=u" + stream;
     }
 
     @Test

@@ -422,103 +422,158 @@ class SampleStreamTexts {
     /// @return Their texts by name, as [#read] names them, and notes on those not read.
     /// @throws ToolRefusal if the user may not view data.
     Texts readRecords(final Map<Long, Map<Integer, Set<Long>>> records) {
-        return readExamples(records, Long.MAX_VALUE, said -> {
+        return readExamples(records, List.of(), Long.MAX_VALUE, said -> {
         }).texts();
     }
 
     /// As [#readRecords(Map)], each part split once for all its records (seen in a timed reproduction, 2026-12-07:
     /// each record split its part again, 49 s of a call against 0.7 s split once), and the records read no more
-    /// than a budget's characters in all: those past it are left out and counted.
+    /// than a budget's characters in all, taken in the order given (decided by the user 2026-12-07: breadth-first,
+    /// so a rare kind of event keeps its example, [SampleCover.Read#examplesInOrder()]): a record whose text doesn't
+    /// fit what is left is left out and counted, and once the budget is spent the rest are left out unread, their
+    /// parts not split. A part is split the first time one of its records is reached, for all of its records given,
+    /// so it is split once whatever the order; the texts are put together by stream and part as given.
     ///
     /// @param records  The records, by stream, part and index in the part (as a survey's locations give them).
+    /// @param order    The records (stream, part, record) in the order they are taken from the budget; those given
+    ///                 and not in it are taken after it, by stream, part and index as given.
     /// @param budget   The most characters of the records read, in all.
     /// @param progress Told how far the reading has got, now and then.
-    /// @return Their texts by name, as [#read] names them, notes on those not read, and how many the budget left out.
+    /// @return Their texts by name, as [#read] names them, notes on those not read, and those the budget left out.
     /// @throws ToolRefusal if the user may not view data.
     /// @throws stroom.ai.impl.workspace.ToolTimeoutException if the call's time is up or it was cancelled.
     Examples readExamples(final Map<Long, Map<Integer, Set<Long>>> records,
+                          final List<List<Long>> order,
                           final long budget,
                           final Consumer<String> progress) {
         if (!documentAccess.canViewData()) {
             throw new ToolRefusal(NO_VIEW_DATA);
         }
+        final Set<List<Long>> given = new LinkedHashSet<>();
+        records.forEach((streamId, parts) -> parts.forEach((part, indexes) -> indexes.forEach(index ->
+                given.add(List.of(streamId, (long) part, index)))));
+        final Set<List<Long>> taking = new LinkedHashSet<>();
+        order.stream().filter(given::contains).forEach(taking::add);
+        taking.addAll(given);
+        final Reading reading = new Reading(budget);
+        final Map<List<Long>, PartRead> parts = new LinkedHashMap<>();
+        final Set<List<Long>> kept = new LinkedHashSet<>();
+        final List<List<Long>> cut = new ArrayList<>();
         final int longest = sampling().getMaxEventChars();
+        for (final List<Long> location : taking) {
+            ToolDeadline.check();
+            if (reading.used >= budget) {
+                cut.add(location);
+                continue;
+            }
+            final List<Long> at = location.subList(0, 2);
+            PartRead partRead = parts.get(at);
+            if (partRead == null) {
+                progress.accept("Reading example records: " + thousands(kept.size() + cut.size()) + " of "
+                                + thousands(taking.size()));
+                partRead = split(location.get(0), location.get(1).intValue(),
+                        records.get(location.get(0)).get(location.get(1).intValue()), longest);
+                parts.put(at, partRead);
+            }
+            if (reading.fits(partRead.found(location.get(2)))) {
+                kept.add(location);
+            } else {
+                cut.add(location);
+            }
+        }
         final Map<String, String> texts = new LinkedHashMap<>();
         final List<String> notes = new ArrayList<>();
-        final int asked = records.values().stream()
-                .flatMap(parts -> parts.values().stream())
-                .mapToInt(Set::size)
-                .sum();
-        final Reading reading = new Reading(budget);
-        records.forEach((streamId, parts) -> parts.forEach((part, indexes) -> {
-            ToolDeadline.check();
-            progress.accept("Reading example records: " + thousands(reading.done) + " of " + thousands(asked));
-            if (reading.used >= budget) {
-                reading.cut += indexes.size();
-                reading.done += indexes.size();
-                return;
+        records.forEach((streamId, partsGiven) -> partsGiven.forEach((part, indexes) -> {
+            final PartRead partRead = parts.get(List.of(streamId, (long) part));
+            if (partRead != null) {
+                partText(partRead, indexes.stream()
+                        .filter(index -> kept.contains(List.of(streamId, (long) part, index)))
+                        .toList(), texts, notes);
             }
-            final List<String> lines = new ArrayList<>();
-            final List<String> contained = new ArrayList<>();
-            String header = null;
-            String container = null;
-            String name = "stream " + streamId + " part " + part;
-            boolean timedOut = false;
-            int cutHere = 0;
-            try {
-                if (streamReader.partCount(streamId) <= 1) {
-                    name = "stream " + streamId;
-                }
-                final Map<Long, Map<String, Object>> split = streamReader.splitRawEach(streamId, part, indexes,
-                        longest);
-                for (final long index : indexes) {
-                    reading.done++;
-                    final Map<String, Object> one = split == null
-                            ? null
-                            : split.getOrDefault(index, Map.of());
-                    final List<String> found = one == null
-                            ? wholePart(streamId, part, index, longest)
-                            : NullSafe.list(JsonValues.strings(one.get("records")));
-                    timedOut = timedOut || one != null && Boolean.TRUE.equals(one.get(StreamReader.TIMED_OUT));
-                    if (!reading.fits(found)) {
-                        cutHere++;
-                        continue;
-                    }
-                    if (one != null && one.get("header") instanceof final String line) {
-                        header = line;
-                    }
-                    if (one != null && one.get(StreamReader.CONTAINER) instanceof final String held) {
-                        container = held;
-                        contained.addAll(found);
-                        continue;
-                    }
-                    found.stream().filter(record -> record.indexOf('\n') < 0 && record.indexOf('\r') < 0)
-                            .forEach(lines::add);
-                }
-            } catch (final ToolTimeoutException | TaskTerminatedException e) {
-                throw e;
-            } catch (final RuntimeException e) {
-                LOGGER.debug(() -> LogUtil.message("Records of stream {} part {} not read: {}", streamId, part,
-                        e.getMessage()));
-            }
-            if (timedOut) {
-                notes.add(name + ": " + TIME_RAN_OUT + " its example records were read, so some of them aren't");
-            }
-            if (container != null && !contained.isEmpty()) {
-                texts.put(name, RecordSplitter.inContainer(container, contained) + "\n");
-                return;
-            }
-            if (lines.isEmpty()) {
-                if (cutHere < indexes.size()) {
-                    notes.add(name + ": its example records " + indexes + " can't be read alone (not one line each)");
-                }
-                return;
-            }
-            texts.put(name, (header == null
-                    ? ""
-                    : header + "\n") + String.join("\n", lines) + "\n");
         }));
-        return new Examples(new Texts(texts, notes), reading.cut);
+        return new Examples(new Texts(texts, notes), List.copyOf(cut));
+    }
+
+    // A part's records given, split once: each one's text as split (null for each where the part is one record), or
+    // nothing where the part can't be read.
+    private PartRead split(final long streamId, final int part, final Set<Long> indexes, final int longest) {
+        String name = "stream " + streamId + " part " + part;
+        try {
+            if (streamReader.partCount(streamId) <= 1) {
+                name = "stream " + streamId;
+            }
+            final Map<Long, Map<String, Object>> split = streamReader.splitRawEach(streamId, part, indexes,
+                    longest);
+            final Map<Long, Map<String, Object>> found = new LinkedHashMap<>();
+            for (final long index : indexes) {
+                found.put(index, split == null
+                        ? wholePartRecord(streamId, part, index, longest)
+                        : split.getOrDefault(index, Map.of()));
+            }
+            return new PartRead(name, indexes, found);
+        } catch (final ToolTimeoutException | TaskTerminatedException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Records of stream {} part {} not read: {}", streamId, part,
+                    e.getMessage()));
+            return new PartRead(name, indexes, Map.of());
+        }
+    }
+
+    // A part Stroom holds as one record, as a split record: its text the one record, or none.
+    private Map<String, Object> wholePartRecord(final long streamId,
+                                                final int part,
+                                                final long index,
+                                                final int longest) {
+        return Map.of("records", wholePart(streamId, part, index, longest));
+    }
+
+    // A part's records kept put together as the stream holds them, by the part's name; or a note why they aren't.
+    private static void partText(final PartRead partRead,
+                                 final List<Long> kept,
+                                 final Map<String, String> texts,
+                                 final List<String> notes) {
+        final List<String> lines = new ArrayList<>();
+        final List<String> contained = new ArrayList<>();
+        String header = null;
+        String container = null;
+        boolean timedOut = false;
+        for (final long index : partRead.indexes()) {
+            timedOut = timedOut || Boolean.TRUE.equals(partRead.split().getOrDefault(index, Map.of())
+                    .get(StreamReader.TIMED_OUT));
+        }
+        for (final long index : kept) {
+            final Map<String, Object> one = partRead.split().getOrDefault(index, Map.of());
+            final List<String> found = partRead.found(index);
+            if (one.get("header") instanceof final String line) {
+                header = line;
+            }
+            if (one.get(StreamReader.CONTAINER) instanceof final String held) {
+                container = held;
+                contained.addAll(found);
+                continue;
+            }
+            found.stream().filter(record -> record.indexOf('\n') < 0 && record.indexOf('\r') < 0)
+                    .forEach(lines::add);
+        }
+        final String name = partRead.name();
+        if (timedOut) {
+            notes.add(name + ": " + TIME_RAN_OUT + " its example records were read, so some of them aren't");
+        }
+        if (container != null && !contained.isEmpty()) {
+            texts.put(name, RecordSplitter.inContainer(container, contained) + "\n");
+            return;
+        }
+        if (lines.isEmpty()) {
+            if (!kept.isEmpty()) {
+                notes.add(name + ": its example records " + partRead.indexes()
+                          + " can't be read alone (not one line each)");
+            }
+            return;
+        }
+        texts.put(name, (header == null
+                ? ""
+                : header + "\n") + String.join("\n", lines) + "\n");
     }
 
     /// @param texts Texts read.
@@ -601,29 +656,45 @@ class SampleStreamTexts {
     /// Example records read ([#readExamples]).
     ///
     /// @param texts Their texts by name, and notes on those not read.
-    /// @param cut   How many were left out, past the budget.
-    record Examples(Texts texts, int cut) {
+    /// @param cutAt Those left out, past the budget (stream, part, record).
+    record Examples(Texts texts, List<List<Long>> cutAt) {
 
+        /// @return How many were left out, past the budget.
+        int cut() {
+            return cutAt.size();
+        }
     }
 
 
-    // How far reading examples has got, and what it has used of its budget.
+    // A part's records given, split once for all of them.
+    //
+    // name:    Its text's name, as [#read] names it.
+    // indexes: Its records given.
+    // split:   Each record's split (its records, header, container, whether the time ran out), by its index; none
+    //          where the part couldn't be read.
+    private record PartRead(String name, Set<Long> indexes, Map<Long, Map<String, Object>> split) {
+
+        // A record's text, as found in the part.
+        private List<String> found(final long index) {
+            return NullSafe.list(JsonValues.strings(split.getOrDefault(index, Map.of()).get("records")));
+        }
+    }
+
+
+    // What reading examples has used of its budget.
     private static final class Reading {
 
         private final long budget;
         private long used;
-        private int cut;
-        private int done;
 
         private Reading(final long budget) {
             this.budget = budget;
         }
 
-        // True if a record's text fits what is left of the budget, taken from it; else it is counted as cut.
+        // True if a record's text fits what is left of the budget, taken from it.
         private boolean fits(final List<String> found) {
             final long characters = found.stream().mapToLong(String::length).sum();
             if (characters > 0 && used + characters > budget) {
-                cut++;
                 return false;
             }
             used += characters;

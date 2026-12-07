@@ -5892,16 +5892,22 @@ to `maxCharsPerStream`; the first stream read whatever its cost), else the build
 rarer kinds). The shapes the streams read don't hold (past the budget, or not in the streams kept or given) are read
 from up to 3 of their survey locations each, in any stream (`SampleStreamTexts.readExamples`: each part split once
 for all its records, those past its head read through it once, 2026-12-07; no more of them than the catalogue's
-reading budget holds, those past it counted in `sample_streams`' `examples_cut`; each record as the stream
+reading budget holds, taken breadth-first: one of every shape's, the rarest shapes first by their survey count, then a
+second of each, then a third, so the budget never leaves a rare shape with none while common ones keep extras,
+2026-12-07; those past it counted in `sample_streams`' `examples_cut`, and the shapes left with none named in
+`kinds_without_examples`; each record as the stream
 holds it, under its part's header line, or written back in its part's container: a JSON array, the object wrapping
 one, an XML document's root, 2026-12-04; outside a container, a record of several lines can't be read alone and is
 said). A stream read holds a shape only where one of its locations is within what was read of it (its part read
 whole, or holding that many records from its start; `CatalogueReading.readAt`, review #12, 2026-12-04; a part read in
 part is split once a call to count its records, 2026-12-07). The result's `sample_streams` says
-what was read (`streams`, `shapes_held`, `shapes`, `shapes_from_examples`, `shapes_unread`, `examples_cut`, `said`,
+what was read (`streams`, `shapes_held`, `shapes`, `shapes_from_examples`, `shapes_unread`, `examples_cut`,
+`kinds_without_examples` (the first 5 signatures, rarest first, each cut at 60 characters), `said`,
 e.g. "8 stream(s) read for 31 of the 35 kinds of event the survey found; 4 rarer kind(s) read from their survey
 examples only", and, where the budget cut examples, "; 12 of their example records not read (the catalogue's reading
-budget, 25 MB, holds no more examples)"); while it reads and checks, the call tells a client that asked for progress
+budget, 25 MB, holds no more examples)", or, where it left kinds with none, "; 40 of their example records not read,
+leaving 7 kind(s) with no example read: kv:action=a, kv:action=b, kv:action=c, kv:action=d, kv:action=e and 2 more
+(...)"); while it reads and checks, the call tells a client that asked for progress
 what it is doing ("Reading 8 sample stream(s)", "Reading example records: 300 of 837", "Checking 1,930 records", and
 every 5 s that it is still working), and a cancelled call, or one past its time, stops in the cover, the examples and
 the check (2026-12-07); with the `splitter` given, else the build's saved Data Splitter (`read_with`). `stream_ids` given are read

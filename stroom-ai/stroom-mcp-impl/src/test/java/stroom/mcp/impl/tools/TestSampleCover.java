@@ -167,7 +167,8 @@ class TestSampleCover {
         final SampleCover.Read read = SampleCover.over(List.of(state), List.of(7L), 2_000_000L, false, List.of(),
                 location -> true);
 
-        final SampleCover.Read cut = read.withExamplesCut(1);
+        // One of b's two examples left out: b keeps the other, so isn't named.
+        final SampleCover.Read cut = read.withExamplesCut(List.of(List.of(3L, 0L, 1L)));
 
         assertThat(read.said()).doesNotContainKey("examples_cut");
         assertThat(cut.said()).containsEntry("examples_cut", 1);
@@ -176,6 +177,69 @@ class TestSampleCover {
                                                               + "survey examples only; 1 of their example records "
                                                               + "not read (the catalogue's reading budget, 2 MB, "
                                                               + "holds no more examples)");
+        assertThat(cut.said()).doesNotContainKey("kinds_without_examples");
+    }
+
+    @Test
+    void examplesAreReadBreadthFirstTheRarestKindFirstInEachRound() {
+        // Decided by the user 2026-12-07: one example of every kind before a second of any, the rarest first, so
+        // the budget can't leave a rare kind with none while common kinds keep extras.
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        shapes.put("common", counted(500, List.of(1L, 2L, 3L)));
+        shapes.put("middling", counted(20, List.of(4L, 5L)));
+        shapes.put("rare-b", counted(1, List.of(9L)));
+        shapes.put("rare-a", counted(1, List.of(8L)));
+        shapes.put("held", counted(1, List.of(7L)));
+        final SampleCover.Read read = SampleCover.over(List.of(state("F", shapes)), List.of(7L), 2_000_000L, false,
+                List.of(), location -> true);
+
+        assertThat(read.examplesInOrder()).containsExactly(
+                // Round 1: the two rare kinds (by their keys), then middling, then common.
+                List.of(8L, 0L, 1L), List.of(9L, 0L, 1L), List.of(4L, 0L, 1L), List.of(1L, 0L, 1L),
+                // Round 2: a second of each kind that has one.
+                List.of(5L, 0L, 1L), List.of(2L, 0L, 1L),
+                // Round 3.
+                List.of(3L, 0L, 1L));
+    }
+
+    @Test
+    void kindsLeftWithNoExampleReadAreNamedTheRarestFirstAndTheRestCounted() {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        shapes.put("common", counted(500, List.of(1L, 2L)));
+        for (int i = 1; i <= 7; i++) {
+            shapes.put("kv:action=rare" + i, counted(i, List.of(10L + i)));
+        }
+        shapes.put("kv:" + "x".repeat(70), counted(100, List.of(30L)));
+        final SampleCover.Read read = SampleCover.over(List.of(state("F", shapes)), List.of(), 2_000_000L, false,
+                List.of(), location -> true);
+        final List<List<Long>> cut = new ArrayList<>(read.examplesInOrder());
+        // common keeps its first example; the others are all left out.
+        cut.remove(List.of(1L, 0L, 1L));
+
+        final Map<String, Object> said = read.withExamplesCut(cut).said();
+
+        assertThat(said).containsEntry("examples_cut", 9)
+                .containsEntry("kinds_without_examples", List.of("kv:action=rare1", "kv:action=rare2",
+                        "kv:action=rare3", "kv:action=rare4", "kv:action=rare5"));
+        assertThat((String) said.get("said")).isEqualTo("0 stream(s) read for 0 of the 9 kinds of event the survey "
+                                                        + "found; 9 rarer kind(s) read from their survey examples "
+                                                        + "only; 9 of their example records not read, leaving 8 "
+                                                        + "kind(s) with no example read: kv:action=rare1, "
+                                                        + "kv:action=rare2, kv:action=rare3, kv:action=rare4, "
+                                                        + "kv:action=rare5 and 3 more (the catalogue's reading "
+                                                        + "budget, 2 MB, holds no more examples)");
+    }
+
+    @Test
+    void aLongSignatureIsNamedCutShort() {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        shapes.put("kv:" + "x".repeat(70), counted(1, List.of(30L)));
+        final SampleCover.Read read = SampleCover.over(List.of(state("F", shapes)), List.of(), 2_000_000L, false,
+                List.of(), location -> true);
+
+        final Map<String, Object> said = read.withExamplesCut(read.examplesInOrder()).said();
+
+        assertThat(said).containsEntry("kinds_without_examples", List.of("kv:" + "x".repeat(57) + "..."));
     }
 
     @Test
@@ -336,6 +400,13 @@ class TestSampleCover {
         state.put("feed", feed);
         state.put("shapes", shapes);
         return state;
+    }
+
+    // A shape of so many records, with a location in each of the streams.
+    private static Map<String, Object> counted(final int count, final List<Long> located) {
+        final Map<String, Object> shape = shape(located, List.of());
+        shape.put("count", count);
+        return shape;
     }
 
     // A shape with a location in each of the streams, and an example in each of the others.

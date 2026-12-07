@@ -378,15 +378,16 @@ class CatalogueReading {
         if (cover == null || cover.examples().isEmpty()) {
             return new Covered(texts, cover);
         }
-        final SampleStreamTexts.Examples read = sampleStreamTexts.readExamples(cover.examples(), costs == null
-                ? Long.MAX_VALUE
-                : costs.budget(), progress);
+        final SampleStreamTexts.Examples read = sampleStreamTexts.readExamples(cover.examples(),
+                cover.examplesInOrder(), costs == null
+                        ? Long.MAX_VALUE
+                        : costs.budget(), progress);
         final SampleStreamTexts.Texts examples = read == null
                 ? null
                 : read.texts();
         final SampleCover.Read said = read == null || read.cut() == 0
                 ? cover
-                : cover.withExamplesCut(read.cut());
+                : cover.withExamplesCut(read.cutAt());
         if (examples == null || examples.texts().isEmpty() && examples.notes().isEmpty()) {
             return new Covered(texts, said);
         }
