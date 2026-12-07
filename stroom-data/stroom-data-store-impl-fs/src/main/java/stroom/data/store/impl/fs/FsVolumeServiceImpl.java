@@ -221,13 +221,26 @@ public class FsVolumeServiceImpl implements FsVolumeService {
                 : fsVolume.copy().awsIdentity(null).build();
     }
 
-    // A volume is used as the processing user, so the user saving it must be able to use its
-    // stored credential. Checked only when the credential is new to the volume, so a user without
-    // Use on it can still change the volume's other settings.
     // The volume is used as the processing user, so whoever chooses where its credential is sent
     // (the credential, role, bucket, endpoint and so on) must be able to use the credential.
     // Saving a volume with its identity and settings unchanged, e.g. to change its status,
     // needs no Use.
+    // An identity that could not be read is stored as one with no source, so the volume is refused
+    // rather than falling back to its settings' credentials or the server's own identity. The
+    // dialog shows it as no identity, so saving it unchanged would drop it and lift the refusal.
+    private static void checkKeepsUnreadableIdentity(final FsVolume fsVolume, final FsVolume existingFsVolume) {
+        final AwsIdentity existing = existingFsVolume.getAwsIdentity();
+        final AwsIdentity identity = fsVolume.getAwsIdentity();
+        if (existing != null
+            && existing.getSource() == null
+            && fsVolume.getVolumeType().isS3VolumeType()
+            && (identity == null || identity.getSource() == null)) {
+            throw new IllegalArgumentException("The AWS identity of volume " + existingFsVolume.getId()
+                                               + " could not be read. Choose its AWS identity again "
+                                               + "before saving it.");
+        }
+    }
+
     private void checkCanUseCredential(final FsVolume fsVolume, final FsVolume existingFsVolume) {
         final AwsIdentity identity = fsVolume.getAwsIdentity();
         if (credentialName(identity) != null
@@ -265,6 +278,7 @@ public class FsVolumeServiceImpl implements FsVolumeService {
             if (!Objects.equals(existingFsVolume.getVolumeGroupId(), withIdentity.getVolumeGroupId())) {
                 throw new IllegalStateException("Volume group id cannot be changed");
             }
+            checkKeepsUnreadableIdentity(withIdentity, existingFsVolume);
             checkCanUseCredential(withIdentity, existingFsVolume);
 
             final FsVolume result = fsVolumeDao.update(withIdentity.copy()

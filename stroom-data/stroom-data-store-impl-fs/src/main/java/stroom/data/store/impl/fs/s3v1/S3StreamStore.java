@@ -19,7 +19,6 @@ package stroom.data.store.impl.fs.s3v1;
 import stroom.aws.s3.client.S3Util;
 import stroom.aws.s3.impl.S3FileExtensions;
 import stroom.aws.s3.impl.S3Manager;
-import stroom.aws.s3.impl.S3ManagerFactory;
 import stroom.aws.s3.shared.S3Location;
 import stroom.cache.api.TemplateCache;
 import stroom.data.store.api.DataException;
@@ -94,7 +93,6 @@ public class S3StreamStore extends AbstractS3StreamStore {
     private final Set<TrackedSource> evictable = new HashSet<>();
     private final MetaService metaService;
     private final TemplateCache templateCache;
-    private final S3ManagerFactory s3ManagerFactory;
     private final S3VolumeClientKeys s3VolumeClientKeys;
     private final DataVolumeService dataVolumeService;
     private final FsMetaS3LocationDao fsMetaS3LocationDao;
@@ -104,14 +102,12 @@ public class S3StreamStore extends AbstractS3StreamStore {
     S3StreamStore(final TempDirProvider tempDirProvider,
                   final MetaService metaService,
                   final DataVolumeService dataVolumeService,
-                  final S3ManagerFactory s3ManagerFactory,
                   final S3VolumeClientKeys s3VolumeClientKeys,
                   final TemplateCache templateCache,
                   final FsMetaS3LocationDao fsMetaS3LocationDao) {
         super(templateCache);
         this.metaService = metaService;
         this.dataVolumeService = dataVolumeService;
-        this.s3ManagerFactory = s3ManagerFactory;
         this.s3VolumeClientKeys = s3VolumeClientKeys;
         this.templateCache = templateCache;
         this.fsMetaS3LocationDao = fsMetaS3LocationDao;
@@ -440,8 +436,8 @@ public class S3StreamStore extends AbstractS3StreamStore {
     }
 
     private S3Manager createS3Manager(final DataVolume dataVolume) {
-        // Checks the volume against the aws configuration and resolves its identity.
-        return s3ManagerFactory.createS3Manager(s3VolumeClientKeys.keyFor(dataVolume.volume()));
+        // Checks the volume against the aws configuration and resolves its identity when used.
+        return s3VolumeClientKeys.managerFor(dataVolume.volume());
     }
 
     public String createBucketName(final String bucketNamePattern,

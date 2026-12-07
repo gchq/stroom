@@ -25,6 +25,11 @@ import java.util.Optional;
 /// that cover the buckets they are in.
 public class ProxyS3ClientKeyService implements S3ClientKeyService {
 
+    /// Would find the S3 client key for a bucket, but Stroom-Proxy has none yet.
+    ///
+    /// @param regionName The AWS region of the bucket.
+    /// @param bucketName The name of the bucket.
+    /// @return Never returns.
     /// @throws UnsupportedOperationException Always.
     @Override
     public Optional<S3ClientKey> getS3ClientKey(final String regionName, final String bucketName) {

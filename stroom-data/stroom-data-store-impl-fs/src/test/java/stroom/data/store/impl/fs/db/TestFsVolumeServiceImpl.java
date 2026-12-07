@@ -296,6 +296,26 @@ class TestFsVolumeServiceImpl extends StroomUnitTest {
         assertThat(volumeService.fetch(created.getId()).getAwsIdentity()).isEqualTo(S3_KEY);
     }
 
+    /// An identity that could not be read refuses the volume. The dialog shows it as none, so saving
+    /// it unchanged must not drop it and lift the refusal.
+    @Test
+    void unreadableIdentityIsNotDroppedBySaving() {
+        final AwsIdentity unreadable = AwsIdentity.builder().build();
+        final FsVolume created = volumeService.create(s3Volume(unreadable));
+        final FsVolume statusOnly = volumeService.fetch(created.getId()).copy()
+                .status(VolumeUseStatus.INACTIVE)
+                .awsIdentity(null)
+                .build();
+
+        assertThatThrownBy(() -> volumeService.update(statusOnly))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("could not be read");
+        assertThat(volumeService.fetch(created.getId()).getAwsIdentity()).isEqualTo(unreadable);
+
+        final FsVolume chosenAgain = volumeService.update(statusOnly.copy().awsIdentity(S3_KEY).build());
+        assertThat(volumeService.fetch(chosenAgain.getId()).getAwsIdentity()).isEqualTo(S3_KEY);
+    }
+
     @Test
     void standardVolumeHasNoAwsIdentity() {
         final FsVolume standard = FsVolume.builder()

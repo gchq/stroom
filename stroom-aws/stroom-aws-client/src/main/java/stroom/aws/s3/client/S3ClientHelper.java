@@ -71,6 +71,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public class S3ClientHelper {
@@ -88,8 +90,11 @@ public class S3ClientHelper {
     public static final String STREAM_TYPE_TAG_KEY = "stream-type";
 
     private final S3ClientConfig s3ClientConfig;
-    private final S3ClientKey s3ClientKey;
     private final S3ClientPool s3ClientPool;
+    // Makes the key again when its stored credential changes, or null if the key is fixed.
+    private final Supplier<S3ClientKey> keySource;
+    // Null until the first AWS call when the key comes from keySource.
+    private volatile S3ClientKey s3ClientKey;
 
     /// Uses the credentials in the S3 client settings.
     ///
@@ -104,17 +109,61 @@ public class S3ClientHelper {
     /// @param clientPool  The pool of S3 clients.
     public S3ClientHelper(final S3ClientKey s3ClientKey,
                           final S3ClientPool clientPool) {
-        this.s3ClientKey = s3ClientKey;
+        this.s3ClientKey = Objects.requireNonNull(s3ClientKey);
         this.s3ClientConfig = s3ClientKey.getConfig();
+        this.s3ClientPool = clientPool;
+        this.keySource = null;
+    }
+
+    /// For settings whose AWS identity is resolved when needed. The key is made at the first AWS
+    /// call, so work that needs only the settings, such as deriving an object's location, resolves
+    /// nothing. If the identity's stored credential changes while this helper is in use, the key is
+    /// made again once and the call retried, so long-running work such as a stream being written
+    /// picks up the credential as it is now.
+    ///
+    /// @param s3ClientConfig The S3 client settings, which the keys must have.
+    /// @param keySource      Makes the key, resolving the identity.
+    /// @param clientPool     The pool of S3 clients.
+    public S3ClientHelper(final S3ClientConfig s3ClientConfig,
+                          final Supplier<S3ClientKey> keySource,
+                          final S3ClientPool clientPool) {
+        this.s3ClientConfig = Objects.requireNonNull(s3ClientConfig);
+        this.keySource = Objects.requireNonNull(keySource);
         this.s3ClientPool = clientPool;
     }
 
     private PooledClient<S3AsyncClient> getAsyncClient() {
-        return s3ClientPool.getPooledS3AsyncClient(s3ClientKey);
+        return withCurrentKey(s3ClientPool::getPooledS3AsyncClient);
     }
 
     private PooledClient<S3Client> getSyncClient() {
-        return s3ClientPool.getPooledS3Client(s3ClientKey);
+        return withCurrentKey(s3ClientPool::getPooledS3Client);
+    }
+
+    // Borrows with the current key. The pool refuses a stale key before any AWS call, so retrying
+    // with a key made again is safe.
+    private <R> R withCurrentKey(final Function<S3ClientKey, R> borrow) {
+        final S3ClientKey key = currentKey();
+        try {
+            return borrow.apply(key);
+        } catch (final StaleAwsIdentityException e) {
+            if (keySource == null) {
+                throw e;
+            }
+            LOGGER.debug("withCurrentKey() - credential changed, making the key again, key: {}", key);
+            final S3ClientKey newKey = keySource.get();
+            s3ClientKey = newKey;
+            return borrow.apply(newKey);
+        }
+    }
+
+    private S3ClientKey currentKey() {
+        S3ClientKey key = s3ClientKey;
+        if (key == null) {
+            key = keySource.get();
+            s3ClientKey = key;
+        }
+        return key;
     }
 
 //    /**
@@ -189,7 +238,7 @@ public class S3ClientHelper {
 
         final PutObjectResponse response;
         if (s3ClientConfig.isAsync()) {
-            response = s3ClientPool.getWithAsyncS3Client(s3ClientKey, s3AsyncClient -> {
+            response = withCurrentKey(currentKey -> s3ClientPool.getWithAsyncS3Client(currentKey, s3AsyncClient -> {
                 if (s3ClientConfig.isMultipart()) {
                     try (final S3TransferManager transferManager =
                             S3TransferManager.builder()
@@ -223,9 +272,9 @@ public class S3ClientHelper {
                         throw e;
                     }
                 }
-            });
+            }));
         } else {
-            response = s3ClientPool.getWithS3Client(s3ClientKey, s3Client -> {
+            response = withCurrentKey(currentKey -> s3ClientPool.getWithS3Client(currentKey, s3Client -> {
                 try {
                     LOGGER.debug(() -> LogUtil.message(
                             "tryUpload() - Putting Object (sync) - bucketName: {}, key: {}, source: {}, " +
@@ -252,7 +301,7 @@ public class S3ClientHelper {
                         throw e;
                     }
                 }
-            });
+            }));
         }
 
         logResponse("Uploaded: ", bucketName, key, response);

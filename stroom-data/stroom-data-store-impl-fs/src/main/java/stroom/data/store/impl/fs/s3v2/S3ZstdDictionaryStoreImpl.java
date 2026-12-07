@@ -18,7 +18,6 @@ package stroom.data.store.impl.fs.s3v2;
 
 
 import stroom.aws.s3.impl.S3Manager;
-import stroom.aws.s3.impl.S3ManagerFactory;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.data.store.impl.fs.S3VolumeClientKeys;
 import stroom.data.store.impl.fs.shared.DataVolume;
@@ -46,15 +45,12 @@ class S3ZstdDictionaryStoreImpl implements ZstdDictionaryStore {
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(S3ZstdDictionaryStoreImpl.class);
 
     private final S3StreamTypeExtensions s3StreamTypeExtensions;
-    private final S3ManagerFactory s3ManagerFactory;
     private final S3VolumeClientKeys s3VolumeClientKeys;
 
     @Inject
     public S3ZstdDictionaryStoreImpl(final S3StreamTypeExtensions s3StreamTypeExtensions,
-                                     final S3ManagerFactory s3ManagerFactory,
                                      final S3VolumeClientKeys s3VolumeClientKeys) {
         this.s3StreamTypeExtensions = s3StreamTypeExtensions;
-        this.s3ManagerFactory = s3ManagerFactory;
         this.s3VolumeClientKeys = s3VolumeClientKeys;
     }
 
@@ -67,8 +63,8 @@ class S3ZstdDictionaryStoreImpl implements ZstdDictionaryStore {
                 DataVolume::volume,
                 FsVolume::getS3ClientConfig);
         Objects.requireNonNull(s3ClientConfig, "Expecting s3ClientConfig to be non null");
-        // Checks the volume against the aws configuration and resolves its identity.
-        final S3Manager s3Manager = s3ManagerFactory.createS3Manager(s3VolumeClientKeys.keyFor(dataVolume.volume()));
+        // Checks the volume against the aws configuration and resolves its identity when used.
+        final S3Manager s3Manager = s3VolumeClientKeys.managerFor(dataVolume.volume());
         final Optional<ZstdDictionary> optDict = Optional.ofNullable(fetchByUuid(uuid, s3Manager, s3ClientConfig));
 
         LOGGER.debug("getZstdDictionary() - uuid: {}, dataVolume: {}, optDict: {}", uuid, dataVolume, optDict);

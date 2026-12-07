@@ -23,6 +23,8 @@ import stroom.aws.common.ResolvedAwsIdentity;
 import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.s3.client.S3ClientKey;
+import stroom.aws.s3.impl.S3Manager;
+import stroom.aws.s3.impl.S3ManagerFactory;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.data.store.impl.fs.shared.FsVolume;
 import stroom.util.logging.LambdaLogger;
@@ -38,22 +40,40 @@ import java.util.Objects;
 
 /// Makes the S3 client key of an S3 volume: checks its settings and AWS identity against the
 /// `aws` configuration and resolves the identity for background work, as volumes are used by no
-/// real user. Every read and write of a volume asks for a key, so a change to the configuration,
-/// the volume or its credential applies from the next one.
+/// real user. Every read and write of a volume asks for a key at its first AWS call, so a change
+/// to the configuration, the volume or its credential applies from the next one, and a change to
+/// the credential also reaches a stream that is open.
 public class S3VolumeClientKeys {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(S3VolumeClientKeys.class);
 
     private final AwsIdentityRules awsIdentityRules;
     private final AwsIdentityResolver awsIdentityResolver;
+    private final S3ManagerFactory s3ManagerFactory;
 
     /// @param awsIdentityRules    The rules from the `aws` configuration.
     /// @param awsIdentityResolver Resolves the volume's identity.
+    /// @param s3ManagerFactory    Makes the volume's S3 managers.
     @Inject
     public S3VolumeClientKeys(final AwsIdentityRules awsIdentityRules,
-                              final AwsIdentityResolver awsIdentityResolver) {
+                              final AwsIdentityResolver awsIdentityResolver,
+                              final S3ManagerFactory s3ManagerFactory) {
         this.awsIdentityRules = awsIdentityRules;
         this.awsIdentityResolver = awsIdentityResolver;
+        this.s3ManagerFactory = s3ManagerFactory;
+    }
+
+    /// Makes an S3 manager for a volume. The volume is checked and its identity resolved, as by
+    /// [#keyFor], at the manager's first AWS call, so deriving an object's location needs neither,
+    /// and again if the identity's stored credential changes while the manager is in use.
+    ///
+    /// @param volume An S3 volume.
+    /// @return The S3 manager.
+    public S3Manager managerFor(final FsVolume volume) {
+        Objects.requireNonNull(volume);
+        final S3ClientConfig config = Objects.requireNonNull(volume.getS3ClientConfig(),
+                () -> "S3 volume " + volume.getId() + " has no S3 client settings");
+        return s3ManagerFactory.createS3ManagerWithKeySource(config, () -> keyFor(volume));
     }
 
     /// @param volume An S3 volume.

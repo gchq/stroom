@@ -28,6 +28,8 @@ import stroom.util.string.TemplateUtil.ContextVariableResolver;
 
 import jakarta.inject.Inject;
 
+import java.util.function.Supplier;
+
 public class S3ManagerFactory {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(S3ManagerFactory.class);
@@ -74,6 +76,19 @@ public class S3ManagerFactory {
         LOGGER.debug("createS3Manager() - key: {}", key);
         final S3ClientHelper s3ClientHelper = new S3ClientHelper(key, s3ClientPool);
         return new S3Manager(key.getConfig(), s3ClientHelper, templateCache, contextVariableResolver);
+    }
+
+    /// Makes an S3 manager whose AWS identity is resolved at its first AWS call, and again if the
+    /// identity's stored credential changes while the manager is in use.
+    ///
+    /// @param s3ClientConfig The S3 client settings.
+    /// @param keySource      Makes the client key from the settings, resolving the identity.
+    /// @return The S3 manager.
+    public S3Manager createS3ManagerWithKeySource(final S3ClientConfig s3ClientConfig,
+                                                  final Supplier<S3ClientKey> keySource) {
+        LOGGER.debug("createS3Manager() - s3ClientConfig: {}", s3ClientConfig);
+        final S3ClientHelper s3ClientHelper = new S3ClientHelper(s3ClientConfig, keySource, s3ClientPool);
+        return new S3Manager(s3ClientConfig, s3ClientHelper, templateCache, contextVariableResolver);
     }
 
 //    public S3Manager createS3Manager(final DocRef s3ConfigRef) {
