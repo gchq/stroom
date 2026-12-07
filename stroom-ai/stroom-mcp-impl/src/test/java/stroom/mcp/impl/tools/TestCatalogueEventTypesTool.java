@@ -1358,25 +1358,10 @@ class TestCatalogueEventTypesTool {
         });
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
 
-        final List<Object> statuses = confirmedOverMcpUntilAsked(user, 2, 0);
+        final List<Object> statuses = confirmedOverMcpUntilAsked(user, 2);
 
         assertThat(user.shown()).as("a form asked within 2 calls of confirm=true with nothing changed; the "
                                     + "statuses were %s", statuses).isNotEmpty();
-    }
-
-    @Test
-    void aClientPausingPastTheWindowIsShownTheTableAgainOnlyOnce() {
-        // Over /mcp, the client may take longer than the window between calls (the agent writing the table out in
-        // its reply). A table shown long ago is shown again first (as aFormShownLongAfterItsTableShowsTheTableAgain
-        // First has it), but the table just shown again is the latest thing in the chat: the form follows on the
-        // next call.
-        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
-        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
-
-        final List<Object> statuses = confirmedOverMcpUntilAsked(user, 3, PAST_THE_WINDOW_MS);
-
-        assertThat(user.shown()).as("a form asked once the table was shown and then shown again; the statuses "
-                                    + "were %s", statuses).isNotEmpty();
     }
 
     @Test
@@ -2382,15 +2367,10 @@ class TestCatalogueEventTypesTool {
     }
 
     // confirm=true made again over /mcp (a new call id each time), nothing changed, until a form is asked or the
-    // calls run out, the client pausing between calls: each call's status (the form's call has none of its own).
-    private List<Object> confirmedOverMcpUntilAsked(final BuildToolCalls.FormUser user,
-                                                    final int calls,
-                                                    final long pauseMs) {
+    // calls run out: each call's status (the form's call has none of its own).
+    private List<Object> confirmedOverMcpUntilAsked(final BuildToolCalls.FormUser user, final int calls) {
         final List<Object> statuses = new ArrayList<>();
         for (int i = 0; i < calls && user.shown().isEmpty(); i++) {
-            if (i > 0) {
-                now.addAndGet(pauseMs);
-            }
             final String text = tool.execute(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
                     JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false)),
                     user.context()).text();

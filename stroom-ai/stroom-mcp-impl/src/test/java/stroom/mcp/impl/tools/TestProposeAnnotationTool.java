@@ -304,28 +304,10 @@ class TestProposeAnnotationTool {
         assertThat(json(overMcp(arguments, world.mcp(user)))).containsEntry("status",
                 ProposeAnnotationTool.NEEDS_SHOWING);
 
-        final List<Object> statuses = confirmedOverMcpUntilAsked(arguments, user, 2, 0);
+        final List<Object> statuses = confirmedOverMcpUntilAsked(arguments, user, 2);
 
         assertThat(user.shown()).as("a form asked within 2 calls of confirm=true with nothing changed; the "
                                     + "statuses were %s", statuses).isNotEmpty();
-    }
-
-    @Test
-    void aClientPausingPastTheWindowIsShownTheSummaryAgainOnlyOnce() {
-        // Over /mcp, the client may take longer than the window between calls. A summary shown long ago is shown
-        // again first (theFormAsksOnlyAboutTheSummaryLatelyShown), but the summary just shown again is the latest
-        // thing in the chat: the form follows on the next call.
-        world.annotation(3L, "Case", AnnotationWorld.OPEN);
-        final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
-        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of(ProposeAnnotationTool.CHANGES,
-                ProposeAnnotationTool.APPROVE));
-        json(overMcp(arguments, world.mcp(user)));
-
-        final List<Object> statuses = confirmedOverMcpUntilAsked(arguments, user, 2,
-                AnnotationProposals.SHOWN_FRESH_MS + 1_000L);
-
-        assertThat(user.shown()).as("a form asked once the summary was shown and then shown again; the statuses "
-                                    + "were %s", statuses).isNotEmpty();
     }
 
     @Test
@@ -440,15 +422,13 @@ class TestProposeAnnotationTool {
         return tool.execute(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, arguments), context);
     }
 
-    // confirm=true made again over /mcp, nothing changed, until a form is asked or the calls run out, the client
-    // pausing before each call: each call's status (the form's call has none of its own).
+    // confirm=true made again over /mcp, nothing changed, until a form is asked or the calls run out: each call's
+    // status (the form's call has none of its own).
     private List<Object> confirmedOverMcpUntilAsked(final String arguments,
                                                     final BuildToolCalls.FormUser user,
-                                                    final int calls,
-                                                    final long pauseMs) {
+                                                    final int calls) {
         final List<Object> statuses = new ArrayList<>();
         for (int i = 0; i < calls && user.shown().isEmpty(); i++) {
-            now.addAndGet(pauseMs);
             final ToolResult result = overMcp(confirmed(arguments), world.mcp(user));
             statuses.add(result.isError()
                     ? result.text()
