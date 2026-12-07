@@ -28,13 +28,11 @@ import stroom.query.api.Format;
 import stroom.query.api.QLVisSettings;
 import stroom.query.api.TableSettings;
 import stroom.query.api.token.AbstractToken;
-import stroom.query.api.token.FunctionGroup;
-import stroom.query.api.token.KeywordGroup;
 import stroom.query.api.token.TokenException;
-import stroom.query.api.token.TokenGroup;
-import stroom.query.api.token.TokenType;
 import stroom.query.language.DataSourceResolver;
 import stroom.query.language.VisualisationTokenConsumer;
+import stroom.query.language.VisualisationTokenConsumer.ShowClause;
+import stroom.query.language.VisualisationTokenConsumer.ShowParam;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
 import stroom.visualisation.shared.VisInput;
@@ -65,99 +63,36 @@ public class VisualisationTokenConsumerImpl implements VisualisationTokenConsume
     }
 
     @Override
-    public TableSettings processVis(final KeywordGroup keywordGroup,
+    public TableSettings processVis(final ShowClause show,
                                     final TableSettings parentTableSettings) {
         Objects.requireNonNull(parentTableSettings, "Null parent table settings");
 
-        final VisualisationDoc visualisationDoc;
-        final VisSettings visSettings;
-        final Controls controls;
-        final Map<String, String> visParameters;
-        final List<AbstractToken> children = keywordGroup.getChildren();
-
-        int childIndex = 0;
-
-        // Ignore AS due to deprecation.
-        if (!children.isEmpty()) {
-            if (TokenType.AS.equals(children.get(childIndex).getTokenType())) {
-                childIndex++;
-            }
-        }
-
         // Get visualisation by name.
-        final String visName;
-        if (children.size() > childIndex) {
-            final AbstractToken token = children.get(childIndex);
-            if (TokenType.isString(token)) {
-                visName = token.getUnescapedText();
-                visualisationDoc = loadVisualisation(token, visName);
-                childIndex++;
+        final String visName = show.name();
+        final VisualisationDoc visualisationDoc = loadVisualisation(show.nameToken(), visName);
 
-                // Get the vis structure.
-                if (!NullSafe.isBlankString(visualisationDoc.getSettings())) {
-                    visSettings = JsonUtil.readValue(visualisationDoc.getSettings(), VisSettings.class);
-                } else {
-                    visSettings = new VisSettings();
-                }
-                controls = new Controls(visSettings);
-
-                // Get visualisation parameters.
-                if (children.size() > childIndex) {
-                    final AbstractToken paramsToken = children.get(childIndex);
-                    if (TokenType.TOKEN_GROUP.equals(paramsToken.getTokenType())) {
-                        final TokenGroup tokenGroup = (TokenGroup) paramsToken;
-                        visParameters = getVisParameters(
-                                tokenGroup.getChildren(),
-                                visName,
-                                controls,
-                                parentTableSettings);
-                        checkRequiredInputs(paramsToken, visName, controls, visParameters);
-                        childIndex++;
-                    } else {
-                        throw new TokenException(paramsToken, "Expected visualisation parameters in brackets");
-                    }
-                } else {
-                    throw new TokenException(keywordGroup, "Expected visualisation parameters in brackets");
-                }
-
-            } else if (TokenType.FUNCTION_GROUP.equals(token.getTokenType())) {
-                final FunctionGroup functionGroup = (FunctionGroup) token;
-                // Be forgiving of missing space and treat resulting function as vis spec.
-                visName = functionGroup.getName();
-                visualisationDoc = loadVisualisation(token, visName);
-                childIndex++;
-
-                // Get the vis structure.
-                if (!NullSafe.isBlankString(visualisationDoc.getSettings())) {
-                    visSettings = JsonUtil.readValue(visualisationDoc.getSettings(), VisSettings.class);
-                } else {
-                    visSettings = new VisSettings();
-                }
-                controls = new Controls(visSettings);
-
-                // Get visualisation parameters.
-                visParameters = getVisParameters(
-                        functionGroup.getChildren(),
-                        visName,
-                        controls,
-                        parentTableSettings);
-                checkRequiredInputs(functionGroup, visName, controls, visParameters);
-
-            } else {
-                throw new TokenException(token, "Expected visualisation name");
-            }
+        // Get the vis structure.
+        final VisSettings visSettings;
+        if (!NullSafe.isBlankString(visualisationDoc.getSettings())) {
+            visSettings = JsonUtil.readValue(visualisationDoc.getSettings(), VisSettings.class);
         } else {
-            throw new TokenException(keywordGroup, "Expected visualisation name");
+            visSettings = new VisSettings();
         }
+        final Controls controls = new Controls(visSettings);
+
+        // Get visualisation parameters.
+        if (show.params() == null) {
+            throw new TokenException(show.token(), "Expected visualisation parameters in brackets");
+        }
+        final Map<String, String> visParameters = getVisParameters(
+                show.params(),
+                visName,
+                controls,
+                parentTableSettings);
+        checkRequiredInputs(show.token(), visName, controls, visParameters);
 
         // TODO : Add 'AS' naming behaviour, see gh-4150
 
-        // Check we don't have any more tokens.
-        if (children.size() > childIndex) {
-            throw new TokenException(children.get(childIndex), "Unexpected token");
-        }
-
-        // Add final field if we have one.
         return mapVisSettingsToTableSettings(
                 visualisationDoc,
                 visSettings,
@@ -183,7 +118,7 @@ public class VisualisationTokenConsumerImpl implements VisualisationTokenConsume
         return visualisationDoc;
     }
 
-    private Map<String, String> getVisParameters(final List<AbstractToken> children,
+    private Map<String, String> getVisParameters(final List<ShowParam> showParams,
                                                  final String visName,
                                                  final Controls controls,
                                                  final TableSettings parentTableSettings) {
@@ -194,24 +129,16 @@ public class VisualisationTokenConsumerImpl implements VisualisationTokenConsume
                 .collect(Collectors.toMap(Column::getName, Function.identity()));
 
         final Map<String, String> params = new HashMap<>();
-        for (int i = 0; i < children.size(); i++) {
-            AbstractToken t = children.get(i);
-            final String controlId;
-            final String controlValue;
-
-            // Get param name.
-            if (!TokenType.isString(t)) {
-                throw new TokenException(t, "Expected string token");
-            }
-            controlId = t.getUnescapedText();
+        for (final ShowParam param : showParams) {
+            final String controlId = param.id();
             if (params.containsKey(controlId)) {
-                throw new TokenException(t, "Duplicate parameter found");
+                throw new TokenException(param.idToken(), "Duplicate parameter found");
             }
 
             // Validate that the vis parameter is expected.
             final Control control = controls.getControl(controlId);
             if (control == null) {
-                throw new TokenException(t,
+                throw new TokenException(param.idToken(),
                         "Unknown visualisation control id '" +
                         controlId +
                         "' found for '" +
@@ -219,64 +146,27 @@ public class VisualisationTokenConsumerImpl implements VisualisationTokenConsume
                         "'");
             }
 
-            // Get equals.
-            i++;
-            if (i < children.size()) {
-                t = children.get(i);
-                if (!TokenType.EQUALS.equals(t.getTokenType())) {
-                    throw new TokenException(t, "Expected equals");
+            if (param.column()) {
+                final String columnName = param.value();
+
+                // Validate the column name.
+                final Column column = columnMap.get(columnName);
+                if (column == null) {
+                    throw new TokenException(param.valueToken(), "Unable to find selected column: " + columnName);
                 }
-            } else {
-                throw new TokenException(t, "Expected equals");
-            }
 
-            // Get column.
-            i++;
-            if (i < children.size()) {
-                t = children.get(i);
-                if (TokenType.STRING.equals(t.getTokenType()) || TokenType.PARAM.equals(t.getTokenType())) {
-                    final String columnName = t.getUnescapedText();
-
-                    // Validate the column name.
-                    final Column column = columnMap.get(columnName);
-                    if (column == null) {
-                        throw new TokenException(t, "Unable to find selected column: " + columnName);
-                    }
-
-                    // And that the column's type is one the visualisation's input takes
-                    final VisInput input = controls.getInput(controlId);
-                    final Format.Type columnType = NullSafe.get(column.getFormat(), Format::getType);
-                    if (input != null && !input.accepts(columnType)) {
-                        throw new TokenException(t, "Column '" + columnName + "' is "
-                                                    + columnType.getDisplayValue().toLowerCase(Locale.ROOT)
-                                                    + " but '" + inputName(input) + "' of '" + visName
-                                                    + "' takes " + typeNames(input));
-                    }
-
-                    controlValue = columnName;
-
-                } else if (TokenType.isString(t) || TokenType.NUMBER.equals(t.getTokenType())) {
-                    controlValue = t.getUnescapedText();
-
-                } else {
-                    throw new TokenException(t, "Expected column name or value");
-                }
-            } else {
-                throw new TokenException(t, "Expected column name or value");
-            }
-
-            // Strip comma if there is one.
-            i++;
-            if (i < children.size()) {
-                t = children.get(i);
-                if (!TokenType.COMMA.equals(t.getTokenType())) {
-                    throw new TokenException(t, "Expected comma");
+                // And that the column's type is one the visualisation's input takes
+                final VisInput input = controls.getInput(controlId);
+                final Format.Type columnType = NullSafe.get(column.getFormat(), Format::getType);
+                if (input != null && !input.accepts(columnType)) {
+                    throw new TokenException(param.valueToken(), "Column '" + columnName + "' is "
+                                                                 + columnType.getDisplayValue()
+                                                                         .toLowerCase(Locale.ROOT)
+                                                                 + " but '" + inputName(input) + "' of '"
+                                                                 + visName + "' takes " + typeNames(input));
                 }
             }
-
-            if (controlId != null && controlValue != null) {
-                params.put(controlId, controlValue);
-            }
+            params.put(controlId, param.value());
         }
         return params;
     }

@@ -25,6 +25,7 @@ import stroom.util.shared.NullSafe;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -286,6 +287,86 @@ public final class ParamUtil {
         }
 
         return sb.toString();
+    }
+
+    /// Writes each parameter in a StroomQL query as a call of `param()`, as in `param('feed')` for `${feed}`, so
+    /// that its value is a value however it is written, and is never read as part of the query. A parameter that has
+    /// no value is written as its default, in quotes, as `'Events'` for `${feed:-Events}`, so that each use has its
+    /// own default. One with neither is left as it is written, as it is the name of a field, as in `${Event Time}`.
+    /// A parameter with a value is always written as `param()`, even where a field of the same name is meant, so a
+    /// field whose name is that of a parameter is written with `${…}` only on a dashboard that doesn't give it.
+    ///
+    /// @param query       The text of the query.
+    /// @param paramValues The values of the parameters.
+    /// @param used        Is given the value of each parameter that is written as `param()`, by name, to be sent
+    ///                    with the query.
+    /// @return The text of the query, with the parameters that have values written as `param()`.
+    public static String replaceQueryParameters(final String query,
+                                                final ParamValues paramValues,
+                                                final Map<String, String> used) {
+        if (NullSafe.isBlankString(query)) {
+            return query;
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (final Token token : BasicTokeniser.parse(query)) {
+            if (TokenType.PARAM.equals(token.getTokenType())) {
+                String key = token.getUnescapedText();
+                String defaultValue = null;
+                final int defaultValueIndex = key.indexOf(DEFAULT_VALUE_SEPARATOR);
+                if (defaultValueIndex != -1) {
+                    defaultValue = key.substring(defaultValueIndex + 2);
+                    key = key.substring(0, defaultValueIndex);
+                }
+                final String paramValue = paramValues.getParamValue(key);
+                if (paramValue != null) {
+                    used.put(key, paramValue);
+                    sb.append("param(").append(quote(key)).append(")");
+                } else if (defaultValue != null) {
+                    sb.append(quote(defaultValue));
+                } else {
+                    sb.append(token.getText());
+                }
+            } else {
+                sb.append(token.getText());
+            }
+        }
+        return sb.toString();
+    }
+
+    // Text in single quotes, as StroomQL reads it.
+    private static String quote(final String text) {
+        final StringBuilder sb = new StringBuilder("'");
+        for (int i = 0; i < text.length(); i++) {
+            final char c = text.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '\'' -> sb.append("\\'");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                default -> sb.append(c);
+            }
+        }
+        return sb.append('\'').toString();
+    }
+
+    /// Gives the parameters with the values that were used for them, as by [#replaceQueryParameters], in place
+    /// of those of the same names, and after them those that the parameters didn't have.
+    ///
+    /// @param params The parameters.
+    /// @param values The values to give, by name.
+    /// @return The parameters with the values.
+    public static List<Param> withValues(final List<Param> params, final Map<String, String> values) {
+        final List<Param> result = new ArrayList<>();
+        final Map<String, String> remaining = new LinkedHashMap<>(values);
+        for (final Param param : NullSafe.list(params)) {
+            final String value = remaining.remove(param.getKey());
+            result.add(value == null
+                    ? param
+                    : new Param(param.getKey(), value));
+        }
+        remaining.forEach((key, value) -> result.add(new Param(key, value)));
+        return result;
     }
 
     public static boolean containsWhitespace(final String value) {

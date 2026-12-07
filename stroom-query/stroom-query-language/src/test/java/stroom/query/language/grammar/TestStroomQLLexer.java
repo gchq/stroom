@@ -76,7 +76,7 @@ class TestStroomQLLexer {
                 .filteredOn(token -> token.getChannel() == Token.DEFAULT_CHANNEL)
                 .extracting(Token::getType)
                 .containsExactly(StroomQLLexer.UNKNOWN, StroomQLLexer.NAME, StroomQLLexer.UNKNOWN,
-                        StroomQLLexer.UNKNOWN, StroomQLLexer.UNKNOWN, StroomQLLexer.NAME, StroomQLLexer.NAME,
+                        StroomQLLexer.UNKNOWN, StroomQLLexer.UNKNOWN, StroomQLLexer.EVAL, StroomQLLexer.NAME,
                         StroomQLLexer.EQUALS, StroomQLLexer.TEXT);
     }
 

@@ -130,8 +130,8 @@ class TestSearchRequestFactoryWindow {
         final TableSettings tableSettings = table("""
                 from events
                 window EventTime by 1d advance 1h offset -6h
-                eval Ends = windowEnd()
-                select windowStart() as Starts, Ends, count() as Events""");
+                eval ${Ends} = windowEnd()
+                select windowStart() as 'Starts', ${Ends}, count() as Events""");
 
         assertThat(column(tableSettings, "Starts").getExpression())
                 .isEqualTo("windowStart('window:1d|1h|-6h|Z')");
@@ -259,7 +259,7 @@ class TestSearchRequestFactoryWindow {
 
     @Test
     void windowFunctionNeedsAWindowClause() {
-        assertThatThrownBy(() -> table("from events select windowStart() as Starts"))
+        assertThatThrownBy(() -> table("from events select windowStart() as Start"))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("'windowStart' can only be used in a query that has a window clause");
     }

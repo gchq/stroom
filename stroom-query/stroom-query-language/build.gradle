@@ -50,7 +50,8 @@ dependencies {
     implementation project(':stroom-util')
     implementation project(':stroom-util-shared')
 
-    implementation libs.antlr4.runtime
+    // A query is read by the parser of this module, and its parts are given to those who use the module.
+    api libs.antlr4.runtime
     implementation libs.classgraph
     implementation libs.fast.infoset
     implementation libs.fastutil

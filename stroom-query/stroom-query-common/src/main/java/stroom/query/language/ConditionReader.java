@@ -1,0 +1,777 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.query.language;
+
+import stroom.docref.DocRef;
+import stroom.query.api.ExpressionItem;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.ExpressionUtil;
+import stroom.query.language.functions.ExpressionParser;
+import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.ParamFactory;
+import stroom.query.language.functions.ParamKeys;
+import stroom.query.language.functions.SourceText;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValDate;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValFloat;
+import stroom.query.language.functions.ValNull;
+import stroom.query.language.functions.ValPeriod;
+import stroom.query.language.functions.ValString;
+import stroom.query.language.grammar.StroomQLLexer;
+import stroom.query.language.grammar.StroomQLParser.AdditiveContext;
+import stroom.query.language.grammar.StroomQLParser.AndExpressionContext;
+import stroom.query.language.grammar.StroomQLParser.BetweenConditionContext;
+import stroom.query.language.grammar.StroomQLParser.BracketsPrimaryContext;
+import stroom.query.language.grammar.StroomQLParser.CompareConditionContext;
+import stroom.query.language.grammar.StroomQLParser.ComparisonContext;
+import stroom.query.language.grammar.StroomQLParser.ConditionContext;
+import stroom.query.language.grammar.StroomQLParser.ExpressionContext;
+import stroom.query.language.grammar.StroomQLParser.FunctionPrimaryContext;
+import stroom.query.language.grammar.StroomQLParser.InConditionContext;
+import stroom.query.language.grammar.StroomQLParser.InOperatorContext;
+import stroom.query.language.grammar.StroomQLParser.InValuesContext;
+import stroom.query.language.grammar.StroomQLParser.IsNullConditionContext;
+import stroom.query.language.grammar.StroomQLParser.LiteralPrimaryContext;
+import stroom.query.language.grammar.StroomQLParser.NameContext;
+import stroom.query.language.grammar.StroomQLParser.NamePrimaryContext;
+import stroom.query.language.grammar.StroomQLParser.NotExpressionContext;
+import stroom.query.language.grammar.StroomQLParser.OrExpressionContext;
+import stroom.query.language.grammar.StroomQLParser.PostfixContext;
+import stroom.query.language.grammar.StroomQLParser.PrimaryContext;
+import stroom.query.language.grammar.StroomQLParser.QualifiedNameContext;
+import stroom.query.language.grammar.StroomQLParser.QueryPrimaryContext;
+import stroom.query.language.grammar.StroomQLParser.UnaryContext;
+import stroom.query.language.token.TimeLiteral;
+
+import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.tree.ParseTree;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/// Reads the conditions of `where`, `filter` and `having` into the expression trees that queries are made of today,
+/// whose terms are a field, a condition and a value written as text.
+///
+/// A condition that is a field compared with a value is a term. The value is a literal, a parameter, as
+/// `param('Feed')`, or a date term, as `day() - 1w`, which is kept as it is written, to be worked out when the query
+/// runs. Any other condition, such as one with a text operator or a name on its right, can't be held by a term. In
+/// `filter` and `having` it is worked out in a hidden column, and the term tests that column for being true, as an
+/// expression on the left of a condition is worked out in a hidden column that the term tests. In `where`, which a
+/// data source works out, they are refused until the model of queries can hold them.
+final class ConditionReader {
+
+    /// The name of the function whose value is a parameter of the request.
+    static final String PARAM_FUNCTION = "param";
+    // The functions that give the current user, by name in lower case, with the key of the parameter that the
+    // search is given for each when it runs.
+    private static final Map<String, String> CURRENT_USER_KEYS = Map.of(
+            "currentuser", ParamKeys.CURRENT_USER,
+            "currentuseruuid", ParamKeys.CURRENT_USER_UUID,
+            "currentuserdisplayname", ParamKeys.CURRENT_USER_DISPLAY_NAME,
+            "currentusersubjectid", ParamKeys.CURRENT_USER_SUBJECT_ID,
+            "currentuserfullname", ParamKeys.CURRENT_USER_FULL_NAME);
+    // A function whose value changes each time it is worked out.
+    private static final String RANDOM_FUNCTION = "random";
+    /// The word that comes between `in` and the name of a dictionary.
+    static final String DICTIONARY = "dictionary";
+    // The value of a term that tests a hidden column of a condition.
+    private static final String TRUE = "true";
+    // The largest exponent, either way, of a number in a condition, which is that of a double.
+    private static final int MAX_NUMBER_EXPONENT = 308;
+
+    private final SourceText source;
+    private final stroom.query.language.functions.ExpressionContext expressionContext;
+    private final Map<String, String> paramMap;
+    private final Function<String, DocRef> dictionaryResolver;
+
+    /// @param source             The text of the query.
+    /// @param expressionContext  The context, with the time zone of the query, that date terms are checked in.
+    /// @param paramMap           The parameters of the request, by name.
+    /// @param dictionaryResolver Finds a dictionary by its name, or says why it can't.
+    ConditionReader(final SourceText source,
+                    final stroom.query.language.functions.ExpressionContext expressionContext,
+                    final Map<String, String> paramMap,
+                    final Function<String, DocRef> dictionaryResolver) {
+        this.source = source;
+        this.expressionContext = expressionContext;
+        this.paramMap = paramMap;
+        this.dictionaryResolver = dictionaryResolver;
+    }
+
+    /// Reads the conditions of a clause.
+    ///
+    /// @param parts   The conditions, which are joined by `and`.
+    /// @param clause  The clause, as `where`, for what is said of a condition it can't have.
+    /// @param columns What makes the hidden columns of conditions that a term can't hold, or null if the clause
+    ///                can't have them.
+    /// @return The expression tree.
+    ExpressionOperator read(final List<? extends ParserRuleContext> parts,
+                            final String clause,
+                            final Columns columns) {
+        final List<ExpressionItem> items = new ArrayList<>(parts.size());
+        for (final ParserRuleContext part : parts) {
+            items.add(item(part, clause, columns));
+        }
+        final ExpressionOperator operator = items.size() == 1
+                                            && items.getFirst() instanceof final ExpressionOperator only
+                ? only
+                : ExpressionOperator.builder().children(items).build();
+        return ExpressionUtil.simplify(operator);
+    }
+
+    // A condition, or conditions joined by and, or and not.
+    private ExpressionItem item(final ParserRuleContext ctx, final String clause, final Columns columns) {
+        return switch (ctx) {
+            case final ExpressionContext expression -> item(expression.orExpression(), clause, columns);
+            case final OrExpressionContext or -> or.andExpression().size() == 1
+                    ? item(or.andExpression().getFirst(), clause, columns)
+                    : operator(Op.OR, or.andExpression(), clause, columns);
+            case final AndExpressionContext and -> and.notExpression().size() == 1
+                    ? item(and.notExpression().getFirst(), clause, columns)
+                    : operator(Op.AND, and.notExpression(), clause, columns);
+            case final NotExpressionContext not -> not.NOT() != null
+                    ? ExpressionOperator.builder().op(Op.NOT).addItem(item(not.notExpression(), clause, columns))
+                            .build()
+                    : item(not.comparison(), clause, columns);
+            case final ComparisonContext comparison -> comparison(comparison, clause, columns);
+            default -> throw new IllegalStateException("Unexpected part of a condition: " + ctx.getClass());
+        };
+    }
+
+    private ExpressionOperator operator(final Op op,
+                                        final List<? extends ParserRuleContext> parts,
+                                        final String clause,
+                                        final Columns columns) {
+        final ExpressionOperator.Builder builder = ExpressionOperator.builder().op(op);
+        parts.forEach(part -> builder.addItem(item(part, clause, columns)));
+        return builder.build();
+    }
+
+    private ExpressionItem comparison(final ComparisonContext ctx, final String clause, final Columns columns) {
+        if (ctx.condition().isEmpty()
+            && single(ctx.additive()) instanceof final BracketsPrimaryContext brackets) {
+            // Conditions in brackets.
+            return item(brackets.expression(), clause, columns);
+        }
+        // Old queries named a field in quotes, which would now be text that is compared with a value.
+        if (ctx.condition().size() == 1 && isText(ctx.additive())) {
+            throw source.refuse(ctx.additive(), quotedTextMessage(source.text(ctx.additive())));
+        }
+        final ExpressionItem term = ctx.condition().size() == 1
+                ? term(ctx, clause, columns)
+                : null;
+        if (term != null) {
+            return term;
+        }
+        if (columns == null) {
+            // Any mistake in the condition is said first, and only then that the clause can't have it.
+            new ExpressionParser(new ParamFactory(Map.of())).parse(expressionContext, new FieldIndex(), source, ctx);
+            throw source.refuse(ctx, clause + " can't yet have this condition, as it isn't a field compared with "
+                                     + "a value. filter can have it, after eval, and having can, after grouping");
+        }
+        return ExpressionTerm.builder()
+                .field(columns.add(ctx))
+                .condition(Condition.EQUALS)
+                .value(TRUE)
+                .build();
+    }
+
+    // The term of a field compared with a value, or null if the condition is not one. In filter and having, the
+    // field may be an expression, which a hidden column holds.
+    private ExpressionItem term(final ComparisonContext ctx, final String clause, final Columns columns) {
+        final AdditiveContext left = ctx.additive();
+        final String name = fieldName(left);
+        final Supplier<String> field;
+        if (name != null) {
+            field = () -> {
+                if (columns != null) {
+                    columns.named(name);
+                }
+                return name;
+            };
+        } else if (columns != null && !hasQuery(left)) {
+            field = () -> columns.add(left);
+        } else {
+            return null;
+        }
+        final ConditionContext condition = ctx.condition().getFirst();
+        return switch (condition) {
+            case final CompareConditionContext compare -> compare(field, compare, clause);
+            case final BetweenConditionContext between -> between(field, between, clause);
+            case final InConditionContext in -> in(field, in, clause);
+            case final IsNullConditionContext isNull -> ExpressionTerm.builder()
+                    .field(field.get())
+                    .condition(isNull.NOT() != null
+                            ? Condition.IS_NOT_NULL
+                            : Condition.IS_NULL)
+                    .build();
+            default -> null;
+        };
+    }
+
+    private ExpressionTerm compare(final Supplier<String> field,
+                                   final CompareConditionContext ctx,
+                                   final String clause) {
+        final Condition condition = switch (ctx.comparisonOperator().getStart().getType()) {
+            case StroomQLLexer.EQUALS, StroomQLLexer.DOUBLE_EQUALS -> Condition.EQUALS;
+            case StroomQLLexer.NOT_EQUALS -> Condition.NOT_EQUALS;
+            case StroomQLLexer.LESS -> Condition.LESS_THAN;
+            case StroomQLLexer.LESS_EQUAL -> Condition.LESS_THAN_OR_EQUAL_TO;
+            case StroomQLLexer.GREATER -> Condition.GREATER_THAN;
+            case StroomQLLexer.GREATER_EQUAL -> Condition.GREATER_THAN_OR_EQUAL_TO;
+            default -> null;
+        };
+        if (condition == null) {
+            return null;
+        }
+        final String value = value(ctx.additive(), clause);
+        return value == null
+                ? null
+                : ExpressionTerm.builder().field(field.get()).condition(condition).value(value).build();
+    }
+
+    private ExpressionItem between(final Supplier<String> field,
+                                   final BetweenConditionContext ctx,
+                                   final String clause) {
+        final String from = listValue(ctx.additive(0), clause, false);
+        final String to = listValue(ctx.additive(1), clause, false);
+        if (from == null || to == null) {
+            return null;
+        }
+        return not(ctx.NOT() != null, ExpressionTerm.builder()
+                .field(field.get())
+                .condition(Condition.BETWEEN)
+                .value(from + ", " + to)
+                .build());
+    }
+
+    private ExpressionItem in(final Supplier<String> field, final InConditionContext ctx, final String clause) {
+        final InOperatorContext operator = ctx.inOperator();
+        // in~ ignores case, which a term can't say.
+        if (operator.IN() == null && operator.BANG_IN() == null) {
+            return null;
+        }
+        final boolean negated = operator.NOT() != null || operator.BANG_IN() != null;
+        final InValuesContext values = ctx.inValues();
+        if (values.query() != null) {
+            throw source.refuse(values, ExpressionParser.BRACKETED_QUERY_MESSAGE);
+        } else if (values.NAME() != null) {
+            final DocRef dictionary = dictionary(values);
+            return not(negated, ExpressionTerm.builder()
+                    .field(field.get())
+                    .condition(Condition.IN_DICTIONARY)
+                    .docRef(dictionary)
+                    .build());
+        } else if (values.LEFT_PAREN() == null) {
+            return null;
+        }
+        final List<String> texts = new ArrayList<>(values.expression().size());
+        for (final ExpressionContext value : values.expression()) {
+            final AdditiveContext additive = additive(value);
+            final String text = additive == null
+                    ? null
+                    : listValue(additive, clause, true);
+            if (text == null) {
+                return null;
+            }
+            texts.add(text);
+        }
+        return not(negated, ExpressionTerm.builder()
+                .field(field.get())
+                .condition(Condition.IN)
+                .value(String.join(", ", texts))
+                .build());
+    }
+
+    // A term, or not the term.
+    private static ExpressionItem not(final boolean negated, final ExpressionTerm term) {
+        return negated
+                ? ExpressionOperator.builder().op(Op.NOT).addItem(term).build()
+                : term;
+    }
+
+    private DocRef dictionary(final InValuesContext ctx) {
+        if (!DICTIONARY.equalsIgnoreCase(ctx.NAME().getText())) {
+            throw source.refuse(ctx.NAME().getSymbol(), "Expected the values of in in brackets, as in x in ('a', "
+                                                        + "'b'), or a dictionary, as in x in dictionary Words");
+        }
+        final String name = ctx.name() != null
+                ? name(ctx.name())
+                : ExpressionParser.quotedText(source, ctx.getStop());
+        try {
+            return dictionaryResolver.apply(name.trim());
+        } catch (final RuntimeException e) {
+            throw source.refuse(ctx, e.getMessage());
+        }
+    }
+
+    // A value of between or in. Their values are written as text with commas between them, so text can't have a
+    // comma, nor text of in a space, as some sources split them there too. A parameter is left as it is, as it may
+    // be a list.
+    private String listValue(final AdditiveContext ctx, final String clause, final boolean in) {
+        final String value = value(ctx, clause);
+        if (value == null || isParam(ctx) || !isTextValue(ctx)) {
+            return value;
+        }
+        if (in && (value.isEmpty() || value.contains(",") || value.chars().anyMatch(Character::isWhitespace))) {
+            throw source.refuse(ctx, "Text in the values of in can't yet be empty, or have a comma or a space");
+        } else if (!in && value.contains(",")) {
+            throw source.refuse(ctx, "Text in a value of between can't yet have a comma");
+        }
+        return value;
+    }
+
+    // The text of a value, or null if it is not one, as when it names a field.
+    private String value(final AdditiveContext ctx, final String clause) {
+        if (isParam(ctx)) {
+            return param((FunctionPrimaryContext) single(ctx));
+        }
+        final String currentUserKey = currentUserKey(ctx);
+        if (currentUserKey != null) {
+            // The search is given the current user as a parameter when it runs, which the term names. Filter and
+            // having work it out for each row, in a hidden column.
+            return "where".equals(clause)
+                    ? "${" + currentUserKey + "}"
+                    : null;
+        }
+        final String name = fieldName(ctx);
+        if (name != null) {
+            if ("where".equals(clause)) {
+                throw source.refuse(ctx, "'" + source.text(ctx) + "' is a name, and where can't yet compare a "
+                                         + "field with another. Text is written in quotes, as '" + name + "'");
+            }
+            return null;
+        }
+        if (!isConstant(ctx)) {
+            return null;
+        }
+        // A number is read as it is written, as a double can't hold every number that a field can.
+        final String number = number(ctx);
+        if (number != null) {
+            return number;
+        } else if (hasAggregate(ctx)) {
+            return null;
+        }
+        // A function such as concat() leaves out a null, so a parameter with no value would quietly change the
+        // value.
+        final String missing = missingParam(ctx);
+        if (missing != null) {
+            throw source.refuse(ctx, "The value uses the parameter '" + missing + "', which has no value");
+        }
+        final Val value = ExpressionParser.evaluateConstant(expressionContext, source, ctx, paramMap);
+        // A date term is worked out again when the query runs, without the parameters, so one that uses a parameter
+        // is written as its value.
+        final boolean usesParam = usesParam(ctx);
+        return switch (value) {
+            case final ValString text -> text.toString();
+            case final ValBoolean bool -> bool.toString();
+            case final ValDate ignored when usesParam -> value.toString();
+            case final ValDateTime ignored when usesParam -> value.toString();
+            case final ValDate ignored -> date(ctx);
+            case final ValDateTime ignored -> date(ctx);
+            case final ValDuration duration -> duration(ctx, duration);
+            case final ValPeriod period -> period(ctx, period);
+            case final ValNull ignored when usesParam -> throw source.refuse(ctx, "The value is null, as a parameter "
+                                                                                + "that it uses has no value");
+            case final ValNull ignored -> throw source.refuse(ctx, "Nothing is equal to null, nor less or more. A "
+                                                                   + "field with no value is found by is null, as "
+                                                                   + "in x is null");
+            case final ValErr error -> throw source.refuse(ctx, error.getMessage());
+            case final ValDouble ignored -> decimal(ctx, value.toDouble(), Double.toString(value.toDouble()));
+            // A float is written with its own digits, as 0.1 and not 0.10000000149011612.
+            case final ValFloat ignored -> decimal(ctx, value.toDouble(),
+                    Float.toString(value.toDouble().floatValue()));
+            default -> value.toString();
+        };
+    }
+
+    // A number that is worked out, written out in full, as not every field can read one with an exponent.
+    private String decimal(final AdditiveContext ctx, final double number, final String digits) {
+        if (!Double.isFinite(number)) {
+            throw source.refuse(ctx, "The value is not a number that can be compared with a field, as it is too "
+                                     + "large or is not a number at all");
+        } else if (number == 0) {
+            return "0";
+        }
+        return new BigDecimal(digits).stripTrailingZeros().toPlainString();
+    }
+
+    // The key of the parameter of the current user that a value is, as currentUser() is, or null if it is not one.
+    private static String currentUserKey(final AdditiveContext ctx) {
+        return single(ctx) instanceof final FunctionPrimaryContext function && function.expression().isEmpty()
+                ? CURRENT_USER_KEYS.get(function.functionName().getText().toLowerCase(Locale.ROOT))
+                : null;
+    }
+
+    // A duration, written in units as the sources read one, as in 1h30m. Sources compare whole milliseconds.
+    private String duration(final AdditiveContext ctx, final ValDuration duration) {
+        if (duration.getNanoOfMilli() != 0) {
+            throw source.refuse(ctx, "A duration with a part of a millisecond can't be compared with a field");
+        }
+        return TimeLiteral.formatCompound(duration.toDuration());
+    }
+
+    // A period of days, written as days, which the sources read as 24 hours each. One of months or years can't be
+    // written so that a source reads it.
+    private String period(final AdditiveContext ctx, final ValPeriod period) {
+        if (!period.hasOnlyDays()) {
+            throw source.refuse(ctx, "A period of months or years can't yet be compared with a field. Write a "
+                                     + "duration, as in 30d");
+        }
+        return period.getDays() + "d";
+    }
+
+    // The name of a parameter that a part of an expression gives to param() and that has no value, or null if
+    // there is none.
+    private String missingParam(final ParseTree tree) {
+        if (tree instanceof final FunctionPrimaryContext function
+            && PARAM_FUNCTION.equalsIgnoreCase(function.functionName().getText())
+            && function.expression().size() == 1) {
+            final AdditiveContext arg = additive(function.expression().getFirst());
+            if (arg != null && isText(arg)) {
+                final String key = ExpressionParser.quotedText(source, arg.getStart());
+                return paramMap.containsKey(key)
+                        ? null
+                        : key;
+            }
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            final String missing = missingParam(tree.getChild(i));
+            if (missing != null) {
+                return missing;
+            }
+        }
+        return null;
+    }
+
+    // Whether a part of an expression has param() in it.
+    private static boolean usesParam(final ParseTree tree) {
+        if (tree instanceof final FunctionPrimaryContext function
+            && PARAM_FUNCTION.equalsIgnoreCase(function.functionName().getText())) {
+            return true;
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            if (usesParam(tree.getChild(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isParam(final AdditiveContext ctx) {
+        return single(ctx) instanceof final FunctionPrimaryContext function
+               && PARAM_FUNCTION.equalsIgnoreCase(function.functionName().getText());
+    }
+
+    // Whether a value, which is a constant, is text, as written in quotes or worked out, as by concat().
+    private boolean isTextValue(final AdditiveContext ctx) {
+        return isText(ctx)
+               || (number(ctx) == null
+                   && ExpressionParser.evaluateConstant(expressionContext, source, ctx, paramMap) instanceof ValString);
+    }
+
+    // A date term, which is kept as it is written, so that `now()` is the time that the query runs.
+    private String date(final AdditiveContext ctx) {
+        ExpressionParser.parseDateTerm(expressionContext, source, ctx);
+        return source.text(ctx);
+    }
+
+    private String param(final FunctionPrimaryContext ctx) {
+        if (ctx.expression().size() != 1) {
+            throw source.refuse(ctx, "Expected the name of one parameter, as in param('Feed')");
+        }
+        final AdditiveContext arg = additive(ctx.expression().getFirst());
+        final String name = arg == null
+                ? null
+                : fieldName(arg);
+        final String key;
+        if (name != null) {
+            key = name;
+        } else if (arg != null && isText(arg)) {
+            key = ExpressionParser.quotedText(source, arg.getStart());
+        } else {
+            throw source.refuse(ctx.expression().getFirst(), "Expected the name of a parameter, as in "
+                                                             + "param('Feed')");
+        }
+        final String value = paramMap.get(key);
+        if (value == null) {
+            throw source.refuse(ctx, "The value uses the parameter '" + key + "', which has no value");
+        }
+        return value;
+    }
+
+    // A number, written out in full, as not every field can read one with an exponent, or null if it is not a
+    // number that is written as it is, with or without a sign.
+    private String number(final AdditiveContext ctx) {
+        final UnaryContext unary = singleUnary(ctx);
+        if (unary == null) {
+            return null;
+        }
+        String sign = "";
+        UnaryContext inner = unary;
+        if (inner.MINUS() != null || inner.PLUS() != null) {
+            sign = inner.MINUS() != null
+                    ? "-"
+                    : "+";
+            inner = inner.unary();
+            if (inner.MINUS() != null || inner.PLUS() != null) {
+                return null;
+            }
+        }
+        if (!(primary(inner) instanceof final LiteralPrimaryContext literal)) {
+            return null;
+        }
+        final Token token = literal.literal().getStart();
+        if (token.getType() != StroomQLLexer.LONG && token.getType() != StroomQLLexer.DOUBLE) {
+            return null;
+        }
+        final String text = token.getText().replace("_", "");
+        if (text.startsWith("0x") || text.startsWith("0X")) {
+            // A long that is too large is said by the parser of expressions.
+            final Val value = ExpressionParser.evaluateConstant(expressionContext, source, literal, paramMap);
+            return sign + value;
+        }
+        if (!text.toLowerCase(Locale.ROOT).contains("e")) {
+            return sign + text;
+        }
+        final BigDecimal number;
+        try {
+            number = new BigDecimal(text);
+        } catch (final NumberFormatException e) {
+            throw source.refuse(literal, "Number is out of range. Put it in quotes if it is text");
+        }
+        if (number.signum() == 0) {
+            return "0";
+        }
+        // Check the size before writing the number out, as its digits could be many.
+        final long exponent = (long) number.precision() - number.scale() - 1;
+        if (Math.abs(exponent) > MAX_NUMBER_EXPONENT || Double.isInfinite(number.doubleValue())) {
+            throw source.refuse(literal, "Number is out of range. Put it in quotes if it is text");
+        }
+        return sign + number.toPlainString();
+    }
+
+    /// Whether a comparison is one of equality, written `=` or, as Kusto writes it, `==`.
+    ///
+    /// @param compare The comparison.
+    /// @return True if it is `=` or `==`.
+    static boolean isEquals(final CompareConditionContext compare) {
+        final int type = compare.comparisonOperator().getStart().getType();
+        return type == StroomQLLexer.EQUALS || type == StroomQLLexer.DOUBLE_EQUALS;
+    }
+
+    /// Says that text in quotes is text and not a name, as old queries named fields in quotes.
+    ///
+    /// @param written The text as it is written, with its quotes.
+    /// @return The message.
+    static String quotedTextMessage(final String written) {
+        return written + " is text, as quotes only make a name after from, join, as and dictionary. A field whose "
+               + "name has a space or a symbol is written ${...}, as ${Event Time}";
+    }
+
+    /// Whether a part of an expression is only text in quotes.
+    ///
+    /// @param ctx The part.
+    /// @return True if it is a text literal and nothing else.
+    static boolean isText(final AdditiveContext ctx) {
+        return single(ctx) instanceof final LiteralPrimaryContext literal
+               && (literal.literal().TEXT() != null
+                   || literal.literal().TRIPLE_TEXT() != null
+                   || literal.literal().BAD_TEXT() != null);
+    }
+
+    // Whether a part of an expression names no field, so has the one value whatever the row.
+    private static boolean isConstant(final ParseTree tree) {
+        if (tree instanceof NamePrimaryContext || tree instanceof QueryPrimaryContext) {
+            return false;
+        } else if (tree instanceof final FunctionPrimaryContext function) {
+            // The current user is only known when the query runs, and random() changes each time.
+            final String functionName = function.functionName().getText().toLowerCase(Locale.ROOT);
+            if (CURRENT_USER_KEYS.containsKey(functionName) || RANDOM_FUNCTION.equals(functionName)) {
+                return false;
+            }
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            if (!isConstant(tree.getChild(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Whether a part of an expression that names no field has an aggregate, as in lag(count(), 1) * 2, which is
+    // worked out for each group, so is not a value.
+    private boolean hasAggregate(final AdditiveContext ctx) {
+        return new ExpressionParser(new ParamFactory(Map.of()))
+                .parse(expressionContext, new FieldIndex(), source, ctx)
+                .hasAggregate();
+    }
+
+    // Whether a part of an expression has a query in brackets, which is only read at the top of where.
+    private static boolean hasQuery(final ParseTree tree) {
+        if (tree instanceof QueryPrimaryContext || tree instanceof final InValuesContext in && in.query() != null) {
+            return true;
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            if (hasQuery(tree.getChild(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The name of a field, if that is all that a part of an expression is, as `UserId`, `hr.UserId` or
+    /// `${Event Time}`.
+    ///
+    /// @param ctx The part of an expression.
+    /// @return The name, or null if it is not one.
+    static String fieldName(final AdditiveContext ctx) {
+        return single(ctx) instanceof final NamePrimaryContext namePrimary
+                ? name(namePrimary.name())
+                : null;
+    }
+
+    /// The name that a name is written as, without the `${…}` of one that has a space or a symbol.
+    ///
+    /// @param ctx The name.
+    /// @return The name.
+    static String name(final NameContext ctx) {
+        final String text = ctx.getText();
+        return ctx.BRACED_NAME() != null
+                ? text.substring(2, text.length() - 1)
+                : text;
+    }
+
+    /// The name that the parts of a name are written as, with dots between them, as `hr.UserId`.
+    ///
+    /// @param parts The parts.
+    /// @return The name.
+    static String name(final List<NameContext> parts) {
+        final StringBuilder name = new StringBuilder();
+        for (final NameContext part : parts) {
+            if (!name.isEmpty()) {
+                name.append('.');
+            }
+            name.append(name(part));
+        }
+        return name.toString();
+    }
+
+    /// The name that a qualified name is written as, as `hr.UserId`.
+    ///
+    /// @param ctx The qualified name.
+    /// @return The name.
+    static String name(final QualifiedNameContext ctx) {
+        return name(ctx.name());
+    }
+
+    /// The part of an expression that is all of it, if it has no logic or condition, such as a value.
+    ///
+    /// @param ctx The expression.
+    /// @return The part, or null if the expression has logic or a condition.
+    static AdditiveContext additive(final ExpressionContext ctx) {
+        final OrExpressionContext or = ctx.orExpression();
+        if (or.andExpression().size() != 1) {
+            return null;
+        }
+        final AndExpressionContext and = or.andExpression().getFirst();
+        if (and.notExpression().size() != 1) {
+            return null;
+        }
+        final NotExpressionContext not = and.notExpression().getFirst();
+        if (not.NOT() != null || !not.comparison().condition().isEmpty()) {
+            return null;
+        }
+        return not.comparison().additive();
+    }
+
+    /// The conditions of an expression that are joined by `and` at its top, as `a = 1`, `b = 2` and `(c = 3 or
+    /// d = 4)` are in `a = 1 and b = 2 and (c = 3 or d = 4)`.
+    ///
+    /// @param ctx The expression.
+    /// @return The conditions, which are the expression alone if it has `or` at its top.
+    static List<ParserRuleContext> andParts(final ExpressionContext ctx) {
+        final OrExpressionContext or = ctx.orExpression();
+        if (or.andExpression().size() != 1) {
+            return List.of(ctx);
+        }
+        return List.copyOf(or.andExpression().getFirst().notExpression());
+    }
+
+    // The one unary of an additive with no operators.
+    private static UnaryContext singleUnary(final AdditiveContext ctx) {
+        if (ctx.multiplicative().size() != 1
+            || ctx.multiplicative().getFirst().power().size() != 1
+            || ctx.multiplicative().getFirst().power().getFirst().unary().size() != 1) {
+            return null;
+        }
+        return ctx.multiplicative().getFirst().power().getFirst().unary().getFirst();
+    }
+
+    /// The one primary of a part of an expression with no operators or signs, as a name, a literal or a function.
+    ///
+    /// @param ctx The part of an expression.
+    /// @return The primary, or null if it has an operator or a sign.
+    static PrimaryContext single(final AdditiveContext ctx) {
+        final UnaryContext unary = singleUnary(ctx);
+        return unary == null
+                ? null
+                : primary(unary);
+    }
+
+    private static PrimaryContext primary(final UnaryContext unary) {
+        final PostfixContext postfix = unary.postfix();
+        if (postfix == null || !postfix.expression().isEmpty()) {
+            return null;
+        }
+        return postfix.primary();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What makes the hidden columns of a clause, which are worked out for each row so that a term can test them,
+    /// and is told the names that its terms test.
+    interface Columns {
+
+        /// Adds a hidden column of an expression or a condition.
+        ///
+        /// @param expression The expression or condition.
+        /// @return The name of the column.
+        String add(ParserRuleContext expression);
+
+        /// Is told a name that a term tests.
+        ///
+        /// @param name The name.
+        void named(String name);
+    }
+}

@@ -84,7 +84,7 @@ class TestScheduledQueryAnalytics extends AbstractAnalyticsTest {
 
     private static final String QUERY = """
             from index_view
-            where UserId = user5
+            where UserId = 'user5'
             select StreamId, EventId, UserId""";
 
     private static final String RULE_DOCUMENTATION = "Internal notes that must not leave Stroom.";
@@ -95,7 +95,7 @@ class TestScheduledQueryAnalytics extends AbstractAnalyticsTest {
     void testWindowScheduledQuery() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 group by UserId
                 select windowStart() as Month, UserId, count() as Events""";
@@ -110,7 +110,7 @@ class TestScheduledQueryAnalytics extends AbstractAnalyticsTest {
     void testWindowCutShortIsNotJudged() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1000y
                 group by UserId
                 select windowStart() as Start, UserId, count() as Events""";
@@ -125,7 +125,7 @@ class TestScheduledQueryAnalytics extends AbstractAnalyticsTest {
     void testWindowLagReadsTheWindowBeforeTheTimeRange() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 eval Before = lag(count(), 1, 0)
                 group by UserId
@@ -148,7 +148,7 @@ class TestScheduledQueryAnalytics extends AbstractAnalyticsTest {
     void testWindowLimitAppliesToTheWindowsJudged() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 eval Before = lag(count(), 1, 0)
                 group by UserId
@@ -171,7 +171,7 @@ class TestScheduledQueryAnalytics extends AbstractAnalyticsTest {
     void testWindowThatEndsInTheTimeRangeIsJudged() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 group by UserId
                 select windowStart() as Month, UserId, count() as Events""";

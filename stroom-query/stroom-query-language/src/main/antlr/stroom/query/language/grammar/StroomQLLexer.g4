@@ -41,6 +41,23 @@ IS       : I S ;
 DISTINCT : D I S T I N C T ;
 FROM     : F R O M ;
 
+// The keywords of queries: the words that start clauses, and `by` and `as`. Words that only mean something in one
+// place, such as `asc`, `sql`, `within` and the kinds of join, are names, and the reader of the query checks them.
+WHERE  : W H E R E ;
+FILTER : F I L T E R ;
+EVAL   : E V A L ;
+SELECT : S E L E C T ;
+SORT   : S O R T ;
+GROUP  : G R O U P ;
+BY     : B Y ;
+HAVING : H A V I N G ;
+LIMIT  : L I M I T ;
+WINDOW : W I N D O W ;
+SHOW   : S H O W ;
+JOIN   : J O I N ;
+ON     : O N ;
+AS     : A S ;
+
 // The text operators. `_cs` and `~` are written with no space before them. `matches regex`, `starts with` and
 // `ends with` are two words, and Kusto's `startswith` and `endswith` one.
 LIKE          : L I K E ;
@@ -155,14 +172,18 @@ fragment F : [fF] ;
 fragment G : [gG] ;
 fragment H : [hH] ;
 fragment I : [iI] ;
+fragment J : [jJ] ;
 fragment K : [kK] ;
 fragment L : [lL] ;
 fragment M : [mM] ;
 fragment N : [nN] ;
 fragment O : [oO] ;
+fragment P : [pP] ;
 fragment R : [rR] ;
 fragment S : [sS] ;
 fragment T : [tT] ;
 fragment U : [uU] ;
+fragment V : [vV] ;
 fragment W : [wW] ;
 fragment X : [xX] ;
+fragment Y : [yY] ;

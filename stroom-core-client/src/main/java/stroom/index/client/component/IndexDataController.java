@@ -22,6 +22,7 @@ import stroom.index.shared.IndexFieldImpl;
 import stroom.index.shared.IndexResource;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.query.api.Column;
+import stroom.query.api.StroomQLNames;
 import stroom.query.api.datasource.FindFieldCriteria;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.api.token.QuotedStringUtil;
@@ -105,6 +106,8 @@ public class IndexDataController
         if (fields != null) {
             final List<String> storedFields = fields.stream()
                     .map(IndexField::getFldName)
+                    // A field whose name can't be written in a query is left out.
+                    .filter(StroomQLNames::canFormat)
                     .toList();
 
             if (!storedFields.isEmpty()) {
@@ -122,7 +125,7 @@ public class IndexDataController
                 }
 
                 sb.append(orderedFields.stream()
-                        .map(this::formatFieldName)
+                        .map(StroomQLNames::format)
                         .collect(Collectors.joining(", ")));
             }
         }
@@ -135,22 +138,12 @@ public class IndexDataController
             return Collections.emptyList();
         }
         return fields.stream()
+                .filter(field -> StroomQLNames.canFormat(field.getFldName()))
                 .map(field -> Column.builder()
                         .id(field.getFldName())
                         .name(field.getFldName())
-                        .expression(formatFieldName(field.getFldName()))
+                        .expression(StroomQLNames.format(field.getFldName()))
                         .build())
                 .collect(Collectors.toList());
-    }
-
-    private String formatFieldName(final String fieldName) {
-        if (fieldName == null) {
-            return "";
-        }
-        if (fieldName.matches("[a-zA-Z_][a-zA-Z0-9_]*")) {
-            return fieldName;
-        } else {
-            return "\"" + fieldName.replace("\"", "\"\"") + "\"";
-        }
     }
 }

@@ -18,6 +18,7 @@ package stroom.query.language;
 
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.Param;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.ResultRequest;
@@ -38,10 +39,11 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/// Expressions in the `having` clause of StroomQL, as parsed into a [SearchRequest].
+/// The hidden columns that [ConditionColumns] makes for the expressions in the `having` and `filter` clauses of
+/// StroomQL, as parsed into a [SearchRequest].
 ///
 /// Every data source has a date field `EventTime` and a text field `UserId`.
-class TestHavingExpressions {
+class TestConditionColumns {
 
     private final SearchRequestFactory factory = new SearchRequestFactory(
             (keywordGroup, parentTableSettings) -> null,
@@ -161,11 +163,12 @@ class TestHavingExpressions {
         assertThat(column(tableSettings, "having_1").getExpression())
                 .isEqualTo("count()>lag(count(), 1, 'window:1d|||Z')");
         assertThat(column(tableSettings, "having_2").getExpression()).isEqualTo("count()>=max(${Bytes})");
-        // There is no column called admin, so it is text.
+        // A word on the right is a name, whether or not there is a column called it. Text is in quotes.
+        assertThat(column(tableSettings, "having_3").getExpression()).isEqualTo("${UserId}!=${admin}");
         assertThat(tableSettings.getAggregateFilter().toString())
                 .contains("having_1 = true")
                 .contains("having_2 = true")
-                .contains("UserId != admin");
+                .contains("having_3 = true");
     }
 
     @Test
@@ -179,7 +182,7 @@ class TestHavingExpressions {
         assertThat(tableSettings.getAggregateFilter().toString()).contains("UserId = Events");
         assertThat(tableSettings.getColumns())
                 .extracting(Column::getName)
-                .noneMatch(name -> name.startsWith(HavingExpressions.NAME_PREFIX));
+                .noneMatch(name -> name.startsWith(ConditionColumns.HAVING_PREFIX));
     }
 
     @Test
@@ -209,7 +212,7 @@ class TestHavingExpressions {
 
         assertThat(tableSettings.getColumns())
                 .extracting(Column::getName)
-                .filteredOn(name -> name.startsWith(HavingExpressions.NAME_PREFIX))
+                .filteredOn(name -> name.startsWith(ConditionColumns.HAVING_PREFIX))
                 .containsExactly("having_1");
         assertThat(tableSettings.getAggregateFilter().toString())
                 .contains("having_1 > 3")
@@ -254,8 +257,9 @@ class TestHavingExpressions {
 
     @Test
     void anExpressionWithNoValueIsRefused() {
-        assertRefused("from events group by UserId having count() + 1 > select UserId", "Incomplete term");
-        assertRefused("from events group by UserId having count() + 1 in select UserId", "Incomplete term");
+        // The grammar of StroomQL finds the missing value, and says what select is.
+        assertRefused("from events group by UserId having count() + 1 > select UserId", "'select' is a keyword");
+        assertRefused("from events group by UserId having count() + 1 in select UserId", "'select' is a keyword");
     }
 
     private void assertRefused(final String stroomQl, final String message) {
@@ -290,7 +294,7 @@ class TestHavingExpressions {
         final SearchRequest in = new SearchRequest(
                 null,
                 new QueryKey("test"),
-                Query.builder().build(),
+                Query.builder().params(List.of(new Param("Most", "10"))).build(),
                 new ArrayList<ResultRequest>(0),
                 dateTimeSettings,
                 false);

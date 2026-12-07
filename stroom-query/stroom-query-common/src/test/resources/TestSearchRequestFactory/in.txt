@@ -1,17 +1,17 @@
 from 'Test Index'
-where UserId = user5 and Description = e0567
+where UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 and EventTime >= 2016-01-02T00:00:00.000Z
 select StreamId, EventId, EventTime, Status
 -----
 from 'Test Index'
-where UserId = user5 and Description = e0567
+where UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 and EventTime >= 2016-01-02T00:00:00.000Z
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status
 -----
 from 'Test Index'
-where UserId = user5 and Description = e0567
+where UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 and EventTime >= 2016-01-02T00:00:00.000Z
 eval UserId = upperCase(UserId)
@@ -37,17 +37,17 @@ where EventTime between 2022-05-05T00:00:00.000Z and 2023-05-05T00:00:00.000Z
 select StreamId
 -----
 from 'Test Index'
-where "my.name" = "foo bar"
+where ${my.name} = "foo bar"
 eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 -----
 from 'Test Index'
-where 'my.name' = 'foo bar'
+where ${my.name} = 'foo bar'
 eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 -----
@@ -63,22 +63,22 @@ from datasource
 where field=* and field='fred''
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval
 select UserId
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval UserId
 select UserId
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval UserId =
 select UserId
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval UserId = uCase(UserId)
 select UserId
 -----
@@ -144,16 +144,16 @@ eval test = if(bool, 1, 0)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id", test
 -----
 from 'Test Index'
-where not UserId = user5 and Description = e0567
+where not UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 or EventTime = 2016-01-02T00:00:00.000Z
 select StreamId, EventId, EventTime, Status
 -----
 from 'Test Index'
-where not UserId = user5 and Description = e0567
+where not UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 or EventTime = 2016-01-02T00:00:00.000Z
-and UserId = user10
+and UserId = 'user10'
 select StreamId, EventId, EventTime, Status
 -----
 from 'Test Index'
@@ -170,7 +170,7 @@ select z
 -----
 from 'Test Index'
 eval s = upperCase(${annotation:Status})
-select annotation:Status, s
+select ${annotation:Status}, s
 -----
 from 'Test Index'
 eval s = upperCase(annotation:Status)
@@ -178,3 +178,29 @@ select s
 -----
 from 'Test Index'
 select Matches, Like, Null
+-----
+from 'Test Index'
+select annotation:Status
+-----
+from 'Test Index'
+select ${Matches}, ${Like}, ${Null}
+-----
+from 'Test Index'
+where UserId = user5
+-----
+from 'Test Index'
+where 'my.name' = 'foo bar'
+-----
+from 'Test Index'
+where UserId not in ('a', 'b') and Size in (-1, 2) and Status is null and Count is not null
+-----
+from 'Test Index'
+where lowerCase(UserId) = 'a'
+-----
+from 'Test Index'
+filter lowerCase(UserId) = UserName and Count is not null
+select UserId
+-----
+from 'Test Index'
+sort UserId
+select UserId

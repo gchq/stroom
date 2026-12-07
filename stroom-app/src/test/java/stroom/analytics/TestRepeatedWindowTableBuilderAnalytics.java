@@ -74,7 +74,7 @@ class TestRepeatedWindowTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testWindowIsKeptUntilItIsJudged() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 group by UserId
                 having count() > 0

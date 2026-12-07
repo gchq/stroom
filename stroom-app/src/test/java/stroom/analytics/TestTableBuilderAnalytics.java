@@ -73,7 +73,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testHavingCount() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 eval count = count()
                 eval EventTime = floorYear(EventTime)
                 group by EventTime, UserId
@@ -86,7 +86,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testHavingEquals() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 eval count = count()
                 eval EventTime = floorYear(EventTime)
                 eval my_num = min(3)
@@ -103,7 +103,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testWindowCount() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 eval count = count()
                 group by UserId
@@ -122,7 +122,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testWindowHavingExpression() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 group by UserId
                 having count() > 0 and count() >= lag(count(), 1, 0) + 1
@@ -136,7 +136,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testWindowLag() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 eval before = lag(count(), 1, -1)
                 group by UserId
@@ -152,7 +152,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testWindowLead() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 eval after = lead(count(), 1, -1)
                 group by UserId
@@ -170,7 +170,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testWindowDetectionValuesAreNotDuplicated() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 window EventTime by 1M
                 eval before = lag(count(), 1, 0)
                 group by UserId
@@ -195,7 +195,7 @@ class TestTableBuilderAnalytics extends AbstractAnalyticsTest {
     void testLevelAndStatusIncludedInDetections() {
         final String query = """
                 from index_view
-                where UserId = user5
+                where UserId = 'user5'
                 eval count = count()
                 eval EventTime = floorYear(EventTime)
                 group by EventTime, UserId

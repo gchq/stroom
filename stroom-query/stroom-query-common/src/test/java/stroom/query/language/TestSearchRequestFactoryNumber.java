@@ -56,10 +56,17 @@ class TestSearchRequestFactoryNumber {
             "100, 100",
             "1.50, 1.50",
             // Text that is like a number is left alone.
-            "host:1e5, host:1e5",
-            "abc1e5, abc1e5",
             "'\"1e5\"', 1e5"})
     void value(final String input, final String expected) {
+        assertThat(where("Size = " + input)).isEqualTo("AND {Size = " + expected + "}");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "1e5-1, 99999",
+            "--1e5, 100000",
+            "2 * 3, 6"})
+    void valueWorkedOutFromNumbersIsItsResult(final String input, final String expected) {
         assertThat(where("Size = " + input)).isEqualTo("AND {Size = " + expected + "}");
     }
 
@@ -104,8 +111,9 @@ class TestSearchRequestFactoryNumber {
             "1e5-abc",
             "/a/1e5",
             "x%1e5",
-            "1e5-1",
-            "--1e5",
+            // A word is a name, and text is written in quotes.
+            "abc1e5",
+            "host:1e5",
             // An id that starts like a number has to be in quotes.
             "123e4567-e89b-12d3-a456-426614174000",
             "12345678-e89b-12d3-a456-426614174000"})

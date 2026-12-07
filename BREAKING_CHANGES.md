@@ -11,14 +11,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 * Date terms, such as `EventTime > day() - 1w`, and the ends of time ranges are read by the grammar of expressions,
   where they aren't a datetime that can be read as it is. In the terms of dashboards, processor filters, rules and
   API clients, and in time ranges, any expression of no fields that gives a datetime can be used, as in
-  `floorTime(now(), 1h)`. A StroomQL `where` clause still takes only the date functions it took before, until its
-  terms are read by the grammar too. A date is its midnight in the time zone of the query. These are refused:
+  `floorTime(now(), 1h)`, and so can a StroomQL `where` clause. A date is its midnight in the time zone of the
+  query. These are refused:
   * Milliseconds, as in `1719820800000`, and a number added to a datetime, as in `day() + 5000`. Write
     `fromEpoch(1719820800000, 'ms')`, or give the number a unit, as in `day() + 5000ms`.
   * A period and a duration in one literal, as in `now() - 1d2h`, and a literal of parts with spaces between them,
     as in `now() - 1d 2h`. Write `now() - 1d - 2h`.
-  * A datetime in quotes in a date term, as in `'2024-07-01T00:00:00Z'`. Take the quotes off. A StroomQL `where`
-    clause takes the quotes off for now, as it did before.
+  * A datetime in quotes in a date term, as in `'2024-07-01T00:00:00Z'`. Take the quotes off. In a StroomQL
+    `where` clause it is text, which the data source reads as it did before.
   * A time zone in brackets after a datetime, as in `2024-07-01T00:00:00Z[Europe/London]`. Write its offset.
 
   A period added to a datetime follows the calendar in the time zone of the query, even if the datetime is written
@@ -27,6 +27,47 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
   **Review date terms and time ranges** that are saved in dashboards, queries, processor filters and rules, and the
   terms that API clients send.
+
+* StroomQL queries are read by the grammar of StroomQL, the whole of each clause:
+  * In a condition of `where`, `filter` or `having`, a word or `${…}` on the right is a name, not text, so
+    `UserId = user5` is refused in `where`, which can't yet compare a field with another, with the reason. Text is
+    written in quotes, as `UserId = 'user5'`. In `filter` and `having` the name is the column of that name, where it
+    was text.
+  * Quotes make a name only after `from`, `join`, `as` and `dictionary`. Elsewhere quotes make text, so
+    `where 'my.name' = 'x'`, the same in `filter` and `having`, `select "Event Time"`,
+    `select "annotation:Status" as Status` and `eval "Total Bytes" = sum(Bytes)` are refused. Write `${my.name}`,
+    `${Event Time}`, `${annotation:Status}` and `${Total Bytes}`. A column of fixed text is written with a function,
+    as `select concat('x') as Label`.
+  * The words of the clauses, `from`, `join`, `on`, `where`, `eval`, `filter`, `window`, `group`, `by`, `having`,
+    `sort`, `limit`, `select`, `show` and `as`, are keywords, as well as those of expressions below, in any case. A
+    field with one of these names, and one whose name has a symbol other than a dot in it, is written in `${…}`
+    everywhere, as in `select ${Starts}, ${annotation:Status}`, where a name on its own in `select` needed none.
+  * `sort` without `by` is refused, where it was taken as `sort by`.
+  * A value of `in` that is empty, or has a comma or a space in it, is refused, as `in` can't yet tell it from two
+    values. The values of `between` can't have a comma.
+  * `= null` is refused. Write `is null`.
+  * A dashboard parameter in the query of an Embedded Query pane, as in `where Feed = ${feed}`, is sent as
+    `param('feed')`, so its value is always a value, whatever it holds, where it was pasted into the text of the
+    query. One that held a field's name, as in `select ${column}`, or a part of the query, as in `limit ${rows}`,
+    no longer does so. A parameter with no value is written as its default, in quotes. One with no value, and no
+    default, is still a field, as in `${Event Time}`, but one with a value is a value even where a field of its
+    name is meant, as before.
+  * A parameter with no value in a value of a condition, as `param('env')` in `Feed = param('env')` or
+    `Feed = concat(param('env'), '-EVENTS')`, is refused, where it was empty text or left out.
+  * `currentUser()` and the other functions of the current user, as the value of a condition of `where`, are the
+    user that runs the query, as in `UserId = currentUser()`, and in `filter` and `having` are worked out for each
+    row, as is `random()`. A value worked out from one of them, as `concat(currentUser(), '-admin')`, is refused
+    in `where`.
+  * A value worked out as a decimal, as `1e20 * 100`, is written out in full, where it was written with an
+    exponent.
+  * A period of months or years, as in `Elapsed > 1M`, is refused, as a field can't be compared with one. A
+    period of days is compared as that many 24-hour days, as before.
+  * `where` takes a field compared with a value. The value can be any expression of no fields, as in
+    `EventTime > floorTime(now(), 1h)` or `Size = 2 * 1024`. A condition of any other kind, such as
+    `lowerCase(UserId) = 'a'`, is refused in `where`, and is taken by `filter` and `having`, where it was refused.
+
+  **Review StroomQL queries and rules** for words that are values and are not in quotes, names in quotes, and fields
+  named with a keyword or a symbol.
 
 * Expressions are read by a new grammar, in `eval`, `select`, `having` and the columns of dashboards:
   * A whole number written in an expression is a long, so `1 + 2` is the long 3 and `typeOf(1 + 2)` is `long`, where
@@ -42,8 +83,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     `regex`, `contains`, `starts`, `ends`, `with`, `startswith`, `endswith` and `has`, in any case, are keywords, so a
     field with one of these names is written `${from}`, though `contains()` and `distinct()` are still functions.
     So is a field whose name has a symbol other than a dot in it, such as `${annotation:Status}`, in an expression,
-    where `upperCase(annotation:Status)` is now refused. A name on its own in `select` still needs no `${…}`, whatever
-    it is.
+    where `upperCase(annotation:Status)` is now refused, and in a StroomQL query, as below.
   * `contains(a, b)` ignores case, as the `contains` operator and Kusto's `contains` do. `contains(a, b)` and the text
     operators take text, so a constant that isn't text is refused, and a value of a row that isn't text is an error
     for the row.

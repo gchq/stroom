@@ -1,0 +1,402 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.query.language;
+
+import stroom.query.api.Column;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.Param;
+import stroom.query.api.Query;
+import stroom.query.api.QueryKey;
+import stroom.query.api.SearchRequest;
+import stroom.query.api.TableSettings;
+import stroom.query.api.token.TokenException;
+import stroom.query.language.functions.ExpressionContext;
+import stroom.security.mock.MockSecurityContext;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/// The conditions of where, filter and having, read by the grammar of StroomQL.
+class TestConditionReader {
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "UserId = 'a'                     | AND {UserId = a}",
+            "UserId != 'a'                    | AND {UserId != a}",
+            "Size >= 2                        | AND {Size >= 2}",
+            "UserId in ('a', 'b')             | AND {UserId in a, b}",
+            "UserId not in ('a', 'b')         | NOT {UserId in a, b}",
+            "UserId !in ('a', 'b')            | NOT {UserId in a, b}",
+            "Size between 1 and 5             | AND {Size between 1, 5}",
+            "Size not between 1 and 5         | NOT {Size between 1, 5}",
+            "UserId is null                   | AND {UserId is null}",
+            "UserId is not null               | AND {UserId is not null}",
+            "${Event Id} = 'a'                | AND {Event Id = a}",
+            "${select} = 'a'                  | AND {select = a}",
+            "not UserId = 'a'                 | NOT {UserId = a}",
+            "UserId = 'a' or UserId = 'b'     | OR {UserId = a, UserId = b}",
+            "UserId = 'a' and (Size = 1)      | AND {UserId = a, Size = 1}"})
+    void whereTerms(final String condition, final String expected) {
+        assertThat(where(condition)).isEqualTo(expected);
+    }
+
+    @Test
+    void inDictionary() {
+        assertThat(where("UserId in dictionary \"my_dictionary\""))
+                .isEqualTo("AND {UserId in dictionary my_dictionary}");
+    }
+
+    @Test
+    void dateTermIsKeptAsWritten() {
+        assertThat(where("EventTime > day() - 1d")).isEqualTo("AND {EventTime > day() - 1d}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "Elapsed > 1h            | AND {Elapsed > 1h}",
+            "Elapsed > 1h + 30m      | AND {Elapsed > 1h30m}",
+            "Elapsed > toDuration(1d) | AND {Elapsed > 1d}",
+            "Elapsed > 2d            | AND {Elapsed > 2d}",
+            "Elapsed > 1w            | AND {Elapsed > 7d}",
+            "Elapsed between 1h and 90m | AND {Elapsed between 1h, 1h30m}"})
+    void durationIsWrittenInUnits(final String condition, final String expected) {
+        assertThat(where(condition)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Elapsed > 1M", "Elapsed > 1y", "Elapsed > 1d + 1M"})
+    void periodOfMonthsIsRefused(final String condition) {
+        assertThatThrownBy(() -> where(condition))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("A period of months or years can't yet be compared with a field");
+    }
+
+    @Test
+    void dateIsATerm() {
+        assertThat(where("EventTime > 2024-07-03")).isEqualTo("AND {EventTime > 2024-07-03}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "Feed = param('env')                       | AND {Feed = PROD}",
+            "Feed = concat(param('env'), '-EVENTS')    | AND {Feed = PROD-EVENTS}",
+            "Feed = lowerCase(param('env'))            | AND {Feed = prod}",
+            "EventTime > parseDate(param('from'))      | AND {EventTime > 2024-07-01T09:00:00.000Z}",
+            "Feed in (param('list'))                   | AND {Feed in a, b}"})
+    void paramIsItsValueAnywhereInAValue(final String condition, final String expected) {
+        assertThat(whereWithParams(condition)).isEqualTo(expected);
+    }
+
+    @Test
+    void paramWithNoValueInAValueIsRefused() {
+        assertThatThrownBy(() -> whereWithParams("Feed = concat(param('none'), '-EVENTS')"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("The value uses the parameter 'none', which has no value");
+    }
+
+    @Test
+    void loneParamWithNoValueIsRefused() {
+        assertThatThrownBy(() -> whereWithParams("Feed = param('none')"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("The value uses the parameter 'none', which has no value");
+    }
+
+    @Test
+    void currentUserInWhereIsTheParameterTheSearchIsGiven() {
+        assertThat(where("UserId = currentUser()")).isEqualTo("AND {UserId = ${currentUser()}}");
+        assertThat(where("UserId = CurrentUserUuid()")).isEqualTo("AND {UserId = ${currentUserUuid()}}");
+    }
+
+    @Test
+    void currentUserInFilterIsWorkedOutForEachRow() {
+        final TableSettings table = table("from index_view filter UserId = currentUser() select UserId");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {filter_1 = true}");
+        assertThat(column(table, "filter_1").getExpression()).isEqualTo("${UserId}=currentUser()");
+    }
+
+    @Test
+    void randomInFilterIsWorkedOutForEachRow() {
+        final TableSettings table = table("from index_view filter Size > random() select UserId");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {filter_1 = true}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "Size > 1e20 * 100 | AND {Size > 10000000000000000000000}",
+            "Size > 1.5 * 2    | AND {Size > 3}",
+            "Size > 0.25 / 10  | AND {Size > 0.025}"})
+    void doubleWorkedOutIsWrittenInFull(final String condition, final String expected) {
+        assertThat(where(condition)).isEqualTo(expected);
+    }
+
+    @Test
+    void infiniteDoubleIsRefused() {
+        assertThatThrownBy(() -> where("Size > 1e308 * 10"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("The result is out of the range of a double");
+    }
+
+    @Test
+    void wildcardSelectCanNotHaveAName() {
+        assertThatThrownBy(() -> table("from index_view select ${Event*} as Events"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("can't be given a name with as");
+    }
+
+    @Test
+    void valueWorkedOutFromConstantsIsItsResult() {
+        assertThat(where("UserId = concat('a', 'b')")).isEqualTo("AND {UserId = ab}");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "UserId = user5        | 'user5' is a name, and where can't yet compare a field with another",
+            "UserId = ${Other}     | '${Other}' is a name, and where can't yet compare a field with another",
+            "'UserId' = 'a'        | 'UserId' is text, as quotes only make a name after from, join, as",
+            "lowerCase(UserId) = 'a' | where can't yet have this condition",
+            "UserId = null         | Nothing is equal to null",
+            "UserId in ('a b')     | Text in the values of in can't yet be empty, or have a comma or a space",
+            "UserId in ('a,b')     | Text in the values of in can't yet be empty, or have a comma or a space",
+            "UserId in ('')        | Text in the values of in can't yet be empty, or have a comma or a space",
+            "UserId between 'a,b' and 'c' | Text in a value of between can't yet have a comma",
+            "UserId in 'a'         | the values of in are written in brackets",
+            "UserId in (concat('a', ', b')) | Text in the values of in can't yet be empty, or have a comma or a space",
+            "UserId in (concat('a', ' b'))  | Text in the values of in can't yet be empty, or have a comma or a space",
+            "UserId between concat('a', ',') and 'c' | Text in a value of between can't yet have a comma",
+            "UserId = param()      | Expected the name of one parameter"})
+    void whereRefuses(final String condition, final String message) {
+        assertThatThrownBy(() -> where(condition))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
+    }
+
+    @Test
+    void filterComparesAColumnWithAValue() {
+        final TableSettings table = table("from index_view filter UserId = 'a' select UserId");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {UserId = a}");
+    }
+
+    @Test
+    void filterExpressionOnTheLeftIsAHiddenColumn() {
+        final TableSettings table = table("from index_view filter lowerCase(UserId) = 'a' select UserId");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {filter_1 = a}");
+        final Column column = column(table, "filter_1");
+        assertThat(column.getExpression()).isEqualTo("lowerCase(${UserId})");
+        assertThat(column.isVisible()).isFalse();
+    }
+
+    @Test
+    void filterNameOnTheRightMakesTheConditionAHiddenColumn() {
+        final TableSettings table = table("from index_view filter UserId = UserName select UserId");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {filter_1 = true}");
+        assertThat(column(table, "filter_1").getExpression()).isEqualTo("${UserId}=${UserName}");
+    }
+
+    @Test
+    void filterUsesOneColumnForTheSameExpression() {
+        final TableSettings table = table("""
+                from index_view
+                filter lowerCase(UserId) = 'a' or lowerCase(UserId) = 'b'
+                select UserId""");
+        assertThat(table.getValueFilter().toString()).isEqualTo("OR {filter_1 = a, filter_1 = b}");
+        assertThat(table.getColumns())
+                .extracting(Column::getName)
+                .filteredOn(name -> name.startsWith(ConditionColumns.FILTER_PREFIX))
+                .containsExactly("filter_1");
+    }
+
+    @Test
+    void filterOnAFieldThatIsNotSelectedHasAHiddenColumn() {
+        final TableSettings table = table("from index_view filter Count is not null select UserId");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {Count is not null}");
+        final Column column = column(table, "Count");
+        assertThat(column.getExpression()).isEqualTo("${Count}");
+        assertThat(column.isVisible()).isFalse();
+    }
+
+    @Test
+    void expressionsThatDifferOnlyBySpacesAreTwoColumns() {
+        final TableSettings table = table("""
+                from index_view
+                filter if(not Done, 1, 0) = 1 and if(notDone, 1, 0) = 1
+                select UserId""");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {filter_1 = 1, filter_2 = 1}");
+    }
+
+    @Test
+    void expressionsWrittenWithOtherSpacesAreOneColumn() {
+        final TableSettings table = table("""
+                from index_view
+                filter lowerCase( UserId ) = 'a' or lowerCase(UserId /* the user */) = 'b'
+                select UserId""");
+        assertThat(table.getValueFilter().toString()).isEqualTo("OR {filter_1 = a, filter_1 = b}");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "from index_view filter 'UserId' = 'a' select UserId",
+            "from index_view group by UserId having \"UserId\" = 'a' select UserId"})
+    void quotedNameOnTheLeftIsRefusedInEveryClause(final String query) {
+        assertThatThrownBy(() -> table(query))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("is text, as quotes only make a name");
+    }
+
+    @Test
+    void quotedNameSelectedIsRefused() {
+        assertThatThrownBy(() -> table("from index_view select \"Event Time\", UserId"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("\"Event Time\" is text, as quotes only make a name")
+                .hasMessageContaining("${Event Time}");
+    }
+
+    @Test
+    void quotedNameSelectedWithANameIsRefused() {
+        assertThatThrownBy(() -> table("from index_view select \"annotation:Status\" as Status"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("\"annotation:Status\" is text, as quotes only make a name")
+                .hasMessageContaining("A column of fixed text is written with a function, as concat('text')");
+    }
+
+    @Test
+    void fixedTextIsSelectedWithAFunction() {
+        final TableSettings table = table("from index_view select concat('x') as Label");
+        assertThat(column(table, "Label").getExpression()).isEqualTo("concat('x')");
+    }
+
+    @Test
+    void filterCanNotHaveAnAggregate() {
+        assertThatThrownBy(() -> table("from index_view filter count() > 1 select UserId"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("filter is worked out for each row, before any grouping");
+    }
+
+    @Test
+    void columnCanNotHaveTheNameOfAFilterColumn() {
+        assertThatThrownBy(() -> table("""
+                from index_view
+                filter lowerCase(UserId) = 'a'
+                select UserId as filter_1"""))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("uses the name 'filter_1', so a column can't be called it");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "from index_view select UserId where UserId = 'a' | Unexpected token WHERE after SELECT",
+            "where UserId = 'a' select UserId                 | Required token FROM before WHERE",
+            "from index_view sort UserId select UserId        | 'UserId' is not expected here",
+            "from index_view select UserId sql 'x'            | Unexpected token SQL after SELECT",
+            "from index_view where UserId = 'a' sql 'x'       | Unexpected token SQL after WHERE",
+            "from index_view join t on UserId = t.U sql 'x'   | A sql clause must come straight after the data source",
+            "from index_view bob 'x' select UserId            | 'bob 'x'' is not expected here",
+            "from index_view select from                      | 'from' is a keyword"})
+    void clausesAreChecked(final String query, final String message) {
+        assertThatThrownBy(() -> create(query))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining(message);
+    }
+
+    @Test
+    void evalNameInQuotesIsRefused() {
+        assertThatThrownBy(() -> table("from index_view eval \"Total Bytes\" = sum(Bytes) select UserId"))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("Total Bytes");
+    }
+
+    @Test
+    void evalNameInBracesIsTaken() {
+        final TableSettings table = table("from index_view eval ${Total Bytes} = sum(Bytes) select ${Total Bytes}");
+        assertThat(table.getColumns().getFirst().getExpression()).isEqualTo("sum(${Bytes})");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"join", "on", "starts", "ends", "like", "in", "is"})
+    void reservedWordIsANameInBraces(final String word) {
+        final TableSettings table = table("from index_view select ${" + word + "}");
+        assertThat(table.getColumns().getFirst().getExpression()).isEqualTo("${" + word + "}");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"join", "on", "starts", "ends", "like", "in", "is"})
+    void reservedWordIsNotABareName(final String word) {
+        assertThatThrownBy(() -> table("from index_view select " + word))
+                .isInstanceOf(TokenException.class);
+    }
+
+    private String whereWithParams(final String condition) {
+        return create("from index_view where " + condition + " select UserId",
+                List.of(new Param("env", "PROD"), new Param("from", "2024-07-01T09:00:00Z"), new Param("list", "a, b")))
+                .getQuery()
+                .getExpression()
+                .toString();
+    }
+
+    private String where(final String condition) {
+        return create("from index_view where " + condition + " select UserId")
+                .getQuery()
+                .getExpression()
+                .toString();
+    }
+
+    private TableSettings table(final String query) {
+        return create(query).getResultRequests().getFirst().getMappings().getFirst();
+    }
+
+    private static Column column(final TableSettings table, final String name) {
+        final List<Column> columns = table.getColumns()
+                .stream()
+                .filter(column -> name.equals(column.getName()))
+                .toList();
+        assertThat(columns).hasSize(1);
+        return columns.getFirst();
+    }
+
+    private SearchRequest create(final String query) {
+        return create(query, List.of());
+    }
+
+    private SearchRequest create(final String query, final List<Param> params) {
+        final DateTimeSettings dateTimeSettings = DateTimeSettings.builder().referenceTime(0L).build();
+        final SearchRequest in = new SearchRequest(
+                null,
+                new QueryKey("test"),
+                Query.builder().params(params).build(),
+                new ArrayList<>(0),
+                dateTimeSettings,
+                false);
+        final ExpressionContext expressionContext = ExpressionContext
+                .builder()
+                .dateTimeSettings(dateTimeSettings)
+                .maxStringLength(100)
+                .build();
+        return new SearchRequestFactory(
+                (keywordGroup, parentTableSettings) -> null,
+                MockDataSourceResolver.getInstance(),
+                () -> criteria -> null,
+                MockSecurityContext.getInstance())
+                .create(query, in, expressionContext);
+    }
+}

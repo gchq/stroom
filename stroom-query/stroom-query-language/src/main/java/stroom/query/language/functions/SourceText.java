@@ -25,6 +25,7 @@ import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.Parser;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.Token;
@@ -36,7 +37,7 @@ import java.util.regex.Pattern;
 /// The text of a piece of StroomQL, which may be part of a longer text, such as an expression of a query, with the
 /// parser that reads it. A mistake is reported as a [TokenException] at the place in the longer text that it is, in
 /// words of stroom-query-language/docs/types-and-comparisons.md, rather than in those of ANTLR.
-final class SourceText {
+public final class SourceText {
 
     private static final Pattern WORD = Pattern.compile("[\\p{L}_][\\p{L}\\p{Nd}_]*");
     private static final Set<Integer> LITERALS = Set.of(
@@ -61,11 +62,19 @@ final class SourceText {
         this.text = new String(chars, start, end - start);
     }
 
+    /// Makes the source text of the whole of a text, such as a query.
+    ///
+    /// @param text The text.
+    /// @return The source text.
+    public static SourceText of(final String text) {
+        return new SourceText(text.toCharArray(), 0, text.length());
+    }
+
     /// Makes a parser of the text, which throws a [TokenException] at the first mistake.
     ///
     /// @return The parser.
     /// @throws TokenException If a literal has a letter or digit straight after it.
-    StroomQLParser parser() {
+    public StroomQLParser parser() {
         final StroomQLLexer lexer = new StroomQLLexer(CharStreams.fromString(text));
         lexer.removeErrorListeners();
         final CommonTokenStream tokens = new CommonTokenStream(lexer);
@@ -82,8 +91,53 @@ final class SourceText {
     /// @param token   The token.
     /// @param message Why it is refused.
     /// @return The exception to throw.
-    TokenException refuse(final Token token, final String message) {
+    public TokenException refuse(final Token token, final String message) {
         return refuse(token, message, null);
+    }
+
+    /// Refuses what is written in a part of the text that the parser has read.
+    ///
+    /// @param ctx     The part.
+    /// @param message Why it is refused.
+    /// @return The exception to throw.
+    public TokenException refuse(final ParserRuleContext ctx, final String message) {
+        return refuse(ctx.getStart(), stop(ctx), message, null);
+    }
+
+    /// Makes a token that spans a part of the text that the parser has read, so that something said of it, such as
+    /// a mistake that is found later, is at its place in the text.
+    ///
+    /// @param ctx The part.
+    /// @return The token.
+    public stroom.query.api.token.Token token(final ParserRuleContext ctx) {
+        return span(ctx.getStart(), stop(ctx));
+    }
+
+    /// Makes a token that spans a token that the parser has read.
+    ///
+    /// @param token The token.
+    /// @return The token of the text.
+    public stroom.query.api.token.Token token(final Token token) {
+        return span(token, token);
+    }
+
+    /// Gets a part of the text that the parser has read as it is written, with its spaces and comments.
+    ///
+    /// @param ctx The part.
+    /// @return The text.
+    public String text(final ParserRuleContext ctx) {
+        final Token stop = stop(ctx);
+        if (ctx.getStart().getType() == Token.EOF || stop.getStopIndex() < ctx.getStart().getStartIndex()) {
+            return "";
+        }
+        return text.substring(toCharIndex(ctx.getStart().getStartIndex()), toCharIndex(stop.getStopIndex() + 1));
+    }
+
+    // The last token of a part, which ANTLR leaves null if the part is empty.
+    private static Token stop(final ParserRuleContext ctx) {
+        return ctx.getStop() != null
+                ? ctx.getStop()
+                : ctx.getStart();
     }
 
     /// Refuses what is written at a token, for a reason that has an exception of its own.
@@ -92,12 +146,21 @@ final class SourceText {
     /// @param message Why it is refused.
     /// @param cause   The exception that says why, or null.
     /// @return The exception to throw.
-    TokenException refuse(final Token token, final String message, final Throwable cause) {
+    public TokenException refuse(final Token token, final String message, final Throwable cause) {
         return refuse(token, token, message, cause);
     }
 
     // Refuses what is written from one token to another.
     private TokenException refuse(final Token first, final Token token, final String message, final Throwable cause) {
+        final TokenException exception = new TokenException(span(first, token), message);
+        if (cause != null) {
+            exception.initCause(cause);
+        }
+        return exception;
+    }
+
+    // The text from one token to another, as a token of the longer text.
+    private stroom.query.api.token.Token span(final Token first, final Token token) {
         final int last = Math.max(text.length() - 1, 0);
         final int from = first.getType() == Token.EOF
                 ? last
@@ -105,12 +168,7 @@ final class SourceText {
         final int to = token.getType() == Token.EOF
                 ? last
                 : Math.max(from, Math.min(toCharIndex(token.getStopIndex() + 1) - 1, last));
-        final TokenException exception = new TokenException(new stroom.query.api.token.Token(
-                TokenType.UNKNOWN, chars, start + from, start + to), message);
-        if (cause != null) {
-            exception.initCause(cause);
-        }
-        return exception;
+        return new stroom.query.api.token.Token(TokenType.UNKNOWN, chars, start + from, start + to);
     }
 
     // ANTLR counts code points, and the text is counted in chars.

@@ -1,5 +1,5 @@
 from 'Test Index'
-where UserId = user5 and Description = e0567
+where UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 and EventTime >= 2016-01-02T00:00:00.000Z
 select StreamId, EventId, EventTime, Status
@@ -17,26 +17,20 @@ select StreamId, EventId, EventTime, Status
     "expression" : {
       "type" : "operator",
       "children" : [ {
-        "type" : "operator",
-        "children" : [ {
-          "type" : "operator",
-          "children" : [ {
-            "type" : "term",
-            "field" : "UserId",
-            "condition" : "EQUALS",
-            "value" : "user5"
-          }, {
-            "type" : "term",
-            "field" : "Description",
-            "condition" : "EQUALS",
-            "value" : "e0567"
-          } ]
-        }, {
-          "type" : "term",
-          "field" : "EventTime",
-          "condition" : "LESS_THAN_OR_EQUAL_TO",
-          "value" : "2000-01-01T00:00:00.000Z"
-        } ]
+        "type" : "term",
+        "field" : "UserId",
+        "condition" : "EQUALS",
+        "value" : "user5"
+      }, {
+        "type" : "term",
+        "field" : "Description",
+        "condition" : "EQUALS",
+        "value" : "e0567"
+      }, {
+        "type" : "term",
+        "field" : "EventTime",
+        "condition" : "LESS_THAN_OR_EQUAL_TO",
+        "value" : "2000-01-01T00:00:00.000Z"
       }, {
         "type" : "term",
         "field" : "EventTime",
@@ -117,7 +111,7 @@ select StreamId, EventId, EventTime, Status
 }
 -----
 from 'Test Index'
-where UserId = user5 and Description = e0567
+where UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 and EventTime >= 2016-01-02T00:00:00.000Z
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status
@@ -135,26 +129,20 @@ select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time"
     "expression" : {
       "type" : "operator",
       "children" : [ {
-        "type" : "operator",
-        "children" : [ {
-          "type" : "operator",
-          "children" : [ {
-            "type" : "term",
-            "field" : "UserId",
-            "condition" : "EQUALS",
-            "value" : "user5"
-          }, {
-            "type" : "term",
-            "field" : "Description",
-            "condition" : "EQUALS",
-            "value" : "e0567"
-          } ]
-        }, {
-          "type" : "term",
-          "field" : "EventTime",
-          "condition" : "LESS_THAN_OR_EQUAL_TO",
-          "value" : "2000-01-01T00:00:00.000Z"
-        } ]
+        "type" : "term",
+        "field" : "UserId",
+        "condition" : "EQUALS",
+        "value" : "user5"
+      }, {
+        "type" : "term",
+        "field" : "Description",
+        "condition" : "EQUALS",
+        "value" : "e0567"
+      }, {
+        "type" : "term",
+        "field" : "EventTime",
+        "condition" : "LESS_THAN_OR_EQUAL_TO",
+        "value" : "2000-01-01T00:00:00.000Z"
       }, {
         "type" : "term",
         "field" : "EventTime",
@@ -235,7 +223,7 @@ select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time"
 }
 -----
 from 'Test Index'
-where UserId = user5 and Description = e0567
+where UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 and EventTime >= 2016-01-02T00:00:00.000Z
 eval UserId = upperCase(UserId)
@@ -254,26 +242,20 @@ select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time"
     "expression" : {
       "type" : "operator",
       "children" : [ {
-        "type" : "operator",
-        "children" : [ {
-          "type" : "operator",
-          "children" : [ {
-            "type" : "term",
-            "field" : "UserId",
-            "condition" : "EQUALS",
-            "value" : "user5"
-          }, {
-            "type" : "term",
-            "field" : "Description",
-            "condition" : "EQUALS",
-            "value" : "e0567"
-          } ]
-        }, {
-          "type" : "term",
-          "field" : "EventTime",
-          "condition" : "LESS_THAN_OR_EQUAL_TO",
-          "value" : "2000-01-01T00:00:00.000Z"
-        } ]
+        "type" : "term",
+        "field" : "UserId",
+        "condition" : "EQUALS",
+        "value" : "user5"
+      }, {
+        "type" : "term",
+        "field" : "Description",
+        "condition" : "EQUALS",
+        "value" : "e0567"
+      }, {
+        "type" : "term",
+        "field" : "EventTime",
+        "condition" : "LESS_THAN_OR_EQUAL_TO",
+        "value" : "2000-01-01T00:00:00.000Z"
       }, {
         "type" : "term",
         "field" : "EventTime",
@@ -772,7 +754,7 @@ select StreamId
 }
 -----
 from 'Test Index'
-where "my.name" = "foo bar"
+where ${my.name} = "foo bar"
 eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 =====
@@ -875,7 +857,7 @@ select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time"
 }
 -----
 from 'Test Index'
-where 'my.name' = 'foo bar'
+where ${my.name} = 'foo bar'
 eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 =====
@@ -978,7 +960,7 @@ select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time"
 }
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval UserId = upperCase(UserId)
 select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time", Status, UserId as "User Id"
 =====
@@ -1139,40 +1121,40 @@ select StreamId as "Stream Id", count as Count
 from datasource
 where field = * ans field != 'fred'
 =====
-TokenException{tokenType=STRING, start=32, end=34, text=ans, message=Unexpected token}
+TokenException{tokenType=UNKNOWN, start=30, end=30, text=*, message='*' is not expected here}
 -----
 from datasource
 where field=* and field='fred''
 =====
-TokenException{tokenType=STRING, start=46, end=46, text=', message=Unexpected token}
+TokenException{tokenType=UNKNOWN, start=28, end=28, text=*, message='*' is not expected here}
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval
 select UserId
 =====
-TokenException{tokenType=EVAL, start=48, end=51, text=eval, message=Expected variable name following eval}
+TokenException{tokenType=UNKNOWN, start=54, end=59, text=select, message='select' is a keyword, so a name that is one is written ${select}}
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval UserId
 select UserId
 =====
-TokenException{tokenType=STRING, start=53, end=58, text=UserId, message=Expected equals}
+TokenException{tokenType=UNKNOWN, start=61, end=66, text=select, message='select' is a keyword, so a name that is one is written ${select}}
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval UserId =
 select UserId
 =====
-TokenException{tokenType=UNKNOWN, start=69, end=74, text=UserId, message='UserId' is not expected here}
+TokenException{tokenType=UNKNOWN, start=63, end=68, text=select, message='select' is a keyword, so a name that is one is written ${select}}
 -----
 from 'Test Index'
-where 'my.name' = '"foo bar"'
+where ${my.name} = '"foo bar"'
 eval UserId = uCase(UserId)
 select UserId
 =====
-TokenException{tokenType=UNKNOWN, start=62, end=66, text=uCase, message=Unknown function 'uCase'}
+TokenException{tokenType=UNKNOWN, start=63, end=67, text=uCase, message=Unknown function 'uCase'}
 -----
 from 'Test Index'
 eval comp = max(toFloat(day()-10d))
@@ -2029,7 +2011,7 @@ select StreamId as "Stream Id", EventId as "Event Id", EventTime as "Event Time"
 }
 -----
 from 'Test Index'
-where not UserId = user5 and Description = e0567
+where not UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 or EventTime = 2016-01-02T00:00:00.000Z
 select StreamId, EventId, EventTime, Status
@@ -2051,21 +2033,18 @@ select StreamId, EventId, EventTime, Status
         "type" : "operator",
         "children" : [ {
           "type" : "operator",
+          "op" : "NOT",
           "children" : [ {
-            "type" : "operator",
-            "op" : "NOT",
-            "children" : [ {
-              "type" : "term",
-              "field" : "UserId",
-              "condition" : "EQUALS",
-              "value" : "user5"
-            } ]
-          }, {
             "type" : "term",
-            "field" : "Description",
+            "field" : "UserId",
             "condition" : "EQUALS",
-            "value" : "e0567"
+            "value" : "user5"
           } ]
+        }, {
+          "type" : "term",
+          "field" : "Description",
+          "condition" : "EQUALS",
+          "value" : "e0567"
         }, {
           "type" : "term",
           "field" : "EventTime",
@@ -2152,10 +2131,10 @@ select StreamId, EventId, EventTime, Status
 }
 -----
 from 'Test Index'
-where not UserId = user5 and Description = e0567
+where not UserId = 'user5' and Description = 'e0567'
 and EventTime <= 2000-01-01T00:00:00.000Z
 or EventTime = 2016-01-02T00:00:00.000Z
-and UserId = user10
+and UserId = 'user10'
 select StreamId, EventId, EventTime, Status
 =====
 {
@@ -2175,21 +2154,18 @@ select StreamId, EventId, EventTime, Status
         "type" : "operator",
         "children" : [ {
           "type" : "operator",
+          "op" : "NOT",
           "children" : [ {
-            "type" : "operator",
-            "op" : "NOT",
-            "children" : [ {
-              "type" : "term",
-              "field" : "UserId",
-              "condition" : "EQUALS",
-              "value" : "user5"
-            } ]
-          }, {
             "type" : "term",
-            "field" : "Description",
+            "field" : "UserId",
             "condition" : "EQUALS",
-            "value" : "e0567"
+            "value" : "user5"
           } ]
+        }, {
+          "type" : "term",
+          "field" : "Description",
+          "condition" : "EQUALS",
+          "value" : "e0567"
         }, {
           "type" : "term",
           "field" : "EventTime",
@@ -2427,7 +2403,7 @@ TokenException{tokenType=UNKNOWN, start=33, end=33, text=<, message=A comparison
 -----
 from 'Test Index'
 eval s = upperCase(${annotation:Status})
-select annotation:Status, s
+select ${annotation:Status}, s
 =====
 {
   "key" : {
@@ -2509,6 +2485,16 @@ TokenException{tokenType=UNKNOWN, start=47, end=47, text=:, message=':' is not p
 from 'Test Index'
 select Matches, Like, Null
 =====
+TokenException{tokenType=UNKNOWN, start=25, end=31, text=Matches, message='Matches' is a keyword, so a name that is one is written ${Matches}}
+-----
+from 'Test Index'
+select annotation:Status
+=====
+TokenException{tokenType=UNKNOWN, start=35, end=35, text=:, message=':' is not part of StroomQL. A name with a space or a symbol is written ${…}, as in ${annotation:Status}}
+-----
+from 'Test Index'
+select ${Matches}, ${Like}, ${Null}
+=====
 {
   "key" : {
     "uuid" : "test"
@@ -2586,4 +2572,203 @@ select Matches, Like, Null
     "timeZone" : { }
   }
 }
+-----
+from 'Test Index'
+where UserId = user5
+=====
+TokenException{tokenType=UNKNOWN, start=33, end=37, text=user5, message='user5' is a name, and where can't yet compare a field with another. Text is written in quotes, as 'user5'}
+-----
+from 'Test Index'
+where 'my.name' = 'foo bar'
+=====
+TokenException{tokenType=UNKNOWN, start=24, end=32, text='my.name', message='my.name' is text, as quotes only make a name after from, join, as and dictionary. A field whose name has a space or a symbol is written ${...}, as ${Event Time}}
+-----
+from 'Test Index'
+where UserId not in ('a', 'b') and Size in (-1, 2) and Status is null and Count is not null
+=====
+{
+  "key" : {
+    "uuid" : "test"
+  },
+  "query" : {
+    "dataSource" : {
+      "type" : "Test Index",
+      "uuid" : "Test Index",
+      "name" : "Test Index"
+    },
+    "expression" : {
+      "type" : "operator",
+      "children" : [ {
+        "type" : "operator",
+        "op" : "NOT",
+        "children" : [ {
+          "type" : "term",
+          "field" : "UserId",
+          "condition" : "IN",
+          "value" : "a, b"
+        } ]
+      }, {
+        "type" : "term",
+        "field" : "Size",
+        "condition" : "IN",
+        "value" : "-1, 2"
+      }, {
+        "type" : "term",
+        "field" : "Status",
+        "condition" : "IS_NULL"
+      }, {
+        "type" : "term",
+        "field" : "Count",
+        "condition" : "IS_NOT_NULL"
+      } ]
+    }
+  },
+  "resultRequests" : [ {
+    "componentId" : "table",
+    "mappings" : [ {
+      "fields" : [ {
+        "id" : "__stream_id__",
+        "name" : "__stream_id__",
+        "expression" : "${StreamId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__event_id__",
+        "name" : "__event_id__",
+        "expression" : "${EventId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__annotation_id__",
+        "name" : "__annotation_id__",
+        "expression" : "${annotation:Id}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      } ]
+    } ],
+    "resultStyle" : "TABLE",
+    "fetch" : "ALL",
+    "groupSelection" : {
+      "expandedDepth" : 0,
+      "openGroups" : [ ],
+      "closedGroups" : [ ]
+    }
+  } ],
+  "incremental" : false,
+  "dateTimeSettings" : {
+    "dateTimePattern" : "yyyy-MM-dd'T'HH:mm:ss.SSSXX",
+    "localZoneId" : "Z",
+    "referenceTime" : 0,
+    "timeZone" : { }
+  }
+}
+-----
+from 'Test Index'
+where lowerCase(UserId) = 'a'
+=====
+TokenException{tokenType=UNKNOWN, start=24, end=46, text=lowerCase(UserId) = 'a', message=where can't yet have this condition, as it isn't a field compared with a value. filter can have it, after eval, and having can, after grouping}
+-----
+from 'Test Index'
+filter lowerCase(UserId) = UserName and Count is not null
+select UserId
+=====
+{
+  "key" : {
+    "uuid" : "test"
+  },
+  "query" : {
+    "dataSource" : {
+      "type" : "Test Index",
+      "uuid" : "Test Index",
+      "name" : "Test Index"
+    },
+    "expression" : {
+      "type" : "operator"
+    }
+  },
+  "resultRequests" : [ {
+    "componentId" : "table",
+    "mappings" : [ {
+      "fields" : [ {
+        "id" : "userid-1",
+        "name" : "UserId",
+        "expression" : "${UserId}",
+        "width" : 200,
+        "visible" : true,
+        "special" : false
+      }, {
+        "id" : "__stream_id__",
+        "name" : "__stream_id__",
+        "expression" : "${StreamId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__event_id__",
+        "name" : "__event_id__",
+        "expression" : "${EventId}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__annotation_id__",
+        "name" : "__annotation_id__",
+        "expression" : "${annotation:Id}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__Count__",
+        "name" : "Count",
+        "expression" : "${Count}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      }, {
+        "id" : "__filter_1__",
+        "name" : "filter_1",
+        "expression" : "lowerCase(${UserId})=${UserName}",
+        "width" : 200,
+        "visible" : false,
+        "special" : true
+      } ],
+      "valueFilter" : {
+        "type" : "operator",
+        "children" : [ {
+          "type" : "term",
+          "field" : "filter_1",
+          "condition" : "EQUALS",
+          "value" : "true"
+        }, {
+          "type" : "term",
+          "field" : "Count",
+          "condition" : "IS_NOT_NULL"
+        } ]
+      }
+    } ],
+    "resultStyle" : "TABLE",
+    "fetch" : "ALL",
+    "groupSelection" : {
+      "expandedDepth" : 0,
+      "openGroups" : [ ],
+      "closedGroups" : [ ]
+    }
+  } ],
+  "incremental" : false,
+  "dateTimeSettings" : {
+    "dateTimePattern" : "yyyy-MM-dd'T'HH:mm:ss.SSSXX",
+    "localZoneId" : "Z",
+    "referenceTime" : 0,
+    "timeZone" : { }
+  }
+}
+-----
+from 'Test Index'
+sort UserId
+select UserId
+=====
+TokenException{tokenType=UNKNOWN, start=23, end=28, text=UserId, message='UserId' is not expected here}
 -----

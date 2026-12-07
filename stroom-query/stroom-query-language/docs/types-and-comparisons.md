@@ -157,8 +157,11 @@ with a space or a symbol is `${My field}`, as is one that is also a keyword, suc
 `join`, `as` and `dictionary`, where a value can't be, is a name in quotes. Keywords and functions' names ignore case.
 The keywords of expressions are `true`, `false`, `null`, `and`, `or`, `not`, `between`, `is`, `distinct`, `from`,
 `like`, `in`, `matches`, `regex`, `contains`, `starts`, `ends`, `with`, `startswith`, `endswith` and `has`, with their
-`_cs` and `~` forms, and those of queries come with the grammar of queries. `and()`, `or()`, `not()`, `true()`,
-`false()`, `null()`, `contains()` and `distinct()` are still functions. Comments are `// to the end of the line` and `/* … */`.
+`_cs` and `~` forms, and those of queries are the words of the clauses, `join`, `on`, `where`, `eval`, `filter`,
+`window`, `group`, `by`, `having`, `sort`, `limit`, `select`, `show` and `as`. The other words of queries, such as the
+kinds of join, `asc`, `desc`, `sql`, `within` and `dictionary`, are names where they can be. `and()`, `or()`, `not()`,
+`true()`, `false()`, `null()`, `contains()` and `distinct()` are still functions. Comments are `// to the end of the
+line` and `/* … */`.
 
 **Unknown names.** If a source declares all its fields then a name that isn't one, nor a column, is refused, with the
 closest suggested. If it doesn't, as for events with no index, the name is a field of text, or of `any` if the source
@@ -967,8 +970,11 @@ content can change its meaning, so the branch isn't run against real content unt
    what no longer compiles, without changing it. The old tokeniser stays for the filters. The editor's colouring,
    `mode-stroom_query.js`, is its own copy of the rules of tokens, in the browser, so is brought up to date by hand.
    It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
-   2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, 3d the new model and the move of what is saved, 3e
-   completion and the editor's colouring, and 3f the checker.
+   2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, built 2026-12-07, 3d the new model and the
+   move of what is saved, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
+   today's model of terms can't hold, which isn't a field compared with a value, is a hidden column in `filter` and
+   `having` that a term tests for `true`, and is refused in `where`, as is a name on the right; and a value of `in`
+   with a comma or a space, or none, is refused, as the model can't tell it from two.
 4. Comparing, nulls, errors, the checking of types and the case of the text operators, with each data source narrowing
    and Stroom checking, so that `=` is exact everywhere at once. The types of fields gain duration, decimal, IP address
    and date, so that a source declares them: SQL's `TIME` is a duration since midnight, its `DATE` a date and its

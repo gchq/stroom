@@ -34,6 +34,8 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.Collections;
 import java.util.List;
@@ -81,16 +83,67 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
     void positiveCaseInsensitiveTest() {
         final String queryString = """
                 from "Test index"
-                where UserId = user5 and Description = e0567
+                where UserId = 'user5' and Description = 'e0567'
                 and EventTime >= 2000-01-01T00:00:00.000Z
                 and EventTime <= 2016-01-02T00:00:00.000Z
                 select
                  StreamId as "Stream Id",
                  EventId as "Event Id",
                  EventTime as "Event Time",
-                 "annotation:Status" as Status
+                 ${annotation:Status} as Status
                 """;
         test(queryString, 5);
+    }
+
+    /// A query with aliases, filter and having, run through a real search, so that each condition is seen to
+    /// keep or drop the rows, and not only to be read. Each is given a condition that keeps every row and one that
+    /// keeps none. Only StreamId, EventId and EventTime have values in the test index.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            // A whole condition that isn't a field compared with a value is a hidden column, tested for true.
+            // Stream ids depend on what other tests made, so each condition holds or fails whatever they are.
+            "filter EventId + StreamId > StreamId                      | 5",
+            "filter EventId + StreamId < StreamId                      | 0",
+            // An expression on the left is a hidden column, which the term tests.
+            "filter EventId * 2 >= 2                                   | 5",
+            "filter EventId * 2 < 0                                    | 0",
+            // The alias of a column.
+            "having ${Event Time} >= 2000-01-01T00:00:00Z              | 5",
+            "having ${Event Time} > 2100-01-01T00:00:00Z               | 0",
+            // The field of a column that has an alias.
+            "having EventTime >= 2000-01-01T00:00:00Z                  | 5",
+            "having EventTime > 2100-01-01T00:00:00Z                   | 0",
+            // A date term with a function, which is worked out again when the query runs.
+            "having ${Event Time} > now() - toDuration(36500d)         | 5",
+            "having ${Event Time} > now() + toDuration(1d)             | 0"})
+    void conditionsOnAliasesAndHiddenColumns(final String conditions, final int expectResultCount) {
+        test(query(conditions, "EventId as \"Event Id\""), expectResultCount);
+    }
+
+    /// A condition on a field that isn't selected tests a hidden column of it.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "filter EventId > 0                                        | 5",
+            "filter EventId < 0                                        | 0",
+            "having EventId > 0                                        | 5",
+            "having EventId < 0                                        | 0"})
+    void conditionOnAFieldThatIsNotSelected(final String conditions, final int expectResultCount) {
+        test(query(conditions, "StreamId as Again"), expectResultCount);
+    }
+
+    // A query of the 5 events of user5 with the description e0567, whose second column is given.
+    private static String query(final String conditions, final String secondColumn) {
+        return """
+                from "Test index"
+                where UserId = 'user5' and Description = 'e0567'
+                and EventTime >= 2000-01-01T00:00:00.000Z
+                and EventTime <= 2016-01-02T00:00:00.000Z
+                %s
+                select
+                 StreamId as "Stream Id",
+                 %s,
+                 EventTime as "Event Time"
+                """.formatted(conditions, secondColumn);
     }
 
     /**
@@ -100,7 +153,7 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
     void testHavingEquals() {
         final String queryString = """
                 from "Test index"
-                where UserId = user5 and Description = e0567
+                where UserId = 'user5' and Description = 'e0567'
                 and EventTime >= 2000-01-01T00:00:00.000Z
                 and EventTime <= 2016-01-02T00:00:00.000Z
                 eval my_num = 3
@@ -109,7 +162,7 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
                  StreamId as "Stream Id",
                  EventId as "Event Id",
                  EventTime as "Event Time",
-                 "annotation:Status" as Status
+                 ${annotation:Status} as Status
                 """;
         test(queryString, 5);
     }

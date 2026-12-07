@@ -23,6 +23,7 @@ import stroom.query.api.ParamValuesImpl;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -88,6 +89,104 @@ class TestParamUtil {
         paramValues = new ParamValuesImpl(getMap("user=\"user1 user2\""));
         result = ParamUtil.replaceParameters("${user}", paramValues);
         assertThat(result).isEqualTo("'user1 user2'");
+    }
+
+    @Test
+    void queryParametersAreWrittenAsParam() {
+        final ParamValues paramValues = new ParamValuesImpl(getMap("feed=TEST-FEED user=\"user1 user2\""));
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "where Feed = ${feed} and UserId = ${user} select ${Event Time}", paramValues, used);
+
+        // A parameter with no value is a field.
+        assertThat(result).isEqualTo(
+                "where Feed = param('feed') and UserId = param('user') select ${Event Time}");
+        assertThat(used).containsExactlyInAnyOrderEntriesOf(Map.of("feed", "TEST-FEED", "user", "user1 user2"));
+    }
+
+    @Test
+    void queryParameterWithNoValueIsGivenItsDefault() {
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "where Feed = ${feed:-EVENTS}", new ParamValuesImpl(Map.of()), used);
+
+        assertThat(result).isEqualTo("where Feed = 'EVENTS'");
+        assertThat(used).isEmpty();
+    }
+
+    @Test
+    void eachUseOfAParameterHasItsOwnDefault() {
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "where Feed = ${feed:-A} or Source = ${feed:-B}", new ParamValuesImpl(Map.of()), used);
+
+        assertThat(result).isEqualTo("where Feed = 'A' or Source = 'B'");
+    }
+
+    @Test
+    void aValueOverridesEachDefault() {
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "where Feed = ${feed:-A} or Source = ${feed:-B}", new ParamValuesImpl(Map.of("feed", "C")), used);
+
+        assertThat(result).isEqualTo("where Feed = param('feed') or Source = param('feed')");
+        assertThat(used).containsExactlyEntriesOf(Map.of("feed", "C"));
+    }
+
+    @Test
+    void aDefaultIsEscaped() {
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "where Feed = ${feed:-a\tb}", new ParamValuesImpl(Map.of()), used);
+
+        assertThat(result).isEqualTo("where Feed = 'a\\tb'");
+    }
+
+    @Test
+    void aParameterWithAValueIsAValueWhereAFieldOfItsNameIsMeant() {
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "select ${Group}", new ParamValuesImpl(Map.of("Group", "G")), used);
+
+        assertThat(result).isEqualTo("select param('Group')");
+    }
+
+    @Test
+    void queryParameterInQuotesIsText() {
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "where Feed = '${feed}'", new ParamValuesImpl(getMap("feed=X")), used);
+
+        assertThat(result).isEqualTo("where Feed = '${feed}'");
+        assertThat(used).isEmpty();
+    }
+
+    @Test
+    void queryParameterNameWithABackslashIsEscaped() {
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "where Feed = ${a\\b}", new ParamValuesImpl(Map.of("a\\b", "X")), used);
+
+        assertThat(result).isEqualTo("where Feed = param('a\\\\b')");
+    }
+
+    @Test
+    void queryParameterNameWithATabIsEscaped() {
+        final Map<String, String> used = new HashMap<>();
+        final String result = ParamUtil.replaceQueryParameters(
+                "where Feed = ${a\tb}", new ParamValuesImpl(Map.of("a\tb", "X")), used);
+
+        assertThat(result).isEqualTo("where Feed = param('a\\tb')");
+    }
+
+    @Test
+    void withValuesReplacesAndAdds() {
+        final List<Param> params = List.of(new Param("a", "1"), new Param("b", "2"));
+
+        assertThat(ParamUtil.withValues(params, Map.of("b", "3", "c", "4")))
+                .containsExactly(new Param("a", "1"), new Param("b", "3"), new Param("c", "4"));
+        assertThat(ParamUtil.withValues(null, Map.of()))
+                .isEmpty();
     }
 
     @Test

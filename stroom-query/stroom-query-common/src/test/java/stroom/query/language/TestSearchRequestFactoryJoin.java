@@ -38,6 +38,8 @@ import stroom.util.json.JsonUtil;
 import stroom.util.shared.ResultPage;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -187,13 +189,12 @@ class TestSearchRequestFactoryJoin {
     @Test
     void oldJoinKindsAreNotJoins() {
         // 'keep join' and 'drop join' were renamed to 'semi join' and 'anti join' before joins were
-        // released, so they get no message of their own: the old word is read as part of the data
-        // source's name.
+        // released, so they are refused as any other words before join that are not a kind of join.
         for (final String kind : List.of("keep", "drop")) {
             assertThatThrownBy(() -> create("from events " + kind + " join hr as h on UserId = h.Name select UserId"))
                     .as(kind)
                     .isInstanceOf(TokenException.class)
-                    .hasMessageNotContaining("kind of join");
+                    .hasMessageContaining("'" + kind + " join' is not a kind of join");
         }
     }
 
@@ -390,10 +391,18 @@ class TestSearchRequestFactoryJoin {
         final SearchRequest request = create("""
                 from events
                 left join hr on UserId = hr.Username
-                where "hr.Department" = 'Sales'
+                where ${hr.Department} = 'Sales'
                 select UserId""");
 
         assertThat(filteredFields(request)).containsExactly("hr.Department");
+        // Quotes make text, not a name, in a condition.
+        assertThatThrownBy(() -> create("""
+                from events
+                left join hr on UserId = hr.Username
+                where "hr.Department" = 'Sales'
+                select UserId"""))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("is text, as quotes only make a name after from, join, as and dictionary");
     }
 
     @Test
@@ -472,9 +481,36 @@ class TestSearchRequestFactoryJoin {
                 .hasMessageContaining("can only be used in its own keys");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "from events semi join hr as h on UserId = h.Name filter lowerCase(h.Dept) = 'x' select UserId",
+            "from events anti join hr as h on UserId = h.Name filter h.Dept = 'x' select UserId",
+            "from events semi join hr as h on UserId = h.Name filter UserId = h.Dept select UserId",
+            "from events semi join hr as h on UserId = h.Name group by UserId having max(h.Dept) = 'x' "
+            + "select UserId"})
+    void semiAndAntiJoinFieldsCanNotBeUsedInFilterOrHaving(final String stroomQl) {
+        assertThatThrownBy(() -> create(stroomQl))
+                .isInstanceOf(TokenException.class)
+                .hasMessageContaining("can only be used in its own keys");
+    }
+
+    @Test
+    void doubleEqualsJoinsKeys() {
+        assertThat(firstJoin("from events join hr as h on UserId == h.Name select UserId"))
+                .isEqualTo(firstJoin("from events join hr as h on UserId = h.Name select UserId"));
+    }
+
+    @Test
+    void doubleEqualsCorrelatesExists() {
+        assertThat(firstJoin("from events as e where exists (from hr as h where h.Name == e.UserId) select UserId"))
+                .isEqualTo(firstJoin("from events as e where exists (from hr as h where h.Name = e.UserId) "
+                                     + "select UserId"));
+    }
+
     @Test
     void fieldNamedJoinIsStillAField() {
-        final Query query = create("from events where join = 1 eval join = 2 select join").getQuery();
+        // join is a keyword, so a field named it is written ${join}.
+        final Query query = create("from events where ${join} = 1 eval ${join} = 2 select ${join}").getQuery();
 
         assertThat(fields(query.getExpression())).containsExactly("join");
         assertThat(query.getJoins()).isNull();
@@ -486,7 +522,8 @@ class TestSearchRequestFactoryJoin {
 
         assertThat(query.getDataSource().getName()).isEqualTo("Left");
         assertThat(query.getJoins().getFirst().getType()).isEqualTo(JoinType.INNER);
-        assertThat(create("from join select a").getQuery().getDataSource().getName()).isEqualTo("join");
+        // join is a keyword, so a data source named it is written ${join}.
+        assertThat(create("from ${join} select a").getQuery().getDataSource().getName()).isEqualTo("join");
     }
 
     @Test
@@ -552,9 +589,10 @@ class TestSearchRequestFactoryJoin {
         assertThatThrownBy(() -> create("from events join hr on UserId select UserId"))
                 .isInstanceOf(TokenException.class)
                 .hasMessageContaining("two expressions with =");
+        // The grammar of StroomQL finds the missing condition, and says what select is.
         assertThatThrownBy(() -> create("from events join hr on UserId = hr.Name and select UserId"))
                 .isInstanceOf(TokenException.class)
-                .hasMessageContaining("Expected a key");
+                .hasMessageContaining("'select' is a keyword");
     }
 
     @Test
@@ -650,7 +688,8 @@ class TestSearchRequestFactoryJoin {
         assertThatThrownBy(() -> create("from events join x on UserId = x.U within 1H after T select UserId"))
                 .isInstanceOfSatisfying(TokenException.class, e ->
                         assertThat(e.getToken().getText()).isEqualTo("1H"))
-                .hasMessageContaining("Unknown unit 'H'");
+                // The reader of StroomQL refuses it, as no unit is H.
+                .hasMessageContaining("'1H' is refused");
     }
 
     @Test
@@ -662,8 +701,8 @@ class TestSearchRequestFactoryJoin {
 
     @Test
     void fieldNamedOnIsStillAField() {
-        // on is only a keyword in a join line.
-        final Query query = create("from events where on = 'x' eval on = 'y' select on").getQuery();
+        // on is a keyword, so a field named it is written ${on}.
+        final Query query = create("from events where ${on} = 'x' eval ${on} = 'y' select ${on}").getQuery();
 
         assertThat(fields(query.getExpression())).containsExactly("on");
     }

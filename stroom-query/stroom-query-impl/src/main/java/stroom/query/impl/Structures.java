@@ -250,11 +250,12 @@ class Structures {
                         and EventTime < day()
                         ```
 
-                        A date must have a time. One with no offset, such as `2024-07-03T09:00:00`, and times
-                        such as `day()` are in the time zone of the query. Times can be moved by numbers with the units `ms`, `s`, `m`
-                        (minutes), `h`, `d`, `w`, `M` (months) and `y`, e.g. `now() - 1d2h`. Units are
-                        case-sensitive. Days, weeks, months and years follow the calendar, so `day() - 1d` is
-                        midnight yesterday even when the clocks have changed.
+                        A date with no time, such as `2024-07-03`, is its midnight. A date or time with no
+                        offset, such as `2024-07-03T09:00:00`, and times such as `day()` are in the time zone of
+                        the query. Times can be moved by numbers with the units `ms`, `s`, `m` (minutes), `h`,
+                        `d`, `w`, `M` (months) and `y`, e.g. `now() - 1d - 2h`. Units are case-sensitive. Days,
+                        weeks, months and years follow the calendar, so `day() - 1d` is midnight yesterday even
+                        when the clocks have changed.
                         """,
                 "where ${1:field} ${2:=} ${3:value}\n$0");
         add(list, name(TokenType.EVAL),
@@ -321,10 +322,9 @@ class Structures {
                         duration don't add, so write `EventTime + 1d + 2h`, or `toDuration(1d) + 2h` for a
                         length of 26 hours, rather than `1d2h`.
 
-                        A date is written with its time, e.g. `2024-07-03T09:00:00Z`. With no offset it is in
-                        the time zone of the query. Put a date with no time in quotes, as in
-                        `toDateTime('2024-07-03')` for its midnight, or `toDate('2024-07-03')` for the day,
-                        because `2024-07-03` without them is 2024 minus 7 minus 3.
+                        A date and time is written as `2024-07-03T09:00:00Z`, and a day as `2024-07-03`. With
+                        no offset they are in the time zone of the query. A day is a date, and becomes its
+                        midnight where a date and time is needed, as `toDateTime(2024-07-03)` makes it.
                         """,
                 "eval ${1:variable_name} = ${2:value}\n$0");
         add(list, name(TokenType.WINDOW),

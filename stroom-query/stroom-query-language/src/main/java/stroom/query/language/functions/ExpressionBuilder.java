@@ -43,6 +43,7 @@ import stroom.query.language.grammar.StroomQLParser.NotExpressionContext;
 import stroom.query.language.grammar.StroomQLParser.OrExpressionContext;
 import stroom.query.language.grammar.StroomQLParser.PostfixContext;
 import stroom.query.language.grammar.StroomQLParser.PowerContext;
+import stroom.query.language.grammar.StroomQLParser.QueryPrimaryContext;
 import stroom.query.language.grammar.StroomQLParser.TextConditionContext;
 import stroom.query.language.grammar.StroomQLParser.TextOperatorContext;
 import stroom.query.language.grammar.StroomQLParser.UnaryContext;
@@ -132,7 +133,15 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
 
     @Override
     public Param visitDateTermEntry(final DateTermEntryContext ctx) {
-        final Param param = visit(ctx.expression());
+        return dateTerm(ctx.expression());
+    }
+
+    /// Makes a date term, which is worked out once, so has no aggregate.
+    ///
+    /// @param ctx The date term.
+    /// @return What it is made of.
+    Param dateTerm(final ParserRuleContext ctx) {
+        final Param param = visit(ctx);
         if (param instanceof final Function function && function.hasAggregate()) {
             throw refuse(ctx.getStart(), "A date is worked out once, so can't have an aggregate, such as count()");
         }
@@ -217,7 +226,13 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
 
     private Param in(final Param left, final InConditionContext ctx) {
         final InOperatorContext operator = ctx.inOperator();
-        if (ctx.inValues().LEFT_PAREN() == null) {
+        if (ctx.inValues().query() != null) {
+            throw refuse(ctx.inValues().getStart(), ExpressionParser.BRACKETED_QUERY_MESSAGE);
+        } else if (ctx.inValues().NAME() != null) {
+            throw refuse(ctx.inValues().getStart(), "A dictionary is only used in a condition of where, filter or "
+                                                    + "having that names a field, as in where Word in dictionary "
+                                                    + "Words");
+        } else if (ctx.inValues().LEFT_PAREN() == null) {
             throw refuse(ctx.inValues().getStart(), "Lists come in stage 7 of types-and-comparisons.md, so the "
                                                     + "values of in are written in brackets, as in x in ('a', 'b')");
         }
@@ -348,6 +363,11 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
                                                           + "types-and-comparisons.md");
         }
         return visit(ctx.primary());
+    }
+
+    @Override
+    public Param visitQueryPrimary(final QueryPrimaryContext ctx) {
+        throw refuse(ctx.getStart(), ExpressionParser.BRACKETED_QUERY_MESSAGE);
     }
 
     @Override
@@ -489,6 +509,22 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
             throw refuse(token, "'" + sign + token.getText() + "' is too large for a long. Write it with a point, "
                                 + "as " + sign + digits + ".0, for a double");
         }
+    }
+
+    /// The text that a quoted token is written as, without its quotes and with its escapes.
+    ///
+    /// @param source The text that the token is in.
+    /// @param token  A token of text, in single, double or triple quotes.
+    /// @return The text.
+    /// @throws stroom.query.api.token.TokenException If it has an escape that isn't one.
+    static String quoted(final SourceText source, final Token token) {
+        final String text = token.getText();
+        return switch (token.getType()) {
+            case StroomQLLexer.TEXT -> unescape(text.substring(1, text.length() - 1));
+            case StroomQLLexer.TRIPLE_TEXT -> text.substring(3, text.length() - 3);
+            case StroomQLLexer.BAD_TEXT -> throw source.refuse(token, badEscape(text));
+            default -> throw new IllegalArgumentException("Not quoted text: " + text);
+        };
     }
 
     // The text between quotes, with its escapes.
