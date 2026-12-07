@@ -38,12 +38,12 @@ import java.util.Map;
 /// (allowed in a group of several), and drop rules on `event.logger_name` refused or flagged.
 ///
 /// After the switch the build's scope is the new field's, its two source types, and nothing of the old field is
-/// kept as the source type field: the scope, the registry, the catalogue's check. A fail-first repro: it fails
-/// until the stale state is reset on a field change. Seen when written (2026-12-07): once every stream of the
-/// build's sample is read, survey_feed answers "Every stream of the sample has been read" and ignores
-/// `source_type_field`, so the old field, scope and group stand; where the switch's call names the streams it
-/// lands, but the registry and the scope keep the old field's rows, and the old group's catalogue is offered as
-/// another group's.
+/// kept as the source type field: the scope, the registry, the catalogue's check. Found by this repro (2026-12-07):
+/// once every stream of the build's sample was read, survey_feed ignored `source_type_field`, so the old field,
+/// scope and group stood; where the switch's call named the streams it landed, but the registry and the scope kept
+/// the old field's rows, and the old group's catalogue was offered as another group's. Decided by the user
+/// (2026-12-07): the sample is surveyed again under the new field, record_source_types replaces the old field's rows
+/// and says so, and catalogue_event_types drops the old field's catalogue and says what went.
 @SuppressWarnings("unchecked")
 class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
 
@@ -97,11 +97,15 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         softly.assertThat(sources.get("field")).as("the survey's source type field").isEqualTo(APPENDER_READING);
         final Map<String, Object> scope = (Map<String, Object>) sources.getOrDefault("scope", Map.of());
         softly.assertThat(String.valueOf(scope)).as("the survey's scope after the switch").doesNotContain(SECURITY);
-        final Map<String, Object> registry = registryOf(build, feed);
-        softly.assertThat(String.valueOf(registry.get("field"))).as("the registry's field (none written yet is "
-                                                                    + "fine)").isNotEqualTo(LOGGER_READING);
+        // The registry is written afresh for the new field only by record_source_types (decided by the user,
+        // 2026-12-07): until then the survey sends the agent there, and reads nothing through the old scope.
+        softly.assertThat(String.valueOf(resurveyed.get("hint"))).as("the survey after the switch")
+                .contains("call record_source_types");
         final String listed = replyText(CATALOGUE, args("build", build, "stream_ids", raw));
         dump("catalogue listed (no record)", listed);
+        softly.assertThat(listed).as("the old field's catalogue, dropped and said")
+                .contains("\"dropped_with_old_field\"", "Authenticate-Logon",
+                        "Drop-AuthLogs (drop rule)");
         final String proposed = proposedText(build, raw, appenderProposals());
         dump("catalogue appender proposals (no record)", proposed);
         softly.assertThat(proposed).as("the appender proposals, no source types recorded again")
@@ -137,8 +141,10 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         softly.assertThat(switched).as("survey_feed given the new field").contains(APPENDER_READING);
         observed(softly, build, feed, resurveyed, raw);
         softly.assertThat(recorded.getLast()).as("record_source_types after the switch")
-                .contains("\"scope\"", "SECURITYEVENT", "PEGA")
-                .doesNotContain(SECURITY);
+                .contains("\"scope\"", "SECURITYEVENT", "PEGA", "\"rows_replaced\"",
+                        "row(s) recorded under the old source type field '" + LOGGER_READING + "' were replaced");
+        softly.assertThat(rowNames(recorded.getLast())).as("record_source_types' rows after the switch")
+                .doesNotContain(SECURITY, AUTH);
         softly.assertAll();
     }
 
@@ -208,7 +214,7 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         softly.assertThat(sources.get("field")).as("the survey's source type field").isEqualTo(APPENDER_READING);
         softly.assertThat((List<String>) scope.getOrDefault("source_types", List.of()))
                 .as("the survey's scope").containsExactlyInAnyOrderElementsOf(NEW_SCOPE);
-        softly.assertThat(String.valueOf(scope.get("rows"))).as("the scope's rows").doesNotContain(SECURITY, AUTH);
+        softly.assertThat(namesIn(scope.get("rows"))).as("the scope's rows").doesNotContain(SECURITY, AUTH);
 
         // The registry.
         final Map<String, Object> registry = registryOf(build, feed);
@@ -216,13 +222,20 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         dump("OBSERVED registry rows", registry.get("rows"));
         dump("OBSERVED registry scope", registry.get("scope"));
         softly.assertThat(registry.get("field")).as("the registry's field").isEqualTo(APPENDER_READING);
-        softly.assertThat(String.valueOf(registry.get("rows"))).as("the registry's rows").doesNotContain(SECURITY);
+        softly.assertThat(namesIn(registry.get("rows"))).as("the registry's rows")
+                .containsExactlyInAnyOrder("PEGA", "SECURITYEVENT", "CATALINA", "ALERT");
 
         // The catalogue as it stands, the entries recorded under the logger among it.
         final String listed = replyText(CATALOGUE, args("build", build, "stream_ids", raw));
         dump("OBSERVED catalogue listed after switch", listed);
-        softly.assertThat(listed).as("the catalogue listed after the switch: the build's old group isn't another "
-                                     + "group of the feed").doesNotContain(OLD_GROUP);
+        final Map<String, Object> listedResult = (Map<String, Object>) ToolJson.loads(listed);
+        softly.assertThat(String.valueOf(listedResult.get("other_groups")))
+                .as("the build's old group isn't another group of the feed").doesNotContain(OLD_GROUP);
+        softly.assertThat(jsonOf(listedResult.get("catalogue"))).as("the old field's catalogue")
+                .doesNotContain("Authenticate-Logon", "Drop-AuthLogs");
+        softly.assertThat(String.valueOf(listedResult.get("dropped_with_old_field"))).as("what was dropped")
+                .contains(LOGGER_READING, "Authenticate-Logon", "Authenticate-PasswordChange",
+                        "Drop-AuthLogs (drop rule)");
 
         // A proposal set conditioned on the appender: allowed in a group of two.
         final String proposed = proposedText(build, raw, appenderProposals());
@@ -243,6 +256,22 @@ class TestE2eSourceTypeFieldSwitch extends AbstractE2eTest {
         final Map<String, Object> status = json("build_status", args("build", build));
         dump("OBSERVED build_status", status);
         softly.assertThat(jsonOf(status)).as("build_status").doesNotContain(SECURITY);
+    }
+
+    // The names of rows (maps with a `name`).
+    private static List<String> namesIn(final Object rows) {
+        final List<String> names = new ArrayList<>();
+        if (rows instanceof final List<?> list) {
+            list.forEach(row -> names.add(String.valueOf(((Map<?, ?>) row).get("name"))));
+        }
+        return names;
+    }
+
+    // The names of the rows a record_source_types answer lists; none for an answer that isn't JSON.
+    private static List<String> rowNames(final String answer) {
+        return answer.startsWith("{")
+                ? namesIn(((Map<String, Object>) ToolJson.loads(answer)).get("rows"))
+                : List.of();
     }
 
     // The proposals of the new group: the PEGA appender's operational records dropped, the authentication
