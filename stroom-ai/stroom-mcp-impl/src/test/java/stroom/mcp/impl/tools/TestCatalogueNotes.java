@@ -275,6 +275,65 @@ class TestCatalogueNotes {
     }
 
     // A promoted feed: its pipeline in its Events folder, its source notes beside the feed.
+    // Decided by the user (2026-12-07; seen in external testing): the source type field switched, the old group's
+    // catalogue was offered back as another group's. Dropped, and said by TypeId; one of the field kept now, and one
+    // recorded with no field, stay.
+    @Test
+    void theCataloguesRecordedUnderAnotherSourceTypeFieldAreDroppedAndSaid() {
+        world.folder("System/" + BuildWorld.WORKSPACE + "/" + BUILD);
+        scoped("Audit");
+        final Map<String, Object> old = new LinkedHashMap<>();
+        old.put(GroupCatalogues.GROUP, "Pega security loggers");
+        final Map<String, Object> drop = type("Drop-AuthLogs", "auth");
+        drop.put("drop", true);
+        old.put("event_types", List.of(type("Authenticate-Logon", "login"), drop));
+        old.put("scope", Map.of("source_type_field", "event>logger_name", "source_types", List.of("a", "b")));
+        final Map<String, Object> audit = new LinkedHashMap<>();
+        audit.put(GroupCatalogues.GROUP, "Audit");
+        audit.put("event_types", List.of(type("Authenticate-Operator", "operator")));
+        audit.put("scope", Map.of("source_type_field", "event>appender_ref", "source_types", List.of("PEGA")));
+        final Map<String, Object> unscoped = new LinkedHashMap<>();
+        unscoped.put(GroupCatalogues.GROUP, "Other");
+        unscoped.put("event_types", List.of(type("Send-Message", "send")));
+        final Map<String, Object> block = new LinkedHashMap<>();
+        block.put("source", "ACME");
+        block.put("fields", List.of());
+        block.put(GroupCatalogues.CATALOGUES, List.of(old, audit, unscoped));
+        world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source notes", "build-notes");
+        world.docs.put("build-notes", DocumentationDoc.builder().uuid("build-notes").name("ACME - Source notes")
+                .version("v0").data("# ACME source notes\n\n" + SourceNotes.block(block) + "\n").build());
+
+        assertThat(notes.dropRecordedUnderOtherFields(null, BUILD, "event>appender_ref")).contains(
+                "The catalogue recorded under the old source type field 'event>logger_name' (group 'Pega security "
+                + "loggers') was dropped: Authenticate-Logon, Drop-AuthLogs (drop rule). Their records were told "
+                + "apart by the old field's values; propose the event types again for the build's source types by "
+                + "'event>appender_ref'.");
+
+        final Map<String, Object> stored = SourceNotes.readNotes(world.body("build-notes"));
+        assertThat(GroupCatalogues.entries(stored)).extracting(entry -> entry.get(GroupCatalogues.GROUP))
+                .containsExactly("Audit", "Other");
+        assertThat(notes.catalogue(BUILD).orElseThrow().eventTypes()).extracting(EventType::typeId)
+                .containsExactly("Authenticate-Operator");
+        assertThat(world.body("build-notes")).doesNotContain("Authenticate-Logon", "Drop-AuthLogs");
+        // Nothing more to drop.
+        assertThat(notes.dropRecordedUnderOtherFields(null, BUILD, "event>appender_ref")).isEmpty();
+    }
+
+    @Test
+    void aLongListOfDroppedEventTypesIsCapped() {
+        final List<Map<String, Object>> types = new ArrayList<>();
+        for (int i = 0; i < 13; i++) {
+            types.add(type("Process-Thing" + i, "t" + i));
+        }
+        final Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("event_types", types);
+        entry.put("scope", Map.of("source_type_field", "logger"));
+
+        assertThat(CatalogueNotes.droppedSaid(List.of(entry), "appender"))
+                .contains("old source type field 'logger' was dropped: Process-Thing0, ", "Process-Thing9 and 3 more.")
+                .doesNotContain("Process-Thing10");
+    }
+
     private DocRef promoted() {
         final BuildWorld.Node source = world.folder("System/Feeds/Acme");
         final BuildWorld.Node events = world.folder("System/Feeds/Acme/Events");

@@ -44,6 +44,7 @@ import stroom.ai.impl.tools.draft.GroupCatalogues;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.KindFields;
+import stroom.ai.impl.tools.sample.SourceTypeProfiles;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -127,6 +128,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String NEEDS_PLACEMENTS = "needs_placements";
     /// A result's status: every event type and the catch-all confirmed.
     static final String CONFIRMED = "confirmed";
+    /// The result's key saying what was dropped of a catalogue recorded under an old source type field.
+    static final String DROPPED_WITH_FIELD = "dropped_with_old_field";
     /// A result's status: the catalogue keeps no event type (only drop rules), and the user wants records kept.
     static final String NEEDS_EVENT_TYPES = "needs_event_types";
     /// The question put to the user when the catalogue keeps no event type (decided by the user 2026-12-03).
@@ -519,6 +522,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             throw new ToolRefusal("Give build");
         }
         final Optional<String> unsurveyed = unsurveyed(build);
+        // Before the notes are read: a catalogue recorded under another source type field than the survey keeps
+        // now goes (decided by the user, 2026-12-07).
+        final Optional<String> droppedWithField = droppedUnderAnotherField(context, build);
         final Optional<String> carried = carriedFromPromoted(build);
         final String givenSource = stringArg(call, SOURCE_ARG);
         final Map<String, Object> notesNow = notes.notesOf(build);
@@ -567,7 +573,23 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         carried.ifPresent(said -> result.put("carried", said));
         carriedIn.ifPresent(carriedNow -> result.put("carried_from_registry", carriedNow.said()));
         sincePromoted(build).ifPresent(said -> result.put("since_promoted", said));
+        droppedWithField.ifPresent(said -> result.put(DROPPED_WITH_FIELD, said));
         return result;
+    }
+
+    // The catalogues of the build's notes recorded under another source type field than its survey keeps now,
+    // dropped; what was dropped, said. Empty when nothing was (or the build's survey keeps no field).
+    private Optional<String> droppedUnderAnotherField(final ToolCallContext context, final String build) {
+        if (catalogueNotesProvider == null) {
+            return Optional.empty();
+        }
+        final Optional<String> field = builds.surveyStatesInBuild(build).stream()
+                .map(state -> JsonValues.text(JsonValues.mapOrEmpty(state.get(SourceTypeProfiles.STATE_KEY))
+                        .get(SourceTypeProfiles.FIELD)))
+                .filter(text -> !text.isBlank())
+                .findFirst();
+        return field.flatMap(now -> catalogueNotesProvider.get().dropRecordedUnderOtherFields(context.session(),
+                build, now));
     }
 
     // A pipeline already translates what the build is to, and the user hasn't chosen how the build starts: asked in a

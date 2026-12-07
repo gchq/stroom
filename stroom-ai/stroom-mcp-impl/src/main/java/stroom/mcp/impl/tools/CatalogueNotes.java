@@ -63,6 +63,8 @@ class CatalogueNotes {
     // How many folders up from a promoted pipeline its source's notes are looked for: its role folder (Events), the
     // source's own folder, a version's folder above.
     private static final int FOLDERS_UP = 3;
+    // The most event types named of a catalogue dropped with an old source type field.
+    private static final int DROPPED_SAID = 10;
 
     private final WriteGuard guard;
     private final DocumentAccess documentAccess;
@@ -311,6 +313,104 @@ class CatalogueNotes {
             // Notes made after the translation was written: its XSLT links to them now.
             SourceNotesLinks.linkTranslations(guard, documentAccess, build);
         }
+    }
+
+    /// Drops from the build's source notes every catalogue recorded under another source type field than the one
+    /// the build's survey keeps now (decided by the user, 2026-12-07; seen in external testing: the field switched,
+    /// the old group's catalogue was offered back as another group's): its event types and drop rules were told
+    /// apart by the old field's values. A catalogue recorded with no source type field is kept.
+    ///
+    /// @param session The session (the notes must be the build's).
+    /// @param build   The build.
+    /// @param field   The source type field the build's survey keeps now.
+    /// @return What was dropped, said for the agent; empty when nothing was.
+    Optional<String> dropRecordedUnderOtherFields(final ToolSession session, final String build, final String field) {
+        final Optional<WriteGuard.BuildDoc> there = notesDoc(build);
+        if (there.isEmpty() || NullSafe.isBlankString(field)) {
+            return Optional.empty();
+        }
+        final String text = documentWrites.text(there.get().docRef());
+        final Map<String, Object> stored = SourceNotes.readNotes(text);
+        if (stored == null) {
+            return Optional.empty();
+        }
+        final List<Map<String, Object>> kept = new ArrayList<>();
+        final List<Map<String, Object>> dropped = new ArrayList<>();
+        for (final Map<String, Object> entry : GroupCatalogues.entries(stored)) {
+            if (recordedUnderAnother(entry, field)) {
+                dropped.add(entry);
+            } else {
+                kept.add(entry);
+            }
+        }
+        // Notes from before the list kept one catalogue at their top.
+        final boolean top = recordedUnderAnother(stored, field);
+        if (top) {
+            dropped.add(stored);
+        }
+        if (dropped.isEmpty()) {
+            return Optional.empty();
+        }
+        final Map<String, Object> remaining = new LinkedHashMap<>(stored);
+        remaining.remove(GroupCatalogues.CATALOGUES);
+        if (!kept.isEmpty()) {
+            remaining.put(GroupCatalogues.CATALOGUES, kept);
+        }
+        if (top) {
+            GroupCatalogues.ENTRY_KEYS.forEach(remaining::remove);
+        }
+        final Map<String, Object> view = NullSafe.map(BuildCatalogueGroup.view(guard, documentAccess, build,
+                remaining));
+        final String written = RecordSourceNotesTool.textWithCatalogue(NullSafe.nonBlankStringElse(
+                ToolText.str(view.getOrDefault("source", "")), build), view, Map.of());
+        guard.checkInBuild(session, there.get().docRef());
+        documentWrites.writeText(there.get().docRef(), written);
+        return Optional.of(droppedSaid(dropped, field));
+    }
+
+    /// @param dropped The catalogues dropped (entries of the notes' list, or the notes themselves).
+    /// @param field   The source type field the build's survey keeps now.
+    /// @return What the agent is told of them: each group's event types and drop rules by TypeId, the list capped.
+    static String droppedSaid(final List<Map<String, Object>> dropped, final String field) {
+        final List<String> named = new ArrayList<>();
+        final List<String> groups = new ArrayList<>();
+        final List<String> was = new ArrayList<>();
+        for (final Map<String, Object> entry : dropped) {
+            final String group = JsonValues.text(entry.get(GroupCatalogues.GROUP));
+            if (!group.isBlank()) {
+                groups.add("'" + group + "'");
+            }
+            final String old = JsonValues.text(JsonValues.mapOrEmpty(entry.get("scope")).get("source_type_field"));
+            if (!was.contains(old)) {
+                was.add(old);
+            }
+            for (final Map<String, Object> type : JsonValues.maps(entry.get(SourceNotes.EVENT_TYPES))) {
+                named.add(JsonValues.text(type.get("type_id")) + (Boolean.TRUE.equals(type.get("drop"))
+                        ? " (drop rule)"
+                        : ""));
+            }
+        }
+        final String listed = named.isEmpty()
+                ? "no event types"
+                : String.join(", ", named.subList(0, Math.min(DROPPED_SAID, named.size())))
+                  + (named.size() > DROPPED_SAID
+                        ? " and " + (named.size() - DROPPED_SAID) + " more"
+                        : "");
+        return "The catalogue recorded under the old source type field " + String.join(", ", was.stream()
+                .map(old -> "'" + old + "'")
+                .toList()) + (groups.isEmpty()
+                ? ""
+                : " (group " + String.join(", ", groups) + ")") + " was dropped: " + listed + ". Their records "
+               + "were told apart by the old field's values; propose the event types again for the build's source "
+               + "types by '" + field + "'.";
+    }
+
+    // Whether a catalogue (an entry of the notes' list, or notes keeping one at their top) was recorded under a
+    // source type field other than the one given.
+    private static boolean recordedUnderAnother(final Map<String, Object> catalogue, final String field) {
+        final String recorded = JsonValues.text(JsonValues.mapOrEmpty(catalogue.get("scope"))
+                .get("source_type_field"));
+        return !recorded.isBlank() && !recorded.equals(field);
     }
 
     /// @param build A build.
