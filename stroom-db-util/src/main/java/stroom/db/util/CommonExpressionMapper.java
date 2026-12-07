@@ -16,6 +16,7 @@
 
 package stroom.db.util;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -110,6 +111,9 @@ public final class CommonExpressionMapper implements Function<ExpressionItem, Co
                 } else if (!ignoredFields.contains(term.getField())) {
                     throw new RuntimeException("No term handler supplied for term '" + term.getField() + "'");
                 }
+
+            } else if (item instanceof final ExpressionCondition condition) {
+                throw new UnsupportedOperationException(condition.notSearchableMessage());
 
             } else if (item instanceof final ExpressionOperator operator) {
                 List<ExpressionItem> items = operator.getChildren();

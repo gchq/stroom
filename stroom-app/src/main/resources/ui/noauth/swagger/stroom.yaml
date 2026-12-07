@@ -15065,6 +15065,24 @@ components:
           items:
             type: string
           uniqueItems: true
+    ExpressionCondition:
+      type: object
+      allOf:
+      - $ref: "#/components/schemas/ExpressionItem"
+      - type: object
+        properties:
+          expression:
+            type: string
+            description: "The condition, written in StroomQL, as in lowerCase(UserId)\
+              \ = 'a'"
+          fields:
+            type: array
+            description: The names of the fields that the condition uses
+            items:
+              type: string
+              description: The names of the fields that the condition uses
+      description: "A condition in a query expression tree, written in StroomQL, that\
+        \ isn't a field compared with a value"
     ExpressionCriteria:
       type: object
       properties:
@@ -15084,6 +15102,7 @@ components:
       description: Base type for an item in an expression tree
       discriminator:
         mapping:
+          condition: "#/components/schemas/ExpressionCondition"
           operator: "#/components/schemas/ExpressionOperator"
           term: "#/components/schemas/ExpressionTerm"
         propertyName: type
@@ -15164,6 +15183,12 @@ components:
             type: string
             description: The name of the field that is being evaluated in this predicate
               term
+          literal:
+            type: string
+            description: "The value that the field value is being evaluated against,\
+              \ written as a literal of StroomQL, so that its type is part of it,\
+              \ as 'text', 10, 2024-01-01T00:00:00Z or 1h, or a list of them in brackets\
+              \ for IN, as ('a', 'b'). Used in place of value"
           options:
             type: object
             additionalProperties:
@@ -15178,8 +15203,9 @@ components:
               \ its data source."
           value:
             type: string
-            description: The value that the field value is being evaluated against.
-              Not required if a dictionary is supplied
+            description: "The value that the field value is being evaluated against,\
+              \ as plain text that is read by the type of the field. Not required\
+              \ if a dictionary is supplied, or if the value is given as a literal"
       description: A predicate term in a query expression tree
     ExtendedUiConfig:
       type: object

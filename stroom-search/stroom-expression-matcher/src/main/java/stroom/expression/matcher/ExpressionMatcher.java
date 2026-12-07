@@ -20,6 +20,7 @@ import stroom.collection.api.CollectionService;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -91,6 +92,8 @@ public class ExpressionMatcher {
             return matchOperator(attributeMap, (ExpressionOperator) item);
         } else if (item instanceof ExpressionTerm) {
             return matchTerm(attributeMap, (ExpressionTerm) item);
+        } else if (item instanceof final ExpressionCondition condition) {
+            throw new MatchException(condition.notSearchableMessage());
         } else {
             throw new MatchException("Unexpected item type");
         }

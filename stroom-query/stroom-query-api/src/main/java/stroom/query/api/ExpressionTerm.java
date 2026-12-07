@@ -24,13 +24,16 @@ import stroom.util.shared.NullSafe;
 import stroom.util.shared.StringUtil;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -39,6 +42,7 @@ import java.util.function.Predicate;
         "field",
         "condition",
         "value",
+        "literal",
         "docRef",
         "options"
 })
@@ -55,10 +59,17 @@ public final class ExpressionTerm extends ExpressionItem {
     @JsonProperty
     private final Condition condition;
 
-    @Schema(description = "The value that the field value is being evaluated against. Not required if a " +
-                          "dictionary is supplied")
+    @Schema(description = "The value that the field value is being evaluated against, as plain text that is " +
+                          "read by the type of the field. Not required if a dictionary is supplied, or if the " +
+                          "value is given as a literal")
     @JsonProperty
     private final String value;
+
+    @Schema(description = "The value that the field value is being evaluated against, written as a literal of " +
+                          "StroomQL, so that its type is part of it, as 'text', 10, 2024-01-01T00:00:00Z or 1h, " +
+                          "or a list of them in brackets for IN, as ('a', 'b'). Used in place of value")
+    @JsonProperty
+    private final String literal;
 
     @Schema(description = "The DocRef that the field value is being evaluated against if the condition is " +
                           "IN_DICTIONARY, IN_FOLDER or IS_DOC_REF")
@@ -129,20 +140,51 @@ public final class ExpressionTerm extends ExpressionItem {
                           final Condition condition,
                           final String value,
                           final DocRef docRef) {
-        this(enabled, field, condition, value, docRef, null);
+        this(enabled, field, condition, value, null, docRef, null);
     }
 
+    /// Creates a term whose value is plain text, read by the type of the field.
+    ///
+    /// @param enabled   Whether the term is enabled, or null for enabled.
+    /// @param field     The name of the field.
+    /// @param condition The condition the field value is evaluated with.
+    /// @param value     The value the field value is evaluated against.
+    /// @param docRef    The document the field value is evaluated against, for conditions such as IN_DICTIONARY.
+    /// @param options   Field-level query options keyed by option id, or null for none.
+    public ExpressionTerm(final Boolean enabled,
+                          final String field,
+                          final Condition condition,
+                          final String value,
+                          final DocRef docRef,
+                          final Map<String, String> options) {
+        this(enabled, field, condition, value, null, docRef, options);
+    }
+
+    /// Creates a term.
+    ///
+    /// @param enabled   Whether the term is enabled, or null for enabled.
+    /// @param field     The name of the field.
+    /// @param condition The condition the field value is evaluated with.
+    /// @param value     The value the field value is evaluated against, as plain text, if it has no literal.
+    /// @param literal   The value the field value is evaluated against, as a literal of StroomQL.
+    /// @param docRef    The document the field value is evaluated against, for conditions such as IN_DICTIONARY.
+    /// @param options   Field-level query options keyed by option id, or null for none.
     @JsonCreator
     public ExpressionTerm(@JsonProperty("enabled") final Boolean enabled,
                           @JsonProperty("field") final String field,
                           @JsonProperty("condition") final Condition condition,
                           @JsonProperty("value") final String value,
+                          @JsonProperty("literal") final String literal,
                           @JsonProperty("docRef") final DocRef docRef,
                           @JsonProperty("options") final Map<String, String> options) {
         super(enabled);
         this.field = field;
         this.condition = condition;
-        this.value = value;
+        // A term with a literal has no plain text value, so that the two can't disagree.
+        this.value = literal == null
+                ? value
+                : null;
+        this.literal = literal;
         this.docRef = docRef;
         // An empty map is stored as null so that terms without options serialise as they did before
         // options existed
@@ -159,8 +201,51 @@ public final class ExpressionTerm extends ExpressionItem {
         return condition;
     }
 
+    /// Gives the value as plain text, as it is read by the type of the field: that of a literal without its quotes,
+    /// and the values of a list joined by commas.
+    ///
+    /// @return The value as plain text, or null if there is none.
+    // The value is saved from its field, so that a literal isn't saved again as plain text.
+    @JsonIgnore
     public String getValue() {
-        return value;
+        if (literal == null) {
+            return value;
+        }
+        final List<String> texts = new ArrayList<>();
+        for (final String one : StroomQLLiterals.values(literal)) {
+            texts.add(StroomQLLiterals.text(one));
+        }
+        return String.join(Condition.IN_CONDITION_DELIMITER, texts);
+    }
+
+    /// Gives the values as plain text: each of a list, which can have commas in it, or the one value. A value
+    /// that is plain text and not a literal is split at its commas, as it always has been.
+    ///
+    /// @return The values, or an empty list if there is none.
+    @JsonIgnore
+    public List<String> getValues() {
+        final List<String> texts = new ArrayList<>();
+        if (literal != null) {
+            for (final String one : StroomQLLiterals.values(literal)) {
+                texts.add(StroomQLLiterals.text(one));
+            }
+        } else if (value != null) {
+            for (final String one : value.split(Condition.IN_CONDITION_DELIMITER)) {
+                texts.add(one.trim());
+            }
+        }
+        return texts;
+    }
+
+    /// @return The value as a literal of StroomQL, or null if the value is plain text, read by the type of the
+    /// field, as all were before literals.
+    public String getLiteral() {
+        return literal;
+    }
+
+    /// @return Whether the value is a literal, whose type is part of it, and not plain text.
+    public boolean hasLiteral() {
+        return literal != null;
     }
 
     public DocRef getDocRef() {
@@ -188,13 +273,14 @@ public final class ExpressionTerm extends ExpressionItem {
         return Objects.equals(field, that.field) &&
                condition == that.condition &&
                Objects.equals(value, that.value) &&
+               Objects.equals(literal, that.literal) &&
                Objects.equals(docRef, that.docRef) &&
                Objects.equals(options, that.options);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(super.hashCode(), field, condition, value, docRef, options);
+        return Objects.hash(super.hashCode(), field, condition, value, literal, docRef, options);
     }
 
     @Override
@@ -221,6 +307,8 @@ public final class ExpressionTerm extends ExpressionItem {
                     appendDocRef(sb, docRef);
                 } else if (Condition.IS_DOC_REF.equals(condition)) {
                     appendDocRef(sb, docRef);
+                } else if (literal != null) {
+                    sb.append(literal);
                 } else if (value != null) {
                     sb.append(StringUtil.trimWhitespace(value));
                 }
@@ -368,6 +456,7 @@ public final class ExpressionTerm extends ExpressionItem {
         private String field;
         private Condition condition;
         private String value;
+        private String literal;
         private DocRef docRef;
         private Map<String, String> options;
 
@@ -379,6 +468,7 @@ public final class ExpressionTerm extends ExpressionItem {
             this.field = expressionTerm.field;
             this.condition = expressionTerm.condition;
             this.value = expressionTerm.value;
+            this.literal = expressionTerm.literal;
             this.docRef = expressionTerm.docRef;
             this.options = expressionTerm.options;
         }
@@ -421,6 +511,16 @@ public final class ExpressionTerm extends ExpressionItem {
          */
         public Builder value(final String value) {
             this.value = value;
+            this.literal = null;
+            return this;
+        }
+
+        /// @param literal The value that the field value is being evaluated against, as a literal of StroomQL, as
+        ///                `'text'`, `10` or `('a', 'b')`, in place of a value of plain text.
+        /// @return This builder.
+        public Builder literal(final String literal) {
+            this.literal = literal;
+            this.value = null;
             return this;
         }
 
@@ -468,7 +568,7 @@ public final class ExpressionTerm extends ExpressionItem {
                 enabled = null;
             }
 
-            return new ExpressionTerm(enabled, field, condition, value, docRef, options);
+            return new ExpressionTerm(enabled, field, condition, value, literal, docRef, options);
         }
 
         @Override

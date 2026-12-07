@@ -26,6 +26,7 @@ public final class Term extends Item {
     private String field;
     private Condition condition;
     private String value;
+    private String literal;
     private DocRef docRef;
     private Map<String, String> options;
 
@@ -51,6 +52,17 @@ public final class Term extends Item {
 
     public void setValue(final String value) {
         this.value = value;
+    }
+
+    /// @return The literal of StroomQL that the value was given as, or null if it was plain text. It is kept
+    /// while the value is its plain text, so that saving a term that isn't changed keeps the literal.
+    public String getLiteral() {
+        return literal;
+    }
+
+    /// @param literal The literal of StroomQL that the value was given as, or null if it was plain text.
+    public void setLiteral(final String literal) {
+        this.literal = literal;
     }
 
     public DocRef getDocRef() {

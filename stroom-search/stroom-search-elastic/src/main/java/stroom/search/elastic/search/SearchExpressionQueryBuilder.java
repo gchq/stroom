@@ -21,6 +21,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -137,6 +138,8 @@ public class SearchExpressionQueryBuilder {
             if (item instanceof final ExpressionTerm term) {
                 // Create queries for single terms.
                 return getTermQuery(term, enclosingPaths);
+            } else if (item instanceof final ExpressionCondition condition) {
+                throw new SearchException(condition.notSearchableMessage());
             } else if (item instanceof final ExpressionOperator operator) {
                 // Create queries for expression tree nodes.
                 if (operatorHasChildren(operator)) {

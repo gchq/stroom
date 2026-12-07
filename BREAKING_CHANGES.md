@@ -28,6 +28,17 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   **Review date terms and time ranges** that are saved in dashboards, queries, processor filters and rules, and the
   terms that API clients send.
 
+* The expressions of the API, in search requests, processor filters, rules and dashboards, can hold two new things,
+  which a client that reads expressions must know or skip:
+  * An item of the type `condition`, beside `operator` and `term`, holds a condition that isn't a field compared with
+    a value, written in StroomQL, as `{"type": "condition", "expression": "lowerCase(UserId) = 'a'",
+    "fields": ["UserId"]}`. A source that can only search by terms refuses one, with the reason.
+  * A term can have its value as a StroomQL literal, in `literal` in place of `value`, so that its type is part of
+    it, as `'it\'s'`, `10`, `1h` or `('a, b', 'c')` for `in`. A term with `value` is read as it was.
+  * A condition's `fields` must be those that it uses, or a search or processor filter that has it is refused.
+  * A receipt rule can't yet have either, as proxies, which can be older than Stroom, can't read them, and one that
+    has one is refused when it is saved.
+
 * StroomQL queries are read by the grammar of StroomQL, the whole of each clause:
   * In a condition of `where`, `filter` or `having`, a word or `${…}` on the right is a name, not text, so
     `UserId = user5` is refused in `where`, which can't yet compare a field with another, with the reason. Text is

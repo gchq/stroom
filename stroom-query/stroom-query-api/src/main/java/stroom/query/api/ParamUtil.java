@@ -320,9 +320,9 @@ public final class ParamUtil {
                 final String paramValue = paramValues.getParamValue(key);
                 if (paramValue != null) {
                     used.put(key, paramValue);
-                    sb.append("param(").append(quote(key)).append(")");
+                    sb.append("param(").append(StroomQLLiterals.quote(key)).append(")");
                 } else if (defaultValue != null) {
-                    sb.append(quote(defaultValue));
+                    sb.append(StroomQLLiterals.quote(defaultValue));
                 } else {
                     sb.append(token.getText());
                 }
@@ -331,23 +331,6 @@ public final class ParamUtil {
             }
         }
         return sb.toString();
-    }
-
-    // Text in single quotes, as StroomQL reads it.
-    private static String quote(final String text) {
-        final StringBuilder sb = new StringBuilder("'");
-        for (int i = 0; i < text.length(); i++) {
-            final char c = text.charAt(i);
-            switch (c) {
-                case '\\' -> sb.append("\\\\");
-                case '\'' -> sb.append("\\'");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> sb.append(c);
-            }
-        }
-        return sb.append('\'').toString();
     }
 
     /// Gives the parameters with the values that were used for them, as by [#replaceQueryParameters], in place

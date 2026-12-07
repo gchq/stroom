@@ -162,6 +162,10 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
     }
 
     public SearchResponse search(final SearchRequest searchRequest) {
+        // A condition's fields come from whoever sent it, and what reads the expression trusts them.
+        if (searchRequest.getQuery() != null) {
+            ConditionFields.check(searchRequest.getQuery().getExpression());
+        }
         RequestAndStore requestAndStore = getResultStore(searchRequest);
         if (!requestAndStore.searchRequest().incremental()) {
             requestAndStore = awaitSearchStoreForResponse(requestAndStore);

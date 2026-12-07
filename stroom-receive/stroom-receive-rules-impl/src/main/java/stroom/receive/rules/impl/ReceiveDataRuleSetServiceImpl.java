@@ -20,6 +20,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.meta.api.AttributeMapper;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -107,6 +108,8 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
 
     @Override
     public ReceiveDataRules updateReceiveDataRules(final ReceiveDataRules receiveDataRules) {
+        // Proxies, which can be older than Stroom, are sent rules in the form that they can read.
+        NullSafe.list(receiveDataRules.getRules()).forEach(rule -> refuseNewForms(rule.getExpression()));
 
         final ReceiveDataRules receiveDataRules2 = securityContext.secureResult(
                 MANAGE_RULES_PERM_SET, () ->
@@ -144,7 +147,7 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
                 FETCH_HASHED_RULES_PERM_SET,
                 () -> {
                     final BundledRules bundledRules = new BundledRules(
-                            getReceiveDataRules(),
+                            inOldForm(getReceiveDataRules()),
                             wordListProvider,
                             AttributeMapper.identity());
                     LOGGER.debug("getBundledRules() - bundledRules: {}", bundledRules);
@@ -167,8 +170,12 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
         final Set<QueryField> usedFields = new HashSet<>(fieldNameToFieldMap.size());
 
         for (final ReceiveDataRule rule : enabledRules) {
+            final ExpressionOperator oldForm = inOldForm(rule);
+            if (oldForm == null) {
+                continue;
+            }
             ExpressionOperator obfuscatedExpression = copyAndObfuscateOperator(
-                    rule.getExpression(),
+                    oldForm,
                     fieldNameToSaltMap,
                     hashFunction,
                     obfuscatedFields,
@@ -202,6 +209,76 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
                 uuidToFlattenedDictMap,
                 fieldNameToSaltMap,
                 obfuscationHashAlgorithm);
+    }
+
+    // Refuses what an older proxy can't read: a condition item, or a term whose value is a literal. Stage 5 of
+    // stroom-query-language/docs/types-and-comparisons.md moves receipt rules to the new form.
+    private static void refuseNewForms(final ExpressionItem item) {
+        switch (item) {
+            case null -> {
+            }
+            case final ExpressionOperator operator -> NullSafe.list(operator.getChildren())
+                    .forEach(ReceiveDataRuleSetServiceImpl::refuseNewForms);
+            case final ExpressionCondition condition -> throw new IllegalArgumentException(
+                    "A receipt rule can't yet have the condition '" + condition.getExpression()
+                    + "', which isn't a field compared with a value, as proxies can't read it");
+            case final ExpressionTerm term when term.hasLiteral() -> throw new IllegalArgumentException(
+                    "A receipt rule can't yet have the value " + term.getLiteral() + " of field '"
+                    + term.getField() + "' written as a literal, as proxies can't read it");
+            default -> {
+            }
+        }
+    }
+
+    // The rules with the values of their terms as plain text, which a proxy reads, and without any rule that has a
+    // condition item, which can't be saved but could be imported.
+    private ReceiveDataRules inOldForm(final ReceiveDataRules receiveDataRules) {
+        final List<ReceiveDataRule> rules = new ArrayList<>();
+        for (final ReceiveDataRule rule : NullSafe.list(receiveDataRules.getRules())) {
+            final ExpressionOperator oldForm = inOldForm(rule);
+            if (oldForm != null) {
+                rules.add(ReceiveDataRule.copy(rule).withExpression(oldForm).build());
+            }
+        }
+        return receiveDataRules.copy().rules(rules).build();
+    }
+
+    // A rule's expression with the values of its terms as plain text, or null, with the reason logged, if it has a
+    // condition item, which a proxy can't read. Leaving out the rule is better than sending only a part of it, which
+    // would match what the rule doesn't, or failing, which would leave every proxy with no new rules.
+    private static ExpressionOperator inOldForm(final ReceiveDataRule rule) {
+        if (rule.getExpression() == null) {
+            return null;
+        }
+        if (hasCondition(rule.getExpression())) {
+            LOGGER.error("Receipt rule {} is not sent to proxies, as it has a condition that isn't a field "
+                         + "compared with a value, which they can't read", rule.getRuleNumber());
+            return null;
+        }
+        return (ExpressionOperator) inOldForm(rule.getExpression());
+    }
+
+    private static boolean hasCondition(final ExpressionItem item) {
+        return switch (item) {
+            case final ExpressionOperator operator -> NullSafe.list(operator.getChildren())
+                    .stream()
+                    .anyMatch(child -> child.enabled() && hasCondition(child));
+            case final ExpressionCondition ignored -> true;
+            default -> false;
+        };
+    }
+
+    private static ExpressionItem inOldForm(final ExpressionItem item) {
+        return switch (item) {
+            case final ExpressionOperator operator -> operator.copy()
+                    .children(NullSafe.list(operator.getChildren())
+                            .stream()
+                            .map(ReceiveDataRuleSetServiceImpl::inOldForm)
+                            .toList())
+                    .build();
+            case final ExpressionTerm term when term.hasLiteral() -> term.copy().value(term.getValue()).build();
+            default -> item;
+        };
     }
 
     private ExpressionOperator copyAndObfuscateOperator(final ExpressionOperator expressionOperator,

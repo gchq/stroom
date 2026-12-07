@@ -36,6 +36,7 @@ import stroom.pipeline.refdata.store.RefStoreEntry;
 import stroom.pipeline.shared.ReferenceDataFields;
 import stroom.pipeline.shared.data.PipelineReference;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -860,6 +861,8 @@ public class ReferenceDataServiceImpl implements ReferenceDataService {
                 return convertExpressionOperator((ExpressionOperator) expressionItem);
             } else if (expressionItem instanceof ExpressionTerm) {
                 return convertExpressionTerm((ExpressionTerm) expressionItem);
+            } else if (expressionItem instanceof final ExpressionCondition condition) {
+                throw new UnsupportedOperationException(condition.notSearchableMessage());
             } else {
                 throw new RuntimeException("Unknown class " + expressionItem.getClass().getName());
             }

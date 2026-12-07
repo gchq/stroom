@@ -17,6 +17,7 @@
 package stroom.docstore.api;
 
 import stroom.docref.DocRef;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -77,6 +78,8 @@ public class DependencyRemapper {
                                 .build();
                         children.add(termCopy);
                     }
+                    // A condition names no documents.
+                    case final ExpressionCondition condition -> children.add(condition);
                 }
             });
             builder.children(children);

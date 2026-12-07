@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -199,5 +200,88 @@ class TestExpressionTerm {
                 .containsOnlyKeys("optionA");
         assertThatThrownBy(() -> term.getOptions().put("x", "y"))
                 .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void aTermWithPlainTextIsSavedAsBefore() {
+        final ExpressionTerm term = ExpressionTerm.builder()
+                .field("user")
+                .condition(Condition.EQUALS)
+                .value("bob")
+                .build();
+        final String json = JsonUtil.writeValueAsString(term, false);
+
+        assertThat(json).isEqualTo("{\"type\":\"term\",\"field\":\"user\",\"condition\":\"EQUALS\","
+                                   + "\"value\":\"bob\"}");
+        assertThat(JsonUtil.readValue(json, ExpressionItem.class)).isEqualTo(term);
+    }
+
+    @Test
+    void aTermWithALiteralIsSavedWithOnlyTheLiteral() {
+        final ExpressionTerm term = ExpressionTerm.builder()
+                .field("user")
+                .condition(Condition.IN)
+                .literal("('a, b', 'it\\'s')")
+                .build();
+        final String json = JsonUtil.writeValueAsString(term, false);
+
+        assertThat(json).isEqualTo("{\"type\":\"term\",\"field\":\"user\",\"condition\":\"IN\","
+                                   + "\"literal\":\"('a, b', 'it\\\\'s')\"}");
+        assertThat(JsonUtil.readValue(json, ExpressionItem.class)).isEqualTo(term);
+    }
+
+    @Test
+    void theValueOfALiteralIsItsPlainText() {
+        final ExpressionTerm term = ExpressionTerm.builder()
+                .field("user")
+                .condition(Condition.IN)
+                .literal("('a, b', 'it\\'s', 10)")
+                .build();
+
+        assertThat(term.hasLiteral()).isTrue();
+        assertThat(term.getValues()).containsExactly("a, b", "it's", "10");
+        assertThat(term.getValue()).isEqualTo("a, b,it's,10");
+        assertThat(term.toString()).isEqualTo("user in ('a, b', 'it\\'s', 10)");
+    }
+
+    @Test
+    void theValuesOfPlainTextAreSplitAtCommas() {
+        final ExpressionTerm term = ExpressionTerm.builder()
+                .field("user")
+                .condition(Condition.IN)
+                .value("a, b")
+                .build();
+
+        assertThat(term.hasLiteral()).isFalse();
+        assertThat(term.getValues()).containsExactly("a", "b");
+        assertThat(term.getValue()).isEqualTo("a, b");
+    }
+
+    @Test
+    void aLiteralTakesThePlaceOfPlainText() {
+        final ExpressionTerm term = new ExpressionTerm(null, "user", Condition.EQUALS, "x", "'y'", null, null);
+
+        assertThat(term.getValue()).isEqualTo("y");
+        assertThat(term.copy().value("z").build().getLiteral()).isNull();
+        assertThat(term.copy().value("z").build().getValue()).isEqualTo("z");
+    }
+
+    @Test
+    void aConditionIsSavedWithItsFields() {
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.equals("user", "bob"))
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(UserId) = 'a'")
+                        .fields(List.of("UserId"))
+                        .build())
+                .build();
+        final String json = JsonUtil.writeValueAsString(operator, false);
+
+        assertThat(json).contains("{\"type\":\"condition\",\"expression\":\"lowerCase(UserId) = 'a'\","
+                                  + "\"fields\":[\"UserId\"]}");
+        assertThat(JsonUtil.readValue(json, ExpressionItem.class)).isEqualTo(operator);
+        assertThat(operator.containsField("UserId")).isTrue();
+        assertThat(operator.containsField("Other")).isFalse();
+        assertThat(operator.toString()).isEqualTo("AND {user = bob, lowerCase(UserId) = 'a'}");
     }
 }

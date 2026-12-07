@@ -971,10 +971,33 @@ content can change its meaning, so the branch isn't run against real content unt
    `mode-stroom_query.js`, is its own copy of the rules of tokens, in the browser, so is brought up to date by hand.
    It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
    2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, built 2026-12-07, 3d the new model and the
-   move of what is saved, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
+   move of what is saved, in tasks 3d1 the model, built 2026-12-07, 3d2 StroomQL writing literals and condition
+   items, with their working out for each row, 3d3 receipt rules, 3d4 the browser and 3d5 any Flyway migration, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
    today's model of terms can't hold, which isn't a field compared with a value, is a hidden column in `filter` and
    `having` that a term tests for `true`, and is refused in `where`, as is a name on the right; and a value of `in`
    with a comma or a space, or none, is refused, as the model can't tell it from two.
+
+   The model of 3d, decided 2026-12-07:
+
+   - **A condition item.** A condition that isn't a field compared with a value, as `lowerCase(UserId) = 'a'`,
+     `x is distinct from y` or `Name like 'a%'`, is a third kind of item, beside the operator and the term, that
+     holds the condition as StroomQL text and is read by the grammar on the server. Terms stay a field, a condition
+     and a value, so what reads terms, and the editor of terms, carry on. A source that can't search by a condition
+     item works it out for each row, or refuses it until stages 4 and 5.
+   - **Typed values.** A term's value is saved as a StroomQL literal, as `'text'`, `10`, `2024-01-01T00:00:00Z`,
+     `1h`, and `('a', 'b')` for `in`, under a new property, so that its type is part of it and a value of `in` can
+     have a comma or a space. The old getter of the value gives the plain text that readers read today, so they
+     change only in stages 4 and 5.
+   - **Old values stay untyped.** A saved value is plain text, as `10`, and what is saved doesn't say the type of
+     the field, so neither a reader of the JSON nor a migration can tell `10` from `'10'`. An old value is kept as it
+     is, as untyped, and read by the type of the field when it runs, as today. A term becomes typed when it is saved
+     by the editor of stage 5, or by the checker of stage 9, which know the source.
+   - **Moving what is saved.** The readers of the JSON take the old form, as `QueryField` and
+     `ConditionalFormattingRule` do, and the new form is written when it is next saved; imports and clients of the
+     API that send the old form keep working. A Flyway migration rewrites what is saved where it can be moved with
+     certainty; as old values stay untyped, that is only a change of the shape of an item, if any.
+   - **Receipt rules** are sent to proxies in the old form, as an older proxy can't read the new one, and a receipt
+     rule that needs the new form is refused when it is saved, until stage 5 moves receipt rules.
 4. Comparing, nulls, errors, the checking of types and the case of the text operators, with each data source narrowing
    and Stroom checking, so that `=` is exact everywhere at once. The types of fields gain duration, decimal, IP address
    and date, so that a source declares them: SQL's `TIME` is a duration since midnight, its `DATE` a date and its

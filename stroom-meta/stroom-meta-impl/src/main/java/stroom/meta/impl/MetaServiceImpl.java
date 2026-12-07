@@ -505,6 +505,9 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
                     }
                 } else if (expressionItem instanceof final ExpressionOperator operator) {
                     builder.addOperator(copyExpression(operator, excludedFields).build());
+                } else if (!expressionItem.containsField(excludedFields.toArray(new String[0]))) {
+                    // A condition, kept as a term is unless it uses a field that is left out.
+                    builder.addItem(expressionItem);
                 }
             });
         }

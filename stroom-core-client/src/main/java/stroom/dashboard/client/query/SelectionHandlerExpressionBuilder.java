@@ -93,6 +93,9 @@ public class SelectionHandlerExpressionBuilder {
                     } else {
                         builder.addTerm(term);
                     }
+                } else {
+                    // A condition is given its parameters by param(), so is kept as it is.
+                    builder.addItem(child);
                 }
             }
         }

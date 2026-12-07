@@ -19,6 +19,7 @@ package stroom.query.common.v2;
 import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -330,6 +331,8 @@ public class ExpressionPredicateFactory {
                     valueFunctionFactories,
                     dateTimeSettings,
                     wordListProvider);
+        } else if (item instanceof final ExpressionCondition condition) {
+            throw new MatchException(condition.notSearchableMessage());
         } else {
             throw new MatchException("Unexpected item type");
         }

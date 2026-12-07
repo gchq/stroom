@@ -16,6 +16,7 @@
 
 package stroom.search.elastic;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -127,6 +128,11 @@ public final class ElasticFieldSettingsValidator {
         if (item instanceof final ExpressionOperator operator) {
             NullSafe.list(operator.getChildren()).forEach(child ->
                     validateTermFields(fieldName, groupName, child, mappedFields, virtualNames));
+        } else if (item instanceof final ExpressionCondition condition && condition.enabled()) {
+            throw new EntityServiceException("Group '" + groupName + "' of virtual field '" + fieldName
+                                             + "' has the condition '" + condition.getExpression()
+                                             + "'. Groups may only compare keyword fields of the index with "
+                                             + "values.");
         } else if (item instanceof final ExpressionTerm term && term.enabled()) {
             final String termField = NullSafe.get(term.getField(), String::trim);
             if (virtualNames.contains(termField)) {

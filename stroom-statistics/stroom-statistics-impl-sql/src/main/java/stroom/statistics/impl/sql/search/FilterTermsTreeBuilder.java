@@ -16,6 +16,7 @@
 
 package stroom.statistics.impl.sql.search;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -70,6 +71,8 @@ public class FilterTermsTreeBuilder {
                 }
             } else if (oldNode instanceof ExpressionOperator) {
                 newNode = convertOperatorNode((ExpressionOperator) oldNode, fieldBlackList);
+            } else if (oldNode instanceof final ExpressionCondition condition) {
+                throw new UnsupportedOperationException(condition.notSearchableMessage());
             } else {
                 throw new RuntimeException("Node is of a type that we don't expect: " + oldNode.getClass().getName());
             }

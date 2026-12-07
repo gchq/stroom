@@ -43,6 +43,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.common.v2.ConditionFields;
 import stroom.security.api.SecurityContext;
 import stroom.security.shared.AppPermission;
 import stroom.security.shared.DocumentPermission;
@@ -284,6 +285,9 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
             }
 
             updated = ensureRunAs(updated);
+            if (updated.getQueryData() != null) {
+                ConditionFields.check(updated.getQueryData().getExpression());
+            }
             updated = updated.copy().stampAudit(securityContext).build();
             return processorFilterDao.update(updated);
         });
@@ -573,11 +577,8 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
                         if (docRef != null) {
                             final Optional<DocRef> optionalDocRef = docFinder.decorateIfExists(docRef);
                             if (optionalDocRef.isPresent()) {
-                                expressionTerm = ExpressionTerm.builder()
+                                expressionTerm = expressionTerm.copy()
                                         .enabled(expressionTerm.enabled())
-                                        .field(expressionTerm.getField())
-                                        .condition(expressionTerm.getCondition())
-                                        .value(expressionTerm.getValue())
                                         .docRef(optionalDocRef.orElse(docRef))
                                         .build();
                             }
@@ -587,6 +588,9 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
                     }
 
                     builder.addTerm(expressionTerm);
+                } else {
+                    // A condition names no documents.
+                    builder.addItem(child);
                 }
             }
         }
@@ -686,6 +690,8 @@ class ProcessorFilterServiceImpl implements ProcessorFilterService, HasUserDepen
         if (queryData == null) {
             throw new IllegalArgumentException("QueryData cannot be null creating ProcessorFilter" + processorFilter);
         }
+        // A condition's fields come from whoever sent it, and what reads the filter trusts them.
+        ConditionFields.check(queryData.getExpression());
 
         if (queryData.getDataSource() == null) {
             queryData = queryData.copy().dataSource(MetaFields.STREAM_STORE_DOC_REF).build();

@@ -22,6 +22,7 @@ import stroom.docref.DocRef;
 import stroom.index.lucene.analyser.AnalyzerFactory;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -136,6 +137,9 @@ class SearchExpressionQueryBuilder {
             if (item instanceof final ExpressionTerm term) {
                 // Create queries for single terms.
                 return getTermQuery(term, terms);
+
+            } else if (item instanceof final ExpressionCondition condition) {
+                throw new SearchException(condition.notSearchableMessage());
 
             } else if (item instanceof final ExpressionOperator operator) {
                 // Create queries for expression tree nodes.

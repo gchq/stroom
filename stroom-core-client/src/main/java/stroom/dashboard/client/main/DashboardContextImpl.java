@@ -424,6 +424,9 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
                     }
                 } else if (item instanceof final ExpressionOperator op) {
                     replaceComponentSelection(componentStates, op, keepUnmatched).map(children::add);
+                } else {
+                    // A condition is given its parameters by param(), so is kept as it is.
+                    children.add(item);
                 }
             }
 

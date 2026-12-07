@@ -293,4 +293,87 @@ class TestExpressionUtil {
                         .build())
                 .build();
     }
+
+    @Test
+    void copyKeepsConditionsAndLiterals() {
+        final ExpressionOperator operator = withConditionAndLiteral();
+
+        assertThat(ExpressionUtil.copyOperator(operator)).isEqualTo(operator);
+    }
+
+    @Test
+    void conditionCountsAsATerm() {
+        assertThat(ExpressionUtil.hasTerms(ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder().expression("a = b").build())
+                .build())).isTrue();
+    }
+
+    @Test
+    void replacingParametersKeepsConditionsAndLiterals() {
+        final ExpressionOperator operator = withConditionAndLiteral();
+
+        assertThat(ExpressionUtil.replaceExpressionParameters(operator, List.of(new Param("x", "y"))))
+                .isEqualTo(operator);
+    }
+
+    @Test
+    void aLiteralThatIsAParameterIsGivenItsValueInQuotes() {
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("UserId")
+                        .condition(Condition.EQUALS)
+                        .literal("${currentUser()}")
+                        .build())
+                .build();
+
+        final ExpressionTerm term = (ExpressionTerm) ExpressionUtil.replaceExpressionParameters(
+                operator, List.of(new Param("currentUser()", "it's me"))).getChildren().getFirst();
+
+        assertThat(term.getLiteral()).isEqualTo("'it\\'s me'");
+        assertThat(term.getValue()).isEqualTo("it's me");
+    }
+
+    private static ExpressionOperator withConditionAndLiteral() {
+        return ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("UserId")
+                        .condition(Condition.IN)
+                        .literal("('a, b', '${x}')")
+                        .build())
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(UserId) = 'a'")
+                        .fields(List.of("UserId"))
+                        .build())
+                .build();
+    }
+
+    @Test
+    void eachParameterOfALiteralListIsReplaced() {
+        assertThat(literalAfterParams(Condition.IN, "(${a}, 'x', ${b})", Map.of("a", "it's", "b", "B")))
+                .isEqualTo("('it\\'s', 'x', 'B')");
+    }
+
+    @Test
+    void aParameterOfManyValuesIsEachOfThemForIn() {
+        assertThat(literalAfterParams(Condition.IN, "${feeds}", Map.of("feeds", "A, B")))
+                .isEqualTo("('A', 'B')");
+        assertThat(literalAfterParams(Condition.EQUALS, "${feeds}", Map.of("feeds", "A, B")))
+                .isEqualTo("'A, B'");
+    }
+
+    @Test
+    void aParameterInQuotesIsText() {
+        assertThat(literalAfterParams(Condition.EQUALS, "'${a}'", Map.of("a", "A"))).isEqualTo("'${a}'");
+    }
+
+    private static String literalAfterParams(final Condition condition,
+                                             final String literal,
+                                             final Map<String, String> params) {
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("Feed").condition(condition).literal(literal).build())
+                .build();
+        return ((ExpressionTerm) ExpressionUtil.replaceExpressionParameters(operator,
+                params.entrySet().stream().map(e -> new Param(e.getKey(), e.getValue())).toList())
+                .getChildren().getFirst()).getLiteral();
+    }
 }

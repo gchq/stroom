@@ -179,4 +179,19 @@ class TestDateTermResolver {
         assertThat(DateTermResolver.resolve(ExpressionOperator.builder().build(), FIELDS, LONDON))
                 .isEqualTo(ExpressionOperator.builder().build());
     }
+
+    @Test
+    void eachDateTermOfALiteralIsResolvedAndItStaysALiteral() {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Time")
+                        .condition(Condition.IN)
+                        .literal("(day(), 'a, b')")
+                        .build())
+                .build();
+
+        assertThat(((ExpressionTerm) DateTermResolver.resolve(expression, FIELDS, LONDON).getChildren().getFirst())
+                .getLiteral())
+                .isEqualTo("(2024-06-30T23:00:00.000Z, 'a, b')");
+    }
 }

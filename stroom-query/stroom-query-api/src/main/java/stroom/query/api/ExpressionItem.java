@@ -35,7 +35,8 @@ import java.util.function.Predicate;
 )
 @JsonSubTypes({
         @JsonSubTypes.Type(value = ExpressionOperator.class, name = "operator"),
-        @JsonSubTypes.Type(value = ExpressionTerm.class, name = "term")
+        @JsonSubTypes.Type(value = ExpressionTerm.class, name = "term"),
+        @JsonSubTypes.Type(value = ExpressionCondition.class, name = "condition")
 })
 @JsonInclude(Include.NON_NULL)
 @Schema(discriminatorProperty = "type", discriminatorMapping = {
@@ -44,11 +45,15 @@ import java.util.function.Predicate;
                 schema = ExpressionOperator.class),
         @DiscriminatorMapping(
                 value = "term",
-                schema = ExpressionTerm.class)
+                schema = ExpressionTerm.class),
+        @DiscriminatorMapping(
+                value = "condition",
+                schema = ExpressionCondition.class)
 },
         description = "Base type for an item in an expression tree",
-        subTypes = {ExpressionOperator.class, ExpressionTerm.class})
-public abstract sealed class ExpressionItem implements Serializable permits ExpressionOperator, ExpressionTerm {
+        subTypes = {ExpressionOperator.class, ExpressionTerm.class, ExpressionCondition.class})
+public abstract sealed class ExpressionItem implements Serializable
+        permits ExpressionOperator, ExpressionTerm, ExpressionCondition {
 
     @Schema(description = "Whether this item in the expression tree is enabled or not",
             example = "true")

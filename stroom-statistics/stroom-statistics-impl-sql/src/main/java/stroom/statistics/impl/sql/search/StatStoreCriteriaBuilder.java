@@ -17,6 +17,7 @@
 package stroom.statistics.impl.sql.search;
 
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -187,10 +188,12 @@ public class StatStoreCriteriaBuilder {
                     }
                 }
             }
-        } else {
-            if (((ExpressionTerm) expressionItem).getField() != null) {
-                hasBeenFound = ((ExpressionTerm) expressionItem).getField().equals(fieldToFind);
+        } else if (expressionItem instanceof final ExpressionTerm term) {
+            if (term.getField() != null) {
+                hasBeenFound = term.getField().equals(fieldToFind);
             }
+        } else if (expressionItem instanceof final ExpressionCondition condition) {
+            throw new UnsupportedOperationException(condition.notSearchableMessage());
         }
 
         return hasBeenFound;

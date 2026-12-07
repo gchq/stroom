@@ -20,6 +20,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -1037,4 +1038,34 @@ class TestExpressionPredicateFactory {
 //        } while (scanner.hasNext());
 //    }
 
+
+    @Test
+    void conditionCanNotYetBeMatched() {
+        final Column column = Column.builder().id("c").name("c").build();
+        assertThatThrownBy(() -> new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder().expression("lowerCase(c) = 'a'").build())
+                        .build(),
+                RowUtil.createColumnNameValExtractor(List.of(column)),
+                DateTimeSettings.builder().build()))
+                .hasMessageContaining("The condition 'lowerCase(c) = 'a'' isn't a field compared with a value");
+    }
+
+    @Test
+    void literalIsMatchedByItsValues() {
+        final Column column = Column.builder().id("c").name("c").format(Format.TEXT).build();
+        final Predicate<Values> predicate = new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field("c")
+                                .condition(Condition.EQUALS)
+                                .literal("'it\\'s'")
+                                .build())
+                        .build(),
+                RowUtil.createColumnNameValExtractor(List.of(column)),
+                DateTimeSettings.builder().build()).orElseThrow();
+
+        assertThat(predicate.test(Values.of(ValString.create("it's")))).isTrue();
+        assertThat(predicate.test(Values.of(ValString.create("its")))).isFalse();
+    }
 }

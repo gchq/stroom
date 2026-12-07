@@ -109,7 +109,7 @@ public class ExpressionUtil {
     }
 
     /**
-     * @return True if there are at least one enabled term under the expressionOperator
+     * @return True if there are at least one enabled term or condition under the expressionOperator
      */
     public static boolean hasTerms(final ExpressionOperator expressionOperator) {
         if (expressionOperator != null) {
@@ -119,8 +119,8 @@ public class ExpressionUtil {
                         if (hasTerms(childOperator)) {
                             return true;
                         }
-                    } else if (child instanceof ExpressionTerm) {
-                        // Found an enabled term so our work is done
+                    } else {
+                        // Found an enabled term or condition so our work is done
                         return true;
                     }
                 }
@@ -230,6 +230,9 @@ public class ExpressionUtil {
 
                             } else if (item instanceof ExpressionTerm) {
                                 childCopy = copyTerm((ExpressionTerm) item, effectiveFilter);
+                            } else if (item instanceof final ExpressionCondition condition) {
+                                // A condition can't be changed, so is its own copy.
+                                childCopy = condition;
                             }
                             NullSafe.consume(childCopy, builder::addItem);
                         });
@@ -254,15 +257,8 @@ public class ExpressionUtil {
         }
         final Predicate<ExpressionItem> effectiveFilter = NullSafe.predicate(filter, true);
         if (effectiveFilter.test(term)) {
-            return ExpressionTerm
-                    .builder()
-                    .enabled(term.getEnabled())
-                    .field(term.getField())
-                    .condition(term.getCondition())
-                    .value(term.getValue())
-                    .docRef(term.getDocRef())
-                    .options(term.getOptions())
-                    .build();
+            // A copy keeps a literal value as a literal.
+            return term.copy().build();
         } else {
             return null;
         }
@@ -315,21 +311,53 @@ public class ExpressionUtil {
                     builder.addOperator(replaceExpressionParameters(childOperator, paramValues, keepUnmatched));
 
                 } else if (child instanceof final ExpressionTerm term) {
-                    final String value = term.getValue();
-                    final String replaced = ParamUtil
-                            .replaceTermValueParameters(value, paramValues, keepUnmatched);
-                    builder.addTerm(ExpressionTerm.builder()
-                            .enabled(term.enabled())
-                            .field(term.getField())
-                            .condition(term.getCondition())
-                            .value(replaced)
-                            .docRef(term.getDocRef())
-                            .options(term.getOptions())
-                            .build());
+                    builder.addTerm(replaceTermParameters(term, paramValues, keepUnmatched));
+                } else {
+                    // A condition is given its parameters by param(), so is kept as it is.
+                    builder.addItem(child);
                 }
             }
         }
         return builder.build();
+    }
+
+    // A term with the parameters in its value replaced. In a literal, each value that is a parameter alone, as
+    // `${currentUser()}` is, is replaced by its value in quotes, so that the value can't change the literal; for in,
+    // a parameter of values separated by commas gives each of them, as it does in plain text. A parameter in quotes
+    // is text.
+    private static ExpressionTerm replaceTermParameters(final ExpressionTerm term,
+                                                        final ParamValues paramValues,
+                                                        final boolean keepUnmatched) {
+        final ExpressionTerm.Builder builder = term.copy().enabled(term.enabled());
+        if (!term.hasLiteral()) {
+            return builder
+                    .value(ParamUtil.replaceTermValueParameters(term.getValue(), paramValues, keepUnmatched))
+                    .build();
+        }
+        final boolean in = Condition.IN.equals(term.getCondition());
+        return builder.literal(StroomQLLiterals.mapValues(term.getLiteral(), value -> {
+            if (!isParam(value)) {
+                return List.of(value);
+            }
+            final String replaced = ParamUtil.replaceTermValueParameters(value, paramValues, keepUnmatched);
+            if (value.equals(replaced)) {
+                return List.of(value);
+            } else if (!in) {
+                return List.of(StroomQLLiterals.quote(replaced));
+            }
+            final List<String> values = new ArrayList<>();
+            for (final String one : replaced.split(Condition.IN_CONDITION_DELIMITER)) {
+                if (!one.trim().isEmpty()) {
+                    values.add(StroomQLLiterals.quote(one.trim()));
+                }
+            }
+            return values;
+        })).build();
+    }
+
+    // Whether a value of a literal is a parameter alone, as `${feed}`.
+    private static boolean isParam(final String value) {
+        return value.startsWith("${") && value.endsWith("}") && value.indexOf('}') == value.length() - 1;
     }
 
     public static boolean validateExpressionTerms(final ExpressionItem expressionItem,

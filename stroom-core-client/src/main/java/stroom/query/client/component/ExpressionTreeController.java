@@ -19,6 +19,7 @@ package stroom.query.client.component;
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.client.ConditionItem;
 import stroom.query.client.Item;
 import stroom.query.client.Operator;
 import stroom.query.client.Term;
@@ -223,10 +224,15 @@ public class ExpressionTreeController extends Controller implements HasContextMe
             newTerm.setField(term.getField());
             newTerm.setCondition(term.getCondition());
             newTerm.setValue(term.getValue());
+            newTerm.setLiteral(term.getLiteral());
             newTerm.setDocRef(term.getDocRef());
             newTerm.setOptions(term.getOptions());
             newTerm.setEnabled(term.isEnabled());
             tree.addChild(parent, newTerm);
+        } else if (item instanceof final ConditionItem condition) {
+            final ConditionItem newCondition = new ConditionItem(condition.getExpression(), condition.getFields());
+            newCondition.setEnabled(condition.isEnabled());
+            tree.addChild(parent, newCondition);
         }
     }
 

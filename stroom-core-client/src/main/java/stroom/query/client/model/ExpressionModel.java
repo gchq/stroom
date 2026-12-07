@@ -16,9 +16,11 @@
 
 package stroom.query.client.model;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.client.ConditionItem;
 import stroom.query.client.Item;
 import stroom.query.client.Operator;
 import stroom.query.client.Term;
@@ -71,11 +73,17 @@ public class ExpressionModel {
                 term.setField(expressionTerm.getField());
                 term.setCondition(expressionTerm.getCondition());
                 term.setValue(StringUtil.trimWhitespace(expressionTerm.getValue()));
+                term.setLiteral(expressionTerm.getLiteral());
                 term.setDocRef(expressionTerm.getDocRef());
                 term.setOptions(expressionTerm.getOptions());
                 term.setEnabled(expressionTerm.enabled());
 
                 return term;
+            } else if (expressionItem instanceof final ExpressionCondition expressionCondition) {
+                final ConditionItem condition = new ConditionItem(expressionCondition.getExpression(),
+                        expressionCondition.getFields());
+                condition.setEnabled(expressionCondition.enabled());
+                return condition;
             }
         }
 
@@ -116,16 +124,33 @@ public class ExpressionModel {
                     final Term term = (Term) child;
                     final String termValue = StringUtil.trimWhitespace(term.getValue());
 
-                    dest.addTerm(ExpressionTerm.builder()
+                    final ExpressionTerm.Builder builder = ExpressionTerm.builder()
                             .enabled(term.isEnabled())
                             .field(term.getField())
                             .condition(term.getCondition())
-                            .value(termValue)
                             .docRef(term.getDocRef())
-                            .options(term.getOptions())
+                            .options(term.getOptions());
+                    // A literal is kept while the value is still its plain text, and is plain text once edited.
+                    if (term.getLiteral() != null && isTextOf(termValue, term.getLiteral())) {
+                        builder.literal(term.getLiteral());
+                    } else {
+                        builder.value(termValue);
+                    }
+                    dest.addTerm(builder.build());
+                } else if (child instanceof final ConditionItem condition) {
+                    dest.addItem(ExpressionCondition.builder()
+                            .enabled(condition.isEnabled())
+                            .expression(condition.getExpression())
+                            .fields(condition.getFields())
                             .build());
                 }
             }
         }
+    }
+
+    // Whether a value is the plain text of a literal, as the editor shows it.
+    private static boolean isTextOf(final String value, final String literal) {
+        final String text = ExpressionTerm.builder().literal(literal).build().getValue();
+        return StringUtil.trimWhitespace(text).equals(value);
     }
 }

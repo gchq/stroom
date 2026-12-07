@@ -20,6 +20,7 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.StroomQLLiterals;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.language.functions.ValDateTime;
@@ -77,6 +78,16 @@ public final class DateTermResolver {
                 children.add(child);
             } else if (child instanceof final ExpressionOperator childOperator) {
                 children.add(resolveOperator(childOperator, dateFields, dateTimeSettings));
+            } else if (child instanceof final ExpressionTerm term
+                       && dateFields.contains(term.getField())
+                       && term.hasLiteral()) {
+                // Each date term of a literal is resolved on its own, and text is left as it is.
+                children.add(term.copy()
+                        .literal(StroomQLLiterals.mapValues(term.getLiteral(), value ->
+                                List.of(StroomQLLiterals.isText(value)
+                                        ? value
+                                        : resolveValue(value, dateTimeSettings))))
+                        .build());
             } else if (child instanceof final ExpressionTerm term
                        && dateFields.contains(term.getField())
                        && !NullSafe.isBlankString(term.getValue())) {

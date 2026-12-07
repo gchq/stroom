@@ -21,6 +21,7 @@ import stroom.dictionary.shared.DictionaryDoc;
 import stroom.meta.api.AttributeMap;
 import stroom.meta.api.AttributeMap.Builder;
 import stroom.meta.api.StandardHeaderArguments;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -55,6 +56,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(MockitoExtension.class)
 class TestReceiveDataRuleSetServiceImpl {
@@ -372,6 +374,90 @@ class TestReceiveDataRuleSetServiceImpl {
         // This is a hashed term value
         assertThat(rule2Term1.getValue())
                 .isEqualTo(hashedFeed2);
+    }
+
+    @Test
+    void ruleWithAConditionOrALiteralIsRefusedWhenSaved() {
+        final ReceiveDataRuleSetServiceImpl service = createService();
+
+        assertThatThrownBy(() -> service.updateReceiveDataRules(rules(rule(1, ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(Feed) = 'a'")
+                        .fields(List.of("Feed"))
+                        .build())
+                .build()))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("can't yet have the condition 'lowerCase(Feed) = 'a''");
+        assertThatThrownBy(() -> service.updateReceiveDataRules(rules(rule(1, ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field(StandardHeaderArguments.FEED)
+                        .condition(Condition.IN)
+                        .literal("('a', 'b')")
+                        .build())
+                .build()))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("written as a literal");
+    }
+
+    @Test
+    void proxiesGetLiteralsAsPlainTextAndNoRuleWithACondition() {
+        final ReceiveDataRuleSetServiceImpl service = createService();
+        Mockito.when(receiptPolicyConfig.getObfuscatedFields()).thenReturn(Set.of());
+        Mockito.when(receiptPolicyConfig.getObfuscationHashAlgorithm()).thenReturn(HASH_ALGORITHM);
+        Mockito.when(mockHashFunctionFactory.getHashFunction(Mockito.any())).thenReturn(new Md5Hasher());
+        Mockito.when(mockReceiveDataRuleSetStore.getOrCreate()).thenReturn(rules(
+                rule(1, ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field(StandardHeaderArguments.FEED)
+                                .condition(Condition.IN)
+                                .literal("('A', 'B')")
+                                .build())
+                        .build()),
+                rule(2, ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(Feed) = 'a'")
+                                .fields(List.of("Feed"))
+                                .build())
+                        .build())));
+
+        final HashedReceiveDataRules hashed = service.getHashedReceiveDataRules();
+
+        assertThat(hashed.getRules()).extracting(ReceiveDataRule::getRuleNumber).containsExactly(1);
+        final ExpressionTerm term = getChildAsTerm(hashed.getRules().getFirst().getExpression(), 0);
+        assertThat(term.getLiteral()).isNull();
+        assertThat(term.getValue()).isEqualTo("A,B");
+        assertThat(service.getBundledRules().receiveDataRules().getRules())
+                .extracting(ReceiveDataRule::getRuleNumber)
+                .containsExactly(1);
+    }
+
+    private ReceiveDataRuleSetServiceImpl createService() {
+        return new ReceiveDataRuleSetServiceImpl(
+                mockWordListProvider,
+                () -> receiptPolicyConfig,
+                mockHashFunctionFactory,
+                mockReceiveDataRuleSetStore,
+                allowAllSecurityContext);
+    }
+
+    private static ReceiveDataRule rule(final int ruleNumber, final ExpressionOperator expression) {
+        return ReceiveDataRule.builder()
+                .withRuleNumber(ruleNumber)
+                .withEnabled(true)
+                .withAction(ReceiveAction.REJECT)
+                .withExpression(expression)
+                .build();
+    }
+
+    private static ReceiveDataRules rules(final ReceiveDataRule... rules) {
+        final ReceiveDataRules.Builder builder = ReceiveDataRules.builder()
+                .uuid(UUID.randomUUID().toString())
+                .updateTimeMs(Instant.now().toEpochMilli())
+                .addField(FIELD_FEED);
+        for (final ReceiveDataRule rule : rules) {
+            builder.addRule(rule);
+        }
+        return builder.build();
     }
 
     private DictionaryDoc createDict(final String name,
