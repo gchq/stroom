@@ -182,7 +182,11 @@ public class LuceneSearcher {
                                                 complete = true;
                                             }
                                         } catch (final Exception e) {
+                                            // The search ends with the reason, as one that can't be made, such as
+                                            // one of a condition that the index can't search by, would otherwise
+                                            // only be logged and give no rows.
                                             LOGGER.error(e::getMessage, e);
+                                            errorConsumer.add(e);
                                             throw new RuntimeException(e);
                                         }
                                     }

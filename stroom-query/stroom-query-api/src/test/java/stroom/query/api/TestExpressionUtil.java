@@ -376,4 +376,36 @@ class TestExpressionUtil {
                 params.entrySet().stream().map(e -> new Param(e.getKey(), e.getValue())).toList())
                 .getChildren().getFirst()).getLiteral();
     }
+
+    @Test
+    void fieldsAreThoseOfEnabledTermsAndConditions() {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.equals("a", "x"))
+                .addItem(ExpressionCondition.builder().expression("b = c").fields(List.of("b", "c")).build())
+                .addItem(ExpressionCondition.builder().expression("d = 1").fields(List.of("d")).enabled(false).build())
+                .addOperator(ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder().expression("e").fields(List.of("e")).build())
+                        .build())
+                .build();
+
+        assertThat(ExpressionUtil.fields(expression)).containsExactly("a", "b", "c", "e");
+    }
+
+    @Test
+    void simplifyCancelsNotOfNot() {
+        final ExpressionTerm term = ExpressionTerm.equals("a", "1");
+        final ExpressionOperator notNot = ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(ExpressionOperator.builder().op(Op.NOT).addTerm(term).build())
+                .build();
+        final ExpressionOperator notNotNot = ExpressionOperator.builder()
+                .op(Op.NOT)
+                .addOperator(notNot)
+                .build();
+
+        assertThat(ExpressionUtil.simplify(notNot).toString()).isEqualTo("AND {a = 1}");
+        assertThat(ExpressionUtil.simplify(notNotNot).toString()).isEqualTo("NOT {a = 1}");
+        assertThat(ExpressionUtil.simplify(ExpressionOperator.builder().addOperator(notNot).build()).toString())
+                .isEqualTo("AND {a = 1}");
+    }
 }

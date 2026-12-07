@@ -358,12 +358,12 @@ class TestWhereSubqueries {
 
     @Test
     void existsWithoutABracketedQueryIsNotAForm() {
-        // 'exists' on its own is an ordinary word, so it is refused as a where condition, not read
-        // as a form with no query.
-        assertThatThrownBy(() -> create("from People as p where exists and name = 'a'"))
-                .isInstanceOf(TokenException.class);
-        assertThatThrownBy(() -> create("from People as p where name = 'a' and not exists"))
-                .isInstanceOf(TokenException.class);
+        // 'exists' on its own is an ordinary word, the name of a field that is tested for being true, and not a
+        // form with no query.
+        assertThat(create("from People as p where exists and name = 'a'").getQuery().getExpression().toString())
+                .isEqualTo("AND {exists, name = 'a'}");
+        assertThat(create("from People as p where name = 'a' and not exists").getQuery().getExpression().toString())
+                .isEqualTo("AND {name = 'a', NOT {exists}}");
     }
 
     private void assertSameRequest(final String form, final String joinLine) {

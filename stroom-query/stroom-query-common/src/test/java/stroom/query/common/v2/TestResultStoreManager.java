@@ -17,11 +17,16 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.DestroyReason;
+import stroom.query.api.ExpressionCondition;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.QueryKey;
+import stroom.query.api.ResultRequest;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchResponse;
 import stroom.query.api.TableResult;
+import stroom.query.api.TableSettings;
 import stroom.query.common.v2.ResultStoreManager.RequestAndStore;
+import stroom.query.language.functions.ParamKeys;
 import stroom.security.mock.MockSecurityContext;
 import stroom.security.user.api.UserRefLookup;
 import stroom.task.api.ExecutorProvider;
@@ -33,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -225,5 +231,29 @@ class TestResultStoreManager extends AbstractJoinSearchTest {
 
         assertThat(resultStoreManager.getSearchStore(requestAndStore)).isSameAs(requestAndStore.resultStore());
         assertThat(rows(requestAndStore.resultStore(), "UserId")).hasSize(4);
+    }
+
+    @Test
+    void conditionsThatTablesTestAreGivenTheParametersOfTheSearch() {
+        final ResultRequest resultRequest = ResultRequest.builder()
+                .componentId("table")
+                .addMappings(TableSettings.builder()
+                        .valueFilter(ExpressionOperator.builder()
+                                .addItem(ExpressionCondition.builder()
+                                        .expression("concat(a, b) = currentUser()")
+                                        .fields(List.of("a", "b"))
+                                        .build())
+                                .build())
+                        .build())
+                .build();
+
+        final ResultRequest resolved = ResultStoreManager.resolveParams(resultRequest,
+                Map.of(ParamKeys.CURRENT_USER, "jo"));
+
+        assertThat(resolved.getMappings().getFirst().getValueFilter().getChildren())
+                .containsExactly(ExpressionCondition.builder()
+                        .expression("concat(a, b) = 'jo'")
+                        .fields(List.of("a", "b"))
+                        .build());
     }
 }

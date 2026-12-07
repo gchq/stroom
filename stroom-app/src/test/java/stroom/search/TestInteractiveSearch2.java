@@ -131,6 +131,19 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
         test(query(conditions, "StreamId as Again"), expectResultCount);
     }
 
+    /// A where condition that isn't a field compared with a value is a condition item, which an index can't search
+    /// by, so the search ends with the reason, and not with every row or none.
+    @Test
+    void whereConditionItemIsRefusedByAnIndexWithTheReason() {
+        assertThat(searchErrors("""
+                from "Test index"
+                where lowerCase(UserId) = 'user5'
+                select StreamId
+                """))
+                .anyMatch(message -> message.contains("The condition 'lowerCase(UserId) = 'user5'' isn't a field "
+                                                      + "compared with a value"));
+    }
+
     // A query of the 5 events of user5 with the description e0567, whose second column is given.
     private static String query(final String conditions, final String secondColumn) {
         return """

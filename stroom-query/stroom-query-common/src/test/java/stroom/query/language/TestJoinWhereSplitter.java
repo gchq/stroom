@@ -16,6 +16,7 @@
 
 package stroom.query.language;
 
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -147,6 +148,39 @@ class TestJoinWhereSplitter {
     }
 
     @Test
+    void conditionGoesToTheSourceOfItsFieldsWithoutTheAlias() {
+        final Split split = JoinWhereSplitter.split(
+                and(condition("lowerCase(hr.Department) = 'it'", "hr.Department"),
+                        condition("lowerCase(${e.Host}) = Type", "e.Host", "Type")),
+                "e", false, true, HR_INNER);
+
+        assertThat(split.joined().get("hr").getChildren())
+                .containsExactly(condition("lowerCase(Department) = 'it'", "Department"));
+        assertThat(split.first().getChildren())
+                .containsExactly(condition("lowerCase(Host) = Type", "Host", "Type"));
+        assertThat(split.postJoin()).isNull();
+    }
+
+    @Test
+    void conditionOfTwoSourcesRunsOnTheJoinedRows() {
+        final Split split = JoinWhereSplitter.split(
+                and(condition("Host = hr.Host", "Host", "hr.Host")), "e", false, true, HR_INNER);
+
+        assertThat(split.first()).isNull();
+        assertThat(split.joined()).isEmpty();
+        assertThat(fields(split.postJoin())).containsExactly("Host", "hr.Host");
+    }
+
+    @Test
+    void renameFieldsRenamesTheNamesOfConditionsButNotOfParamsOrText() {
+        final ExpressionOperator renamed = JoinWhereSplitter.renameFields(
+                and(condition("concat(a, 'a', param(a)) = ${b c}", "a", "b c")), field -> "_" + field + " x");
+
+        assertThat(renamed.getChildren()).containsExactly(
+                condition("concat(${_a x}, 'a', param(a)) = ${_b c x}", "_a x", "_b c x"));
+    }
+
+    @Test
     void renameFieldsRenamesEveryTerm() {
         final ExpressionOperator renamed = JoinWhereSplitter.renameFields(
                 and(term("a"), and(term("b"))), field -> "_" + field);
@@ -160,11 +194,17 @@ class TestJoinWhereSplitter {
         for (final Object item : items) {
             if (item instanceof final ExpressionTerm term) {
                 builder.addTerm(term);
+            } else if (item instanceof final ExpressionCondition condition) {
+                builder.addItem(condition);
             } else {
                 builder.addOperator((ExpressionOperator) item);
             }
         }
         return builder.build();
+    }
+
+    private static ExpressionCondition condition(final String expression, final String... fields) {
+        return ExpressionCondition.builder().expression(expression).fields(List.of(fields)).build();
     }
 
     private static ExpressionTerm term(final String field) {

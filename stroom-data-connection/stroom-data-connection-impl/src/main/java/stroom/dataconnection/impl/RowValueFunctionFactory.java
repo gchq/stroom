@@ -21,6 +21,7 @@ import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
 import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValNull;
 import stroom.util.date.DateUtil;
 
 import java.util.function.Function;
@@ -39,6 +40,14 @@ class RowValueFunctionFactory implements ValueFunctionFactory<Val[]> {
     RowValueFunctionFactory(final int index, final FieldType fieldType) {
         this.index = index;
         this.fieldType = fieldType;
+    }
+
+    /// Gives the value as the row holds it, with its own type, for a condition that is worked out for each row.
+    @Override
+    public Function<Val[], Val> createValExtractor() {
+        return row -> index < row.length && row[index] != null
+                ? row[index]
+                : ValNull.INSTANCE;
     }
 
     @Override

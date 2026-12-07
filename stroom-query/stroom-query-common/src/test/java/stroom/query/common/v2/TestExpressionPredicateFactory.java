@@ -1040,15 +1040,88 @@ class TestExpressionPredicateFactory {
 
 
     @Test
-    void conditionCanNotYetBeMatched() {
-        final Column column = Column.builder().id("c").name("c").build();
+    void conditionIsWorkedOutForEachRow() {
+        final Column c = Column.builder().id("c").name("c").build();
+        final Column d = Column.builder().id("d").name("d").format(Format.NUMBER).build();
+        final Predicate<Values> predicate = new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(c) = 'a' and d > 1")
+                                .fields(List.of("c", "d"))
+                                .build())
+                        .build(),
+                RowUtil.createColumnNameValExtractor(List.of(c, d)),
+                DateTimeSettings.builder().build()).orElseThrow();
+
+        assertThat(predicate.test(Values.of(ValString.create("A"), ValLong.create(2)))).isTrue();
+        assertThat(predicate.test(Values.of(ValString.create("B"), ValLong.create(2)))).isFalse();
+        assertThat(predicate.test(Values.of(ValString.create("A"), ValLong.create(1)))).isFalse();
+        // A condition that is null for a row doesn't match it.
+        assertThat(predicate.test(Values.of(ValNull.INSTANCE, ValLong.create(2)))).isFalse();
+    }
+
+    // Not written in a condition is worked out by the rules of the expressions of StroomQL, as filter works it out,
+    // and not as the opposite of a condition that isn't true.
+    @Test
+    void notInAConditionDoesNotMatchANull() {
+        final Column c = Column.builder().id("c").name("c").build();
+        final Predicate<Values> predicate = new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder()
+                                .expression("not lowerCase(c) = 'a'")
+                                .fields(List.of("c"))
+                                .build())
+                        .build(),
+                RowUtil.createColumnNameValExtractor(List.of(c)),
+                DateTimeSettings.builder().build()).orElseThrow();
+
+        assertThat(predicate.test(Values.of(ValString.create("B")))).isTrue();
+        assertThat(predicate.test(Values.of(ValString.create("A")))).isFalse();
+    }
+
+    @Test
+    void notOperatorOverAConditionIsItsOpposite() {
+        final Column c = Column.builder().id("c").name("c").build();
+        final Predicate<Values> predicate = new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(c) = 'a'")
+                                .fields(List.of("c"))
+                                .build())
+                        .build(),
+                RowUtil.createColumnNameValExtractor(List.of(c)),
+                DateTimeSettings.builder().build()).orElseThrow();
+
+        assertThat(predicate.test(Values.of(ValString.create("B")))).isTrue();
+        assertThat(predicate.test(Values.of(ValString.create("A")))).isFalse();
+    }
+
+    @Test
+    void conditionOfAFieldThatIsNotThereIsRefused() {
+        final Column c = Column.builder().id("c").name("c").build();
         assertThatThrownBy(() -> new ExpressionPredicateFactory(null).createOptional(
                 ExpressionOperator.builder()
-                        .addItem(ExpressionCondition.builder().expression("lowerCase(c) = 'a'").build())
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(other) = 'a'")
+                                .fields(List.of("other"))
+                                .build())
                         .build(),
-                RowUtil.createColumnNameValExtractor(List.of(column)),
+                RowUtil.createColumnNameValExtractor(List.of(c)),
                 DateTimeSettings.builder().build()))
-                .hasMessageContaining("The condition 'lowerCase(c) = 'a'' isn't a field compared with a value");
+                .hasMessageContaining("Field not found: other");
+    }
+
+    @Test
+    void conditionWithAnAggregateIsRefused() {
+        final Column c = Column.builder().id("c").name("c").build();
+        assertThatThrownBy(() -> new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder().expression("count() > 1").build())
+                        .build(),
+                RowUtil.createColumnNameValExtractor(List.of(c)),
+                DateTimeSettings.builder().build()))
+                .hasMessageContaining("so it can't have an aggregate");
     }
 
     @Test
@@ -1067,5 +1140,89 @@ class TestExpressionPredicateFactory {
 
         assertThat(predicate.test(Values.of(ValString.create("it's")))).isTrue();
         assertThat(predicate.test(Values.of(ValString.create("its")))).isFalse();
+    }
+
+    @Test
+    void conditionReadsAnAddressAsItsText() {
+        final ValueFunctionFactory<String> ip = new ValueFunctionFactory<>() {
+            @Override
+            public Function<String, Boolean> createNullCheck() {
+                return text -> text == null;
+            }
+
+            @Override
+            public Function<String, String> createStringExtractor() {
+                return text -> text;
+            }
+
+            @Override
+            public Function<String, Long> createDateExtractor() {
+                return text -> null;
+            }
+
+            @Override
+            public Function<String, Double> createNumberExtractor() {
+                return text -> 167772161D;
+            }
+
+            @Override
+            public FieldType getFieldType() {
+                return FieldType.IPV4_ADDRESS;
+            }
+        };
+        final Predicate<String> predicate = new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder()
+                                .expression("substring(SrcIp, 0, 3) = '10.'")
+                                .fields(List.of("SrcIp"))
+                                .build())
+                        .build(),
+                (ValueFunctionFactories<String>) fieldName -> ip,
+                DateTimeSettings.builder().build()).orElseThrow();
+
+        assertThat(predicate.test("10.0.0.1")).isTrue();
+        assertThat(predicate.test("11.0.0.1")).isFalse();
+    }
+
+    @Test
+    void conditionHasBooleanTextThatCanNotBeReadAsNull() {
+        final ValueFunctionFactory<String> flag = new ValueFunctionFactory<>() {
+            @Override
+            public Function<String, Boolean> createNullCheck() {
+                return text -> text == null;
+            }
+
+            @Override
+            public Function<String, String> createStringExtractor() {
+                return text -> text;
+            }
+
+            @Override
+            public Function<String, Long> createDateExtractor() {
+                return text -> null;
+            }
+
+            @Override
+            public Function<String, Double> createNumberExtractor() {
+                return text -> null;
+            }
+
+            @Override
+            public FieldType getFieldType() {
+                return FieldType.BOOLEAN;
+            }
+        };
+        final Predicate<String> predicate = new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder()
+                                .expression("Flag is null")
+                                .fields(List.of("Flag"))
+                                .build())
+                        .build(),
+                (ValueFunctionFactories<String>) fieldName -> flag,
+                DateTimeSettings.builder().build()).orElseThrow();
+
+        assertThat(predicate.test("yes")).isTrue();
+        assertThat(predicate.test("false")).isFalse();
     }
 }

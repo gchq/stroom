@@ -81,11 +81,13 @@ public final class DateTermResolver {
             } else if (child instanceof final ExpressionTerm term
                        && dateFields.contains(term.getField())
                        && term.hasLiteral()) {
-                // Each date term of a literal is resolved on its own, and text is left as it is.
+                // Each date term of a literal is resolved on its own. Text that is a date term is too, as plain
+                // values were, so that what the query's author wrote is in the time zone of the query, and other
+                // text is left as it is.
                 children.add(term.copy()
                         .literal(StroomQLLiterals.mapValues(term.getLiteral(), value ->
                                 List.of(StroomQLLiterals.isText(value)
-                                        ? value
+                                        ? resolveText(value, dateTimeSettings)
                                         : resolveValue(value, dateTimeSettings))))
                         .build());
             } else if (child instanceof final ExpressionTerm term
@@ -99,6 +101,24 @@ public final class DateTermResolver {
             }
         }
         return operator.copy().children(children).build();
+    }
+
+    // Text that is a date term, as its datetime, or else the text as it is. The text is one value, as a literal lists
+    // its values apart, so it isn't split at its commas.
+    private static String resolveText(final String literal, final DateTimeSettings dateTimeSettings) {
+        final String text = StroomQLLiterals.text(literal).trim();
+        try {
+            return DateExpressionParser.parse(text, dateTimeSettings)
+                    // With 6 or 9 digits of a second if it needs them, so that no part of one is lost.
+                    .map(date -> ValDateTime.create(date.toInstant()).toString())
+                    .orElse(literal);
+        } catch (final DateTimeException | ArithmeticException e) {
+            if (DateExpressionParser.isDateInUtc(text, dateTimeSettings)) {
+                // So it is the time zone that can't be read.
+                throw e;
+            }
+            return literal;
+        }
     }
 
     // A value is one date or, for conditions such as between and in, a list of them.

@@ -194,4 +194,34 @@ class TestDateTermResolver {
                 .getLiteral())
                 .isEqualTo("(2024-06-30T23:00:00.000Z, 'a, b')");
     }
+
+    @Test
+    void textOfALiteralThatIsADateTermIsResolvedAndOtherTextIsKept() {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Time")
+                        .condition(Condition.IN)
+                        .literal("('2024-07-01T00:00:00', 'yesterday')")
+                        .build())
+                .build();
+
+        assertThat(((ExpressionTerm) DateTermResolver.resolve(expression, FIELDS, LONDON).getChildren().getFirst())
+                .getLiteral())
+                .isEqualTo("(2024-06-30T23:00:00.000Z, 'yesterday')");
+    }
+
+    @Test
+    void textOfALiteralIsOneValueAndNotSplitAtItsCommas() {
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Time")
+                        .condition(Condition.EQUALS)
+                        .literal("'2024-01-01,2024-01-02'")
+                        .build())
+                .build();
+
+        assertThat(((ExpressionTerm) DateTermResolver.resolve(expression, FIELDS, LONDON).getChildren().getFirst())
+                .getLiteral())
+                .isEqualTo("'2024-01-01,2024-01-02'");
+    }
 }

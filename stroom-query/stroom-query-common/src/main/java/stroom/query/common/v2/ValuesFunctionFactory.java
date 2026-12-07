@@ -84,6 +84,11 @@ public class ValuesFunctionFactory implements ValueFunctionFactory<Values> {
     }
 
     @Override
+    public Function<Values, Val> createValExtractor() {
+        return item -> item.getValue(index);
+    }
+
+    @Override
     public Optional<Function<Values, Long>> createDurationExtractor() {
         return Format.Type.DURATION.equals(NullSafe.get(column.getFormat(), Format::getType))
                 ? Optional.of(item -> ValDurationUtil.toMillis(item.getValue(index)))

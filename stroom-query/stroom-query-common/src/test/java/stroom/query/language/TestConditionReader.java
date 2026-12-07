@@ -18,6 +18,9 @@ package stroom.query.language;
 
 import stroom.query.api.Column;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
 import stroom.query.api.Param;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
@@ -43,21 +46,21 @@ class TestConditionReader {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "UserId = 'a'                     | AND {UserId = a}",
-            "UserId != 'a'                    | AND {UserId != a}",
+            "UserId = 'a'                     | AND {UserId = 'a'}",
+            "UserId != 'a'                    | AND {UserId != 'a'}",
             "Size >= 2                        | AND {Size >= 2}",
-            "UserId in ('a', 'b')             | AND {UserId in a, b}",
-            "UserId not in ('a', 'b')         | NOT {UserId in a, b}",
-            "UserId !in ('a', 'b')            | NOT {UserId in a, b}",
-            "Size between 1 and 5             | AND {Size between 1, 5}",
-            "Size not between 1 and 5         | NOT {Size between 1, 5}",
+            "UserId in ('a', 'b')             | AND {UserId in ('a', 'b')}",
+            "UserId not in ('a', 'b')         | NOT {UserId in ('a', 'b')}",
+            "UserId !in ('a', 'b')            | NOT {UserId in ('a', 'b')}",
+            "Size between 1 and 5             | AND {Size between (1, 5)}",
+            "Size not between 1 and 5         | NOT {Size between (1, 5)}",
             "UserId is null                   | AND {UserId is null}",
             "UserId is not null               | AND {UserId is not null}",
-            "${Event Id} = 'a'                | AND {Event Id = a}",
-            "${select} = 'a'                  | AND {select = a}",
-            "not UserId = 'a'                 | NOT {UserId = a}",
-            "UserId = 'a' or UserId = 'b'     | OR {UserId = a, UserId = b}",
-            "UserId = 'a' and (Size = 1)      | AND {UserId = a, Size = 1}"})
+            "${Event Id} = 'a'                | AND {Event Id = 'a'}",
+            "${select} = 'a'                  | AND {select = 'a'}",
+            "not UserId = 'a'                 | NOT {UserId = 'a'}",
+            "UserId = 'a' or UserId = 'b'     | OR {UserId = 'a', UserId = 'b'}",
+            "UserId = 'a' and (Size = 1)      | AND {UserId = 'a', Size = 1}"})
     void whereTerms(final String condition, final String expected) {
         assertThat(where(condition)).isEqualTo(expected);
     }
@@ -76,11 +79,11 @@ class TestConditionReader {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "Elapsed > 1h            | AND {Elapsed > 1h}",
-            "Elapsed > 1h + 30m      | AND {Elapsed > 1h30m}",
-            "Elapsed > toDuration(1d) | AND {Elapsed > 1d}",
+            "Elapsed > 1h + 30m      | AND {Elapsed > 90m}",
+            "Elapsed > toDuration(1d) | AND {Elapsed > 24h}",
             "Elapsed > 2d            | AND {Elapsed > 2d}",
             "Elapsed > 1w            | AND {Elapsed > 7d}",
-            "Elapsed between 1h and 90m | AND {Elapsed between 1h, 1h30m}"})
+            "Elapsed between 1h and 90m | AND {Elapsed between (1h, 90m)}"})
     void durationIsWrittenInUnits(final String condition, final String expected) {
         assertThat(where(condition)).isEqualTo(expected);
     }
@@ -101,8 +104,8 @@ class TestConditionReader {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "Feed = param('env')                       | AND {Feed = PROD}",
-            "Feed = concat(param('env'), '-EVENTS')    | AND {Feed = PROD-EVENTS}",
-            "Feed = lowerCase(param('env'))            | AND {Feed = prod}",
+            "Feed = concat(param('env'), '-EVENTS')    | AND {Feed = 'PROD-EVENTS'}",
+            "Feed = lowerCase(param('env'))            | AND {Feed = 'prod'}",
             "EventTime > parseDate(param('from'))      | AND {EventTime > 2024-07-01T09:00:00.000Z}",
             "Feed in (param('list'))                   | AND {Feed in a, b}"})
     void paramIsItsValueAnywhereInAValue(final String condition, final String expected) {
@@ -167,15 +170,89 @@ class TestConditionReader {
 
     @Test
     void valueWorkedOutFromConstantsIsItsResult() {
-        assertThat(where("UserId = concat('a', 'b')")).isEqualTo("AND {UserId = ab}");
+        assertThat(where("UserId = concat('a', 'b')")).isEqualTo("AND {UserId = 'ab'}");
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "UserId = user5        | 'user5' is a name, and where can't yet compare a field with another",
-            "UserId = ${Other}     | '${Other}' is a name, and where can't yet compare a field with another",
+            "UserId = user5               | UserId, user5",
+            "UserId = ${Other}            | UserId, Other",
+            "lowerCase(UserId) = 'a'      | UserId",
+            "UserId in~ ('A', 'B')        | UserId",
+            "UserId like 'a%'             | UserId"})
+    void whereConditionThatIsNotATermIsAConditionItemAsItIsWritten(final String condition, final String fields) {
+        final ExpressionOperator expression = whereWithParamsExpression(condition);
+
+        assertThat(expression.getChildren()).hasSize(1);
+        final ExpressionCondition item = (ExpressionCondition) expression.getChildren().getFirst();
+        // Its parameters are given to it when the query runs.
+        assertThat(item.getExpression()).isEqualTo(condition);
+        assertThat(item.getFields()).containsExactly(fields.split(", "));
+    }
+
+    @Test
+    void whereConditionItemIsInTheLogicAroundIt() {
+        assertThat(where("UserId = 'a' or lowerCase(UserId) = 'b'"))
+                .isEqualTo("OR {UserId = 'a', lowerCase(UserId) = 'b'}");
+    }
+
+    // Not stays an operator over the terms and condition items in it, so that each term keeps what it means, as a
+    // wildcard. Until stage 4 sets the rules of null, not of a condition item that is null for a row is true.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "not lowerCase(UserId) = 'b'                 | NOT {lowerCase(UserId) = 'b'}",
+            "not (UserId = 'test*' and isWeekend(Time))  | NOT {AND {UserId = 'test*', isWeekend(Time)}}",
+            "not not lowerCase(UserId) = 'b'             | AND {lowerCase(UserId) = 'b'}",
+            "not not UserId = 'a'                        | AND {UserId = 'a'}"})
+    void notOfAConditionItemIsAnOperator(final String condition, final String expected) {
+        assertThat(where(condition)).isEqualTo(expected);
+    }
+
+    @Test
+    void paramOfAConditionItemIsWrittenInWhenTheQueryIsRead() {
+        final ExpressionOperator expression = whereWithParamsExpression(
+                "lowerCase(UserId) = param('env') and UserId != currentUser()");
+
+        final ExpressionCondition first = (ExpressionCondition) expression.getChildren().getFirst();
+        assertThat(first.getExpression()).isEqualTo("lowerCase(UserId) = 'PROD'");
+        assertThat(first.getFields()).containsExactly("UserId");
+    }
+
+    @Test
+    void notOfLogicWithADictionaryIsStillAnOperator() {
+        assertThat(where("not (UserId in dictionary \"my_dictionary\" or lowerCase(UserId) = 'b')"))
+                .isEqualTo("NOT {OR {UserId in dictionary my_dictionary, lowerCase(UserId) = 'b'}}");
+    }
+
+    @Test
+    void notOfTermsIsStillAnOperator() {
+        assertThat(where("not (UserId = 'a' or Size = 1)")).isEqualTo("NOT {OR {UserId = 'a', Size = 1}}");
+    }
+
+    @Test
+    void betweenOfTextIsAListThatReadsAsTwoValues() {
+        final ExpressionOperator expression = whereWithParamsExpression("UserId between 'a' and 'm'");
+
+        final ExpressionTerm term = (ExpressionTerm) expression.getChildren().getFirst();
+        assertThat(term.getLiteral()).isEqualTo("('a', 'm')");
+        assertThat(term.getValues()).containsExactly("a", "m");
+        assertThat(term.getValue()).isEqualTo("a,m");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "Size > 10 / 4          | AND {Size > 2.5}",
+            "Size > toDecimal(1e3)  | AND {Size > 1000.0}",
+            "Size > toDecimal(1.5) * 2 | AND {Size > 3.0}"})
+    void everyKindOfNumberIsANumber(final String condition, final String expected) {
+        assertThat(where(condition)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
             "'UserId' = 'a'        | 'UserId' is text, as quotes only make a name after from, join, as",
-            "lowerCase(UserId) = 'a' | where can't yet have this condition",
+            "count() > 1           | where is worked out for each row, so it can't have an aggregate",
+            "lowerCase(param('none')) = UserId | The condition uses the parameter 'none', which has no value",
             "UserId = null         | Nothing is equal to null",
             "UserId in ('a b')     | Text in the values of in can't yet be empty, or have a comma or a space",
             "UserId in ('a,b')     | Text in the values of in can't yet be empty, or have a comma or a space",
@@ -195,13 +272,13 @@ class TestConditionReader {
     @Test
     void filterComparesAColumnWithAValue() {
         final TableSettings table = table("from index_view filter UserId = 'a' select UserId");
-        assertThat(table.getValueFilter().toString()).isEqualTo("AND {UserId = a}");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {UserId = 'a'}");
     }
 
     @Test
     void filterExpressionOnTheLeftIsAHiddenColumn() {
         final TableSettings table = table("from index_view filter lowerCase(UserId) = 'a' select UserId");
-        assertThat(table.getValueFilter().toString()).isEqualTo("AND {filter_1 = a}");
+        assertThat(table.getValueFilter().toString()).isEqualTo("AND {filter_1 = 'a'}");
         final Column column = column(table, "filter_1");
         assertThat(column.getExpression()).isEqualTo("lowerCase(${UserId})");
         assertThat(column.isVisible()).isFalse();
@@ -220,7 +297,7 @@ class TestConditionReader {
                 from index_view
                 filter lowerCase(UserId) = 'a' or lowerCase(UserId) = 'b'
                 select UserId""");
-        assertThat(table.getValueFilter().toString()).isEqualTo("OR {filter_1 = a, filter_1 = b}");
+        assertThat(table.getValueFilter().toString()).isEqualTo("OR {filter_1 = 'a', filter_1 = 'b'}");
         assertThat(table.getColumns())
                 .extracting(Column::getName)
                 .filteredOn(name -> name.startsWith(ConditionColumns.FILTER_PREFIX))
@@ -251,7 +328,7 @@ class TestConditionReader {
                 from index_view
                 filter lowerCase( UserId ) = 'a' or lowerCase(UserId /* the user */) = 'b'
                 select UserId""");
-        assertThat(table.getValueFilter().toString()).isEqualTo("OR {filter_1 = a, filter_1 = b}");
+        assertThat(table.getValueFilter().toString()).isEqualTo("OR {filter_1 = 'a', filter_1 = 'b'}");
     }
 
     @ParameterizedTest
@@ -347,11 +424,14 @@ class TestConditionReader {
     }
 
     private String whereWithParams(final String condition) {
+        return whereWithParamsExpression(condition).toString();
+    }
+
+    private ExpressionOperator whereWithParamsExpression(final String condition) {
         return create("from index_view where " + condition + " select UserId",
                 List.of(new Param("env", "PROD"), new Param("from", "2024-07-01T09:00:00Z"), new Param("list", "a, b")))
                 .getQuery()
-                .getExpression()
-                .toString();
+                .getExpression();
     }
 
     private String where(final String condition) {

@@ -30,7 +30,16 @@ import stroom.query.api.token.TokenException;
 import stroom.query.language.filter.SimpleStringExpressionParser;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValDurationUtil;
+import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
+import stroom.query.language.functions.ValString;
+import stroom.query.language.types.TextReader;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.CompareUtil;
@@ -332,7 +341,7 @@ public class ExpressionPredicateFactory {
                     dateTimeSettings,
                     wordListProvider);
         } else if (item instanceof final ExpressionCondition condition) {
-            throw new MatchException(condition.notSearchableMessage());
+            return ConditionPredicate.create(condition, valueFunctionFactories, dateTimeSettings);
         } else {
             throw new MatchException("Unexpected item type");
         }
@@ -882,6 +891,59 @@ public class ExpressionPredicateFactory {
         }
 
         FieldType getFieldType();
+
+        /// Gets what reads the value of a row as the expressions of StroomQL have it, for a condition that is
+        /// worked out for each row. By default it is read by the type of the field, as the other extractors read it.
+        ///
+        /// @return Gives the value, which is [ValNull] if there is none.
+        default Function<T, Val> createValExtractor() {
+            final Function<T, Boolean> nullCheck = createNullCheck();
+            final Optional<Function<T, Long>> durationExtractor = createDurationExtractor();
+            final FieldType fieldType = getFieldType();
+            final Function<T, Val> extractor;
+            if (durationExtractor.isPresent()) {
+                final Function<T, Long> durations = durationExtractor.get();
+                extractor = t -> NullSafe.getOrElse(durations.apply(t), ValDuration::create, ValNull.INSTANCE);
+            } else if (FieldType.DATE.equals(fieldType)) {
+                final Function<T, Long> dates = createDateExtractor();
+                extractor = t -> NullSafe.getOrElse(dates.apply(t), ValDateTime::create, ValNull.INSTANCE);
+            } else if (FieldType.ID.equals(fieldType)
+                       || FieldType.INTEGER.equals(fieldType)
+                       || FieldType.LONG.equals(fieldType)) {
+                final Function<T, String> strings = createStringExtractor();
+                final Function<T, Double> numbers = createNumberExtractor();
+                extractor = t -> {
+                    // Read as written, as a double can't hold every long.
+                    final String text = strings.apply(t);
+                    try {
+                        return text == null
+                                ? ValNull.INSTANCE
+                                : ValLong.create(Long.parseLong(text.trim()));
+                    } catch (final NumberFormatException e) {
+                        return NullSafe.getOrElse(numbers.apply(t), ValDouble::create, ValNull.INSTANCE);
+                    }
+                };
+            } else if (FieldType.IPV4_ADDRESS.equals(fieldType)) {
+                // An address is read as its text, as the type of the field counts it as a number, until stage 4
+                // gives fields of addresses their own values.
+                final Function<T, String> strings = createStringExtractor();
+                extractor = t -> NullSafe.getOrElse(strings.apply(t), ValString::create, ValNull.INSTANCE);
+            } else if (fieldType.isNumeric()) {
+                final Function<T, Double> numbers = createNumberExtractor();
+                extractor = t -> NullSafe.getOrElse(numbers.apply(t), ValDouble::create, ValNull.INSTANCE);
+            } else if (FieldType.BOOLEAN.equals(fieldType)) {
+                // Text that can't be read as a boolean is null, and not false.
+                final Function<T, String> strings = createStringExtractor();
+                extractor = t -> NullSafe.getOrElse(TextReader.readBoolean(strings.apply(t)),
+                        ValBoolean::create, ValNull.INSTANCE);
+            } else {
+                final Function<T, String> strings = createStringExtractor();
+                extractor = t -> NullSafe.getOrElse(strings.apply(t), ValString::create, ValNull.INSTANCE);
+            }
+            return t -> Boolean.TRUE.equals(nullCheck.apply(t))
+                    ? ValNull.INSTANCE
+                    : extractor.apply(t);
+        }
     }
 
 
@@ -1013,6 +1075,64 @@ public class ExpressionPredicateFactory {
                     !score.matches,
                     Integer.MAX_VALUE - score.length,
                     Integer.MAX_VALUE - score.index);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A condition item, worked out for each row from the values of the fields that it uses.
+    private static class ConditionPredicate<T> implements ScoringPredicate<T> {
+
+        private final ConditionEvaluator evaluator;
+        private final List<Function<T, Val>> extractors;
+
+        private ConditionPredicate(final ConditionEvaluator evaluator, final List<Function<T, Val>> extractors) {
+            this.evaluator = evaluator;
+            this.extractors = extractors;
+        }
+
+        private static <T> Optional<ScoringPredicate<T>> create(
+                final ExpressionCondition condition,
+                final ValueFunctionFactories<T> valueFunctionFactories,
+                final DateTimeSettings dateTimeSettings) {
+            final ConditionEvaluator evaluator;
+            try {
+                evaluator = ConditionEvaluator.create(condition, dateTimeSettings);
+            } catch (final IllegalArgumentException e) {
+                throw new MatchException(e.getMessage());
+            }
+            final List<Function<T, Val>> extractors = new ArrayList<>(evaluator.getFields().size());
+            for (final String field : evaluator.getFields()) {
+                final ValueFunctionFactory<T> valueFunctionFactory = valueFunctionFactories.get(field);
+                if (valueFunctionFactory == null) {
+                    throw new MatchException("Field not found: " + field);
+                }
+                extractors.add(valueFunctionFactory.createValExtractor());
+            }
+            return Optional.of(new ConditionPredicate<>(evaluator, extractors));
+        }
+
+        @Override
+        public boolean test(final T t) {
+            final Val[] values = new Val[extractors.size()];
+            for (int i = 0; i < values.length; i++) {
+                values[i] = extractors.get(i).apply(t);
+            }
+            return evaluator.test(values);
+        }
+
+        @Override
+        public Score score(final T t) {
+            return test(t)
+                    ? Score.MATCH
+                    : Score.NONE;
+        }
+
+        @Override
+        public String toString() {
+            return evaluator.toString();
         }
     }
 

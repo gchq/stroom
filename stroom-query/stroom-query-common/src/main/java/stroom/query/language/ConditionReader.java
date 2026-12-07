@@ -17,12 +17,15 @@
 package stroom.query.language;
 
 import stroom.docref.DocRef;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.ExpressionUtil;
+import stroom.query.api.StroomQLLiterals;
+import stroom.query.language.functions.Expression;
 import stroom.query.language.functions.ExpressionParser;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.ParamFactory;
@@ -30,14 +33,19 @@ import stroom.query.language.functions.ParamKeys;
 import stroom.query.language.functions.SourceText;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValByte;
 import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValFloat;
+import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValPeriod;
+import stroom.query.language.functions.ValShort;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.grammar.StroomQLLexer;
 import stroom.query.language.grammar.StroomQLParser.AdditiveContext;
@@ -77,15 +85,16 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-/// Reads the conditions of `where`, `filter` and `having` into the expression trees that queries are made of today,
-/// whose terms are a field, a condition and a value written as text.
+/// Reads the conditions of `where`, `filter` and `having` into expression trees.
 ///
-/// A condition that is a field compared with a value is a term. The value is a literal, a parameter, as
-/// `param('Feed')`, or a date term, as `day() - 1w`, which is kept as it is written, to be worked out when the query
-/// runs. Any other condition, such as one with a text operator or a name on its right, can't be held by a term. In
-/// `filter` and `having` it is worked out in a hidden column, and the term tests that column for being true, as an
-/// expression on the left of a condition is worked out in a hidden column that the term tests. In `where`, which a
-/// data source works out, they are refused until the model of queries can hold them.
+/// A condition that is a field compared with a value is a term, whose value is written as a StroomQL literal, so
+/// that its type is kept, as `'text'`, `10`, `1h` or `('a', 'b')` for `in`. A date term, as `day() - 1w`, is kept as
+/// it is written, to be worked out when the query runs. A value that is a parameter, as `param('Feed')`, has no type
+/// of its own, so a term with one is written as plain text, as terms were before literals, and read by the type of
+/// its field. Any other condition, such as one with a text operator or a name on its right, can't be held by a term.
+/// In `where` it is a condition item, which holds it as StroomQL text, for a source to work out for each row or
+/// refuse. In `filter` and `having` it is worked out in a hidden column, and the term tests that column for being
+/// true, as an expression on the left of a condition is worked out in a hidden column that the term tests.
 final class ConditionReader {
 
     /// The name of the function whose value is a parameter of the request.
@@ -104,6 +113,8 @@ final class ConditionReader {
     static final String DICTIONARY = "dictionary";
     // The value of a term that tests a hidden column of a condition.
     private static final String TRUE = "true";
+    // What goes between the values of a literal of in or between.
+    private static final String SEPARATOR = ", ";
     // The largest exponent, either way, of a number in a condition, which is that of a double.
     private static final int MAX_NUMBER_EXPONENT = 308;
 
@@ -166,6 +177,17 @@ final class ConditionReader {
         };
     }
 
+    // A decimal written out in full, as not every field can read one with an exponent, and with a point, as 3.0, so
+    // that a whole one is still read as a decimal, and not as a long.
+    private static String decimalLiteral(final BigDecimal decimal) {
+        final String text = decimal.signum() == 0
+                ? "0"
+                : decimal.stripTrailingZeros().toPlainString();
+        return text.indexOf('.') < 0
+                ? text + ".0"
+                : text;
+    }
+
     private ExpressionOperator operator(final Op op,
                                         final List<? extends ParserRuleContext> parts,
                                         final String clause,
@@ -192,15 +214,35 @@ final class ConditionReader {
             return term;
         }
         if (columns == null) {
-            // Any mistake in the condition is said first, and only then that the clause can't have it.
-            new ExpressionParser(new ParamFactory(Map.of())).parse(expressionContext, new FieldIndex(), source, ctx);
-            throw source.refuse(ctx, clause + " can't yet have this condition, as it isn't a field compared with "
-                                     + "a value. filter can have it, after eval, and having can, after grouping");
+            return condition(ctx, clause);
         }
         return ExpressionTerm.builder()
                 .field(columns.add(ctx))
                 .condition(Condition.EQUALS)
-                .value(TRUE)
+                .literal(TRUE)
+                .build();
+    }
+
+    // A condition that isn't a field compared with a value, held as it is written, for a source to work out for
+    // each row. Its parameters are written in as their values, and the current user is given when the search
+    // starts.
+    private ExpressionCondition condition(final ParserRuleContext ctx, final String clause) {
+        final FieldIndex fieldIndex = new FieldIndex();
+        final Expression expression = new ExpressionParser(new ParamFactory(Map.of()))
+                .parse(expressionContext, fieldIndex, source, ctx);
+        if (expression.hasAggregate()) {
+            throw source.refuse(ctx, clause + " is worked out for each row, so it can't have an aggregate, such as "
+                                     + "count(). having can");
+        }
+        final String missing = missingParam(ctx);
+        if (missing != null) {
+            throw source.refuse(ctx, "The condition uses the parameter '" + missing + "', which has no value");
+        }
+        // A parameter's value is written in, as a term's is, as not every source that works out conditions is given
+        // the parameters. The current user is given when the search starts.
+        return ExpressionCondition.builder()
+                .expression(ConditionText.resolveParamFunctions(source.text(ctx), paramMap))
+                .fields(List.of(fieldIndex.getFields()))
                 .build();
     }
 
@@ -252,24 +294,22 @@ final class ConditionReader {
         if (condition == null) {
             return null;
         }
-        final String value = value(ctx.additive(), clause);
+        final Value value = value(ctx.additive(), clause);
         return value == null
                 ? null
-                : ExpressionTerm.builder().field(field.get()).condition(condition).value(value).build();
+                : value.addTo(ExpressionTerm.builder().field(field.get()).condition(condition)).build();
     }
 
     private ExpressionItem between(final Supplier<String> field,
                                    final BetweenConditionContext ctx,
                                    final String clause) {
-        final String from = listValue(ctx.additive(0), clause, false);
-        final String to = listValue(ctx.additive(1), clause, false);
+        final Value from = listValue(ctx.additive(0), clause, false);
+        final Value to = listValue(ctx.additive(1), clause, false);
         if (from == null || to == null) {
             return null;
         }
-        return not(ctx.NOT() != null, ExpressionTerm.builder()
-                .field(field.get())
-                .condition(Condition.BETWEEN)
-                .value(from + ", " + to)
+        return not(ctx.NOT() != null, Value.join(List.of(from, to), "(", ")")
+                .addTo(ExpressionTerm.builder().field(field.get()).condition(Condition.BETWEEN))
                 .build());
     }
 
@@ -293,21 +333,19 @@ final class ConditionReader {
         } else if (values.LEFT_PAREN() == null) {
             return null;
         }
-        final List<String> texts = new ArrayList<>(values.expression().size());
+        final List<Value> list = new ArrayList<>(values.expression().size());
         for (final ExpressionContext value : values.expression()) {
             final AdditiveContext additive = additive(value);
-            final String text = additive == null
+            final Value listValue = additive == null
                     ? null
                     : listValue(additive, clause, true);
-            if (text == null) {
+            if (listValue == null) {
                 return null;
             }
-            texts.add(text);
+            list.add(listValue);
         }
-        return not(negated, ExpressionTerm.builder()
-                .field(field.get())
-                .condition(Condition.IN)
-                .value(String.join(", ", texts))
+        return not(negated, Value.join(list, "(", ")")
+                .addTo(ExpressionTerm.builder().field(field.get()).condition(Condition.IN))
                 .build());
     }
 
@@ -333,41 +371,38 @@ final class ConditionReader {
         }
     }
 
-    // A value of between or in. Their values are written as text with commas between them, so text can't have a
-    // comma, nor text of in a space, as some sources split them there too. A parameter is left as it is, as it may
-    // be a list.
-    private String listValue(final AdditiveContext ctx, final String clause, final boolean in) {
-        final String value = value(ctx, clause);
-        if (value == null || isParam(ctx) || !isTextValue(ctx)) {
-            return value;
+    // A value of between or in. Sources read their values as text with commas between them, which they split, so
+    // text can't yet have a comma, nor text of in a space, as some sources split them there too. A parameter is left
+    // as it is, as it may be a list.
+    private Value listValue(final AdditiveContext ctx, final String clause, final boolean in) {
+        final Value listValue = value(ctx, clause);
+        if (listValue == null || isParam(ctx) || !isTextValue(ctx)) {
+            return listValue;
         }
+        final String value = listValue.text();
         if (in && (value.isEmpty() || value.contains(",") || value.chars().anyMatch(Character::isWhitespace))) {
             throw source.refuse(ctx, "Text in the values of in can't yet be empty, or have a comma or a space");
         } else if (!in && value.contains(",")) {
             throw source.refuse(ctx, "Text in a value of between can't yet have a comma");
         }
-        return value;
+        return listValue;
     }
 
-    // The text of a value, or null if it is not one, as when it names a field.
-    private String value(final AdditiveContext ctx, final String clause) {
+    // A value, or null if it is not one, as when it names a field.
+    private Value value(final AdditiveContext ctx, final String clause) {
         if (isParam(ctx)) {
-            return param((FunctionPrimaryContext) single(ctx));
+            return Value.untyped(param((FunctionPrimaryContext) single(ctx)));
         }
         final String currentUserKey = currentUserKey(ctx);
         if (currentUserKey != null) {
             // The search is given the current user as a parameter when it runs, which the term names. Filter and
             // having work it out for each row, in a hidden column.
             return "where".equals(clause)
-                    ? "${" + currentUserKey + "}"
+                    ? Value.untyped("${" + currentUserKey + "}")
                     : null;
         }
-        final String name = fieldName(ctx);
-        if (name != null) {
-            if ("where".equals(clause)) {
-                throw source.refuse(ctx, "'" + source.text(ctx) + "' is a name, and where can't yet compare a "
-                                         + "field with another. Text is written in quotes, as '" + name + "'");
-            }
+        // A field compared with another is a condition item in where, and a hidden column in filter and having.
+        if (fieldName(ctx) != null) {
             return null;
         }
         if (!isConstant(ctx)) {
@@ -376,7 +411,7 @@ final class ConditionReader {
         // A number is read as it is written, as a double can't hold every number that a field can.
         final String number = number(ctx);
         if (number != null) {
-            return number;
+            return Value.of(number);
         } else if (hasAggregate(ctx)) {
             return null;
         }
@@ -391,25 +426,32 @@ final class ConditionReader {
         // is written as its value.
         final boolean usesParam = usesParam(ctx);
         return switch (value) {
-            case final ValString text -> text.toString();
-            case final ValBoolean bool -> bool.toString();
-            case final ValDate ignored when usesParam -> value.toString();
-            case final ValDateTime ignored when usesParam -> value.toString();
-            case final ValDate ignored -> date(ctx);
-            case final ValDateTime ignored -> date(ctx);
-            case final ValDuration duration -> duration(ctx, duration);
-            case final ValPeriod period -> period(ctx, period);
+            case final ValString text -> Value.text(text.toString());
+            case final ValBoolean bool -> Value.of(bool.toString());
+            case final ValDate ignored when usesParam -> Value.of(value.toString());
+            case final ValDateTime ignored when usesParam -> Value.of(value.toString());
+            case final ValDate ignored -> Value.of(date(ctx));
+            case final ValDateTime ignored -> Value.of(date(ctx));
+            case final ValDuration duration -> Value.of(duration(ctx, duration));
+            case final ValPeriod period -> Value.of(period(ctx, period));
             case final ValNull ignored when usesParam -> throw source.refuse(ctx, "The value is null, as a parameter "
                                                                                 + "that it uses has no value");
             case final ValNull ignored -> throw source.refuse(ctx, "Nothing is equal to null, nor less or more. A "
                                                                    + "field with no value is found by is null, as "
                                                                    + "in x is null");
             case final ValErr error -> throw source.refuse(ctx, error.getMessage());
-            case final ValDouble ignored -> decimal(ctx, value.toDouble(), Double.toString(value.toDouble()));
+            case final ValDouble ignored -> Value.of(decimal(ctx, value.toDouble(),
+                    Double.toString(value.toDouble())));
             // A float is written with its own digits, as 0.1 and not 0.10000000149011612.
-            case final ValFloat ignored -> decimal(ctx, value.toDouble(),
-                    Float.toString(value.toDouble().floatValue()));
-            default -> value.toString();
+            case final ValFloat ignored -> Value.of(decimal(ctx, value.toDouble(),
+                    Float.toString(value.toDouble().floatValue())));
+            case final ValLong ignored -> Value.of(value.toString());
+            case final ValInteger ignored -> Value.of(value.toString());
+            case final ValShort ignored -> Value.of(value.toString());
+            case final ValByte ignored -> Value.of(value.toString());
+            case final ValDecimal decimal -> Value.of(decimalLiteral(decimal.getValue()));
+            // Any other value, such as an IP address, is written as text.
+            default -> Value.text(value.toString());
         };
     }
 
@@ -427,16 +469,25 @@ final class ConditionReader {
     // The key of the parameter of the current user that a value is, as currentUser() is, or null if it is not one.
     private static String currentUserKey(final AdditiveContext ctx) {
         return single(ctx) instanceof final FunctionPrimaryContext function && function.expression().isEmpty()
-                ? CURRENT_USER_KEYS.get(function.functionName().getText().toLowerCase(Locale.ROOT))
+                ? currentUserKey(function.functionName().getText())
                 : null;
     }
 
-    // A duration, written in units as the sources read one, as in 1h30m. Sources compare whole milliseconds.
+    /// The key of the parameter that the search is given for a function of the current user, as `currentUser()`.
+    ///
+    /// @param functionName The name of the function, in any case.
+    /// @return The key, or null if it is not a function of the current user.
+    static String currentUserKey(final String functionName) {
+        return CURRENT_USER_KEYS.get(functionName.toLowerCase(Locale.ROOT));
+    }
+
+    // A duration, written as a literal of one unit, as in 90m, which the sources read. Sources compare whole
+    // milliseconds.
     private String duration(final AdditiveContext ctx, final ValDuration duration) {
         if (duration.getNanoOfMilli() != 0) {
             throw source.refuse(ctx, "A duration with a part of a millisecond can't be compared with a field");
         }
-        return TimeLiteral.formatCompound(duration.toDuration());
+        return TimeLiteral.formatExact(duration.toDuration());
     }
 
     // A period of days, written as days, which the sources read as 24 hours each. One of months or years can't be
@@ -753,6 +804,55 @@ final class ConditionReader {
             return null;
         }
         return postfix.primary();
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A value of a term: the text that a term without a literal has, and the literal, which is null if the value
+    /// has no type, as a parameter has none.
+    ///
+    /// @param text    The text.
+    /// @param literal The literal, or null.
+    private record Value(String text, String literal) {
+
+        // A value that is written as it is, as a number is.
+        static Value of(final String text) {
+            return new Value(text, text);
+        }
+
+        // Text, which is written in quotes.
+        static Value text(final String text) {
+            return new Value(text, StroomQLLiterals.quote(text));
+        }
+
+        // A value of no type.
+        static Value untyped(final String text) {
+            return new Value(text, null);
+        }
+
+        // The values of in or between, as one, which has no type if any of them has none.
+        static Value join(final List<Value> values, final String open, final String close) {
+            final List<String> texts = new ArrayList<>(values.size());
+            final List<String> literals = new ArrayList<>(values.size());
+            boolean typed = true;
+            for (final Value value : values) {
+                texts.add(value.text());
+                literals.add(value.literal());
+                typed &= value.literal() != null;
+            }
+            return new Value(String.join(SEPARATOR, texts), typed
+                    ? open + String.join(SEPARATOR, literals) + close
+                    : null);
+        }
+
+        // Gives a term the value, as its literal if it has one.
+        ExpressionTerm.Builder addTo(final ExpressionTerm.Builder builder) {
+            return literal != null
+                    ? builder.literal(literal)
+                    : builder.value(text);
+        }
     }
 
 

@@ -21,6 +21,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.dictionary.shared.DictionaryDoc;
 import stroom.docref.DocRef;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -45,6 +46,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * This ought to behave in a consistent way with CommonExpressionMapper
@@ -290,5 +292,96 @@ class TestExpressionMatcher {
         attributeMap.put(FEED.getFldName(), "TEST_FEED");
         attributeMap.put(TYPE.getFldName(), StreamTypeNames.RAW_EVENTS);
         return attributeMap;
+    }
+
+    @Test
+    void conditionIsWorkedOutFromTheValuesOfItsFields() {
+        final Map<String, QueryField> fieldMap = Map.of(
+                "Type", TYPE,
+                "Size", QueryField.createLong("Size"),
+                "Time", QueryField.createDate("Time"));
+        final ExpressionMatcher matcher = new ExpressionMatcher(fieldMap);
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(Type) = 'raw' and Size * 2 > 10 and Time > 2024-01-01T00:00:00Z")
+                        .fields(List.of("Type", "Size", "Time"))
+                        .build())
+                .build();
+        final long time = Instant.parse("2024-06-01T00:00:00Z").toEpochMilli();
+
+        assertThat(matcher.match(Map.of("Type", "RAW", "Size", 6L, "Time", time), expression)).isTrue();
+        assertThat(matcher.match(Map.of("Type", "RAW", "Size", "6", "Time", "2024-06-01T00:00:00.000Z"),
+                expression)).isTrue();
+        assertThat(matcher.match(Map.of("Type", "RAW", "Size", 5L, "Time", time), expression)).isFalse();
+        // A value that is missing is null, so the condition isn't true.
+        assertThat(matcher.match(Map.of("Size", 6L, "Time", time), expression)).isFalse();
+    }
+
+    @Test
+    void conditionReadsDataDatesInUtcAndNotAsDateTerms() {
+        final Map<String, QueryField> fieldMap = Map.of("Time", QueryField.createDate("Time"));
+        final ExpressionMatcher matcher = new ExpressionMatcher(fieldMap, null, null, DateTimeSettings.builder()
+                .timeZone(UserTimeZone.builder().use(Use.OFFSET).offsetHours(5).build())
+                .build());
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("Time = 2024-06-01T00:00:00Z")
+                        .fields(List.of("Time"))
+                        .build())
+                .build();
+        final ExpressionOperator isNull = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("Time is null")
+                        .fields(List.of("Time"))
+                        .build())
+                .build();
+
+        // Data with no offset is in UTC, whatever the time zone of the query.
+        assertThat(matcher.match(Map.of("Time", "2024-06-01T00:00:00"), expression)).isTrue();
+        // Data that is a date term is not a date.
+        assertThat(matcher.match(Map.of("Time", "now()"), isNull)).isTrue();
+    }
+
+    @Test
+    void conditionHasAFloatAttributeAsAFloat() {
+        final Map<String, QueryField> fieldMap = Map.of("Ratio", QueryField.createFloat("Ratio"));
+        final ExpressionMatcher matcher = new ExpressionMatcher(fieldMap);
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("Ratio = 0.1")
+                        .fields(List.of("Ratio"))
+                        .build())
+                .build();
+
+        assertThat(matcher.match(Map.of("Ratio", 0.1F), expression)).isTrue();
+    }
+
+    @Test
+    void conditionHasTextThatCanNotBeReadAsTheTypeOfItsFieldAsNull() {
+        final Map<String, QueryField> fieldMap = Map.of(
+                "Flag", QueryField.createBoolean("Flag"),
+                "Size", QueryField.createLong("Size"));
+        final ExpressionMatcher matcher = new ExpressionMatcher(fieldMap);
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("Flag is null and Size is null")
+                        .fields(List.of("Flag", "Size"))
+                        .build())
+                .build();
+
+        assertThat(matcher.match(Map.of("Flag", "yes", "Size", "12abc"), expression)).isTrue();
+        assertThat(matcher.match(Map.of("Flag", "TRUE", "Size", "12abc"), expression)).isFalse();
+    }
+
+    @Test
+    void conditionWithNoTextIsRefused() {
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of());
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder().build())
+                .build();
+
+        assertThatThrownBy(() -> matcher.match(Map.of(), expression))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessage("A condition has nothing written in it");
     }
 }

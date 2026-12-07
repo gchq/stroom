@@ -64,6 +64,26 @@ public abstract class AbstractSearchTest2 extends AbstractCoreIntegrationTest {
     @Inject
     private ExpressionContextFactory expressionContextFactory;
 
+    /// Runs a query, through a real search, and gives the messages of the errors that it ends with.
+    ///
+    /// @param queryString The query.
+    /// @return The messages, which are empty if there were none.
+    protected List<String> searchErrors(final String queryString) {
+        SearchRequest searchRequest = new SearchRequest(
+                null,
+                null,
+                null,
+                null,
+                DateTimeSettings.builder().build(),
+                false);
+        final ExpressionContext expressionContext = expressionContextFactory.createContext(searchRequest);
+        searchRequest = searchRequestFactory.create(queryString, searchRequest, expressionContext);
+        final SearchResponse searchResponse = search(searchRequest, searchResponseCreatorManager);
+        return searchResponse.getErrorMessages() == null
+                ? List.of()
+                : searchResponse.getErrorMessages().stream().map(ErrorMessage::getMessage).toList();
+    }
+
     protected static SearchResponse search(final SearchRequest searchRequest,
                                            final ResultStoreManager searchResponseCreatorManager) {
         final SearchResponse response = searchResponseCreatorManager.search(searchRequest);

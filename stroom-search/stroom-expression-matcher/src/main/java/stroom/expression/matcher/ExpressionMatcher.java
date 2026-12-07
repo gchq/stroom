@@ -27,7 +27,18 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.common.v2.ConditionEvaluator;
 import stroom.query.common.v2.DateExpressionParser;
+import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValFloat;
+import stroom.query.language.functions.ValInteger;
+import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
+import stroom.query.language.functions.ValString;
+import stroom.query.language.types.TextReader;
 import stroom.util.shared.NullSafe;
 
 import java.util.Collection;
@@ -56,6 +67,8 @@ public class ExpressionMatcher {
     private final DateTimeSettings dateTimeSettings;
     // The datetimes of date terms, such as `now() - 30d`, so that one is not worked out again for every row.
     private final Map<String, TermDate> termDates = new ConcurrentHashMap<>();
+    // Each condition item, read once, by its text.
+    private final Map<String, ConditionEvaluator> conditionEvaluators = new ConcurrentHashMap<>();
 
     public ExpressionMatcher(final Map<String, QueryField> fieldMap) {
         this.fieldMap = fieldMap;
@@ -93,7 +106,7 @@ public class ExpressionMatcher {
         } else if (item instanceof ExpressionTerm) {
             return matchTerm(attributeMap, (ExpressionTerm) item);
         } else if (item instanceof final ExpressionCondition condition) {
-            throw new MatchException(condition.notSearchableMessage());
+            return matchCondition(attributeMap, condition);
         } else {
             throw new MatchException("Unexpected item type");
         }
@@ -126,6 +139,67 @@ public class ExpressionMatcher {
                             && !matchItem(attributeMap, enabledChildren.get(0));
             };
         }
+    }
+
+    // Works out a condition from the values of the fields that it uses.
+    private boolean matchCondition(final Map<String, Object> attributeMap, final ExpressionCondition condition) {
+        // The evaluators are kept by their text, which a map of them can't have as null.
+        if (condition.getExpression() == null) {
+            throw new MatchException("A condition has nothing written in it");
+        }
+        final ConditionEvaluator evaluator = conditionEvaluators.computeIfAbsent(condition.getExpression(), k -> {
+            try {
+                return ConditionEvaluator.create(condition, dateTimeSettings);
+            } catch (final IllegalArgumentException e) {
+                throw new MatchException(e.getMessage());
+            }
+        });
+        final List<String> fields = evaluator.getFields();
+        final Val[] values = new Val[fields.size()];
+        for (int i = 0; i < values.length; i++) {
+            final String fieldName = fields.get(i);
+            final QueryField field = fieldMap.get(fieldName);
+            if (field == null) {
+                throw new MatchException("Field not found in index: " + fieldName);
+            }
+            values[i] = toVal(field, attributeMap.get(fieldName));
+        }
+        return evaluator.test(values);
+    }
+
+    // The value of an attribute as the expressions of StroomQL have it, by the type of its field.
+    private Val toVal(final QueryField field, final Object value) {
+        final FieldType type = field.getFldType();
+        return switch (value) {
+            case null -> ValNull.INSTANCE;
+            case final Boolean bool -> ValBoolean.create(bool);
+            case final Long number when FieldType.DATE.equals(type) -> ValDateTime.create(number);
+            case final Long number -> ValLong.create(number);
+            case final Integer number -> ValInteger.create(number);
+            case final Double number -> ValDouble.create(number);
+            case final Float number -> ValFloat.create(number);
+            // Data is read strictly, in UTC if it has no offset, and not as a date term that a query's author
+            // writes, so text such as now() in data is not a date.
+            case final String text when FieldType.DATE.equals(type) -> NullSafe.getOrElse(
+                    TextReader.readDateTime(text.trim()), ValDateTime::create, ValNull.INSTANCE);
+            // Text that can't be read as the type of its field is null, as the other sources that work out
+            // conditions read it.
+            case final String text when FieldType.ID.equals(type)
+                                        || FieldType.INTEGER.equals(type)
+                                        || FieldType.LONG.equals(type) -> {
+                final Long number = TextReader.readLong(text);
+                yield number != null
+                        ? ValLong.create(number)
+                        : NullSafe.getOrElse(TextReader.readDouble(text), ValDouble::create, ValNull.INSTANCE);
+            }
+            // An address is read as its text, as the type of its field counts it as a number.
+            case final String text when FieldType.IPV4_ADDRESS.equals(type) -> ValString.create(text);
+            case final String text when type != null && type.isNumeric() -> NullSafe.getOrElse(
+                    TextReader.readDouble(text), ValDouble::create, ValNull.INSTANCE);
+            case final String text when FieldType.BOOLEAN.equals(type) -> NullSafe.getOrElse(
+                    TextReader.readBoolean(text), ValBoolean::create, ValNull.INSTANCE);
+            default -> ValString.create(value.toString());
+        };
     }
 
     private boolean matchTerm(final Map<String, Object> attributeMap, final ExpressionTerm term) {

@@ -143,11 +143,31 @@ public class ExpressionUtil {
         return terms(expressionOperator, fieldNames).size();
     }
 
+    /// Gives the fields of the enabled terms and conditions of an expression, as what reads the values of each row
+    /// needs those of every field that the expression tests.
+    ///
+    /// @param expressionOperator The expression, or null.
+    /// @return The fields, in the order of the terms and conditions, with any that more than one tests repeated.
     public static List<String> fields(final ExpressionOperator expressionOperator) {
-        return terms(expressionOperator, null)
-                .stream()
-                .map(ExpressionTerm::getField)
-                .collect(Collectors.toList());
+        final List<String> fields = new ArrayList<>();
+        addFields(expressionOperator, fields);
+        return fields;
+    }
+
+    private static void addFields(final ExpressionOperator expressionOperator, final List<String> fields) {
+        if (ExpressionItem.isEnabled(expressionOperator) && expressionOperator.hasChildren()) {
+            for (final ExpressionItem item : expressionOperator.getChildren()) {
+                if (item.enabled()) {
+                    if (item instanceof final ExpressionTerm term) {
+                        fields.add(term.getField());
+                    } else if (item instanceof final ExpressionCondition condition) {
+                        fields.addAll(NullSafe.list(condition.getFields()));
+                    } else if (item instanceof final ExpressionOperator operator) {
+                        addFields(operator, fields);
+                    }
+                }
+            }
+        }
     }
 
     public static List<String> values(final ExpressionOperator expressionOperator) {
@@ -443,9 +463,6 @@ public class ExpressionUtil {
                                 if (!Op.NOT.equals(operator.op()) && !Op.NOT.equals(childOperator.op())) {
                                     // Simplify AND(AND()) or AND(OR()) or OR(AND()) or OR(OR())
                                     simplifiedChildren.add(childOperator.getChildren().get(0));
-                                } else if (Op.NOT.equals(operator.op()) && Op.NOT.equals(childOperator.op())) {
-                                    // Simplify NOT(NOT())
-                                    simplifiedChildren.add(childOperator.getChildren().get(0));
                                 } else {
                                     simplifiedChildren.add(childOperator);
                                 }
@@ -461,6 +478,15 @@ public class ExpressionUtil {
 
             if (simplifiedChildren.isEmpty()) {
                 return null;
+            }
+
+            // Simplify NOT(NOT(x)) to x, as the two cancel out.
+            if (Op.NOT.equals(operator.op())
+                && simplifiedChildren.size() == 1
+                && simplifiedChildren.get(0) instanceof final ExpressionOperator childOperator
+                && Op.NOT.equals(childOperator.op())
+                && childOperator.getChildren().size() == 1) {
+                return childOperator.getChildren().get(0);
             }
 
             return ExpressionOperator.builder().op(operator.op()).children(simplifiedChildren).build();

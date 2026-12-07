@@ -972,9 +972,10 @@ content can change its meaning, so the branch isn't run against real content unt
    It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
    2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, built 2026-12-07, 3d the new model and the
    move of what is saved, in tasks 3d1 the model, built 2026-12-07, 3d2 StroomQL writing literals and condition
-   items, with their working out for each row, 3d3 receipt rules, 3d4 the browser and 3d5 any Flyway migration, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
+   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, 3d4 the browser and 3d5 any Flyway migration, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
    today's model of terms can't hold, which isn't a field compared with a value, is a hidden column in `filter` and
-   `having` that a term tests for `true`, and is refused in `where`, as is a name on the right; and a value of `in`
+   `having` that a term tests for `true`, and is refused in `where`, as is a name on the right, until 3d2 makes it
+   a condition item; and a value of `in`
    with a comma or a space, or none, is refused, as the model can't tell it from two.
 
    The model of 3d, decided 2026-12-07:
@@ -998,6 +999,55 @@ content can change its meaning, so the branch isn't run against real content unt
      certainty; as old values stay untyped, that is only a change of the shape of an item, if any.
    - **Receipt rules** are sent to proxies in the old form, as an older proxy can't read the new one, and a receipt
      rule that needs the new form is refused when it is saved, until stage 5 moves receipt rules.
+
+   What StroomQL writes, decided 2026-12-07 for 3d2:
+
+   - **A value from a parameter has no type.** A term whose value, or one of whose values of `in` or `between`, is
+     `param()` or a function of the current user is written as plain text, as an old saved value is, and read by
+     the type of its field, as a parameter's text says nothing of its type.
+   - **`filter` and `having` keep their hidden columns** for a condition that a term can't hold, as `having` needs
+     them for aggregates and the names of `select`, and the tree of a StroomQL query is never saved. Condition items
+     are written only in `where`.
+   - **A condition item is worked out for each row** by `ExpressionPredicateFactory` and `ExpressionMatcher`, from
+     each field's value as the expressions of StroomQL have it, so by every source that tests rows itself: Plan B,
+     Data Connections, the searchables, analytic rules and the `where` of joined rows. A row matches only if the
+     condition is true, not null or an error. Lucene, Elasticsearch, Solr, SQL statistics and the stores of Stroom's
+     own data refuse it with the reason, and Lucene's refusal now ends the search with it, where an expression that
+     Lucene couldn't search by was only logged.
+   - **The parameters of the search are given to conditions where every search starts.** Each `param()` and
+     function of the current user in a condition item is written as its value, in quotes, when the search starts, from
+     the search's parameters, which carry the current user, so that no source needs them. A source that isn't a
+     search, as a processor filter, has none, so they are null there.
+   - **Text in a value of `in` still can't have a comma or a space**, nor in one of `between` a comma, until stage 4
+     moves the readers of terms to the list of values, as each source splits the text that the old getter gives.
+   - **`between` is a list**, in brackets, as `in` is, as `(1, 5)`, so that its two values are read apart.
+   - **`not` stays an operator** over the terms and condition items in it, so that each term keeps what it means,
+     such as a wildcard or text in any case. So a row whose condition item is null is found by `not` of it, as the
+     opposite of a condition that isn't true. Until stage 4 sets the rules of null, a comparison with null is false,
+     so `not` of it is true, in `filter` as in `where`; stage 4 sets them for both. (Writing `not` into the item was
+     tried and undone, 2026-12-07, as the terms in it lost what they mean.)
+   - **Streaming analytic rules** work out condition items from each event's values, beside the Lucene query in
+     memory of the rest of the rule, and the logic between them.
+   - **The tables of a search are given its parameters too**, as the conditions of `where` that run on joined rows are
+     in a table's filter.
+   - **`param()` in a condition item is written in as its value when the query is read**, as a term's is, as not
+     every source that works out conditions, such as a streaming rule, is given the parameters. Only the functions of
+     the current user are given their values when the search starts.
+   - **A streaming rule** works out a condition item that uses no field, as `isWeekend(now())`, gives a condition the
+     first value of a field that an event has more than once, and null for a value that couldn't be read as the
+     type of its field, and logs a condition that can't be read once, matching no event. A part with no condition
+     item is matched against an empty index when nothing of the event is indexed, so `not Feed = 'X'` is true. The
+     fields given to a condition are those its text uses.
+   - **Data that can't be read as the type of its field is null** for a condition, in each source: a boolean is
+     `true`, `false`, `1` or `0` in any case, and a number is read by the text reader.
+   - **A whole decimal keeps its point**, as `toDecimal(1.5) * 2` is written `3.0`, so that it is still a decimal.
+     A whole double is written as a whole number, as `1.5 * 2` is `3`, as before.
+   - **`not not` cancels out**: simplifying an expression tree turned `NOT(NOT(x))` into `NOT(x)`, an older bug,
+     fixed here.
+   - **Quoted text on a date field is one value**, and not split at its commas, as a literal lists its values
+     apart.
+   - **A source that can only search by terms** refuses a condition item of a field compared with a name, as
+     `Feed = TEST_FEED`, with the hint that text is written in quotes.
 4. Comparing, nulls, errors, the checking of types and the case of the text operators, with each data source narrowing
    and Stroom checking, so that `=` is exact everywhere at once. The types of fields gain duration, decimal, IP address
    and date, so that a source declares them: SQL's `TIME` is a duration since midnight, its `DATE` a date and its

@@ -27,15 +27,19 @@ import stroom.query.api.FlatResult;
 import stroom.query.api.LifespanInfo;
 import stroom.query.api.OffsetRange;
 import stroom.query.api.Param;
+import stroom.query.api.ParamUtil;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.Result;
+import stroom.query.api.ResultRequest;
 import stroom.query.api.ResultStoreInfo;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.SearchResponse;
 import stroom.query.api.TableResult;
+import stroom.query.api.TableSettings;
 import stroom.query.api.TimeRange;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.ConditionText;
 import stroom.query.language.functions.ParamKeys;
 import stroom.security.api.SecurityContext;
 import stroom.security.user.api.UserRefLookup;
@@ -468,14 +472,50 @@ public final class ResultStoreManager implements Clearable, HasResultStoreInfo {
             params.add(new Param(ParamKeys.CURRENT_USER_FULL_NAME, userRef.getFullName()));
         }
 
+        // A source that works out a condition for each row isn't given the parameters of the search, so they are
+        // written into each condition here, where every search starts, both those of the query and those that the
+        // tables test, as the conditions of where that run on joined rows.
+        final Map<String, String> paramMap = ParamUtil.createParamMap(params);
+        final ExpressionOperator expression = (ExpressionOperator) ConditionText.resolveParams(
+                searchRequest.getQuery().getExpression(), paramMap);
+        final List<ResultRequest> resultRequests = searchRequest.getResultRequests() == null
+                ? null
+                : searchRequest.getResultRequests()
+                        .stream()
+                        .map(resultRequest -> resolveParams(resultRequest, paramMap))
+                        .toList();
         return searchRequest
                 .copy()
                 .query(searchRequest
                         .getQuery()
                         .copy()
                         .params(params)
+                        .expression(expression)
                         .build())
+                .resultRequests(resultRequests)
                 .build();
+    }
+
+    /// Gives a result request with the parameters of a search written into the conditions that its tables test.
+    ///
+    /// @param resultRequest The result request.
+    /// @param paramMap      The parameters of the search, by name.
+    /// @return The result request with the parameters written in.
+    static ResultRequest resolveParams(final ResultRequest resultRequest,
+                                               final Map<String, String> paramMap) {
+        if (resultRequest.getMappings() == null) {
+            return resultRequest;
+        }
+        final List<TableSettings> mappings = resultRequest.getMappings()
+                .stream()
+                .map(table -> table.getValueFilter() == null
+                        ? table
+                        : table.copy()
+                                .valueFilter((ExpressionOperator) ConditionText.resolveParams(
+                                        table.getValueFilter(), paramMap))
+                                .build())
+                .toList();
+        return resultRequest.copy().mappings(mappings).build();
     }
 
     private SearchRequest addTimeRangeExpression(final Optional<QueryField> optionalPartitionTimeField,

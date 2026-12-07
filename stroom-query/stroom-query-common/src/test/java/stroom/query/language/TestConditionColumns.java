@@ -68,7 +68,7 @@ class TestConditionColumns {
         assertThat(hidden.isVisible()).isFalse();
         assertThat(tableSettings.getAggregateFilter().toString())
                 .contains("having_1 > 5")
-                .contains("UserId != admin");
+                .contains("UserId != 'admin'");
         assertThat(tableSettings.getColumns())
                 .filteredOn(Column::isVisible)
                 .extracting(Column::getName)
@@ -179,7 +179,7 @@ class TestConditionColumns {
                 having UserId = 'Events'
                 select UserId, count() as Events""");
 
-        assertThat(tableSettings.getAggregateFilter().toString()).contains("UserId = Events");
+        assertThat(tableSettings.getAggregateFilter().toString()).contains("UserId = 'Events'");
         assertThat(tableSettings.getColumns())
                 .extracting(Column::getName)
                 .noneMatch(name -> name.startsWith(ConditionColumns.HAVING_PREFIX));
@@ -199,7 +199,7 @@ class TestConditionColumns {
         assertThat(tableSettings.getAggregateFilter().toString())
                 .contains("having_1 > 5")
                 .contains("having_2 < 100")
-                .contains("UserId = admin");
+                .contains("UserId = 'admin'");
     }
 
     @Test

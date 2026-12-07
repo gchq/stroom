@@ -86,6 +86,11 @@ public class ValFunctionFactory implements ValueFunctionFactory<Val> {
     }
 
     @Override
+    public Function<Val, Val> createValExtractor() {
+        return Function.identity();
+    }
+
+    @Override
     public FieldType getFieldType() {
         FieldType fieldType = FieldType.TEXT;
         if (column.getFormat() != null) {

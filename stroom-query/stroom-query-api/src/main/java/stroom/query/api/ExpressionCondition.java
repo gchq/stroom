@@ -41,6 +41,9 @@ import java.util.function.Predicate;
                       "with a value")
 public final class ExpressionCondition extends ExpressionItem {
 
+    // The operators that compare two values.
+    private static final List<String> COMPARISONS = List.of("=", "==", "!=", "<", "<=", ">", ">=");
+
     @Schema(description = "The condition, written in StroomQL, as in lowerCase(UserId) = 'a'")
     @JsonProperty
     private final String expression;
@@ -79,8 +82,30 @@ public final class ExpressionCondition extends ExpressionItem {
     ///
     /// @return The reason.
     public String notSearchableMessage() {
-        return "The condition '" + expression + "' isn't a field compared with a value, which this can't yet "
-               + "search by";
+        final String message = "The condition '" + expression + "' isn't a field compared with a value, which this "
+                               + "can't yet search by";
+        final String name = comparedName();
+        return name == null
+                ? message
+                : message + ". If '" + name + "' is text, and not a field, it is written in quotes, as '" + name + "'";
+    }
+
+    // The name that a field is compared with, as `Feed = TEST_FEED` compares Feed with TEST_FEED, which a user who
+    // means text may have written without quotes, or null if the condition isn't one name compared with another.
+    private String comparedName() {
+        if (expression == null || fields == null || fields.size() != 2) {
+            return null;
+        }
+        final String text = expression.trim();
+        final String field = fields.get(0);
+        final String name = fields.get(1);
+        if (!text.startsWith(field) || !text.endsWith(name) || text.length() <= field.length() + name.length()) {
+            return null;
+        }
+        final String operator = text.substring(field.length(), text.length() - name.length()).trim();
+        return COMPARISONS.contains(operator)
+                ? name
+                : null;
     }
 
     @Override

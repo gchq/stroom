@@ -41,9 +41,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 * StroomQL queries are read by the grammar of StroomQL, the whole of each clause:
   * In a condition of `where`, `filter` or `having`, a word or `${…}` on the right is a name, not text, so
-    `UserId = user5` is refused in `where`, which can't yet compare a field with another, with the reason. Text is
-    written in quotes, as `UserId = 'user5'`. In `filter` and `having` the name is the column of that name, where it
-    was text.
+    `UserId = user5` compares the field with the field `user5`, where it was text. Text is written in quotes, as
+    `UserId = 'user5'`. In `filter` and `having` the name is the column of that name.
   * Quotes make a name only after `from`, `join`, `as` and `dictionary`. Elsewhere quotes make text, so
     `where 'my.name' = 'x'`, the same in `filter` and `having`, `select "Event Time"`,
     `select "annotation:Status" as Status` and `eval "Total Bytes" = sum(Bytes)` are refused. Write `${my.name}`,
@@ -67,15 +66,23 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
     `Feed = concat(param('env'), '-EVENTS')`, is refused, where it was empty text or left out.
   * `currentUser()` and the other functions of the current user, as the value of a condition of `where`, are the
     user that runs the query, as in `UserId = currentUser()`, and in `filter` and `having` are worked out for each
-    row, as is `random()`. A value worked out from one of them, as `concat(currentUser(), '-admin')`, is refused
-    in `where`.
+    row, as is `random()`. A value worked out from one of them, as `concat(currentUser(), '-admin')`, makes the
+    condition one of any other kind, below.
   * A value worked out as a decimal, as `1e20 * 100`, is written out in full, where it was written with an
     exponent.
   * A period of months or years, as in `Elapsed > 1M`, is refused, as a field can't be compared with one. A
     period of days is compared as that many 24-hour days, as before.
   * `where` takes a field compared with a value. The value can be any expression of no fields, as in
     `EventTime > floorTime(now(), 1h)` or `Size = 2 * 1024`. A condition of any other kind, such as
-    `lowerCase(UserId) = 'a'`, is refused in `where`, and is taken by `filter` and `having`, where it was refused.
+    `lowerCase(UserId) = 'a'`, `UserId = Other` or `UserId in~ ('a')`, is taken by `where` as a condition item,
+    which a source that tests each row itself, such as Plan B, a Data Connection, the searchables and analytic
+    rules, works out for each row, and an index, Elasticsearch, Solr, a SQL statistic and the stores of Stroom's own
+    data refuse, with the reason. Such a search used to end with no rows and no error. `filter` and `having` take
+    it too, where it was refused. Its `param()` and functions of the current user are given their values by the
+    search.
+  * The value of a term that StroomQL makes is a literal, as `'a'`, `10`, `90m` or `('a', 'b')`, as the API says
+    above, other than one that is a parameter, as `param('Feed')`, which is plain text, as it has no type of its
+    own. A duration that is worked out is written in one unit, as `90m` for `1h + 30m`.
 
   **Review StroomQL queries and rules** for words that are values and are not in quotes, names in quotes, and fields
   named with a keyword or a symbol.
