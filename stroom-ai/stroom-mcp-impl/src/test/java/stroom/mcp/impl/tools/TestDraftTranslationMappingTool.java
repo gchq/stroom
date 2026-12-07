@@ -346,8 +346,8 @@ class TestDraftTranslationMappingTool {
         assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).singleElement()
                 .isEqualTo("The field 'event' contains 9 of the records' 14 fields. If 'event' only wraps the source's "
                            + "own fields, its fields' Data elements are named without 'event', as in the table "
-                           + "above. These names are also the index's field names, so they are hard to change once "
-                           + "the feed is promoted.");
+                           + "above. These names also become the index's field names, so they are hard to change "
+                           + "once the feed is promoted.");
         // Decided by the user 2026-12-07: the answer's heading is a short prompt, not the message cut off.
         final Map<?, ?> choice = wrapperChoice();
         assertThat(choice.get("title")).isEqualTo("Does the field 'event' only wrap the source's own fields?");
@@ -462,9 +462,9 @@ class TestDraftTranslationMappingTool {
 
         assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).singleElement()
                 .isEqualTo("The field 'event' contains 7 of the records' 9 fields, and 'properties' inside it "
-                           + "contains 5 of them. The fields inside the ones that only wrap the source's own fields "
-                           + "have Data elements named without them, as in the table above. These names are also the "
-                           + "index's field names, so they are hard to change once the feed is promoted.");
+                           + "contains 5. Fields inside a wrapper you choose are named without it, as shown in the "
+                           + "table above. These names also become the index's field names, so they are hard to "
+                           + "change once the feed is promoted.");
         final Map<?, ?> choice = wrapperChoice();
         assertThat(choice.get("title")).isEqualTo("Which of these only wrap the source's own fields?");
         assertThat(JsonValues.strings(choice.get("enum"))).containsExactly("'event' and 'properties'",

@@ -253,8 +253,8 @@ final class WrapperChoice {
         final String object = shown(candidate, 0);
         final String held = "The field " + object + " contains " + candidate.get("holds") + " of the records' "
                             + candidate.get("fields") + " fields";
-        final String why = " These names are also the index's field names, so they are hard to change once the feed "
-                           + "is promoted.";
+        final String why = " These names also become the index's field names, so they are hard to change once the "
+                           + "feed is promoted.";
         final List<String> chain = chain(candidate);
         if (chain.size() == 1) {
             return held + ". If " + object + " only wraps the source's own fields, its fields' Data elements are "
@@ -267,13 +267,13 @@ final class WrapperChoice {
                     ? "it"
                     : shown(candidate, i - 1)) + " contains " + (i < holds.size()
                     ? holds.get(i)
-                    : "some") + " of them");
+                    : "some"));
         }
         final String others = inside.size() == 1
                 ? "and " + inside.getFirst()
                 : String.join(", ", inside.subList(0, inside.size() - 1)) + ", and " + inside.getLast();
-        return held + ", " + others + ". The fields inside the ones that only wrap the source's own fields "
-               + "have Data elements named without them, as in the table above." + why;
+        return held + ", " + others + ". Fields inside a wrapper you choose are named without it, as shown in the "
+               + "table above." + why;
     }
 
     /// @param candidate The draft's [DraftMapping#WRAPPER_CANDIDATE].
