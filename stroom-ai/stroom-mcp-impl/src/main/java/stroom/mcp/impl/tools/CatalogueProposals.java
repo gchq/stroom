@@ -515,7 +515,7 @@ final class CatalogueProposals {
     private static String claimedBasis(final Map<String, Object> json) {
         return EventType.USER_CONFIRMED.equals(json.get(BASIS)) && !isDrop(json)
                 ? "basis user_confirmed is the user's, given when they confirm an event type in its form: propose it "
-                  + "as agent_knowledge, documentation or draft"
+                  + "with another basis, one of " + EventType.basesSaid()
                 : null;
     }
 

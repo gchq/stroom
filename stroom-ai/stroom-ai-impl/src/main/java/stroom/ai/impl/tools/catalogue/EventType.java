@@ -246,12 +246,17 @@ public record EventType(String typeId,
             return text;
         }
         reader.error(ModelReader.at(fields.loc(), BASIS), "basis_error", "'" + given + "' is no basis: a basis "
-                + "says only where the event type comes from, and is one of " + DRAFT + " (the draft's seed, as the "
-                + "evidence lists it), " + AGENT_KNOWLEDGE + " (what you know of the product), " + DOCUMENTATION
-                + " (the vendor's documentation), " + USER_CONFIRMED + " (the user's, given only by their form, or "
-                + "with a drop they asked for) or " + EXISTING_PIPELINE + " (read back from a pipeline the build "
-                + "started from). What the records are goes in description, a doubt in doubt", given);
+                + "says only where the event type comes from, and is one of " + basesSaid() + ". What the records "
+                + "are goes in description, a doubt in doubt", given);
         return null;
+    }
+
+    /// @return The bases an event type may have, each with what it is for, in words: what a refusal of a basis says.
+    public static String basesSaid() {
+        return DRAFT + " (the draft's seed, as the evidence lists it), " + AGENT_KNOWLEDGE + " (what you know of the "
+               + "product), " + DOCUMENTATION + " (the vendor's documentation), " + USER_CONFIRMED + " (the user's, "
+               + "given only by their form, or with a drop they asked for) or " + EXISTING_PIPELINE + " (read back "
+               + "from a pipeline the build started from)";
     }
 
     // The fields kept as Data, each with why: an object of field names to reasons, every reason given.

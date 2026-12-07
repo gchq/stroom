@@ -66,6 +66,7 @@ import jakarta.inject.Provider;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1124,6 +1125,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final CatalogueProposals.ActionsLeftOut leftOut = CatalogueProposals.withoutActions(calling.catalogue(),
                 given, notes.schemaOrNull(calling.context(), calling.build()));
         final List<Map<?, ?>> proposals = leftOut.proposals();
+        // The checks that need no records first (decided by the user 2026-12-07): where every proposal is refused by
+        // them, no stream is read.
+        final StaticRefusals early = staticallyRefused(calling, proposals);
+        if (early.all(proposals.size())) {
+            return refusedStatically(calling, proposals, leftOut, early);
+        }
         final CatalogueReading.Records read = read(calling);
         // Problems the proposals bring are refused, not those the catalogue had already.
         final Set<String> before = new LinkedHashSet<>();
@@ -1293,6 +1300,69 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 .filter(problem -> !before.contains(said(problem)))
                 .toList();
         return new Attempt(applied, check, brought, stripped.said());
+    }
+
+    // The proposals checked with no records (decided by the user 2026-12-07): each applied over the catalogue (its
+    // basis, its TypeId and its keys) and the catalogue's own checks run (CatalogueValidation: its ways' form, its
+    // action element's meaning), the problems a proposal's event type brings withholding it.
+    private StaticRefusals staticallyRefused(final Calling calling, final List<Map<?, ?>> proposals) {
+        final EventSchema schema = notes.schemaOrNull(calling.context(), calling.build());
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(calling.catalogue(), proposals, Set.of(),
+                GroupCatalogues.others(calling.notesNow()), documentationKept(calling.notesNow()));
+        final Set<String> before = new LinkedHashSet<>();
+        CatalogueValidation.problems(withLeaves(calling.catalogue(), schema), schema)
+                .forEach(problem -> before.add(said(problem)));
+        final List<CatalogueValidation.Problem> brought = CatalogueValidation.problems(withLeaves(
+                        applied.catalogue(), schema), schema).stream()
+                .filter(problem -> !before.contains(said(problem)))
+                .toList();
+        final Map<Integer, List<String>> withheld = new LinkedHashMap<>();
+        for (final CatalogueValidation.Problem problem : brought) {
+            applied.typeIds().forEach((index, typeId) -> {
+                if (typeId != null && typeId.equalsIgnoreCase(problem.typeId())) {
+                    withheld.computeIfAbsent(index, key -> new ArrayList<>()).add(said(problem));
+                }
+            });
+        }
+        return new StaticRefusals(applied, withheld);
+    }
+
+    // Every proposal refused with no records read: nothing recorded, each refusal said, and what to send again.
+    private Map<String, Object> refusedStatically(final Calling calling,
+                                                  final List<Map<?, ?>> proposals,
+                                                  final CatalogueProposals.ActionsLeftOut leftOut,
+                                                  final StaticRefusals early) {
+        final List<CatalogueProposals.Refused> refused = refused(proposals, early.applied(), early.withheld());
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, CHECKED);
+        result.put("recorded", false);
+        if (!leftOut.said().isEmpty()) {
+            result.put("actions_left_out", leftOut.said());
+        }
+        final boolean marked = !early.withheld().isEmpty();
+        final String why = notRecordedWhy(List.of(), early.withheld(), early.applied().refused());
+        final Map<String, Object> confirmingNow = confirming(calling.notesNow());
+        final boolean wasMarked = confirmingNow.remove(NOT_RECORDED) != null;
+        if (marked) {
+            final Map<String, Object> mark = new LinkedHashMap<>();
+            mark.put(WHY, why);
+            mark.put(DIGEST, catalogueDigest(calling.catalogue()));
+            confirmingNow.put(NOT_RECORDED, mark);
+        }
+        if (marked || wasMarked) {
+            notes.recordCatalogue(calling.context(), calling.build(), calling.source(), calling.catalogue(),
+                    confirmingNow);
+        }
+        result.put("not_recorded", notRecordedSaid(false, refused, why, marked,
+                early.applied().notInCatalogue()));
+        result.put("refused", refused.stream().map(CatalogueProposals.Refused::toJson).toList());
+        result.put("catalogue", compact(calling.catalogue()));
+        result.put(HINT, "Every proposal was refused before any record was read (refused says why for each): "
+                         + "correct them and send them again; the records are checked once a proposal can be "
+                         + "applied.");
+        result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<corrections>"), "checks the catalogue "
+                                                                                          + "again"));
+        return result;
     }
 
     // Whether the build's source notes keep or reference documentation (record_source_notes documents or
@@ -2625,6 +2695,27 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                            Catalogue catalogue,
                            long startedMs) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// Proposals applied with no records read, and the problems the catalogue's own checks find in them.
+    ///
+    /// @param applied  The proposals applied.
+    /// @param withheld The problems each proposal's event type brings, by its place among the proposals.
+    private record StaticRefusals(CatalogueProposals.Applied applied, Map<Integer, List<String>> withheld) {
+
+        // Whether every one of so many proposals is refused or withheld.
+        private boolean all(final int proposals) {
+            if (proposals == 0) {
+                return false;
+            }
+            final Set<Integer> out = new HashSet<>(withheld.keySet());
+            applied.refused().forEach(one -> out.add(one.index()));
+            return out.size() == proposals;
+        }
     }
 
 

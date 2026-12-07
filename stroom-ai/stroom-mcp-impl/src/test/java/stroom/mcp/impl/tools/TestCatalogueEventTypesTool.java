@@ -585,8 +585,9 @@ class TestCatalogueEventTypesTool {
                         Map.of("path", "EventSource/User/Name", "field", "owner"),
                         Map.of("path", "EventDetail/Delete/Data", "data_name", "days", "field", "days")))))));
 
-        final Map<String, Object> built = map(map(map(propose(List.of(type("Delete-Records", "Delete", "low",
-                "purge"))).get("check")).get("typing")).get("Delete-Records"));
+        // Sent again as a change (an add of a TypeId the catalogue holds is refused before any record is read).
+        final Map<String, Object> built = map(map(map(propose(List.of(withKeys(type("Delete-Records", "Delete", "low",
+                "purge"), "op", "change"))).get("check")).get("typing")).get("Delete-Records"));
 
         assertThat(fresh.get("data")).as("the fresh draft's").isNotEqualTo(built.get("data"));
         // table, reason and owner typed by the build's rule; days still Data.
@@ -796,7 +797,8 @@ class TestCatalogueEventTypesTool {
                 .endsWith("Not in the catalogue, so NOT recorded: Update-Nothing: send it as op: add with all its "
                           + "keys.")
                 .doesNotContain("catch-all");
-        assertThat(map(map(refused.get("check")).get("counts"))).containsOnlyKeys("Authenticate-Logoff");
+        // Every proposal refused with no records needed: none read, so no check (decided by the user 2026-12-07).
+        assertThat(refused).doesNotContainKey("check");
 
         // Given no TypeId: the default, the event detail element and the first equals value, its first letter a
         // capital.
@@ -896,6 +898,36 @@ class TestCatalogueEventTypesTool {
         assertThat(String.valueOf(checked.get("hint"))).contains("overlap");
         assertThat(text(Map.of("build", BUILD, "confirm", true), user(McpAnswers.ACCEPT).context()))
                 .contains("can't be confirmed", "overlap", "Authenticate-Logon", "View-Records");
+    }
+
+    @Test
+    void proposalsAllRefusedWithNoRecordsNeededReadNoStream() {
+        // Decided by the user 2026-12-07: the checks that need no records run first, and where they refuse every
+        // proposal no stream is read.
+        final Map<String, Object> noteAsBasis = withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"),
+                "basis", "the vendor's audit records");
+        final Map<String, Object> notVerbObject = type("logon", "Authenticate", "high", "login");
+        final Map<String, Object> missing = Map.of("op", "change", "type_id", "View-Nothing", "title", "Nothing");
+        final Map<String, Object> unrecognisedOne = withKeys(type("View-Records", "View", "high", "view"),
+                "recognised_by", List.of());
+        final Map<String, Object> unrecognisedTwo = withKeys(type("Export-Report", "Export", "high", "export"),
+                "recognised_by", List.of());
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(noteAsBasis, notVerbObject, missing, unrecognisedOne, unrecognisedTwo)), plain());
+
+        Mockito.verify(sampleStreamTexts, Mockito.never()).read(Mockito.any());
+        Mockito.verify(sampleStreamTexts, Mockito.never()).readRecords(Mockito.any());
+        assertThat(checked).containsEntry("recorded", false).doesNotContainKey("check");
+        assertThat(list(checked.get("refused"))).extracting(one -> one.get("proposal"))
+                .containsExactly(0, 1, 2, 3, 4);
+        // The basis refused with every basis there is, and what each is for.
+        assertThat(String.valueOf(list(checked.get("refused")).getFirst().get("why")))
+                .contains("draft (the draft's seed", "agent_knowledge (what you know of the product)",
+                        "documentation (the vendor's documentation)", "user_confirmed (the user's",
+                        "existing_pipeline (read back");
+        assertThat(String.valueOf(list(checked.get("refused")).get(3).get("why"))).contains("recognised_by is empty");
+        assertThat(SourceNotes.catalogue(notes()).eventTypes()).isEmpty();
     }
 
     @Test
