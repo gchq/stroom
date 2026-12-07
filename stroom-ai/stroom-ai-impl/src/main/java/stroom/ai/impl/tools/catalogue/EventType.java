@@ -54,7 +54,8 @@ import java.util.Optional;
 /// @param timelineRole   `timeline_role`: what it means to an activity timeline ([TimelineRole]'s names), or null
 ///                       when not settled ([TimelineRoles]).
 /// @param timelineRoleFrom `timeline_role_from`: [TimelineRoles#FROM_SCHEMA] (filled in from its element and Action)
-///                       or [TimelineRoles#FROM_GIVEN] (the user's answer); null with no role.
+///                       , [TimelineRoles#FROM_GIVEN] (the user's answer) or [TimelineRoles#FROM_PROPOSED] (the
+///                       agent's, not yet accepted); null with no role.
 /// @param timelinePeriod `timeline_period` and `timeline_period_key`: the kind of period a `period_start` or
 ///                       `period_end` role starts or ends, and the key its ends are paired by where not the kind's
 ///                       default ([TimelinePeriod]); null for any other role.
@@ -126,7 +127,8 @@ public record EventType(String typeId,
             "one_type_because", "status", "doubt", PLACEMENTS, TIMELINE_ROLE, TIMELINE_ROLE_FROM, TIMELINE_PERIOD,
             TIMELINE_PERIOD_KEY, KEPT_AS_DATA);
     /// Where a timeline role may come from.
-    public static final List<String> ROLE_FROMS = List.of(TimelineRoles.FROM_SCHEMA, TimelineRoles.FROM_GIVEN);
+    public static final List<String> ROLE_FROMS = List.of(TimelineRoles.FROM_SCHEMA, TimelineRoles.FROM_GIVEN,
+            TimelineRoles.FROM_PROPOSED);
 
     /// Fills in empty lists for null ones, null for a blank doubt, no role's source for no role, and no period for a
     /// role that isn't a period's (nor a period role with no kind).

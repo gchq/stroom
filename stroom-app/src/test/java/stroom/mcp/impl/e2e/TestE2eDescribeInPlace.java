@@ -392,7 +392,7 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
                 .singleElement().satisfies(type -> assertThat(type).containsEntry("timeline_role", "idle"));
         assertThat((List<String>) compact.get("timeline_roles_to_ask")).containsExactly("vpn-session-switch");
         final Map<String, Object> shown = json(CATALOGUE, args("build", build, "confirm", true));
-        assertThat(String.valueOf(shown.get("table"))).contains("Not settled by the schema: vpn-session-switch");
+        assertThat(String.valueOf(shown.get("table"))).contains("| vpn-session-switch | none proposed |");
 
         // The user says it is a focus: proposed, then confirmed; written back beside the pipeline with the rest.
         json(CATALOGUE, args("build", build, "proposals", List.of(Map.of("op", "change", "type_id",

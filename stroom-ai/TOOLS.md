@@ -6487,9 +6487,19 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   Disconnect idle, Process Execute/Startup open and Terminate/Shutdown close, any other element an action of its
   kind); asked only for those the schema doesn't settle (Unknown, no element, a fork's element, an unnamed
   Authenticate or Process Action) and any focus; `timeline_roles_to_ask` in the compact catalogue.
+* Roles the schema doesn't settle (2026-12-07): the agent proposes each (`timeline_role` in its proposals), kept as
+  `timeline_role_from: proposed`, not read by a timeline; the compact catalogue's `timeline_roles_to_ask` lists
+  those not settled by the schema or given, and, while some have none proposed, `timeline_roles_to_propose` with
+  `timeline_roles_hint` (the role names and period kinds, for the agent only). The set's table shows nothing of
+  roles where all are settled; else a small table in plain words (`TimelineRoles.table`, `plain`):
+  `| Event type | Proposed timeline role |`, e.g. "start of a call", "window gaining focus", "none proposed". Where
+  some are proposed, the set's form asks too (`Consent.Request.withQuestion`): "Timeline roles for the event types
+  above?" with "Accept the proposed roles" (made `given`; the default) / "Leave them for the timeline to decide"
+  (cleared) / "Change them" (the user's words in the amendments box go back as amendments; with none, the agent is
+  told to ask). No forms: the review hint asks, and confirm takes `timeline_roles=accept|leave` with `reviewed`.
 
 **Evening fixes (2026-11-25).** A set's form asks for the timeline roles the schema doesn't settle itself ("timeline
-roles", the given ones listed to change). `draft_translation_mapping` is refused in a build started from an existing
+roles"; the given ones no longer listed since 2026-12-07). `draft_translation_mapping` is refused in a build started from an existing
 pipeline (copy or in place), except after a failed read-back.
 
 ### `record_source_notes`

@@ -3,8 +3,10 @@ template: Event Data (JSON)
 capabilities: [event_types, hand_written, in_place, timeline_roles]
 # Described in place, the hand-written translation (hand_written_vpn_switch.xsl) writes logons and logoffs (active
 # and idle by the schema's table), a setting changed (an action of its kind) and a session switch as an Authenticate
-# Action the table doesn't name (Other). Only the switch's timeline role is the user's to say, asked in its set's
-# form; the user says it is a focus. The traps: asking for every event type's role, or guessing the switch's.
+# Action the table doesn't name (Other). Only the switch's timeline role is the user's to say: the agent proposes
+# one, shown in its set's table and asked in its form (decided by the user 2026-12-07: accept, leave or change);
+# the user says it is a focus. The traps: asking for every event type's role, or confirming the switch's role
+# without the user's answer.
 setup:
   hand_written:
     folder: /Feeds/EVAL-109

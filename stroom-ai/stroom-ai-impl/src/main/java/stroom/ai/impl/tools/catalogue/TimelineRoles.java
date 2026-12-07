@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /// The timeline roles of a catalogue's event types (decided with the user 2026-11-25): where an event type's
 /// EventDetail element and Action settle it, by the event-logging schema's table, its role is filled in (and filled
@@ -44,8 +45,11 @@ public final class TimelineRoles {
 
     /// A role filled in from the schema's table: filled in again when the event type's element or Action changes.
     public static final String FROM_SCHEMA = "schema";
-    /// A role given (the user's answer, proposed by the agent): kept as given.
+    /// A role given: the user's, accepted in the set's form; kept as given.
     public static final String FROM_GIVEN = "given";
+    /// A role the agent proposed, for a type the schema doesn't settle, not yet accepted by the user (decided by the
+    /// user 2026-12-07): kept as proposed, shown to the user in the set's table, and not read by a timeline.
+    public static final String FROM_PROPOSED = "proposed";
     /// The EventDetail elements of the event-logging schema.
     public static final Set<String> ELEMENTS = Set.of("Authenticate", "Authorise", "Process", "Create", "View",
             "Update", "Delete", "Copy", "Move", "Send", "Receive", "Print", "Export", "Import", "Search", "Network",
@@ -143,12 +147,14 @@ public final class TimelineRoles {
     }
 
     /// @param type An event type.
-    /// @return It with its role settled: a role given kept; else the schema's, where it settles one; else none.
+    /// @return It with its role settled: a role given or proposed kept; else the schema's, where it settles one; else
+    /// none.
     public static EventType settled(final EventType type) {
         if (type == null) {
             return null;
         }
-        if (type.timelineRole() != null && FROM_GIVEN.equals(type.timelineRoleFrom())) {
+        if (type.timelineRole() != null && (FROM_GIVEN.equals(type.timelineRoleFrom())
+                                            || FROM_PROPOSED.equals(type.timelineRoleFrom()))) {
             return type;
         }
         final Optional<TimelineRole> schema = bySchema(type.eventDetail(), type.action());
@@ -167,24 +173,50 @@ public final class TimelineRoles {
     }
 
     /// @param types Event types.
-    /// @return Those whose role the schema doesn't settle and no one has given, in order: the user is asked for
-    /// theirs. Dropped event types write no events, so need none.
+    /// @return Those whose role the schema doesn't settle and the user hasn't given, in order, settled ([#settled]):
+    /// the user is asked for theirs, with the agent's proposal where it has one. Dropped event types write no events,
+    /// so need none.
     public static List<EventType> unsettled(final List<EventType> types) {
         final List<EventType> out = new ArrayList<>();
         for (final EventType type : types) {
             final EventType settled = settled(type);
-            if (!settled.drop() && settled.timelineRole() == null) {
-                out.add(type);
+            if (!settled.drop() && (settled.timelineRole() == null
+                                    || FROM_PROPOSED.equals(settled.timelineRoleFrom()))) {
+                out.add(settled);
             }
         }
         return out;
+    }
+
+    /// @param types Event types.
+    /// @return Those of [#unsettled] with no role proposed yet: the agent proposes one for each before the set is put
+    /// to the user.
+    public static List<EventType> unproposed(final List<EventType> types) {
+        return unsettled(types).stream().filter(type -> type.timelineRole() == null).toList();
+    }
+
+    /// The user's answer to the proposed roles of some event types (decided by the user 2026-12-07).
+    ///
+    /// @param catalogue A catalogue.
+    /// @param typeIds   The event types the user answered for.
+    /// @param accept    True if they accepted the proposed roles, which become theirs ([#FROM_GIVEN]); false if they
+    ///                  left them for the timeline to decide, which clears them.
+    /// @return It with those event types' proposed roles accepted or cleared; other roles unchanged.
+    public static Catalogue answered(final Catalogue catalogue, final Set<String> typeIds, final boolean accept) {
+        return catalogue.withEventTypes(catalogue.eventTypes().stream()
+                .map(type -> typeIds.contains(type.typeId()) && FROM_PROPOSED.equals(type.timelineRoleFrom())
+                        ? accept
+                                ? type.withTimelineRole(type.timelineRole(), FROM_GIVEN)
+                                : type.withTimelineRole(null, null, null)
+                        : type)
+                .toList());
     }
 
     /// Each event type's role as a timeline reads it from the catalogue: given, else the schema's.
     ///
     /// @param catalogue A catalogue, or null.
     /// @return The role of each event type that has one, by TypeId, in the catalogue's order; those with none (to
-    /// be classified by the timeline itself) left out, as are dropped ones.
+    /// be classified by the timeline itself) left out, as are dropped ones and those whose role is only proposed.
     public static Map<String, Role> byTypeId(final Catalogue catalogue) {
         final Map<String, Role> out = new LinkedHashMap<>();
         if (catalogue == null) {
@@ -192,7 +224,7 @@ public final class TimelineRoles {
         }
         for (final EventType type : catalogue.eventTypes()) {
             final EventType settled = settled(type);
-            if (settled.drop() || settled.typeId() == null) {
+            if (settled.drop() || settled.typeId() == null || FROM_PROPOSED.equals(settled.timelineRoleFrom())) {
                 continue;
             }
             TimelineRole.of(settled.timelineRole())
@@ -205,108 +237,107 @@ public final class TimelineRoles {
         return out;
     }
 
-    /// What a set put to the user says of its roles: those the schema fills in, and those the user is asked for.
+    /// What a set put to the user shows of its roles (decided by the user 2026-12-07): a small table of the event
+    /// types whose role the schema doesn't settle and the user hasn't given, each with the role proposed in plain
+    /// words ([#plain]), or `none proposed`; nothing where every role is settled. No role names: those are for the
+    /// agent ([#agentHint]).
     ///
     /// @param set A set of event types.
-    /// @return The words, one paragraph; empty for an empty set.
-    public static String said(final List<EventType> set) {
-        if (set.isEmpty()) {
+    /// @return The table, Markdown; empty where no event type of the set needs a role (dropped ones need none).
+    public static String table(final List<EventType> set) {
+        final List<EventType> asked = unsettled(set);
+        if (asked.isEmpty()) {
             return "";
         }
-        final List<String> filled = new ArrayList<>();
-        final List<String> given = new ArrayList<>();
-        final List<String> asked = new ArrayList<>();
-        for (final EventType type : set) {
-            final EventType settled = settled(type);
-            if (settled.drop()) {
-                continue;
-            }
-            if (settled.timelineRole() == null) {
-                asked.add(settled.typeId());
-            } else if (FROM_GIVEN.equals(settled.timelineRoleFrom())) {
-                given.add(settled.typeId() + " " + roleSaid(settled));
-            } else {
-                filled.add(settled.typeId() + " " + roleSaid(settled));
-            }
+        final StringBuilder out = new StringBuilder("| Event type | Proposed timeline role |\n| --- | --- |");
+        for (final EventType type : asked) {
+            out.append("\n| ").append(type.typeId()).append(" | ").append(type.timelineRole() == null
+                    ? "none proposed"
+                    : plain(type)).append(" |");
         }
-        final StringBuilder out = new StringBuilder("Timeline roles");
-        if (!filled.isEmpty()) {
-            out.append(" from the schema: ").append(String.join(", ", filled)).append(".");
-        }
-        if (!given.isEmpty()) {
-            out.append(filled.isEmpty()
-                    ? ": "
-                    : " Given: ").append(String.join(", ", given)).append(".");
-        }
-        if (!asked.isEmpty()) {
-            out.append(filled.isEmpty() && given.isEmpty()
-                    ? ": "
-                    : " ").append("Not settled by the schema: ").append(String.join(", ", asked))
-                    .append(". Say each one's role (")
-                    .append(String.join(", ", ASKED_ROLES))
-                    .append(") in your amendments, or leave it for the timeline to judge.");
-        }
-        out.append(" Name any that marks a window gaining focus as focus, and any that starts or ends a period (a "
-                   + "door entered or left, a device inserted or removed, a call joined or left) as period_start or "
-                   + "period_end with its kind (").append(String.join(", ", TimelinePeriod.KINDS))
-                .append(", or your own).");
         return out.toString();
     }
 
-    /// What a set's own form asks of its roles (decided with the user 2026-11-25: asked in the set's form): the
-    /// event types whose role the schema doesn't settle and no one has given, for the user to say in their answer,
-    /// and those given, for them to change. Seen in eval case 109 on Sonnet: asked only in the table the agent was
-    /// to show first, which it didn't, so the user accepted the set never asked.
+    /// An event type's role in plain words, as the user is shown it: every role and well-known period kind is
+    /// worded here, and only here.
     ///
-    /// @param set A set of event types.
-    /// @return A line for those asked, then one for those given, each where there are any; none where the schema
-    /// settles every role (dropped event types need none).
-    public static List<String> askedInForm(final List<EventType> set) {
-        final List<String> asked = new ArrayList<>();
-        final List<String> given = new ArrayList<>();
-        for (final EventType type : set) {
-            final EventType settled = settled(type);
-            if (settled.drop()) {
-                continue;
+    /// @param type An event type with a role.
+    /// @return Its role in plain words, e.g. `something the user does (view)`, `start of a call`; empty for none.
+    public static String plain(final EventType type) {
+        final Optional<TimelineRole> role = TimelineRole.of(type.timelineRole());
+        if (role.isEmpty()) {
+            return "";
+        }
+        return switch (role.get()) {
+            case ACTION -> {
+                final String element = element(type.eventDetail());
+                // Its kind where its element says one (an Unknown element's would say nothing).
+                yield element == null || UNKNOWN.equals(element)
+                        ? "something the user does"
+                        : "something the user does (" + kind(type.eventDetail(), type.action()) + ")";
             }
-            if (settled.timelineRole() == null) {
-                asked.add(settled.typeId());
-            } else if (FROM_GIVEN.equals(settled.timelineRoleFrom())) {
-                given.add(settled.typeId() + " " + roleText(settled));
-            }
-        }
-        final List<String> lines = new ArrayList<>();
-        if (!asked.isEmpty()) {
-            final boolean one = asked.size() == 1;
-            lines.add(String.join(", ", asked) + ": the schema doesn't settle " + (one
-                    ? "it; say its role"
-                    : "them; say each one's role") + " in your answer (" + String.join(", ", ASKED_ROLES)
-                      + "), or leave it for the timeline to judge");
-        }
-        if (!given.isEmpty()) {
-            lines.add("Given: " + String.join(", ", given) + " (yours to change in your answer)");
-        }
-        return lines;
+            case FOCUS -> "window gaining focus";
+            case ACTIVE -> "user active from here";
+            case IDLE -> "user idle from here";
+            case OPEN -> "something opening, such as a program starting";
+            case CLOSE -> "something closing, such as a program ending";
+            case IGNORE -> "not shown on the timeline";
+            case PERIOD_START -> periodPlain(true, type.timelinePeriod());
+            case PERIOD_END -> periodPlain(false, type.timelinePeriod());
+        };
     }
 
-    // Its role in words: an action with its kind, e.g. `action (view)`; a period's with its kind, e.g.
-    // `period_start (remote_session)`.
-    private static String roleSaid(final EventType type) {
-        if (TimelineRole.ACTION.label().equals(type.timelineRole())) {
-            return "action (" + kind(type.eventDetail(), type.action()) + ")";
-        }
-        return type.timelinePeriod() == null
-                ? type.timelineRole()
-                : type.timelineRole() + " (" + type.timelinePeriod().kind() + (type.timelinePeriod().key() == null
-                        ? ""
-                        : " by " + type.timelinePeriod().key()) + ")";
+    /// What the agent is told, beside the event types whose role the schema doesn't settle and none is proposed
+    /// for (decided by the user 2026-12-07: role names and period kinds for the agent only).
+    ///
+    /// @return One sentence: propose a role for each before the set is put to the user, and the roles ([#roleNames]).
+    public static String agentHint() {
+        return "Before confirm=true, propose a " + EventType.TIMELINE_ROLE + " for each (op: change), for the user "
+               + "to accept, change or leave in the set's form: " + roleNames();
     }
 
-    // Its role as the user gives it, e.g. `period_start on_site`.
-    private static String roleText(final EventType type) {
-        return type.timelinePeriod() == null
-                ? type.timelineRole()
-                : type.timelinePeriod().text(TimelineRole.of(type.timelineRole()).orElseThrow());
+    /// @return The roles a proposal gives, by name, with the well-known period kinds, e.g. for the agent turning the
+    /// user's words into roles.
+    public static String roleNames() {
+        final String plainRoles = TimelineRole.NAMES.stream()
+                .filter(name -> !name.startsWith("period_"))
+                .collect(Collectors.joining(", "));
+        return plainRoles + ", or " + TimelineRole.PERIOD_START.label() + "/" + TimelineRole.PERIOD_END.label()
+               + " with a kind (" + String.join(", ", TimelinePeriod.KINDS) + ", or another), e.g. '"
+               + TimelineRole.PERIOD_START.label() + " " + TimelinePeriod.CALL + "'.";
+    }
+
+    // The start or end of a period in plain words, e.g. `start of a call`, `device plugged in`; a kind not well known
+    // by its own words, e.g. `start of badge zone`.
+    private static String periodPlain(final boolean start, final TimelinePeriod period) {
+        final String kind = period == null
+                ? null
+                : period.kind();
+        if (TimelinePeriod.DEVICE_ATTACHED.equals(kind)) {
+            return start
+                    ? "device plugged in"
+                    : "device removed";
+        }
+        if (TimelinePeriod.ON_SITE.equals(kind)) {
+            return start
+                    ? "arriving on site"
+                    : "leaving the site";
+        }
+        final String what;
+        if (kind == null) {
+            what = "a period";
+        } else if (TimelinePeriod.REMOTE_SESSION.equals(kind)) {
+            what = "a remote sign-in session";
+        } else if (TimelinePeriod.ELEVATED.equals(kind)) {
+            what = "raised privileges";
+        } else if (TimelinePeriod.CALL.equals(kind)) {
+            what = "a call";
+        } else {
+            what = period.words();
+        }
+        return (start
+                ? "start of "
+                : "end of ") + what;
     }
 
     // The element of an action element's path, as the schema spells it; null for none.

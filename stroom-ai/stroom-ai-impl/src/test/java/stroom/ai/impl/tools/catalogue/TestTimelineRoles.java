@@ -31,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// settle one, asked for otherwise, a given one kept, and read back by TypeId.
 class TestTimelineRoles {
 
+    private static final String PROPOSED = TimelineRoles.FROM_PROPOSED;
+
     @Test
     void theSchemasTableSettlesAuthenticateAndProcessActionsAndOtherElements() {
         assertThat(TimelineRoles.bySchema("Authenticate", "Logon")).contains(TimelineRole.ACTIVE);
@@ -142,39 +144,97 @@ class TestTimelineRoles {
     }
 
     @Test
-    void aSetSaysItsSchemaRolesAndAsksForTheRest() {
-        final String said = TimelineRoles.said(List.of(type("Logon-User", "Authenticate", "Logon"),
-                type("View-File", "View", null), type("Focus-Window", "Unknown", null)));
+    void aSetShowsNothingOfRolesWhenEveryOneIsSettled() {
+        // Decided by the user 2026-12-07: no list of settled or given roles.
+        final List<EventType> settled = List.of(type("Logon-User", "Authenticate", "Logon"),
+                type("View-File", "View", null),
+                type("Gained-Focus", "Unknown", null).withTimelineRole("focus", TimelineRoles.FROM_GIVEN));
 
-        assertThat(said).contains("from the schema: Logon-User active, View-File action (view)")
-                .contains("Not settled by the schema: Focus-Window")
-                .contains("focus, active, idle, open, close, action, ignore")
-                .contains("window gaining focus");
-        assertThat(TimelineRoles.said(List.of())).isEmpty();
+        assertThat(TimelineRoles.table(settled)).isEmpty();
+        assertThat(TimelineRoles.unsettled(settled)).isEmpty();
+        assertThat(TimelineRoles.table(List.of())).isEmpty();
     }
 
     @Test
-    void aSetsFormAsksForTheRolesTheSchemaLeavesAndShowsThoseGiven() {
-        // Seen in eval case 109 on Sonnet: the roles were asked only in the table the agent was to show, it didn't,
-        // and the user accepted the set in its form without seeing the question.
-        final List<String> asked = TimelineRoles.askedInForm(List.of(type("Logon-User", "Authenticate", "Logon"),
-                type("Switch-Session", "Authenticate", "Other"), type("Odd-Thing", "Unknown", null),
-                type("Gained-Focus", "Unknown", null).withTimelineRole("active", TimelineRoles.FROM_GIVEN)));
+    void aSetShowsTheRolesTheSchemaLeavesWithTheProposalsInPlainWords() {
+        final List<EventType> set = List.of(type("Logon-User", "Authenticate", "Logon"),
+                type("Execute-JobScheduler", "Unknown", null).withTimelineRole("ignore", PROPOSED),
+                type("Join-Call", "Unknown", null).withTimelineRole("period_start", PROPOSED,
+                        new TimelinePeriod(TimelinePeriod.CALL, null)),
+                type("Leave-Vpn", "Unknown", null).withTimelineRole("period_end", PROPOSED,
+                        new TimelinePeriod(TimelinePeriod.REMOTE_SESSION, null)),
+                type("Print-Doc", "Unknown", null).withTimelineRole("action", PROPOSED),
+                type("Execute-SystemPulse", "Unknown", null),
+                type("Gained-Focus", "Unknown", null).withTimelineRole("active", TimelineRoles.FROM_GIVEN));
 
-        assertThat(asked).containsExactly(
-                "Switch-Session, Odd-Thing: the schema doesn't settle them; say each one's role in your answer "
-                + "(focus, active, idle, open, close, action, ignore, period_start <kind>, period_end <kind>), or "
-                + "leave it for the timeline to judge",
-                "Given: Gained-Focus active (yours to change in your answer)");
-        assertThat(TimelineRoles.askedInForm(List.of(type("Switch-Session", "Authenticate", "Other"))))
-                .containsExactly("Switch-Session: the schema doesn't settle it; say its role in your answer "
-                                 + "(focus, active, idle, open, close, action, ignore, period_start <kind>, "
-                                 + "period_end <kind>), or leave it for the timeline to judge");
-        // Every role the schema's: nothing to ask.
-        assertThat(TimelineRoles.askedInForm(List.of(type("Logon-User", "Authenticate", "Logon")))).isEmpty();
-        assertThat(TimelineRoles.askedInForm(List.of())).isEmpty();
+        final String table = TimelineRoles.table(set);
+
+        assertThat(table).isEqualTo("""
+                | Event type | Proposed timeline role |
+                | --- | --- |
+                | Execute-JobScheduler | not shown on the timeline |
+                | Join-Call | start of a call |
+                | Leave-Vpn | end of a remote sign-in session |
+                | Print-Doc | something the user does |
+                | Execute-SystemPulse | none proposed |""");
+        // No role names or period kinds (codes, with `_`), no settled or given roles.
+        assertThat(table).doesNotContain("_").doesNotContain("Logon-User").doesNotContain("Gained-Focus");
+    }
+
+    @Test
+    void everyRoleAndWellKnownPeriodIsSaidInPlainWords() {
+        assertThat(plain("action", null, "View")).isEqualTo("something the user does (view)");
+        assertThat(plain("action", null, "Unknown")).isEqualTo("something the user does");
+        assertThat(plain("focus", null, "Unknown")).isEqualTo("window gaining focus");
+        assertThat(plain("active", null, "Unknown")).isEqualTo("user active from here");
+        assertThat(plain("idle", null, "Unknown")).isEqualTo("user idle from here");
+        assertThat(plain("open", null, "Unknown")).isEqualTo("something opening, such as a program starting");
+        assertThat(plain("close", null, "Unknown")).isEqualTo("something closing, such as a program ending");
+        assertThat(plain("ignore", null, "Unknown")).isEqualTo("not shown on the timeline");
+        assertThat(plain("period_start", TimelinePeriod.REMOTE_SESSION, "Unknown"))
+                .isEqualTo("start of a remote sign-in session");
+        assertThat(plain("period_end", TimelinePeriod.ON_SITE, "Unknown")).isEqualTo("leaving the site");
+        assertThat(plain("period_start", TimelinePeriod.ON_SITE, "Unknown")).isEqualTo("arriving on site");
+        assertThat(plain("period_start", TimelinePeriod.ELEVATED, "Unknown")).isEqualTo("start of raised privileges");
+        assertThat(plain("period_start", TimelinePeriod.DEVICE_ATTACHED, "Unknown")).isEqualTo("device plugged in");
+        assertThat(plain("period_end", TimelinePeriod.DEVICE_ATTACHED, "Unknown")).isEqualTo("device removed");
+        assertThat(plain("period_end", TimelinePeriod.CALL, "Unknown")).isEqualTo("end of a call");
+        assertThat(plain("period_end", "badge zone", "Unknown")).isEqualTo("end of badge zone");
+        // Every role has its words.
+        TimelineRole.NAMES.forEach(name -> assertThat(plain(name, TimelinePeriod.CALL, "View")).isNotBlank());
+    }
+
+    @Test
+    void aProposedRoleIsTheAgentsUntilTheUserAcceptsOrLeavesIt() {
+        final Catalogue catalogue = new Catalogue(List.of(
+                type("Switch-Session", "Unknown", null).withTimelineRole("focus", PROPOSED),
+                type("Odd-Thing", "Unknown", null).withTimelineRole("ignore", PROPOSED),
+                type("Logon-User", "Authenticate", "Logon")), null, null);
+
+        // Proposed: shown to the user, kept over the schema, not read by a timeline.
+        assertThat(TimelineRoles.unsettled(catalogue.eventTypes())).extracting(EventType::typeId)
+                .containsExactly("Switch-Session", "Odd-Thing");
+        assertThat(TimelineRoles.unproposed(catalogue.eventTypes())).isEmpty();
+        assertThat(TimelineRoles.byTypeId(catalogue).keySet()).containsExactly("Logon-User");
+
+        final Catalogue accepted = TimelineRoles.answered(catalogue, Set.of("Switch-Session"), true);
+        assertThat(accepted.eventType("Switch-Session").timelineRoleFrom()).isEqualTo(TimelineRoles.FROM_GIVEN);
+        assertThat(accepted.eventType("Odd-Thing").timelineRoleFrom()).isEqualTo(PROPOSED);
+        assertThat(TimelineRoles.byTypeId(accepted).keySet()).containsExactly("Switch-Session", "Logon-User");
+
+        final Catalogue left = TimelineRoles.answered(catalogue, Set.of("Switch-Session", "Odd-Thing",
+                "Logon-User"), false);
+        assertThat(left.eventType("Switch-Session").timelineRole()).isNull();
+        assertThat(left.eventType("Odd-Thing").timelineRole()).isNull();
+        // A role the schema settles is no proposal: left alone.
+        assertThat(TimelineRoles.settled(left.eventType("Logon-User")).timelineRole()).isEqualTo("active");
+        assertThat(TimelineRoles.table(left.eventTypes())).contains("| Switch-Session | none proposed |");
+    }
+
+    @Test
+    void aDroppedEventTypeIsAskedNoRole() {
         // A dropped event type writes no events: no role asked.
-        assertThat(TimelineRoles.askedInForm(List.of(EventType.builder()
+        final List<EventType> dropped = List.of(EventType.builder()
                 .typeId("Heartbeat")
                 .title("t")
                 .eventDetail("Unknown")
@@ -182,7 +242,22 @@ class TestTimelineRoles {
                 .basis(EventType.USER_CONFIRMED)
                 .confidence("high")
                 .status(EventType.CONFIRMED)
-                .build()))).isEmpty();
+                .build());
+        assertThat(TimelineRoles.table(dropped)).isEmpty();
+        assertThat(TimelineRoles.unproposed(dropped)).isEmpty();
+    }
+
+    @Test
+    void theAgentHintAsksForProposalsAndNamesEveryRoleAndTheWellKnownPeriodKinds() {
+        final String hint = TimelineRoles.agentHint();
+
+        assertThat(hint).isEqualTo("Before confirm=true, propose a timeline_role for each (op: change), for the user "
+                                   + "to accept, change or leave in the set's form: focus, active, idle, open, close, "
+                                   + "action, ignore, or period_start/period_end with a kind (remote_session, "
+                                   + "on_site, elevated, device_attached, call, or another), e.g. 'period_start "
+                                   + "call'.");
+        TimelineRole.NAMES.forEach(name -> assertThat(hint).contains(name));
+        TimelinePeriod.KINDS.forEach(kind -> assertThat(hint).contains(kind));
     }
 
     @Test
@@ -260,17 +335,12 @@ class TestTimelineRoles {
     }
 
     @Test
-    void aSetSaysItsPeriodRolesWithTheirKindsAndHowToGiveOne() {
+    void aSetWhosePeriodRolesAreSettledOrGivenShowsNothing() {
         final List<EventType> set = List.of(type("Connect-Vpn", "Authenticate", "Connect"),
                 type("Enter-Door", "Unknown", null).withTimelineRole("period_start", TimelineRoles.FROM_GIVEN,
                         new TimelinePeriod("on_site", null)));
 
-        assertThat(TimelineRoles.said(set)).contains("Connect-Vpn period_start (remote_session)")
-                .contains("Given: Enter-Door period_start (on_site)")
-                .contains("as period_start or period_end with its kind (remote_session, on_site, elevated, "
-                          + "device_attached, call, or your own)");
-        assertThat(TimelineRoles.askedInForm(set))
-                .containsExactly("Given: Enter-Door period_start on_site (yours to change in your answer)");
+        assertThat(TimelineRoles.table(set)).isEmpty();
     }
 
     @Test
@@ -314,6 +384,13 @@ class TestTimelineRoles {
         // Kept through the catalogue's own changes.
         assertThat(catalogue.withEventTypes(List.of()).confirmedByUser(Set.of()).checkedFeeds())
                 .containsExactly("ACME-A", "ACME-B");
+    }
+
+    // A role's plain words for an event type of the element.
+    private static String plain(final String role, final String periodKind, final String element) {
+        final EventType type = type("T-T", element, null).withTimelineRole(role, PROPOSED,
+                new TimelinePeriod(periodKind, null));
+        return TimelineRoles.plain(type);
     }
 
     private static EventType type(final String typeId, final String element, final String action) {

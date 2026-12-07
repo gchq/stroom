@@ -148,6 +148,7 @@ public class Consent {
         final CallState state = state(context);
         state.edits.clear();
         state.options.clear();
+        state.chosen.clear();
         if (!context.userQuestions().canAsk()) {
             audit(context.session(), request.kind().word(), request, "refused: no form can be shown", false);
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), call.name(), request.summary()));
@@ -1024,6 +1025,13 @@ public class Consent {
         return Map.copyOf(state(context).changes);
     }
 
+    /// @param context The call's context.
+    /// @param key     A question's key ([Request#withQuestion]).
+    /// @return The option the user chose for it in the call's form, else empty (not asked).
+    public Optional<String> chosen(final ToolCallContext context, final String key) {
+        return Optional.ofNullable(state(context).chosen.get(key));
+    }
+
     /// What a form shows: the summary and its details, short. A form is a question, not a document: what the user
     /// reviews at length (a template, a layout) is shown in the chat first. Seen in testing: an index template's
     /// confirmation ran to 2,000 characters (every field, every note, the component templates), the client declined
@@ -1172,7 +1180,8 @@ public class Consent {
                      final Map<String, Object> schema,
                      final CallState state) {
         final String kind = request.kind().word();
-        final String digest = digest(request.action(), request.details(), request.binding(), request.options());
+        final String digest = digest(request.action(), request.details(), request.binding(), request.options(),
+                request.questions());
         final String key = kind + "-" + digest.substring(0, 16);
         final ElicitResult answer;
         try {
@@ -1218,6 +1227,12 @@ public class Consent {
         request.options().forEach((name, option) -> state.options.put(name, content.get(name) == null
                 ? option.ticked()
                 : isTrue(content.get(name))));
+        request.questions().forEach((name, question) -> {
+            final String given = NullSafe.trim(NullSafe.get(content.get(name), String::valueOf));
+            state.chosen.put(name, question.options().contains(given)
+                    ? given
+                    : question.options().getFirst());
+        });
         changed.forEach((name, theirs) -> state.changes.put(name,
                 new Change(request.editable().get(name).proposed(), theirs)));
     }
@@ -1250,7 +1265,7 @@ public class Consent {
         details.put("values", "the " + values.size() + " shown in the chat, as they are");
         final Request confirming = new Request(request.kind(), request.action(), request.summary(), details,
                 Map.of(), request.documents(), NullSafe.string(request.binding()) + "\nshown " + shownId,
-                request.options());
+                request.options(), request.questions());
         final String message = formMessage(confirming.summary(), confirming.details(), confirming.documents());
         final Map<String, Object> schema = schema(confirming);
         final String problem = ElicitationSchema.check(message, schema);
@@ -1389,6 +1404,18 @@ public class Consent {
                 properties.put(name, field);
             });
         }
+        // Each question a choice, its recommended option first and chosen where the user picks none.
+        request.questions().forEach((name, question) -> {
+            final Map<String, Object> field = new LinkedHashMap<>();
+            field.put("type", "string");
+            field.put("title", heading(question.text()));
+            if (NullSafe.isNonBlankString(question.detail())) {
+                field.put("description", heading(question.detail(), DESCRIPTION_LIMIT));
+            }
+            field.put("enum", List.copyOf(question.options()));
+            field.put("default", question.options().getFirst());
+            properties.put(name, field);
+        });
         schema.put("properties", properties);
         return schema;
     }
@@ -1423,7 +1450,8 @@ public class Consent {
     private static String digest(final String action,
                                  final Map<String, Object> details,
                                  final String binding,
-                                 final Map<String, Option> options) {
+                                 final Map<String, Option> options,
+                                 final Map<String, Question> questions) {
         final List<Object> request = new ArrayList<>();
         request.add(action);
         request.add(NullSafe.map(details));
@@ -1435,6 +1463,12 @@ public class Consent {
             final Map<String, Object> offered = new LinkedHashMap<>();
             options.forEach((name, option) -> offered.put(name, option.title() + "=" + option.ticked()));
             request.add(offered);
+        }
+        if (!NullSafe.isEmptyMap(questions)) {
+            // Only a request with a question: the others' forms keep their ids.
+            final Map<String, Object> asked = new LinkedHashMap<>();
+            questions.forEach((name, question) -> asked.put(name, question.text() + "=" + question.options()));
+            request.add(asked);
         }
         return XsltCode.sha256(ToolJson.dumpsSortedKeys(request));
     }
@@ -1605,6 +1639,8 @@ public class Consent {
     ///                  the chat showed), or null: a changed one asks again.
     /// @param options   The choices the user makes in the form beside agreeing (a form with no value to edit), by
     ///                  key ([Consent#option]).
+    /// @param questions The questions asked in the form beside agreeing, each a choice of its options, by key
+    ///                  ([Consent#chosen]).
     public record Request(Kind kind,
                           String action,
                           String summary,
@@ -1612,7 +1648,8 @@ public class Consent {
                           Map<String, Editable> editable,
                           List<DocRef> documents,
                           String binding,
-                          Map<String, Option> options) {
+                          Map<String, Option> options,
+                          Map<String, Question> questions) {
 
         /// @param kind      A confirmation or an approval.
         /// @param action    The tool.
@@ -1622,6 +1659,7 @@ public class Consent {
         /// @param documents The documents it names, which its form links.
         /// @param binding   What the answer is bound to beyond the details, not shown, or null.
         /// @param options   The choices made in the form beside agreeing, by key.
+        /// @param questions The questions asked in the form beside agreeing, by key.
         public Request {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(action, "action");
@@ -1630,6 +1668,7 @@ public class Consent {
             editable = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(editable)));
             documents = List.copyOf(NullSafe.list(documents));
             options = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(options)));
+            questions = Collections.unmodifiableMap(new LinkedHashMap<>(NullSafe.map(questions)));
         }
 
         /// @param action  The tool.
@@ -1639,7 +1678,8 @@ public class Consent {
         public static Request confirmation(final String action,
                                            final String summary,
                                            final Map<String, Object> details) {
-            return new Request(Kind.CONFIRMATION, action, summary, details, Map.of(), List.of(), null, Map.of());
+            return new Request(Kind.CONFIRMATION, action, summary, details, Map.of(), List.of(), null, Map.of(),
+                    Map.of());
         }
 
         /// @param action  The tool.
@@ -1649,7 +1689,8 @@ public class Consent {
         public static Request approval(final String action,
                                        final String summary,
                                        final Map<String, Object> details) {
-            return new Request(Kind.APPROVAL, action, summary, details, Map.of(), List.of(), null, Map.of());
+            return new Request(Kind.APPROVAL, action, summary, details, Map.of(), List.of(), null, Map.of(),
+                    Map.of());
         }
 
         /// @param key      The value's key, e.g. `name`.
@@ -1659,7 +1700,7 @@ public class Consent {
         public Request withEditable(final String key, final String title, final String proposed) {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, proposed));
-            return new Request(kind, action, summary, details, more, documents, binding, options);
+            return new Request(kind, action, summary, details, more, documents, binding, options, questions);
         }
 
         /// @param key      The value's key, e.g. `amendments`.
@@ -1670,7 +1711,7 @@ public class Consent {
         public Request withSuggested(final String key, final String title, final String proposed) {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
             more.put(key, new Editable(title, proposed, true));
-            return new Request(kind, action, summary, details, more, documents, binding, options);
+            return new Request(kind, action, summary, details, more, documents, binding, options, questions);
         }
 
         /// @param named The documents the request names, by their names in it.
@@ -1683,7 +1724,7 @@ public class Consent {
                     more.add(docRef);
                 }
             }
-            return new Request(kind, action, summary, details, editable, more, binding, options);
+            return new Request(kind, action, summary, details, editable, more, binding, options, questions);
         }
 
         /// @param shown What the chat showed the user, which the answer is to agree to (a layout, a template, a
@@ -1691,7 +1732,8 @@ public class Consent {
         /// @return This request, its answer bound to exactly that, by its review id ([Consent#reviewId]), which the
         /// form doesn't show (asked for by the user: "as shown in the chat: e998d10dadc5" meant nothing to them).
         public Request boundTo(final String shown) {
-            return new Request(kind, action, summary, details, editable, documents, reviewId(shown), options);
+            return new Request(kind, action, summary, details, editable, documents, reviewId(shown), options,
+                    questions);
         }
 
         /// @param key    The choice's key, as [Consent#option] reads its answer.
@@ -1701,7 +1743,18 @@ public class Consent {
         public Request withOption(final String key, final String title, final boolean ticked) {
             final Map<String, Option> more = new LinkedHashMap<>(options);
             more.put(key, new Option(title, ticked));
-            return new Request(kind, action, summary, details, editable, documents, binding, more);
+            return new Request(kind, action, summary, details, editable, documents, binding, more, questions);
+        }
+
+        /// @param key      The question's key, as [Consent#chosen] reads its answer.
+        /// @param question The question, its options the recommended one first.
+        /// @return This request, its form asking the question beside agreeing (decided by the user 2026-12-07: the
+        /// catalogue set's timeline roles asked in the set's own form); answered by its first option where the
+        /// client sends none.
+        public Request withQuestion(final String key, final Question question) {
+            final Map<String, Question> more = new LinkedHashMap<>(questions);
+            more.put(key, question);
+            return new Request(kind, action, summary, details, editable, documents, binding, options, more);
         }
     }
 
@@ -1730,6 +1783,7 @@ public class Consent {
         private final Map<String, String> edits = new LinkedHashMap<>();
         private final Map<String, Change> changes = new LinkedHashMap<>();
         private final Map<String, Boolean> options = new LinkedHashMap<>();
+        private final Map<String, String> chosen = new LinkedHashMap<>();
     }
 
 

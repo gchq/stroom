@@ -312,7 +312,7 @@ final class CatalogueProposals {
         }
         json.put(STATUS, EventType.PROPOSED);
         dropsAsTheUsers(json);
-        rolesAsGiven(json);
+        rolesAsProposed(json);
         final ModelReader reader = new ModelReader();
         final EventType read = EventType.read(reader, json, List.of());
         if (read == null || !reader.errors().isEmpty()) {
@@ -370,7 +370,7 @@ final class CatalogueProposals {
         json.putAll(given);
         dropsAsTheUsers(json);
         if (given.containsKey(EventType.TIMELINE_ROLE)) {
-            rolesAsGiven(json);
+            rolesAsProposed(json);
         }
         final ModelReader reader = new ModelReader();
         final EventType read = EventType.read(reader, json, List.of());
@@ -487,11 +487,11 @@ final class CatalogueProposals {
                 : NOT_IN_CATALOGUE_START + typeId + NOT_IN_CATALOGUE_END;
     }
 
-    // A timeline role a proposal gives is the user's answer (asked in the set's form): kept as given, never filled in
-    // again from the schema.
-    private static void rolesAsGiven(final Map<String, Object> json) {
+    // A timeline role a proposal gives is the agent's proposal (decided by the user 2026-12-07): kept as proposed,
+    // never filled in again from the schema, until the user accepts it (or leaves it) in the set's form.
+    private static void rolesAsProposed(final Map<String, Object> json) {
         if (json.get(EventType.TIMELINE_ROLE) != null) {
-            json.put(EventType.TIMELINE_ROLE_FROM, TimelineRoles.FROM_GIVEN);
+            json.put(EventType.TIMELINE_ROLE_FROM, TimelineRoles.FROM_PROPOSED);
         } else {
             json.remove(EventType.TIMELINE_ROLE_FROM);
         }
