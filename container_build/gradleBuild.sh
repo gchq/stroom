@@ -104,6 +104,7 @@ determine_host_address() {
 # soon as a client connects, so read a byte of that rather than just connecting,
 # as docker accepts connections on the published port before MySQL is listening.
 wait_for_db() {
+  echo "${GRP_START}Wait for the DB to start"
   local -r port="${STROOM_JDBC_DRIVER_PORT:-3307}"
   local -r max_attempts=60
 
@@ -115,6 +116,7 @@ wait_for_db() {
         "${STROOM_JDBC_DRIVER_HOST}" "${port}" 2>/dev/null \
         | grep -q .; then
       echo -e "${GREEN}The DB is ready${NC}"
+      end_log_group
       return 0
     fi
     sleep 5
@@ -128,6 +130,7 @@ wait_for_db() {
 # Elasticsearch is started in the background by ci_build.sh, so wait for it to
 # be ready before running the integration tests that use it
 wait_for_elasticsearch() {
+  echo "${GRP_START}Wait for the Elasticsearch to start"
   local -r health_url="${STROOM_TEST_ELASTIC_URL}/_cluster/health?wait_for_status=yellow&timeout=5s"
   local -r max_attempts=60
 
@@ -135,6 +138,7 @@ wait_for_elasticsearch() {
   for (( attempt=1; attempt<=max_attempts; attempt++ )); do
     if curl --silent --fail --max-time 10 --output /dev/null "${health_url}"; then
       echo -e "${GREEN}elasticsearch is ready${NC}"
+      end_log_group
       return 0
     fi
     sleep 5
@@ -143,6 +147,31 @@ wait_for_elasticsearch() {
   echo -e "${RED}ERROR${NC} elasticsearch was not ready after $(( max_attempts * 5 )) seconds" >&2
   docker logs --tail 50 bounceit_elasticsearch >&2 || true
   exit 1
+}
+
+show_services_start_output() {
+  # ci_build.sh creates the file in the build dir which is the current dir
+  if [[ -n "${SERVICES_LOG_FILE_NAME}" ]]; then
+    if [[ -f "${SERVICES_LOG_FILE_NAME}" ]]; then
+      echo "${GRP_START}Show logs from async start of DB and elasticsearch"
+      echo "-------------------------------------------------"
+      cat "${SERVICES_LOG_FILE_NAME}"
+      echo "-------------------------------------------------"
+
+      echo "Deleting ${SERVICES_LOG_FILE_NAME}"
+      # Delete it so that the main ci_build.sh script knows it has been successfully
+      # output, so it only outputs it when there is a problem starting the services
+      rm "${SERVICES_LOG_FILE_NAME}"
+
+      end_log_group
+    else
+      echo "Expecting file ${SERVICES_LOG_FILE_NAME} to exist"
+      exit 1
+    fi
+  else
+    echo "Expecting SERVICES_LOG_FILE_NAME to be set"
+    exit 1
+  fi
 }
 
 main() {
@@ -230,10 +259,9 @@ end_log_group
   # content pack zips
   # Fully qualify the shadowJar tasks as we want to run lucene553 shadowJar
   if [[ "${SKIP_TESTS:-false}" != true ]]; then
-    echo "${GRP_START}Wait for the DB and elasticsearch to start"
     wait_for_db
     wait_for_elasticsearch
-    end_log_group
+    show_services_start_output
   fi
 
   echo "${GRP_START}Basic Java build"

@@ -144,6 +144,7 @@ else
     )
   elif [[ $# -eq 1 ]] && [[ "${func}" = "GRADLE_BUILD" ]]; then
     # Run the full CI gradle build
+    # Pass in the service start log file location so it can output it
     run_cmd=( \
       "bash" \
       "-c"  \
@@ -374,6 +375,7 @@ docker run \
   --read-only \
   --name "java-build-env" \
   --env "CI=${CI:-}" \
+  --env "SERVICES_LOG_FILE_NAME=${SERVICES_LOG_FILE_NAME:-}" \
   --env "BUILD_VERSION=${BUILD_VERSION:-SNAPSHOT}" \
   --env "DOCKER_USERNAME=${DOCKER_USERNAME}" \
   --env "DOCKER_PASSWORD=${DOCKER_PASSWORD}" \
