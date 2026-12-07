@@ -138,6 +138,44 @@ class TestAwsIdentityResolver {
                 .hasMessage("Credential 'athena-key' does not hold an AWS access key.");
     }
 
+    /// Saving settings that background work uses later checks the saving user may use the
+    /// credential, but not the rules, which only warn on save.
+    @Test
+    void savingUserMustBeAbleToUseTheCredential() {
+        Mockito.when(storedSecrets.get("athena-key")).thenReturn(storedSecret("cred-uuid", AWS_KEY));
+        Mockito.when(storedSecrets.get("other-key")).thenThrow(new PermissionException(null, "No Use"));
+        Mockito.when(storedSecrets.get("password"))
+                .thenReturn(storedSecret("pw-uuid", new UsernamePasswordSecret("user", "pass")));
+        final AwsIdentityResolver refusingEverything = new AwsIdentityResolver(
+                new AwsIdentityRules(AwsConfig::new), storedSecrets, securityContext, Mockito.mock(NodeInfo.class));
+
+        refusingEverything.checkCurrentUserCanUse(credential().copy().roleArn(ROLE).build());
+        assertThatThrownBy(() -> refusingEverything.checkCurrentUserCanUse(
+                credential().copy().credentialName("other-key").build()))
+                .isInstanceOf(PermissionException.class)
+                .hasMessageContaining("Unable to use credential 'other-key'");
+        assertThatThrownBy(() -> refusingEverything.checkCurrentUserCanUse(
+                credential().copy().credentialName("password").build()))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessage("Credential 'password' does not hold an AWS access key.");
+        Mockito.verify(securityContext, Mockito.never()).asProcessingUserResult(Mockito.any());
+    }
+
+    @Test
+    void identitiesWithoutAStoredCredentialNeedNoUse() {
+        resolver.checkCurrentUserCanUse(null);
+        resolver.checkCurrentUserCanUse(AwsIdentity.builder().source(AwsIdentitySource.DEFAULT).build());
+        resolver.checkCurrentUserCanUse(AwsIdentity.builder().source(AwsIdentitySource.CREDENTIAL).build());
+        // A credential name left from another source is not used, so not checked.
+        resolver.checkCurrentUserCanUse(AwsIdentity.builder()
+                .source(AwsIdentitySource.PROFILE)
+                .profileName("p")
+                .credentialName("athena-key")
+                .build());
+
+        Mockito.verifyNoInteractions(storedSecrets);
+    }
+
     @Test
     void forNodeChecksAsTheCurrentUserButNamesTheSessionAfterTheNode() {
         Mockito.when(storedSecrets.get("athena-key")).thenReturn(storedSecret("cred-uuid", AWS_KEY));

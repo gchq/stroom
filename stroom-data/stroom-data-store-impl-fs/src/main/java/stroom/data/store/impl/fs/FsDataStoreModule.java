@@ -16,7 +16,7 @@
 
 package stroom.data.store.impl.fs;
 
-import stroom.aws.s3.shared.S3ClientConfigService;
+import stroom.aws.s3.client.S3ClientKeyService;
 import stroom.data.store.api.AttributeMapFactory;
 import stroom.data.store.api.FsVolumeGroupService;
 import stroom.data.store.api.S3VolumeService;
@@ -49,7 +49,7 @@ public class FsDataStoreModule extends AbstractModule {
         bind(FsVolumeGroupService.class).to(FsVolumeGroupServiceImpl.class);
         bind(FsVolumeService.class).to(FsVolumeServiceImpl.class);
         bind(S3VolumeService.class).to(FsVolumeServiceImpl.class);
-        bind(S3ClientConfigService.class).to(FsVolumeServiceImpl.class);
+        bind(S3ClientKeyService.class).to(FsVolumeServiceImpl.class);
         bind(DataVolumeService.class).to(DataVolumeServiceImpl.class);
 
         GuiceUtil.buildMapBinder(binder(), FsVolumeType.class, StreamStore.class)

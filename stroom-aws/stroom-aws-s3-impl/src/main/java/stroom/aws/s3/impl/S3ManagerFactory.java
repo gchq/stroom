@@ -63,11 +63,17 @@ public class S3ManagerFactory {
     ///                       settings.
     /// @return The S3 manager.
     public S3Manager createS3Manager(final S3ClientConfig s3ClientConfig, final ResolvedAwsIdentity identity) {
-        LOGGER.debug("createS3Manager() - s3ClientConfig: {}, identity: {}", s3ClientConfig, identity);
-        final S3ClientHelper s3ClientHelper = new S3ClientHelper(
-                new S3ClientKey(s3ClientConfig, identity),
-                s3ClientPool);
-        return new S3Manager(s3ClientConfig, s3ClientHelper, templateCache, contextVariableResolver);
+        return createS3Manager(new S3ClientKey(s3ClientConfig, identity));
+    }
+
+    /// Makes an S3 manager whose clients are built from a client key.
+    ///
+    /// @param key The S3 client settings and, optionally, the resolved AWS identity.
+    /// @return The S3 manager.
+    public S3Manager createS3Manager(final S3ClientKey key) {
+        LOGGER.debug("createS3Manager() - key: {}", key);
+        final S3ClientHelper s3ClientHelper = new S3ClientHelper(key, s3ClientPool);
+        return new S3Manager(key.getConfig(), s3ClientHelper, templateCache, contextVariableResolver);
     }
 
 //    public S3Manager createS3Manager(final DocRef s3ConfigRef) {

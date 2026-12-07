@@ -105,6 +105,22 @@ public class AwsIdentityResolver {
                 securityContext.asProcessingUserResult(() -> lookUp(name)));
     }
 
+    /// Checks that the current user may use an identity's stored credential, for saving settings
+    /// that background work later uses as the processing user, such as an S3 volume. The rules
+    /// are not checked, as on every screen they warn rather than block a save.
+    ///
+    /// @param identity The identity, or `null` for none.
+    /// @throws PermissionException  If the credential does not exist or the user may not use it.
+    /// @throws AwsIdentityException If the credential does not hold an AWS access key.
+    public void checkCurrentUserCanUse(final AwsIdentity identity) {
+        final AwsIdentity cleaned = AwsIdentityRules.clean(identity);
+        if (cleaned != null
+            && cleaned.getSource() == AwsIdentitySource.CREDENTIAL
+            && cleaned.getCredentialName() != null) {
+            awsKeyOf(cleaned.getCredentialName(), lookUp(cleaned.getCredentialName()));
+        }
+    }
+
     /// Makes a role session name STS accepts from a name: `stroom-` and the name, with any
     /// character STS refuses replaced by `-`, within 64 characters. If the name had to be changed
     /// or cut, a short hash of it is added, so different names stay different.
@@ -141,14 +157,19 @@ public class AwsIdentityResolver {
         final AwsIdentity cleaned = AwsIdentityRules.clean(identity);
         if (cleaned.getSource() == AwsIdentitySource.CREDENTIAL) {
             final StoredSecret storedSecret = credentialLookUp.lookUp(cleaned.getCredentialName());
-            if (!(storedSecret.secret() instanceof final AwsKeySecret awsKey)) {
-                throw new AwsIdentityException(List.of("Credential '" + cleaned.getCredentialName()
-                                                       + "' does not hold an AWS access key."));
-            }
+            final AwsKeySecret awsKey = awsKeyOf(cleaned.getCredentialName(), storedSecret);
             return new ResolvedAwsIdentity(
                     cleaned, awsKey, storedSecret.uuid(), sessionName, nodeInfo.getThisNodeName());
         }
         return new ResolvedAwsIdentity(cleaned, null, null, sessionName, nodeInfo.getThisNodeName());
+    }
+
+    private static AwsKeySecret awsKeyOf(final String credentialName, final StoredSecret storedSecret) {
+        if (!(storedSecret.secret() instanceof final AwsKeySecret awsKey)) {
+            throw new AwsIdentityException(List.of("Credential '" + credentialName
+                                                   + "' does not hold an AWS access key."));
+        }
+        return awsKey;
     }
 
     // Throws if the current user does not have Use permission on the credential. A credential

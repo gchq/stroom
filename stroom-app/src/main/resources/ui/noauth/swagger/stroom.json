@@ -22377,6 +22377,9 @@
       "FsVolume" : {
         "type" : "object",
         "properties" : {
+          "awsIdentity" : {
+            "$ref" : "#/components/schemas/AwsIdentity"
+          },
           "byteLimit" : {
             "type" : "integer",
             "format" : "int64"

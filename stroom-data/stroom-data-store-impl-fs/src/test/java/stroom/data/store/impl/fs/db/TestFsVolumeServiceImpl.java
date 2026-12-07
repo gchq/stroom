@@ -17,6 +17,9 @@
 package stroom.data.store.impl.fs.db;
 
 
+import stroom.aws.common.AwsIdentityResolver;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.cache.impl.CacheManagerImpl;
 import stroom.data.store.api.FsVolumeGroupService;
 import stroom.data.store.impl.fs.FsVolumeConfig;
@@ -26,6 +29,7 @@ import stroom.data.store.impl.fs.FsVolumeGroupServiceImpl;
 import stroom.data.store.impl.fs.FsVolumeService;
 import stroom.data.store.impl.fs.FsVolumeServiceImpl;
 import stroom.data.store.impl.fs.FsVolumeStateDao;
+import stroom.data.store.impl.fs.S3VolumeClientKeys;
 import stroom.data.store.impl.fs.StoreImpl;
 import stroom.data.store.impl.fs.StreamStore;
 import stroom.data.store.impl.fs.dao.FsVolumeDaoImpl;
@@ -33,6 +37,7 @@ import stroom.data.store.impl.fs.dao.FsVolumeGroupDaoImpl;
 import stroom.data.store.impl.fs.dao.FsVolumeStateDaoImpl;
 import stroom.data.store.impl.fs.shared.FindFsVolumeCriteria;
 import stroom.data.store.impl.fs.shared.FsVolume;
+import stroom.data.store.impl.fs.shared.FsVolume.VolumeUseStatus;
 import stroom.data.store.impl.fs.shared.FsVolumeGroup;
 import stroom.data.store.impl.fs.shared.FsVolumeState;
 import stroom.data.store.impl.fs.shared.FsVolumeType;
@@ -48,6 +53,7 @@ import stroom.util.io.FileUtil;
 import stroom.util.io.PathCreator;
 import stroom.util.io.SimplePathCreator;
 import stroom.util.io.capacity.HasCapacitySelectorFactory;
+import stroom.util.shared.PermissionException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,12 +67,21 @@ import org.mockito.quality.Strictness;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-class TestFileSystemVolumeServiceImpl extends StroomUnitTest {
+class TestFsVolumeServiceImpl extends StroomUnitTest {
+
+    private static final String S3_SETTINGS = """
+            {"region": "eu-west-2", "bucketName": "my-bucket"}""";
+    private static final AwsIdentity S3_KEY = AwsIdentity.builder()
+            .source(AwsIdentitySource.CREDENTIAL)
+            .credentialName("s3-key")
+            .build();
 
     //    private static final Path DEFAULT_VOLUMES_PATH;
 //    private static final Path DEFAULT_STREAM_VOLUME_PATH;
@@ -99,6 +114,10 @@ class TestFileSystemVolumeServiceImpl extends StroomUnitTest {
     private StoreImpl mockStoreImpl;
     @Mock
     private StreamStore mockStreamStore;
+    @Mock
+    private AwsIdentityResolver mockAwsIdentityResolver;
+    @Mock
+    private S3VolumeClientKeys mockS3VolumeClientKeys;
 
     @BeforeEach
     void init() {
@@ -139,17 +158,19 @@ class TestFileSystemVolumeServiceImpl extends StroomUnitTest {
                 nodeInfo,
                 new SimpleTaskContextFactory(),
                 new HasCapacitySelectorFactory(),
-                new CacheManagerImpl());
+                new CacheManagerImpl(),
+                mockS3VolumeClientKeys,
+                mockAwsIdentityResolver);
+        Mockito.when(mockStoreImpl.getStreamStore(Mockito.any(FsVolumeType.class)))
+                .thenReturn(mockStreamStore);
+        Mockito.when(mockStreamStore.validateVolume(Mockito.any(FsVolume.class), Mockito.any(), Mockito.any()))
+                .thenReturn(ValidationResult.ok());
 
 //        volumeService.volumeList = volumeList;
     }
 
     @Test
     void test() {
-        Mockito.when(mockStoreImpl.getStreamStore(Mockito.any(FsVolumeType.class)))
-                .thenReturn(mockStreamStore);
-        Mockito.when(mockStreamStore.validateVolume(Mockito.any(FsVolume.class), Mockito.any(), Mockito.any()))
-                .thenReturn(ValidationResult.ok());
         List<FsVolume> list = volumeService.find(FindFsVolumeCriteria.matchAll())
                 .getValues();
         list.forEach(v -> volumeService.delete(v.getId()));
@@ -192,6 +213,114 @@ class TestFileSystemVolumeServiceImpl extends StroomUnitTest {
                 .isZero();
     }
 
+
+    @Test
+    void s3VolumeKeepsItsAwsIdentity() {
+        final FsVolume created = volumeService.create(s3Volume(S3_KEY));
+
+        assertThat(created.getAwsIdentity()).isEqualTo(S3_KEY);
+        assertThat(volumeService.fetch(created.getId()).getAwsIdentity()).isEqualTo(S3_KEY);
+        Mockito.verify(mockAwsIdentityResolver).checkCurrentUserCanUse(S3_KEY);
+
+        final AwsIdentity profile = AwsIdentity.builder()
+                .source(AwsIdentitySource.PROFILE)
+                .profileName("s3-writer")
+                .build();
+        final FsVolume updated = volumeService.update(volumeService.fetch(created.getId()).copy()
+                .awsIdentity(profile)
+                .build());
+        assertThat(volumeService.fetch(updated.getId()).getAwsIdentity()).isEqualTo(profile);
+
+        final FsVolume cleared = volumeService.update(volumeService.fetch(created.getId()).copy()
+                .awsIdentity(null)
+                .build());
+        assertThat(volumeService.fetch(cleared.getId()).getAwsIdentity()).isNull();
+    }
+
+    /// The volume is used as the processing user, so whoever saves it must be able to use its
+    /// credential.
+    @Test
+    void s3VolumeIsNotSavedIfTheUserMayNotUseItsCredential() {
+        Mockito.doThrow(new PermissionException(null, "Unable to use credential 's3-key'."))
+                .when(mockAwsIdentityResolver).checkCurrentUserCanUse(S3_KEY);
+        final int before = volumeService.find(FindFsVolumeCriteria.matchAll()).getValues().size();
+
+        assertThatThrownBy(() -> volumeService.create(s3Volume(S3_KEY)))
+                .isInstanceOf(PermissionException.class)
+                .hasMessageContaining("s3-key");
+        assertThat(volumeService.find(FindFsVolumeCriteria.matchAll()).getValues().size()).isEqualTo(before);
+    }
+
+    /// Another user may change a volume's status without Use on its credential, but not where the
+    /// credential is sent.
+    @Test
+    void credentialIsCheckedWhenWhereItIsSentChanges() {
+        final FsVolume created = volumeService.create(s3Volume(S3_KEY));
+        Mockito.verify(mockAwsIdentityResolver).checkCurrentUserCanUse(S3_KEY);
+        Mockito.clearInvocations(mockAwsIdentityResolver);
+        Mockito.doThrow(new PermissionException(null, "Unable to use credential 's3-key'."))
+                .when(mockAwsIdentityResolver).checkCurrentUserCanUse(Mockito.any());
+
+        volumeService.update(volumeService.fetch(created.getId()).copy()
+                .status(VolumeUseStatus.INACTIVE)
+                .build());
+        Mockito.verifyNoInteractions(mockAwsIdentityResolver);
+
+        final FsVolume otherEndpoint = volumeService.fetch(created.getId()).copy()
+                .s3ClientConfigData("""
+                        {"region": "eu-west-2", "bucketName": "my-bucket", "endpointOverride": "https://elsewhere"}""")
+                .build();
+        assertThatThrownBy(() -> volumeService.update(otherEndpoint))
+                .isInstanceOf(PermissionException.class);
+        final FsVolume withRole = volumeService.fetch(created.getId()).copy()
+                .awsIdentity(S3_KEY.copy().roleArn("arn:aws:iam::123456789012:role/Other").build())
+                .build();
+        assertThatThrownBy(() -> volumeService.update(withRole))
+                .isInstanceOf(PermissionException.class);
+        assertThat(volumeService.fetch(created.getId()).getAwsIdentity()).isEqualTo(S3_KEY);
+        assertThat(volumeService.fetch(created.getId()).getS3ClientConfigData()).isEqualTo(S3_SETTINGS);
+    }
+
+    @Test
+    void anotherCredentialIsChecked() {
+        final FsVolume created = volumeService.create(s3Volume(S3_KEY));
+        Mockito.doThrow(new PermissionException(null, "Unable to use credential 'other-key'."))
+                .when(mockAwsIdentityResolver).checkCurrentUserCanUse(Mockito.argThat(identity ->
+                        "other-key".equals(identity.getCredentialName())));
+
+        final FsVolume otherKey = volumeService.fetch(created.getId()).copy()
+                .awsIdentity(S3_KEY.copy().credentialName("other-key").build())
+                .build();
+        assertThatThrownBy(() -> volumeService.update(otherKey))
+                .isInstanceOf(PermissionException.class);
+        assertThat(volumeService.fetch(created.getId()).getAwsIdentity()).isEqualTo(S3_KEY);
+    }
+
+    @Test
+    void standardVolumeHasNoAwsIdentity() {
+        final FsVolume standard = FsVolume.builder()
+                .volumeGroup(volumeGroupService.create("Group " + UUID.randomUUID()))
+                .path(FileUtil.getCanonicalPath(tempDir.resolve("standard-" + UUID.randomUUID())))
+                .volumeState(FsVolumeState.create(0, 1000))
+                .awsIdentity(S3_KEY)
+                .build();
+
+        final FsVolume created = volumeService.create(standard);
+
+        assertThat(created.getAwsIdentity()).isNull();
+        assertThat(volumeService.fetch(created.getId()).getAwsIdentity()).isNull();
+        Mockito.verifyNoInteractions(mockAwsIdentityResolver);
+    }
+
+    private FsVolume s3Volume(final AwsIdentity identity) {
+        return FsVolume.builder()
+                .volumeGroup(volumeGroupService.create("Group " + UUID.randomUUID()))
+                .volumeType(FsVolumeType.S3_V1)
+                .volumeState(FsVolumeState.create(0, 1000))
+                .s3ClientConfigData(S3_SETTINGS)
+                .awsIdentity(identity)
+                .build();
+    }
 
 //    @Test
 //    void testNode1aNodeWithCacheAndSomePuckerLocalStorage() {

@@ -18,6 +18,9 @@ package stroom.data.store.impl.fs.client.presenter;
 
 import stroom.alert.client.event.AlertEvent;
 import stroom.alert.client.event.ConfirmEvent;
+import stroom.aws.common.client.presenter.AwsIdentityPresenter;
+import stroom.aws.common.shared.AwsCaller;
+import stroom.aws.common.shared.AwsIdentity;
 import stroom.data.store.impl.fs.client.presenter.FsVolumeEditPresenter.FsVolumeEditView;
 import stroom.data.store.impl.fs.shared.FsVolume;
 import stroom.data.store.impl.fs.shared.FsVolume.VolumeUseStatus;
@@ -35,6 +38,7 @@ import stroom.widget.popup.client.presenter.PopupSize;
 import stroom.widget.popup.client.presenter.PopupType;
 
 import com.google.gwt.core.client.GWT;
+import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.Focus;
 import com.google.gwt.user.client.ui.HasText;
 import com.google.inject.Inject;
@@ -53,21 +57,76 @@ public class FsVolumeEditPresenter
         extends MyPresenterWidget<FsVolumeEditView> {
 
     private static final FsVolumeResource FS_VOLUME_RESOURCE = GWT.create(FsVolumeResource.class);
+    // How long typing in the S3 settings must pause before the AWS identity is checked again.
+    private static final int RECHECK_DELAY_MS = 500;
 
     private final EditorPresenter editorPresenter;
+    private final AwsIdentityPresenter identityPresenter;
     private final RestFactory restFactory;
+    private final Timer recheckTimer;
+    // The identity the volume was read with, put in the identity part the first time it shows.
+    private AwsIdentity identityToShow;
+    private boolean identityShown;
 
     @Inject
     public FsVolumeEditPresenter(final EventBus eventBus,
                                  final FsVolumeEditView view,
                                  final EditorPresenter editorPresenter,
+                                 final AwsIdentityPresenter identityPresenter,
                                  final RestFactory restFactory) {
         super(eventBus, view);
         this.editorPresenter = editorPresenter;
+        this.identityPresenter = identityPresenter;
         this.restFactory = restFactory;
 
         editorPresenter.setMode(AceEditorMode.JSON);
         view.setConfigView(editorPresenter.getView());
+
+        identityPresenter.setCaller(AwsCaller.S3);
+        // The check covers the S3 settings too, such as the older inline credentials and the endpoint.
+        identityPresenter.setS3ClientConfigJsonSupplier(editorPresenter::getText);
+        view.setIdentityView(identityPresenter.getView());
+        recheckTimer = new Timer() {
+            @Override
+            public void run() {
+                identityPresenter.recheck();
+            }
+        };
+        registerHandler(editorPresenter.addValueChangeHandler(event -> scheduleRecheck()));
+        registerHandler(view.getVolumeType().addValueChangeHandler(event -> showIdentity()));
+    }
+
+    /// Checks the AWS identity again once typing in the S3 settings pauses, as the check covers
+    /// the settings. Each call puts the check off again.
+    void scheduleRecheck() {
+        if (isS3(getView().getVolumeType().getValue())) {
+            recheckTimer.schedule(RECHECK_DELAY_MS);
+        }
+    }
+
+    @Override
+    protected void onUnbind() {
+        recheckTimer.cancel();
+        super.onUnbind();
+    }
+
+    // Only S3 volumes have an AWS identity. Showing it checks it, as the settings may have been
+    // entered while it was hidden; it is read the first time, as reading checks it too.
+    private void showIdentity() {
+        final boolean s3 = isS3(getView().getVolumeType().getValue());
+        getView().setIdentityVisible(s3);
+        if (s3) {
+            if (identityShown) {
+                identityPresenter.recheck();
+            } else {
+                identityShown = true;
+                identityPresenter.read(identityToShow);
+            }
+        }
+    }
+
+    private static boolean isS3(final FsVolumeType volumeType) {
+        return volumeType != null && volumeType.isS3VolumeType();
     }
 
     void show(final FsVolume volume, final String title, final Consumer<FsVolume> consumer) {
@@ -169,13 +228,20 @@ public class FsVolumeEditPresenter
                 .collect(Collectors.toList());
     }
 
-    private void read(final FsVolume volume) {
+    /// Shows a volume.
+    ///
+    /// @param volume The volume.
+    void read(final FsVolume volume) {
         getView().getVolumeType().addItems(getVolumeTypesInDisplayOrder());
         getView().getVolumeType().setValue(volume.getVolumeType());
         getView().getPath().setText(volume.getPath());
         getView().getVolumeStatus().addItems(VolumeUseStatus.values());
         getView().getVolumeStatus().setValue(volume.getStatus());
-        editorPresenter.setText(volume.getS3ClientConfigData());
+        editorPresenter.setText(NullSafe.string(volume.getS3ClientConfigData()));
+        // After the settings, as checking the identity sends them.
+        identityToShow = volume.getAwsIdentity();
+        identityShown = false;
+        showIdentity();
 
         if (volume.getByteLimit() != null) {
             getView().getByteLimit().setText(ModelStringUtil.formatIECByteSizeString(
@@ -187,18 +253,26 @@ public class FsVolumeEditPresenter
         }
     }
 
-    private FsVolume write(final FsVolume volume) {
+    /// Takes the volume as entered, with an AWS identity only if it is an S3 volume.
+    ///
+    /// @param volume The volume as it was shown.
+    /// @return The volume as entered.
+    FsVolume write(final FsVolume volume) {
         Long bytesLimit = null;
         final String limit = getView().getByteLimit().getText().trim();
         if (NullSafe.isNonEmptyString(limit)) {
             bytesLimit = ModelStringUtil.parseIECByteSizeString(limit);
         }
+        final FsVolumeType volumeType = getView().getVolumeType().getValue();
         return volume
                 .copy()
-                .volumeType(getView().getVolumeType().getValue())
+                .volumeType(volumeType)
                 .path(getView().getPath().getText())
                 .status(getView().getVolumeStatus().getValue())
                 .s3ClientConfigData(editorPresenter.getText())
+                .awsIdentity(isS3(volumeType)
+                        ? identityPresenter.write()
+                        : null)
                 .byteLimit(bytesLimit)
                 .build();
     }
@@ -216,5 +290,11 @@ public class FsVolumeEditPresenter
         HasText getByteLimit();
 
         void setConfigView(View view);
+
+        /// @param view The AWS identity part's view.
+        void setIdentityView(View view);
+
+        /// @param visible Whether the AWS identity part shows, as only S3 volumes have one.
+        void setIdentityVisible(boolean visible);
     }
 }

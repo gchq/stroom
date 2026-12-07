@@ -29,6 +29,7 @@ import stroom.data.store.impl.fs.AbstractS3StreamStore;
 import stroom.data.store.impl.fs.FsMetaS3LocationDao;
 import stroom.data.store.impl.fs.PhysicalDeleteExecutor.Progress;
 import stroom.data.store.impl.fs.PhysicalDeleteOutcome;
+import stroom.data.store.impl.fs.S3VolumeClientKeys;
 import stroom.data.store.impl.fs.shared.DataVolume;
 import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.data.store.impl.fs.shared.ValidationResult;
@@ -93,6 +94,7 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
     private final ZstdSeekTableCache zstdSeekTableCache;
     private final HeapBufferPool heapBufferPool;
     private final S3ManagerFactory s3ManagerFactory;
+    private final S3VolumeClientKeys s3VolumeClientKeys;
     private final ZstdDictionaryService zstdDictionaryService;
     private final ExecutorProvider executorProvider;
     private final FsMetaS3LocationDao fsMetaS3LocationDao;
@@ -110,6 +112,7 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
             final ZstdSeekTableCache zstdSeekTableCache,
             final HeapBufferPool heapBufferPool,
             final S3ManagerFactory s3ManagerFactory,
+            final S3VolumeClientKeys s3VolumeClientKeys,
             final ZstdDictionaryService zstdDictionaryService,
             final ExecutorProvider executorProvider,
             final FsMetaS3LocationDao fsMetaS3LocationDao,
@@ -123,6 +126,7 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
         this.zstdSeekTableCache = zstdSeekTableCache;
         this.heapBufferPool = heapBufferPool;
         this.s3ManagerFactory = s3ManagerFactory;
+        this.s3VolumeClientKeys = s3VolumeClientKeys;
         this.zstdDictionaryService = zstdDictionaryService;
         this.executorProvider = executorProvider;
         this.fsMetaS3LocationDao = fsMetaS3LocationDao;
@@ -276,7 +280,8 @@ public class S3ZstdStreamStore extends AbstractS3StreamStore {
     }
 
     private S3Manager createS3Manager(final DataVolume dataVolume) {
-        return s3ManagerFactory.createS3Manager(dataVolume.volume().getS3ClientConfig());
+        // Checks the volume against the aws configuration and resolves its identity.
+        return s3ManagerFactory.createS3Manager(s3VolumeClientKeys.keyFor(dataVolume.volume()));
     }
 
     public void release(final Meta meta, final Path path) {

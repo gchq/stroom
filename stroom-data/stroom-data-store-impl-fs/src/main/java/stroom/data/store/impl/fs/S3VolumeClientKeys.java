@@ -1,0 +1,93 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.data.store.impl.fs;
+
+import stroom.aws.common.AwsIdentityException;
+import stroom.aws.common.AwsIdentityResolver;
+import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.ResolvedAwsIdentity;
+import stroom.aws.common.shared.AwsCaller;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.s3.client.S3ClientKey;
+import stroom.aws.s3.shared.S3ClientConfig;
+import stroom.data.store.impl.fs.shared.FsVolume;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
+import stroom.util.shared.PermissionException;
+
+import jakarta.inject.Inject;
+
+import java.util.List;
+import java.util.Objects;
+
+/// Makes the S3 client key of an S3 volume: checks its settings and AWS identity against the
+/// `aws` configuration and resolves the identity for background work, as volumes are used by no
+/// real user. Every read and write of a volume asks for a key, so a change to the configuration,
+/// the volume or its credential applies from the next one.
+public class S3VolumeClientKeys {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(S3VolumeClientKeys.class);
+
+    private final AwsIdentityRules awsIdentityRules;
+    private final AwsIdentityResolver awsIdentityResolver;
+
+    /// @param awsIdentityRules    The rules from the `aws` configuration.
+    /// @param awsIdentityResolver Resolves the volume's identity.
+    @Inject
+    public S3VolumeClientKeys(final AwsIdentityRules awsIdentityRules,
+                              final AwsIdentityResolver awsIdentityResolver) {
+        this.awsIdentityRules = awsIdentityRules;
+        this.awsIdentityResolver = awsIdentityResolver;
+    }
+
+    /// @param volume An S3 volume.
+    /// @return The key to build its S3 client from.
+    /// @throws AwsIdentityException If the rules refuse the volume's settings or identity, or its
+    ///                              stored credential is gone or holds no AWS access key.
+    public S3ClientKey keyFor(final FsVolume volume) {
+        Objects.requireNonNull(volume);
+        final S3ClientConfig config = Objects.requireNonNull(volume.getS3ClientConfig(),
+                () -> "S3 volume " + volume.getId() + " has no S3 client settings");
+        final AwsIdentity identity = volume.getAwsIdentity();
+        final List<String> problems = awsIdentityRules.findS3Problems(config, identity);
+        if (!problems.isEmpty()) {
+            throw refused(volume, String.join(" ", problems), null);
+        }
+        final ResolvedAwsIdentity resolved;
+        try {
+            resolved = NullSafe.get(identity, id -> awsIdentityResolver.resolveForBackground(id, AwsCaller.S3));
+        } catch (final AwsIdentityException | PermissionException e) {
+            throw refused(volume, e.getMessage(), e);
+        }
+        LOGGER.debug(() -> LogUtil.message("keyFor() - volume: {}, identity: {}", volume.getId(), resolved));
+        return new S3ClientKey(config, resolved);
+    }
+
+    private static AwsIdentityException refused(final FsVolume volume,
+                                                final String reason,
+                                                final Exception cause) {
+        final String problem = "S3 volume " + volume.getId()
+                               + " (bucket '" + volume.getS3ClientConfig().getBucketName()
+                               + "') cannot be used: " + reason;
+        LOGGER.debug(problem);
+        return cause == null
+                ? new AwsIdentityException(List.of(problem))
+                : new AwsIdentityException(List.of(problem), cause);
+    }
+}
