@@ -24,6 +24,7 @@ import stroom.aws.s3.client.S3MetaKeysMapper;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3ClientConfigService;
 import stroom.aws.s3.shared.S3Location;
+import stroom.aws.sqs.CloseableSqsClient;
 import stroom.aws.sqs.SqsClientFactory;
 import stroom.aws.sqs.SqsConfig;
 import stroom.meta.api.AttributeMap;
@@ -233,7 +234,7 @@ public class S3EventService {
             if (clientState != null) {
                 final S3EventConfig s3EventConfig = clientState.config;
                 final SqsConfig sqsConfig = Objects.requireNonNull(s3EventConfig.getSqs());
-                final SqsClient sqsClient = clientState.sqsClient;
+                final SqsClient sqsClient = clientState.sqsClient.client();
                 final String queueUrl = sqsConfig.getQueueUrl();
                 final String deadLetterQueueUrl = sqsConfig.getDeadLetterQueueUrl();
                 LOGGER.debug(() -> LogUtil.message("poll() - queueUrl: {}, deadLetterQueueUrl: {}",
@@ -676,7 +677,7 @@ public class S3EventService {
     private void createClient(final S3EventConfig newS3EventConfig) {
         try {
             lastClientCreationAttempt = Instant.now();
-            final SqsClient sqsClient = sqsClientFactory.createSqsClient(newS3EventConfig.getSqs());
+            final CloseableSqsClient sqsClient = sqsClientFactory.createSqsClient(newS3EventConfig.getSqs());
             sqsClientState = new ClientState(sqsClient, newS3EventConfig);
             LOGGER.debug(() -> LogUtil.message("getClients() - sqsClientState: {}",
                     sqsClientState));
@@ -749,7 +750,7 @@ public class S3EventService {
                 clientState.sqsClient.close();
             } catch (final Exception e) {
                 LOGGER.error(LogUtil.message("Error closing sqsClient {}, config: {},  - {}",
-                        clientState.sqsClient, clientState.config, LogUtil.exceptionMessage(e)), e);
+                        clientState.sqsClient.client(), clientState.config, LogUtil.exceptionMessage(e)), e);
                 throw new RuntimeException(e);
             }
         }
@@ -766,7 +767,7 @@ public class S3EventService {
     // --------------------------------------------------------------------------------
 
 
-    private record ClientState(SqsClient sqsClient, S3EventConfig config) {
+    private record ClientState(CloseableSqsClient sqsClient, S3EventConfig config) {
 
         private ClientState {
             Objects.requireNonNull(sqsClient);

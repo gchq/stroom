@@ -1,0 +1,435 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.aws.common;
+
+import stroom.aws.common.shared.AwsAnonymousCredentials;
+import stroom.aws.common.shared.AwsAssumeRole;
+import stroom.aws.common.shared.AwsAssumeRoleClientConfig;
+import stroom.aws.common.shared.AwsAssumeRoleRequest;
+import stroom.aws.common.shared.AwsBasicCredentials;
+import stroom.aws.common.shared.AwsCredentials;
+import stroom.aws.common.shared.AwsDefaultCredentials;
+import stroom.aws.common.shared.AwsEnvironmentVariableCredentials;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
+import stroom.aws.common.shared.AwsProfileCredentials;
+import stroom.aws.common.shared.AwsSessionCredentials;
+import stroom.aws.common.shared.AwsSystemPropertyCredentials;
+import stroom.aws.common.shared.AwsWebCredentials;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TestAwsIdentityRules {
+
+    private static final String ROLE = "arn:aws:iam::123456789012:role/StroomAthenaReadOnly";
+    private static final String ROLE_PATTERN = "^arn:aws:iam::123456789012:role/StroomAthena.*$";
+
+    private static AwsIdentityRules rules(final boolean allowDefault,
+                                          final List<String> profiles,
+                                          final List<String> rolePatterns) {
+        final AwsConfig config = new AwsConfig(allowDefault, profiles, rolePatterns);
+        return new AwsIdentityRules(() -> config);
+    }
+
+    private static AwsIdentityRules nothingAllowed() {
+        return rules(false, List.of(), List.of());
+    }
+
+    private static AwsIdentityRules everythingAllowed() {
+        return rules(true, List.of("athena-readonly"), List.of(ROLE_PATTERN));
+    }
+
+    private static AwsIdentity identity(final AwsIdentitySource source) {
+        return AwsIdentity.builder()
+                .source(source)
+                .credentialName("athena-key")
+                .profileName("athena-readonly")
+                .build();
+    }
+
+    // --------------------------------------------------------------------------------
+    // Shared identity
+
+    @Test
+    void noIdentityIsRefused() {
+        assertThat(everythingAllowed().findProblems((AwsIdentity) null, AwsCaller.S3))
+                .containsExactly(AwsIdentityRules.NO_SOURCE);
+        assertThat(everythingAllowed().findProblems(AwsIdentity.builder().build(), AwsCaller.S3))
+                .containsExactly(AwsIdentityRules.NO_SOURCE);
+    }
+
+    @ParameterizedTest
+    @EnumSource(AwsCaller.class)
+    void storedCredentialNeedsNoConfiguration(final AwsCaller caller) {
+        assertThat(nothingAllowed().findProblems(identity(AwsIdentitySource.CREDENTIAL), caller))
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  "})
+    void storedCredentialMustBeChosen(final String credentialName) {
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .credentialName(credentialName)
+                .build();
+
+        assertThat(nothingAllowed().findProblems(identity, AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.NO_CREDENTIAL);
+    }
+
+    @Test
+    void defaultIdentityTurnedOff() {
+        assertThat(nothingAllowed().findProblems(identity(AwsIdentitySource.DEFAULT), AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF);
+        assertThat(everythingAllowed().findProblems(identity(AwsIdentitySource.DEFAULT), AwsCaller.ATHENA))
+                .isEmpty();
+    }
+
+    @Test
+    void noProfilesAllowed() {
+        assertThat(nothingAllowed().findProblems(identity(AwsIdentitySource.PROFILE), AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.NO_PROFILES_ALLOWED);
+    }
+
+    @Test
+    void profileNotListed() {
+        final AwsIdentityRules rules = rules(false, List.of("other"), List.of());
+
+        assertThat(rules.findProblems(identity(AwsIdentitySource.PROFILE), AwsCaller.ATHENA))
+                .containsExactly("The profile 'athena-readonly' is not in aws.allowedProfiles. AWS calls will " +
+                                 "fail until an administrator adds it.");
+    }
+
+    @Test
+    void profileNamesMatchExactlyAfterTrimming() {
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.PROFILE)
+                .profileName(" athena-readonly ")
+                .build();
+
+        assertThat(everythingAllowed().findProblems(identity, AwsCaller.ATHENA)).isEmpty();
+        assertThat(rules(false, List.of("athena"), List.of()).findProblems(identity, AwsCaller.ATHENA))
+                .hasSize(1);
+    }
+
+    @Test
+    void profileMustBeNamed() {
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.PROFILE)
+                .build();
+
+        assertThat(everythingAllowed().findProblems(identity, AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.NO_PROFILE_NAME);
+    }
+
+    @Test
+    void anonymousOnlyForS3() {
+        final AwsIdentity identity = identity(AwsIdentitySource.ANONYMOUS);
+
+        assertThat(nothingAllowed().findProblems(identity, AwsCaller.S3)).isEmpty();
+        assertThat(nothingAllowed().findProblems(identity, AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.ANONYMOUS_FOR_ATHENA);
+    }
+
+    @Test
+    void anonymousIgnoresRole() {
+        final AwsIdentity identity = identity(AwsIdentitySource.ANONYMOUS)
+                .copy()
+                .roleArn(ROLE)
+                .externalId("x")
+                .build();
+
+        assertThat(nothingAllowed().findProblems(identity, AwsCaller.S3)).isEmpty();
+    }
+
+    @Test
+    void noRolesAllowed() {
+        final AwsIdentity identity = identity(AwsIdentitySource.CREDENTIAL).copy().roleArn(ROLE).build();
+
+        assertThat(nothingAllowed().findProblems(identity, AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.NO_ROLES_ALLOWED);
+    }
+
+    @Test
+    void roleMustMatchAPattern() {
+        final String otherRole = "arn:aws:iam::123456789012:role/Admin";
+        final AwsIdentity identity = identity(AwsIdentitySource.CREDENTIAL).copy().roleArn(otherRole).build();
+
+        assertThat(everythingAllowed().findProblems(identity, AwsCaller.ATHENA))
+                .containsExactly("The role '" + otherRole + "' does not match any pattern in " +
+                                 "aws.allowedRoleArns. Ask an administrator to allow it.");
+        assertThat(everythingAllowed().findProblems(
+                identity.copy().roleArn(ROLE).build(), AwsCaller.ATHENA))
+                .isEmpty();
+    }
+
+    @Test
+    void patternMustMatchTheWholeArn() {
+        final AwsIdentityRules rules = rules(false, List.of(), List.of("role/StroomAthena"));
+        final AwsIdentity identity = identity(AwsIdentitySource.CREDENTIAL).copy().roleArn(ROLE).build();
+
+        assertThat(rules.findProblems(identity, AwsCaller.ATHENA)).hasSize(1);
+    }
+
+    @Test
+    void badPatternAllowsNothingButOthersStillWork() {
+        final AwsIdentityRules rules = rules(false, List.of(), List.of("(((", ROLE_PATTERN));
+        final AwsIdentity identity = identity(AwsIdentitySource.CREDENTIAL).copy().roleArn(ROLE).build();
+
+        assertThat(rules.findProblems(identity, AwsCaller.ATHENA)).isEmpty();
+        assertThat(rules(false, List.of(), List.of("(((")).findProblems(identity, AwsCaller.ATHENA))
+                .hasSize(1);
+    }
+
+    @Test
+    void roleAddsToBaseIdentityProblems() {
+        final AwsIdentity identity = identity(AwsIdentitySource.DEFAULT).copy().roleArn(ROLE).build();
+
+        assertThat(nothingAllowed().findProblems(identity, AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF, AwsIdentityRules.NO_ROLES_ALLOWED);
+    }
+
+    @Test
+    void externalIdNeedsARole() {
+        final AwsIdentity identity = identity(AwsIdentitySource.CREDENTIAL).copy().externalId("ext-1").build();
+
+        assertThat(everythingAllowed().findProblems(identity, AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.EXTERNAL_ID_WITHOUT_ROLE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "has space", "has*star"})
+    void externalIdCharactersAndLength(final String externalId) {
+        final AwsIdentity identity = identity(AwsIdentitySource.CREDENTIAL)
+                .copy()
+                .roleArn(ROLE)
+                .externalId(externalId)
+                .build();
+
+        assertThat(everythingAllowed().findProblems(identity, AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.BAD_EXTERNAL_ID);
+    }
+
+    @Test
+    void externalIdLimits() {
+        final AwsIdentity identity = identity(AwsIdentitySource.CREDENTIAL).copy().roleArn(ROLE).build();
+
+        assertThat(everythingAllowed().findProblems(
+                identity.copy().externalId("ab").build(), AwsCaller.ATHENA))
+                .isEmpty();
+        assertThat(everythingAllowed().findProblems(
+                identity.copy().externalId("Stroom_+=,.@:/-1").build(), AwsCaller.ATHENA))
+                .isEmpty();
+        assertThat(everythingAllowed().findProblems(
+                identity.copy().externalId("x".repeat(1224)).build(), AwsCaller.ATHENA))
+                .isEmpty();
+        assertThat(everythingAllowed().findProblems(
+                identity.copy().externalId("x".repeat(1225)).build(), AwsCaller.ATHENA))
+                .containsExactly(AwsIdentityRules.BAD_EXTERNAL_ID);
+    }
+
+    @Test
+    void fieldsOfOtherSourcesAreIgnored() {
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .credentialName("athena-key")
+                // Not allowed, but not used by a stored credential.
+                .profileName("not-allowed")
+                .build();
+
+        assertThat(nothingAllowed().findProblems(identity, AwsCaller.ATHENA)).isEmpty();
+    }
+
+    @Test
+    void cleanKeepsOnlyTheSourcesFields() {
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.PROFILE)
+                .credentialName("athena-key")
+                .profileName(" athena-readonly ")
+                .roleArn(" " + ROLE + " ")
+                .externalId("  ")
+                .build();
+
+        assertThat(AwsIdentityRules.clean(identity))
+                .isEqualTo(AwsIdentity.builder()
+                        .source(AwsIdentitySource.PROFILE)
+                        .profileName("athena-readonly")
+                        .roleArn(ROLE)
+                        .build());
+        assertThat(AwsIdentityRules.clean(null)).isNull();
+    }
+
+    // --------------------------------------------------------------------------------
+    // Older inline form
+
+    @Test
+    void inlineDefaultChainIsTheDefaultIdentity() {
+        final List<AwsCredentials> serverIdentities = List.of(
+                new AwsDefaultCredentials(),
+                new AwsEnvironmentVariableCredentials(),
+                new AwsSystemPropertyCredentials());
+        assertThat(nothingAllowed().findProblems((AwsCredentials) null, null))
+                .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF);
+        for (final AwsCredentials credentials : serverIdentities) {
+            assertThat(nothingAllowed().findProblems(credentials, null))
+                    .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF);
+            assertThat(everythingAllowed().findProblems(credentials, null)).isEmpty();
+        }
+    }
+
+    @Test
+    void inlineKeysAndAnonymousAreAllowed() {
+        assertThat(nothingAllowed().findProblems(new AwsBasicCredentials("AKIA", "secret"), null)).isEmpty();
+        assertThat(nothingAllowed().findProblems(
+                new AwsSessionCredentials("ASIA", "secret", "token"), null)).isEmpty();
+        assertThat(nothingAllowed().findProblems(new AwsAnonymousCredentials(), null)).isEmpty();
+    }
+
+    @Test
+    void inlineProfileIsChecked() {
+        assertThat(nothingAllowed().findProblems(new AwsProfileCredentials("athena-readonly", null), null))
+                .containsExactly(AwsIdentityRules.NO_PROFILES_ALLOWED);
+        assertThat(everythingAllowed().findProblems(new AwsProfileCredentials("athena-readonly", null), null))
+                .isEmpty();
+    }
+
+    @Test
+    void inlineProfileWithNoNameIsTheDefaultIdentity() {
+        assertThat(nothingAllowed().findProblems(new AwsProfileCredentials(null, null), null))
+                .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF);
+    }
+
+    @Test
+    void inlineFilePathsAreRefused() {
+        assertThat(everythingAllowed().findProblems(
+                new AwsProfileCredentials("athena-readonly", "/etc/aws/credentials"), null))
+                .containsExactly(AwsIdentityRules.PROFILE_FILE_REFUSED);
+        assertThat(everythingAllowed().findProblems(webCredentials(ROLE, "/var/run/token"), null))
+                .containsExactly(AwsIdentityRules.TOKEN_FILE_REFUSED);
+    }
+
+    @Test
+    void inlineWebIdentityIsTheDefaultIdentityAndItsRoleIsChecked() {
+        assertThat(nothingAllowed().findProblems(webCredentials(ROLE, null), null))
+                .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF, AwsIdentityRules.NO_ROLES_ALLOWED);
+        assertThat(everythingAllowed().findProblems(webCredentials(ROLE, null), null)).isEmpty();
+        assertThat(rules(true, List.of(), List.of()).findProblems(webCredentials(null, null), null)).isEmpty();
+    }
+
+    @Test
+    void inlineAssumeRoleIsChecked() {
+        final AwsAssumeRole assumeRole = assumeRole(ROLE, null);
+        final AwsBasicCredentials keys = new AwsBasicCredentials("AKIA", "secret");
+
+        assertThat(nothingAllowed().findProblems(keys, assumeRole))
+                .containsExactly(AwsIdentityRules.NO_ROLES_ALLOWED);
+        assertThat(everythingAllowed().findProblems(keys, assumeRole)).isEmpty();
+    }
+
+    @Test
+    void inlineStsClientCredentialsAreChecked() {
+        final AwsAssumeRole assumeRole = assumeRole(ROLE, new AwsProfileCredentials("other", null));
+        final AwsBasicCredentials keys = new AwsBasicCredentials("AKIA", "secret");
+
+        assertThat(everythingAllowed().findProblems(keys, assumeRole))
+                .containsExactly("The profile 'other' is not in aws.allowedProfiles. AWS calls will fail " +
+                                 "until an administrator adds it.");
+    }
+
+    @Test
+    void inlineProblemsAreNotRepeated() {
+        final AwsAssumeRole assumeRole = assumeRole(ROLE, new AwsDefaultCredentials());
+
+        assertThat(rules(false, List.of(), List.of(ROLE_PATTERN)).findProblems(new AwsDefaultCredentials(),
+                assumeRole))
+                .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF);
+    }
+
+    @Test
+    void inlineOuterCredentialsAreNotCheckedWhenTheStsClientHasItsOwn() {
+        // The factory assumes the role with the STS client's keys and never uses the default chain.
+        final AwsAssumeRole assumeRole = assumeRole(ROLE, new AwsBasicCredentials("AKIA", "secret"));
+
+        assertThat(rules(false, List.of(), List.of(ROLE_PATTERN)).findProblems(null, assumeRole)).isEmpty();
+    }
+
+    @Test
+    void inlineStsClientCredentialsAreNotCheckedWithoutARoleRequest() {
+        final AwsAssumeRole assumeRole = new AwsAssumeRole(
+                new AwsAssumeRoleClientConfig(new AwsDefaultCredentials(), null, null),
+                null);
+
+        assertThat(nothingAllowed().findProblems(new AwsBasicCredentials("AKIA", "secret"), assumeRole))
+                .isEmpty();
+    }
+
+    @Test
+    void inlineStsEndpointIsRefusedWithTheServersIdentity() {
+        final AwsIdentityRules rules = everythingAllowed();
+        final String endpoint = "https://sts.example.org";
+
+        assertThat(rules.findProblems(new AwsDefaultCredentials(), assumeRole(ROLE, null, endpoint)))
+                .containsExactly(AwsIdentityRules.STS_ENDPOINT_REFUSED);
+        assertThat(rules.findProblems(new AwsBasicCredentials("AKIA", "secret"),
+                assumeRole(ROLE, new AwsProfileCredentials("athena-readonly", null), endpoint)))
+                .containsExactly(AwsIdentityRules.STS_ENDPOINT_REFUSED);
+        assertThat(rules.findProblems(null,
+                assumeRole(ROLE, new AwsBasicCredentials("AKIA", "secret"), endpoint)))
+                .isEmpty();
+    }
+
+    @Test
+    void inlineSecretKeysGiveAWarning() {
+        final AwsIdentityRules rules = nothingAllowed();
+
+        assertThat(rules.findWarnings(new AwsBasicCredentials("AKIA", "secret"), null))
+                .containsExactly(AwsIdentityRules.INLINE_SECRET_KEY);
+        assertThat(rules.findWarnings(new AwsSessionCredentials("ASIA", "secret", "token"), null))
+                .containsExactly(AwsIdentityRules.INLINE_SECRET_KEY);
+        assertThat(rules.findWarnings(null,
+                assumeRole(ROLE, new AwsBasicCredentials("AKIA", "secret"))))
+                .containsExactly(AwsIdentityRules.INLINE_SECRET_KEY);
+        assertThat(rules.findWarnings(new AwsProfileCredentials("p", null), null)).isEmpty();
+        assertThat(rules.findWarnings(null, null)).isEmpty();
+    }
+
+    private static AwsWebCredentials webCredentials(final String roleArn, final String tokenFile) {
+        return new AwsWebCredentials(roleArn, null, tokenFile, null, null, null, null);
+    }
+
+    private static AwsAssumeRole assumeRole(final String roleArn, final AwsCredentials stsCredentials) {
+        return assumeRole(roleArn, stsCredentials, null);
+    }
+
+    private static AwsAssumeRole assumeRole(final String roleArn,
+                                            final AwsCredentials stsCredentials,
+                                            final String endpointOverride) {
+        final AwsAssumeRoleRequest request = new AwsAssumeRoleRequest(
+                roleArn, null, null, null, null, null, null, null, null, null, null, null);
+        final AwsAssumeRoleClientConfig clientConfig = stsCredentials == null && endpointOverride == null
+                ? null
+                : new AwsAssumeRoleClientConfig(stsCredentials, null, endpointOverride);
+        return new AwsAssumeRole(clientConfig, request);
+    }
+}

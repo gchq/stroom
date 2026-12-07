@@ -22,6 +22,7 @@ import stroom.aws.s3.client.S3MetaKeysMapper;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3ClientConfigService;
 import stroom.aws.s3.shared.S3Location;
+import stroom.aws.sqs.CloseableSqsClient;
 import stroom.aws.sqs.SqsClientFactory;
 import stroom.aws.sqs.SqsConfig;
 import stroom.meta.api.AttributeMap;
@@ -150,7 +151,8 @@ class TestS3EventService {
         when(sqsConfig.getPollMaxWaitTime()).thenReturn(StroomDuration.ofSeconds(10));
         when(sqsConfig.getVisibilityTimeout()).thenReturn(StroomDuration.ofMinutes(3));
         when(sqsConfig.getMaxNumberOfMessages()).thenReturn(10);
-        when(sqsClientFactory.createSqsClient(sqsConfig)).thenReturn(sqsClient);
+        when(sqsClientFactory.createSqsClient(sqsConfig)).thenReturn(new CloseableSqsClient(sqsClient, () -> {
+        }));
         when(sqsClient.receiveMessage(any(ReceiveMessageRequest.class)))
                 .thenReturn(ReceiveMessageResponse.builder().messages(List.of()).build());
 
@@ -225,7 +227,8 @@ class TestS3EventService {
         when(sqsConfig.getPollMaxWaitTime()).thenReturn(StroomDuration.ofSeconds(10));
         when(sqsConfig.getVisibilityTimeout()).thenReturn(StroomDuration.ofMinutes(3));
         when(sqsConfig.getMaxNumberOfMessages()).thenReturn(10);
-        when(sqsClientFactory.createSqsClient(sqsConfig)).thenReturn(sqsClient);
+        when(sqsClientFactory.createSqsClient(sqsConfig)).thenReturn(new CloseableSqsClient(sqsClient, () -> {
+        }));
         final S3ClientConfig s3ClientConfig = S3ClientConfig.builder()
                 .region("us-west-2")
                 .build();
@@ -306,7 +309,8 @@ class TestS3EventService {
         when(sqsConfig.getPollMaxWaitTime()).thenReturn(StroomDuration.ofSeconds(10));
         when(sqsConfig.getVisibilityTimeout()).thenReturn(StroomDuration.ofMinutes(3));
         when(sqsConfig.getMaxNumberOfMessages()).thenReturn(10);
-        when(sqsClientFactory.createSqsClient(sqsConfig)).thenReturn(sqsClient);
+        when(sqsClientFactory.createSqsClient(sqsConfig)).thenReturn(new CloseableSqsClient(sqsClient, () -> {
+        }));
         when(s3ClientConfigService.getS3ClientConfig("us-west-2", "example-bucket"))
                 .thenReturn(Optional.empty());
         when(receiptIdGenerator.generateId()).thenReturn(
@@ -356,7 +360,8 @@ class TestS3EventService {
         when(sqsConfig.getPollMaxWaitTime()).thenReturn(StroomDuration.ofSeconds(10));
         when(sqsConfig.getVisibilityTimeout()).thenReturn(StroomDuration.ofMinutes(3));
         when(sqsConfig.getMaxNumberOfMessages()).thenReturn(10);
-        when(sqsClientFactory.createSqsClient(sqsConfig)).thenReturn(sqsClient);
+        when(sqsClientFactory.createSqsClient(sqsConfig)).thenReturn(new CloseableSqsClient(sqsClient, () -> {
+        }));
         when(receiptIdGenerator.generateId()).thenReturn(
                 new UniqueId(0, 0, UniqueId.NodeType.PROXY, "TEST"));
         when(sqsClient.receiveMessage(any(ReceiveMessageRequest.class))).thenReturn(

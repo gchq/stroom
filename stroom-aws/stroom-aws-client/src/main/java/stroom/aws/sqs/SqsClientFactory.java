@@ -17,7 +17,8 @@
 package stroom.aws.sqs;
 
 
-import stroom.aws.common.AwsCredentialsHelper;
+import stroom.aws.common.AwsCredentialsProviderFactory;
+import stroom.aws.common.CloseableAwsCredentialsProvider;
 import stroom.util.http.HttpClientConfiguration;
 import stroom.util.http.HttpTlsConfiguration;
 import stroom.util.io.PathCreator;
@@ -27,7 +28,6 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
-import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.http.FileStoreTlsKeyManagersProvider;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient.Builder;
@@ -59,10 +59,24 @@ public class SqsClientFactory {
         this.pathCreator = pathCreator;
     }
 
-    public SqsClient createSqsClient(final SqsConfig sqsConfig) {
+    /// Builds an SQS client from configuration.
+    ///
+    /// @param sqsConfig The SQS configuration.
+    /// @return The client with its credentials provider, which the caller must close.
+    public CloseableSqsClient createSqsClient(final SqsConfig sqsConfig) {
         Objects.requireNonNull(sqsConfig);
 
-        final AwsCredentialsProvider awsCredentialsProvider = createCredentialsProvider(sqsConfig);
+        final CloseableAwsCredentialsProvider awsCredentialsProvider = createCredentialsProvider(sqsConfig);
+        try {
+            return new CloseableSqsClient(createSqsClient(sqsConfig, awsCredentialsProvider), awsCredentialsProvider);
+        } catch (final RuntimeException e) {
+            awsCredentialsProvider.close();
+            throw e;
+        }
+    }
+
+    private SqsClient createSqsClient(final SqsConfig sqsConfig,
+                                      final CloseableAwsCredentialsProvider awsCredentialsProvider) {
 
         SqsClientBuilder sqsClientBuilder = SqsClient.builder()
                 .credentialsProvider(awsCredentialsProvider)
@@ -142,8 +156,8 @@ public class SqsClientFactory {
         return trustManagerFactory.getTrustManagers();
     }
 
-    private AwsCredentialsProvider createCredentialsProvider(final SqsConfig sqsConfig) {
-        return AwsCredentialsHelper.createCredentialsProvider(
+    private CloseableAwsCredentialsProvider createCredentialsProvider(final SqsConfig sqsConfig) {
+        return AwsCredentialsProviderFactory.create(
                 sqsConfig.getCredentials(),
                 sqsConfig.getAssumeRole(),
                 sqsConfig.getAwsRegionName());

@@ -1,0 +1,172 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.aws.common;
+
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
+import stroom.credentials.api.StoredSecret;
+import stroom.credentials.api.StoredSecrets;
+import stroom.credentials.shared.AwsKeySecret;
+import stroom.node.api.NodeInfo;
+import stroom.security.api.SecurityContext;
+import stroom.util.shared.NullSafe;
+import stroom.util.shared.PermissionException;
+import stroom.util.shared.UserRef;
+
+import jakarta.inject.Inject;
+
+import java.util.List;
+
+/// Turns an [AwsIdentity] into a [ResolvedAwsIdentity]: checks it against the rules, looks up its
+/// stored credential and names its role session.
+///
+/// Only Stroom binds this, as Stroom-Proxy has no Credentials store or security context.
+public class AwsIdentityResolver {
+
+    static final String SESSION_NAME_PREFIX = "stroom-";
+    // STS's limit on a role session name.
+    static final int MAX_SESSION_NAME_LENGTH = 64;
+
+    private final AwsIdentityRules rules;
+    private final StoredSecrets storedSecrets;
+    private final SecurityContext securityContext;
+    private final NodeInfo nodeInfo;
+
+    /// @param rules           The rules from the `aws` configuration.
+    /// @param storedSecrets   The Credentials store.
+    /// @param securityContext The current user.
+    /// @param nodeInfo        This node, for background session names.
+    @Inject
+    public AwsIdentityResolver(final AwsIdentityRules rules,
+                               final StoredSecrets storedSecrets,
+                               final SecurityContext securityContext,
+                               final NodeInfo nodeInfo) {
+        this.rules = rules;
+        this.storedSecrets = storedSecrets;
+        this.securityContext = securityContext;
+        this.nodeInfo = nodeInfo;
+    }
+
+    /// Resolves an identity for a call made for the current user, such as an Athena query. The
+    /// user must have `Use` permission on a stored credential, and the role session is named
+    /// after the user.
+    ///
+    /// @param identity The identity.
+    /// @param caller   The kind of feature making the call.
+    /// @return The resolved identity.
+    /// @throws AwsIdentityException If the rules refuse the identity.
+    /// @throws PermissionException  If the credential does not exist or the user may not use it.
+    public ResolvedAwsIdentity resolveAsCurrentUser(final AwsIdentity identity, final AwsCaller caller) {
+        final String subjectId = NullSafe.get(securityContext.getUserRef(), UserRef::getSubjectId);
+        return resolve(identity, caller, sessionName(subjectId), this::lookUp);
+    }
+
+    /// Resolves an identity for work this node does for the current user, such as `S3Appender`
+    /// running a pipeline task as its run-as user. The user must have `Use` permission on a stored
+    /// credential, but the role session is named after the node, so clients can be shared.
+    ///
+    /// @param identity The identity.
+    /// @param caller   The kind of feature making the call.
+    /// @return The resolved identity.
+    /// @throws AwsIdentityException If the rules refuse the identity.
+    /// @throws PermissionException  If the credential does not exist or the user may not use it.
+    public ResolvedAwsIdentity resolveAsCurrentUserForNode(final AwsIdentity identity, final AwsCaller caller) {
+        return resolve(identity, caller, nodeSessionName(), this::lookUp);
+    }
+
+    /// Resolves an identity for background work by no real user, such as an S3 volume. The
+    /// credential is looked up as the processing user, as `Use` was checked when the volume was
+    /// saved, and the role session is named after the node.
+    ///
+    /// @param identity The identity.
+    /// @param caller   The kind of feature making the call.
+    /// @return The resolved identity.
+    /// @throws AwsIdentityException If the rules refuse the identity.
+    /// @throws PermissionException  If the credential does not exist.
+    public ResolvedAwsIdentity resolveForBackground(final AwsIdentity identity, final AwsCaller caller) {
+        return resolve(identity, caller, nodeSessionName(), name ->
+                securityContext.asProcessingUserResult(() -> lookUp(name)));
+    }
+
+    /// Makes a role session name STS accepts from a name: `stroom-` and the name, with any
+    /// character STS refuses replaced by `-`, cut to 64 characters.
+    ///
+    /// @param name The user's subject ID or the node name, which may be `null`.
+    /// @return The session name.
+    static String sessionName(final String name) {
+        final String cleaned = NullSafe.string(name).replaceAll("[^\\w+=,.@-]", "-");
+        final String sessionName = SESSION_NAME_PREFIX + cleaned;
+        return sessionName.length() > MAX_SESSION_NAME_LENGTH
+                ? sessionName.substring(0, MAX_SESSION_NAME_LENGTH)
+                : sessionName;
+    }
+
+    private String nodeSessionName() {
+        return sessionName(nodeInfo.getThisNodeName());
+    }
+
+    private ResolvedAwsIdentity resolve(final AwsIdentity identity,
+                                        final AwsCaller caller,
+                                        final String sessionName,
+                                        final CredentialLookUp credentialLookUp) {
+        final List<String> problems = rules.findProblems(identity, caller);
+        if (!problems.isEmpty()) {
+            throw new AwsIdentityException(problems);
+        }
+        final AwsIdentity cleaned = AwsIdentityRules.clean(identity);
+        if (cleaned.getSource() == AwsIdentitySource.CREDENTIAL) {
+            final StoredSecret storedSecret = credentialLookUp.lookUp(cleaned.getCredentialName());
+            if (!(storedSecret.secret() instanceof final AwsKeySecret awsKey)) {
+                throw new AwsIdentityException(List.of("Credential '" + cleaned.getCredentialName()
+                                                       + "' does not hold an AWS access key."));
+            }
+            return new ResolvedAwsIdentity(cleaned, awsKey, storedSecret.uuid(), sessionName);
+        }
+        return new ResolvedAwsIdentity(cleaned, null, null, sessionName);
+    }
+
+    // Throws if the current user does not have Use permission on the credential. A credential
+    // that does not exist gives the same error, so names cannot be probed.
+    private StoredSecret lookUp(final String credentialName) {
+        final StoredSecret storedSecret;
+        try {
+            storedSecret = storedSecrets.get(credentialName);
+        } catch (final PermissionException e) {
+            throw cannotUse(credentialName);
+        }
+        if (storedSecret == null) {
+            throw cannotUse(credentialName);
+        }
+        return storedSecret;
+    }
+
+    private static PermissionException cannotUse(final String credentialName) {
+        return new PermissionException(null, "Unable to use credential '" + credentialName
+                                             + "'. It does not exist, or you do not have permission to use it.");
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Looks up a stored credential by name, as some user.
+    @FunctionalInterface
+    private interface CredentialLookUp {
+
+        StoredSecret lookUp(String credentialName);
+    }
+}

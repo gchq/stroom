@@ -16,7 +16,8 @@
 
 package stroom.aws.s3.client;
 
-import stroom.aws.common.AwsCredentialsHelper;
+import stroom.aws.common.AwsCredentialsProviderFactory;
+import stroom.aws.common.CloseableAwsCredentialsProvider;
 import stroom.aws.s3.shared.AwsHttpConfig;
 import stroom.aws.s3.shared.AwsProxyConfig;
 import stroom.aws.s3.shared.S3ClientConfig;
@@ -31,7 +32,6 @@ import stroom.util.time.StroomDuration;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -67,8 +67,14 @@ public class S3ClientPoolImpl implements S3ClientPool {
                         .expireAfterAccess(EXPIRE_AFTER_ACCESS_DURATION)
                         .build(),
                 config -> {
-                    final S3Client client = createClient(config);
-                    return new PooledClientImpl<>(client, config);
+                    final CloseableAwsCredentialsProvider credentialsProvider = createCredentialsProvider(config);
+                    try {
+                        final S3Client client = createClient(config, credentialsProvider);
+                        return new PooledClientImpl<>(client, credentialsProvider, config);
+                    } catch (final RuntimeException e) {
+                        credentialsProvider.close();
+                        throw e;
+                    }
                 },
                 (s3ClientConfig, pooledClient) -> {
                     LOGGER.debug("Evicting S3Client for s3ClientConfig: {}", s3ClientConfig);
@@ -82,8 +88,15 @@ public class S3ClientPoolImpl implements S3ClientPool {
                         .expireAfterAccess(EXPIRE_AFTER_ACCESS_DURATION)
                         .build(),
                 s3ClientConfig -> {
-                    final S3AsyncClient client = createAsyncClient(s3ClientConfig);
-                    return new PooledClientImpl<>(client, s3ClientConfig);
+                    final CloseableAwsCredentialsProvider credentialsProvider =
+                            createCredentialsProvider(s3ClientConfig);
+                    try {
+                        final S3AsyncClient client = createAsyncClient(s3ClientConfig, credentialsProvider);
+                        return new PooledClientImpl<>(client, credentialsProvider, s3ClientConfig);
+                    } catch (final RuntimeException e) {
+                        credentialsProvider.close();
+                        throw e;
+                    }
                 },
                 (s3ClientConfig, pooledClient) -> {
                     LOGGER.debug("Evicting S3AsyncClient for s3ClientConfig: {}", s3ClientConfig);
@@ -105,9 +118,9 @@ public class S3ClientPoolImpl implements S3ClientPool {
         return pooledClient;
     }
 
-    private S3AsyncClient createAsyncClient(final S3ClientConfig s3ClientConfig) {
+    private S3AsyncClient createAsyncClient(final S3ClientConfig s3ClientConfig,
+                                            final CloseableAwsCredentialsProvider awsCredentialsProvider) {
         LOGGER.debug("Creating S3AsyncClient for s3ClientConfig: {}", s3ClientConfig);
-        final AwsCredentialsProvider awsCredentialsProvider = createCredentialsProvider(s3ClientConfig);
         return S3AsyncClient
                 .crtBuilder()
                 .credentialsProvider(awsCredentialsProvider)
@@ -130,9 +143,9 @@ public class S3ClientPoolImpl implements S3ClientPool {
                 .build();
     }
 
-    private S3Client createClient(final S3ClientConfig s3ClientConfig) {
+    private S3Client createClient(final S3ClientConfig s3ClientConfig,
+                                  final CloseableAwsCredentialsProvider awsCredentialsProvider) {
         LOGGER.debug("Creating S3Client for s3ClientConfig: {}", s3ClientConfig);
-        final AwsCredentialsProvider awsCredentialsProvider = createCredentialsProvider(s3ClientConfig);
         return S3Client
                 .builder()
                 .credentialsProvider(awsCredentialsProvider)
@@ -181,8 +194,8 @@ public class S3ClientPoolImpl implements S3ClientPool {
                 .build();
     }
 
-    private AwsCredentialsProvider createCredentialsProvider(final S3ClientConfig s3ClientConfig) {
-        return AwsCredentialsHelper.createCredentialsProvider(
+    private CloseableAwsCredentialsProvider createCredentialsProvider(final S3ClientConfig s3ClientConfig) {
+        return AwsCredentialsProviderFactory.create(
                 s3ClientConfig.getCredentials(),
                 s3ClientConfig.getAssumeRole(),
                 s3ClientConfig.getRegion());
@@ -197,13 +210,18 @@ public class S3ClientPoolImpl implements S3ClientPool {
         private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(PooledClientImpl.class);
 
         private final T client;
+        // Owned by this pooled client, as the AWS client does not close it.
+        private final CloseableAwsCredentialsProvider credentialsProvider;
         private final S3ClientConfig s3ClientConfig;
         private final AtomicInteger refCounter = new AtomicInteger(0);
         private final AtomicBoolean evicted = new AtomicBoolean(false);
         private final AtomicBoolean closed = new AtomicBoolean(false);
 
-        private PooledClientImpl(final T client, final S3ClientConfig s3ClientConfig) {
+        private PooledClientImpl(final T client,
+                                 final CloseableAwsCredentialsProvider credentialsProvider,
+                                 final S3ClientConfig s3ClientConfig) {
             this.client = client;
+            this.credentialsProvider = credentialsProvider;
             this.s3ClientConfig = s3ClientConfig;
         }
 
@@ -262,6 +280,8 @@ public class S3ClientPoolImpl implements S3ClientPool {
                     LOGGER.error(LogUtil.message("Error closing client with config {} - {}",
                             s3ClientConfig, LogUtil.exceptionMessage(e)), e);
                 }
+                // Logs rather than throws any failure.
+                credentialsProvider.close();
             }
         }
 
