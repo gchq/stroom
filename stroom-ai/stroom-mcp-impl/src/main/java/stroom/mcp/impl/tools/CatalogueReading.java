@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SplitterSpec;
+import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -44,6 +45,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +54,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
 /// How [CatalogueEventTypesTool] reads the scope's records, as processing will: the sample streams, the Data
 /// Splitter and the reading (the build's latest mapping's, or the one a call gives) the catalogue is checked with.
@@ -161,12 +164,13 @@ class CatalogueReading {
             final SampleStreamTexts.Texts read = sampleStreamTexts.read(streams);
             // The survey's kinds of event the streams hold only past what was read of them: read from their
             // examples too (review #12, 2026-12-04).
+            final PartCounts counts = new PartCounts(CatalogueReading::recordCount);
             if (cover != null) {
-                cover = SampleCover.after(states, cover, readAt(read));
+                cover = SampleCover.after(states, cover, readAt(read, counts));
             }
             // The records the documented search found of documented event types in the build's scope join the
             // sample (decided by the user, 2026-12-05).
-            texts = withDocumented(withExamples(read, cover), calling.notesNow());
+            texts = withDocumented(withExamples(read, cover), calling.notesNow(), counts);
         }
         final Map<String, Object> sampleSaid = cover == null
                 ? null
@@ -220,12 +224,22 @@ class CatalogueReading {
     }
 
     /// Whether a survey's location (stream, part, record) is within what was read of its stream: its part read (a
-    /// stream of one part by its name alone), whole, or holding that many records from its start. A part's records
-    /// are counted only as far as the record asked for.
+    /// stream of one part by its name alone), whole, or holding that many records from its start.
     ///
     /// @param read The streams' texts, as read.
     /// @return The test of a location.
     static Predicate<List<Long>> readAt(final SampleStreamTexts.Texts read) {
+        return readAt(read, new PartCounts(CatalogueReading::recordCount));
+    }
+
+    /// As [#readAt(SampleStreamTexts.Texts)], each part read in part counted at most once for every test made
+    /// with the counts given (seen in a timed reproduction, 2026-12-07: a part was split again for each location the
+    /// tests before hadn't reached, 2,690 splits of a 1 MB part in one call, 63% of its time).
+    ///
+    /// @param read   The streams' texts, as read.
+    /// @param counts The records of the parts read in part, counted once a call.
+    /// @return The test of a location.
+    static Predicate<List<Long>> readAt(final SampleStreamTexts.Texts read, final PartCounts counts) {
         final Map<List<Long>, String> parts = new HashMap<>();
         read.texts().forEach((name, text) -> SampleStreamTexts.partOf(name).ifPresent(part ->
                 parts.put(List.of(part.stream(), (long) part.part()), text)));
@@ -233,7 +247,6 @@ class CatalogueReading {
         read.cut().forEach(part -> cut.add(List.of(part.stream(), (long) part.part())));
         read.skipped().forEach(skipped -> SampleStreamTexts.partOf(skipped.name()).ifPresent(part ->
                 cut.add(List.of(part.stream(), (long) part.part()))));
-        final Map<List<Long>, Integer> counted = new HashMap<>();
         return location -> {
             final List<Long> part = location.subList(0, 2);
             final String text = parts.get(part);
@@ -243,21 +256,14 @@ class CatalogueReading {
             if (!cut.contains(part)) {
                 return true;
             }
-            final long record = location.get(2);
-            final Integer known = counted.get(part);
-            if (known != null && known > record) {
-                return true;
-            }
-            final int records = splitCount(text, (int) Math.min(Integer.MAX_VALUE - 1, record + 1));
-            counted.merge(part, records, Math::max);
-            return records > record;
+            return counts.count(text) > location.get(2);
         };
     }
 
-    // The records of a text read, counted up to the most asked for; none where it can't be split.
-    private static int splitCount(final String text, final int most) {
+    // The records of a text read, all of them; none where it can't be split.
+    private static int recordCount(final String text) {
         try {
-            return RecordSplitter.split(text, most, false).records().size();
+            return RecordSplitter.split(text, Integer.MAX_VALUE - 1, false).records().size();
         } catch (final RuntimeException e) {
             LOGGER.debug("A part read can't be split to count its records: {}", e.getMessage());
             return 0;
@@ -285,12 +291,13 @@ class CatalogueReading {
     // A record in a stream of one part read in part is kept under the part's own name; one in a part of several read
     // in part can't be told apart from it, and is said.
     private SampleStreamTexts.Texts withDocumented(final SampleStreamTexts.Texts texts,
-                                                   final Map<String, Object> notes) {
+                                                   final Map<String, Object> notes,
+                                                   final PartCounts counts) {
         final List<List<Long>> located = DocumentedTypes.joined(notes);
         if (located.isEmpty()) {
             return texts;
         }
-        final Predicate<List<Long>> readAlready = readAt(texts);
+        final Predicate<List<Long>> readAlready = readAt(texts, counts);
         final Map<Long, Map<Integer, Set<Long>>> toRead = new LinkedHashMap<>();
         for (final List<Long> at : located) {
             if (!readAlready.test(at)) {
@@ -597,5 +604,38 @@ class CatalogueReading {
                            Map<String, Object> given,
                            Map<String, CatalogueCheckResult> checks) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The records of the parts a call read in part, each counted once however many locations are tested against it
+    /// ([#readAt(SampleStreamTexts.Texts, PartCounts)]). Only the counts are kept, not the records split: a part's
+    /// text is already held by the call.
+    static final class PartCounts {
+
+        private final ToIntFunction<String> counter;
+        // By the text itself: the same part's text is the same string in every view of the call's texts.
+        private final Map<String, Integer> counted = new IdentityHashMap<>();
+
+        /// @param counter Counts a text's records.
+        PartCounts(final ToIntFunction<String> counter) {
+            this.counter = counter;
+        }
+
+        /// @param text A part's text, as read.
+        /// @return Its records, counted the first time it is asked for.
+        /// @throws stroom.ai.impl.workspace.ToolTimeoutException if the call's time is up or it was cancelled.
+        int count(final String text) {
+            final Integer known = counted.get(text);
+            if (known != null) {
+                return known;
+            }
+            ToolDeadline.check();
+            final int records = counter.applyAsInt(text);
+            counted.put(text, records);
+            return records;
+        }
     }
 }

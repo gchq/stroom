@@ -16,14 +16,20 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.impl.workspace.ToolTimeoutException;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestCatalogueReading {
 
@@ -49,5 +55,44 @@ class TestCatalogueReading {
         assertThat(readAt.test(List.of(5L, 2L, 0L))).isFalse();
         // A stream not read.
         assertThat(readAt.test(List.of(6L, 0L, 0L))).isFalse();
+    }
+
+    @Test
+    void aPartReadInPartIsSplitOnceHoweverManyLocationsAreTestedAgainstIt() {
+        // Seen in a timed reproduction (2026-12-07): each location past those the tests before had counted split the
+        // whole part again, 2,690 splits of a 1 MB part in one call.
+        final String part = IntStream.range(0, 50)
+                .mapToObj(n -> "{\"n\": " + n + "}")
+                .collect(Collectors.joining("\n", "", "\n"));
+        final SampleStreamTexts.Texts read = new SampleStreamTexts.Texts(Map.of("stream 3", part), List.of(),
+                List.of(new SampleStreamTexts.Cut("stream 3", 3L, 0)));
+        final AtomicInteger splits = new AtomicInteger();
+        final CatalogueReading.PartCounts counts = new CatalogueReading.PartCounts(text -> {
+            splits.incrementAndGet();
+            return (int) text.lines().count();
+        });
+
+        final Predicate<List<Long>> readAt = CatalogueReading.readAt(read, counts);
+        for (long record = 0; record < 60; record++) {
+            assertThat(readAt.test(List.of(3L, 0L, record))).isEqualTo(record < 50);
+        }
+        // The call's second test (the documented records') counts nothing again.
+        assertThat(CatalogueReading.readAt(read, counts).test(List.of(3L, 0L, 49L))).isTrue();
+
+        assertThat(splits).hasValue(1);
+    }
+
+    @Test
+    void aCancelledCallStopsCountingThePartsRecords() {
+        final SampleStreamTexts.Texts read = new SampleStreamTexts.Texts(Map.of("stream 3", "{\"a\": 1}\n"),
+                List.of(), List.of(new SampleStreamTexts.Cut("stream 3", 3L, 0)));
+        final Predicate<List<Long>> readAt = CatalogueReading.readAt(read);
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> readAt.test(List.of(3L, 0L, 0L))).isInstanceOf(ToolTimeoutException.class);
+        } finally {
+            Thread.interrupted();
+        }
     }
 }
