@@ -43,6 +43,19 @@ setup_echo_colours() {
   fi
 }
 
+# Only use Github action log grouping when in CI
+if [[ -n "${CI}" ]]; then
+  GRP_START="::group::"
+else
+  GRP_START=""
+fi
+export GRP_START
+export GRP_ERD
+
+end_log_group() {
+  [[ -z "${CI}" ]] || echo "::endgroup::"
+}
+
 debug_value() {
   local name="$1"; shift
   local value="$1"; shift
@@ -142,6 +155,7 @@ convert_file() {
 
 main() {
   IS_DEBUG=false
+  echo "${GRP_START}Converting PUML files"
 
   setup_echo_colours
 
@@ -196,6 +210,8 @@ main() {
     echo -e "${RED}ERROR${NC}: Failed to convert ${failed_count} files" >&2
     exit 1
   fi
+
+  end_log_group
 }
 
 main "$@"

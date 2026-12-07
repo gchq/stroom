@@ -37,6 +37,18 @@ IFS=$'\n\t'
   NC='\033[0m' # No Colour
 }
 
+# Only use Github action log grouping when in CI
+if [[ -n "${CI}" ]]; then
+  GRP_START="::group::"
+else
+  GRP_START=""
+fi
+export GRP_START
+export GRP_ERD
+
+end_log_group() {
+  [[ -z "${CI}" ]] || echo "::endgroup::"
+}
 
 determine_host_address() {
   if [ "$(uname)" == "Darwin" ]; then
@@ -71,29 +83,34 @@ determine_host_address() {
 
 docker_login() {
   # The username and password are configured in the travis gui
-  if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PASSWORD}" ]]; then
-    # Docker login stores the creds in a file so check it to
-    # see if we are already logged in
-    #local dockerConfigFile="${HOME}/.docker/config.json"
-    #if [[ -f "${dockerConfigFile}" ]] \
-      #&& grep -q "index.docker.io" "${dockerConfigFile}"; then
+  if [[ "${IS_DOCKER_LOGGED_IN}" != true ]]; then
+    echo "${GRP_START}Docker login"
+    if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
+      # Docker login stores the creds in a file so check it to
+      # see if we are already logged in
+      #local dockerConfigFile="${HOME}/.docker/config.json"
+      #if [[ -f "${dockerConfigFile}" ]] \
+        #&& grep -q "index.docker.io" "${dockerConfigFile}"; then
 
-      #echo -e "Already logged into docker"
-    #else
-      echo -e "Logging in to Docker (if this fails, have you provided the" \
-        "correct docker creds)"
-      # Login is idempotent
-      echo "${DOCKER_PASSWORD}" \
-        | docker login \
-          -u "${DOCKER_USERNAME}" \
-          --password-stdin \
-          >/dev/null 2>&1
-      echo -e "Successfully logged in to docker"
-    #fi
-  else
-    echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PASSWORD not set so" \
-      "skipping docker login. Pulls/builds will be un-authenticated and rate" \
-      "limited, pushes will fail.${NC}"
+        #echo -e "Already logged into docker"
+      #else
+        echo -e "Logging in to Docker (if this fails, have you provided the" \
+          "correct docker creds)"
+        # Login is idempotent
+        echo "${DOCKER_PAT}" \
+          | docker login \
+            -u "${DOCKER_USERNAME}" \
+            --password-stdin \
+            >/dev/null 2>&1
+        echo -e "Successfully logged in to docker"
+        export IS_DOCKER_LOGGED_IN=true
+      #fi
+    else
+      echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
+        "skipping docker login. Pulls/builds will be un-authenticated and rate" \
+        "limited, pushes will fail.${NC}"
+    fi
+    end_log_group
   fi
 }
 
@@ -127,6 +144,7 @@ else
     )
   elif [[ $# -eq 1 ]] && [[ "${func}" = "GRADLE_BUILD" ]]; then
     # Run the full CI gradle build
+    # Pass in the service start log file location so it can output it
     run_cmd=( \
       "bash" \
       "-c"  \
@@ -145,7 +163,7 @@ else
     run_cmd=( \
       "bash" \
       "-c"  \
-      "pwd; export STROOM_JDBC_DRIVER_URL=\"jdbc:mysql://${host_ip}:3307/stroom?useUnicode=yes&characterEncoding=UTF-8\"; java -jar ./stroom-app/build/libs/stroom-app-all.jar migrate ./local.yml" \
+      "./container_build/runDatabaseMigration.sh" \
     )
   elif [[ $# -ge 1 ]] && [[ "${func}" = "SVG" ]]; then
     run_cmd=( \
@@ -182,41 +200,101 @@ dest_dir="/builder/shared"
 
 docker_group_id="$(stat -c '%g' /var/run/docker.sock)"
 
+# So we are not rate limited, login before doing the build as this
+# will pull images
+docker_login
+
+echo "${GRP_START}Preparing for docker buildx build"
+
+# Create a persistent vol for the home dir, idempotent
+builder_vol="builder-home-dir-vol"
+echo "${GREEN}Ensuring docker volume ${BLUE}${builder_vol}${NC}"
+docker volume create "${builder_vol}" >/dev/null
+
 echo -e "${GREEN}HOME ${BLUE}${HOME}${NC}"
 echo -e "${GREEN}Host IP ${BLUE}${host_ip}${NC}"
 echo -e "${GREEN}User ID ${BLUE}${user_id}${NC}"
 echo -e "${GREEN}Group ID ${BLUE}${group_id}${NC}"
 echo -e "${GREEN}Host repo root dir ${BLUE}${host_abs_repo_dir}${NC}"
 echo -e "${GREEN}Docker group id ${BLUE}${docker_group_id}${NC}"
+echo -e "${GREEN}DOCKER_BUILDX_CACHE_DIR ${BLUE}${DOCKER_BUILDX_CACHE_DIR}${NC}"
 
-# Create a persistent vol for the home dir, idempotent
-docker volume create builder-home-dir-vol
 
-# So we are not rate limited, login before doing the build as this
-# will pull images
-docker_login
+cache_args=()
+# Release builds won't use caching for a pure build
+if [[ -n "${DOCKER_BUILDX_CACHE_DIR:-}" ]]; then
+  # Make a hash of the files that impact the docker build so we can
+  # use it as the buildx cache key.
+  cache_key=
+  cache_key="$( \
+    "${local_repo_root}/container_build/generate_buildx_cache_key.sh"
+  )"
+  cache_dir_base="${DOCKER_BUILDX_CACHE_DIR}"
+  cache_dir_name="from_${cache_key}"
+  cache_dir_from="${cache_dir_base}/${cache_dir_name}"
 
-# TODO consider pushing the built image to dockerhub so we can
-# reuse it for better performance.  See here
-# https://github.com/i3/i3/blob/42f5a6ce479968a8f95dd5a827524865094d6a5c/.travis.yml
-# https://github.com/i3/i3/blob/42f5a6ce479968a8f95dd5a827524865094d6a5c/travis/ha.sh
-# for an example of how to hash the build context so we can pull or push
-# depending on whether there is already an image for the hash.
+  echo -e "${GREEN}Using cache_key: ${YELLOW}${cache_key}${NC}"
 
-echo "::group::Building docker image ${image_tag}"
+  mkdir -p "${cache_dir_base}"
+  echo -e "${GREEN}Current cache directories${NC}"
+  find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
+    -maxdepth 1 \
+    -type d \
+    -name "from_*"
+
+  # Delete old caches
+  # shellcheck disable=SC2012
+  if compgen -G  "${cache_dir_base}/from_*" > /dev/null; then
+    echo -e "${GREEN}Removing redundant cache directories${NC}"
+    # VERY bad if cache_dir_base is not set, i.e. rm -rf /
+    find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
+      -maxdepth 1 \
+      -type d \
+      -name "from_*" \
+      ! -name "${cache_dir_name}" \
+      -exec rm -rf {} \;
+    echo -e "${GREEN}Remaining cache directories${NC}"
+    find "${cache_dir_base:?"Variable cache_dir_base not set"}/" \
+      -maxdepth 1 \
+      -type d \
+      -name "from_*"
+  fi
+
+  # This stops warnings if the cache is not there
+  if [[ -f "$cache_dir_from/index.json" ]]; then
+    echo -e "${GREEN}Using existing buildx cache ${BLUE}${cache_dir_from}${NC}"
+    cache_args=( "--cache-from=type=local,src=${cache_dir_from}" )
+  else
+    echo -e "${GREEN}No buildx cache found at ${BLUE}${cache_dir_from}${NC}"
+    # No existing cache so write out to the cache dir at the end of the build
+    cache_args=( "--cache-to=type=local,dest=${cache_dir_from},mode=max" )
+  fi
+fi
+
+end_log_group
+
+echo "${GRP_START}Building docker image ${image_tag}"
+build_args=(
+  "--build-arg" "USER_ID=${user_id}" \
+  "--build-arg" "GROUP_ID=${group_id}" \
+  "--build-arg" "HOST_REPO_DIR=${host_abs_repo_dir}" \
+  "--build-arg" "DOCKER_HOST_IP=${host_ip}" \
+  "--build-arg" "DOCKER_GROUP_ID=${docker_group_id}" \
+)
+echo "Using docker build_args: " "${build_args[@]}"
+
 echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
-docker build \
+start_secs=$SECONDS
+time docker buildx build \
   --tag "${image_tag}" \
-  --build-arg "USER_ID=${user_id}" \
-  --build-arg "GROUP_ID=${group_id}" \
-  --build-arg "HOST_REPO_DIR=${host_abs_repo_dir}" \
-  --build-arg "DOCKER_HOST_IP=${host_ip}" \
-  --build-arg "DOCKER_GROUP_ID=${docker_group_id}" \
+  "${build_args[@]}" \
+  "${cache_args[@]}" \
+  --load \
   "${local_repo_root}/container_build/docker_java"
-echo "::endgroup::"
+echo "${GREEN}Build completed in ${BLUE}$((SECONDS - start_secs))s${NC}"
 
+end_log_group
 
-  #--workdir "${dest_dir}" \
 
 # Mount the whole repo into the container so we can run the build
 # The mount src is on the host file system
@@ -227,9 +305,7 @@ echo "::endgroup::"
 # pulls/pushes with dockerhub
 
 # shellcheck disable=SC2145
-echo "::group::Running docker image ${image_tag} for function ${func}"
-echo -e "${GREEN}Running image ${BLUE}${image_tag}${NC} with command" \
-  "${BLUE}${run_cmd[*]}${NC}"
+echo "${GRP_START}Preparing to run docker image ${image_tag} for function '${func}'"
 
 if [ -t 1 ]; then
   # In a terminal
@@ -278,12 +354,19 @@ if [[ -n "${STROOM_USER_DIR:-}" ]]; then
   )
 fi
 
+end_log_group
+
+# Each 'function' is responsible for log grouping so the function
+# can use more than one log group if it wants
+echo -e "${GREEN}Running image ${BLUE}${image_tag}${GREEN} with command${BLUE}" \
+  "${run_cmd[@]}" "${NC}"
+
 docker run \
   "${tty_args[@]+"${tty_args[@]}"}" \
   --rm \
   --tmpfs /tmp:exec \
   --mount "type=bind,src=${host_abs_repo_dir},dst=${dest_dir}" \
-  --volume builder-home-dir-vol:/home/builder \
+  --volume "${builder_vol}:/home/builder" \
   "${build_cache_args[@]}" \
   "${user_home_args[@]}" \
   "${stroom_user_dir_args[@]}" \
@@ -291,6 +374,8 @@ docker run \
   --volume /var/run/docker.sock:/var/run/docker.sock \
   --read-only \
   --name "java-build-env" \
+  --env "CI=${CI:-}" \
+  --env "SERVICES_LOG_FILE_NAME=${SERVICES_LOG_FILE_NAME:-}" \
   --env "BUILD_VERSION=${BUILD_VERSION:-SNAPSHOT}" \
   --env "DOCKER_USERNAME=${DOCKER_USERNAME}" \
   --env "DOCKER_PASSWORD=${DOCKER_PASSWORD}" \
@@ -298,4 +383,4 @@ docker run \
   "${image_tag}" \
   "${run_cmd[@]}"
 
-echo "::endgroup::"
+echo -e "${GREEN}Finished running image ${BLUE}${image_tag}${NC}"

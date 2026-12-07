@@ -167,9 +167,20 @@ start_services() {
 # them to be ready before running the tests. The output goes to a file, which
 # show_services_start_output shows once they have started.
 start_services_in_background() {
-  services_log_file="$(mktemp)"
-  echo -e "${GREEN}Starting [$*] in the background${NC}"
-  start_services "$@" > "${services_log_file}" 2>&1 &
+  SERVICES_LOG_FILE_NAME="start_services.log"
+  SERVICES_LOG_FILE="${BUILD_DIR}/${SERVICES_LOG_FILE_NAME}"
+
+  # Just in case this is run locally and something didn't tidy up
+  if [[ -f "${SERVICES_LOG_FILE}" ]]; then
+    echo "Expecting SERVICES_LOG_FILE (${SERVICES_LOG_FILE} not to exist"
+    exit 1
+  fi
+
+  # Export it so runInJavaDocker.sh can get at it
+  export SERVICES_LOG_FILE_NAME
+  echo -e "Starting containers [$*] in the background"
+  # All background output goes into a file rather than console
+  start_services "$@" > "${SERVICES_LOG_FILE}" 2>&1 &
   services_pid=$!
 }
 
@@ -179,25 +190,38 @@ show_services_start_output() {
   if [[ -z "${services_pid:-}" ]]; then
     return 0
   fi
-  local exit_code=0
-  wait "${services_pid}" || exit_code=$?
-  services_pid=
+  # This log file is also output in gradleBuild.sh. If that script
+  # has output it, then it deletes the file so we know we don't have to
+  if [[ -f "${SERVICES_LOG_FILE}" ]]; then
+    local exit_code=0
+    wait "${services_pid}" || exit_code=$?
+    services_pid=
 
-  echo "::group::Start ${STROOM_DB_SERVICE_NAME} and elasticsearch"
-  cat "${services_log_file}"
-  echo "::endgroup::"
+    echo "::group::Show logs from async start of ${STROOM_DB_SERVICE_NAME} and elasticsearch"
+    echo "-------------------------------------------------"
+    cat "${SERVICES_LOG_FILE}"
+    echo "-------------------------------------------------"
 
-  if [[ ${exit_code} -ne 0 ]]; then
-    echo -e "${RED}ERROR${NC} Starting the services failed with exit code ${exit_code}" >&2
-    exit 1
+    # Don't leave it lying around
+    echo "Deleting ${SERVICES_LOG_FILE}"
+    rm "${SERVICES_LOG_FILE}"
+
+    echo "::endgroup::"
+
+    if [[ ${exit_code} -ne 0 ]]; then
+      echo -e "${RED}ERROR${NC} Starting the services failed with exit code ${exit_code}" >&2
+      exit 1
+    fi
   fi
 }
 
 # If the build fails while the services are starting or before their output
 # has been shown, show it, as it may be why the build failed
+# shellcheck disable=SC2329
 on_exit() {
   local -r exit_code=$?
   if [[ ${exit_code} -ne 0 ]]; then
+    echo "Build failed with exit_code ${exit_code}, dumping service start output"
     show_services_start_output || true
   fi
 }
@@ -439,9 +463,11 @@ releaseToDockerHub() {
   echo "::endgroup::"
 
   echo "::group::Docker release (${dockerRepo})"
-  if [[ -z "${LOCAL_BUILD}" ]]; then
+  # Re-check doDockerBuild as we may be in here due to BUILD_ALL
+  if [[ "${LOCAL_BUILD:-}" != true && "${DRY_RUN:-}" != true ]]; then
     echo -e "Pushing the docker image to ${GREEN}${dockerRepo}${NC} with" \
       "tags: ${GREEN}${allTagArgs[*]}${NC}"
+
     docker \
       push \
       --all-tags \
@@ -455,46 +481,56 @@ releaseToDockerHub() {
 
 docker_login() {
   # The username and password are configured in the travis gui
-  if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
-    # Docker login stores the creds in a file so check it to
-    # see if we are already logged in
-    #local dockerConfigFile="${HOME}/.docker/config.json"
-    #if [[ -f "${dockerConfigFile}" ]] \
-      #&& grep -q "index.docker.io" "${dockerConfigFile}"; then
+  if [[ "${IS_DOCKER_LOGGED_IN}" != true ]]; then
+    echo "::group::Docker login"
+    if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
+      # Docker login stores the creds in a file so check it to
+      # see if we are already logged in
+      #local dockerConfigFile="${HOME}/.docker/config.json"
+      #if [[ -f "${dockerConfigFile}" ]] \
+        #&& grep -q "index.docker.io" "${dockerConfigFile}"; then
 
-      #echo -e "Already logged into docker"
-    #else
-      echo -e "Logging in to Docker (if this fails, have you provided the" \
-        "correct docker creds)"
-      # Login is idempotent
-      echo "${DOCKER_PAT}" \
-        | docker login \
-          -u "${DOCKER_USERNAME}" \
-          --password-stdin \
-          >/dev/null 2>&1
-      echo -e "Successfully logged in to docker"
-    #fi
-  else
-    echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
-      "skipping docker login. Pulls/builds will be un-authenticated and rate" \
-      "limited, pushes will fail.${NC}"
+        #echo -e "Already logged into docker"
+      #else
+        echo -e "Logging in to Docker (if this fails, have you provided the" \
+          "correct docker creds)"
+        # Login is idempotent
+        echo "${DOCKER_PAT}" \
+          | docker login \
+            -u "${DOCKER_USERNAME}" \
+            --password-stdin \
+            >/dev/null 2>&1
+        echo -e "Successfully logged in to docker"
+        export IS_DOCKER_LOGGED_IN=true
+      #fi
+    else
+      echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
+        "skipping docker login. Pulls/builds will be un-authenticated and rate" \
+        "limited, pushes will fail.${NC}"
+    fi
+    echo "::endgroup::"
   fi
 }
 
 docker_logout() {
-  # The username and password are configured in the travis gui
-  if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
-    echo -e "Logging out of Docker"
-    docker logout >/dev/null 2>&1
-  else
-    echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
-      "skipping docker logout"
+  if [[ "${IS_DOCKER_LOGGED_IN}" = true ]]; then
+    echo "::group::Docker logout"
+    # The username and password are configured in the travis gui
+    if [[ -n "${DOCKER_USERNAME}" ]] && [[ -n "${DOCKER_PAT}" ]]; then
+      echo -e "Logging out of Docker"
+      docker logout >/dev/null 2>&1
+      echo -e "Successfully logged out of docker"
+    else
+      echo -e "${YELLOW}DOCKER_USERNAME and/or DOCKER_PAT not set so" \
+        "skipping docker logout"
+    fi
+    echo "::endgroup::"
   fi
 }
 
 install_docker_scout() {
   # Install scout for docker image scanning
-  echo "::group::Docker Scout Install"
+  echo "::group::Install Docker Scout"
   curl -sSfL https://raw.githubusercontent.com/docker/scout-cli/main/install.sh \
     | sh -s --
   echo "::endgroup::"
@@ -540,14 +576,14 @@ copy_swagger_ui_content() {
 }
 
 check_for_out_of_date_puml_svgs() {
-  local convert_cmd=( "./container_build/runInJavaDocker.sh" "SVG" )
 
-  echo -e "${GREEN}Ensuring all PlantUML generated .svg files are up to date${NC}"
+  #echo -e "${GREEN}Ensuring all PlantUML generated .svg files are up to date${NC}"
 
   # shellcheck disable=SC2068
   # Convert any .puml files into .puml.svg if the sha1 hash of the .puml file
   # does not match that in .puml.sha1 (or .puml.sha1 doesn't exist)
-  ${convert_cmd[@]}
+  # This will do its own log grouping
+  ./container_build/runInJavaDocker.sh SVG
 
   # Now see if git thinks there are any differences
   # if so, fail the build as it means the puml has been changed
@@ -586,7 +622,8 @@ check_for_out_of_date_puml_svgs() {
 
   if [[ ${out_of_date_file_count} -gt 0 ]]; then
     echo -e "${RED}ERROR${NC}: ${out_of_date_file_count} PlantUML generated" \
-      "file(s) are out of date. Run '${convert_cmd[*]}' to update them," \
+      "file(s) are out of date." \
+      "Run './container_build/runInJavaDocker.sh SVG' to update them," \
     "then commit. Failing the build!${NC}"
 
     exit 1
@@ -617,12 +654,24 @@ echo -e "BUILD_BRANCH:                  [${GREEN}${BUILD_BRANCH}${NC}]"
 echo -e "BUILD_TAG:                     [${GREEN}${BUILD_TAG}${NC}]"
 echo -e "BUILD_IS_PULL_REQUEST:         [${GREEN}${BUILD_IS_PULL_REQUEST}${NC}]"
 echo -e "BUILD_VERSION:                 [${GREEN}${BUILD_VERSION}${NC}]"
+echo -e "DRY_RUN:                       [${GREEN}${DRY_RUN}${NC}]"
 echo -e "STROOM_RESOURCES_GIT_TAG:      [${GREEN}${STROOM_RESOURCES_GIT_TAG}${NC}]"
 echo -e "LOCAL_BUILD:                   [${GREEN}${LOCAL_BUILD}${NC}]"
 echo -e "docker version:                [${GREEN}$(docker --version)${NC}]"
 echo -e "docker-compose version:        [${GREEN}$(docker compose version)${NC}]"
 echo -e "git version:                   [${GREEN}$(git --version)${NC}]"
 echo -e "Total memory:                  [${GREEN}$(grep -oP '^MemTotal:\s+\K.*' /proc/meminfo)${NC}]"
+
+if [[ "${DRY_RUN}" == true ]]; then
+  echo
+  echo -e "${YELLOW}------------------------------------------------------${NC}"
+  echo -e "${YELLOW}  Dry Run a release build using fake build version:${NC}"
+  echo -e "${YELLOW}    ${BUILD_VERSION}${NC}"
+  echo -e "${YELLOW}  Nothing will be published.${NC}"
+  echo -e "${YELLOW}  Build caching won't be used so the build is slower.${NC}"
+  echo -e "${YELLOW}------------------------------------------------------${NC}"
+  echo
+fi
 
 # Normal commit/PR/tag build
 extraBuildArgs=()
@@ -720,8 +769,7 @@ export BUILD_VERSION
 show_services_start_output
 
 # Don't do a docker build for pull requests
-if [ "$doDockerBuild" = true ]; then
-
+if [[ "$doDockerBuild" = true ]]; then
   install_docker_scout
 
   # build and release stroom image to dockerhub
@@ -739,7 +787,7 @@ fi
 
 # If it is a tagged build copy all the files needed for the github release
 # artefacts
-if [ -n "$BUILD_TAG" ]; then
+if [[ -n "${BUILD_TAG}" ]]; then
   copy_swagger_ui_content
 
   generate_ddl_dump

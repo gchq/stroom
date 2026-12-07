@@ -3,25 +3,25 @@
 eventLogging = "6.0-beta.2_schema-v4.1.0"
 
 # ------------3rd-party------------
-aws = "2.57.3"
+aws = "2.59.14"
 commons-io = "2.21.0"
 dropwizard = "5.0.2" # used to set the dropwizard-bom version, that controls lots of dependency versions
-elasticsearch = "9.5.5"
-flyway = "12.0.0"
+elasticsearch = "9.5.7"
+flyway = "13.13.0"
 guice = "7.0.0"
 gwt = "2.13.1"
-jgit = "7.8.0.202609011348-r"
+jgit = "7.8.1.202611041320-r"
 jmh = "1.37"
-jooq = "3.21.9"
-junit-jupiter = "5.13.1"
+jooq = "3.21.10"
+junit-jupiter = "6.1.3"
 langchain4j = "1.23.0"
 # This is the non-shaded lucene as used in stroom-index:stroom-index-lucene
 # Lucene 5.5.3 is used in stroom-index:stroon-index-lucene553
 lucene = "10.6.0"
-kafka = "3.9.0"
-openai = "4.69.3"
+kafka = "4.4.0"
+openai = "4.117.0"
 poi = "6.0.0"
-simple-java-mail = "8.8.0"
+simple-java-mail = "9.3.10"
 solr = "10.1.0"
 swagger = "3.0.0"
 
@@ -93,7 +93,7 @@ gwt-dev = { module = "org.gwtproject:gwt-dev", version.ref = "gwt" }
 gwt-user = { module = "org.gwtproject:gwt-user", version.ref = "gwt" }
 hikari = { module = "com.zaxxer:HikariCP", version = "7.1.0" }
 http-client = { module = "org.apache.httpcomponents.client5:httpclient5" } # version controlled by dropwizard-dependencies
-jspecify = { module = "org.jspecify:jspecify", version = "1.0.0" }
+jspecify = { module = "org.jspecify:jspecify", version = "1.0.1" }
 
 # Dropwiz 5.0.1 still pulls in jackson 2 but they have different manven coords
 # and package names so can be used together.
@@ -125,7 +125,7 @@ javax-inject-gwt = { module = "javax.inject:javax.inject", version = "1" }
 jakarta-inject = { module = "jakarta.inject:jakarta.inject-api", version = "2.0.1" }
 jaxb-api = { module = "jakarta.xml.bind:jakarta.xml.bind-api", version = "4.0.5" }
 jaxb-api-gwt = { module = "javax.xml.bind:jaxb-api", version = "2.3.1" }#"jakarta.xml.bind:jakarta.xml.bind-api", version = "3.0.1" } # Using beta versions of jaxb libs as they resolve the split pkg problem between jaxb-core and jaxb-runtime
-jaxb-impl = { module = "com.sun.xml.bind:jaxb-impl", version = "4.0.6" }
+jaxb-impl = { module = "com.sun.xml.bind:jaxb-impl", version = "4.0.9" }
 jcl-over-slf4j = { module = "org.slf4j:jcl-over-slf4j" } # version controlled by dropwizard-dependencies
 jcommander = { module = "com.beust:jcommander", version = "1.82" }
 jersey-client = { module = "org.glassfish.jersey.core:jersey-client" } # version controlled by dropwizard-dependencies
@@ -178,8 +178,8 @@ logback-core = { module = "ch.qos.logback:logback-core" } # version controlled b
 mbknor-jackson-jsonSchema = { module = "com.kjetland:mbknor-jackson-jsonschema_2.12", version = "1.0.39" }
 mockito-core = { module = "org.mockito:mockito-core" } # version controlled by dropwizard-dependencies
 mockito-junit-jupiter = { module = "org.mockito:mockito-junit-jupiter" } # version controlled by dropwizard-dependencies
-mysql-connector-java = { module = "com.mysql:mysql-connector-j", version = "9.4.0" }
-postgresql = { module = "org.postgresql:postgresql", version = "42.7.14" }
+mysql-connector-java = { module = "com.mysql:mysql-connector-j", version = "26.10.0" }
+postgresql = { module = "org.postgresql:postgresql", version = "42.7.15" }
 langchain4j = { module = "dev.langchain4j:langchain4j" } # version controlled by langchain4j-bom
 langchain4j-bom = { module = "dev.langchain4j:langchain4j-bom", version.ref = "langchain4j" } # version controlled by langchain4j-bom
 langchain4j-open-ai = { module = "dev.langchain4j:langchain4j-open-ai" } # version controlled by langchain4j-bom
@@ -188,7 +188,7 @@ langchain4j-jina = { module = "dev.langchain4j:langchain4j-jina" } # version con
 openai = { module = "com.openai:openai-java", version.ref = "openai" }
 poi = { module = "org.apache.poi:poi", version.ref = "poi" }
 poi-ooxml = { module = "org.apache.poi:poi-ooxml", version.ref = "poi" }
-quartz = { module = "org.quartz-scheduler:quartz", version = "2.5.1" }
+quartz = { module = "org.quartz-scheduler:quartz", version = "2.5.2" }
 restygwt = { module = "org.fusesource.restygwt:restygwt", version = "2.2.7" }
 saxon-he = { module = "net.sf.saxon:Saxon-HE", version = "9.9.1-8" }
 simple-java-mail = { module = "org.simplejavamail:simple-java-mail", version.ref = "simple-java-mail" }
@@ -199,7 +199,7 @@ solrj-jetty = { module = "org.apache.solr:solr-solrj-jetty", version.ref = "solr
 solrj-zookeeper = { module = "org.apache.solr:solr-solrj-zookeeper", version.ref = "solr" }
 # Yes, I know it's Spring, but it doesn't pull in any other deps and is more up to date than github.com/patrickfav/bcrypt
 # and it provides a drop in replacement for JBcrypt that we used to use. Currently only used for BCrypt hashing.
-spring-security-crypto = { module = "org.springframework.security:spring-security-crypto", version = "7.1.1" }
+spring-security-crypto = { module = "org.springframework.security:spring-security-crypto", version = "7.2.0" }
 swagger-annotations = { module = "io.swagger.core.v3:swagger-annotations", version.ref = "swagger" }
 swagger-core = { module = "io.swagger.core.v3:swagger-core", version.ref = "swagger" }
 swagger-rest = { module = "io.swagger.core.v3:swagger-rest", version.ref = "swagger" }
@@ -215,7 +215,7 @@ zero-allocation-hashing = { module = "net.openhft:zero-allocation-hashing", vers
 zstd-jni = { module =  "com.github.luben:zstd-jni", version = "1.5.7-8" }
 zxcvbn = { module = "com.nulab-inc:zxcvbn", version = "1.9.0" }
 # Zookeeper is only here to force a newer version to avoid a CVE.  ZK is pulled in by solr-zookeeper
-zookeeper = { module = "org.apache.zookeeper:zookeeper", version = "3.9.7" }
+zookeeper = { module = "org.apache.zookeeper:zookeeper", version = "3.10.0" }
 
 
 # --------------------------------------------------------------------------------
@@ -226,7 +226,7 @@ zookeeper = { module = "org.apache.zookeeper:zookeeper", version = "3.9.7" }
 java-library = { id = "java-library" }
 
 # Plugin for downloading content from the 'net
-download = { id = "de.undercouch.download", version = "4.1.2" }
+download = { id = "de.undercouch.download", version = "5.7.0" }
 
 # Plugin for producing a tree of task dependencies, run task 'taskTree'
 task-tree = { id = "com.dorongold.task-tree", version = "4.0.2" }

@@ -54,6 +54,19 @@ GWT_ARGS=(
   "-PgwtCompilerMinHeap=${GWT_MIN_HEAP:-1G}"
   "-PgwtCompilerMaxHeap=${GWT_MAX_HEAP:-4G}"
 )
+#
+# Only use Github action log grouping when in CI
+if [[ -n "${CI}" ]]; then
+  GRP_START="::group::"
+else
+  GRP_START=""
+fi
+export GRP_START
+export GRP_ERD
+
+end_log_group() {
+  [[ -z "${CI}" ]] || echo "::endgroup::"
+}
 
 determine_host_address() {
   if [ "$(uname)" == "Darwin" ]; then
@@ -91,6 +104,7 @@ determine_host_address() {
 # soon as a client connects, so read a byte of that rather than just connecting,
 # as docker accepts connections on the published port before MySQL is listening.
 wait_for_db() {
+  echo "${GRP_START}Wait for the DB to start"
   local -r port="${STROOM_JDBC_DRIVER_PORT:-3307}"
   local -r max_attempts=60
 
@@ -102,6 +116,7 @@ wait_for_db() {
         "${STROOM_JDBC_DRIVER_HOST}" "${port}" 2>/dev/null \
         | grep -q .; then
       echo -e "${GREEN}The DB is ready${NC}"
+      end_log_group
       return 0
     fi
     sleep 5
@@ -115,6 +130,7 @@ wait_for_db() {
 # Elasticsearch is started in the background by ci_build.sh, so wait for it to
 # be ready before running the integration tests that use it
 wait_for_elasticsearch() {
+  echo "${GRP_START}Wait for the Elasticsearch to start"
   local -r health_url="${STROOM_TEST_ELASTIC_URL}/_cluster/health?wait_for_status=yellow&timeout=5s"
   local -r max_attempts=60
 
@@ -122,6 +138,7 @@ wait_for_elasticsearch() {
   for (( attempt=1; attempt<=max_attempts; attempt++ )); do
     if curl --silent --fail --max-time 10 --output /dev/null "${health_url}"; then
       echo -e "${GREEN}elasticsearch is ready${NC}"
+      end_log_group
       return 0
     fi
     sleep 5
@@ -132,7 +149,33 @@ wait_for_elasticsearch() {
   exit 1
 }
 
+show_services_start_output() {
+  # ci_build.sh creates the file in the build dir which is the current dir
+  if [[ -n "${SERVICES_LOG_FILE_NAME}" ]]; then
+    if [[ -f "${SERVICES_LOG_FILE_NAME}" ]]; then
+      echo "${GRP_START}Show logs from async start of DB and elasticsearch"
+      echo "-------------------------------------------------"
+      cat "${SERVICES_LOG_FILE_NAME}"
+      echo "-------------------------------------------------"
+
+      echo "Deleting ${SERVICES_LOG_FILE_NAME}"
+      # Delete it so that the main ci_build.sh script knows it has been successfully
+      # output, so it only outputs it when there is a problem starting the services
+      rm "${SERVICES_LOG_FILE_NAME}"
+
+      end_log_group
+    else
+      echo "Expecting file ${SERVICES_LOG_FILE_NAME} to exist"
+      exit 1
+    fi
+  else
+    echo "Expecting SERVICES_LOG_FILE_NAME to be set"
+    exit 1
+  fi
+}
+
 main() {
+  echo "${GRP_START}Preparing for gradle builds"
 
   # We want to run from the repo root
   local local_repo_root
@@ -158,6 +201,8 @@ main() {
     test_args=( "test" )
   fi
 
+end_log_group
+
   # TODO remove this block, just here to diagnose issues in proxy tests
   #echo "::group::Proxy tests build"
   #echo -e "${GREEN}Do the basic java build${NC}"
@@ -170,7 +215,7 @@ main() {
     #:stroom-proxy:stroom-proxy-app:test
   #echo "::endgroup::"
 
-  echo "::group::Run Java compile"
+  echo "${GRP_START}Java compile"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Run Java compile${NC}"
@@ -184,14 +229,14 @@ main() {
     testClasses \
     :stroom-proxy:stroom-proxy-app:test --tests '*TestProxyYamlUtil' \
     :stroom-config:stroom-config-app:test --tests '*TestStroomYamlUtil'
-  echo "::endgroup::"
+  end_log_group
 
   # Run just the checkstyle and the two config test as these often fail
   # so better to fail early. Also not running CS alonside the other tasks
   # may help to stop out of memory issues.
   # This will implicitly run the java compile too
   # Run with --quiet so it is easier to see CS issues.
-  echo "::group::Run checkstyle"
+  echo "${GRP_START}Checkstyle"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Run checkstyle${NC}"
@@ -203,7 +248,7 @@ main() {
     -Pversion="${BUILD_VERSION:-SNAPSHOT}" \
     checkstyleMain \
     checkstyleTest
-  echo "::endgroup::"
+  end_log_group
 
   # Do the gradle build
   # Use custom gwt compile jvm settings to avoid blowing the ram limit in
@@ -214,13 +259,12 @@ main() {
   # content pack zips
   # Fully qualify the shadowJar tasks as we want to run lucene553 shadowJar
   if [[ "${SKIP_TESTS:-false}" != true ]]; then
-    echo "::group::Wait for the DB and elasticsearch"
     wait_for_db
     wait_for_elasticsearch
-    echo "::endgroup::"
+    show_services_start_output
   fi
 
-  echo "::group::Basic Java build"
+  echo "${GRP_START}Basic Java build"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Do the basic java build (compilation & tests)${NC}"
@@ -241,9 +285,9 @@ main() {
     -x copyFilesForStroomDockerBuild \
     -x copyFilesForProxyDockerBuild \
     -x buildDistribution
-  echo "::endgroup::"
+  end_log_group
 
-  echo "::group::GWT UI build"
+  echo "${GRP_START}GWT UI build"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Do the GWT UI build${NC}"
@@ -253,11 +297,11 @@ main() {
     --stacktrace \
     "${GWT_ARGS[@]}" \
     stroom-app-gwt:gwtCompile
-  echo "::endgroup::"
+  end_log_group
 
   # Make the distribution.
   # Fully qualify the shadowJar tasks as have run lucene553 shadowJar
-  echo "::group::Distribution build"
+  echo "${GRP_START}Distribution build"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Build the distribution with version" \
@@ -277,7 +321,7 @@ main() {
     -x test \
     -x stroom-app-gwt:gwtCompile
   echo -e "${GREEN}Distribution built successfully${NC}"
-  echo "::endgroup::"
+  end_log_group
 }
 
 main "$@"

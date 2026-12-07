@@ -36,6 +36,8 @@ jobs:
         # read into env vars in each subsequent step
       - name: Set Environment Variables
         id: set_env_var
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           {
             # Map the GITHUB env vars to our own
@@ -43,18 +45,28 @@ jobs:
             echo "BUILD_COMMIT=${GITHUB_SHA}"
             echo "ACTIONS_SCRIPTS_DIR=${GITHUB_WORKSPACE}/.github/workflows/scripts"
 
+            # A DRY_RUN will do the full build as if it were a tagged release except that
+            # it won't publish anything to dockerhub/github (apart from test results).
+            dry_run=false
+            build_tag=""
             if [[ ${GITHUB_REF} =~ ^refs/tags/ ]]; then
               # strip off the 'refs/tags/' bit
-              tag="${GITHUB_REF#refs/tags/}"
-              echo "BUILD_TAG=${tag}"
+              build_tag="${GITHUB_REF#refs/tags/}"
+            elif [[ "${COMMIT_MSG}" == *"[dry-run]"* ]]; then
+              # No git tag, so if commit msg contains '[dry-run]' then mimic a release tag
+              # so we can run the build as if it is one (except for the publishing)
+              build_tag=v999.99.9
+              dry_run=true
             fi
+            echo "BUILD_TAG=${build_tag}"
+            echo "DRY_RUN=${dry_run}"
 
             if [[ ${GITHUB_REF} =~ ^refs/heads/ ]]; then
               # strip off the 'ref/heads/' bit
               echo "BUILD_BRANCH=${GITHUB_REF#refs/heads/}"
             fi
 
-            if [[ ${GITHUB_REF} =~ ^refs/pulls/ ]]; then
+            if [[ ${GITHUB_REF} =~ ^refs/pull/ ]]; then
               echo "BUILD_IS_PULL_REQUEST=true"
             else
               echo "BUILD_IS_PULL_REQUEST=false"
@@ -63,7 +75,7 @@ jobs:
             # Holds the downloaded gradle distribution and dependencies
             echo "GRADLE_USER_HOME_DIR=${RUNNER_TEMP}/gradle-user-home"
 
-            if [[ ${GITHUB_REF} =~ ^refs/tags/v ]]; then
+            if [[ ${GITHUB_REF} =~ ^refs/tags/v || ${dry_run} == true ]]; then
               echo "BUILD_IS_RELEASE=true"
             else
               echo "BUILD_IS_RELEASE=false"
@@ -73,8 +85,28 @@ jobs:
               # Releases download the content packs that go in the distribution
               # rather than use cached ones
               echo "STROOM_USER_DIR=${RUNNER_TEMP}/stroom-user-dir"
+              # Releases don't use the buildx cache
+              echo "DOCKER_BUILDX_CACHE_DIR=${RUNNER_TEMP}/docker_java_buildx_cache"
             fi
           } >> $GITHUB_ENV
+          
+
+        # Make a cache key for the docker_java build
+      - name: Generate docker buildx cache key
+        id: generate_buildx_cache_key
+        run: |
+          cache_key=$(./container_build/generate_buildx_cache_key.sh)
+          echo "cache_key=${cache_key}"
+          echo "cache_key=${cache_key}" >> $GITHUB_OUTPUT
+        shell: bash
+
+      - name: Docker buildx cache
+        id: docker_buildx_cache
+        if: ${{ env.DOCKER_BUILDX_CACHE_DIR != '' }}
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.DOCKER_BUILDX_CACHE_DIR }}
+          key: ${{ runner.os }}-docker-java-buildx-${{ steps.generate_buildx_cache_key.outputs.cache_key }}
 
         # Saves the gradle build cache at the end of the job and restores the
         # most recent one (from this branch, else the default branch) at the
@@ -134,6 +166,7 @@ jobs:
             "docker version" "$(docker --version)" \
             "docker compose version" "$(docker compose version)" \
             "git version" "$(git --version)" \
+            "DRY_RUN" "$DRY_RUN" \
             "GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" \
             "GITHUB_REF" "$GITHUB_REF" \
             "GITHUB_SHA" "$GITHUB_SHA" \
@@ -244,7 +277,8 @@ jobs:
 
       - name: Release to GitHub
         id: create_release
-        if: ${{ env.BUILD_IS_RELEASE == 'true' }}
+        # Also check DRY_RUN to be on safe side
+        if: ${{ env.BUILD_IS_RELEASE == 'true' && env.DRY_RUN != 'true'  }}
         env:
           # Github provided secret
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -252,7 +286,8 @@ jobs:
 
       - name: Update gh-pages
         id: update_gh-pages
-        if: ${{ env.BUILD_IS_RELEASE == 'true' }}
+        # Also check DRY_RUN to be on safe side
+        if: ${{ env.BUILD_IS_RELEASE == 'true' && env.DRY_RUN != 'true'  }}
         env:
           # Github provided secret. To set it up do:
           # Use this to generate the pub/priv key pair
