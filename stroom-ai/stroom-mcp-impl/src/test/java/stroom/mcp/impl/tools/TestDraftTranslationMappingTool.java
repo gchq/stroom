@@ -85,10 +85,10 @@ class TestDraftTranslationMappingTool {
     private static final String WRAPPER_TABLE = """
             Data element names for the fields inside 'event':
 
-            | Field | Data element name if 'event' only wraps | Name if it doesn't |
+            | Field | Default name | Name without 'event' |
             |---|---|---|
-            | event.Item.Attachments | ItemAttachments | eventItemAttachments |
-            | event.MailboxOwnerUPN | MailboxOwnerUPN | eventMailboxOwnerUPN |""";
+            | event.Item.Attachments | eventItemAttachments | ItemAttachments |
+            | event.MailboxOwnerUPN | eventMailboxOwnerUPN | MailboxOwnerUPN |""";
 
     private final TranslationWorld world = new TranslationWorld();
     private final DraftTranslationMappingTool tool = world.draftTool();
@@ -449,12 +449,12 @@ class TestDraftTranslationMappingTool {
         assertThat(shown).containsEntry("status", "needs_showing").containsEntry("table", """
                 Data element names for the fields inside 'event':
 
-                | Field | Without 'event' and 'properties' | Without 'event' only | As now |
+                | Field | Default name | Name without 'event' | Name without 'event' and 'properties' |
                 |---|---|---|---|
-                | event.properties.User.Id | UserId | propertiesUserId | eventPropertiesUserId |
-                | event.properties.ApplicationId | ApplicationId | propertiesApplicationId | \
-                eventPropertiesApplicationId |
-                | event.Workload | Workload | Workload | eventWorkload |""");
+                | event.properties.User.Id | eventPropertiesUserId | propertiesUserId | UserId |
+                | event.properties.ApplicationId | eventPropertiesApplicationId | propertiesApplicationId | \
+                ApplicationId |
+                | event.Workload | eventWorkload | Workload | Workload |""");
         assertThat(String.valueOf(shown.get("hint"))).contains("a short form asks the user which of 'event', "
                                                                + "'properties' only wrap the source's own fields");
 

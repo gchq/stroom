@@ -30,6 +30,7 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -284,18 +285,18 @@ final class WrapperChoice {
         final StringBuilder out = new StringBuilder()
                 .append("Data element names for the fields inside ").append(object).append(":\n\n");
         final List<String> chain = chain(candidate);
-        if (chain.size() == 1) {
-            out.append("| Field | Data element name if ").append(object).append(" only wraps | Name if it doesn't |\n")
-                    .append("|---|---|---|\n");
-        } else {
-            out.append("| Field |");
-            for (final String option : options(candidate).subList(0, chain.size())) {
-                out.append(" Without ").append(option).append(" |");
-            }
-            out.append(" As now |\n|---|").append("---|".repeat(chain.size() + 1)).append("\n");
+        final List<String> shown = shownChain(candidate);
+        // Decided by the user 2026-12-07: the default name first, then each name with one more wrapper left out,
+        // from the outermost in.
+        out.append("| Field | Default name |");
+        for (int wrapping = 1; wrapping <= chain.size(); wrapping++) {
+            out.append(" Name without ").append(joined(shown.subList(0, wrapping))).append(" |");
         }
+        out.append("\n|---|---|").append("---|".repeat(chain.size())).append("\n");
         for (final Map<String, Object> example : JsonValues.maps(candidate.get("examples"))) {
-            final List<String> names = names(example, chain.size());
+            final List<String> names = new ArrayList<>(names(example, chain.size()));
+            // The names run from the whole chain left out to none: shown from none.
+            Collections.reverse(names);
             out.append("| ").append(CatalogueTables.cell(String.valueOf(example.get("field")))).append(" |");
             names.forEach(name -> out.append(" ").append(CatalogueTables.cell(name)).append(" |"));
             out.append("\n");
