@@ -288,6 +288,47 @@ class TestProposeAnnotationTool {
     }
 
     @Test
+    void aSlowCallStillReachesTheFormOverMcp() {
+        // As catalogue_event_types was seen doing in external testing (2026-12-07): the proposal is built (the
+        // annotation read, its linked events and the table's rows) before the summary's freshness is checked, so
+        // a call whose own work takes longer than the window finds its summary stale every time over /mcp (a new
+        // call id each time) and shows it again, never asking the form.
+        final Annotation existing = world.annotation(3L, "Case", AnnotationWorld.OPEN);
+        Mockito.when(world.access.get(3L)).thenAnswer(invocation -> {
+            now.addAndGet(AnnotationProposals.SHOWN_FRESH_MS + 1_000L);
+            return existing;
+        });
+        final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of(ProposeAnnotationTool.CHANGES,
+                ProposeAnnotationTool.APPROVE));
+        assertThat(json(overMcp(arguments, world.mcp(user)))).containsEntry("status",
+                ProposeAnnotationTool.NEEDS_SHOWING);
+
+        final List<Object> statuses = confirmedOverMcpUntilAsked(arguments, user, 2, 0);
+
+        assertThat(user.shown()).as("a form asked within 2 calls of confirm=true with nothing changed; the "
+                                    + "statuses were %s", statuses).isNotEmpty();
+    }
+
+    @Test
+    void aClientPausingPastTheWindowIsShownTheSummaryAgainOnlyOnce() {
+        // Over /mcp, the client may take longer than the window between calls. A summary shown long ago is shown
+        // again first (theFormAsksOnlyAboutTheSummaryLatelyShown), but the summary just shown again is the latest
+        // thing in the chat: the form follows on the next call.
+        world.annotation(3L, "Case", AnnotationWorld.OPEN);
+        final String arguments = "{\"annotation\": 3, \"comment\": \"One thing.\"}";
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of(ProposeAnnotationTool.CHANGES,
+                ProposeAnnotationTool.APPROVE));
+        json(overMcp(arguments, world.mcp(user)));
+
+        final List<Object> statuses = confirmedOverMcpUntilAsked(arguments, user, 2,
+                AnnotationProposals.SHOWN_FRESH_MS + 1_000L);
+
+        assertThat(user.shown()).as("a form asked once the summary was shown and then shown again; the statuses "
+                                    + "were %s", statuses).isNotEmpty();
+    }
+
+    @Test
     void aClientWithNoFormsChangesNothingAndIsGivenNoIdToApproveWith() {
         world.annotation(3L, "Case", AnnotationWorld.OPEN);
         final String arguments = "{\"annotation\": 3, \"comment\": \"Agreed in the chat.\", \"confirm\": true}";
@@ -392,6 +433,28 @@ class TestProposeAnnotationTool {
 
     private ToolResult call(final String arguments, final ToolCallContext context) {
         return tool.execute(new ToolCall("call-1", ProposeAnnotationTool.NAME, arguments), context);
+    }
+
+    // As Stroom's /mcp endpoint makes it: a new call id every call.
+    private ToolResult overMcp(final String arguments, final ToolCallContext context) {
+        return tool.execute(BuildToolCalls.mcpCall(ProposeAnnotationTool.NAME, arguments), context);
+    }
+
+    // confirm=true made again over /mcp, nothing changed, until a form is asked or the calls run out, the client
+    // pausing before each call: each call's status (the form's call has none of its own).
+    private List<Object> confirmedOverMcpUntilAsked(final String arguments,
+                                                    final BuildToolCalls.FormUser user,
+                                                    final int calls,
+                                                    final long pauseMs) {
+        final List<Object> statuses = new ArrayList<>();
+        for (int i = 0; i < calls && user.shown().isEmpty(); i++) {
+            now.addAndGet(pauseMs);
+            final ToolResult result = overMcp(confirmed(arguments), world.mcp(user));
+            statuses.add(result.isError()
+                    ? result.text()
+                    : BuildToolCalls.json(result.text()).get("status"));
+        }
+        return statuses;
     }
 
     private String refusal(final String arguments, final ToolCallContext context) {

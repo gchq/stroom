@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /// Calls of the build tools for their tests, as an MCP client makes them.
@@ -43,6 +44,16 @@ final class BuildToolCalls {
     /// @return A call of the tool with the arguments, as JSON.
     static ToolCall call(final String name, final String arguments) {
         return new ToolCall("1", name, arguments);
+    }
+
+    /// A call as Stroom's /mcp endpoint makes it: a new random id every call (McpTools), so a tool can never tell
+    /// that a call is the same one made again.
+    ///
+    /// @param name      The tool's name.
+    /// @param arguments The arguments, as JSON.
+    /// @return The call, with an id of its own.
+    static ToolCall mcpCall(final String name, final String arguments) {
+        return new ToolCall(UUID.randomUUID().toString(), name, arguments);
     }
 
     /// @return The context of a call from an MCP client that can't show forms, with no workspace: a call that needs

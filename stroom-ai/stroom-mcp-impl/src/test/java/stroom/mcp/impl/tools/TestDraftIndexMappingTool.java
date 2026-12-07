@@ -992,6 +992,45 @@ class TestDraftIndexMappingTool {
     }
 
     @Test
+    void aPlanShownLongAgoIsShownWholeAgainBeforeItsForm() {
+        // The intended behaviour, kept: a plan the user was shown long ago is shown whole again right before its
+        // form (as catalogue_event_types does a set, seen there in chat 169).
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        world.now.addAndGet(IndexPlans.SHOWN_FRESH_MS + 1_000L);
+        final int forms = world.asked.size();
+
+        final Map<String, Object> again = call(ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                "confirm", true), agreeing());
+
+        assertThat(again).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(again.get("table"))).startsWith("## Index fields planned for 'firewall-edge-v1'");
+        assertThat(world.asked).hasSize(forms);
+    }
+
+    @Test
+    void aClientPausingPastTheWindowIsShownThePlanAgainOnlyOnce() {
+        // Over /mcp (a new call id each call), the client may take longer than the window between calls (the agent
+        // writing the whole table out in its reply). The plan's confirm call does no slow work of its own before
+        // its freshness check, so only the client's pauses count; the plan just shown again is the latest thing in
+        // the chat, and the form follows on the next call, not needs_showing for ever.
+        draft(Map.of("convention", "ecs", "without_example", true), agreeing());
+        final int forms = world.asked.size();
+        final List<Object> statuses = new ArrayList<>();
+        for (int i = 0; i < 2 && world.asked.size() == forms; i++) {
+            world.now.addAndGet(IndexPlans.SHOWN_FRESH_MS + 1_000L);
+            final ToolResult result = world.draftTool().execute(BuildToolCalls.mcpCall(DraftIndexMappingTool.NAME,
+                    ToolJson.dumps(ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",
+                            "confirm", true))), agreeing());
+            statuses.add(result.isError()
+                    ? result.text()
+                    : BuildToolCalls.json(result.text()).get("status"));
+        }
+
+        assertThat(world.asked.size()).as("a form asked once the plan was shown and then shown again; the "
+                                          + "statuses were %s", statuses).isGreaterThan(forms);
+    }
+
+    @Test
     void withoutFormsTheAgentAsksInTheChatAndPassesTheUsersAnswer() {
         draft(Map.of("convention", "ecs", "without_example", true), agreeing());
         final Map<String, Object> confirm = ordered("backend", "elasticsearch", "index_name", "firewall-edge-v1",

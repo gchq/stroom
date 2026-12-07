@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -67,7 +68,9 @@ final class IndexingWorld {
     final ElasticIndexTemplates templates = Mockito.mock(ElasticIndexTemplates.class);
     final ElasticClusterTests clusterTests = Mockito.mock(ElasticClusterTests.class);
     final PipelineTemplates pipelineTemplates = Mockito.mock(PipelineTemplates.class);
-    final IndexingMemory memory = new IndexingMemory(processing.feeds.securityContext);
+    /// The time now, by the indexing memory's clock: still unless a test moves it on.
+    final AtomicLong now = new AtomicLong(System.currentTimeMillis());
+    final IndexingMemory memory = new IndexingMemory(processing.feeds.securityContext, now::get);
     final PipelineIndex pipelineIndex = new PipelineIndex(() -> processing.feeds.docFinder, world.documentAccess);
     final KeptMappings keptMappings = new KeptMappings(world.pipelineShapes, world.documentAccess);
     final IndexingInputs inputs = new IndexingInputs(processing.feeds.streamReader, summaries, world.pipelineShapes,

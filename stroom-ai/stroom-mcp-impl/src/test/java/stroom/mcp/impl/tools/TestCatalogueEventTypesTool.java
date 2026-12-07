@@ -70,6 +70,8 @@ class TestCatalogueEventTypesTool {
     // The PEGA chat's sample stream, and its operational records' logger.
     private static final long PEGA_STREAM = 9L;
     private static final String OPERATIONAL = "ops.Health";
+    // Longer than the 90 seconds a table shown stays in view for its form.
+    private static final long PAST_THE_WINDOW_MS = 91_000L;
 
     private final BuildWorld world = new BuildWorld();
     private final HeldSchemas heldSchemas = Mockito.mock(HeldSchemas.class);
@@ -1344,6 +1346,40 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aSlowCallStillReachesTheFormOverMcp() {
+        // Seen in external testing (2026-12-07): on a big feed each call's sample read took minutes, so every
+        // confirm=true over /mcp (a new call id each time) found its table shown longer ago than the window and
+        // showed it again: needs_showing six times in a row, the form never asked. The call's own work is no
+        // client's delay: the table it showed last is still in view.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        Mockito.when(sampleStreamTexts.read(List.of(7L))).thenAnswer(invocation -> {
+            now.addAndGet(PAST_THE_WINDOW_MS);
+            return new SampleStreamTexts.Texts(Map.of("stream 7", sample()), List.of());
+        });
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+
+        final List<Object> statuses = confirmedOverMcpUntilAsked(user, 2, 0);
+
+        assertThat(user.shown()).as("a form asked within 2 calls of confirm=true with nothing changed; the "
+                                    + "statuses were %s", statuses).isNotEmpty();
+    }
+
+    @Test
+    void aClientPausingPastTheWindowIsShownTheTableAgainOnlyOnce() {
+        // Over /mcp, the client may take longer than the window between calls (the agent writing the table out in
+        // its reply). A table shown long ago is shown again first (as aFormShownLongAfterItsTableShowsTheTableAgain
+        // First has it), but the table just shown again is the latest thing in the chat: the form follows on the
+        // next call.
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+        final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
+
+        final List<Object> statuses = confirmedOverMcpUntilAsked(user, 3, PAST_THE_WINDOW_MS);
+
+        assertThat(user.shown()).as("a form asked once the table was shown and then shown again; the statuses "
+                                    + "were %s", statuses).isNotEmpty();
+    }
+
+    @Test
     void aClientWithoutFormsConfirmsThroughNeedsReviewAndItsReviewId() {
         propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
 
@@ -2343,6 +2379,26 @@ class TestCatalogueEventTypesTool {
     private String text(final Map<String, Object> arguments, final ToolCallContext context) {
         return tool.execute(BuildToolCalls.call(CatalogueEventTypesTool.NAME, JsonUtil.writeValueAsString(arguments,
                 false)), context).text();
+    }
+
+    // confirm=true made again over /mcp (a new call id each time), nothing changed, until a form is asked or the
+    // calls run out, the client pausing between calls: each call's status (the form's call has none of its own).
+    private List<Object> confirmedOverMcpUntilAsked(final BuildToolCalls.FormUser user,
+                                                    final int calls,
+                                                    final long pauseMs) {
+        final List<Object> statuses = new ArrayList<>();
+        for (int i = 0; i < calls && user.shown().isEmpty(); i++) {
+            if (i > 0) {
+                now.addAndGet(pauseMs);
+            }
+            final String text = tool.execute(BuildToolCalls.mcpCall(CatalogueEventTypesTool.NAME,
+                    JsonUtil.writeValueAsString(Map.of("build", BUILD, "confirm", true), false)),
+                    user.context()).text();
+            statuses.add(text.startsWith("{")
+                    ? BuildToolCalls.json(text).get("status")
+                    : text);
+        }
+        return statuses;
     }
 
     private static ToolCallContext plain() {
