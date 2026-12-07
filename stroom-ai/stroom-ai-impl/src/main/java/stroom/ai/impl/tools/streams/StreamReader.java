@@ -1094,7 +1094,7 @@ public class StreamReader {
                                         final int first,
                                         final int count,
                                         final int budget) {
-        final Head head = head(streamId, part);
+        final Head head = splitHead(streamId, part);
         if (head == null) {
             return null;
         }
@@ -1124,7 +1124,7 @@ public class StreamReader {
             return null;
         }
         final Map<Long, Map<String, Object>> out = new LinkedHashMap<>();
-        final TreeSet<Long> past = new TreeSet<>();
+        final SortedSet<Long> past = new TreeSet<>();
         for (final long index : new TreeSet<>(indexes)) {
             final int first = (int) Math.min(Integer.MAX_VALUE - 1, index);
             if (head.readsThrough(first, 1)) {
@@ -1146,6 +1146,12 @@ public class StreamReader {
     /// @param part     The zero-based index of the part.
     /// @return The head split; null when it holds only one record, or can't be split.
     Head head(final long streamId, final int part) {
+        return splitHead(streamId, part);
+    }
+
+    // The head split, as head() gives it; called directly by splitRaw, so a mock calling splitRaw's real method
+    // needs only the text stubbed.
+    private Head splitHead(final long streamId, final int part) {
         final RawText raw = cachedRawText(streamId, part, MAX_SAMPLE_CHARS);
         final String text = raw.text();
         final boolean truncated = raw.truncated();
