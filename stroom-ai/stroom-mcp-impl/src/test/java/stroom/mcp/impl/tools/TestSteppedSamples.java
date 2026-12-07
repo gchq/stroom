@@ -418,8 +418,7 @@ class TestSteppedSamples {
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
         Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
-        // Every shape's first whatever the most records (decided by the user, 2026-12-07).
-        assertThat(located.getValue()).hasSize(1_200);
+        assertThat(located.getValue()).hasSize(SurveySteps.MOST_RECORDS);
         assertThat(located.getValue()).extracting(StepLocation::getMetaId).contains(2_199L);
         assertThat(stepped.said()).contains("up to three of each of 1 of the 2 event types of the build's catalogue")
                 .contains("No sample record of: Never");

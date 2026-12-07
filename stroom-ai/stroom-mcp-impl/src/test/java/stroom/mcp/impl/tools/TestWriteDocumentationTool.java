@@ -194,7 +194,7 @@ class TestWriteDocumentationTool {
 
         assertThat(asked).containsEntry("written", "created");
         assertThat(String.valueOf(asked.get(DocumentationSampling.QUESTION_KEY)))
-                .startsWith("Ask the user in the chat: \"The documentation's sample is 1,000 records, at least one")
+                .startsWith("Ask the user in the chat: \"The documentation's sample is 1,000 records: every")
                 .contains("sampling=stop|all|<records>");
         assertThat(settled).containsExactly(DocumentationSampling.Extent.STOP_HERE);
         assertThat(world.world.records().documentationSampling(BUILD)).isEmpty();
@@ -245,7 +245,7 @@ class TestWriteDocumentationTool {
         final List<DocumentationSampling.Extent> settled = new ArrayList<>();
         Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
                 .thenAnswer(invocation -> {
-                    settled.add(askers.getLast().extent(new SurveySteps.Shortfall(1_000, 4, 2_000, 1, 300,
+                    settled.add(askers.getLast().extent(new SurveySteps.Shortfall(1_000, 4, 2_000, 1, 300, 0, List.of(),
                             900, 30, 45_000_000L, true, true, 1_900)));
                     return "The generated section.";
                 });

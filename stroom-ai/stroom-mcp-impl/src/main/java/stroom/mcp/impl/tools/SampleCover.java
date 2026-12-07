@@ -441,8 +441,9 @@ final class SampleCover {
             return said;
         }
 
-        // A shape named by its signature (its key's last line), cut short past NAME_CHARS.
-        private static String nameOf(final String key) {
+        /// @param key A shape's key (state, feed and signature).
+        /// @return It named by its signature (the key's last line), cut short past [SampleCover#NAME_CHARS].
+        static String nameOf(final String key) {
             final String signature = key.substring(key.lastIndexOf('\n') + 1);
             return signature.length() > NAME_CHARS
                     ? signature.substring(0, NAME_CHARS) + "..."

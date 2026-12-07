@@ -9405,13 +9405,15 @@ tool generates two sections in it and keeps the version control:
   catch-all takes, then one of each shape not yet held; round 2 a second of each event type, then of each shape;
   round 3 a third (the survey keeps at most three locations a shape). In each round a record in a stream already
   taken comes first, else the stream the cover picked first, else (round 1 only) its own first location. Every event
-  type and shape has its first record whatever the limits (as before the rounds). The second and third rounds stop
-  at the reading budget (no stream captured past it: the cover's streams are within it, another is taken only while
+  type has its first record whatever the limits (event types are few); the shapes have their firsts rarest first (the
+  fewest records in the survey first, ties in the survey's order) up to the most records, whatever the budget. The
+  second and third rounds stop at the reading budget (no stream captured past it: the cover's streams are within it, another is taken only while
   it still fits) or at the most records (`SurveySteps.MOST_RECORDS`, 1,000), whichever comes first. Where they stop
   before every event type and shape has three records (or every record the survey kept of it), the user is asked
-  once for the build, in a short form (`DocumentationSampling`), only ever about seconds and thirds: "The
-  documentation's sample is N records, at least one of every event type and kind of record; M kinds of record have
-  fewer than three. Going on needs about R more records from S more streams (about X MB, an estimated T min)." with "Continue sampling?": Stop here (the default), Continue until all have
+  once for the build, in a short form (`DocumentationSampling`): "The documentation's sample is N records: every event
+  type has at least one; K kinds of record have none and M kinds of record have fewer than three. Going on needs
+  about R more records from S more streams (about X MB, an estimated T min)." (with none left out: "every event type
+  and kind of record has at least one; M ... have fewer than three") with "Continue sampling?": Stop here (the default), Continue until all have
   three, or Continue up to a number of records (typed). Going on drops the budget, and the most records too, or
   takes the number typed. The estimate, from costs measured on e2e data, is 100 ms a stream captured plus 6.5 s a MB
   of its Raw Size (`SurveySteps.CAPTURE_MS`, `CAPTURE_MS_PER_MB`), and 50 ms a record stepped (`RECORD_MS`). The answer is kept in the build's record
@@ -9428,8 +9430,9 @@ tool generates two sections in it and keeps the version control:
   sample (the sample as survey_feed kept it, e.g. `the 24 hours to ..., 1,000 streams`; else the streams surveyed),
   from K of its streams[, then those streams' first records, up to 300 in all]." then what they cover: "Every event
   type and kind of record has three records, or every one the survey kept of it." or "Stopped at the reading budget
-  (25 MB) [and the most records stepped (1,000)]: 12 event types and 2,300 kinds of record have fewer than three
-  records (every one has at least one).", with the user's choice
+  (25 MB) [and the most records stepped (1,000)]: every event type has at least one; 40 kinds of record have none
+  and 2,300 kinds of record have fewer than three. No record of: a, b, c, d, e and 35 more." (the kinds with none
+  named by signature, the first five), with the user's choice
   to go on where they made one ("The user chose to go on up to 3,000 records."), naming
   an event type none of the examples judged is recognised as: "No sample record of: X (none of the survey's
   examples read is recognised as it, so its rules show no sample record here)." Without survey locations it steps

@@ -58,7 +58,7 @@ class TestSurveySteps {
     }
 
     @Test
-    void theMostRecordsLimitsOnlySecondsAndThirds() {
+    void theMostRecordsLimitsTheShapesFirstsAndTheirSecondsAndThirds() {
         final Map<String, Object> shapes = new LinkedHashMap<>();
         for (int i = 0; i < 10; i++) {
             shapes.put("s" + i, shape(List.of(), List.of(location(100 + i, 0, 0), location(100 + i, 0, 1))));
@@ -69,16 +69,17 @@ class TestSurveySteps {
         assertThat(some.locations().stream().map(StepLocation::getMetaId).distinct()).hasSize(10);
         assertThat(some.shapesStepped()).isEqualTo(10);
 
-        // Every shape's first whatever the most (decided by the user, 2026-12-07); no second past it.
+        // The shapes' firsts up to the most (decided by the user, 2026-12-07); those left out named.
         final SurveySteps.Plan fewer = SurveySteps.of(List.of(state(shapes)), null, 4, null);
-        assertThat(fewer.locations()).hasSize(10);
-        assertThat(fewer.shapesStepped()).isEqualTo(10);
-        assertThat(fewer.said()).contains("up to three of each of the 10 kinds of record")
-                .contains("Stopped at the most records stepped (4): 10 kinds of record have fewer than three "
-                          + "records (every one has at least one).");
+        assertThat(fewer.locations()).hasSize(4);
+        assertThat(fewer.shapesStepped()).isEqualTo(4);
+        assertThat(fewer.said()).contains("up to three of each of 4 of the 10 kinds of record")
+                .contains("Stopped at the most records stepped (4): 6 kinds of record have none and 4 kinds of "
+                          + "record have fewer than three. No record of: s4, s5, s6, s7, s8 and 1 more.");
         assertThat(fewer.shortfall().most()).isTrue();
         assertThat(fewer.shortfall().budget()).isFalse();
-        assertThat(fewer.shortfall().moreRecords()).isEqualTo(10);
+        assertThat(fewer.shortfall().shapesNone()).isEqualTo(6);
+        assertThat(fewer.shortfall().moreRecords()).isEqualTo(16);
     }
 
     @Test
@@ -179,8 +180,8 @@ class TestSurveySteps {
         assertThat(shortfall.moreRecords()).isEqualTo(30);
         assertThat(shortfall.moreStreams()).isEqualTo(30);
         assertThat(shortfall.moreBytes()).isEqualTo(300);
-        assertThat(plan.said()).contains("Stopped at the reading budget (0 MB): 30 kinds of record have fewer than "
-                                         + "three records (every one has at least one).");
+        assertThat(plan.said()).contains("Stopped at the reading budget (0 MB): every kind of record has at least "
+                                         + "one; 30 kinds of record have fewer than three.");
         assertThat(plan.share()).isZero();
     }
 
@@ -197,6 +198,34 @@ class TestSurveySteps {
 
         assertThat(plan.locations()).extracting(TestSurveySteps::key).containsExactly("1:0:0", "2:0:0");
         assertThat(plan.shortfall()).isNull();
+    }
+
+    @Test
+    void pastTheMostRecordsEveryEventTypeHasItsFirstAndTheRarestKindsTheirsAndTheRestAreNamed() {
+        // Decided by the user (2026-12-07): event types are few, so each has its first whatever the limits; the kinds
+        // of record their firsts rarest first up to the most records.
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        final long[] counts = {50, 1, 30, 2, 40, 3};
+        for (int i = 0; i < counts.length; i++) {
+            final Map<String, Object> shape = shape(List.of(location(100 + i, 0, 0)), List.of());
+            shape.put("count", counts[i]);
+            shapes.put("s" + i, shape);
+        }
+        final SurveyEventTypes.Typed typed = typed(Map.of("Common", List.of(example("s0", 100, 0, 0)), "Other",
+                List.of(example("s4", 104, 0, 0))), List.of());
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, 3, null, typed);
+
+        // Both event types (s0, s4) past the most, then the rarest kind (s1, 1 record): s3, s5 and s2 left out.
+        assertThat(plan.locations()).extracting(TestSurveySteps::key)
+                .containsExactly("100:0:0", "101:0:0", "104:0:0");
+        assertThat(plan.typesStepped()).isEqualTo(2);
+        final SurveySteps.Shortfall shortfall = plan.shortfall();
+        assertThat(shortfall.shapesNone()).isEqualTo(3);
+        assertThat(shortfall.summary()).startsWith("The documentation's sample is 3 records: every event type has "
+                                                   + "at least one; 3 kinds of record have none. Going on needs "
+                                                   + "about 3 more records from 3 more streams");
+        assertThat(plan.said()).contains("No record of: s2, s3, s5.");
     }
 
     @Test
@@ -271,8 +300,7 @@ class TestSurveySteps {
 
         final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, 300, null, typed);
 
-        // Every shape's first whatever the most records.
-        assertThat(plan.locations()).hasSize(400);
+        assertThat(plan.locations()).hasSize(300);
         assertThat(plan.locations()).extracting(TestSurveySteps::key).contains("1000:0:0", "1399:0:0");
         assertThat(plan.typesStepped()).isEqualTo(2);
         assertThat(plan.missing()).isEmpty();
@@ -316,9 +344,8 @@ class TestSurveySteps {
         final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, 2, null, typed(Map.of("T",
                 List.of(example("s3", 103, 0, 0))), List.of(example("s4", 104, 0, 0))));
 
-        // The event type's, then the catch-all's; every shape's first whatever the most.
-        assertThat(plan.locations()).extracting(TestSurveySteps::key).containsExactly("100:0:0", "101:0:0",
-                "102:0:0", "103:0:0", "104:0:0");
+        // The event type's, then the catch-all's, whatever the most; no shape's first past it.
+        assertThat(plan.locations()).extracting(TestSurveySteps::key).containsExactly("103:0:0", "104:0:0");
     }
 
     @Test
@@ -382,8 +409,8 @@ class TestSurveySteps {
         assertThat(plan.locations()).hasSize(5);
         final SurveySteps.Shortfall shortfall = plan.shortfall();
         assertThat(shortfall.most()).isTrue();
-        assertThat(shortfall.summary()).isEqualTo("The documentation's sample is 5 records, at least one of every "
-                                                  + "kind of record; 4 kinds of record have fewer than three. Going "
+        assertThat(shortfall.summary()).isEqualTo("The documentation's sample is 5 records: every kind of record "
+                                                  + "has at least one; 4 kinds of record have fewer than three. Going "
                                                   + "on needs about 7 more records from 4 more streams (about 8 MB, "
                                                   + "an estimated 1 min).");
         assertThat(shortfall.question()).endsWith(" Continue sampling?");
