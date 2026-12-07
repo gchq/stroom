@@ -127,6 +127,31 @@ class TestCatalogueStartFromExisting {
                 ExistingTranslations.EXISTING);
     }
 
+    // Eval case 109 on Haiku (2026-12-08): the agent's first call was confirm=true (start_from=in_place, which a
+    // form session doesn't take); the start question was skipped, an empty catalogue confirmed and the pipeline
+    // never described. Decided by the user 2026-12-08: the start question comes first on every call.
+    @Test
+    void aConfirmOrProposalsBeforeTheStartChoiceAsksItFirstAndSetsThemAside() {
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
+                CatalogueEventTypesTool.START_EXISTING));
+        final Map<String, Object> confirmed = call(Map.of("build", BUILD, "confirm", true, "start_from",
+                "in_place"), user.context());
+
+        assertThat(String.join("\n", user.shown())).contains(CatalogueEventTypesTool.START_QUESTION);
+        assertThat(confirmed).containsEntry("status", "start_from_existing");
+        assertThat(String.valueOf(confirmed.get("set_aside"))).contains("confirm=true", "set aside");
+        assertThat(world.records().startFrom(BUILD).orElseThrow()).containsEntry("choice",
+                ExistingTranslations.EXISTING);
+    }
+
+    @Test
+    void proposalsBeforeTheStartChoiceAreSetAsideWhileItIsAsked() {
+        final Map<String, Object> proposed = call(Map.of("build", BUILD, "proposals", List.of(Map.of("op", "add",
+                "type_id", "Logon-User"))), BuildToolCalls.context());
+        assertThat(proposed).containsEntry("status", "needs_choice");
+        assertThat(String.valueOf(proposed.get("set_aside"))).contains("proposals", "set aside");
+    }
+
     @Test
     void anAnswerThatIsNeitherRouteIsRefused() {
         assertThat(text(Map.of("build", BUILD, "start_from", "maybe"), BuildToolCalls.context()))

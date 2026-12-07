@@ -638,7 +638,7 @@ class TestCatalogueEventTypesTool {
                 user(McpAnswers.ACCEPT).context());
         assertThat(shown).containsEntry("status", "needs_showing");
         // The low one is worth a look, so no table by action: only the rows worth a look.
-        assertThat(String.valueOf(shown.get("table"))).contains("**Worth a look** (1 event type):")
+        assertThat(String.valueOf(shown.get("table"))).contains("**Worth a look** (1 low-confidence event type):")
                 .contains("| Delete | `Delete-Records` Delete Records |").doesNotContain("could_type", "orders");
     }
 
@@ -866,6 +866,35 @@ class TestCatalogueEventTypesTool {
         final Catalogue kept = SourceNotes.catalogue(notes());
         assertThat(kept.eventType("Authenticate-Other").confirmed()).isFalse();
         assertThat(kept.eventType("Authenticate-Other").timelineRoleFrom()).isEqualTo("proposed");
+    }
+
+    // Eval case 109 on Haiku (2026-12-08): the agent marked roles as the user's (role_said_by_user) after the user
+    // had accepted the set's roles, one overriding the schema's Logon role. Decided by the user 2026-12-08: the
+    // mark is taken only while the user's latest answer on the set is "Change them".
+    @Test
+    void aRoleIsTakenAsTheUsersOnlyAfterTheyChoseToChangeTheRoles() {
+        proposeSwitchWithFocus();
+        final Map<String, Object> logonAsSession = Map.of("op", "change", "type_id", "Authenticate-Logon",
+                "timeline_role", "period_start", "timeline_period", "remote_session", "role_said_by_user", true);
+
+        final Map<String, Object> unasked = propose(List.of(logonAsSession));
+
+        assertThat(String.valueOf(unasked.get("refused"))).contains("role_said_by_user is for a role the user asked "
+                                                                   + "for", "Change them");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").timelineRoleFrom())
+                .isEqualTo("schema");
+
+        // They choose to change the roles, saying the logon starts a remote session: the agent's mark is taken.
+        final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Change them", "amendments",
+                "The logon starts a remote session"));
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        final Map<String, Object> asked = propose(List.of(logonAsSession));
+
+        assertThat(asked).containsEntry("recorded", true);
+        final Catalogue kept = SourceNotes.catalogue(notes());
+        assertThat(kept.eventType("Authenticate-Logon").timelineRole()).isEqualTo("period_start");
+        assertThat(kept.eventType("Authenticate-Logon").timelineRoleFrom()).isEqualTo("proposed");
     }
 
     @Test

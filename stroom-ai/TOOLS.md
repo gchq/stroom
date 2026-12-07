@@ -6263,8 +6263,9 @@ every low in one, a confidence with none passed over, then the catch-all. Each s
 header without a count, "**High-confidence event types**" (a medium or low set: "**Event types the agent isn't sure
 of**"), over a table `| Action | Event type | Records | Recognised by |` (TypeId and title; recognised by in words, cut
 at 80 characters), sorted by action, then event type, at most 5 an action, then `and N more` with their records
-(decided by the user 2026-12-07; the header and table left out where every event type is worth a look); then the event
-types worth a look in a table of the same columns plus `Worth a look because`, up to 10 rows, the rest counted
+(decided by the user 2026-12-07; the table left out where every event type is worth a look, the header always kept,
+2026-12-08); then the event types worth a look, headed "**Worth a look** (N medium-confidence event types):" (the
+set's confidence, 2026-12-08), in a table of the same columns plus `Worth a look because`, up to 10 rows, the rest counted
 (decided by the user 2026-11-20); no Translated as column (2026-12-07). Worth a look: those changed since the user last saw the set, whoever changed
 them (`changed since shown: title, recognised by`, decided by the user 2026-11-20, so the user can check their
 amendment landed; those removed are named, `Removed since shown:`), no record in the sample, no action
@@ -6440,7 +6441,9 @@ The answer is kept in the build record (`start_from`: `choice`, `pipeline`, `at`
 starting from it, the result is `status: start_from_existing` with the plan's `next` (`copy_pipeline`), else the
 evidence is listed as usual. Without a form: `status: needs_choice`, `existing` and `routes` naming both, for the
 agent to ask in the chat, the answer passed back as `start_from=existing|draft` (taken only where no form can ask,
-`Consent.takesChatAnswer`; anything else refused). Seen in chat 192: an existing promoted pipeline translated the
+`Consent.takesChatAnswer`; anything else refused). Asked first on every call but `explain=` (2026-12-08; eval case
+109 on Haiku: a first call of `confirm=true` skipped it): proposals or `confirm=true` sent before the answer are set
+aside, said in `set_aside`. Seen in chat 192: an existing promoted pipeline translated the
 build's source types, the plan routed to drafting from scratch, and the agent spent about ten calls copying the old
 catalogue by hand. Once started from it, every set's summary (and the listing's `origin`) begins "N event types from
 'X', the existing pipeline this build started from (read back from its XSLT)."
@@ -6511,7 +6514,8 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   role (2026-12-08) naming at most 3 event types alphabetically then "and N more" (each type's role is in the last
   column of its source notes row, "(proposed)" after the agent's), `none proposed` last. A proposal giving
   `timeline_role` to a type the schema settles is refused, naming the schema's role, unless sent with
-  `role_said_by_user: true` (the user asked for that role; not kept). Where
+  `role_said_by_user: true` (the user asked for that role; not kept), taken only while the user's latest answer on
+  the set is "Change them" (`amended.roles_change` in the confirmation's marks; else withheld, 2026-12-08). Where
   some are proposed, the set's form asks too (`Consent.Request.withQuestion`): "Timeline roles for the event types
   above?" with "Accept the proposed roles" (made `given`; the default) / "Leave them for the timeline to decide"
   (cleared) / "Change them" (the user's words in the amendments box go back as amendments; with none, the agent is

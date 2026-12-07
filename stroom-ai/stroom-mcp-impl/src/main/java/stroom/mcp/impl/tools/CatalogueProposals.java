@@ -521,8 +521,7 @@ final class CatalogueProposals {
     // (decided by the user 2026-12-08, eval case 109: the agent's proposals displaced vpn-login's and vpn-logout's
     // roles); why, or null. The user's marker is taken out either way.
     private static String rolesAsProposed(final Map<String, Object> json) {
-        final boolean saidByUser = Boolean.TRUE.equals(json.get(ROLE_SAID_BY_USER))
-                                   || "true".equalsIgnoreCase(String.valueOf(json.get(ROLE_SAID_BY_USER)));
+        final boolean saidByUser = roleSaidByUser(json);
         json.remove(ROLE_SAID_BY_USER);
         if (json.get(EventType.TIMELINE_ROLE) == null) {
             json.remove(EventType.TIMELINE_ROLE_FROM);
@@ -545,6 +544,13 @@ final class CatalogueProposals {
         }
         json.put(EventType.TIMELINE_ROLE_FROM, TimelineRoles.FROM_PROPOSED);
         return null;
+    }
+
+    /// @param proposal A proposal.
+    /// @return True if it marks its timeline role as the one the user asked for ([#ROLE_SAID_BY_USER]).
+    static boolean roleSaidByUser(final Map<?, ?> proposal) {
+        final Object said = proposal.get(ROLE_SAID_BY_USER);
+        return Boolean.TRUE.equals(said) || "true".equalsIgnoreCase(String.valueOf(said));
     }
 
     // A drop is the user's word: its basis the user's.

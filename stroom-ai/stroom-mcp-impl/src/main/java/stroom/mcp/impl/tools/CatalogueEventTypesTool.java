@@ -173,6 +173,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String ROLES_ACCEPT = "accept";
     private static final String ROLES_LEAVE = "leave";
     private static final String START_FROM_ARG = "start_from";
+    private static final String SET_ASIDE = "set_aside";
+    private static final String ROLES_CHANGE = "roles_change";
     /// The question put to the user when a pipeline already translates what the build is to.
     static final String START_QUESTION = "How should this build start?";
     /// The choice of starting from the existing pipeline.
@@ -563,10 +565,16 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             throw new ToolRefusal(EXPLAIN_ARG + "= changes nothing, so it is given alone, without proposals or "
                                   + "confirm: explain first, answer the user in the chat, then call again.");
         }
-        if (explain.isEmpty() && proposals.isEmpty() && !isTrue(argsMap(call).get(CONFIRM_ARG))) {
+        if (explain.isEmpty()) {
+            // How the build starts is asked first, whatever the call (decided by the user 2026-12-08; seen in eval
+            // case 109 on Haiku: a first call of confirm=true skipped it and confirmed an empty catalogue); what was
+            // sent with it is set aside, and said so.
             final Optional<Map<String, Object>> asked = startChoice(calling);
             if (asked.isPresent()) {
-                return asked.get();
+                final Map<String, Object> out = asked.get();
+                setAside(proposals, isTrue(argsMap(call).get(CONFIRM_ARG))).ifPresent(said -> out.put(SET_ASIDE,
+                        said));
+                return out;
             }
         }
         // Started from an existing pipeline: its catalogue is read back with the copy's XSLT, so nothing is listed,
@@ -713,6 +721,21 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                          + "against the sample and puts it to the user.");
         plan.nextStep(calling.build(), null).ifPresent(next -> result.put("next", next));
         return Optional.of(result);
+    }
+
+    // What a call sent before the user chose how the build starts, set aside, said; empty where it sent nothing.
+    private static Optional<String> setAside(final List<Map<?, ?>> proposals, final boolean confirm) {
+        final List<String> sent = new ArrayList<>();
+        if (!proposals.isEmpty()) {
+            sent.add("proposals");
+        }
+        if (confirm) {
+            sent.add(CONFIRM_ARG + "=true");
+        }
+        return sent.isEmpty()
+                ? Optional.empty()
+                : Optional.of(String.join(" and ", sent) + " set aside: how the build starts is asked first. "
+                              + "Follow this result; the catalogue then comes from the route chosen.");
     }
 
     // The user's answer in the chat to how the build starts, as the form's choice.
@@ -1188,8 +1211,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // Each proposal is recorded on its own merits (decided by the user 2026-12-03; seen in a PEGA chat: four event
         // types refused six times over for the drop rule sent with them): one whose event type the check finds a
         // problem in is refused by its TypeId, and the rest are checked again without it, until none brings one.
-        final Map<Integer, List<String>> withheld = new LinkedHashMap<>();
-        final Attempt first = attempt(calling, proposals, read, before, Set.of());
+        final Map<Integer, List<String>> withheld = new LinkedHashMap<>(unaskedRoles(calling, proposals));
+        final Attempt first = attempt(calling, proposals, read, before, Set.copyOf(withheld.keySet()));
         Attempt attempt = first;
         for (int round = 0; round < proposals.size() && !attempt.brought().isEmpty(); round++) {
             final Map<Integer, List<String>> bringing = attempt.byProposal();
@@ -1358,8 +1381,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // action element's meaning), the problems a proposal's event type brings withholding it.
     private StaticRefusals staticallyRefused(final Calling calling, final List<Map<?, ?>> proposals) {
         final EventSchema schema = notes.schemaOrNull(calling.context(), calling.build());
-        final CatalogueProposals.Applied applied = CatalogueProposals.apply(calling.catalogue(), proposals, Set.of(),
-                GroupCatalogues.others(calling.notesNow()), documentationKept(calling.notesNow()));
+        final Map<Integer, List<String>> unasked = unaskedRoles(calling, proposals);
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(calling.catalogue(), proposals,
+                Set.copyOf(unasked.keySet()), GroupCatalogues.others(calling.notesNow()),
+                documentationKept(calling.notesNow()));
         final Set<String> before = new LinkedHashSet<>();
         CatalogueValidation.problems(withLeaves(calling.catalogue(), schema), schema)
                 .forEach(problem -> before.add(said(problem)));
@@ -1367,7 +1392,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         applied.catalogue(), schema), schema).stream()
                 .filter(problem -> !before.contains(said(problem)))
                 .toList();
-        final Map<Integer, List<String>> withheld = new LinkedHashMap<>();
+        final Map<Integer, List<String>> withheld = new LinkedHashMap<>(unasked);
         for (final CatalogueValidation.Problem problem : brought) {
             applied.typeIds().forEach((index, typeId) -> {
                 if (typeId != null && typeId.equalsIgnoreCase(problem.typeId())) {
@@ -1376,6 +1401,30 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             });
         }
         return new StaticRefusals(applied, withheld);
+    }
+
+    // The proposals marking a timeline role as the user's (role_said_by_user) while their latest answer on the set
+    // isn't "Change them" (decided by the user 2026-12-08; seen in eval case 109 on Haiku: sent after the user had
+    // accepted the roles, one overriding the schema's Logon role), withheld with why.
+    private static Map<Integer, List<String>> unaskedRoles(final Calling calling, final List<Map<?, ?>> proposals) {
+        final Map<Integer, List<String>> out = new LinkedHashMap<>();
+        if (rolesChangeAsked(confirming(calling.notesNow()))) {
+            return out;
+        }
+        for (int i = 0; i < proposals.size(); i++) {
+            if (CatalogueProposals.roleSaidByUser(proposals.get(i))) {
+                out.put(i, List.of(CatalogueProposals.ROLE_SAID_BY_USER + " is for a role the user asked for, "
+                                   + "having answered the set's timeline roles question '" + CHANGE_ROLES + "'; "
+                                   + "they haven't: send it without " + CatalogueProposals.ROLE_SAID_BY_USER
+                                   + " (a role the schema settles is then refused)"));
+            }
+        }
+        return out;
+    }
+
+    // Whether the user's latest answer on the set chose to change the timeline roles.
+    private static boolean rolesChangeAsked(final Map<String, Object> confirming) {
+        return Boolean.TRUE.equals(JsonValues.mapOrEmpty(confirming.get(AMENDED)).get(ROLES_CHANGE));
     }
 
     // Every proposal refused with no records read: nothing recorded, each refusal said, and what to send again.
@@ -1859,7 +1908,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 if (!catchAll) {
                     // Called again with nothing sent: what the user wrote is said again, as when they wrote it, not
                     // refused (seen in eval case 150: refused, the agent fell back on asking the user itself).
-                    return amendedSet(calling, catalogue, set, digest, confirming, amendments);
+                    return amendedSet(calling, catalogue, set, digest, confirming, amendments,
+                            rolesChangeAsked(confirming));
                 }
                 throw new ToolRefusal("The user wrote in this set's form: \"" + amendments + "\". If it asks "
                                       + "for changes, send them first, as proposals (op: change, or add and remove), "
@@ -1945,18 +1995,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (amended != null && NullSafe.isNonBlankString(amended.theirs())
                 && !amended.theirs().strip().equalsIgnoreCase(accept) && !Consent.acceptsAsIs(amended.theirs())) {
                 return amendedSet(calling, catalogue, set, digest, confirming, amended.theirs().strip()
-                                                                               + rolesSaid(roles));
+                                                                               + rolesSaid(roles),
+                        CHANGE_ROLES.equals(roles));
             }
             if (rolesAsked && roles == null) {
                 // No default (decided by the user 2026-12-07): a form answered without the roles question (a client
                 // not keeping to its required fields) accepts nothing for them.
                 return amendedSet(calling, catalogue, set, digest, confirming, "They didn't answer the timeline roles "
-                                                                               + "question: ask them");
+                                                                               + "question: ask them", false);
             }
             if (CHANGE_ROLES.equals(roles)) {
                 // Their changes to the roles, as amendments: in their words where they wrote any, else to ask.
                 return amendedSet(calling, catalogue, set, digest, confirming, "Change the proposed timeline roles"
-                                                                               + " (they didn't say how: ask them)");
+                                                                               + " (they didn't say how: ask them)",
+                        true);
             }
             now = TimelineRoles.answered(catalogue, typeIds(set), !LEAVE_ROLES.equals(roles))
                     .confirmedByUser(typeIds(set));
@@ -2323,13 +2375,19 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                            final List<EventType> set,
                                            final String digest,
                                            final Map<String, Object> confirming,
-                                           final String amendments) {
+                                           final String amendments,
+                                           final boolean rolesChange) {
         // The set put to them again once the amendments are proposed (shown again then), what changed so far kept.
         final Map<String, Object> marks = new LinkedHashMap<>(confirming);
         marks.remove(SHOWN);
         final Map<String, Object> amended = new LinkedHashMap<>();
         amended.put(DIGEST, digest);
         amended.put(AMENDMENTS, amendments);
+        if (rolesChange) {
+            // They chose to change the timeline roles: a role the schema settles may be proposed as theirs
+            // (role_said_by_user), until the set is answered otherwise (decided by the user 2026-12-08).
+            amended.put(ROLES_CHANGE, true);
+        }
         marks.put(AMENDED, amended);
         notes.recordCatalogue(calling.context(), calling.build(), calling.source(), catalogue, marks);
         final Map<String, Object> result = new LinkedHashMap<>();

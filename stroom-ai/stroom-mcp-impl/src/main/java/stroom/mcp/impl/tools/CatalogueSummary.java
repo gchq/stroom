@@ -139,11 +139,15 @@ final class CatalogueSummary {
         lines.add("Each event type, row by row, is in the source notes " + notesDoc + "; ask about any of them in "
                   + "the chat.");
         lines.add("");
-        if (!rest.isEmpty()) {
+        if (!types.isEmpty()) {
+            // The set's confidence heads it always, its table by action or not (decided by the user 2026-12-08:
+            // chat 218's medium set, every one worth a look, showed only Worth a look, its confidence unsaid).
             lines.add("**" + (doubtful
                     ? "Event types the agent isn't sure of"
                     : capitalised(confidence) + "-confidence event types") + "**");
             lines.add("");
+        }
+        if (!rest.isEmpty()) {
             // A table by action, each event type a row of its own, sorted by action, then event type,
             // alphabetically (decided by the user 2026-12-07).
             lines.add(BY_ACTION_HEADER);
@@ -173,7 +177,9 @@ final class CatalogueSummary {
                       + "element, with a description of its own.");
             return String.join("\n", lines);
         }
-        lines.add("**Worth a look** (" + unusual.size() + " event type" + plural(unusual.size()) + "):");
+        // Their confidence in the count too (decided by the user 2026-12-08).
+        lines.add("**Worth a look** (" + unusual.size() + " " + confidence.toLowerCase(Locale.ROOT)
+                  + "-confidence event type" + plural(unusual.size()) + "):");
         lines.add("");
         lines.add(UNUSUAL_HEADER);
         lines.add("| --- | --- | --- | --- | --- |");
