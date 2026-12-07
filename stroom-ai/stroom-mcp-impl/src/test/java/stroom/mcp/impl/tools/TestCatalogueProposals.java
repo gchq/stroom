@@ -344,6 +344,51 @@ class TestCatalogueProposals {
         assertThat(CatalogueProposals.apply(empty, List.of(proposal), Set.of(), List.of(), false).refused()).isEmpty();
     }
 
+    // Eval case 109 on Haiku (2026-12-08): the agent proposed roles for vpn-login and vpn-logout, which the
+    // schema's table settles (Authenticate Logon and Logoff); each proposal displaced the schema's role, and the
+    // user's Accept replaced it. Decided by the user 2026-12-08: refused, unless the user asked for that role.
+    @Test
+    void aRoleProposedForAnEventTypeTheSchemaSettlesIsRefusedUnlessTheUserAskedForIt() {
+        final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
+        final Map<String, Object> logon = new LinkedHashMap<>();
+        logon.put("op", "add");
+        logon.put("type_id", "Logon-Vpn");
+        logon.put("title", "VPN sign-in");
+        logon.put("description", "A user signed in to the VPN.");
+        logon.put("event_detail", "Authenticate");
+        logon.put("action", "Logon");
+        logon.put("recognised_by", List.of(way("login")));
+        logon.put("basis", "agent_knowledge");
+        logon.put("confidence", "high");
+        final Catalogue catalogue = CatalogueProposals.apply(empty, List.of(logon)).catalogue();
+        final Map<String, Object> proposal = new LinkedHashMap<>(Map.of("op", "change", "type_id", "Logon-Vpn",
+                "timeline_role", "period_start", "timeline_period", "remote_session"));
+
+        final CatalogueProposals.Applied refused = CatalogueProposals.apply(catalogue, List.of(proposal));
+
+        assertThat(refused.refused()).singleElement().satisfies(one -> assertThat(one.why())
+                .contains("the schema settles its timeline role (Authenticate Logon: user active from here)")
+                .contains("role_said_by_user: true"));
+        assertThat(refused.catalogue().eventType("Logon-Vpn").timelineRole()).isNull();
+
+        // The user asked for it: proposed, for them to accept in the set's form; the marker itself not kept.
+        proposal.put("role_said_by_user", true);
+        final CatalogueProposals.Applied asked = CatalogueProposals.apply(catalogue, List.of(proposal));
+        assertThat(asked.refused()).isEmpty();
+        final EventType kept = asked.catalogue().eventType("Logon-Vpn");
+        assertThat(kept.timelineRole()).isEqualTo("period_start");
+        assertThat(kept.timelineRoleFrom()).isEqualTo("proposed");
+        assertThat(kept.toJson()).doesNotContainKey("role_said_by_user");
+
+        // An add giving a role the schema settles is refused alike.
+        final Map<String, Object> added = new LinkedHashMap<>(logon);
+        added.put("type_id", "Logoff-Vpn");
+        added.put("action", "Logoff");
+        added.put("timeline_role", "ignore");
+        assertThat(CatalogueProposals.apply(catalogue, List.of(added)).refused()).singleElement()
+                .satisfies(one -> assertThat(one.why()).contains("Authenticate Logoff: user idle from here"));
+    }
+
     // A catalogue of one Send-Email event type with the placements and kept_as_data given.
     private static Catalogue sendType(final List<Map<String, Object>> placements, final Map<String, String> kept) {
         final Map<String, Object> type = new LinkedHashMap<>();

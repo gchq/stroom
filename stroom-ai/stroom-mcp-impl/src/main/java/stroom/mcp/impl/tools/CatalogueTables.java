@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Placement;
+import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.catalogue.Way;
 import stroom.ai.impl.tools.generation.Condition;
 import stroom.util.shared.NullSafe;
@@ -40,8 +41,8 @@ final class CatalogueTables {
     static final String SET_HEADER = "| Event type | Recognised by | Records | Translated as |";
     /// The source notes' table of the catalogue.
     static final String NOTES_HEADER = "| Event type | What happened | Recognised by | Records | Translated as | "
-                                       + "Status |";
-    private static final String NOTES_SEPARATOR = "| --- | --- | --- | --- | --- | --- |";
+                                       + "Status | Timeline role |";
+    private static final String NOTES_SEPARATOR = "| --- | --- | --- | --- | --- | --- | --- |";
     /// The catch-all's row's TypeId (the uncatalogued records' events).
     static final String UNKNOWN = "Unknown";
     /// The key the uncatalogued records the catch-all writes are kept under in the notes' records ([#recordsOf]):
@@ -76,7 +77,8 @@ final class CatalogueTables {
     /// element (the drop rules one of their own, "Drop rules (not translated)"), as the chat's summaries group them
     /// and in their order, each a table of its event types (TypeId and title, what happened, how a record is
     /// recognised in words, records, what it is translated as (decided by the
-    /// user 2026-11-20), and the status in short words), then the
+    /// user 2026-11-20), the status in short words, and the timeline role in plain words, marked where proposed
+    /// (decided by the user 2026-12-08)), then the
     /// uncatalogued records in a section of their own. It holds every event type, so the chat need show only a
     /// summary of a large set. Descriptions are never cut.
     ///
@@ -108,7 +110,7 @@ final class CatalogueTables {
                         : type.description()) + " | " + cell(recognisedBy(type)) + " | "
                           + recordsKept(records.get(type.typeId())) + " | " + cell(translatedAs(type)
                                                                                   + placedAs(type)) + " | "
-                          + cell(status(type)) + " |");
+                          + cell(status(type)) + " | " + cell(timelineRole(type)) + " |");
             }
             lines.add("");
         }
@@ -121,7 +123,7 @@ final class CatalogueTables {
                 ? "confirmed by the user" + (catchAll.allowUnknown() == null
                         ? ""
                         : ": " + catchAll.allowUnknown())
-                : "proposed") + " |");
+                : "proposed") + " | - |");
         lines.add("");
         return lines;
     }
@@ -155,6 +157,19 @@ final class CatalogueTables {
         return own == null || NullSafe.isBlankString(own.eventDetail())
                 ? "Unknown events"
                 : cell(own.typeId() + " events (" + own.eventDetail() + ")");
+    }
+
+    // An event type's timeline role in the plain words the set's roles table says it, marked where it is the
+    // agent's proposal (decided by the user 2026-12-08: that table names at most three event types a role); "-" for
+    // none, as for a drop rule.
+    private static String timelineRole(final EventType type) {
+        final EventType settled = TimelineRoles.settled(type);
+        if (settled.drop() || settled.timelineRole() == null) {
+            return "-";
+        }
+        return TimelineRoles.plain(settled) + (TimelineRoles.FROM_PROPOSED.equals(settled.timelineRoleFrom())
+                ? " (proposed)"
+                : "");
     }
 
     // An event type's status in short words: confirmed or proposed, its confidence, where it came from.

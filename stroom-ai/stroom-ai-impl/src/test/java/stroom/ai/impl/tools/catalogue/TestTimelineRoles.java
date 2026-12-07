@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.generation.ModelReader;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -172,13 +173,35 @@ class TestTimelineRoles {
         assertThat(table).isEqualTo("""
                 | Event type | Proposed timeline role |
                 | --- | --- |
-                | Execute-JobScheduler | not shown on the timeline |
-                | Join-Call | start of a call |
                 | Leave-Vpn | end of a remote sign-in session |
+                | Execute-JobScheduler | not shown on the timeline |
                 | Print-Doc | something the user does |
+                | Join-Call | start of a call |
                 | Execute-SystemPulse | none proposed |""");
         // No role names or period kinds (codes, with `_`), no settled or given roles.
         assertThat(table).doesNotContain("_").doesNotContain("Logon-User").doesNotContain("Gained-Focus");
+    }
+
+    @Test
+    void aSetsRolesAreARowARoleNamingAtMostThreeEventTypesAlphabetically() {
+        // Decided by the user 2026-12-08: a row a role, up to three event types then how many more, so the table
+        // stays short however many event types a set has (the 300-type scale test showed 100 rows).
+        final List<EventType> set = new ArrayList<>();
+        for (int i = 1; i <= 100; i++) {
+            set.add(type(String.format("Tick-Thing%03d", i), "Unknown", null));
+        }
+        set.add(type("ping-Probe", "Unknown", null).withTimelineRole("ignore", PROPOSED));
+        set.add(type("Beat-Heart", "Unknown", null).withTimelineRole("ignore", PROPOSED));
+        set.add(type("Keep-Alive", "Unknown", null).withTimelineRole("ignore", PROPOSED));
+        set.add(type("Echo-Probe", "Unknown", null).withTimelineRole("ignore", PROPOSED));
+        set.add(type("Switch-Window", "Unknown", null).withTimelineRole("focus", PROPOSED));
+
+        assertThat(TimelineRoles.table(set)).isEqualTo("""
+                | Event type | Proposed timeline role |
+                | --- | --- |
+                | Beat-Heart, Echo-Probe, Keep-Alive and 1 more | not shown on the timeline |
+                | Switch-Window | window gaining focus |
+                | Tick-Thing001, Tick-Thing002, Tick-Thing003 and 97 more | none proposed |""");
     }
 
     @Test
@@ -228,7 +251,7 @@ class TestTimelineRoles {
         assertThat(left.eventType("Odd-Thing").timelineRole()).isNull();
         // A role the schema settles is no proposal: left alone.
         assertThat(TimelineRoles.settled(left.eventType("Logon-User")).timelineRole()).isEqualTo("active");
-        assertThat(TimelineRoles.table(left.eventTypes())).contains("| Switch-Session | none proposed |");
+        assertThat(TimelineRoles.table(left.eventTypes())).contains("| Odd-Thing, Switch-Session | none proposed |");
     }
 
     @Test

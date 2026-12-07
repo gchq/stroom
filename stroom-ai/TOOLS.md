@@ -6245,7 +6245,7 @@ records over untranslated, and `build_translation_xslt` refuses a group's save o
 `allow_unknown`, `scope` with the source type field and source types), with the confirmation in progress (the set last
 shown and when, a set the user amended, what proposals changed since the set was shown, the streams it was checked
 against), and the notes doc's "Event types" part, for people (2026-11-20): a section per action element (`### Authenticate`,
-the summaries' groups in their order), each a table `| Event type | What happened | Recognised by | Records | Translated as | Status |`
+the summaries' groups in their order), each a table `| Event type | What happened | Recognised by | Records | Translated as | Status | Timeline role |`
 (TypeId and title; the description, or `-`; conditions in words; the records as last checked, kept in the
 confirmation, left blank after a hand edit read back; the event detail, action, who acted and acted on, as the set's
 table says it, the column back by the user's decision of 2026-11-20, then `; typed: ` and each placement in words,
@@ -6507,7 +6507,11 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   those not settled by the schema or given, and, while some have none proposed, `timeline_roles_to_propose` with
   `timeline_roles_hint` (the role names and period kinds, for the agent only). The set's table shows nothing of
   roles where all are settled; else a small table in plain words (`TimelineRoles.table`, `plain`):
-  `| Event type | Proposed timeline role |`, e.g. "start of a call", "window gaining focus", "none proposed". Where
+  `| Event type | Proposed timeline role |`, e.g. "start of a call", "window gaining focus", "none proposed", a row a
+  role (2026-12-08) naming at most 3 event types alphabetically then "and N more" (each type's role is in the last
+  column of its source notes row, "(proposed)" after the agent's), `none proposed` last. A proposal giving
+  `timeline_role` to a type the schema settles is refused, naming the schema's role, unless sent with
+  `role_said_by_user: true` (the user asked for that role; not kept). Where
   some are proposed, the set's form asks too (`Consent.Request.withQuestion`): "Timeline roles for the event types
   above?" with "Accept the proposed roles" (made `given`; the default) / "Leave them for the timeline to decide"
   (cleared) / "Change them" (the user's words in the amendments box go back as amendments; with none, the agent is

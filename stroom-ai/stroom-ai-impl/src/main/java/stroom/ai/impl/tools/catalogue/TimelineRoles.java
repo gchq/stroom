@@ -17,12 +17,14 @@
 package stroom.ai.impl.tools.catalogue;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /// The timeline roles of a catalogue's event types (decided with the user 2026-11-25): where an event type's
@@ -73,6 +75,11 @@ public final class TimelineRoles {
                     ? name + " <kind>"
                     : name)
             .toList();
+
+    /// The most event types a row of a set's roles table names ([#table]); the rest are counted.
+    static final int MOST_A_ROLE = 3;
+    /// What a set's roles table says of the event types with no role proposed.
+    public static final String NONE_PROPOSED = "none proposed";
 
     private static final String AUTHENTICATE = "Authenticate";
     private static final String PROCESS = "Process";
@@ -238,9 +245,11 @@ public final class TimelineRoles {
     }
 
     /// What a set put to the user shows of its roles (decided by the user 2026-12-07): a small table of the event
-    /// types whose role the schema doesn't settle and the user hasn't given, each with the role proposed in plain
-    /// words ([#plain]), or `none proposed`; nothing where every role is settled. No role names: those are for the
-    /// agent ([#agentHint]).
+    /// types whose role the schema doesn't settle and the user hasn't given, with the role proposed in plain words
+    /// ([#plain]), or `none proposed`; nothing where every role is settled. No role names: those are for the agent
+    /// ([#agentHint]). A row a role (decided by the user 2026-12-08: a set of hundreds made a row each), naming at
+    /// most [#MOST_A_ROLE] of its event types alphabetically, then how many more (each is in its row of the source
+    /// notes); the rows alphabetically by role, `none proposed` last.
     ///
     /// @param set A set of event types.
     /// @return The table, Markdown; empty where no event type of the set needs a role (dropped ones need none).
@@ -249,13 +258,33 @@ public final class TimelineRoles {
         if (asked.isEmpty()) {
             return "";
         }
-        final StringBuilder out = new StringBuilder("| Event type | Proposed timeline role |\n| --- | --- |");
+        final Map<String, List<String>> byRole = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        final List<String> noneProposed = new ArrayList<>();
         for (final EventType type : asked) {
-            out.append("\n| ").append(type.typeId()).append(" | ").append(type.timelineRole() == null
-                    ? "none proposed"
-                    : plain(type)).append(" |");
+            if (type.timelineRole() == null) {
+                noneProposed.add(type.typeId());
+            } else {
+                byRole.computeIfAbsent(plain(type), ignored -> new ArrayList<>()).add(type.typeId());
+            }
+        }
+        final StringBuilder out = new StringBuilder("| Event type | Proposed timeline role |\n| --- | --- |");
+        byRole.forEach((role, typeIds) -> out.append("\n| ").append(named(typeIds)).append(" | ").append(role)
+                .append(" |"));
+        if (!noneProposed.isEmpty()) {
+            out.append("\n| ").append(named(noneProposed)).append(" | ").append(NONE_PROPOSED).append(" |");
         }
         return out.toString();
+    }
+
+    // At most MOST_A_ROLE of the event types, alphabetically, then how many more.
+    private static String named(final List<String> typeIds) {
+        final List<String> sorted = typeIds.stream()
+                .sorted(String.CASE_INSENSITIVE_ORDER.thenComparing(Comparator.naturalOrder()))
+                .toList();
+        final String listed = String.join(", ", sorted.subList(0, Math.min(MOST_A_ROLE, sorted.size())));
+        return sorted.size() > MOST_A_ROLE
+                ? listed + " and " + (sorted.size() - MOST_A_ROLE) + " more"
+                : listed;
     }
 
     /// An event type's role in plain words, as the user is shown it: every role and well-known period kind is

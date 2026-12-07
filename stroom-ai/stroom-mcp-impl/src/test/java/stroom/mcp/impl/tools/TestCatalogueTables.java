@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueCheck;
 import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueSample;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.draft.LocalCheck;
 import stroom.ai.impl.tools.draft.SourceNotes;
 import stroom.ai.impl.tools.sample.ToolJson;
@@ -58,7 +59,7 @@ class TestCatalogueTables {
         assertThat(CatalogueTables.notesTable(catalogue, Map.of())).contains("| `Process-Code000` Process Code000 | "
                                                                              + "Test | every record |  | Process | "
                                                                              + "proposed; medium; from the agent's "
-                                                                             + "knowledge |");
+                                                                             + "knowledge | - |");
     }
 
     @Test
@@ -77,16 +78,16 @@ class TestCatalogueTables {
         assertThat(table.stream().filter(line -> line.startsWith("### ")).toList()).containsExactly(
                 "### Authenticate", "### Export", "### Uncatalogued records");
         assertThat(table).contains("| `Authenticate-Logon` Authenticate Logon | Test | every record | 4 | Authenticate "
-                                   + "| confirmed; high; from the documentation |",
+                                   + "| confirmed; high; from the documentation | - |",
                 "| `Authenticate-Logoff` Authenticate Logoff | - | every record |  | Authenticate | proposed; medium; "
-                + "from the agent's knowledge |",
+                + "from the agent's knowledge | - |",
                 "| `Export-Report` Export Report | Test | every record |  | Export | proposed; low; from the draft's "
-                + "seed |",
+                + "seed | something the user does (export) |",
                 "| `Unknown` Uncatalogued records | - | records no event type recognises | 3 | Unknown events, their "
-                + "fields kept as Data | confirmed by the user: the rest kept |");
+                + "fields kept as Data | confirmed by the user: the rest kept | - |");
         assertThat(table.indexOf("### Export")).isGreaterThan(table.indexOf(
                 "| `Authenticate-Logoff` Authenticate Logoff | - | every record |  | Authenticate | proposed; medium; "
-                + "from the agent's knowledge |"));
+                + "from the agent's knowledge | - |"));
     }
 
     // Seen in testing: a drop proposed as an event type ('Drop-PEGAOperational'); the user read it as a rule.
@@ -226,6 +227,29 @@ class TestCatalogueTables {
         notes.put("event_types", types);
         notes.put("catch_all", Map.of("status", "proposed"));
         return notes;
+    }
+
+    // Decided by the user 2026-12-08: the set's roles table names at most three event types a role, so each event
+    // type's role, proposed or settled, is in its row of the notes, in the same plain words.
+    @Test
+    void eachRowOfTheNotesSaysItsTimelineRoleInPlainWords() {
+        final EventType logon = type("Authenticate-Logon", "Authenticate", "high",
+                EventType.AGENT_KNOWLEDGE).copy().action("Logon").build();
+        final EventType pulse = type("Execute-Pulse", "Unknown", "high", EventType.AGENT_KNOWLEDGE)
+                .withTimelineRole("ignore", TimelineRoles.FROM_PROPOSED);
+        final EventType odd = type("Do-Odd", "Unknown", "high", EventType.AGENT_KNOWLEDGE);
+        final Catalogue catalogue = new Catalogue(List.of(logon, pulse, odd), Catalogue.CatchAll.PROPOSED,
+                Catalogue.Scope.NONE);
+
+        final List<String> table = CatalogueTables.notesTable(catalogue, Map.of());
+
+        assertThat(CatalogueTables.NOTES_HEADER).endsWith("| Status | Timeline role |");
+        assertThat(table).anySatisfy(line -> assertThat(line).startsWith("| `Authenticate-Logon`")
+                        .endsWith(" | user active from here |"))
+                .anySatisfy(line -> assertThat(line).startsWith("| `Execute-Pulse`")
+                        .endsWith(" | not shown on the timeline (proposed) |"))
+                .anySatisfy(line -> assertThat(line).startsWith("| `Do-Odd`").endsWith(" | - |"))
+                .anySatisfy(line -> assertThat(line).startsWith("| `Unknown`").endsWith(" | - |"));
     }
 
     private static EventType type(final String typeId,

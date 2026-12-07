@@ -24,6 +24,7 @@ import stroom.ai.impl.tools.catalogue.EventMeaning;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Placement;
 import stroom.ai.impl.tools.catalogue.ProposalKeys;
+import stroom.ai.impl.tools.catalogue.TimelineRole;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.catalogue.TypeIds;
 import stroom.ai.impl.tools.catalogue.Way;
@@ -40,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -80,7 +82,10 @@ final class CatalogueProposals {
                                                        + "with all its keys";
     private static final List<String> OPS = List.of(ADD, CHANGE, REMOVE, CatalogueAcrossGroups.ADOPT);
     // The keys a proposal has besides an event type's.
-    private static final List<String> OWN_KEYS = List.of(OP, CatalogueAcrossGroups.FROM_GROUP);
+    /// The key marking a proposal's timeline role as the one the user asked for, where the schema settles another
+    /// (decided by the user 2026-12-08); never kept.
+    static final String ROLE_SAID_BY_USER = "role_said_by_user";
+    private static final List<String> OWN_KEYS = List.of(OP, CatalogueAcrossGroups.FROM_GROUP, ROLE_SAID_BY_USER);
     private static final String STATUS = "status";
     private static final String RECOGNISED_BY = "recognised_by";
     // The most dropped ways a note shows of one event type.
@@ -322,7 +327,10 @@ final class CatalogueProposals {
         }
         json.put(STATUS, EventType.PROPOSED);
         dropsAsTheUsers(json);
-        rolesAsProposed(json);
+        final String settled = rolesAsProposed(json);
+        if (settled != null) {
+            return settled;
+        }
         final ModelReader reader = new ModelReader();
         final EventType read = EventType.read(reader, json, List.of());
         if (read == null || !reader.errors().isEmpty()) {
@@ -386,8 +394,12 @@ final class CatalogueProposals {
         }
         dropsAsTheUsers(json);
         if (given.containsKey(EventType.TIMELINE_ROLE)) {
-            rolesAsProposed(json);
+            final String settled = rolesAsProposed(json);
+            if (settled != null) {
+                return settled;
+            }
         }
+        json.remove(ROLE_SAID_BY_USER);
         final ModelReader reader = new ModelReader();
         final EventType read = EventType.read(reader, json, List.of());
         if (read == null || !reader.errors().isEmpty()) {
@@ -504,13 +516,35 @@ final class CatalogueProposals {
     }
 
     // A timeline role a proposal gives is the agent's proposal (decided by the user 2026-12-07): kept as proposed,
-    // never filled in again from the schema, until the user accepts it (or leaves it) in the set's form.
-    private static void rolesAsProposed(final Map<String, Object> json) {
-        if (json.get(EventType.TIMELINE_ROLE) != null) {
-            json.put(EventType.TIMELINE_ROLE_FROM, TimelineRoles.FROM_PROPOSED);
-        } else {
+    // never filled in again from the schema, until the user accepts it (or leaves it) in the set's form. One for an
+    // event type whose element and Action the schema's table settles is refused, unless the user asked for it
+    // (decided by the user 2026-12-08, eval case 109: the agent's proposals displaced vpn-login's and vpn-logout's
+    // roles); why, or null. The user's marker is taken out either way.
+    private static String rolesAsProposed(final Map<String, Object> json) {
+        final boolean saidByUser = Boolean.TRUE.equals(json.get(ROLE_SAID_BY_USER))
+                                   || "true".equalsIgnoreCase(String.valueOf(json.get(ROLE_SAID_BY_USER)));
+        json.remove(ROLE_SAID_BY_USER);
+        if (json.get(EventType.TIMELINE_ROLE) == null) {
             json.remove(EventType.TIMELINE_ROLE_FROM);
+            return null;
         }
+        final String detail = text(json.get(EVENT_DETAIL));
+        final String action = text(json.get(ACTION));
+        final Optional<TimelineRole> schema = TimelineRoles.bySchema(detail, action);
+        if (schema.isPresent() && !saidByUser) {
+            final EventType bySchema = TimelineRoles.settled(EventType.builder()
+                    .typeId("T-T")
+                    .eventDetail(detail)
+                    .action(action)
+                    .build());
+            return "the schema settles its timeline role (" + detail + (action == null
+                    ? ""
+                    : " " + action) + ": " + TimelineRoles.plain(bySchema) + "), filled in for it: propose no "
+                   + EventType.TIMELINE_ROLE + " for it. Only where the user asked for another role for it, send "
+                   + "it again with " + ROLE_SAID_BY_USER + ": true";
+        }
+        json.put(EventType.TIMELINE_ROLE_FROM, TimelineRoles.FROM_PROPOSED);
+        return null;
     }
 
     // A drop is the user's word: its basis the user's.
