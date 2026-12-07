@@ -1186,10 +1186,9 @@ appConfig:
       maximumSize: 1000
       refreshAfterWrite: null
       statisticsMode: "INTERNAL"
-    skeletonConfigContent: "{\n  \"credentialsProviderType\" : \"DEFAULT\",\n  \"\
-      region\" : \"eu-west-2\",\n  \"bucketName\" : \"XXXX-eu-west-2\",\n  \"keyPattern\"\
-      \ : \"${type}/${year}/${month}/${day}/${idPath}/${feed}/${idPadded}.zip\"\n\
-      }\n"
+    skeletonConfigContent: "{\n  \"region\" : \"eu-west-2\",\n  \"bucketName\" : \"\
+      XXXX-eu-west-2\",\n  \"keyPattern\" : \"${type}/${year}/${month}/${day}/${idPath}/${feed}/${idPadded}.zip\"\
+      \n}\n"
   search:
     extraction:
       extractionDelayMs: 100

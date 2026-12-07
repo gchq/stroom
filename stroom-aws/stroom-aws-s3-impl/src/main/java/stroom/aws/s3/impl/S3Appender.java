@@ -16,6 +16,12 @@
 
 package stroom.aws.s3.impl;
 
+import stroom.aws.common.AwsIdentityErrors;
+import stroom.aws.common.AwsIdentityException;
+import stroom.aws.common.AwsIdentityResolver;
+import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.ResolvedAwsIdentity;
+import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.s3.client.S3UploadProperties;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3ConfigDoc;
@@ -36,17 +42,20 @@ import stroom.pipeline.writer.OutputFactory;
 import stroom.pipeline.writer.OutputProxy;
 import stroom.svg.shared.SvgImage;
 import stroom.util.io.CompressionUtil;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.PermissionException;
 import stroom.util.time.TimeBasis;
 
 import jakarta.inject.Inject;
 import org.apache.commons.compress.compressors.CompressorStreamFactory;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -65,7 +74,7 @@ import java.util.Optional;
         icon = SvgImage.DOCUMENT_S3)
 public class S3Appender extends AbstractAppender {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(S3Appender.class);
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(S3Appender.class);
     private static final String DEFAULT_USE_COMPRESSION_PROP_VALUE = "true";
     @SuppressWarnings("ConstantValue")
     private static final boolean DEFAULT_USE_COMPRESSION_PROP_VALUE_BOOLEAN = Boolean.parseBoolean(
@@ -83,7 +92,11 @@ public class S3Appender extends AbstractAppender {
     private final MetaDataHolder metaDataHolder;
     private final MetaHolder metaHolder;
     private final S3ManagerFactory s3ManagerFactory;
+    private final AwsIdentityRules awsIdentityRules;
+    private final AwsIdentityResolver awsIdentityResolver;
     private DocRef s3ConfigRef;
+    // The identity the S3 client acts as, or null for the settings' own credentials.
+    private ResolvedAwsIdentity resolvedIdentity;
     private String bucketNamePattern;
     private String keyNamePattern;
     private S3Manager s3Manager;
@@ -99,8 +112,12 @@ public class S3Appender extends AbstractAppender {
                       final MetaHolder metaHolder,
                       final S3AppenderTempDir s3AppenderTempDir,
                       final S3ClientConfigCache s3ClientConfigCache,
-                      final S3ManagerFactory s3ManagerFactory) {
+                      final S3ManagerFactory s3ManagerFactory,
+                      final AwsIdentityRules awsIdentityRules,
+                      final AwsIdentityResolver awsIdentityResolver) {
         super(errorReceiverProxy);
+        this.awsIdentityRules = awsIdentityRules;
+        this.awsIdentityResolver = awsIdentityResolver;
         this.s3AppenderTempDir = s3AppenderTempDir;
         this.s3ClientConfigCache = s3ClientConfigCache;
         this.metaDataHolder = metaDataHolder;
@@ -119,16 +136,39 @@ public class S3Appender extends AbstractAppender {
             fatal("No S3 config has been provided for S3 appender.");
         }
 
-        final Optional<S3ClientConfig> optional = s3ClientConfigCache.get(s3ConfigRef);
+        final Optional<S3ClientSettings> optional = s3ClientConfigCache.get(s3ConfigRef);
         if (optional.isEmpty()) {
             fatal("Unable to load S3 client config from " + s3ConfigRef);
         } else {
-            final S3ClientConfig s3ClientConfig = optional.get();
-            LOGGER.debug("startProcessing() - s3ClientConfig: {}", s3ClientConfig);
-            s3Manager = s3ManagerFactory.createS3Manager(s3ClientConfig);
+            final S3ClientSettings settings = optional.get();
+            final S3ClientConfig s3ClientConfig = settings.config();
+            LOGGER.debug(() -> LogUtil.message("startProcessing() - s3ClientConfig: {}, identity: {}",
+                    s3ClientConfig, settings.identity()));
+            resolvedIdentity = resolveIdentity(settings);
+            s3Manager = s3ManagerFactory.createS3Manager(s3ClientConfig, resolvedIdentity);
         }
 
         super.startProcessing();
+    }
+
+    // Checks the document's settings against the administrator's rules and, if it has an AWS
+    // identity, resolves it as the task's run-as user, who must be able to use any stored
+    // credential. Fails the task if refused.
+    private ResolvedAwsIdentity resolveIdentity(final S3ClientSettings settings) {
+        final List<String> problems = awsIdentityRules.findS3Problems(settings.config(), settings.identity());
+        if (!problems.isEmpty()) {
+            fatal("The S3 config " + s3ConfigRef + " cannot be used: " + String.join(" ", problems));
+        }
+        if (settings.identity() == null) {
+            return null;
+        }
+        try {
+            return awsIdentityResolver.resolveAsCurrentUserForNode(settings.identity(), AwsCaller.S3);
+        } catch (final AwsIdentityException | PermissionException e) {
+            fatal("The S3 config " + s3ConfigRef + " cannot be used: " + e.getMessage(), e);
+            // fatal() always throws.
+            throw e;
+        }
     }
 
     @Override
@@ -181,7 +221,11 @@ public class S3Appender extends AbstractAppender {
                                 "keyNamePattern: '{}'",
                                 tempFile, meta, bucketNamePattern, keyNamePattern);
                     } catch (final RuntimeException e) {
-                        fatal(e.getMessage(), e);
+                        // Explains AWS identity failures, such as a role that cannot be assumed.
+                        final RuntimeException explained = resolvedIdentity != null
+                                ? AwsIdentityErrors.translate(resolvedIdentity, e)
+                                : e;
+                        fatal(explained.getMessage(), explained);
                     } finally {
                         Files.deleteIfExists(tempFile);
                     }

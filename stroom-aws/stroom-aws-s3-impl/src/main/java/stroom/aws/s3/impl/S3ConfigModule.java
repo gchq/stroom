@@ -37,6 +37,7 @@ public class S3ConfigModule extends AbstractModule {
                 .addBinding(S3ClientConfigCache.class);
 
         GuiceUtil.buildMultiBinder(binder(), EntityEvent.Handler.class)
-                .addBinding(S3ClientConfigCache.class);
+                .addBinding(S3ClientConfigCache.class)
+                .addBinding(S3ClientCredentialEventHandler.class);
     }
 }

@@ -11832,6 +11832,8 @@ components:
           - S3
         identity:
           $ref: "#/components/schemas/AwsIdentity"
+        s3ClientConfigJson:
+          type: string
     AwsKeySecret:
       type: object
       allOf:
@@ -20964,6 +20966,8 @@ components:
           type: string
         description:
           type: string
+        identity:
+          $ref: "#/components/schemas/AwsIdentity"
         name:
           type: string
         type:

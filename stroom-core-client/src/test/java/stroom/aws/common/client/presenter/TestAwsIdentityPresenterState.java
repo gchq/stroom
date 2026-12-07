@@ -201,6 +201,32 @@ class TestAwsIdentityPresenterState {
                 AwsIdentitySource.ANONYMOUS));
     }
 
+    /// With S3 client settings, a document with no identity is checked as having none, so the
+    /// settings' own credentials are checked rather than "choose a credential".
+    @Test
+    void s3SettingsAreSentAndNoIdentityStaysNone() {
+        presenter.setCaller(AwsCaller.S3);
+        presenter.setS3ClientConfigJsonSupplier(() -> "{\"region\": \"eu-west-2\"}");
+
+        presenter.read(null);
+
+        assertThat(pending.getFirst().request())
+                .isEqualTo(new AwsIdentityCheckRequest(null, AwsCaller.S3, "{\"region\": \"eu-west-2\"}"));
+    }
+
+    @Test
+    void s3SettingsAreSentWithTheChosenIdentity() {
+        presenter.setCaller(AwsCaller.S3);
+        presenter.setS3ClientConfigJsonSupplier(() -> "{}");
+        presenter.read(null);
+        sourceBox.setValue(AwsIdentitySource.ANONYMOUS);
+
+        presenter.recheck();
+
+        assertThat(pending.getLast().request()).isEqualTo(new AwsIdentityCheckRequest(
+                AwsIdentity.builder().source(AwsIdentitySource.ANONYMOUS).build(), AwsCaller.S3, "{}"));
+    }
+
     @Test
     void readOnlyDisablesTheFields() {
         presenter.setReadOnly(true);

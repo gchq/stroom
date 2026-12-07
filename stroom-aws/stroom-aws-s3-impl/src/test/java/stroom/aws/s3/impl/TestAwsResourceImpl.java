@@ -94,6 +94,67 @@ class TestAwsResourceImpl {
                 new AwsIdentityCheckRequest(anonymous, AwsCaller.S3)).getProblems()).isEmpty();
     }
 
+    /// With no identity chosen, the settings' own credentials are checked, with the warning for a
+    /// secret key held in the document.
+    @Test
+    void s3SettingsWithoutIdentityCheckTheInlineCredentials() {
+        final String withKey = """
+                {"credentials": {"type": "basic", "accessKeyId": "AKIA", "secretAccessKey": "secret"}}""";
+        final String withDefault = """
+                {"region": "eu-west-2"}""";
+
+        assertThat(resource(new AwsConfig()).checkIdentity(
+                new AwsIdentityCheckRequest(null, AwsCaller.S3, withKey)).getProblems())
+                .singleElement()
+                .asString()
+                .contains("secret key is stored in the document");
+        assertThat(resource(new AwsConfig()).checkIdentity(
+                new AwsIdentityCheckRequest(null, AwsCaller.S3, withDefault)).getProblems())
+                .singleElement()
+                .asString()
+                .contains("aws.allowDefaultCredentials");
+    }
+
+    @Test
+    void s3SettingsWithAnIdentity() {
+        final AwsIdentity defaultIdentity = AwsIdentity.builder()
+                .source(AwsIdentitySource.DEFAULT)
+                .build();
+        final AwsConfig allowingDefault = new AwsConfig(true, List.of(), List.of());
+
+        assertThat(resource(allowingDefault).checkIdentity(new AwsIdentityCheckRequest(
+                defaultIdentity, AwsCaller.S3, """
+                {"region": "eu-west-2"}""")).getProblems()).isEmpty();
+        assertThat(resource(allowingDefault).checkIdentity(new AwsIdentityCheckRequest(
+                defaultIdentity, AwsCaller.S3, """
+                {"credentials": {"type": "anonymous"}}""")).getProblems())
+                .singleElement()
+                .asString()
+                .contains("may not set credentials or assumeRole");
+        assertThat(resource(allowingDefault).checkIdentity(new AwsIdentityCheckRequest(
+                defaultIdentity, AwsCaller.S3, """
+                {"endpointOverride": "https://minio.example.org"}""")).getProblems())
+                .singleElement()
+                .asString()
+                .contains("endpointOverride");
+    }
+
+    @Test
+    void s3SettingsThatCannotBeReadAreReported() {
+        assertThat(resource(new AwsConfig()).checkIdentity(new AwsIdentityCheckRequest(
+                null, AwsCaller.S3, "{not json")).getProblems())
+                .containsExactly(AwsResourceImpl.INVALID_SETTINGS);
+    }
+
+    @Test
+    void blankS3SettingsAreTheDefaultChain() {
+        assertThat(resource(new AwsConfig()).checkIdentity(new AwsIdentityCheckRequest(
+                null, AwsCaller.S3, " ")).getProblems())
+                .singleElement()
+                .asString()
+                .contains("aws.allowDefaultCredentials");
+    }
+
     @Test
     void requestAndCallerAreRequired() {
         assertThatThrownBy(() -> resource(new AwsConfig()).checkIdentity(new AwsIdentityCheckRequest(null, null)))

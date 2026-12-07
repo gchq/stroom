@@ -1,0 +1,97 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.aws.s3.impl;
+
+import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
+import stroom.aws.s3.shared.S3ConfigDoc;
+import stroom.docstore.api.Store;
+import stroom.docstore.api.StoreFactory;
+import stroom.security.api.SecurityContext;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class TestS3ConfigStoreImpl {
+
+    private static final AwsIdentity IDENTITY = AwsIdentity.builder()
+            .source(AwsIdentitySource.CREDENTIAL)
+            .credentialName("s3-key")
+            .build();
+
+    @SuppressWarnings("unchecked")
+    private final Store<S3ConfigDoc> store = Mockito.mock(Store.class);
+    private S3ConfigStoreImpl configStore;
+
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void setUp() {
+        final StoreFactory storeFactory = Mockito.mock(StoreFactory.class);
+        Mockito.doReturn(store)
+                .when(storeFactory)
+                .createStore(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any());
+        Mockito.when(store.writeDocument(Mockito.any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.when(store.getType()).thenReturn(S3ConfigDoc.TYPE);
+        final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
+        Mockito.when(securityContext.hasDocumentPermission(Mockito.any(), Mockito.any())).thenReturn(true);
+        configStore = new S3ConfigStoreImpl(
+                storeFactory,
+                securityContext,
+                S3Config::new,
+                Mockito.mock(S3ConfigSerialiser.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            """
+            {"credentials": {"type": "default"}}""",
+            """
+            {"assumeRole": {"request": {"roleArn": "arn:aws:iam::123456789012:role/S3"}}}"""})
+    void identityBesideInlineSettingsIsRefused(final String data) {
+        assertThatThrownBy(() -> configStore.writeDocument(document(IDENTITY, data)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(AwsIdentityRules.BOTH_FORMS);
+        Mockito.verify(store, Mockito.never()).writeDocument(Mockito.any());
+    }
+
+    @Test
+    void eitherFormAloneIsSaved() {
+        final S3ConfigDoc withIdentity = document(IDENTITY, """
+                {"region": "eu-west-2"}""");
+        final S3ConfigDoc inline = document(null, """
+                {"credentials": {"type": "default"}}""");
+
+        assertThat(configStore.writeDocument(withIdentity)).isEqualTo(withIdentity);
+        assertThat(configStore.writeDocument(inline)).isEqualTo(inline);
+    }
+
+    private static S3ConfigDoc document(final AwsIdentity identity, final String data) {
+        return S3ConfigDoc.builder()
+                .uuid("s3-config-uuid")
+                .name("My S3")
+                .identity(identity)
+                .data(data)
+                .build();
+    }
+}

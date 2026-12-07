@@ -22,7 +22,6 @@ import stroom.core.client.LocationManager;
 import stroom.dispatch.client.ExportFileCompleteUtil;
 import stroom.dispatch.client.RestFactory;
 import stroom.docref.DocRef;
-import stroom.editor.client.presenter.EditorPresenter;
 import stroom.entity.client.presenter.AbstractTabProvider;
 import stroom.entity.client.presenter.DocTabPresenter;
 import stroom.entity.client.presenter.LinkTabPanelView;
@@ -38,7 +37,6 @@ import stroom.widget.tab.client.presenter.TabDataImpl;
 import com.google.gwt.core.client.GWT;
 import com.google.inject.Inject;
 import com.google.web.bindery.event.shared.EventBus;
-import edu.ycp.cs.dh.acegwt.client.ace.AceEditorMode;
 
 import javax.inject.Provider;
 
@@ -58,7 +56,7 @@ public class S3ConfigPresenter extends DocTabPresenter<LinkTabPanelView, S3Confi
     @Inject
     public S3ConfigPresenter(final EventBus eventBus,
                              final LinkTabPanelView view,
-                             final Provider<EditorPresenter> editorPresenterProvider,
+                             final Provider<S3ConfigSettingsPresenter> settingsPresenterProvider,
                              final Provider<MarkdownEditPresenter> markdownEditPresenterProvider,
                              final DocumentUserPermissionsTabProvider<S3ConfigDoc>
                                      documentUserPermissionsTabProvider,
@@ -71,32 +69,25 @@ public class S3ConfigPresenter extends DocTabPresenter<LinkTabPanelView, S3Confi
         downloadButton = SvgButton.create(SvgPresets.DOWNLOAD);
         toolbar.addButton(downloadButton);
 
-        addTab(CONFIG, new AbstractTabProvider<S3ConfigDoc, EditorPresenter>(eventBus) {
+        addTab(CONFIG, new AbstractTabProvider<S3ConfigDoc, S3ConfigSettingsPresenter>(eventBus) {
             @Override
-            protected EditorPresenter createPresenter() {
-                final EditorPresenter editorPresenter = editorPresenterProvider.get();
-                editorPresenter.setMode(AceEditorMode.PROPERTIES);
-                registerHandler(editorPresenter.addValueChangeHandler(event -> onChange()));
-                registerHandler(editorPresenter.addFormatHandler(event -> onChange()));
-                return editorPresenter;
+            protected S3ConfigSettingsPresenter createPresenter() {
+                final S3ConfigSettingsPresenter settingsPresenter = settingsPresenterProvider.get();
+                settingsPresenter.setChangeHandler(S3ConfigPresenter.this::onChange);
+                return settingsPresenter;
             }
 
             @Override
-            public void onRead(final EditorPresenter presenter,
+            public void onRead(final S3ConfigSettingsPresenter presenter,
                                final DocRef docRef,
                                final S3ConfigDoc document,
                                final boolean readOnly) {
-                presenter.setReadOnly(readOnly);
-                presenter.getFormatAction().setAvailable(!readOnly);
-
-                if (document.getData() != null) {
-                    presenter.setText(document.getData());
-                }
+                presenter.read(document, readOnly);
             }
 
             @Override
-            public S3ConfigDoc onWrite(final EditorPresenter presenter, final S3ConfigDoc document) {
-                return document.copy().data(presenter.getText()).build();
+            public S3ConfigDoc onWrite(final S3ConfigSettingsPresenter presenter, final S3ConfigDoc document) {
+                return presenter.write(document);
             }
         });
         addTab(DOCUMENTATION, new MarkdownTabProvider<S3ConfigDoc>(eventBus, markdownEditPresenterProvider) {

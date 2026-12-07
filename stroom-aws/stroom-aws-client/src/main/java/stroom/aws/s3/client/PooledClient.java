@@ -23,6 +23,9 @@ public interface PooledClient<T> extends AutoCloseable {
      */
     T getClient();
 
+    /// Returns the client to the pool. Call it exactly once per borrow: every borrower of a client
+    /// shares this object, so a second call counts as another borrower's return, and a client
+    /// evicted from the pool could then be closed while still in use.
     @Override
     void close();
 }

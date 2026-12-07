@@ -17,6 +17,7 @@
 package stroom.receive.common;
 
 import stroom.aws.s3.client.PooledClient;
+import stroom.aws.s3.client.S3ClientKey;
 import stroom.aws.s3.client.S3ClientPool;
 import stroom.aws.s3.client.S3MetaKeysMapper;
 import stroom.aws.s3.shared.S3ClientConfig;
@@ -234,7 +235,7 @@ class TestS3EventService {
                 .build();
         when(s3ClientConfigService.getS3ClientConfig("us-west-2", "example-bucket"))
                 .thenReturn(Optional.of(s3ClientConfig));
-        when(s3ClientPool.getPooledS3Client(s3ClientConfig)).thenReturn(pooledS3Client);
+        when(s3ClientPool.getPooledS3Client(new S3ClientKey(s3ClientConfig, null))).thenReturn(pooledS3Client);
         when(pooledS3Client.getClient()).thenReturn(s3Client);
         when(s3Client.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder()
@@ -390,7 +391,7 @@ class TestS3EventService {
                 .build();
         when(s3ClientConfigService.getS3ClientConfig(region, bucket))
                 .thenReturn(Optional.of(s3ClientConfig));
-        when(s3ClientPool.getPooledS3Client(s3ClientConfig)).thenReturn(pooledS3Client);
+        when(s3ClientPool.getPooledS3Client(new S3ClientKey(s3ClientConfig, null))).thenReturn(pooledS3Client);
         when(pooledS3Client.getClient()).thenReturn(s3Client);
         when(s3Client.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder()

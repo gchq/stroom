@@ -18,22 +18,34 @@ package stroom.aws.s3.impl;
 
 import stroom.aws.common.AwsConfig;
 import stroom.aws.common.AwsIdentityRules;
-import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsIdentityCheck;
 import stroom.aws.common.shared.AwsIdentityCheckRequest;
 import stroom.aws.common.shared.AwsResource;
+import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
+import stroom.util.json.JsonUtil;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.ws.rs.BadRequestException;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /// Checks AWS identities for the screens that edit them, with the same rules every AWS call uses,
 /// so a screen and a call never disagree. Any signed-in user may call it: it returns the allowed
 /// profile names but no secret, and never the role ARN patterns.
 @AutoLogged(OperationType.UNLOGGED)
 public class AwsResourceImpl implements AwsResource {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AwsResourceImpl.class);
+
+    static final String INVALID_SETTINGS = "The S3 client settings below are not valid, so the AWS " +
+                                           "identity they would use cannot be checked.";
 
     private final Provider<AwsIdentityRules> rulesProvider;
     private final Provider<AwsConfig> awsConfigProvider;
@@ -51,11 +63,32 @@ public class AwsResourceImpl implements AwsResource {
         if (request == null || request.getCaller() == null) {
             throw new BadRequestException("A request with a caller is required");
         }
-        final AwsCaller caller = request.getCaller();
         final AwsConfig config = awsConfigProvider.get();
         return new AwsIdentityCheck(
                 config.isAllowDefaultCredentials(),
                 config.getAllowedProfiles(),
-                rulesProvider.get().findProblems(request.getIdentity(), caller));
+                findProblems(request));
+    }
+
+    // With S3 client settings, also checks the settings, and the older inline credentials when no
+    // identity is chosen, adding the warning for a secret key held in the document.
+    private List<String> findProblems(final AwsIdentityCheckRequest request) {
+        final AwsIdentityRules rules = rulesProvider.get();
+        final String json = request.getS3ClientConfigJson();
+        if (json == null) {
+            return rules.findProblems(request.getIdentity(), request.getCaller());
+        }
+        final S3ClientConfig s3ClientConfig;
+        try {
+            s3ClientConfig = NullSafe.isBlankString(json)
+                    ? null
+                    : JsonUtil.readValue(json, S3ClientConfig.class);
+        } catch (final RuntimeException e) {
+            LOGGER.debug("findProblems() - unreadable S3 client settings", e);
+            return List.of(INVALID_SETTINGS);
+        }
+        final List<String> problems = new ArrayList<>(rules.findS3Problems(s3ClientConfig, request.getIdentity()));
+        problems.addAll(rules.findS3Warnings(s3ClientConfig, request.getIdentity()));
+        return List.copyOf(problems);
     }
 }

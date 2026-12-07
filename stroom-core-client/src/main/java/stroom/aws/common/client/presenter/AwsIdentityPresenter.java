@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /// Edits an AWS identity: where its base identity comes from, the credential or profile that goes
 /// with it, and an optional role to assume. Every screen that calls AWS uses it.
@@ -71,6 +72,8 @@ public class AwsIdentityPresenter
     private String lastExternalId;
     private Runnable changeHandler = () -> {
     };
+    // Gives the S3 client settings JSON on screens that have one, or null.
+    private Supplier<String> s3ClientConfigJsonSupplier;
 
     /// @param eventBus         The event bus.
     /// @param view             The view.
@@ -111,6 +114,20 @@ public class AwsIdentityPresenter
     public void setCaller(final AwsCaller caller) {
         this.caller = Objects.requireNonNull(caller);
         setSources();
+    }
+
+    /// For screens that also edit S3 client settings: the check then covers the settings too,
+    /// and, when no identity is chosen, the older `credentials` and `assumeRole` in them, as those
+    /// are used instead.
+    ///
+    /// @param s3ClientConfigJsonSupplier Gives the settings as JSON, as entered.
+    public void setS3ClientConfigJsonSupplier(final Supplier<String> s3ClientConfigJsonSupplier) {
+        this.s3ClientConfigJsonSupplier = s3ClientConfigJsonSupplier;
+    }
+
+    /// Checks the identity again, for example after the S3 client settings beside it change.
+    public void recheck() {
+        check();
     }
 
     /// @param changeHandler Called whenever the user changes the identity.
@@ -254,7 +271,11 @@ public class AwsIdentityPresenter
 
     private void check() {
         final int count = ++checkCount;
-        final AwsIdentityCheckRequest request = new AwsIdentityCheckRequest(entered(), caller);
+        final AwsIdentityCheckRequest request = s3ClientConfigJsonSupplier == null
+                ? new AwsIdentityCheckRequest(entered(), caller)
+                // The identity as it would be saved, which is none if nothing is chosen, so the
+                // settings' own credentials are checked.
+                : new AwsIdentityCheckRequest(write(), caller, s3ClientConfigJsonSupplier.get());
         restFactory
                 .create(AWS_RESOURCE)
                 .method(res -> res.checkIdentity(request))

@@ -16,7 +16,9 @@
 
 package stroom.aws.s3.impl;
 
+import stroom.aws.common.ResolvedAwsIdentity;
 import stroom.aws.s3.client.S3ClientHelper;
+import stroom.aws.s3.client.S3ClientKey;
 import stroom.aws.s3.client.S3ClientPool;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.cache.api.TemplateCache;
@@ -46,9 +48,25 @@ public class S3ManagerFactory {
         this.contextVariableResolver = contextVariableResolver;
     }
 
+    /// Makes an S3 manager that uses the credentials in the S3 client settings.
+    ///
+    /// @param s3ClientConfig The S3 client settings.
+    /// @return The S3 manager.
     public S3Manager createS3Manager(final S3ClientConfig s3ClientConfig) {
-        LOGGER.debug("createS3Manager() - s3ClientConfig: {}", s3ClientConfig);
-        final S3ClientHelper s3ClientHelper = new S3ClientHelper(s3ClientConfig, s3ClientPool);
+        return createS3Manager(s3ClientConfig, null);
+    }
+
+    /// Makes an S3 manager whose clients act as a resolved AWS identity.
+    ///
+    /// @param s3ClientConfig The S3 client settings.
+    /// @param identity       The resolved AWS identity, or `null` to use the credentials in the
+    ///                       settings.
+    /// @return The S3 manager.
+    public S3Manager createS3Manager(final S3ClientConfig s3ClientConfig, final ResolvedAwsIdentity identity) {
+        LOGGER.debug("createS3Manager() - s3ClientConfig: {}, identity: {}", s3ClientConfig, identity);
+        final S3ClientHelper s3ClientHelper = new S3ClientHelper(
+                new S3ClientKey(s3ClientConfig, identity),
+                s3ClientPool);
         return new S3Manager(s3ClientConfig, s3ClientHelper, templateCache, contextVariableResolver);
     }
 

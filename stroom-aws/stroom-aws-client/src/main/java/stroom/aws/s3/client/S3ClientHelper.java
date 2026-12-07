@@ -88,20 +88,33 @@ public class S3ClientHelper {
     public static final String STREAM_TYPE_TAG_KEY = "stream-type";
 
     private final S3ClientConfig s3ClientConfig;
+    private final S3ClientKey s3ClientKey;
     private final S3ClientPool s3ClientPool;
 
+    /// Uses the credentials in the S3 client settings.
+    ///
+    /// @param s3ClientConfig The S3 client settings.
+    /// @param clientPool     The pool of S3 clients.
     public S3ClientHelper(final S3ClientConfig s3ClientConfig,
                           final S3ClientPool clientPool) {
-        this.s3ClientConfig = s3ClientConfig;
+        this(new S3ClientKey(s3ClientConfig, null), clientPool);
+    }
+
+    /// @param s3ClientKey The S3 client settings and, optionally, the resolved AWS identity.
+    /// @param clientPool  The pool of S3 clients.
+    public S3ClientHelper(final S3ClientKey s3ClientKey,
+                          final S3ClientPool clientPool) {
+        this.s3ClientKey = s3ClientKey;
+        this.s3ClientConfig = s3ClientKey.getConfig();
         this.s3ClientPool = clientPool;
     }
 
     private PooledClient<S3AsyncClient> getAsyncClient() {
-        return s3ClientPool.getPooledS3AsyncClient(s3ClientConfig);
+        return s3ClientPool.getPooledS3AsyncClient(s3ClientKey);
     }
 
     private PooledClient<S3Client> getSyncClient() {
-        return s3ClientPool.getPooledS3Client(s3ClientConfig);
+        return s3ClientPool.getPooledS3Client(s3ClientKey);
     }
 
 //    /**
@@ -176,7 +189,7 @@ public class S3ClientHelper {
 
         final PutObjectResponse response;
         if (s3ClientConfig.isAsync()) {
-            response = s3ClientPool.getWithAsyncS3Client(s3ClientConfig, s3AsyncClient -> {
+            response = s3ClientPool.getWithAsyncS3Client(s3ClientKey, s3AsyncClient -> {
                 if (s3ClientConfig.isMultipart()) {
                     try (final S3TransferManager transferManager =
                             S3TransferManager.builder()
@@ -212,7 +225,7 @@ public class S3ClientHelper {
                 }
             });
         } else {
-            response = s3ClientPool.getWithS3Client(s3ClientConfig, s3Client -> {
+            response = s3ClientPool.getWithS3Client(s3ClientKey, s3Client -> {
                 try {
                     LOGGER.debug(() -> LogUtil.message(
                             "tryUpload() - Putting Object (sync) - bucketName: {}, key: {}, source: {}, " +

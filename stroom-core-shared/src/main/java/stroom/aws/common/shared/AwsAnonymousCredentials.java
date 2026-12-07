@@ -28,4 +28,15 @@ public final class AwsAnonymousCredentials implements AwsCredentials {
     public AwsAnonymousCredentials() {
     }
 
+    // It has no fields, so all are the same. S3 clients are pooled by their settings, so this lets
+    // documents with these credentials share a client.
+    @Override
+    public boolean equals(final Object o) {
+        return o != null && getClass() == o.getClass();
+    }
+
+    @Override
+    public int hashCode() {
+        return getClass().getName().hashCode();
+    }
 }

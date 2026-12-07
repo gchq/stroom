@@ -16,6 +16,7 @@
 
 package stroom.aws.s3.impl;
 
+import stroom.aws.common.AwsIdentityRules;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.docref.DocRef;
@@ -67,14 +68,26 @@ class S3ConfigStoreImpl
                             createUser,
                             updateUser,
                             "",
+                            null,
                             skeletonConfigText);
                 });
     }
 
+    /// Saves the document, refusing settings that are not valid JSON, and an AWS identity beside
+    /// the older inline `credentials` or `assumeRole`, which would then be ignored. Other rule
+    /// problems do not stop a save, as the rules are checked again on every use.
+    ///
+    /// @param document The document.
+    /// @return The saved document.
     @Override
     public S3ConfigDoc writeDocument(final S3ConfigDoc document) {
         // Test serialisation.
-        JsonUtil.readValue(document.getData(), S3ClientConfig.class);
+        final S3ClientConfig config = JsonUtil.readValue(document.getData(), S3ClientConfig.class);
+        if (document.getIdentity() != null
+            && config != null
+            && (config.getCredentials() != null || config.getAssumeRole() != null)) {
+            throw new IllegalArgumentException(AwsIdentityRules.BOTH_FORMS);
+        }
 
         return super.writeDocument(document);
     }

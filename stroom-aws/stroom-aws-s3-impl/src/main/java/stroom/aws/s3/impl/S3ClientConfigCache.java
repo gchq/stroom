@@ -51,7 +51,7 @@ public class S3ClientConfigCache implements Clearable, EntityEvent.Handler {
 
     private static final String CACHE_NAME = "S3 Config Doc Cache";
 
-    private final LoadingStroomCache<DocRef, Optional<S3ClientConfig>> cache;
+    private final LoadingStroomCache<DocRef, Optional<S3ClientSettings>> cache;
     private final S3ConfigStore s3ConfigStore;
     private final SecurityContext securityContext;
 
@@ -68,7 +68,13 @@ public class S3ClientConfigCache implements Clearable, EntityEvent.Handler {
                 this::create);
     }
 
-    public Optional<S3ClientConfig> get(final DocRef s3ConfigDocRef) {
+    /// Gets an S3 Config document's S3 client settings and AWS identity. Credentials are not
+    /// looked up here, as `Use` on a stored credential is checked for each user of the document.
+    ///
+    /// @param s3ConfigDocRef The S3 Config document.
+    /// @return The settings and identity, or empty if the document does not exist.
+    /// @throws PermissionException If the current user may not use the document.
+    public Optional<S3ClientSettings> get(final DocRef s3ConfigDocRef) {
         if (!securityContext.hasDocumentPermission(s3ConfigDocRef, DocumentPermission.USE)) {
             throw new PermissionException(securityContext.getUserRef(),
                     "You do not have permission to use " + s3ConfigDocRef);
@@ -77,7 +83,7 @@ public class S3ClientConfigCache implements Clearable, EntityEvent.Handler {
         return cache.get(s3ConfigDocRef);
     }
 
-    private Optional<S3ClientConfig> create(final DocRef s3ConfigDocRef) {
+    private Optional<S3ClientSettings> create(final DocRef s3ConfigDocRef) {
         Objects.requireNonNull(s3ConfigDocRef);
         return securityContext.asProcessingUserResult(() -> {
             final S3ConfigDoc s3ConfigDoc = s3ConfigStore.readDocument(s3ConfigDocRef);
@@ -85,7 +91,8 @@ public class S3ClientConfigCache implements Clearable, EntityEvent.Handler {
                 return Optional.empty();
             }
 
-            return Optional.ofNullable(JsonUtil.readValue(s3ConfigDoc.getData(), S3ClientConfig.class));
+            return Optional.ofNullable(JsonUtil.readValue(s3ConfigDoc.getData(), S3ClientConfig.class))
+                    .map(config -> new S3ClientSettings(config, s3ConfigDoc.getIdentity()));
         });
     }
 

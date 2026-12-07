@@ -31,6 +31,8 @@ import stroom.aws.common.shared.AwsProfileCredentials;
 import stroom.aws.common.shared.AwsSessionCredentials;
 import stroom.aws.common.shared.AwsSystemPropertyCredentials;
 import stroom.aws.common.shared.AwsWebCredentials;
+import stroom.aws.s3.shared.AwsHttpConfig;
+import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -83,6 +85,18 @@ public class AwsIdentityRules {
                                                "assumeRole.clientConfig.endpointOverride when the STS client " +
                                                "uses the server's own AWS identity. Remove it, or give the " +
                                                "STS client its own credentials.";
+    /// Why a document with both an AWS identity and the older inline settings is refused.
+    public static final String BOTH_FORMS = "An S3 configuration may not set credentials or assumeRole in its " +
+                                     "settings when an AWS identity is chosen. Remove them from the settings.";
+    static final String S3_ENDPOINT_REFUSED = "An S3 configuration may not set endpointOverride when its " +
+                                              "requests are signed with the server's own AWS identity or an " +
+                                              "AWS profile, as they would go to another host. Remove it, or " +
+                                              "use a stored credential.";
+    static final String S3_TRUST_ALL_REFUSED = "An S3 configuration may not set " +
+                                               "httpConfiguration.trustAllCertificatesEnabled when its " +
+                                               "requests are signed with the server's own AWS identity or an " +
+                                               "AWS profile, as anyone on the way could read them. Remove it, " +
+                                               "or use a stored credential.";
     static final String INLINE_SECRET_KEY = "This AWS secret key is stored in the document, where anyone who " +
                                             "can read it can see it. Put it in a credential and choose AWS " +
                                             "Identity: Stored credential.";
@@ -178,6 +192,60 @@ public class AwsIdentityRules {
             }
         }
         return List.copyOf(problems);
+    }
+
+    /// Finds what stops an S3 Config document or S3 volume being used: its AWS identity, or its
+    /// older inline settings if it has no identity, and its endpoint override.
+    ///
+    /// A document may not have both an identity and inline `credentials` or `assumeRole`. The S3
+    /// endpoint override, and trusting all certificates, are refused when requests would be signed
+    /// with the server's own identity or a profile, directly or through a role assumed with it, as
+    /// a signed request sent to another host, or read on the way, could be replayed to AWS.
+    ///
+    /// @param config   The S3 client settings, or `null` for none.
+    /// @param identity The AWS identity, or `null` to use the inline settings.
+    /// @return The problems, each once, or an empty list if it may be used.
+    public List<String> findS3Problems(final S3ClientConfig config, final AwsIdentity identity) {
+        final Set<String> problems = new LinkedHashSet<>();
+        final AwsCredentials credentials = NullSafe.get(config, S3ClientConfig::getCredentials);
+        final AwsAssumeRole assumeRole = NullSafe.get(config, S3ClientConfig::getAssumeRole);
+        final boolean signsAsServer;
+        if (identity != null) {
+            if (credentials != null || assumeRole != null) {
+                problems.add(BOTH_FORMS);
+            }
+            problems.addAll(findProblems(identity, AwsCaller.S3));
+            final AwsIdentitySource source = identity.getSource();
+            signsAsServer = source == AwsIdentitySource.PROFILE || source == AwsIdentitySource.DEFAULT;
+        } else {
+            problems.addAll(findProblems(credentials, assumeRole));
+            signsAsServer = reachesServerIdentity(signingCredentials(credentials, assumeRole));
+        }
+        if (signsAsServer) {
+            if (NullSafe.isNonBlankString(NullSafe.get(config, S3ClientConfig::getEndpointOverride))) {
+                problems.add(S3_ENDPOINT_REFUSED);
+            }
+            if (Boolean.TRUE.equals(NullSafe.get(
+                    config,
+                    S3ClientConfig::getHttpConfiguration,
+                    AwsHttpConfig::getTrustAllCertificatesEnabled))) {
+                problems.add(S3_TRUST_ALL_REFUSED);
+            }
+        }
+        return List.copyOf(problems);
+    }
+
+    /// Finds what is unsafe, though allowed, about an S3 Config document or S3 volume: a secret
+    /// key held in its older inline settings. With an identity those settings are not used.
+    ///
+    /// @param config   The S3 client settings, or `null` for none.
+    /// @param identity The AWS identity, or `null` to use the inline settings.
+    /// @return The warnings, or an empty list.
+    public List<String> findS3Warnings(final S3ClientConfig config, final AwsIdentity identity) {
+        if (identity != null || config == null) {
+            return List.of();
+        }
+        return findWarnings(config.getCredentials(), config.getAssumeRole());
     }
 
     /// Finds what is unsafe, though allowed, about the older inline S3 credentials: a secret key
@@ -356,6 +424,23 @@ public class AwsIdentityRules {
     static String wideningField(final String field) {
         return "An S3 configuration may not set assumeRole.request." + field + ", as IAM policies can " +
                "grant access on it. Remove it.";
+    }
+
+    // The credentials that, in the end, sign the S3 client's requests: those a role is assumed
+    // with, if there is a role, as the role's session comes from them.
+    private static AwsCredentials signingCredentials(final AwsCredentials credentials,
+                                                    final AwsAssumeRole assumeRole) {
+        final AwsAssumeRoleRequest request = NullSafe.get(assumeRole, AwsAssumeRole::getRequest);
+        if (request == null) {
+            return credentials;
+        }
+        final AwsCredentials stsCredentials = NullSafe.get(
+                assumeRole,
+                AwsAssumeRole::getClientConfig,
+                AwsAssumeRoleClientConfig::getCredentials);
+        return stsCredentials != null
+                ? stsCredentials
+                : credentials;
     }
 
     private static boolean reachesServerIdentity(final AwsCredentials credentials) {

@@ -16824,6 +16824,9 @@
           },
           "identity" : {
             "$ref" : "#/components/schemas/AwsIdentity"
+          },
+          "s3ClientConfigJson" : {
+            "type" : "string"
           }
         }
       },
@@ -28380,6 +28383,9 @@
           },
           "description" : {
             "type" : "string"
+          },
+          "identity" : {
+            "$ref" : "#/components/schemas/AwsIdentity"
           },
           "name" : {
             "type" : "string"

@@ -16,6 +16,7 @@
 
 package stroom.aws.s3.shared;
 
+import stroom.aws.common.shared.AwsIdentity;
 import stroom.docref.DocRef;
 import stroom.docs.shared.Description;
 import stroom.docstore.shared.AbstractDoc;
@@ -44,6 +45,7 @@ import java.util.Objects;
         "createUser",
         "updateUser",
         "description",
+        "identity",
         "data"})
 @JsonInclude(Include.NON_EMPTY)
 public class S3ConfigDoc extends AbstractDoc implements HasData {
@@ -53,6 +55,8 @@ public class S3ConfigDoc extends AbstractDoc implements HasData {
 
     @JsonProperty
     private final String description;
+    @JsonProperty
+    private final AwsIdentity identity;
     @JsonProperty
     private final String data;
 
@@ -65,9 +69,11 @@ public class S3ConfigDoc extends AbstractDoc implements HasData {
                        @JsonProperty("createUser") final String createUser,
                        @JsonProperty("updateUser") final String updateUser,
                        @JsonProperty("description") final String description,
+                       @JsonProperty("identity") final AwsIdentity identity,
                        @JsonProperty("data") final String data) {
         super(TYPE, uuid, name, version, createTimeMs, updateTimeMs, createUser, updateUser);
         this.description = description;
+        this.identity = identity;
         this.data = data;
     }
 
@@ -91,6 +97,12 @@ public class S3ConfigDoc extends AbstractDoc implements HasData {
         return description;
     }
 
+    /// @return The AWS identity the S3 client uses, or `null` if the older `credentials` and
+    ///         `assumeRole` settings in [#getData] are used instead.
+    public AwsIdentity getIdentity() {
+        return identity;
+    }
+
     @Override
     public String getData() {
         return data;
@@ -109,12 +121,13 @@ public class S3ConfigDoc extends AbstractDoc implements HasData {
         }
         final S3ConfigDoc other = (S3ConfigDoc) o;
         return Objects.equals(description, other.description) &&
+               Objects.equals(identity, other.identity) &&
                Objects.equals(data, other.data);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(super.hashCode(), description, data);
+        return Objects.hash(super.hashCode(), description, identity, data);
     }
 
     public Builder copy() {
@@ -137,6 +150,7 @@ public class S3ConfigDoc extends AbstractDoc implements HasData {
     public static final class Builder extends AbstractBuilder<S3ConfigDoc, Builder> {
 
         private String description = "";
+        private AwsIdentity identity;
         private String data = "";
 
         private Builder() {
@@ -145,11 +159,20 @@ public class S3ConfigDoc extends AbstractDoc implements HasData {
         private Builder(final S3ConfigDoc s3ConfigDoc) {
             super(s3ConfigDoc);
             this.description = s3ConfigDoc.description;
+            this.identity = s3ConfigDoc.identity;
             this.data = s3ConfigDoc.data;
         }
 
         public Builder description(final String description) {
             this.description = description;
+            return self();
+        }
+
+        /// @param identity The AWS identity the S3 client uses, or `null` to use the older settings
+        ///                 in the data.
+        /// @return This builder.
+        public Builder identity(final AwsIdentity identity) {
+            this.identity = identity;
             return self();
         }
 
@@ -173,6 +196,7 @@ public class S3ConfigDoc extends AbstractDoc implements HasData {
                     createUser,
                     updateUser,
                     description,
+                    identity,
                     data);
         }
     }
