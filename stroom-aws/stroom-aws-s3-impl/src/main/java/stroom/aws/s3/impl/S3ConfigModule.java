@@ -18,6 +18,7 @@ package stroom.aws.s3.impl;
 
 import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.docstore.api.DocumentStoreBinder;
+import stroom.lifecycle.api.LifecycleBinder;
 import stroom.util.entityevent.EntityEvent;
 import stroom.util.guice.GuiceUtil;
 import stroom.util.shared.Clearable;
@@ -39,5 +40,8 @@ public class S3ConfigModule extends AbstractModule {
         GuiceUtil.buildMultiBinder(binder(), EntityEvent.Handler.class)
                 .addBinding(S3ClientConfigCache.class)
                 .addBinding(S3ClientCredentialEventHandler.class);
+
+        LifecycleBinder.create(binder())
+                .bindStartupTaskTo(S3ConfigStartupCheck.class);
     }
 }

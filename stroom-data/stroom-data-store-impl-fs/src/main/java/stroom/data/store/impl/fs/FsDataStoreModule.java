@@ -75,6 +75,9 @@ public class FsDataStoreModule extends AbstractModule {
         HasSystemInfoBinder.create(binder())
                 .bind(FsVolumeServiceImpl.class);
 
+        LifecycleBinder.create(binder())
+                .bindStartupTaskTo(S3VolumeStartupCheck.class);
+
         // Low priority so we don't remove any temp files while other tasks are still using them.
         LifecycleBinder.create(binder())
                 .bindShutdownTaskTo(S3StreamStoreShutdown.class, 1)
