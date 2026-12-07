@@ -43,7 +43,8 @@ import java.util.Optional;
 /// @param recognisedBy   `recognised_by`: the ways a record of it is told; empty only for a sole event type.
 /// @param drop           True when its records are dropped (the user's word only).
 /// @param basis          `draft`, `agent_knowledge`, `documentation` or `user_confirmed`.
-/// @param confidence     `high`, `medium` or `low`.
+/// @param confidence     `high`, `medium` or `low` (medium and low proposed only with a doubt); where not given, high,
+///                       or medium when a doubt is given.
 /// @param oneTypeBecause `one_type_because`: why records that look like several event types are one, or null.
 /// @param status         `proposed` or `confirmed`.
 /// @param doubt          Optional: why the agent is unsure of it (a medium or low confidence's reason), said to the
@@ -100,8 +101,14 @@ public record EventType(String typeId,
     /// The bases an event type may have.
     public static final List<String> BASES = List.of(DRAFT, AGENT_KNOWLEDGE, DOCUMENTATION, USER_CONFIRMED,
             EXISTING_PIPELINE);
+    /// The confidence of an event type the agent has no doubt of.
+    public static final String HIGH = "high";
+    /// The confidence of an event type the agent has some doubt of: proposed only with a doubt saying why.
+    public static final String MEDIUM = "medium";
+    /// The confidence of an event type the agent has much doubt of: proposed only with a doubt saying why.
+    public static final String LOW = "low";
     /// The confidences an event type may have.
-    public static final List<String> CONFIDENCES = List.of("high", "medium", "low");
+    public static final List<String> CONFIDENCES = List.of(HIGH, MEDIUM, LOW);
     /// Proposed, not yet confirmed.
     public static final String PROPOSED = "proposed";
     /// Confirmed by the user.
@@ -184,7 +191,7 @@ public record EventType(String typeId,
                 fields.models("recognised_by", (value, at) -> Way.read(reader, value, at)),
                 fields.bool("drop", false),
                 basis(reader, fields),
-                fields.literal("confidence", "medium", CONFIDENCES),
+                confidence(fields),
                 fields.optionalString("one_type_because"),
                 fields.literal("status", PROPOSED, STATUSES),
                 fields.optionalString("doubt"),
@@ -198,6 +205,22 @@ public record EventType(String typeId,
         return fields.ok()
                 ? eventType
                 : null;
+    }
+
+    // Its confidence: high where none is given with no doubt, medium where a doubt is given with none (decided by the
+    // user 2026-12-07; seen in chats 214 and 216: a confidence never given read as medium, every plain one-to-one
+    // event type then shown to the user as doubtful).
+    private static String confidence(final ModelReader.Fields fields) {
+        final String doubt = fields.optionalString("doubt");
+        return fields.literal("confidence", doubt == null || doubt.isBlank()
+                ? HIGH
+                : MEDIUM, CONFIDENCES);
+    }
+
+    /// @param confidence A confidence, or null.
+    /// @return True if it is one that needs a doubt said with it: medium or low.
+    public static boolean needsDoubt(final String confidence) {
+        return MEDIUM.equals(confidence) || LOW.equals(confidence);
     }
 
     // Its timeline role, one of the roles' names, any case (a period role's text form, `period_start on_site`,

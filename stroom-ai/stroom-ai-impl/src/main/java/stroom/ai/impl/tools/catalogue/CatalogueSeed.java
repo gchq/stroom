@@ -35,6 +35,10 @@ import java.util.Set;
 /// catalogue by itself.
 public final class CatalogueSeed {
 
+    /// The seed's doubt: its low confidence's reason, carried by an event type the agent copies from the seed
+    /// (decided by the user 2026-12-07: a medium or low confidence is proposed only with a doubt).
+    public static final String SEED_DOUBT = "drafted from the records' values only";
+
     private static final String EVENT_DETAIL = "EventDetail/";
     private static final String TYPE_ID = "EventDetail/TypeId";
     private static final String NETWORK = "Network";
@@ -130,7 +134,8 @@ public final class CatalogueSeed {
                         ? List.of()
                         : List.of(new Way(conditions, List.of())))
                 .basis(EventType.DRAFT)
-                .confidence("low")
+                .confidence(EventType.LOW)
+                .doubt(SEED_DOUBT)
                 .status(EventType.PROPOSED)
                 .build();
     }
@@ -144,7 +149,8 @@ public final class CatalogueSeed {
                 .recognisedBy(List.of(new Way(conditions, List.of())))
                 .drop(true)
                 .basis(EventType.DRAFT)
-                .confidence("low")
+                .confidence(EventType.LOW)
+                .doubt(SEED_DOUBT)
                 .status(EventType.PROPOSED)
                 .build();
     }

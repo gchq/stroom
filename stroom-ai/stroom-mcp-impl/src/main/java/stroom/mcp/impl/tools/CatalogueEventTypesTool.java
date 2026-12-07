@@ -198,6 +198,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String TABLE = "table";
     private static final String HIGH = "high";
     private static final List<String> CONFIDENCES = List.of(HIGH, "medium", "low");
+    // The confidences defined in the proposals hint, as the refusal of an undoubted one says them (decided by the user
+    // 2026-12-07).
+    private static final String CONFIDENCE_SAID = "Confidence: high where a field's value plainly names what "
+                                                  + "happened and you know the product; medium or low only with a "
+                                                  + "doubt saying briefly why you're unsure. ";
     // The confirmation in progress, in the notes block: the set last shown (its digest, when, and the call that
     // asked its form), a set the user amended (its digest and their words), and the streams the catalogue is of.
     private static final String SHOWN = "shown";
@@ -1060,6 +1065,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                          + "evidence and what you know of the product: a type is what happened, recognised by "
                          + "conditions on the records' fields; its placements type its fields below the action "
                          + "element (or in EventSource/), whatever is left being Data (stroom://guide/mapping). "
+                         + CONFIDENCE_SAID
                          + "The seed is the draft's own rules, for you to correct: add only what you keep. A Data "
                          + "Splitter part is a line format, not an event type." + otherGroupsHint(result));
         result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<the event types>"),
@@ -1903,11 +1909,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             // type, sounds like a rule").
             final String accept = "Accept all " + CatalogueSummary.counted(set);
             final Map<String, Object> details = new LinkedHashMap<>();
-            details.put("event types", set.stream().anyMatch(EventType::drop)
-                    ? "the " + CatalogueSummary.counted(set) + " of " + confidenceOf(set) + " confidence summarised "
-                      + "in the chat, as they are"
-                    : "the " + set.size() + " " + confidenceOf(set) + "-confidence ones summarised in the chat, as "
-                      + "they are");
+            // Plainly the set in the chat, its confidence aside (decided by the user 2026-12-07: "the 5 medium-
+            // confidence ones summarised in the chat" was unclear).
+            details.put("event types", "the " + CatalogueSummary.counted(set) + " in the chat, as they are");
             final DocRef notesDoc = notes.notesDoc(calling.build());
             details.put("every row", notesDoc.getName());
             final boolean rolesAsked = rolesProposed(set);

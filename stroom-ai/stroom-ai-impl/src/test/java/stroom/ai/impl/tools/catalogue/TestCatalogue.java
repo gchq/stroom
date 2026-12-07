@@ -85,6 +85,21 @@ class TestCatalogue {
     }
 
     @Test
+    void aConfidenceNotGivenIsMediumWhereADoubtIsGiven() {
+        // Decided by the user 2026-12-07: a doubt is why the agent is unsure, so a confidence not given with one is
+        // medium; a blank doubt is none.
+        final Catalogue.Read read = Catalogue.parse(Map.of("event_types", List.of(
+                Map.of("type_id", "Send-Mail", "doubt", "SendAs may be a delegate's"),
+                Map.of("type_id", "View-Mail", "doubt", " "),
+                Map.of("type_id", "Delete-Mail", "confidence", "low", "doubt", "purge or soft delete"))));
+
+        assertThat(read.errors()).isEmpty();
+        assertThat(read.catalogue().eventType("Send-Mail").confidence()).isEqualTo(EventType.MEDIUM);
+        assertThat(read.catalogue().eventType("View-Mail").confidence()).isEqualTo(EventType.HIGH);
+        assertThat(read.catalogue().eventType("Delete-Mail").confidence()).isEqualTo(EventType.LOW);
+    }
+
+    @Test
     void aProposalIsReadLaxlyWithDefaultsAndEveryErrorCollected() {
         final Catalogue.Read read = Catalogue.parse(Map.of("event_types", List.of(
                 Map.of("type_id", "Authenticate-Logon", "drop", "no", "success", true,
@@ -96,7 +111,8 @@ class TestCatalogue {
         assertThat(type.drop()).isFalse();
         assertThat(type.success()).isEqualTo("true");
         assertThat(type.basis()).isEqualTo(EventType.AGENT_KNOWLEDGE);
-        assertThat(type.confidence()).isEqualTo("medium");
+        // No confidence and no doubt given: high (decided by the user 2026-12-07).
+        assertThat(type.confidence()).isEqualTo(EventType.HIGH);
         assertThat(type.status()).isEqualTo(EventType.PROPOSED);
         assertThat(read.catalogue().catchAll()).isEqualTo(Catalogue.CatchAll.PROPOSED);
         assertThat(read.catalogue().scope()).isEqualTo(Catalogue.Scope.NONE);

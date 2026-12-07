@@ -43,6 +43,10 @@ class TestCatalogueSeed {
         assertThat(seed).extracting(EventType::title).containsExactly("traffic_permitted", "login");
         assertThat(seed).allMatch(type -> EventType.DRAFT.equals(type.basis())
                                           && EventType.PROPOSED.equals(type.status()));
+        // Low, with its doubt, so a seed event type copied as a proposal is not refused (decided by the user
+        // 2026-12-07: a medium or low proposal gives a doubt).
+        assertThat(seed).allMatch(type -> EventType.LOW.equals(type.confidence())
+                                          && CatalogueSeed.SEED_DOUBT.equals(type.doubt()));
         final EventType traffic = seed.getFirst();
         assertThat(traffic.eventDetail()).isEqualTo("Network/Permit");
         assertThat(traffic.recognisedBy()).hasSize(1);

@@ -56,8 +56,9 @@ import java.util.Set;
 /// * its TypeId's verb is itself an action element of the schema, other than the one it is written as
 ///   (`Move-MailToDeletedItems` as Update; never a refusal: the verb may be the source's word);
 /// * the agent said why it doubts it (`doubt`);
-/// * it is of a medium or low set: each of those is doubtful by its confidence, so every one is worth a look, with
-///   why where the agent said (its `doubt`, and why records that look like several event types are one).
+/// * it is of a medium or low set: the agent isn't sure of any of those, so every one is worth a look, with why (its
+///   `doubt`, which a medium or low proposal must give; and why records that look like several event types are one,
+///   where it is recognised in more than one way or by more than plain values).
 ///
 /// A drop rule (an event type with `drop: true`: its records left untranslated, no event written) is no event type:
 /// counted apart, and listed in its own section, "Drop rules (not translated)", each with how its records are
@@ -125,10 +126,14 @@ final class CatalogueSummary {
                 .filter(type -> !inTable.contains(type))
                 .toList();
         final List<String> lines = new ArrayList<>();
-        lines.add("**" + counted(types.size(), drops.size(), confidence + "-confidence ") + "**" + (types.isEmpty()
+        // A medium or low set is the agent's doubt, each with why (decided by the user 2026-12-07; chats 214 and 216:
+        // "medium-confidence ... each is doubtful" said of event types the agent had given no reason to doubt).
+        lines.add("**" + (doubtful
+                ? counted(types.size(), drops.size()) + " the agent isn't sure of"
+                : counted(types.size(), drops.size(), confidence + "-confidence ")) + "**" + (types.isEmpty()
                 ? ""
                 : ", by what happened" + (doubtful
-                        ? ": each is doubtful, so each is worth a look below"
+                        ? ": each is worth a look below, with why"
                         : whereListed(listed.size(), rest.size()))) + ". Each one, row by row, is in the source notes "
                   + notesDoc + "; ask about any of them in the chat.");
         lines.add("");
@@ -230,9 +235,7 @@ final class CatalogueSummary {
                 parts.add("changed since shown: " + String.join(", ", amended));
             }
             if (doubtful) {
-                parts.add(type.confidence() + " confidence" + (type.doubt() == null
-                        ? ""
-                        : ": " + type.doubt()));
+                parts.add(doubtSaid(type));
             } else if (type.doubt() != null) {
                 parts.add("doubtful: " + type.doubt());
             }
@@ -288,10 +291,8 @@ final class CatalogueSummary {
                 why.add("changed since shown: " + String.join(", ", amended));
             }
             if (doubtful) {
-                why.add(type.confidence() + " confidence" + (type.doubt() == null
-                        ? ""
-                        : ": " + type.doubt()));
-                if (NullSafe.isNonBlankString(type.oneTypeBecause())) {
+                why.add(doubtSaid(type));
+                if (oneTypeBecauseAdds(type)) {
                     why.add("one event type because " + type.oneTypeBecause().strip());
                 }
             } else if (type.doubt() != null) {
@@ -312,6 +313,25 @@ final class CatalogueSummary {
         final List<Unusual> out = new ArrayList<>();
         tiers.forEach(out::addAll);
         return out;
+    }
+
+    // Why a medium or low event type is doubted: the agent's doubt, which every proposal of one gives (decided by the
+    // user 2026-12-07); its confidence where none was given (one recorded before).
+    private static String doubtSaid(final EventType type) {
+        return type.doubt() != null
+                ? type.doubt()
+                : type.confidence() + " confidence";
+    }
+
+    // Whether why records that look like several event types are one adds to what the row shows: where it is
+    // recognised in more than one way, or by more than plain values (decided 2026-12-07; chats 214 and 216: "one
+    // event type because Operation Send" beside a row recognised by Operation = Send said nothing new).
+    private static boolean oneTypeBecauseAdds(final EventType type) {
+        if (NullSafe.isBlankString(type.oneTypeBecause())) {
+            return false;
+        }
+        return type.recognisedBy().size() != 1 || type.recognisedBy().getFirst().when().stream()
+                .anyMatch(condition -> condition.equalTo() == null || condition.not());
     }
 
     /// The set grouped by what happened: one group an action element (the drop rules a group of their own, [#DROPPED]),

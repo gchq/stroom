@@ -48,7 +48,8 @@ import java.util.TreeMap;
 /// whole (seen: 304 kinds in one build). Each proposal is read laxly ([EventType#read]), but a key no reader takes
 /// is refused ([ProposalKeys]), and one that can't be applied (not read, a TypeId that isn't Verb-Object (a drop
 /// rule's that isn't a short label), an add of a TypeId already there, a change or remove of one not there, the
-/// user's basis claimed) is refused with why. A drop is the user's word only, relayed by the agent:
+/// user's basis claimed, a medium or low confidence with no `doubt`) is refused with why. A drop is the user's word
+/// only, relayed by the agent:
 /// an event type proposed with `drop: true` has the user's basis (`user_confirmed`), and is still put to the user in
 /// its form. An event type proposed or changed is the agent's until
 /// the user confirms it in a form: its status is `proposed` whatever the proposal says. The event types are kept in
@@ -85,6 +86,8 @@ final class CatalogueProposals {
     // The most dropped ways a note shows of one event type.
     private static final int MAX_DROPPED_SHOWN = 5;
     private static final String BASIS = "basis";
+    private static final String CONFIDENCE = "confidence";
+    private static final String DOUBT = "doubt";
     private static final String EVENT_DETAIL = "event_detail";
     private static final String ACTION = "action";
 
@@ -195,7 +198,7 @@ final class CatalogueProposals {
                                   final Map<?, ?> proposal,
                                   final List<GroupCatalogues.Other> others) {
         return switch (op) {
-            case ADD -> added(types, proposal);
+            case ADD -> added(types, proposal, true);
             case CHANGE -> changedIn(types, typeId, proposal);
             case REMOVE -> removed(types, typeId);
             case CatalogueAcrossGroups.ADOPT -> adoptedInto(types, proposal, others);
@@ -303,12 +306,19 @@ final class CatalogueProposals {
         return out;
     }
 
-    // An event type added; why not, or null.
-    private static String added(final List<EventType> types, final Map<?, ?> proposal) {
+    // An event type added; why not, or null. Its confidence's doubt is checked where doubtChecked (an adopt's only
+    // where the adopt gives the confidence).
+    private static String added(final List<EventType> types, final Map<?, ?> proposal, final boolean doubtChecked) {
         final Map<String, Object> json = keys(proposal);
         final String claimed = claimedBasis(json);
         if (claimed != null) {
             return claimed;
+        }
+        final String undoubted = doubtChecked
+                ? undoubted(json)
+                : null;
+        if (undoubted != null) {
+            return undoubted;
         }
         json.put(STATUS, EventType.PROPOSED);
         dropsAsTheUsers(json);
@@ -342,7 +352,7 @@ final class CatalogueProposals {
                                       final Map<?, ?> proposal,
                                       final List<GroupCatalogues.Other> others) {
         try {
-            return added(types, CatalogueAcrossGroups.adopted(proposal, others));
+            return added(types, CatalogueAcrossGroups.adopted(proposal, others), proposal.containsKey(CONFIDENCE));
         } catch (final IllegalArgumentException e) {
             return e.getMessage();
         }
@@ -368,6 +378,12 @@ final class CatalogueProposals {
             return merged;
         }
         json.putAll(given);
+        final String undoubted = given.containsKey(CONFIDENCE) || given.containsKey(DOUBT)
+                ? undoubted(json)
+                : null;
+        if (undoubted != null) {
+            return undoubted;
+        }
         dropsAsTheUsers(json);
         if (given.containsKey(EventType.TIMELINE_ROLE)) {
             rolesAsProposed(json);
@@ -526,6 +542,19 @@ final class CatalogueProposals {
                 ? "basis user_confirmed is the user's, given when they confirm an event type in its form: propose it "
                   + "with another basis, one of " + EventType.basesSaid()
                 : null;
+    }
+
+    // A medium or low confidence with no doubt saying why (decided by the user 2026-12-07; seen in chats 214 and 216:
+    // plain one-to-one event types proposed as medium, each then shown to the user as doubtful with no reason): why
+    // it is refused; null for a high one, one with its doubt, or a drop (the user's word).
+    private static String undoubted(final Map<String, Object> json) {
+        final String confidence = text(json.get(CONFIDENCE));
+        if (!EventType.needsDoubt(confidence) || isDrop(json) || text(json.get(DOUBT)) != null) {
+            return null;
+        }
+        return "confidence " + confidence + " needs a doubt: say briefly why you're unsure (e.g. the field's values "
+               + "don't name the action plainly). If the field's value plainly names what happened and you know the "
+               + "product, it is high.";
     }
 
     // The proposal's keys, as the catalogue holds them: all but op.

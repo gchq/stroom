@@ -6021,8 +6021,16 @@ fields dropped those kept before); one giving `recognised_by` replaces the list 
 `ways_dropped` says per event type how many of its ways the change dropped, with them, to send again to keep them:
 2026-12-03, eval case 140), `recognised_by` (`[{when: [conditions], names: []}]`, each way an AND of conditions; a second way
 when the type is written two ways), `drop`, `basis` (`draft`, `agent_knowledge`, `documentation`), `confidence`
-(high, medium, low), `one_type_because` and, optionally, `doubt` (why the agent is unsure of it: said to the user
-among those worth a look; 2026-11-20). A proposal with no TypeId gets the default (`TypeIds.defaultTypeId`: the
+(high, medium, low), `one_type_because` and `doubt` (why the agent is unsure of it: said to the user among those
+worth a look; 2026-11-20). A medium or low add, or a change that sets the confidence or the doubt, without a non-blank
+`doubt` is refused before any record is read: "confidence medium needs a doubt: say briefly why you're unsure (e.g.
+the field's values don't name the action plainly). If the field's value plainly names what happened and you know the
+product, it is high." (a drop is exempt; an adopt only where it gives the confidence). A confidence not given is high,
+or medium where a doubt is given. The seed's event types are low with the doubt "drafted from the records' values
+only", so one copied from the seed is not refused. The hint asking for proposals defines the levels in one clause
+("Confidence: high where a field's value plainly names what happened and you know the product; medium or low only
+with a doubt saying briefly why you're unsure."); the argument description is unchanged (2026-12-07, decided by the
+user; chats 214 and 216). A proposal with no TypeId gets the default (`TypeIds.defaultTypeId`: the
 event detail as the verb, `affected_as`, else the first `equals` value's last segment, else the title's first word;
 e.g. `Process-SOAPService`). A **drop rule** (`drop: true`) writes no event: its `type_id` is a plain short label
 (`TypeIds.dropProblem`: letters, digits, spaces and `_ . , ( ) / ' -`, at most 60), its title (else its description's
@@ -6267,10 +6275,13 @@ names the element it is written as (`Process-Create` as Process); and (decision 
 whose words name a child of its own action element that at most two action elements have (`QueryText` on a Search:
 `Search/Query`; User, File and Outcome, which most have, say nothing), and a condition's value whose word is another
 action element's name (a `deny` written as Permit): the schema's names word for word, no synonyms, a field of numbers
-or true/false passed over, as `SendBytes`, `DeleteFlag`, `ProcessId` count or flag); in a medium or low set every one (each is doubtful by its
-confidence), with its `doubt` and `one_type_because` where given; listed changed first, then those a rule or a doubt
+or true/false passed over, as `SendBytes`, `DeleteFlag`, `ProcessId` count or flag); in a medium or low set every one (the summary's heading
+"N event types the agent isn't sure of", each worth a look "with why"), its why the agent's `doubt` (its confidence,
+`medium confidence`, only for one recorded with no doubt), and its `one_type_because` only where the event type is
+recognised in more than one way or by more than plain `equals` values (2026-12-07); listed changed first, then those a rule or a doubt
 picks out, then the rest. The summary links the source notes (its Event types part holds every row), says the user
-can ask about any of them in the chat, and the form links the notes too (`every row`).
+can ask about any of them in the chat, and the form links the notes too (`every row`); the form names the set
+plainly, "the N event types in the chat, as they are", its confidence aside (2026-12-07).
 Each comes first with `status: needs_showing`: Stroom AI's chat
 shows it itself, as it is, and the agent is told not to repeat it; another client's agent is told to show it whole.
 The next call (one starting within 90 seconds of the summary, however long its own sample read takes, or the same

@@ -20,6 +20,8 @@ import stroom.ai.impl.tools.catalogue.CatalogueCheckResult;
 import stroom.ai.impl.tools.catalogue.CatalogueDiff;
 import stroom.ai.impl.tools.catalogue.CatalogueValidation.Problem;
 import stroom.ai.impl.tools.catalogue.EventType;
+import stroom.ai.impl.tools.catalogue.Way;
+import stroom.ai.impl.tools.generation.Condition;
 
 import org.junit.jupiter.api.Test;
 
@@ -292,8 +294,9 @@ class TestCatalogueSummary {
         final List<CatalogueSummary.Unusual> worth = CatalogueSummary.worthALook(set, check(set, counts),
                 CatalogueSummary.Amendments.NONE);
 
-        assertThat(summary).startsWith("**16 medium-confidence event types**, by what happened: each is doubtful, so "
-                                       + "each is worth a look below.")
+        // Said as the agent's doubt, each with why (decided by the user 2026-12-07).
+        assertThat(summary).startsWith("**16 event types the agent isn't sure of**, by what happened: each is worth a "
+                                       + "look below, with why.")
                 // The ten in the table aren't in the list too: the other six are.
                 .contains("- Process: 6 event types, 18 records")
                 .contains("**Worth a look** (16 event types):")
@@ -303,11 +306,39 @@ class TestCatalogueSummary {
         // Those the agent's doubt or a rule picks out first, then those doubtful by their confidence alone.
         assertThat(worth).extracting(one -> one.type().typeId()).startsWith("Update-Password", "Process-Batch",
                 "Process-Code00");
-        assertThat(whyOf(worth, "Update-Password")).containsExactly("medium confidence: only in the vendor's docs",
+        assertThat(whyOf(worth, "Update-Password")).containsExactly("only in the vendor's docs",
                 "no record of it in the sample", "the only one under Update");
         assertThat(whyOf(worth, "Process-Batch")).containsExactly("medium confidence",
                 "one event type because every batch is translated alike");
+        // One recorded before a doubt was needed: its confidence alone.
         assertThat(whyOf(worth, "Process-Code03")).containsExactly("medium confidence");
+    }
+
+    @Test
+    void aDoubtedRowShowsItsDoubtAndWhyItIsOneOnlyWhereThatAddsToHowItIsRecognised() {
+        // Decided by the user 2026-12-07 (chats 214 and 216: "medium confidence; one event type because Operation
+        // Send" beside a row recognised by Operation = Send).
+        final EventType plain = saidOne(doubted(confident(recognised(type("View-MailItems", "View", null),
+                        List.of(new Way(List.of(equalTo("Operation", "MailItemsAccessed")), List.of()))), "medium"),
+                "the vendor's docs don't say whether it covers sync"), "Operation MailItemsAccessed");
+        final EventType twoWays = saidOne(doubted(confident(recognised(type("Send-Mail", "Send", null),
+                        List.of(new Way(List.of(equalTo("Operation", "Send")), List.of()),
+                                new Way(List.of(equalTo("Operation", "SendAs")), List.of()))), "medium"),
+                "SendAs may be a delegate's"), "both send a message");
+        final List<EventType> set = List.of(plain, twoWays);
+        final Map<String, Integer> counts = Map.of("View-MailItems", 4, "Send-Mail", 3);
+
+        final String summary = CatalogueSummary.summary(set, check(set, counts), DOC);
+        final List<CatalogueSummary.Unusual> worth = CatalogueSummary.worthALook(set, check(set, counts),
+                CatalogueSummary.Amendments.NONE);
+
+        assertThat(summary).startsWith("**2 event types the agent isn't sure of**")
+                .contains(" | the vendor's docs don't say whether it covers sync |")
+                .doesNotContain("medium confidence", "doubtful");
+        assertThat(whyOf(worth, "View-MailItems"))
+                .containsExactly("the vendor's docs don't say whether it covers sync");
+        assertThat(whyOf(worth, "Send-Mail")).containsExactly("SendAs may be a delegate's",
+                "one event type because both send a message");
     }
 
     @Test
@@ -368,6 +399,16 @@ class TestCatalogueSummary {
         return type.copy()
                 .confidence(confidence)
                 .build();
+    }
+
+    private static EventType recognised(final EventType type, final List<Way> ways) {
+        return type.copy()
+                .recognisedBy(ways)
+                .build();
+    }
+
+    private static Condition equalTo(final String field, final String value) {
+        return Condition.fromJson(Map.of("field", field, "equals", value));
     }
 
     private static EventType doubted(final EventType type, final String doubt) {

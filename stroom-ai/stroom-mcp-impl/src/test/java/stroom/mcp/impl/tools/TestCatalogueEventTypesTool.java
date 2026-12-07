@@ -26,6 +26,7 @@ import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.Catalogue;
+import stroom.ai.impl.tools.catalogue.CatalogueSeed;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.draft.SourceNotes;
@@ -635,7 +636,7 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true),
                 user(McpAnswers.ACCEPT).context());
         assertThat(shown).containsEntry("status", "needs_showing");
-        assertThat(String.valueOf(shown.get("table"))).startsWith("**1 low-confidence event type**")
+        assertThat(String.valueOf(shown.get("table"))).startsWith("**1 event type the agent isn't sure of**")
                 .contains("Delete-Records").doesNotContain("could_type", "orders");
     }
 
@@ -1177,12 +1178,79 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aMediumOrLowProposalWithNoDoubtIsRefusedBeforeAnyRead() {
+        // Decided by the user 2026-12-07 (chats 214 and 216: plain one-to-one event types proposed as medium, with no
+        // reason given).
+        final Map<String, Object> medium = type("Authenticate-Logon", "Authenticate", "medium", "login");
+        medium.remove("doubt");
+        final Map<String, Object> low = type("View-Records", "View", "low", "view");
+        low.put("doubt", " ");
+
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(medium, low)), plain());
+
+        Mockito.verify(sampleStreamTexts, Mockito.never()).read(Mockito.any());
+        Mockito.verify(sampleStreamTexts, Mockito.never()).readRecords(Mockito.any());
+        assertThat(checked).containsEntry("recorded", false).doesNotContainKey("check");
+        assertThat(list(checked.get("refused"))).extracting(one -> String.valueOf(one.get("why"))).containsExactly(
+                "confidence medium needs a doubt: say briefly why you're unsure (e.g. the field's values don't name "
+                + "the action plainly). If the field's value plainly names what happened and you know the product, "
+                + "it is high.",
+                "confidence low needs a doubt: say briefly why you're unsure (e.g. the field's values don't name "
+                + "the action plainly). If the field's value plainly names what happened and you know the product, "
+                + "it is high.");
+    }
+
+    @Test
+    void aDoubtedMediumAHighWithNoneAndOneWithNoConfidenceAreRecorded() {
+        final Map<String, Object> high = type("Authenticate-Logon", "Authenticate", "high", "login");
+        final Map<String, Object> medium = type("Authenticate-Logoff", "Authenticate", "medium", "logout");
+        final Map<String, Object> unsaid = type("View-Records", "View", "high", "view");
+        unsaid.remove("confidence");
+        final Map<String, Object> unsaidDoubted = type("Export-Report", "Export", "high", "export");
+        unsaidDoubted.remove("confidence");
+        unsaidDoubted.put("doubt", "export may be a print");
+
+        assertThat(propose(List.of(high, medium, unsaid, unsaidDoubted))).containsEntry("recorded", true);
+
+        final Catalogue catalogue = SourceNotes.catalogue(notes());
+        assertThat(catalogue.eventType("Authenticate-Logon").confidence()).isEqualTo("high");
+        assertThat(catalogue.eventType("Authenticate-Logon").doubt()).isNull();
+        assertThat(catalogue.eventType("Authenticate-Logoff").confidence()).isEqualTo("medium");
+        assertThat(catalogue.eventType("Authenticate-Logoff").doubt()).isEqualTo("Test: unsure of "
+                                                                               + "Authenticate-Logoff");
+        // No confidence given: high with no doubt, medium with one.
+        assertThat(catalogue.eventType("View-Records").confidence()).isEqualTo("high");
+        assertThat(catalogue.eventType("Export-Report").confidence()).isEqualTo("medium");
+    }
+
+    @Test
+    void aChangeToMediumNeedsADoubtAndAChangeLeavingTheConfidenceDoesNot() {
+        propose(List.of(type("Authenticate-Logon", "Authenticate", "high", "login")));
+
+        final Map<String, Object> toMedium = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(Map.of("op", "change", "type_id", "Authenticate-Logon", "confidence", "medium"))), plain());
+        final Map<String, Object> titled = propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Logon",
+                "title", "Logon")));
+        final Map<String, Object> doubted = propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Logon",
+                "confidence", "medium", "doubt", "login may be a token refresh")));
+
+        assertThat(String.valueOf(list(toMedium.get("refused")).getFirst().get("why")))
+                .startsWith("confidence medium needs a doubt");
+        assertThat(titled).doesNotContainKey("refused");
+        assertThat(doubted).doesNotContainKey("refused");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").doubt())
+                .isEqualTo("login may be a token refresh");
+    }
+
+    @Test
     void aSeededEventTypeThatMayBeSeveralIsNotPutToTheUserUntilSaidToBeOne() {
         Mockito.when(sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 8", loggers()), List.of()));
         final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(8), "proposals",
                 List.of(Map.of("op", "add", "type_id", "Process-SecurityLogger", "title", "Security logger",
-                        "event_detail", "Process", "basis", "draft", "confidence", "low", "placements",
+                        "event_detail", "Process", "basis", "draft", "confidence", "low", "doubt",
+                        CatalogueSeed.SEED_DOUBT, "placements",
                         List.of(Map.of("path", "Action", "value", "Execute"), Map.of("path", "Type", "value",
                                 "Application"), Map.of("path", "Command", "field", "logger")), "recognised_by",
                         List.of(Map.of("when", List.of(Map.of("field", "logger", "equals",
@@ -1228,12 +1296,15 @@ class TestCatalogueEventTypesTool {
         assertThat(user.shown()).singleElement().satisfies(form -> assertThat(form)
                 .startsWith("Accept all 2 event types, or type your amendments, or ask about any of them")
                 .doesNotContain("|")
-                .contains("summarised in the chat", "every row: [Source notes]("));
+                .contains("the 2 event types in the chat, as they are", "every row: [Source notes](")
+                .doesNotContain("confidence"));
         assertThat(high).containsEntry("status", "needs_showing").containsEntry("confirmed_now",
                 List.of("Authenticate-Logon", "Authenticate-Logoff"));
         // The medium ones as a summary too, each worth a look (decided by the user 2026-11-20).
-        assertThat(String.valueOf(high.get("table"))).startsWith("**1 medium-confidence event type**")
-                .contains("| `Export-Report` Export Report | action is export | 8 | Export | medium confidence |")
+        // Each with the agent's doubt (decided by the user 2026-12-07).
+        assertThat(String.valueOf(high.get("table"))).startsWith("**1 event type the agent isn't sure of**")
+                .contains("| `Export-Report` Export Report | action is export | 8 | Export | Test: unsure of "
+                          + "Export-Report |")
                 .doesNotContain("Delete-Records", TABLE_HEADER + "\n");
 
         call(Map.of("build", BUILD, "confirm", true), user.context());
@@ -1358,8 +1429,9 @@ class TestCatalogueEventTypesTool {
         confirmAll(user);
 
         assertThat(user.shown()).hasSize(3);
-        assertThat(user.shown().get(0)).startsWith("Accept all 1 event type,").contains("1 high-confidence");
-        assertThat(user.shown().get(1)).startsWith("Accept all 1 event type,").contains("1 low-confidence");
+        // The form says the set plainly, its confidence aside (decided by the user 2026-12-07).
+        assertThat(user.shown().get(0)).startsWith("Accept all 1 event type,").contains("the 1 event type in the chat");
+        assertThat(user.shown().get(1)).startsWith("Accept all 1 event type,").contains("the 1 event type in the chat");
         assertThat(user.shown().get(2)).contains("uncatalogued records");
     }
 
@@ -2733,6 +2805,10 @@ class TestCatalogueEventTypesTool {
         out.put("event_detail", eventDetail);
         out.put("basis", "agent_knowledge");
         out.put("confidence", confidence);
+        if (!"high".equals(confidence)) {
+            // A medium or low proposal gives why (decided by the user 2026-12-07).
+            out.put("doubt", "Test: unsure of " + typeId);
+        }
         // What the schema requires of the action element, placed (decided by the user 2026-11-21: a set isn't put to
         // the user while an event type leaves one empty).
         required(eventDetail, out);

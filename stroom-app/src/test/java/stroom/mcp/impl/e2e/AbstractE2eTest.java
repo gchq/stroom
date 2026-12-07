@@ -830,7 +830,9 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                         ? eventDetail
                         : typeId),
                 "event_detail", eventDetail, "recognised_by", recognisedBy, "basis", "agent_knowledge",
-                "confidence", confidence);
+                "confidence", confidence, "doubt", "high".equals(confidence)
+                        ? null
+                        : "E2E: unsure of " + typeId);
     }
 
     /// @param proposal A proposal (or any map).

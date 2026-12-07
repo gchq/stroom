@@ -108,7 +108,8 @@ class TestE2eCatalogueScale extends AbstractE2eTest {
                     true, "catch_all", Map.of("allow_unknown", "E2E: kept as Unknown")));
             replies.put("confirm " + round, jsonOf(confirmed).length());
             step = WholeResults.of(client, confirmed);
-            if (step.get("table") instanceof final String table && table.contains("-confidence event type")
+            if (step.get("table") instanceof final String table && (table.contains("-confidence event type")
+                                                                    || table.contains(" the agent isn't sure of"))
                 && !summaries.contains(table)) {
                 summaries.add(table);
             }
@@ -121,10 +122,11 @@ class TestE2eCatalogueScale extends AbstractE2eTest {
                 .contains("- Process: 100 event types, 200 records; e.g. Process-Code000 (2)",
                         "row by row, is in the source notes [", "ask about any of them in the chat")
                 .doesNotContain("| `Process-Code0");
-        assertThat(summaries.get(1)).startsWith("**100 medium-confidence event types**")
-                .contains("| `Process-Code100` ", "medium confidence", "And 90 more worth a look");
-        assertThat(summaries.get(2)).startsWith("**100 low-confidence event types**")
-                .contains("| `Process-Code200` ", "low confidence", "And 90 more worth a look");
+        // The medium and the low each with the agent's doubt (decided by the user 2026-12-07).
+        assertThat(summaries.get(1)).startsWith("**100 event types the agent isn't sure of**")
+                .contains("| `Process-Code100` ", "E2E: unsure of Process-Code100", "And 90 more worth a look");
+        assertThat(summaries.get(2)).startsWith("**100 event types the agent isn't sure of**")
+                .contains("| `Process-Code200` ", "E2E: unsure of Process-Code200", "And 90 more worth a look");
         assertThat(summaries).allSatisfy(summary -> assertThat(summary.length()).isLessThan(4_000));
         final List<Integer> sets = eventTypesPutInEachForm(formsSince(formsBefore));
         assertThat(sets).as("high, medium and low: a form each").containsExactly(TYPES / 3, TYPES / 3, TYPES / 3);
