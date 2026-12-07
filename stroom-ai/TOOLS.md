@@ -9397,19 +9397,37 @@ tool generates two sections in it and keeps the version control:
   XSLT. Where the build has a survey that kept where its shapes are, a translation's section (and a hand-written
   translation's, and the Decoration section's paths) steps the records the survey chooses for coverage, not the
   streams' first records (`SurveySteps`, decided by the user 2026-12-03): the survey's streams that hold its shapes,
-  picked as the catalogue picks them, within its reading budget (`SampleCover.coverWithin`, 2026-12-04; a shape past
-  the budget stepped from its own first location), one record of each event type of the build's catalogue first
-  (`SurveyEventTypes`, decided by the user 2026-12-07: the survey's examples, at most 2,000 taken from both ends of
-  the shapes' record counts, read as the catalogue reads its records and judged by each event type's conditions,
-  drop rules' records left out, one the catch-all takes stepped too; none where the build has no catalogue or none
-  of its event types is told), then one record of each shape not yet stepped, then a second of each where one is
-  in a stream already taken, then those streams' first records (an even share a stream, stepped in the walk
-  of its locations) up to 300 in all (`SurveySteps.MOST_RECORDS`), for the kinds of event one shape holds (told by a
-  field's value); stream by stream so each stream is captured once, and none for filling alone; a group's pipeline's of its own source types (its shapes' examples of them). The section
-  starts by saying so: "Stepped records chosen from the build's survey: N records, [one of each of the T event types
-  of the build's catalogue, then] one or two of each of the S record
-  shapes (sets of fields) the survey found in the build's sample (the sample as survey_feed kept it, e.g. `the 24 hours
-  to ..., 1,000 streams`; else the streams surveyed), from K of its streams, then those streams' first records, up to 300 in all.", naming
+  picked as the catalogue picks them, within its reading budget (`SampleCover.coverWithin`, 2026-12-04), and the
+  records taken in rounds up to three (decided by the user 2026-12-07): round 1 one record of each event type of the
+  build's catalogue (`SurveyEventTypes`: the survey's examples, at most 2,000 taken from both ends of the shapes'
+  record counts, read as the catalogue reads its records and judged by each event type's conditions, drop rules'
+  records left out; none where the build has no catalogue or none of its event types is told), then one the
+  catch-all takes, then one of each shape not yet held; round 2 a second of each event type, then of each shape;
+  round 3 a third (the survey keeps at most three locations a shape). In each round a record in a stream already
+  taken comes first, else the stream the cover picked first. The rounds stop at the reading budget (no stream
+  captured past it: the cover's streams are within it, another is taken only while it still fits) or at the most
+  records (`SurveySteps.MOST_RECORDS`, 1,000), whichever comes first. Where they stop before every event type and
+  shape has three records (or every record the survey kept of it), the user is asked once for the build, in a short
+  form (`DocumentationSampling`): "The documentation's sample is N records: every event type and kind of record has
+  at least one; M kinds of record have fewer than three. Going on needs about R more records from S more streams
+  (about X MB, an estimated T min)." with "Continue sampling?": Stop here (the default), Continue until all have
+  three, or Continue up to a number of records (typed). Going on drops the budget, and the most records too, or
+  takes the number typed. The estimate, from costs measured on e2e data, is 100 ms a stream captured plus 6.5 s a MB
+  of its Raw Size (`SurveySteps.CAPTURE_MS`, `CAPTURE_MS_PER_MB`), and 50 ms a record stepped (`RECORD_MS`). The answer is kept in the build's record
+  (`documentation_sampling`), so later rounds and the build's other pipelines don't ask again, unless what going on
+  needs has grown by more than half and by at least 100 records since. Where the build has no catalogue telling
+  event types, the streams' first records fill up to 300 once every round is done (an even share a stream, stepped
+  in the walk of its locations), for the kinds of event one shape holds (told by a field's value); with one, the
+  event types' three records each supersede that fill. Stream by stream so each stream is captured once, and none for
+  filling alone; a group's pipeline's of its own source types (its shapes' examples of them). The section starts by
+  saying so: "Stepped records chosen from the build's survey: N records, up to three [of each of the T event types of
+  the build's catalogue, then] of each of the S kinds of record (sets of fields) the survey found in the build's
+  sample (the sample as survey_feed kept it, e.g. `the 24 hours to ..., 1,000 streams`; else the streams surveyed),
+  from K of its streams[, then those streams' first records, up to 300 in all]." then what they cover: "Every event
+  type and kind of record has three records, or every one the survey kept of it." or "Stopped at the reading budget
+  (25 MB) [and the most records stepped (1,000)]: 12 event types and 2,300 kinds of record have fewer than three
+  records, and every event type and kind of record has at least one." (or which have none), with the user's choice
+  to go on where they made one ("The user chose to go on up to 3,000 records."), naming
   an event type none of the examples judged is recognised as: "No sample record of: X (none of the survey's
   examples read is recognised as it, so its rules show no sample record here)." Without survey locations it steps
   the sample streams' first records as before (at most 200, `RECORDS`, spread over the streams); the indexing,
@@ -9493,11 +9511,15 @@ the Azure audit sample: mail bodies' HTML, an XSLT fragment and a CDATA section 
   second round without `pipeline_uuid` was refused); `markdown`; `change`; `stream_ids`;
   `accept_errors` (a list of `{element, example, reason, matches}`, one object, or JSON text); `field_descriptions`
   (`{field: description}`, or JSON text); `field_mapping_layout` (`by_event_type` or `compact`; else an AGENTS
-  doc's Documentation section, else by event type); `index_itself`; `document_missing_fields`; `evaluation`.
+  doc's Documentation section, else by event type); `index_itself`; `document_missing_fields`; `evaluation`;
+  `sampling` (only with the user's answer to the sample question the result asked, where no form can be shown:
+  `stop`, `all`, or a number of records in all; kept for the build).
 * **Returns**: `type`, `uuid`, `name`, `written` (`created` or `updated`: seen, `updated: false` on a new doc sent
   the agent to check it was written), `link` and an open-document action, `field_mapping` (the generated section;
   `reference_maps` instead for a reference data pipeline),
-  `note`, the build's `next`; for a promoted pipeline `working_copy_of` and a `next` about promote_build. Or
+  `note`, `sampling_question` (where the sample stops short and no form can be shown: the question for the agent to
+  ask in the chat, its answers, and to call again with `sampling=stop|all|<records>`; the sample stops at its limits
+  until then), the build's `next`; for a promoted pipeline `working_copy_of` and a `next` about promote_build. Or
   `needs_descriptions` (nothing written yet): the fields not yet described, 25 a round, fewer when their entries are
   long: no more than come to 8,000 characters as Stroom AI's chat lists them (`BuildDocumentation.
   DESCRIPTIONS_ROUND_CHARS`, the room its stub gives a round's fields in full; always at least one; 2026-11-22, seen
