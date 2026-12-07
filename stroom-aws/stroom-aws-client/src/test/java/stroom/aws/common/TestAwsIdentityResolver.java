@@ -16,6 +16,7 @@
 
 package stroom.aws.common;
 
+import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.credentials.api.StoredSecret;

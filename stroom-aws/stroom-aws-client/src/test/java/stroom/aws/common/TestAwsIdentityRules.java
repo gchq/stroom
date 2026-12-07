@@ -21,6 +21,7 @@ import stroom.aws.common.shared.AwsAssumeRole;
 import stroom.aws.common.shared.AwsAssumeRoleClientConfig;
 import stroom.aws.common.shared.AwsAssumeRoleRequest;
 import stroom.aws.common.shared.AwsBasicCredentials;
+import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsCredentials;
 import stroom.aws.common.shared.AwsDefaultCredentials;
 import stroom.aws.common.shared.AwsEnvironmentVariableCredentials;

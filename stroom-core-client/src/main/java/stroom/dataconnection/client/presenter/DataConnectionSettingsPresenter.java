@@ -17,9 +17,11 @@
 package stroom.dataconnection.client.presenter;
 
 import stroom.alert.client.event.AlertEvent;
+import stroom.aws.common.client.presenter.AwsIdentityPresenter;
+import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsIdentity;
-import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.core.client.LocationManager;
+import stroom.credentials.client.presenter.CredentialChoice;
 import stroom.credentials.client.presenter.CredentialClient;
 import stroom.credentials.client.presenter.CredentialListModel;
 import stroom.credentials.shared.Credential;
@@ -65,8 +67,9 @@ import java.util.function.Consumer;
 
 /// The settings tab of a Data Connection: its type, the settings of that type, and its limits.
 ///
-/// JDBC, Amazon Athena and LDAP each have their own credential picker, listing only the credentials they
-/// can use: usernames and passwords for JDBC and LDAP, AWS access keys for Athena. LDAP has a table of
+/// JDBC and LDAP each have their own credential picker, listing only usernames and passwords. Amazon
+/// Athena has the shared AWS identity part: a stored AWS access key, an AWS profile or Stroom's default
+/// identity, with an optional role to assume. LDAP has a table of
 /// the attributes read from each entry, which can be detected or added by name. CSV has an editor for the data,
 /// which a file can be read into, and its columns. Excel has an upload for the workbook, which the editor
 /// never holds, and its columns. The settings of every type are kept, so switching
@@ -81,7 +84,7 @@ public class DataConnectionSettingsPresenter
     private final RestFactory restFactory;
     private final LocationManager locationManager;
     private final CredentialPicker jdbcCredential;
-    private final CredentialPicker athenaCredential;
+    private final AwsIdentityPresenter athenaIdentity;
     private final CredentialPicker ldapCredential;
     private final EditorPresenter csvEditor;
     // Counts reads and column detections, so a detection reply that arrives after the document was
@@ -101,13 +104,15 @@ public class DataConnectionSettingsPresenter
     /// @param credentialClient Looks up credentials.
     /// @param csvEditor        The editor of the CSV.
     /// @param locationManager  Downloads the workbook.
+    /// @param athenaIdentity   The editor of Athena's AWS identity.
     @Inject
     public DataConnectionSettingsPresenter(final EventBus eventBus,
                                                final DataConnectionSettingsView view,
                                                final RestFactory restFactory,
                                                final CredentialClient credentialClient,
                                                final EditorPresenter csvEditor,
-                                               final LocationManager locationManager) {
+                                               final LocationManager locationManager,
+                                               final AwsIdentityPresenter athenaIdentity) {
         super(eventBus, view);
         this.restFactory = restFactory;
         this.csvEditor = csvEditor;
@@ -130,8 +135,10 @@ public class DataConnectionSettingsPresenter
 
         jdbcCredential = new CredentialPicker(eventBus, credentialClient, CredentialType.USERNAME_PASSWORD,
                 view.getJdbcCredentialSelectionBox(), view::setJdbcCredentialNote);
-        athenaCredential = new CredentialPicker(eventBus, credentialClient, CredentialType.AWS_KEY,
-                view.getAthenaCredentialSelectionBox(), view::setAthenaCredentialNote);
+        this.athenaIdentity = athenaIdentity;
+        athenaIdentity.setCaller(AwsCaller.ATHENA);
+        athenaIdentity.setChangeHandler(this::onChange);
+        view.setAthenaIdentityView(athenaIdentity.getView());
         ldapCredential = new CredentialPicker(eventBus, credentialClient, CredentialType.USERNAME_PASSWORD,
                 view.getLdapCredentialSelectionBox(), view::setLdapCredentialNote);
         view.setUiHandlers(this);
@@ -171,11 +178,8 @@ public class DataConnectionSettingsPresenter
                 athena.getMinRefreshMinutes(),
                 AthenaConnectionSettings.DEFAULT_MIN_REFRESH_MINUTES));
         view.setAthenaMaxDataScannedMb(Objects.requireNonNullElse(athena.getMaxDataScannedMb(), 0));
-        // Until the AWS identity part replaces the credential picker, only a stored credential is shown.
-        athenaCredential.show(NullSafe.get(athena.getIdentity(), AwsIdentity::getCredentialName));
-        // Until the AWS identity part replaces the credential picker, say which identity is used when
-        // the picker cannot show it.
-        view.setAthenaCredentialNote(hiddenIdentityNote(athena.getIdentity()));
+        athenaIdentity.read(athena.getIdentity());
+        athenaIdentity.setReadOnly(readOnly);
 
         final LdapSettings ldap = Objects.requireNonNullElse(doc.getLdap(), LdapSettings.builder().build());
         view.setLdapUrl(ldap.getUrl());
@@ -220,8 +224,7 @@ public class DataConnectionSettingsPresenter
         return doc.copy()
                 .sourceType(keepUnset(doc.getSourceType(), view.getSourceType(), DataConnectionType.JDBC))
                 .jdbc(writeJdbc(view, jdbcCredential.getName(), doc.getJdbc()))
-                .athena(writeAthena(
-                        view, athenaCredential.getName(), athenaCredential.isPicked(), doc.getAthena()))
+                .athena(writeAthena(view, athenaIdentity.write(), doc.getAthena()))
                 .ldap(writeLdap(doc.getLdap()))
                 .csv(writeCsv(doc.getCsv()))
                 .excel(writeExcel(doc))
@@ -276,14 +279,12 @@ public class DataConnectionSettingsPresenter
     /// for CSV, unless Athena is the chosen type. A value the document left unset is kept unset while
     /// the editor shows its default, so reading a document and writing it back changes nothing.
     ///
-    /// @param view           The view showing the settings.
-    /// @param credentialName   The name of the credential to save, or null for none.
-    /// @param credentialPicked Whether the user picked a credential, or none, since the document was read.
-    /// @param stored           The document's Athena settings, or null if it has none.
+    /// @param view     The view showing the settings.
+    /// @param identity The AWS identity to save, or null for none.
+    /// @param stored   The document's Athena settings, or null if it has none.
     /// @return The Athena settings to save, or null if the document has none.
     static AthenaConnectionSettings writeAthena(final DataConnectionSettingsView view,
-                                                final String credentialName,
-                                                final boolean credentialPicked,
+                                                final AwsIdentity identity,
                                                 final AthenaConnectionSettings stored) {
         final AthenaConnectionSettings previous = Objects.requireNonNullElse(
                 stored,
@@ -303,7 +304,7 @@ public class DataConnectionSettingsPresenter
                         blankToNull(view.getDatabase()),
                         AthenaConnectionSettings.DEFAULT_DATABASE))
                 .outputLocation(blankToNull(view.getOutputLocation()))
-                .identity(athenaIdentity(credentialName, credentialPicked, previous.getIdentity()))
+                .identity(identity)
                 .resultReuseMinutes(keepUnset(previous.getResultReuseMinutes(), view.getResultReuseMinutes(), 0))
                 .minRefreshMinutes(keepUnset(
                         previous.getMinRefreshMinutes(),
@@ -317,49 +318,6 @@ public class DataConnectionSettingsPresenter
                && view.getSourceType() != DataConnectionType.ATHENA
                 ? null
                 : written;
-    }
-
-    // Until the AWS identity part replaces the credential picker: a credential becomes a stored
-    // credential identity, keeping any role; a deliberate pick of none clears the identity; and an
-    // identity the picker cannot show is kept while the picker is untouched.
-    private static AwsIdentity athenaIdentity(final String credentialName,
-                                              final boolean credentialPicked,
-                                              final AwsIdentity previous) {
-        if (credentialName != null) {
-            final AwsIdentity.Builder builder = previous != null
-                    ? previous.copy()
-                    : AwsIdentity.builder();
-            return builder
-                    .source(AwsIdentitySource.CREDENTIAL)
-                    .credentialName(credentialName)
-                    .profileName(null)
-                    .build();
-        }
-        return credentialPicked
-                ? null
-                : previous;
-    }
-
-    /// Until the AWS identity part replaces the credential picker: the note saying which identity is
-    /// used when the picker cannot show it, as it is not a stored credential.
-    ///
-    /// @param identity The document's AWS identity, or null.
-    /// @return The note, or null if there is none to show.
-    static String hiddenIdentityNote(final AwsIdentity identity) {
-        if (identity == null
-            || identity.getSource() == null
-            || identity.getSource() == AwsIdentitySource.CREDENTIAL) {
-            return null;
-        }
-        final String base = switch (identity.getSource()) {
-            case PROFILE -> "the AWS profile '" + identity.getProfileName() + "'";
-            case DEFAULT -> "Stroom's default AWS identity";
-            default -> "no AWS credentials";
-        };
-        final String role = identity.getRoleArn() == null
-                ? ""
-                : ", assuming the role '" + identity.getRoleArn() + "'";
-        return "This connection uses " + base + role + ". It is kept unless you choose a credential or none.";
     }
 
     // The value to save for a setting the editor shows: unset if the document left it unset and the
@@ -668,11 +626,6 @@ public class DataConnectionSettingsPresenter
             return choice.getName();
         }
 
-        // Whether the user has picked a credential, or none, since the document was read.
-        private boolean isPicked() {
-            return choice.isPicked();
-        }
-
         // Shows the document's credential, once looked up. If it can't be shown, as it is gone or the
         // user may not use it, a note says so and the document keeps it.
         private void show(final String credentialName) {
@@ -786,13 +739,10 @@ public class DataConnectionSettingsPresenter
         /// @param outputLocation The S3 output location to show, or `null`.
         void setOutputLocation(String outputLocation);
 
-        /// @return The picker of the AWS access key credential.
-        SelectionBox<Credential> getAthenaCredentialSelectionBox();
-
-        /// Shows or hides a note about the AWS access key credential.
+        /// Places the editor of Athena's AWS identity.
         ///
-        /// @param note The note, or `null` to hide it.
-        void setAthenaCredentialNote(String note);
+        /// @param view The AWS identity view.
+        void setAthenaIdentityView(View view);
 
         /// @return How old an Athena result may be and still be reused, in minutes.
         int getResultReuseMinutes();

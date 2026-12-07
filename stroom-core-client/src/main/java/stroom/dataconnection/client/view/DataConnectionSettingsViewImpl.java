@@ -45,6 +45,7 @@ import com.google.gwt.user.client.ui.TextArea;
 import com.google.gwt.user.client.ui.TextBox;
 import com.google.gwt.user.client.ui.Widget;
 import com.google.inject.Inject;
+import com.gwtplatform.mvp.client.View;
 import com.gwtplatform.mvp.client.ViewWithUiHandlers;
 
 import java.util.List;
@@ -108,9 +109,7 @@ public class DataConnectionSettingsViewImpl
     @UiField
     TextBox outputLocation;
     @UiField
-    SelectionBox<Credential> athenaCredential;
-    @UiField
-    DescriptionHTML athenaCredentialNote;
+    SimplePanel athenaIdentity;
     @UiField
     ValueSpinner resultReuseMinutes;
     @UiField
@@ -207,7 +206,6 @@ public class DataConnectionSettingsViewImpl
         ldapAttributes.setChangeHandler(this::fireChange);
         setExcelFile(null, false);
         setJdbcCredentialNote(null);
-        setAthenaCredentialNote(null);
         setLdapCredentialNote(null);
         setLimits(maxPoolSize, 1, MAX_POOL_SIZE);
         setLimits(fetchSize, 0, MAX_FETCH_SIZE);
@@ -246,7 +244,6 @@ public class DataConnectionSettingsViewImpl
                 catalog::setEnabled,
                 database::setEnabled,
                 outputLocation::setEnabled,
-                athenaCredential::setEnabled,
                 resultReuseMinutes::setEnabled,
                 athenaMinRefreshMinutes::setEnabled,
                 athenaMaxDataScannedMb::setEnabled,
@@ -418,13 +415,8 @@ public class DataConnectionSettingsViewImpl
     }
 
     @Override
-    public SelectionBox<Credential> getAthenaCredentialSelectionBox() {
-        return athenaCredential;
-    }
-
-    @Override
-    public void setAthenaCredentialNote(final String note) {
-        showNote(athenaCredentialNote, note);
+    public void setAthenaIdentityView(final View view) {
+        athenaIdentity.setWidget(view.asWidget());
     }
 
     @Override
@@ -832,7 +824,7 @@ public class DataConnectionSettingsViewImpl
     /// Marks the document as changed when a credential is chosen.
     ///
     /// @param event The change.
-    @UiHandler({"jdbcCredential", "athenaCredential", "ldapCredential"})
+    @UiHandler({"jdbcCredential", "ldapCredential"})
     public void onCredentialChange(final ValueChangeEvent<Credential> event) {
         fireChange();
     }

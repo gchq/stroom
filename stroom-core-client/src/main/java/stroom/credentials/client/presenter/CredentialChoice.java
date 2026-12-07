@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package stroom.dataconnection.client.presenter;
+package stroom.credentials.client.presenter;
 
 import stroom.credentials.shared.Credential;
 import stroom.util.shared.NullSafe;
@@ -67,11 +67,6 @@ public class CredentialChoice {
         return picked
                 ? NullSafe.get(pickedCredential, Credential::getName)
                 : storedName;
-    }
-
-    /// @return Whether the user has picked a credential, or none, since the document was read.
-    public boolean isPicked() {
-        return picked;
     }
 
     /// @return The note to show when the stored credential could not be shown in the picker.

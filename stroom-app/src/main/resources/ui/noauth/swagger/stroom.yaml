@@ -1452,6 +1452,26 @@ paths:
         credentials
       tags:
       - AuthProxy
+  /aws/v1/checkIdentity:
+    post:
+      operationId: checkAwsIdentity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AwsIdentityCheckRequest"
+        description: request
+        required: true
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AwsIdentityCheck"
+          description: default response
+      summary: Check an AWS identity against the aws configuration
+      tags:
+      - AWS
   /cache/v1:
     delete:
       operationId: clearCache
@@ -11789,6 +11809,29 @@ components:
           - PROFILE
           - DEFAULT
           - ANONYMOUS
+    AwsIdentityCheck:
+      type: object
+      properties:
+        defaultAllowed:
+          type: boolean
+        problems:
+          type: array
+          items:
+            type: string
+        profiles:
+          type: array
+          items:
+            type: string
+    AwsIdentityCheckRequest:
+      type: object
+      properties:
+        caller:
+          type: string
+          enum:
+          - ATHENA
+          - S3
+        identity:
+          $ref: "#/components/schemas/AwsIdentity"
     AwsKeySecret:
       type: object
       allOf:

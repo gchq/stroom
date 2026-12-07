@@ -1,0 +1,105 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.aws.s3.impl;
+
+import stroom.aws.common.AwsConfig;
+import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.shared.AwsCaller;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentityCheck;
+import stroom.aws.common.shared.AwsIdentityCheckRequest;
+import stroom.aws.common.shared.AwsIdentitySource;
+import stroom.util.json.JsonUtil;
+
+import jakarta.ws.rs.BadRequestException;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class TestAwsResourceImpl {
+
+    private static final String SECRET_PATTERN = "^arn:aws:iam::123456789012:role/StroomSecret.*$";
+
+    private static AwsResourceImpl resource(final AwsConfig config) {
+        return new AwsResourceImpl(() -> new AwsIdentityRules(() -> config), () -> config);
+    }
+
+    @Test
+    void allowedChoicesAndProblemsAreReturned() {
+        final AwsConfig config = new AwsConfig(false, List.of("athena-readonly"), List.of(SECRET_PATTERN));
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.DEFAULT)
+                .roleArn("arn:aws:iam::123456789012:role/Admin")
+                .build();
+
+        final AwsIdentityCheck check = resource(config).checkIdentity(
+                new AwsIdentityCheckRequest(identity, AwsCaller.ATHENA));
+
+        assertThat(check.isDefaultAllowed()).isFalse();
+        assertThat(check.getProfiles()).containsExactly("athena-readonly");
+        assertThat(check.getProblems()).hasSize(2);
+        assertThat(check.getProblems().get(0)).contains("aws.allowDefaultCredentials");
+        assertThat(check.getProblems().get(1)).contains("aws.allowedRoleArns");
+    }
+
+    @Test
+    void rolePatternsAreNeverReturned() {
+        // The patterns can name roles a user has no business knowing about.
+        final AwsConfig config = new AwsConfig(true, List.of(), List.of(SECRET_PATTERN));
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.DEFAULT)
+                .roleArn("arn:aws:iam::123456789012:role/Other")
+                .build();
+
+        final AwsIdentityCheck check = resource(config).checkIdentity(
+                new AwsIdentityCheckRequest(identity, AwsCaller.S3));
+
+        assertThat(JsonUtil.writeValueAsString(check)).doesNotContain("StroomSecret");
+    }
+
+    @Test
+    void noIdentityIsAProblem() {
+        final AwsIdentityCheck check = resource(new AwsConfig()).checkIdentity(
+                new AwsIdentityCheckRequest(null, AwsCaller.ATHENA));
+
+        assertThat(check.getProblems()).containsExactly("Choose an AWS identity.");
+    }
+
+    @Test
+    void anonymousIsOnlyForS3() {
+        final AwsIdentity anonymous = AwsIdentity.builder()
+                .source(AwsIdentitySource.ANONYMOUS)
+                .build();
+
+        assertThat(resource(new AwsConfig()).checkIdentity(
+                new AwsIdentityCheckRequest(anonymous, AwsCaller.ATHENA)).getProblems()).hasSize(1);
+        assertThat(resource(new AwsConfig()).checkIdentity(
+                new AwsIdentityCheckRequest(anonymous, AwsCaller.S3)).getProblems()).isEmpty();
+    }
+
+    @Test
+    void requestAndCallerAreRequired() {
+        assertThatThrownBy(() -> resource(new AwsConfig()).checkIdentity(new AwsIdentityCheckRequest(null, null)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("caller");
+        assertThatThrownBy(() -> resource(new AwsConfig()).checkIdentity(null))
+                .isInstanceOf(BadRequestException.class);
+    }
+}

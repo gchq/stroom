@@ -99,7 +99,7 @@ class TestDataConnectionSettingsPresenter {
         showJdbcAndAthenaDefaults();
 
         assertThat(DataConnectionSettingsPresenter.writeJdbc(view, null, null)).isNull();
-        assertThat(DataConnectionSettingsPresenter.writeAthena(view, null, false, null)).isNull();
+        assertThat(DataConnectionSettingsPresenter.writeAthena(view, null, null)).isNull();
     }
 
     @Test
@@ -111,7 +111,7 @@ class TestDataConnectionSettingsPresenter {
         final JdbcConnectionSettings jdbc = DataConnectionSettingsPresenter.writeJdbc(
                 view, null, JdbcConnectionSettings.builder().url("jdbc:h2:mem:test").build());
         final AthenaConnectionSettings athena = DataConnectionSettingsPresenter.writeAthena(
-                view, null, false, AthenaConnectionSettings.builder().build());
+                view, null, AthenaConnectionSettings.builder().build());
 
         assertThat(jdbc).isEqualTo(JdbcConnectionSettings.builder().url("jdbc:h2:mem:test").build());
         assertThat(athena).isEqualTo(AthenaConnectionSettings.builder().build());
@@ -129,74 +129,24 @@ class TestDataConnectionSettingsPresenter {
                 .build();
 
         assertThat(DataConnectionSettingsPresenter.writeJdbc(view, null, storedJdbc)).isEqualTo(storedJdbc);
-        assertThat(DataConnectionSettingsPresenter.writeAthena(view, null, false, storedAthena))
+        assertThat(DataConnectionSettingsPresenter.writeAthena(view, null, storedAthena))
                 .isEqualTo(storedAthena);
     }
 
     @Test
-    void testPickedCredentialBecomesACredentialIdentityKeepingItsRole() {
+    void testAthenaIdentityIsSavedAsTheIdentityPartGivesIt() {
         Mockito.when(view.getSourceType()).thenReturn(DataConnectionType.ATHENA);
         showJdbcAndAthenaDefaults();
-        final AwsIdentity storedIdentity = AwsIdentity.builder()
+        final AwsIdentity identity = AwsIdentity.builder()
                 .source(AwsIdentitySource.PROFILE)
                 .profileName("athena-readonly")
                 .roleArn(ROLE)
                 .build();
 
         final AthenaConnectionSettings athena = DataConnectionSettingsPresenter.writeAthena(
-                view, "athena-key", true, AthenaConnectionSettings.builder().identity(storedIdentity).build());
+                view, identity, AthenaConnectionSettings.builder().build());
 
-        assertThat(athena.getIdentity()).isEqualTo(AwsIdentity.builder()
-                .source(AwsIdentitySource.CREDENTIAL)
-                .credentialName("athena-key")
-                .roleArn(ROLE)
-                .build());
-    }
-
-    @Test
-    void testIdentityThePickerCannotShowIsKept() {
-        // Until the AWS identity part replaces the credential picker, it shows only stored credentials,
-        // so a profile or the default identity must survive a save.
-        Mockito.when(view.getSourceType()).thenReturn(DataConnectionType.ATHENA);
-        showJdbcAndAthenaDefaults();
-        final AwsIdentity profile = AwsIdentity.builder()
-                .source(AwsIdentitySource.PROFILE)
-                .profileName("athena-readonly")
-                .build();
-        final AwsIdentity credential = AwsIdentity.builder()
-                .source(AwsIdentitySource.CREDENTIAL)
-                .credentialName("athena-key")
-                .build();
-
-        assertThat(DataConnectionSettingsPresenter.writeAthena(
-                view, null, false, AthenaConnectionSettings.builder().identity(profile).build()).getIdentity())
-                .as("an untouched picker keeps an identity it cannot show")
-                .isEqualTo(profile);
-        assertThat(DataConnectionSettingsPresenter.writeAthena(
-                view, null, true, AthenaConnectionSettings.builder().identity(profile).build()).getIdentity())
-                .as("choosing [ none ] removes an identity the picker cannot show")
-                .isNull();
-        assertThat(DataConnectionSettingsPresenter.writeAthena(
-                view, null, true, AthenaConnectionSettings.builder().identity(credential).build()).getIdentity())
-                .as("choosing [ none ] removes a stored credential")
-                .isNull();
-    }
-
-    @Test
-    void testHiddenIdentityIsNamedInTheNote() {
-        assertThat(DataConnectionSettingsPresenter.hiddenIdentityNote(AwsIdentity.builder()
-                .source(AwsIdentitySource.PROFILE)
-                .profileName("athena-readonly")
-                .roleArn(ROLE)
-                .build()))
-                .isEqualTo("This connection uses the AWS profile 'athena-readonly', assuming the role '"
-                           + ROLE + "'. It is kept unless you choose a credential or none.");
-        assertThat(DataConnectionSettingsPresenter.hiddenIdentityNote(AwsIdentity.builder()
-                .source(AwsIdentitySource.CREDENTIAL)
-                .credentialName("athena-key")
-                .build()))
-                .isNull();
-        assertThat(DataConnectionSettingsPresenter.hiddenIdentityNote(null)).isNull();
+        assertThat(athena.getIdentity()).isEqualTo(identity);
     }
 
     @Test

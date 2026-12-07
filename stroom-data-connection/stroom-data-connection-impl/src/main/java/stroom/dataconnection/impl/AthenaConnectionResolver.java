@@ -16,9 +16,9 @@
 
 package stroom.dataconnection.impl;
 
-import stroom.aws.common.AwsCaller;
 import stroom.aws.common.AwsIdentityResolver;
 import stroom.aws.common.ResolvedAwsIdentity;
+import stroom.aws.common.shared.AwsCaller;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 
 import jakarta.inject.Inject;

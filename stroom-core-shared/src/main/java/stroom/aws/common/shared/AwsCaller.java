@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package stroom.aws.common;
+package stroom.aws.common.shared;
 
 /// The kind of Stroom feature making an AWS call, as some identities suit only some features.
 public enum AwsCaller {
