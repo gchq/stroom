@@ -72,6 +72,8 @@ final class CatalogueProposals {
     // (seen in a PEGA chat, 2026-12-03: event types never recorded, sent as changes, were lost without the agent
     // knowing).
     private static final String NOT_IN_CATALOGUE_START = "'";
+    // An add's refusal of a TypeId the catalogue holds already, after the TypeId.
+    private static final String ALREADY_IN_CATALOGUE = "' is already in the catalogue ";
     private static final String NOT_IN_CATALOGUE_END = "' is NOT in the catalogue (it was never recorded, or was "
                                                        + "removed), so nothing of it is recorded: send it as op: add "
                                                        + "with all its keys";
@@ -328,7 +330,7 @@ final class CatalogueProposals {
             return problem;
         }
         if (at(types, type.typeId()) >= 0) {
-            return "type_id '" + type.typeId() + "' is already in the catalogue (each event type has its own): "
+            return "type_id '" + type.typeId() + ALREADY_IN_CATALOGUE + "(each event type has its own): "
                    + "op: change changes it; another event type needs another TypeId";
         }
         types.add(type);
@@ -595,6 +597,11 @@ final class CatalogueProposals {
                     .filter(one -> one.typeId() != null && one.why().endsWith(NOT_IN_CATALOGUE_END))
                     .map(Refused::typeId)
                     .toList();
+        }
+
+        /// @return True if an add was refused because the catalogue holds its TypeId already.
+        boolean addedAgain() {
+            return refused.stream().anyMatch(one -> one.why().contains(ALREADY_IN_CATALOGUE));
         }
     }
 

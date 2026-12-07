@@ -953,6 +953,39 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void anAddSentAgainOfRecordedTypesIsSaidOnceToBeRecordedAlreadyAndNoStreamIsRead() {
+        // Decided by the user 2026-12-07: the early refusal stays, and says once what to send instead.
+        final Map<String, Object> first = propose(List.of(type("View-Records", "View", "high", "view"),
+                type("Export-Report", "Export", "high", "export")));
+        assertThat(first).containsEntry("recorded", true);
+        Mockito.clearInvocations(sampleStreamTexts);
+
+        final Map<String, Object> again = propose(List.of(type("View-Records", "View", "high", "view"),
+                type("Export-Report", "Export", "high", "export")));
+
+        Mockito.verify(sampleStreamTexts, Mockito.never()).read(Mockito.any());
+        Mockito.verify(sampleStreamTexts, Mockito.never()).readRecords(Mockito.any());
+        assertThat(again).containsEntry("recorded", false).doesNotContainKey("check");
+        assertThat(list(again.get("refused"))).hasSize(2);
+        final String hint = String.valueOf(again.get("hint"));
+        assertThat(hint).contains(CatalogueEventTypesTool.ADDED_AGAIN)
+                .contains("A type added again is recorded already: send op: change to amend it, or call without "
+                          + "proposals to see the check.");
+        // Said once in the reply, not once per proposal.
+        assertThat(hint.indexOf(CatalogueEventTypesTool.ADDED_AGAIN))
+                .isEqualTo(hint.lastIndexOf(CatalogueEventTypesTool.ADDED_AGAIN));
+    }
+
+    @Test
+    void aProposalRefusedEarlyForAnotherReasonSaysNothingOfAddsSentAgain() {
+        final Map<String, Object> checked = call(Map.of("build", BUILD, "stream_ids", List.of(7), "proposals",
+                List.of(Map.of("op", "change", "type_id", "View-Nothing", "title", "Nothing"))), plain());
+
+        assertThat(checked).containsEntry("recorded", false).doesNotContainKey("check");
+        assertThat(String.valueOf(checked.get("hint"))).doesNotContain(CatalogueEventTypesTool.ADDED_AGAIN);
+    }
+
+    @Test
     void aSeededEventTypeThatMayBeSeveralIsNotPutToTheUserUntilSaidToBeOne() {
         Mockito.when(sampleStreamTexts.read(List.of(8L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 8", loggers()), List.of()));

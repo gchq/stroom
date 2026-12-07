@@ -180,6 +180,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static final String AMENDMENTS = "amendments";
     static final String STATUS = "status";
     private static final String HINT = "hint";
+    /// What a reply refusing every proposal adds where one was an add of a type recorded already (decided by the
+    /// user 2026-12-07), once, whatever the number of such adds.
+    static final String ADDED_AGAIN = "A type added again is recorded already: send op: change to amend it, or call "
+                                      + "without proposals to see the check.";
     private static final String TABLE = "table";
     private static final String HIGH = "high";
     private static final List<String> CONFIDENCES = List.of(HIGH, "medium", "low");
@@ -1365,9 +1369,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 early.applied().notInCatalogue()));
         result.put("refused", refused.stream().map(CatalogueProposals.Refused::toJson).toList());
         result.put("catalogue", compact(calling.catalogue()));
+        // An add sent again of a type recorded already (seen in tests that re-sent one to get a check): said once.
         result.put(HINT, "Every proposal was refused before any record was read (refused says why for each): "
                          + "correct them and send them again; the records are checked once a proposal can be "
-                         + "applied.");
+                         + "applied." + (early.applied().addedAgain()
+                ? " " + ADDED_AGAIN
+                : ""));
         result.put("next", next(calling.build(), Map.of(PROPOSALS_ARG, "<corrections>"), "checks the catalogue "
                                                                                           + "again"));
         return result;
