@@ -4,7 +4,7 @@ eventLogging = "6.0-beta.2_schema-v4.1.0"
 
 # ------------3rd-party------------
 aws = "2.57.3"
-commons-io = "2.21.0"
+commons-io = "2.22.0"
 dropwizard = "5.0.2" # used to set the dropwizard-bom version, that controls lots of dependency versions
 elasticsearch = "9.5.5"
 flyway = "13.13.0"
