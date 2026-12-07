@@ -19,7 +19,7 @@ langchain4j = "1.23.0"
 # Lucene 5.5.3 is used in stroom-index:stroon-index-lucene553
 lucene = "10.6.0"
 kafka = "4.4.0"
-openai = "4.69.3"
+openai = "4.117.0"
 poi = "6.0.0"
 simple-java-mail = "9.3.10"
 solr = "10.1.0"
