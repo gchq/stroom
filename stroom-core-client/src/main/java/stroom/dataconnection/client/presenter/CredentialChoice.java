@@ -69,6 +69,11 @@ public class CredentialChoice {
                 : storedName;
     }
 
+    /// @return Whether the user has picked a credential, or none, since the document was read.
+    public boolean isPicked() {
+        return picked;
+    }
+
     /// @return The note to show when the stored credential could not be shown in the picker.
     public String unresolvedNote() {
         return "Credential '" + storedName + "' was not found, or you do not have Use permission on it. "

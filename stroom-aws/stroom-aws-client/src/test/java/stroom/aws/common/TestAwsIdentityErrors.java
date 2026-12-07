@@ -103,6 +103,17 @@ class TestAwsIdentityErrors {
     }
 
     @Test
+    void stsFailureWithNoMessageIsStillExplained() {
+        final StsException cause = (StsException) StsException.builder().build();
+
+        assertThat(AwsIdentityErrors.translate(resolved(PROFILE.copy().roleArn(ROLE).build()), cause))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessageStartingWith("Stroom could not assume the role '" + ROLE + "' as the AWS profile "
+                                        + "'athena-readonly': ")
+                .hasCause(cause);
+    }
+
+    @Test
     void realSdkMissingProfileFailureIsRecognised() {
         // Built from the SDK itself, so a change to its wording on upgrade is caught.
         final ProfileFile empty = ProfileFile.builder()

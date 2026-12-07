@@ -32,6 +32,7 @@ import stroom.aws.common.shared.AwsSystemPropertyCredentials;
 import stroom.aws.common.shared.AwsWebCredentials;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
@@ -309,7 +310,8 @@ public class AwsIdentityRules {
                 }
             } catch (final PatternSyntaxException e) {
                 // Reported at config load by @ValidRegex. A bad pattern allows nothing.
-                LOGGER.debug("Ignoring invalid pattern '{}' in aws.allowedRoleArns: {}", pattern, e.getMessage());
+                LOGGER.debug(() -> LogUtil.message(
+                        "Ignoring invalid pattern '{}' in aws.allowedRoleArns: {}", pattern, e.getMessage()));
             }
         }
         return false;
@@ -345,7 +347,11 @@ public class AwsIdentityRules {
         }
     }
 
-    // Package-private for testing.
+    /// Words the refusal of an inline role request field that could widen what the role may do.
+    /// Package-private for testing.
+    ///
+    /// @param field The name of the field under `assumeRole.request`.
+    /// @return The problem to report.
     static String wideningField(final String field) {
         return "An S3 configuration may not set assumeRole.request." + field + ", as IAM policies can " +
                "grant access on it. Remove it.";

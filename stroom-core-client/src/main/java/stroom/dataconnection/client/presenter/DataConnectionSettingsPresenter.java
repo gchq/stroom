@@ -173,6 +173,9 @@ public class DataConnectionSettingsPresenter
         view.setAthenaMaxDataScannedMb(Objects.requireNonNullElse(athena.getMaxDataScannedMb(), 0));
         // Until the AWS identity part replaces the credential picker, only a stored credential is shown.
         athenaCredential.show(NullSafe.get(athena.getIdentity(), AwsIdentity::getCredentialName));
+        // Until the AWS identity part replaces the credential picker, say which identity is used when
+        // the picker cannot show it.
+        view.setAthenaCredentialNote(hiddenIdentityNote(athena.getIdentity()));
 
         final LdapSettings ldap = Objects.requireNonNullElse(doc.getLdap(), LdapSettings.builder().build());
         view.setLdapUrl(ldap.getUrl());
@@ -217,7 +220,8 @@ public class DataConnectionSettingsPresenter
         return doc.copy()
                 .sourceType(keepUnset(doc.getSourceType(), view.getSourceType(), DataConnectionType.JDBC))
                 .jdbc(writeJdbc(view, jdbcCredential.getName(), doc.getJdbc()))
-                .athena(writeAthena(view, athenaCredential.getName(), doc.getAthena()))
+                .athena(writeAthena(
+                        view, athenaCredential.getName(), athenaCredential.isPicked(), doc.getAthena()))
                 .ldap(writeLdap(doc.getLdap()))
                 .csv(writeCsv(doc.getCsv()))
                 .excel(writeExcel(doc))
@@ -273,11 +277,13 @@ public class DataConnectionSettingsPresenter
     /// the editor shows its default, so reading a document and writing it back changes nothing.
     ///
     /// @param view           The view showing the settings.
-    /// @param credentialName The name of the credential picked, or null for none.
-    /// @param stored         The document's Athena settings, or null if it has none.
+    /// @param credentialName   The name of the credential to save, or null for none.
+    /// @param credentialPicked Whether the user picked a credential, or none, since the document was read.
+    /// @param stored           The document's Athena settings, or null if it has none.
     /// @return The Athena settings to save, or null if the document has none.
     static AthenaConnectionSettings writeAthena(final DataConnectionSettingsView view,
                                                 final String credentialName,
+                                                final boolean credentialPicked,
                                                 final AthenaConnectionSettings stored) {
         final AthenaConnectionSettings previous = Objects.requireNonNullElse(
                 stored,
@@ -297,7 +303,7 @@ public class DataConnectionSettingsPresenter
                         blankToNull(view.getDatabase()),
                         AthenaConnectionSettings.DEFAULT_DATABASE))
                 .outputLocation(blankToNull(view.getOutputLocation()))
-                .identity(athenaIdentity(credentialName, previous.getIdentity()))
+                .identity(athenaIdentity(credentialName, credentialPicked, previous.getIdentity()))
                 .resultReuseMinutes(keepUnset(previous.getResultReuseMinutes(), view.getResultReuseMinutes(), 0))
                 .minRefreshMinutes(keepUnset(
                         previous.getMinRefreshMinutes(),
@@ -313,10 +319,12 @@ public class DataConnectionSettingsPresenter
                 : written;
     }
 
-    // Until the AWS identity part replaces the credential picker: a picked credential becomes a
-    // stored credential identity, keeping any role, and with none picked the stored identity is kept
-    // unless it was a stored credential.
-    private static AwsIdentity athenaIdentity(final String credentialName, final AwsIdentity previous) {
+    // Until the AWS identity part replaces the credential picker: a credential becomes a stored
+    // credential identity, keeping any role; a deliberate pick of none clears the identity; and an
+    // identity the picker cannot show is kept while the picker is untouched.
+    private static AwsIdentity athenaIdentity(final String credentialName,
+                                              final boolean credentialPicked,
+                                              final AwsIdentity previous) {
         if (credentialName != null) {
             final AwsIdentity.Builder builder = previous != null
                     ? previous.copy()
@@ -327,9 +335,31 @@ public class DataConnectionSettingsPresenter
                     .profileName(null)
                     .build();
         }
-        return previous != null && previous.getSource() != AwsIdentitySource.CREDENTIAL
-                ? previous
-                : null;
+        return credentialPicked
+                ? null
+                : previous;
+    }
+
+    /// Until the AWS identity part replaces the credential picker: the note saying which identity is
+    /// used when the picker cannot show it, as it is not a stored credential.
+    ///
+    /// @param identity The document's AWS identity, or null.
+    /// @return The note, or null if there is none to show.
+    static String hiddenIdentityNote(final AwsIdentity identity) {
+        if (identity == null
+            || identity.getSource() == null
+            || identity.getSource() == AwsIdentitySource.CREDENTIAL) {
+            return null;
+        }
+        final String base = switch (identity.getSource()) {
+            case PROFILE -> "the AWS profile '" + identity.getProfileName() + "'";
+            case DEFAULT -> "Stroom's default AWS identity";
+            default -> "no AWS credentials";
+        };
+        final String role = identity.getRoleArn() == null
+                ? ""
+                : ", assuming the role '" + identity.getRoleArn() + "'";
+        return "This connection uses " + base + role + ". It is kept unless you choose a credential or none.";
     }
 
     // The value to save for a setting the editor shows: unset if the document left it unset and the
@@ -636,6 +666,11 @@ public class DataConnectionSettingsPresenter
         // The name of the credential to save, or null for none.
         private String getName() {
             return choice.getName();
+        }
+
+        // Whether the user has picked a credential, or none, since the document was read.
+        private boolean isPicked() {
+            return choice.isPicked();
         }
 
         // Shows the document's credential, once looked up. If it can't be shown, as it is gone or the

@@ -19,6 +19,7 @@ package stroom.aws.common;
 import stroom.aws.common.shared.AwsIdentity;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -75,7 +76,7 @@ public final class AwsIdentityErrors {
         }
         if (message.contains(NO_CREDENTIALS_TEXT) || message.contains(PROFILE_MISSING_TEXT)) {
             // The SDK's text lists the node's profile names and is long, so it is only logged.
-            LOGGER.debug("No AWS credentials for {}: {}", describeBase(identity), message);
+            LOGGER.debug(() -> LogUtil.message("No AWS credentials for {}: {}", describeBase(identity), message));
             return failure("No AWS credentials were found for " + describeBase(identity) + ".", e);
         }
         return e;
@@ -106,10 +107,14 @@ public final class AwsIdentityErrors {
         return "the role '" + identity.getRoleArn() + "' assumed as " + describeBase(identity);
     }
 
+    // The AWS error message, or else the exception's own, or else its class, so never null.
     private static String awsMessage(final AwsServiceException e) {
-        return e.awsErrorDetails() != null && e.awsErrorDetails().errorMessage() != null
-                ? e.awsErrorDetails().errorMessage()
-                : e.getMessage();
+        if (e.awsErrorDetails() != null && e.awsErrorDetails().errorMessage() != null) {
+            return e.awsErrorDetails().errorMessage();
+        }
+        return e.getMessage() != null
+                ? e.getMessage()
+                : e.toString();
     }
 
     private static boolean isAccessDenied(final AwsServiceException e) {
