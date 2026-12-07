@@ -47,11 +47,13 @@ import java.util.Set;
 /// a shape ([Shapes#LOCATIONS]), so three is the most of one. The event types come first because the documentation is
 /// written by event type, and a feed of some 15,500 shapes left event types' records past the most stepped.
 ///
-/// The rounds stop at whichever comes first: the reading budget (no record whose stream would be captured past it:
-/// the cover's streams are within it, and any other stream is taken only while it still fits) or the most records
-/// ([Limits#most()]). Where they stop before every event type and shape has its three (or every record the survey
-/// kept of it), the plan says by how much ([Shortfall]), so the user is asked once for the build whether to go on
-/// ([DocumentationSampling]).
+/// Every event type and shape has its first record whatever the limits (decided by the user, 2026-12-07, as before
+/// the rounds): in a stream already taken where one serves, else in the cover's, else at its own first location. The
+/// second and third rounds stop at whichever comes first: the reading budget (no record whose stream would be captured
+/// past it: the cover's streams are within it, and any other stream is taken only while it still fits) or the most
+/// records ([Limits#most()]). Where they stop before every event type and shape has its three (or every record the
+/// survey kept of it), the plan says by how much ([Shortfall]), so the user is asked once for the build whether to go
+/// on ([DocumentationSampling]).
 ///
 /// Where no catalogue tells event types, the streams' first records fill up to [#FILLED_TO] once every round is done
 /// ([Plan#share()]), as before: for the kinds of event a shape holds more than one of (told by a field's value, which
@@ -163,7 +165,8 @@ final class SurveySteps {
                 limits, shortfall);
     }
 
-    // The rounds, within the limits.
+    // The rounds: the first whatever the limits (every event type and shape has its first record, decided by the user
+    // 2026-12-07), the second and third within them.
     private static Chooser choose(final Map<String, List<List<Long>>> shapes,
                                   final SurveyEventTypes.Typed typed,
                                   final List<Long> cover,
@@ -173,16 +176,18 @@ final class SurveySteps {
             if (typed != null) {
                 for (final Map.Entry<String, List<SurveyEventTypes.Example>> type : typed.byType().entrySet()) {
                     if (!type.getValue().isEmpty() && chooser.typeCounts.get(type.getKey()) < round) {
-                        chooser.pick(type.getValue().stream().map(SurveyEventTypes.Example::location).toList());
+                        chooser.pick(type.getValue().stream().map(SurveyEventTypes.Example::location).toList(),
+                                round);
                     }
                 }
                 if (round == 1 && !typed.uncatalogued().isEmpty()) {
-                    chooser.pick(typed.uncatalogued().stream().map(SurveyEventTypes.Example::location).toList());
+                    chooser.pick(typed.uncatalogued().stream().map(SurveyEventTypes.Example::location).toList(),
+                            round);
                 }
             }
             for (final Map.Entry<String, List<List<Long>>> shape : shapes.entrySet()) {
                 if (chooser.shapeCounts.get(shape.getKey()) < round) {
-                    chooser.pick(shape.getValue());
+                    chooser.pick(shape.getValue(), round);
                 }
             }
         }
@@ -194,9 +199,9 @@ final class SurveySteps {
     private static Shortfall shortfall(final Chooser limited,
                                        final Chooser all,
                                        final SampleCover.Costs costs) {
-        final int[] types = limited.fewer(limited.typeCounts, all.typeCounts);
-        final int[] shapes = limited.fewer(limited.shapeCounts, all.shapeCounts);
-        if (types[0] == 0 && shapes[0] == 0) {
+        final int types = limited.fewer(limited.typeCounts, all.typeCounts);
+        final int shapes = limited.fewer(limited.shapeCounts, all.shapeCounts);
+        if (types == 0 && shapes == 0) {
             return null;
         }
         final Set<Long> more = new LinkedHashSet<>(all.streamsTaken);
@@ -207,8 +212,8 @@ final class SurveySteps {
                 bytes += costs.size(stream);
             }
         }
-        return new Shortfall(limited.chosen.size(), limited.typeCounts.size(), limited.shapeCounts.size(), types[0],
-                shapes[0], types[1], shapes[1], Math.max(0, all.chosen.size() - limited.chosen.size()), more.size(),
+        return new Shortfall(limited.chosen.size(), limited.typeCounts.size(), limited.shapeCounts.size(), types,
+                shapes, Math.max(0, all.chosen.size() - limited.chosen.size()), more.size(),
                 bytes, limited.overBudget, limited.overMost, all.chosen.size());
     }
 
@@ -334,15 +339,14 @@ final class SurveySteps {
 
 
     /// What the limits left short of every event type and kind of record having its three records (or every one
-    /// the survey kept of it), and what going on would take.
+    /// the survey kept of it), and what going on would take. Every one has its first record whatever the limits, so
+    /// what is short is only ever a second or third.
     ///
     /// @param records     The records the limits allow.
     /// @param types       How many event types were looked for.
     /// @param shapes      How many kinds of record (shapes) were looked for.
     /// @param typesShort  How many event types have fewer records than going on would give them.
     /// @param shapesShort How many kinds of record do.
-    /// @param typesNone   How many of those event types have none.
-    /// @param shapesNone  How many of those kinds of record have none.
     /// @param moreRecords The records going on would add.
     /// @param moreStreams The streams going on would capture besides.
     /// @param moreBytes   Their size, in bytes (their Raw Size where known).
@@ -354,8 +358,6 @@ final class SurveySteps {
                      int shapes,
                      int typesShort,
                      int shapesShort,
-                     int typesNone,
-                     int shapesNone,
                      int moreRecords,
                      int moreStreams,
                      long moreBytes,
@@ -370,8 +372,8 @@ final class SurveySteps {
                    + moreRecords * RECORD_MS;
         }
 
-        /// @return The form's message, short plain text, e.g. `The documentation's sample is 1,000 records: every
-        /// event type and kind of record has at least one; 2,300 kinds of record have fewer than three. Going on needs
+        /// @return The form's message, short plain text, e.g. `The documentation's sample is 1,000 records, at least
+        /// one of every event type and kind of record; 2,300 kinds of record have fewer than three. Going on needs
         /// about 4,100 more records from 40 more streams (about 60 MB, an estimated 4 min).`
         String summary() {
             final String minutes = SurveySamples.minutes(estimateMs());
@@ -382,9 +384,10 @@ final class SurveySteps {
                     ? "from the same streams (" + time + ")"
                     : String.format(Locale.ROOT, "from %,d more streams (about %s, %s)", moreStreams,
                             SurveySamples.megabytes(moreBytes), time);
-            return String.format(Locale.ROOT, "The documentation's sample is %,d records: %s; %s. Going on needs "
-                                              + "about %,d more records %s.", records, noneSaid(), fewerSaid(),
-                    moreRecords, streams);
+            return String.format(Locale.ROOT, "The documentation's sample is %,d records, at least one of every %s; "
+                                              + "%s. Going on needs about %,d more records %s.", records, types > 0
+                    ? "event type and kind of record"
+                    : "kind of record", fewerSaid(), moreRecords, streams);
         }
 
         /// @return [#summary()] and its question, for the agent to ask in the chat.
@@ -398,19 +401,6 @@ final class SurveySteps {
             return kinds(typesShort, shapesShort) + (typesShort + shapesShort == 1
                     ? " has"
                     : " have") + " fewer than three";
-        }
-
-        /// @return Whether every event type and kind of record has a record, e.g. `every event type and kind of
-        /// record has at least one`, or `3 event types and 40 kinds of record have none`.
-        String noneSaid() {
-            if (typesNone + shapesNone == 0) {
-                return types > 0
-                        ? "every event type and kind of record has at least one"
-                        : "every kind of record has at least one";
-            }
-            return kinds(typesNone, shapesNone) + (typesNone + shapesNone == 1
-                    ? " has"
-                    : " have") + " none";
         }
 
         // How many event types and kinds of record, in words, e.g. "12 event types and 2,300 kinds of record".
@@ -520,8 +510,8 @@ final class SurveySteps {
             if (shortfall.most()) {
                 stops.add(String.format(Locale.ROOT, "the most records stepped (%,d)", limits.most()));
             }
-            return " Stopped at " + String.join(" and ", stops) + ": " + shortfall.fewerSaid() + " records, and "
-                   + shortfall.noneSaid() + ".";
+            return " Stopped at " + String.join(" and ", stops) + ": " + shortfall.fewerSaid() + " records (every "
+                   + "one has at least one).";
         }
     }
 
@@ -577,21 +567,23 @@ final class SurveySteps {
             }
         }
 
-        // One of the candidates not yet chosen: in a stream already taken, else the cover's first, within the
-        // limits; what stops it noted.
-        private void pick(final List<List<Long>> candidates) {
+        // One of the candidates not yet chosen: in a stream already taken, else the cover's first, else the first
+        // given (a shape's own first location); in the first round whatever the limits, in a later one within them,
+        // what stops it noted.
+        private void pick(final List<List<Long>> candidates, final int round) {
             final List<List<Long>> open = candidates.stream()
                     .filter(location -> !chosen.contains(location))
                     .toList();
             if (open.isEmpty()) {
                 return;
             }
-            if (chosen.size() >= limits.most()) {
+            final boolean first = round == 1;
+            if (!first && chosen.size() >= limits.most()) {
                 overMost = true;
                 return;
             }
             final Optional<List<Long>> best = open.stream()
-                    .filter(this::fits)
+                    .filter(location -> first || fits(location))
                     .min(Comparator.<List<Long>>comparingInt(location -> streamsTaken.contains(location.getFirst())
                                     ? 0
                                     : 1)
@@ -633,21 +625,15 @@ final class SurveySteps {
             return (int) counts.values().stream().filter(count -> count > 0).count();
         }
 
-        // How many have fewer records here than the rounds without limits give them (up to ROUNDS), and how many of
-        // those have none.
-        private int[] fewer(final Map<String, Integer> here, final Map<String, Integer> all) {
+        // How many have fewer records here than the rounds without limits give them (up to ROUNDS).
+        private int fewer(final Map<String, Integer> here, final Map<String, Integer> all) {
             int fewer = 0;
-            int none = 0;
             for (final Map.Entry<String, Integer> entry : here.entrySet()) {
-                final int wanted = Math.min(ROUNDS, all.getOrDefault(entry.getKey(), 0));
-                if (entry.getValue() < wanted) {
+                if (entry.getValue() < Math.min(ROUNDS, all.getOrDefault(entry.getKey(), 0))) {
                     fewer++;
-                    if (entry.getValue() == 0) {
-                        none++;
-                    }
                 }
             }
-            return new int[]{fewer, none};
+            return fewer;
         }
     }
 }

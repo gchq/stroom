@@ -282,7 +282,11 @@ class TestSteppedSamples {
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
         Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
+        // The cover's four within the budget, each other shape's first at its own first location (decided by the
+        // user, 2026-12-07), and no second record past the budget.
+        assertThat(located.getValue()).hasSize(30);
         assertThat(located.getValue()).extracting(StepLocation::getMetaId)
+                .filteredOn(stream -> stream < 300L)
                 .containsExactly(100L, 101L, 102L, 103L);
     }
 
@@ -362,7 +366,8 @@ class TestSteppedSamples {
 
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
         Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
-        assertThat(located.getValue()).hasSize(SurveySteps.MOST_RECORDS);
+        // Every shape's first whatever the most records (decided by the user, 2026-12-07).
+        assertThat(located.getValue()).hasSize(1_200);
         assertThat(located.getValue()).extracting(StepLocation::getMetaId).contains(2_199L);
         assertThat(stepped.said()).contains("up to three of each of 1 of the 2 event types of the build's catalogue")
                 .contains("No sample record of: Never");

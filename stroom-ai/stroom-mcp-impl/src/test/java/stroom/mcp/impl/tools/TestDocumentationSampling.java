@@ -41,8 +41,8 @@ class TestDocumentationSampling {
 
     private static final String BUILD = "acme-v1";
     private static final ToolCall CALL = BuildToolCalls.call(WriteDocumentationTool.NAME, "{\"build\": \"acme-v1\"}");
-    // 1,000 records; 2 event types and 40 kinds of record short, 5 kinds none; 300 more records from 4 streams.
-    private static final SurveySteps.Shortfall SHORT = new SurveySteps.Shortfall(1_000, 10, 2_000, 2, 40, 0, 5, 300,
+    // 1,000 records; 2 event types and 40 kinds of record short; 300 more records from 4 streams.
+    private static final SurveySteps.Shortfall SHORT = new SurveySteps.Shortfall(1_000, 10, 2_000, 2, 40, 300,
             4, 60_000_000L, true, true, 1_300);
 
     private final Consent consent = Mockito.mock(Consent.class);
@@ -76,8 +76,9 @@ class TestDocumentationSampling {
         final ArgumentCaptor<String> intro = ArgumentCaptor.forClass(String.class);
         Mockito.verify(consent, Mockito.times(1)).chooseOrTypeEach(any(), any(), eq(WriteDocumentationTool.NAME),
                 intro.capture(), anyMap());
-        assertThat(intro.getValue()).isEqualTo("The documentation's sample is 1,000 records: 5 kinds of record have "
-                                               + "none; 2 event types and 40 kinds of record have fewer than three. "
+        assertThat(intro.getValue()).isEqualTo("The documentation's sample is 1,000 records, at least one of every "
+                                               + "event type and kind of record; 2 event types and 40 kinds of "
+                                               + "record have fewer than three. "
                                                + "Going on needs about 300 more records from 4 more streams (about "
                                                + "60 MB, an estimated 7 min).");
         assertThat(kept).containsEntry("choice", "all").containsEntry("how", "form").containsEntry("more_records",
@@ -145,7 +146,7 @@ class TestDocumentationSampling {
 
         assertThat(asker.extent(SHORT)).isEqualTo(DocumentationSampling.Extent.STOP_HERE);
         assertThat(asker.question()).hasValueSatisfying(question -> assertThat(question)
-                .startsWith("Ask the user in the chat: \"The documentation's sample is 1,000 records:")
+                .startsWith("Ask the user in the chat: \"The documentation's sample is 1,000 records, at least one")
                 .contains("Continue sampling?\"")
                 .contains("sampling=stop|all|<records>"));
         assertThat(kept).isEmpty();
@@ -179,7 +180,7 @@ class TestDocumentationSampling {
     }
 
     private static SurveySteps.Shortfall shortBy(final int moreRecords) {
-        return new SurveySteps.Shortfall(1_000, 10, 2_000, 2, 40, 0, 5, moreRecords, 4, 60_000_000L, true, true,
+        return new SurveySteps.Shortfall(1_000, 10, 2_000, 2, 40, moreRecords, 4, 60_000_000L, true, true,
                 1_000 + moreRecords);
     }
 }
