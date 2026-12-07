@@ -26,12 +26,14 @@ import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.streams.StreamReader;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaRow;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -328,19 +330,20 @@ class TestSampleStreamTexts {
     void exampleRecordsAreReadWhereTheSurveyFoundThemEachPartATextUnderItsHeader() {
         final StreamReader reader = Mockito.mock(StreamReader.class);
         Mockito.when(reader.partCount(4L)).thenReturn(3);
-        Mockito.when(reader.splitRaw(4L, 2, 5, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
-                "records", List.of("2026-11-18,bob,reset"), "header", "time,user,action"));
-        Mockito.when(reader.splitRaw(4L, 2, 9, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
-                "records", List.of("2026-11-18,eve,purge"), "header", "time,user,action"));
+        Mockito.when(reader.splitRawEach(4L, 2, Set.of(5L, 9L), AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS))
+                .thenReturn(Map.of(
+                        5L, Map.of("records", List.of("2026-11-18,bob,reset"), "header", "time,user,action"),
+                        9L, Map.of("records", List.of("2026-11-18,eve,purge"), "header", "time,user,action")));
         // A part of one line is held as one record.
         Mockito.when(reader.partCount(5L)).thenReturn(1);
-        Mockito.when(reader.splitRaw(5L, 0, 0, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(null);
+        Mockito.when(reader.splitRawEach(5L, 0, Set.of(0L), AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS))
+                .thenReturn(null);
         Mockito.when(reader.rawText(5L, 0, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(
                 new StreamReader.RawText("<134> ns01 AAA LOGIN_FAILED User e\n", false));
         // Records over several lines can't be read alone.
         Mockito.when(reader.partCount(6L)).thenReturn(1);
-        Mockito.when(reader.splitRaw(6L, 0, 3, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
-                "records", List.of("<Event>\n  <Id>1</Id>\n</Event>")));
+        Mockito.when(reader.splitRawEach(6L, 0, Set.of(3L), AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS))
+                .thenReturn(Map.of(3L, Map.of("records", List.of("<Event>\n  <Id>1</Id>\n</Event>"))));
         final Map<Long, Map<Integer, Set<Long>>> records = new LinkedHashMap<>();
         records.put(4L, Map.of(2, new TreeSet<>(Set.of(5L, 9L))));
         records.put(5L, Map.of(0, Set.of(0L)));
@@ -361,15 +364,15 @@ class TestSampleStreamTexts {
         // streams' arrays, so the draft over both read neither, and the catalogue read no record.
         final StreamReader reader = Mockito.mock(StreamReader.class);
         Mockito.when(reader.partCount(Mockito.anyLong())).thenReturn(1);
-        Mockito.when(reader.splitRaw(7L, 0, 1, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
-                "records", List.of("{\"user\": \"bob\",\n \"action\": \"passwd_change\"}"),
-                StreamReader.CONTAINER, "[{records}]"));
-        Mockito.when(reader.splitRaw(7L, 0, 4, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
-                "records", List.of("{\"user\": \"eve\", \"action\": \"purge\"}"),
-                StreamReader.CONTAINER, "[{records}]"));
-        Mockito.when(reader.splitRaw(8L, 0, 0, 1, AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS)).thenReturn(Map.of(
-                "records", List.of("<Event>\n  <Id>1</Id>\n</Event>"),
-                StreamReader.CONTAINER, "<Events xmlns=\"event-logging:3\">\n{records}\n</Events>"));
+        Mockito.when(reader.splitRawEach(7L, 0, Set.of(1L, 4L), AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS))
+                .thenReturn(Map.of(
+                        1L, Map.of("records", List.of("{\"user\": \"bob\",\n \"action\": \"passwd_change\"}"),
+                                StreamReader.CONTAINER, "[{records}]"),
+                        4L, Map.of("records", List.of("{\"user\": \"eve\", \"action\": \"purge\"}"),
+                                StreamReader.CONTAINER, "[{records}]")));
+        Mockito.when(reader.splitRawEach(8L, 0, Set.of(0L), AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS))
+                .thenReturn(Map.of(0L, Map.of("records", List.of("<Event>\n  <Id>1</Id>\n</Event>"),
+                        StreamReader.CONTAINER, "<Events xmlns=\"event-logging:3\">\n{records}\n</Events>")));
         final Map<Long, Map<Integer, Set<Long>>> records = new LinkedHashMap<>();
         records.put(7L, Map.of(0, new TreeSet<>(Set.of(1L, 4L))));
         records.put(8L, Map.of(0, Set.of(0L)));
@@ -391,6 +394,67 @@ class TestSampleStreamTexts {
 
         assertThatThrownBy(() -> texts.readRecords(Map.of(1L, Map.of(0, Set.of(0L)))))
                 .isInstanceOf(ToolRefusal.class).hasMessage(SampleStreamTexts.NO_VIEW_DATA);
+    }
+
+    @Test
+    void eachPartsExampleRecordsAreSplitFromItOnce() {
+        // Seen in a timed reproduction (2026-12-07): each example record split its part again, 837 splits of the
+        // same parts in one call.
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.partCount(4L)).thenReturn(1);
+        Mockito.when(reader.splitRawEach(Mockito.eq(4L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(1L, Map.of("records", List.of("a=1")), 3L, Map.of("records", List.of("a=3")),
+                        8L, Map.of("records", List.of("a=8"))));
+
+        final SampleStreamTexts.Texts texts = sampleTexts(reader, new AiConfig()).readRecords(Map.of(4L,
+                Map.of(0, new TreeSet<>(Set.of(1L, 3L, 8L)))));
+
+        assertThat(texts.texts()).containsExactly(Map.entry("stream 4", "a=1\na=3\na=8\n"));
+        Mockito.verify(reader, Mockito.times(1)).splitRawEach(4L, 0, Set.of(1L, 3L, 8L),
+                AiSamplingConfig.DEFAULT_MAX_EVENT_CHARS);
+        Mockito.verify(reader, Mockito.never()).splitRaw(Mockito.anyLong(), Mockito.anyInt(), Mockito.anyInt(),
+                Mockito.anyInt(), Mockito.anyInt());
+    }
+
+    @Test
+    void exampleRecordsPastTheBudgetAreLeftOutAndCounted() {
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        Mockito.when(reader.partCount(Mockito.anyLong())).thenReturn(1);
+        Mockito.when(reader.splitRawEach(Mockito.eq(4L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(1L, Map.of("records", List.of("a=1111")), 2L, Map.of("records",
+                        List.of("a=2222")), 3L, Map.of("records", List.of("a=3333"))));
+        Mockito.when(reader.splitRawEach(Mockito.eq(5L), Mockito.eq(0), Mockito.any(), Mockito.anyInt()))
+                .thenReturn(Map.of(0L, Map.of("records", List.of("b=0"))));
+        final Map<Long, Map<Integer, Set<Long>>> records = new LinkedHashMap<>();
+        records.put(4L, Map.of(0, new TreeSet<>(Set.of(1L, 2L, 3L))));
+        records.put(5L, Map.of(0, Set.of(0L)));
+        final List<String> said = new ArrayList<>();
+
+        final SampleStreamTexts.Examples examples = sampleTexts(reader, new AiConfig()).readExamples(records, 12,
+                said::add);
+
+        // Two of stream 4's fit the 12 characters; its third and stream 5's (the budget spent) don't.
+        assertThat(examples.texts().texts()).containsExactly(Map.entry("stream 4", "a=1111\na=2222\n"));
+        assertThat(examples.cut()).isEqualTo(2);
+        assertThat(examples.texts().notes()).isEmpty();
+        assertThat(said).first().isEqualTo("Reading example records: 0 of 4");
+        Mockito.verify(reader, Mockito.never()).splitRawEach(Mockito.eq(5L), Mockito.anyInt(), Mockito.any(),
+                Mockito.anyInt());
+    }
+
+    @Test
+    void aCancelledCallStopsReadingExampleRecords() {
+        final StreamReader reader = Mockito.mock(StreamReader.class);
+        final SampleStreamTexts texts = sampleTexts(reader, new AiConfig());
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> texts.readRecords(Map.of(4L, Map.of(0, Set.of(1L)))))
+                    .isInstanceOf(ToolTimeoutException.class);
+        } finally {
+            Thread.interrupted();
+        }
+        Mockito.verifyNoInteractions(reader);
     }
 
     private static SampleStreamTexts sampleTexts(final StreamReader reader, final AiConfig config) {

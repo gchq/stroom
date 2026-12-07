@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
@@ -170,7 +171,10 @@ class CatalogueReading {
             }
             // The records the documented search found of documented event types in the build's scope join the
             // sample (decided by the user, 2026-12-05).
-            texts = withDocumented(withExamples(read, cover), calling.notesNow(), counts);
+            final Covered covered = withExamples(read, cover, costs, said -> {
+            });
+            cover = covered.cover();
+            texts = withDocumented(covered.texts(), calling.notesNow(), counts);
         }
         final Map<String, Object> sampleSaid = cover == null
                 ? null
@@ -270,20 +274,32 @@ class CatalogueReading {
         }
     }
 
-    // The streams' texts, and the examples' records of the kinds of event they don't hold (SampleCover.Read).
-    private SampleStreamTexts.Texts withExamples(final SampleStreamTexts.Texts texts, final SampleCover.Read cover) {
+    // The streams' texts, and the examples' records of the kinds of event they don't hold (SampleCover.Read), no
+    // more of them than the catalogue's reading budget holds; the cover with how many it left out.
+    private Covered withExamples(final SampleStreamTexts.Texts texts,
+                                 final SampleCover.Read cover,
+                                 final SampleCover.Costs costs,
+                                 final Consumer<String> progress) {
         if (cover == null || cover.examples().isEmpty()) {
-            return texts;
+            return new Covered(texts, cover);
         }
-        final SampleStreamTexts.Texts examples = sampleStreamTexts.readRecords(cover.examples());
+        final SampleStreamTexts.Examples read = sampleStreamTexts.readExamples(cover.examples(), costs == null
+                ? Long.MAX_VALUE
+                : costs.budget(), progress);
+        final SampleStreamTexts.Texts examples = read == null
+                ? null
+                : read.texts();
+        final SampleCover.Read said = read == null || read.cut() == 0
+                ? cover
+                : cover.withExamplesCut(read.cut());
         if (examples == null || examples.texts().isEmpty() && examples.notes().isEmpty()) {
-            return texts;
+            return new Covered(texts, said);
         }
         final Map<String, String> all = new LinkedHashMap<>(texts.texts());
         examples.texts().forEach(all::putIfAbsent);
         final List<String> notes = new ArrayList<>(texts.notes());
         notes.addAll(examples.notes());
-        return new SampleStreamTexts.Texts(all, notes, texts.cut(), texts.skipped());
+        return new Covered(new SampleStreamTexts.Texts(all, notes, texts.cut(), texts.skipped()), said);
     }
 
     // The texts with the records the documented search found of documented event types in the build's scope
@@ -594,6 +610,12 @@ class CatalogueReading {
 
 
     // --------------------------------------------------------------------------------
+
+
+    // The texts read with the examples' records, and the cover, with how many examples its budget left out.
+    private record Covered(SampleStreamTexts.Texts texts, SampleCover.Read cover) {
+
+    }
 
 
     // What a reading derives from the scope's texts, kept for the calls after ([CatalogueReadings]).

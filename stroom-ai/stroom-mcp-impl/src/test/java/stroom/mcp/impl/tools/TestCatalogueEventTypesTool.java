@@ -170,14 +170,17 @@ class TestCatalogueEventTypesTool {
         Mockito.when(sampleStreamTexts.costs()).thenReturn(costs(1_000_000L, 1_000_000L));
         Mockito.when(sampleStreamTexts.read(List.of(9L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 9", sample()), List.of()));
-        Mockito.when(sampleStreamTexts.readRecords(Mockito.any())).thenReturn(new SampleStreamTexts.Texts(
-                Map.of("stream 6 part 1", "time=2026-11-18T10:00:00Z action=reset user=bob\n"), List.of()));
+        Mockito.when(sampleStreamTexts.readExamples(Mockito.any(), Mockito.anyLong(), Mockito.any())).thenReturn(
+                new SampleStreamTexts.Examples(new SampleStreamTexts.Texts(Map.of("stream 6 part 1",
+                        "time=2026-11-18T10:00:00Z action=reset user=bob\n"), List.of()), 0));
 
         final Map<String, Object> listed = call(Map.of("build", BUILD), plain());
 
         assertThat(listed).containsEntry("status", "listed");
         Mockito.verify(sampleStreamTexts).read(List.of(9L));
-        Mockito.verify(sampleStreamTexts).readRecords(Map.of(6L, Map.of(1, Set.of(7L)), 4L, Map.of(0, Set.of(2L))));
+        // The examples within the catalogue's reading budget.
+        Mockito.verify(sampleStreamTexts).readExamples(Mockito.eq(Map.of(6L, Map.of(1, Set.of(7L)), 4L, Map.of(0,
+                Set.of(2L)))), Mockito.eq(1_000_000L), Mockito.any());
         assertThat(map(listed.get("sample_streams"))).containsEntry("streams", List.of(9))
                 .containsEntry("shapes_from_examples", 1)
                 .containsEntry("said", "1 stream(s) read for 2 of the 3 kinds of event the survey found; 1 rarer "

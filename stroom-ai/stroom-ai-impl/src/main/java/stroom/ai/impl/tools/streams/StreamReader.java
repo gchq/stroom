@@ -72,6 +72,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -79,6 +80,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -109,6 +112,9 @@ public class StreamReader {
     /// The key, in [#splitRaw(long, int, int, int, int)]'s result, of the container the part holds its records in
     /// ([RecordSplitter#container]): a JSON array, the object wrapping one, an XML document's root.
     public static final String CONTAINER = "container";
+    /// The key, in [#splitRawEach(long, int, Collection, int)]'s result for a record, set when the call's time ran
+    /// out before the part was read through to it.
+    public static final String TIMED_OUT = "timed_out";
     /// How long a raw stream's text is kept between calls: a stream never changes, and the same sample is read on
     /// every attempt at a mapping (seen: a hundred attempts, each reading it from Stroom again).
     static final long SAMPLE_TTL_MS = 900_000L;
@@ -427,6 +433,33 @@ public class StreamReader {
                                         final long first,
                                         final int count,
                                         final int budget) {
+        return throughPart(streamId, part, reader -> RecordStream.read(reader, quote, header, first, count, budget,
+                StreamReader::timeIsUp));
+    }
+
+    /// As [#rawRecords(long, int, Character, boolean, long, int, int)] for the records at the indexes given, read
+    /// through the part once for them all.
+    ///
+    /// @param streamId The stream.
+    /// @param part     The zero-based index of the part.
+    /// @param quote    The quote of delimited text whose quoted values may hold new lines, or null.
+    /// @param header   True if the part starts with a header line, not counted as a record.
+    /// @param indexes  The zero-based indexes of the records wanted.
+    /// @param budget   The most characters of each record.
+    /// @return The records, by index, and how far the part was read.
+    /// @throws StreamReadException if the stream can't be read, or the user doesn't have the View Data permission.
+    public RecordStream.ReadEach rawRecordsEach(final long streamId,
+                                                final int part,
+                                                final Character quote,
+                                                final boolean header,
+                                                final SortedSet<Long> indexes,
+                                                final int budget) {
+        return throughPart(streamId, part, reader -> RecordStream.readEach(reader, quote, header, indexes, budget,
+                StreamReader::timeIsUp));
+    }
+
+    // Reads one part of a raw stream from its start, decoded as a pipeline decodes it.
+    private <T> T throughPart(final long streamId, final int part, final PartReading<T> reading) {
         requireViewData(streamId);
         try (final Source source = storeProvider.get().openSource(streamId)) {
             final Charset charset = StreamCharsets.charset(encoding(source.getMeta()));
@@ -434,8 +467,7 @@ public class StreamReader {
                     final SegmentInputStream in = provider.get()) {
                 in.includeAll();
                 // Bytes the encoding can't decode are replaced, as a pipeline replaces them.
-                return RecordStream.read(new InputStreamReader(in, charset), quote, header, first, count, budget,
-                        StreamReader::timeIsUp);
+                return reading.read(new InputStreamReader(in, charset));
             }
         } catch (final IOException | RuntimeException e) {
             if (e instanceof final ToolTimeoutException timeout) {
@@ -1061,6 +1093,58 @@ public class StreamReader {
                                         final int first,
                                         final int count,
                                         final int budget) {
+        final Head head = head(streamId, part);
+        if (head == null) {
+            return null;
+        }
+        if (head.readsThrough(first, count)) {
+            return readThrough(streamId, part, head.chunk(), first, count, budget);
+        }
+        return head.records(first, count, budget);
+    }
+
+    /// As [#splitRaw(long, int, int, int, int)] for one record at each index given, the part's head split once for
+    /// them all and the records past it read through the part once (seen in a timed reproduction, 2026-12-07: a
+    /// catalogue's example records each split the same 1 MB part again, 49 s of a call against 0.7 s split once).
+    ///
+    /// @param streamId The raw stream.
+    /// @param part     The zero-based index of the part.
+    /// @param indexes  The zero-based indexes of the records.
+    /// @param budget   The most characters of each record.
+    /// @return For each index, what [#splitRaw(long, int, int, int, int)] gives for its record alone (`records`, of
+    /// one record or none, any `header` and [#CONTAINER]; [#TIMED_OUT] where the call's time ran out before it was
+    /// read through to); or null when the part holds only one record after all, or its text can't be split.
+    public Map<Long, Map<String, Object>> splitRawEach(final long streamId,
+                                                       final int part,
+                                                       final Collection<Long> indexes,
+                                                       final int budget) {
+        final Head head = head(streamId, part);
+        if (head == null) {
+            return null;
+        }
+        final Map<Long, Map<String, Object>> out = new LinkedHashMap<>();
+        final TreeSet<Long> past = new TreeSet<>();
+        for (final long index : new TreeSet<>(indexes)) {
+            final int first = (int) Math.min(Integer.MAX_VALUE - 1, index);
+            if (head.readsThrough(first, 1)) {
+                past.add(index);
+            } else {
+                out.put(index, head.records(first, 1, budget));
+            }
+        }
+        if (!past.isEmpty()) {
+            out.putAll(readThroughEach(streamId, part, head.chunk(), past, budget));
+        }
+        return out;
+    }
+
+    /// A part's head (its first [#MAX_SAMPLE_CHARS] characters) split into its records, as
+    /// [#splitRaw(long, int, int, int, int)] splits it. Not private so a test can count the splits.
+    ///
+    /// @param streamId The raw stream.
+    /// @param part     The zero-based index of the part.
+    /// @return The head split; null when it holds only one record, or can't be split.
+    Head head(final long streamId, final int part) {
         final RawText raw = cachedRawText(streamId, part, MAX_SAMPLE_CHARS);
         final String text = raw.text();
         final boolean truncated = raw.truncated();
@@ -1083,54 +1167,43 @@ public class StreamReader {
         }
         // One record a line: each as it is in the stream (an XML fragment keeps its namespace declaration);
         // otherwise each record as the splitter gives it.
-        final List<String> whole = LINE_FORMATS.contains(chunk.format()) && lines.size() == chunk.records().size()
+        final boolean aLine = LINE_FORMATS.contains(chunk.format()) && lines.size() == chunk.records().size();
+        final List<String> whole = aLine
                 ? lines
                 : chunk.records();
-        final List<String> out = new ArrayList<>();
-        int used = 0;
-        for (final String record : whole.subList(Math.min(first, whole.size()),
-                Math.min(whole.size(), first + count))) {
-            if (!out.isEmpty() && used + record.length() > budget) {
-                break;
+        return new Head(text, truncated, chunk, whole, aLine);
+    }
+
+    // Records further into each of several parts than its head holds, read through the part once for them all.
+    private Map<Long, Map<String, Object>> readThroughEach(final long streamId,
+                                                           final int part,
+                                                           final RecordSplitter.Chunk chunk,
+                                                           final SortedSet<Long> indexes,
+                                                           final int budget) {
+        final Character quote = RecordSplitter.DELIMITED.equals(chunk.format())
+                ? '"'
+                : null;
+        final RecordStream.ReadEach read = rawRecordsEach(streamId, part, quote, chunk.header() != null, indexes,
+                budget);
+        final Map<Long, Map<String, Object>> out = new LinkedHashMap<>();
+        for (final long index : indexes) {
+            final String record = read.records().get(index);
+            final Map<String, Object> result = new LinkedHashMap<>();
+            result.put("records", record == null
+                    ? List.of()
+                    : List.of(record));
+            result.put("total_records", read.ended()
+                    ? read.seen()
+                    : null);
+            if (chunk.header() != null) {
+                result.put("header", Objects.requireNonNullElse(read.header(), chunk.header()));
             }
-            out.add(record.substring(0, Math.min(record.length(), budget - used)));
-            used += out.getLast().length();
+            if (record == null && read.timedOut()) {
+                result.put(TIMED_OUT, true);
+            }
+            out.put(index, result);
         }
-        final int total = whole.size();
-        if (truncated && first + count > total && LINE_FORMATS.contains(chunk.format())
-            && (lines.size() == chunk.records().size() || RecordSplitter.DELIMITED.equals(chunk.format()))) {
-            return readThrough(streamId, part, chunk, first, count, budget);
-        }
-        final Map<String, Object> result = new LinkedHashMap<>();
-        result.put("records", out);
-        result.put("total_records", truncated
-                ? null
-                : total);
-        // The header line names the columns: given apart from the records (seen in e2e: it was dropped from the
-        // records and given nowhere, so the fields a translation never reads couldn't be named).
-        if (chunk.header() != null) {
-            result.put("header", chunk.header());
-        }
-        final String container = RecordSplitter.container(text, chunk);
-        if (container != null) {
-            result.put(CONTAINER, container);
-        }
-        result.put("records_are", "split from the stream's text (" + chunk.format()
-                                  + (chunk.header() != null
-                ? "; its header line, naming the columns, is header"
-                : "")
-                                  + "), as Stroom holds it as one record"
-                                  + (truncated
-                ? "; only its first " + thousands(text.length()) + " characters were read, holding "
-                  + total + " records"
-                : ""));
-        if (first >= total) {
-            result.put("hint", truncated
-                    ? "firstRecord=" + first + " is past the " + total + " records in the first "
-                      + thousands(text.length()) + " characters read."
-                    : "Records run from 0 to " + (total - 1) + ": firstRecord=" + first + " is past the end.");
-        }
-        return result;
+        return out;
     }
 
     // Records further into a part than its head holds, read through the part: a record a line, or, delimited, a
@@ -1348,6 +1421,77 @@ public class StreamReader {
             return measured.stream().mapToInt(RecordLengths.Measured::longest).max().orElse(0);
         }
     }
+
+    // Reads a part's text.
+    @FunctionalInterface
+    private interface PartReading<T> {
+
+        T read(Reader reader) throws IOException;
+    }
+
+
+    /// A part's head split into its records ([#head(long, int)]).
+    ///
+    /// @param text      The head's text.
+    /// @param truncated True if the part runs on past it.
+    /// @param chunk     Its records, as split.
+    /// @param whole     Its records as the stream holds them: its lines, for a format of a record a line; else as
+    ///                  split.
+    /// @param aLine     True if its records are its lines.
+    record Head(String text, boolean truncated, RecordSplitter.Chunk chunk, List<String> whole, boolean aLine) {
+
+        // True if records from first are past the head, and are read through the part.
+        private boolean readsThrough(final int first, final int count) {
+            return truncated && (long) first + count > whole.size() && LINE_FORMATS.contains(chunk.format())
+                   && (aLine || RecordSplitter.DELIMITED.equals(chunk.format()));
+        }
+
+        // Records from first, within the budget, said as splitRaw says them.
+        private Map<String, Object> records(final int first, final int count, final int budget) {
+            final List<String> out = new ArrayList<>();
+            int used = 0;
+            for (final String record : whole.subList(Math.min(first, whole.size()),
+                    (int) Math.min(whole.size(), (long) first + count))) {
+                if (!out.isEmpty() && used + record.length() > budget) {
+                    break;
+                }
+                out.add(record.substring(0, Math.min(record.length(), budget - used)));
+                used += out.getLast().length();
+            }
+            final int total = whole.size();
+            final Map<String, Object> result = new LinkedHashMap<>();
+            result.put("records", out);
+            result.put("total_records", truncated
+                    ? null
+                    : total);
+            // The header line names the columns: given apart from the records (seen in e2e: it was dropped from
+            // the records and given nowhere, so the fields a translation never reads couldn't be named).
+            if (chunk.header() != null) {
+                result.put("header", chunk.header());
+            }
+            final String container = RecordSplitter.container(text, chunk);
+            if (container != null) {
+                result.put(CONTAINER, container);
+            }
+            result.put("records_are", "split from the stream's text (" + chunk.format()
+                                      + (chunk.header() != null
+                    ? "; its header line, naming the columns, is header"
+                    : "")
+                                      + "), as Stroom holds it as one record"
+                                      + (truncated
+                    ? "; only its first " + thousands(text.length()) + " characters were read, holding "
+                      + total + " records"
+                    : ""));
+            if (first >= total) {
+                result.put("hint", truncated
+                        ? "firstRecord=" + first + " is past the " + total + " records in the first "
+                          + thousands(text.length()) + " characters read."
+                        : "Records run from 0 to " + (total - 1) + ": firstRecord=" + first + " is past the end.");
+            }
+            return result;
+        }
+    }
+
 
     private record Cached(long at, Object value, int chars) {
 

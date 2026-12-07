@@ -185,7 +185,7 @@ final class SampleCover {
                     .add(location.get(2)));
         }
         return new Read(List.copyOf(streams), held, shapes.size(), fromExamples, unread, examples,
-                List.copyOf(leftOut), budget, full);
+                List.copyOf(leftOut), budget, full, 0);
     }
 
     // Each shape's streams, by the shape (its state and signature): for an aggregated feed's build with a scope, its
@@ -302,6 +302,7 @@ final class SampleCover {
     /// @param leftOut      The streams given and left out.
     /// @param budget       The budget, in characters, or null without one.
     /// @param full         True if the budget held no more streams.
+    /// @param examplesCut  How many of the examples' records were left out, past the budget.
     record Read(List<Long> streams,
                 int held,
                 int shapes,
@@ -310,7 +311,14 @@ final class SampleCover {
                 Map<Long, Map<Integer, Set<Long>>> examples,
                 List<Long> leftOut,
                 Long budget,
-                boolean full) {
+                boolean full,
+                int examplesCut) {
+
+        /// @param cut How many of the examples' records were left out, past the budget.
+        /// @return This, with that said.
+        Read withExamplesCut(final int cut) {
+            return new Read(streams, held, shapes, fromExamples, unread, examples, leftOut, budget, full, cut);
+        }
 
         /// @return What was read, said in a catalogue result; null when the survey found no shapes.
         Map<String, Object> said() {
@@ -328,17 +336,33 @@ final class SampleCover {
                 said.put("shapes_from_examples", fromExamples);
                 text.append("; ").append(fromExamples).append(" rarer kind(s) read from their survey examples only");
             }
+            if (examplesCut > 0) {
+                said.put("examples_cut", examplesCut);
+                text.append("; ").append(examplesCut).append(" of their example records not read");
+            }
             if (unread > 0) {
                 said.put("shapes_unread", unread);
                 text.append("; ").append(unread).append(" kind(s) not read (no example of them in the streams that "
                                                         + "may be read)");
             }
-            if (full && budget != null) {
-                text.append(" (the catalogue's reading budget, ").append(budget / SurveySamples.BYTES_A_MB)
-                        .append(" MB, holds no more streams)");
+            if ((full || examplesCut > 0) && budget != null) {
+                text.append(" (the catalogue's reading budget, ").append(budgetSaid()).append(" MB, holds no more ")
+                        .append(full && examplesCut > 0
+                                ? "streams or examples"
+                                : full
+                                        ? "streams"
+                                        : "examples")
+                        .append(")");
             }
             said.put("said", text.toString());
             return said;
+        }
+
+        // The budget in MB, or ? without one.
+        private String budgetSaid() {
+            return budget == null
+                    ? "?"
+                    : String.valueOf(budget / SurveySamples.BYTES_A_MB);
         }
 
         /// @return The streams given and left out, said; null when none was.

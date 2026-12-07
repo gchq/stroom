@@ -143,6 +143,26 @@ class TestSampleCover {
     }
 
     @Test
+    void examplesTheBudgetLeftOutAreSaidWithTheCover() {
+        // Stream 7 holds a; b only 3 and 9. Each stream costs 10; the budget holds two.
+        final Map<String, Object> state = state("F", Map.of(
+                "a", shape(List.of(7L), List.of()),
+                "b", shape(List.of(3L, 9L), List.of())));
+        final SampleCover.Read read = SampleCover.over(List.of(state), List.of(7L), 2_000_000L, false, List.of(),
+                location -> true);
+
+        final SampleCover.Read cut = read.withExamplesCut(1);
+
+        assertThat(read.said()).doesNotContainKey("examples_cut");
+        assertThat(cut.said()).containsEntry("examples_cut", 1);
+        assertThat((String) cut.said().get("said")).isEqualTo("1 stream(s) read for 1 of the 2 kinds of event the "
+                                                              + "survey found; 1 rarer kind(s) read from their "
+                                                              + "survey examples only; 1 of their example records "
+                                                              + "not read (the catalogue's reading budget, 2 MB, "
+                                                              + "holds no more examples)");
+    }
+
+    @Test
     void aCheaperStreamIsPickedWhereTheBusiestNoLongerFits() {
         // Stream 9 (before 12, of those holding b) costs more than is left after stream 1; stream 12 fits.
         final Map<String, Object> state = state("F", Map.of(

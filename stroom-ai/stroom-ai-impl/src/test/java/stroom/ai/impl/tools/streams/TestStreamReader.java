@@ -525,6 +525,57 @@ public class TestStreamReader {
     }
 
     @Test
+    void recordsAtSeveralIndexesAreThoseSplitRawGivesEachOfThemTheHeadSplitOnce() {
+        // Seen in a timed reproduction (2026-12-07): a catalogue's example records each split the same part again.
+        final List<String> lines = IntStream.range(0, 1000)
+                .mapToObj(n -> "<Event xmlns=\"urn:win\"><Id>" + n + "</Id></Event>")
+                .toList();
+        world.addRaw(7, String.join("\n", lines) + "\n");
+        world.addRaw(8, "[{\"a\": 1},\n {\"a\": 2},\n {\"a\": 3}]");
+        world.addRaw(9, "time,user\n2026-09-28T10:00:00,alice\n2026-09-28T10:05:00,bob\n");
+        world.addRaw(10, "just one line of text");
+        final StreamReader spied = Mockito.spy(reader);
+
+        final List<Long> indexes = List.of(0L, 450L, 999L, 1000L);
+        final Map<Long, Map<String, Object>> each = spied.splitRawEach(7, 0, indexes, 60_000);
+
+        for (final long index : indexes) {
+            assertThat(each.get(index)).as("record %s", index).isEqualTo(reader.splitRaw(7, (int) index, 1, 60_000));
+        }
+        Mockito.verify(spied, Mockito.times(1)).head(7L, 0);
+        assertThat(spied.splitRawEach(8, 0, List.of(2L, 0L), 60_000))
+                .containsExactly(Map.entry(0L, reader.splitRaw(8, 0, 1, 60_000)),
+                        Map.entry(2L, reader.splitRaw(8, 2, 1, 60_000)));
+        assertThat(spied.splitRawEach(9, 0, List.of(1L), 60_000).get(1L))
+                .isEqualTo(reader.splitRaw(9, 1, 1, 60_000)).containsEntry("header", "time,user");
+        assertThat(reader.splitRawEach(10, 0, List.of(0L), 60_000)).isNull();
+    }
+
+    @Test
+    void recordsPastTheHeadAtSeveralIndexesAreReadThroughThePartOnce() {
+        final List<String> lines = IntStream.range(0, 30_000)
+                .mapToObj(n -> "<Event xmlns=\"urn:win\"><Id>" + n + "</Id></Event>")
+                .toList();
+        world.addRaw(7, String.join("\n", lines) + "\n");
+        // The head read, as the probe's parts are, before the records past it.
+        reader.cachedRawText(7, 0, StreamReader.MAX_SAMPLE_CHARS);
+        Mockito.clearInvocations(world.store);
+
+        final Map<Long, Map<String, Object>> each = reader.splitRawEach(7, 0, List.of(29_500L, 5L, 29_000L,
+                31_000L), 60_000);
+
+        assertThat(each.get(5L).get("records")).isEqualTo(List.of(lines.get(5)));
+        assertThat(each.get(29_000L).get("records")).isEqualTo(List.of(lines.get(29_000)));
+        assertThat(each.get(29_500L).get("records")).isEqualTo(List.of(lines.get(29_500)));
+        assertThat(each.get(31_000L).get("records")).isEqualTo(List.of());
+        assertThat(each.get(31_000L).get("total_records")).isEqualTo(30_000L);
+        assertThat(each.get(29_000L).get("records")).isEqualTo(reader.splitRaw(7, 29_000, 1, 60_000).get(
+                "records"));
+        // Once through for the three past the head; once more for the single read compared.
+        Mockito.verify(world.store, Mockito.times(2)).openSource(7L);
+    }
+
+    @Test
     void recordsSplitFromAContainerSayTheContainer() {
         // 2026-12-04: a JSON array's records read back bare, as JSON lines; the container lets them be written back.
         world.addRaw(7, "[{\"a\": 1},\n {\"a\": 2},\n {\"a\": 3}]");

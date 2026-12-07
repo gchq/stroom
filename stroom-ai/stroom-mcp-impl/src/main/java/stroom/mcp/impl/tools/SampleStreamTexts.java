@@ -28,7 +28,10 @@ import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.streams.StreamCharsets;
 import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamReader.StreamReadException;
+import stroom.ai.impl.workspace.ToolDeadline;
+import stroom.ai.impl.workspace.ToolTimeoutException;
 import stroom.meta.shared.MetaFields;
+import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
@@ -46,6 +49,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -63,6 +67,8 @@ class SampleStreamTexts {
     // A text's name: its stream, and its part where the stream has several.
     private static final Pattern TEXT_NAME = Pattern.compile("stream (\\d+)(?: part (\\d+))?");
 
+    /// What a note says of a text the call's time cut short ([#timedOut(Texts)]).
+    static final String TIME_RAN_OUT = "the call's time ran out while";
     /// The most parts of a stream read, as survey_feed reads at most.
     static final int MAX_PARTS = 20;
     /// The key of a scope's count of the records of its source types among those read ([#inScope]): the sample's,
@@ -164,8 +170,8 @@ class SampleStreamTexts {
                 read.skipped().add(new Skipped(name, sample.skipped()));
             }
             if (sample.timedOut()) {
-                read.notes().add(name + ": the call's time ran out while it was read, so its sample is what was "
-                                 + "read by then");
+                read.notes().add(name + ": " + TIME_RAN_OUT + " it was read, so its sample is what was read by "
+                                 + "then");
             }
             if (!sample.whole()) {
                 read.cut().add(new Cut(name, streamId, part));
@@ -384,31 +390,72 @@ class SampleStreamTexts {
     /// @return Their texts by name, as [#read] names them, and notes on those not read.
     /// @throws ToolRefusal if the user may not view data.
     Texts readRecords(final Map<Long, Map<Integer, Set<Long>>> records) {
+        return readExamples(records, Long.MAX_VALUE, said -> {
+        }).texts();
+    }
+
+    /// As [#readRecords(Map)], each part split once for all its records (seen in a timed reproduction, 2026-12-07:
+    /// each record split its part again, 49 s of a call against 0.7 s split once), and the records read no more
+    /// than a budget's characters in all: those past it are left out and counted.
+    ///
+    /// @param records  The records, by stream, part and index in the part (as a survey's locations give them).
+    /// @param budget   The most characters of the records read, in all.
+    /// @param progress Told how far the reading has got, now and then.
+    /// @return Their texts by name, as [#read] names them, notes on those not read, and how many the budget left out.
+    /// @throws ToolRefusal if the user may not view data.
+    /// @throws stroom.ai.impl.workspace.ToolTimeoutException if the call's time is up or it was cancelled.
+    Examples readExamples(final Map<Long, Map<Integer, Set<Long>>> records,
+                          final long budget,
+                          final Consumer<String> progress) {
         if (!documentAccess.canViewData()) {
             throw new ToolRefusal(NO_VIEW_DATA);
         }
         final int longest = sampling().getMaxEventChars();
         final Map<String, String> texts = new LinkedHashMap<>();
         final List<String> notes = new ArrayList<>();
+        final int asked = records.values().stream()
+                .flatMap(parts -> parts.values().stream())
+                .mapToInt(Set::size)
+                .sum();
+        final Reading reading = new Reading(budget);
         records.forEach((streamId, parts) -> parts.forEach((part, indexes) -> {
+            ToolDeadline.check();
+            progress.accept("Reading example records: " + thousands(reading.done) + " of " + thousands(asked));
+            if (reading.used >= budget) {
+                reading.cut += indexes.size();
+                reading.done += indexes.size();
+                return;
+            }
             final List<String> lines = new ArrayList<>();
             final List<String> contained = new ArrayList<>();
             String header = null;
             String container = null;
             String name = "stream " + streamId + " part " + part;
+            boolean timedOut = false;
+            int cutHere = 0;
             try {
                 if (streamReader.partCount(streamId) <= 1) {
                     name = "stream " + streamId;
                 }
+                final Map<Long, Map<String, Object>> split = streamReader.splitRawEach(streamId, part, indexes,
+                        longest);
                 for (final long index : indexes) {
-                    final Map<String, Object> split = streamReader.splitRaw(streamId, part, (int) index, 1, longest);
-                    final List<String> found = split == null
+                    reading.done++;
+                    final Map<String, Object> one = split == null
+                            ? null
+                            : split.getOrDefault(index, Map.of());
+                    final List<String> found = one == null
                             ? wholePart(streamId, part, index, longest)
-                            : NullSafe.list(JsonValues.strings(split.get("records")));
-                    if (split != null && split.get("header") instanceof final String line) {
+                            : NullSafe.list(JsonValues.strings(one.get("records")));
+                    timedOut = timedOut || one != null && Boolean.TRUE.equals(one.get(StreamReader.TIMED_OUT));
+                    if (!reading.fits(found)) {
+                        cutHere++;
+                        continue;
+                    }
+                    if (one != null && one.get("header") instanceof final String line) {
                         header = line;
                     }
-                    if (split != null && split.get(StreamReader.CONTAINER) instanceof final String held) {
+                    if (one != null && one.get(StreamReader.CONTAINER) instanceof final String held) {
                         container = held;
                         contained.addAll(found);
                         continue;
@@ -416,23 +463,37 @@ class SampleStreamTexts {
                     found.stream().filter(record -> record.indexOf('\n') < 0 && record.indexOf('\r') < 0)
                             .forEach(lines::add);
                 }
+            } catch (final ToolTimeoutException | TaskTerminatedException e) {
+                throw e;
             } catch (final RuntimeException e) {
                 LOGGER.debug(() -> LogUtil.message("Records of stream {} part {} not read: {}", streamId, part,
                         e.getMessage()));
+            }
+            if (timedOut) {
+                notes.add(name + ": " + TIME_RAN_OUT + " its example records were read, so some of them aren't");
             }
             if (container != null && !contained.isEmpty()) {
                 texts.put(name, RecordSplitter.inContainer(container, contained) + "\n");
                 return;
             }
             if (lines.isEmpty()) {
-                notes.add(name + ": its example records " + indexes + " can't be read alone (not one line each)");
+                if (cutHere < indexes.size()) {
+                    notes.add(name + ": its example records " + indexes + " can't be read alone (not one line each)");
+                }
                 return;
             }
             texts.put(name, (header == null
                     ? ""
                     : header + "\n") + String.join("\n", lines) + "\n");
         }));
-        return new Texts(texts, notes);
+        return new Examples(new Texts(texts, notes), reading.cut);
+    }
+
+    /// @param texts Texts read.
+    /// @return True if the call's time cut any of them short ([#read], [#readExamples]): what was read is not all
+    /// that would be.
+    static boolean timedOut(final Texts texts) {
+        return texts.notes().stream().anyMatch(note -> note.contains(TIME_RAN_OUT));
     }
 
     // A part Stroom holds as one record (its text one record, as the splitter reads it): record 0 is the part.
@@ -502,6 +563,40 @@ class SampleStreamTexts {
     // What one call's reading gathers.
     private record Read(Map<String, String> texts, List<String> notes, List<Cut> cut, List<Skipped> skipped) {
 
+    }
+
+
+    /// Example records read ([#readExamples]).
+    ///
+    /// @param texts Their texts by name, and notes on those not read.
+    /// @param cut   How many were left out, past the budget.
+    record Examples(Texts texts, int cut) {
+
+    }
+
+
+    // How far reading examples has got, and what it has used of its budget.
+    private static final class Reading {
+
+        private final long budget;
+        private long used;
+        private int cut;
+        private int done;
+
+        private Reading(final long budget) {
+            this.budget = budget;
+        }
+
+        // True if a record's text fits what is left of the budget, taken from it; else it is counted as cut.
+        private boolean fits(final List<String> found) {
+            final long characters = found.stream().mapToLong(String::length).sum();
+            if (characters > 0 && used + characters > budget) {
+                cut++;
+                return false;
+            }
+            used += characters;
+            return true;
+        }
     }
 
 
