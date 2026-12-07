@@ -60,12 +60,22 @@ class AnnotationProposals {
         marks(session).put(digest, new Mark(clock.getAsLong(), null, null));
     }
 
-    /// @param session The session.
-    /// @param digest  A summary's digest.
-    /// @param callId  The call about to ask its form, or null.
-    /// @return True if the summary was shown lately, or this call asked its form already (the chat making the call
-    /// again with the answer, however long the user took).
-    synchronized boolean freshlyShown(final ToolSession session, final String digest, final String callId) {
+    /// @return The time now, in epoch milliseconds, by this clock: a call's start, taken before its own work.
+    long now() {
+        return clock.getAsLong();
+    }
+
+    /// @param session   The session.
+    /// @param digest    A summary's digest.
+    /// @param callId    The call about to ask its form, or null.
+    /// @param startedMs When that call started ([#now]), before its own work.
+    /// @return True if the summary was shown within [#SHOWN_FRESH_MS] of the call's start (however long its own
+    /// work took), or this call asked its form already (the chat making the call again with the answer, however
+    /// long the user took).
+    synchronized boolean freshlyShown(final ToolSession session,
+                                      final String digest,
+                                      final String callId,
+                                      final long startedMs) {
         final Mark mark = marks(session).get(digest);
         if (mark == null) {
             return false;
@@ -73,7 +83,7 @@ class AnnotationProposals {
         if (callId != null && callId.equals(mark.askedBy())) {
             return true;
         }
-        return clock.getAsLong() - mark.shownAt() <= SHOWN_FRESH_MS;
+        return startedMs - mark.shownAt() <= SHOWN_FRESH_MS;
     }
 
     /// Marks the summary's form as asked by a call.

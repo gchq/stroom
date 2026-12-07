@@ -228,6 +228,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
     }
 
     private Map<String, Object> propose(final ToolCall call, final ToolCallContext context) {
+        // When the call started, before its own work: a summary shown within SHOWN_FRESH_MS of it is in view.
+        final long startedMs = proposals.now();
         access.checkCanUse();
         final AnnotationTimes times = AnnotationTimes.of(access.preferences(), context.localZoneId());
         final AnnotationProposal proposal = proposal(call, context, times);
@@ -245,19 +247,21 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
             proposals.forget(context.session(), digest);
         }
         if (!isTrue(argsMap(call).get(CONFIRM_ARG))) {
+            final Map<String, Object> result = showing(context, shown, "");
             proposals.shown(context.session(), digest);
-            return showing(context, shown, "");
+            return result;
         }
         if (!context.userQuestions().canAsk()) {
             // Approved only in a form, never by an id the model passes back (it could approve its own call): a
             // client that can't show forms, or a chat the user is away from, changes nothing.
             throw new ToolRefusal(FormsRequired.cannotAsk(context.session(), NAME, proposal.what()));
         }
-        if (!proposals.freshlyShown(context.session(), digest, call.id())) {
-            // Shown long ago, or not this one: shown again right before its form.
+        if (!proposals.freshlyShown(context.session(), digest, call.id(), startedMs)) {
+            // Shown long ago, or not this one: shown again right before its form, marked as shown as late as can be.
+            final Map<String, Object> result = showing(context, shown, "The summary is shown again, as the one the "
+                                                                       + "form would ask about isn't in view. ");
             proposals.shown(context.session(), digest);
-            return showing(context, shown, "The summary is shown again, as the one the form would ask about isn't "
-                                           + "in view. ");
+            return result;
         }
         proposals.asked(context.session(), digest, call.id());
         final String line = proposal.formLine();
@@ -308,7 +312,8 @@ class ProposeAnnotationTool extends AbstractBuiltInTool {
         result.put("table", shown);
         result.put("hint", why + (context.session() != null && context.session().isChat()
                 ? "The chat shows the user this summary itself, as it is: don't repeat or restyle it. Now " + form
-                : "Show the user this summary in your reply, as it is, whole, then " + form));
+                : "Show the user this summary in your reply, as it is, whole, then, in the same turn and without "
+                  + "waiting for a reply (the form is what asks the user), " + form));
         return result;
     }
 

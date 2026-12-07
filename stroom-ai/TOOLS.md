@@ -3776,8 +3776,8 @@ most 500 rows and 50 columns a table entry and 1,000 events linked a call, the r
   as it will be written) for the agent to show in the chat. Called again with `confirm: true`, the user is asked in
   a short form bound to that summary by its digest (`Consent.reviewId`): Approve, Discard, or changes typed in it
   (`changes_asked`: the agent revises and calls again, the summary shown again with a fresh form; `answered: true`
-  where what they typed was a question answered in the chat). A summary not shown recently is shown again before
-  its form (`AnnotationProposals`). Approval is only ever given in a form: a client that can't show forms, or a chat
+  where what they typed was a question answered in the chat). A summary shown more than 90 seconds before the
+  confirming call started is shown again before its form (`AnnotationProposals`). Approval is only ever given in a form: a client that can't show forms, or a chat
   the user is away from, changes nothing (`FormsRequired`). Then `done`, with what was written.
 * **Arguments**: `annotation`, `title`, `subject`, `status` (one of Stroom's), `assignee`, `description`, `rows`
   (`path`, and `where`, `select`, `limit` as `table` takes them), `comment`, `editComments` (`entry`, `text`),
@@ -6207,7 +6207,8 @@ picks out, then the rest. The summary links the source notes (its Event types pa
 can ask about any of them in the chat, and the form links the notes too (`every row`).
 Each comes first with `status: needs_showing`: Stroom AI's chat
 shows it itself, as it is, and the agent is told not to repeat it; another client's agent is told to show it whole.
-The next call (within 90 seconds of the summary, or the same call made again with the answer) asks one short plain
+The next call (one starting within 90 seconds of the summary, however long its own sample read takes, or the same
+call made again with the answer; another client's agent is told to make it in the same turn) asks one short plain
 form bound to that summary: "Accept all N event types, or type your amendments, or ask about any of them" (drop rules
 counted apart: "Accept all 2 event types and 1 drop rule", and listed in the summary's own "Drop rules (not
 translated)" section). A summary shown longer ago is shown again before its form. Accepted, the set is `confirmed` (the seed's basis becoming `user_confirmed`; documentation's and the

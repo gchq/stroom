@@ -485,10 +485,13 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     @Override
     public ToolResult execute(final ToolCall call, final ToolCallContext context) {
+        // When the call started, before its own work (a sample read can take minutes): a table shown within
+        // SHOWN_FRESH_MS of it is still in view for its form.
+        final long startedMs = clock.getAsLong();
         try {
             // Field separators read as the sentinels the build recorded (one per build, 2026-12-02).
             final Map<String, Object> result = SeparatorSentinels.reading(buildRecords, stringArg(call, BUILD_ARG),
-                    () -> catalogue(call, context));
+                    () -> catalogue(call, context, startedMs));
             // A client outside Stroom takes only so much of a result; Stroom AI's chat keeps a large result itself,
             // and gives its model the outline in the result's stub.
             final String build = stringArg(call, BUILD_ARG);
@@ -501,7 +504,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         }
     }
 
-    private Map<String, Object> catalogue(final ToolCall call, final ToolCallContext context) {
+    private Map<String, Object> catalogue(final ToolCall call, final ToolCallContext context, final long startedMs) {
         final String build = stringArg(call, BUILD_ARG);
         if (build == null) {
             throw new ToolRefusal("Give build");
@@ -514,13 +517,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final String source = NullSafe.nonBlankStringElse(givenSource,
                 NullSafe.nonBlankStringElse(ToolText.str(notesNow.getOrDefault("source", "")),
                         NullSafe.nonBlankStringElse(BuildDocFeed.of(plan, build), build)));
-        final Calling asCalled = new Calling(call, context, build, source, notesNow, current(build, notesNow));
+        final Calling asCalled = new Calling(call, context, build, source, notesNow, current(build, notesNow),
+                startedMs);
         // Documented event types another group's search found under this build's source types, carried in from
         // their registry rows (decided by the user, 2026-12-05).
         final Optional<DocumentedTypes.Carried> carriedIn = documented.carryFromRegistry(asCalled);
         final Calling calling = carriedIn
                 .map(carriedNow -> new Calling(call, context, build, source, carriedNow.notes(), current(build,
-                        carriedNow.notes())))
+                        carriedNow.notes()), startedMs))
                 .orElse(asCalled);
         final List<Map<?, ?>> proposals = RecordSourceNotesTool.objects(call, PROPOSALS_ARG);
         final List<String> explain = CatalogueExplanations.explainArg(call);
@@ -1714,7 +1718,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!calling.context().userQuestions().canAsk()) {
             return withoutForms(calling, catalogue, check, set, shown, confirming);
         }
-        if (!freshlyShown(confirming, digest, calling.call().id())) {
+        if (!freshlyShown(confirming, digest, calling)) {
             // Shown long ago, or another set: shown again, right before its form (seen in chat 169: a set shown, the
             // agent drafting for some forty calls, then the form asking about a table far up the chat).
             return presented(calling, catalogue, check, set, shown, confirming);
@@ -2025,13 +2029,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                           final List<EventType> set,
                                           final String shown,
                                           final Map<String, Object> confirming) {
-        final Map<String, Object> marks = new LinkedHashMap<>(confirming);
-        final Map<String, Object> mark = new LinkedHashMap<>();
-        mark.put(DIGEST, Consent.reviewId(binding(shown, set, check)));
-        mark.put(AT, clock.getAsLong());
-        marks.put(SHOWN, mark);
-        marks.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
-        notes.recordCatalogue(calling.context(), calling.build(), calling.source(), catalogue, marks);
         final Map<String, Object> result = new LinkedHashMap<>();
         // Shown to the user as it is (seen in testing: a set's table saved to the workspace, then retyped by the
         // agent, shortened and restyled): in Stroom AI's chat, by the chat itself; elsewhere, by the agent.
@@ -2056,8 +2053,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. Now "
                   + "call " + form
                 : "Show the table to the user in your reply, as it is, whole (Markdown: don't shorten, restyle or "
-                  + "summarise it), then call " + form);
+                  + "summarise it), then, in the same turn and without waiting for a reply (the form is what asks "
+                  + "the user), call " + form);
         result.put("next", next(calling.build(), Map.of(CONFIRM_ARG, true), "asks the user in a short form"));
+        // Marked as shown as late as can be, right before the result goes back: the form follows if the next call
+        // starts within SHOWN_FRESH_MS of it.
+        final Map<String, Object> marks = new LinkedHashMap<>(confirming);
+        final Map<String, Object> mark = new LinkedHashMap<>();
+        mark.put(DIGEST, Consent.reviewId(binding(shown, set, check)));
+        mark.put(AT, clock.getAsLong());
+        marks.put(SHOWN, mark);
+        marks.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
+        notes.recordCatalogue(calling.context(), calling.build(), calling.source(), catalogue, marks);
         return result;
     }
 
@@ -2148,9 +2155,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return result;
     }
 
-    // The form follows a table shown lately (within SHOWN_FRESH_MS), or one this call asked already (the chat making
-    // the call again with the answer, however long the user took).
-    private boolean freshlyShown(final Map<String, Object> confirming, final String digest, final String callId) {
+    // The form follows a table shown lately (within SHOWN_FRESH_MS of this call's start, however long its own work
+    // takes: seen in an external /mcp onboarding, 2026-12-07, every confirm shown the table again as its sample read
+    // took minutes), or one this call asked already (the chat making the call again with the answer, however long
+    // the user took).
+    private boolean freshlyShown(final Map<String, Object> confirming, final String digest, final Calling calling) {
+        final String callId = calling.call().id();
         final Map<String, Object> mark = JsonValues.map(confirming.get(SHOWN));
         if (mark == null || !digest.equals(mark.get(DIGEST))) {
             return false;
@@ -2159,7 +2169,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return true;
         }
         final Object at = mark.get(AT);
-        return at instanceof final Number when && clock.getAsLong() - when.longValue() <= SHOWN_FRESH_MS;
+        return at instanceof final Number when && calling.startedMs() - when.longValue() <= SHOWN_FRESH_MS;
     }
 
     // The shown set's mark with the call asking its form.
@@ -2581,12 +2591,14 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     /// @param source    The source's name.
     /// @param notesNow  The build's source notes as they are.
     /// @param catalogue The catalogue so far, its scope the build's.
+    /// @param startedMs When the call started, before its own work, in milliseconds.
     record Calling(ToolCall call,
                            ToolCallContext context,
                            String build,
                            String source,
                            Map<String, Object> notesNow,
-                           Catalogue catalogue) {
+                           Catalogue catalogue,
+                           long startedMs) {
 
     }
 
