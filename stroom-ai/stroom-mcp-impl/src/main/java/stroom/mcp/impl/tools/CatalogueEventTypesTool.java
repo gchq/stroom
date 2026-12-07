@@ -1921,8 +1921,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 // The roles the schema leaves, proposed by the agent and shown in the set's table, asked in the set's
                 // own form (decided by the user 2026-12-07; seen in eval case 109 on Sonnet: asked only in the
                 // table, which the agent didn't show).
-                request = request.withQuestion(ROLES_ARG, new Consent.Question(ROLES_QUESTION, List.of(ACCEPT_ROLES,
-                        LEAVE_ROLES, CHANGE_ROLES)));
+                request = request.withQuestion(ROLES_ARG, Consent.Question.unchosen(ROLES_QUESTION,
+                        List.of(ACCEPT_ROLES, LEAVE_ROLES, CHANGE_ROLES)));
             }
             // The form links the source notes, where every row is, once the doc is there.
             try {
@@ -1934,7 +1934,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             }
             final Consent.Change amended = consent.changes(calling.context()).get(AMENDMENTS);
             final String roles = rolesAsked
-                    ? consent.chosen(calling.context(), ROLES_ARG).orElse(ACCEPT_ROLES)
+                    ? consent.chosen(calling.context(), ROLES_ARG).orElse(null)
                     : null;
             // Their own words accepting the set as it is (with nothing asked of the agent) accept it, as the button
             // does (eval case 150, 2026-12-05).
@@ -1942,6 +1942,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 && !amended.theirs().strip().equalsIgnoreCase(accept) && !Consent.acceptsAsIs(amended.theirs())) {
                 return amendedSet(calling, catalogue, set, digest, confirming, amended.theirs().strip()
                                                                                + rolesSaid(roles));
+            }
+            if (rolesAsked && roles == null) {
+                // No default (decided by the user 2026-12-07): a form answered without the roles question (a client
+                // not keeping to its required fields) accepts nothing for them.
+                return amendedSet(calling, catalogue, set, digest, confirming, "They didn't answer the timeline roles "
+                                                                               + "question: ask them");
             }
             if (CHANGE_ROLES.equals(roles)) {
                 // Their changes to the roles, as amendments: in their words where they wrote any, else to ask.

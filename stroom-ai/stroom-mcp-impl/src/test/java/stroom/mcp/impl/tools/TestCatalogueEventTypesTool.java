@@ -20,6 +20,7 @@ import stroom.ai.impl.AiAuditLog;
 import stroom.ai.impl.AiConfig;
 import stroom.ai.impl.McpElicitations;
 import stroom.ai.impl.tools.FeedDocNames;
+import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolCaller;
 import stroom.ai.impl.tools.ToolSession;
@@ -800,21 +801,37 @@ class TestCatalogueEventTypesTool {
         // Seen in eval case 109 on Sonnet: the role was asked only in the table the agent was to show first; it
         // didn't, and the user accepted the set in its form never asked.
         proposeSwitchWithFocus();
+        final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Accept the proposed roles"));
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        final Map<String, Object> schema = user.schemas().getFirst();
+        final Map<String, Object> question = map(map(schema.get("properties")).get("timeline_roles"));
+        assertThat(question).containsEntry("title", "Timeline roles for the event types above?")
+                .containsEntry("enum", List.of("Accept the proposed roles", "Leave them for the timeline to decide",
+                        "Change them"))
+                .doesNotContainKey("default");
+        // No default (decided by the user 2026-12-07): the user must pick.
+        assertThat(JsonValues.strings(schema.get("required"))).contains("timeline_roles");
+        // Accepted: the proposed role is the user's.
+        final Catalogue confirmed = SourceNotes.catalogue(notes());
+        assertThat(confirmed.eventType("Authenticate-Other").timelineRoleFrom()).isEqualTo("given");
+        assertThat(confirmed.eventType("Authenticate-Other").confirmed()).isTrue();
+    }
+
+    @Test
+    void aFormAnsweredWithoutTheRolesQuestionAcceptsNoRole() {
+        proposeSwitchWithFocus();
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
         call(Map.of("build", BUILD, "confirm", true), user.context());
 
         call(Map.of("build", BUILD, "confirm", true), user.context());
 
-        final Map<String, Object> question = map(map(user.schemas().getFirst().get("properties"))
-                .get("timeline_roles"));
-        assertThat(question).containsEntry("title", "Timeline roles for the event types above?")
-                .containsEntry("enum", List.of("Accept the proposed roles", "Leave them for the timeline to decide",
-                        "Change them"))
-                .containsEntry("default", "Accept the proposed roles");
-        // Accepted (the first choice, as the form's default): the proposed role is the user's.
+        // No default (decided by the user 2026-12-07): a client not keeping to the required question accepts nothing.
         final Catalogue confirmed = SourceNotes.catalogue(notes());
-        assertThat(confirmed.eventType("Authenticate-Other").timelineRoleFrom()).isEqualTo("given");
-        assertThat(confirmed.eventType("Authenticate-Other").confirmed()).isTrue();
+        assertThat(confirmed.eventType("Authenticate-Other").timelineRoleFrom()).isNotEqualTo("given");
+        assertThat(confirmed.eventType("Authenticate-Other").confirmed()).isFalse();
     }
 
     @Test

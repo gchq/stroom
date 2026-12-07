@@ -1229,9 +1229,14 @@ public class Consent {
                 : isTrue(content.get(name))));
         request.questions().forEach((name, question) -> {
             final String given = NullSafe.trim(NullSafe.get(content.get(name), String::valueOf));
-            state.chosen.put(name, question.options().contains(given)
-                    ? given
-                    : question.options().getFirst());
+            if (question.options().contains(given)) {
+                state.chosen.put(name, given);
+            } else if (!question.unchosen()) {
+                state.chosen.put(name, question.options().getFirst());
+            } else {
+                // No option chosen for the user (decided by the user 2026-12-07): unanswered stays unanswered.
+                state.chosen.remove(name);
+            }
         });
         changed.forEach((name, theirs) -> state.changes.put(name,
                 new Change(request.editable().get(name).proposed(), theirs)));
@@ -1404,7 +1409,9 @@ public class Consent {
                 properties.put(name, field);
             });
         }
-        // Each question a choice, its recommended option first and chosen where the user picks none.
+        // Each question a choice, its recommended option first and chosen where the user picks none, unless it is
+        // one they must answer.
+        final List<String> unchosen = new ArrayList<>();
         request.questions().forEach((name, question) -> {
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "string");
@@ -1413,9 +1420,22 @@ public class Consent {
                 field.put("description", heading(question.detail(), DESCRIPTION_LIMIT));
             }
             field.put("enum", List.copyOf(question.options()));
-            field.put("default", question.options().getFirst());
+            if (question.unchosen()) {
+                unchosen.add(name);
+            } else {
+                field.put("default", question.options().getFirst());
+            }
             properties.put(name, field);
         });
+        if (!unchosen.isEmpty()) {
+            // A question with no option chosen for the user is one they must answer.
+            final List<Object> required = new ArrayList<>();
+            if (schema.get("required") instanceof final List<?> kept) {
+                required.addAll(kept);
+            }
+            required.addAll(unchosen);
+            schema.put("required", List.copyOf(required));
+        }
         schema.put("properties", properties);
         return schema;
     }
@@ -1604,14 +1624,33 @@ public class Consent {
     /// @param options Its options, the recommended one first.
     /// @param detail  What the question is about, said under it, or null: where saying it in the question would make
     ///                the heading too long to show whole.
-    public record Question(String text, List<String> options, String detail) {
+    public record Question(String text, List<String> options, String detail, boolean unchosen) {
 
-        /// A question with nothing said under it.
+        /// A question with nothing said under it, its first option chosen where the user picks none.
         ///
         /// @param text    The question.
         /// @param options Its options, the recommended one first.
         public Question(final String text, final List<String> options) {
-            this(text, options, null);
+            this(text, options, null, false);
+        }
+
+        /// A question with its detail said under it, its first option chosen where the user picks none.
+        ///
+        /// @param text    The question.
+        /// @param options Its options, the recommended one first.
+        /// @param detail  What is said under it, or null.
+        public Question(final String text, final List<String> options, final String detail) {
+            this(text, options, detail, false);
+        }
+
+        /// A question with no option chosen for the user: they must pick one (decided by the user 2026-12-07 for
+        /// the timeline roles, as for the wrapper question).
+        ///
+        /// @param text    The question.
+        /// @param options Its options, in the order shown.
+        /// @return The question.
+        public static Question unchosen(final String text, final List<String> options) {
+            return new Question(text, options, null, true);
         }
     }
 
