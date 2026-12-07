@@ -46,9 +46,9 @@ import java.util.TreeMap;
 /// The agent's proposals to a catalogue of event types (`catalogue_event_types` `proposals=`), applied by TypeId:
 /// `add` a new event type, `change` the keys given of one (the rest kept), `remove` one. The catalogue is never sent
 /// whole (seen: 304 kinds in one build). Each proposal is read laxly ([EventType#read]), but a key no reader takes
-/// is refused ([ProposalKeys]), and one that can't be applied (not read, a TypeId that isn't Verb-Object (a drop rule's that isn't a short label), an add of a TypeId
-/// already there, a change or remove of one not there, the user's basis claimed) is refused with why. A drop is the
-/// user's word only, relayed by the agent:
+/// is refused ([ProposalKeys]), and one that can't be applied (not read, a TypeId that isn't Verb-Object (a drop
+/// rule's that isn't a short label), an add of a TypeId already there, a change or remove of one not there, the
+/// user's basis claimed) is refused with why. A drop is the user's word only, relayed by the agent:
 /// an event type proposed with `drop: true` has the user's basis (`user_confirmed`), and is still put to the user in
 /// its form. An event type proposed or changed is the agent's until
 /// the user confirms it in a form: its status is `proposed` whatever the proposal says. The event types are kept in

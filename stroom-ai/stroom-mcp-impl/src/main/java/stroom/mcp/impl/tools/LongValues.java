@@ -563,10 +563,10 @@ final class LongValues {
         final List<LongField> fields = LongField.of(longest, JsonValues.mapOrEmpty(result.get("mapping")),
                 NullSafe.map(notesNow));
         final Map<String, String> answers = answers(longest, fields);
-        return Optional.of("Ask the user in the chat: \"" + question(longest, fields) + "\" (" + String.join("; ",
-                answers.keySet()) + "), then call " + keptBy + " with " + ARG + "=" + String.join("|",
-                new LinkedHashSet<>(answers.values())) + ": their answer is kept for the build, and the draft "
-                           + "follows it.");
+        final String choices = String.join("|", new LinkedHashSet<>(answers.values()));
+        return Optional.of("Ask the user in the chat: \"" + question(longest, fields) + "\" ("
+                           + String.join("; ", answers.keySet()) + "), then call " + keptBy + " with " + ARG + "="
+                           + choices + ": their answer is kept for the build, and the draft follows it.");
     }
 
     /// The form's question: the long fields, what cutting does to each, and the recommendation.

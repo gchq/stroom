@@ -211,9 +211,10 @@ final class NewSurveyKinds {
         final String input = NullSafe.nonBlankStringElse(ToolText.str(mapping.getOrDefault("input", "")),
                 "data_splitter");
         return CatalogueSample.reading(input, CatalogueEventTypesTool.text(mapping.get("record")),
-                CatalogueEventTypesTool.text(mapping.get("xml_namespace")), JsonValues.strings(mapping.get("json_fields")),
-                JsonValues.strings(mapping.get("xml_fields")), JsonValues.strings(mapping.get("columns")),
-                JsonValues.strings(mapping.get("nil_values")), extractions);
+                CatalogueEventTypesTool.text(mapping.get("xml_namespace")),
+                JsonValues.strings(mapping.get("json_fields")), JsonValues.strings(mapping.get("xml_fields")),
+                JsonValues.strings(mapping.get("columns")), JsonValues.strings(mapping.get("nil_values")),
+                extractions);
     }
 
     // The Data Splitter the draft inferred, or null.
