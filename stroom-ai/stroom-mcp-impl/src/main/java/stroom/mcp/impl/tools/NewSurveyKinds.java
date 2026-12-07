@@ -34,12 +34,15 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 
 /// The kinds of event a survey found since its build's catalogue was confirmed that nothing in the catalogue
 /// recognises (decided by the user 2026-12-07): a confirmed catalogue reopens for those alone. A new kind that an event
@@ -58,6 +61,20 @@ final class NewSurveyKinds {
     // The most examples of a kind read, and the most new kinds judged (past them, each is taken as unrecognised).
     private static final int MOST_EXAMPLES = 3;
     private static final int MOST_KINDS = 50;
+    // The most shapes whose example the draft reads (as HeldMarkup reads at most 200 shapes).
+    static final int MOST_DRAFT_SHAPES = 200;
+    // The verdicts kept, by everything they are judged from, so a plan status with nothing changed doesn't judge
+    // again; the least recently used dropped past MOST_VERDICTS.
+    private static final int MOST_VERDICTS = 32;
+    private static final Map<String, List<String>> VERDICTS = Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(final Map.Entry<String, List<String>> eldest) {
+                    return size() > MOST_VERDICTS;
+                }
+            });
+    // How many times new kinds were judged (not answered from VERDICTS), for the tests.
+    static final AtomicLong JUDGED = new AtomicLong();
 
     private NewSurveyKinds() {
         // Static only.
@@ -95,7 +112,7 @@ final class NewSurveyKinds {
         if (examples.isEmpty()) {
             return List.of();
         }
-        final Read read = read(allExamples(states), reading, splitter);
+        final Read read = read(draftInput(states), reading, splitter);
         final List<String> out = new ArrayList<>();
         int judged = 0;
         for (final Map.Entry<String, List<String>> kind : examples.entrySet()) {
@@ -105,6 +122,37 @@ final class NewSurveyKinds {
             }
         }
         return out;
+    }
+
+    /// As [#unrecognised], kept by `key` (everything the verdict is judged from: the build, the survey, the
+    /// catalogue, the reading, the Data Splitter, the kinds kept and the cut), so it is judged once while they are
+    /// unchanged.
+    ///
+    /// @param key       What the verdict is judged from, digested.
+    /// @param catalogue The catalogue confirmed.
+    /// @param states    The build's survey states now.
+    /// @param kept      The kinds the catalogue was confirmed over.
+    /// @param reading   How the catalogue reads its records, or null.
+    /// @param splitter  The build's Data Splitter, or null.
+    /// @param build     The build.
+    /// @param cut       Where processing cuts JSON strings.
+    /// @return The new kinds nothing recognises.
+    static List<String> unrecognisedKept(final String key,
+                                         final Catalogue catalogue,
+                                         final List<Map<String, Object>> states,
+                                         final Set<String> kept,
+                                         final Map<String, Object> reading,
+                                         final SplitterSpec splitter,
+                                         final String build,
+                                         final int cut) {
+        final List<String> known = VERDICTS.get(key);
+        if (known != null) {
+            return known;
+        }
+        JUDGED.incrementAndGet();
+        final List<String> judged = List.copyOf(unrecognised(catalogue, states, kept, reading, splitter, build, cut));
+        VERDICTS.put(key, judged);
+        return judged;
     }
 
     // The kinds found since those kept, of the build's scope, each with its examples' texts (none where it keeps
@@ -156,17 +204,37 @@ final class NewSurveyKinds {
         }
     }
 
-    // Every shape's examples, known kinds' too, which the draft reads the records' form from (a few lines of one
-    // kind may not show it).
-    private static List<String> allExamples(final List<Map<String, Object>> states) {
+    /// The texts the draft reads the records' form from: the first example of each shape, known kinds' too (a few
+    /// lines of one kind may not show it), of at most [#MOST_DRAFT_SHAPES] shapes, the most recorded first (then by
+    /// signature), so the draft's cost is bounded however many shapes the survey found (seen: some 15,500).
+    ///
+    /// @param states The build's survey states.
+    /// @return The texts, in that order.
+    static List<String> draftInput(final List<Map<String, Object>> states) {
+        final List<Map.Entry<String, Map<String, Object>>> shapes = new ArrayList<>();
+        states.forEach(state -> JsonValues.mapOrEmpty(state.get("shapes")).forEach((signature, shape) ->
+                shapes.add(Map.entry(String.valueOf(signature), JsonValues.mapOrEmpty(shape)))));
+        shapes.sort(Comparator.<Map.Entry<String, Map<String, Object>>>comparingLong(entry -> -count(entry.getValue()))
+                .thenComparing(Map.Entry::getKey));
         final List<String> out = new ArrayList<>();
-        states.forEach(state -> JsonValues.mapOrEmpty(state.get("shapes")).values().forEach(shape ->
-                JsonValues.maps(JsonValues.mapOrEmpty(shape).get("examples")).stream()
-                        .map(example -> ToolText.str(example.get("text")))
-                        .filter(text -> !text.isBlank())
-                        .limit(MOST_EXAMPLES)
-                        .forEach(out::add)));
+        for (final Map.Entry<String, Map<String, Object>> shape : shapes) {
+            if (out.size() >= MOST_DRAFT_SHAPES) {
+                break;
+            }
+            JsonValues.maps(shape.getValue().get("examples")).stream()
+                    .map(example -> ToolText.str(example.get("text")))
+                    .filter(text -> !text.isBlank())
+                    .findFirst()
+                    .ifPresent(out::add);
+        }
         return out;
+    }
+
+    // A shape's records, as the survey counted them; 0 where not said.
+    private static long count(final Map<String, Object> shape) {
+        return shape.get("count") instanceof final Number number
+                ? number.longValue()
+                : 0L;
     }
 
     // How the examples are read: the reading given, else the draft's of them; with the Data Splitter given, else the

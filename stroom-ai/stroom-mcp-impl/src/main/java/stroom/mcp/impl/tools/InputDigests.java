@@ -36,6 +36,7 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -195,13 +196,22 @@ class InputDigests {
             }
             final Map<String, Object> reading = JsonValues.map(CatalogueEventTypesTool.confirming(notes)
                     .get(CatalogueEventTypesTool.READING));
-            final SplitterSpec splitter = TranslationBuilds.dataSplitterIn(guardProvider.get(), documentAccess, build)
-                    .map(saved -> SplitterSpec.ofConverter(saved.getValue()))
+            final List<Map<String, Object>> states = surveyStates(build);
+            final Map<String, Object> readBy = reading != null
+                    ? reading
+                    : keptReading(build);
+            final int cut = LongValues.cutLength(recordsProvider.get(), build);
+            final String splitterText = TranslationBuilds.dataSplitterIn(guardProvider.get(), documentAccess, build)
+                    .map(Map.Entry::getValue)
                     .orElse(null);
-            final List<String> unrecognised = NewSurveyKinds.unrecognised(catalogue, surveyStates(build),
-                    Set.copyOf(List.of(keptKinds.split("\n"))), reading != null
-                            ? reading
-                            : keptReading(build), splitter, build, LongValues.cutLength(recordsProvider.get(), build));
+            // Judged once while nothing it is judged from changes (a plan status is computed often).
+            final SplitterSpec splitter = splitterText == null
+                    ? null
+                    : SplitterSpec.ofConverter(splitterText);
+            final String key = XsltCode.sha256(ToolJson.dumpsSortedKeys(Arrays.asList(build, surveyDigest(states),
+                    catalogueDigest(catalogue), readBy, splitterText, keptKinds, cut)));
+            final List<String> unrecognised = NewSurveyKinds.unrecognisedKept(key, catalogue, states,
+                    Set.copyOf(List.of(keptKinds.split("\n"))), readBy, splitter, build, cut);
             return unrecognised.isEmpty()
                     ? Optional.empty()
                     : Optional.of(new Changed(SURVEY, "the survey found " + unrecognised.size() + " new kind(s) of "

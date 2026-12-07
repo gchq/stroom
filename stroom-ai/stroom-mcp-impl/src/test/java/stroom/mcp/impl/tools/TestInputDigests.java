@@ -136,6 +136,34 @@ class TestInputDigests {
     }
 
     @Test
+    void aVerdictIsJudgedOnceWhileNeitherTheSurveyNorTheCatalogueChanges() {
+        // A plan status is computed on build_status and many tool results: judged again only when what it is judged
+        // from changes.
+        final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source notes", "notes").getUuid();
+        catalogueNotes(notes, eventType("login"), Map.of("status", "confirmed", "caught", Map.of()), null);
+        final String survey = surveyDoc(examples(state("login"), "login"));
+        inputs.record(BUILD, InputDigests.CATALOGUE, null, List.of(InputDigests.SURVEY));
+        writeSurvey(survey, examples(state("login", "logout"), "login", "logout"));
+
+        final long before = NewSurveyKinds.JUDGED.get();
+        assertThat(inputs.catalogueReopened(BUILD)).isPresent();
+        assertThat(inputs.catalogueReopened(BUILD)).isPresent();
+        assertThat(NewSurveyKinds.JUDGED.get() - before).isOne();
+
+        // The survey changed: judged again.
+        writeSurvey(survey, examples(state("login", "logout", "purge"), "login", "logout", "purge"));
+        assertThat(inputs.catalogueReopened(BUILD)).isPresent();
+        assertThat(NewSurveyKinds.JUDGED.get() - before).isEqualTo(2);
+
+        // The catalogue changed (logout now recognised, purge not): judged again.
+        catalogueNotes(notes, eventType("logout"), Map.of("status", "confirmed", "caught", Map.of()), null);
+        assertThat(inputs.catalogueReopened(BUILD)).isPresent();
+        assertThat(NewSurveyKinds.JUDGED.get() - before).isEqualTo(3);
+        assertThat(inputs.catalogueReopened(BUILD)).isPresent();
+        assertThat(NewSurveyKinds.JUDGED.get() - before).isEqualTo(3);
+    }
+
+    @Test
     void aCatalogueWhoseKindsWereNotKeptReopensOnAnyNewKindAsBefore() {
         final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source notes", "notes").getUuid();
         catalogueNotes(notes, eventType("login"), Map.of("status", "confirmed", "caught", Map.of()), null);
