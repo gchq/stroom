@@ -34,19 +34,30 @@ public record CloseableAthenaClient(AthenaClient client, AutoCloseable credentia
         Objects.requireNonNull(credentials);
     }
 
-    /// Closes the client, then its credentials provider, even if closing the client fails.
+    /// Closes the client, then its credentials provider, even if closing the client fails. If both
+    /// fail, the client's error is thrown with the credentials provider's added as suppressed.
     @Override
     public void close() {
         try {
             client.close();
-        } finally {
+        } catch (final RuntimeException e) {
             try {
-                credentials.close();
-            } catch (final RuntimeException e) {
-                throw e;
-            } catch (final Exception e) {
-                throw new RuntimeException("Error closing Athena client credentials: " + e.getMessage(), e);
+                closeCredentials();
+            } catch (final RuntimeException credentialsError) {
+                e.addSuppressed(credentialsError);
             }
+            throw e;
+        }
+        closeCredentials();
+    }
+
+    private void closeCredentials() {
+        try {
+            credentials.close();
+        } catch (final RuntimeException e) {
+            throw e;
+        } catch (final Exception e) {
+            throw new RuntimeException("Error closing Athena client credentials: " + e.getMessage(), e);
         }
     }
 }

@@ -82,7 +82,8 @@ public final class AwsCredentialsProviderFactory {
         // Static methods only.
     }
 
-    /// Builds a credentials provider for a resolved identity.
+    /// Builds a credentials provider for a resolved identity, for a client that is kept and used
+    /// for a long time. An assumed role's session is renewed on a background thread before it ends.
     ///
     /// @param resolved The identity, already checked and with its credential looked up.
     /// @param region   The AWS region for the STS client when a role is assumed, or `null` for the
@@ -90,7 +91,24 @@ public final class AwsCredentialsProviderFactory {
     /// @return The provider, which the caller must close.
     public static CloseableAwsCredentialsProvider create(final ResolvedAwsIdentity resolved,
                                                          final String region) {
-        LOGGER.debug("create() - resolved: {}, region: {}", resolved, region);
+        return create(resolved, region, true);
+    }
+
+    /// Builds a credentials provider for a resolved identity.
+    ///
+    /// @param resolved          The identity, already checked and with its credential looked up.
+    /// @param region            The AWS region for the STS client when a role is assumed, or
+    ///                          `null` for the SDK's default region.
+    /// @param renewInBackground Whether an assumed role's session is renewed on a background thread
+    ///                          before it ends. Use `false` for a client made for one request, so
+    ///                          no thread is started only to be stopped; the session is then renewed
+    ///                          on the caller's thread if it ends while in use.
+    /// @return The provider, which the caller must close.
+    public static CloseableAwsCredentialsProvider create(final ResolvedAwsIdentity resolved,
+                                                         final String region,
+                                                         final boolean renewInBackground) {
+        LOGGER.debug("create() - resolved: {}, region: {}, renewInBackground: {}",
+                resolved, region, renewInBackground);
         final AwsIdentity identity = resolved.identity();
         final AwsCredentialsProvider base = switch (identity.getSource()) {
             case CREDENTIAL -> createStaticProvider(resolved.awsKey());
@@ -112,11 +130,15 @@ public final class AwsCredentialsProviderFactory {
         NullSafe.consume(identity.getExternalId(), requestBuilder::externalId);
 
         return closeOnFailure(resources, () ->
-                assumeRole(createStsClient(base, region, null), requestBuilder.build(), resources));
+                assumeRole(createStsClient(base, region, null), requestBuilder.build(), renewInBackground, resources));
     }
 
     /// Builds a credentials provider from the older inline credentials and role settings, as used by
     /// S3 Config documents and the YAML of S3 event receipt and Stroom-Proxy.
+    ///
+    /// An assumed role's session is renewed on a background thread before it ends, unless the role
+    /// settings give an MFA token code. STS accepts a token code only once, so that session cannot be
+    /// renewed and ends when it expires.
     ///
     /// @param credentials The inline credentials, or `null` for the SDK's default chain.
     /// @param assumeRole  The inline role settings, or `null` to use the credentials themselves.
@@ -163,20 +185,23 @@ public final class AwsCredentialsProviderFactory {
         // Built before the STS client, so a bad request leaves nothing more to close.
         final AssumeRoleRequest assumeRoleRequest = createAssumeRoleRequest(request);
         final StsClient stsClient = createStsClient(stsBase, stsRegion, endpointOverride);
-        return assumeRole(stsClient, assumeRoleRequest, resources);
+        // A one-time MFA code would be refused on renewal, so don't keep trying in the background.
+        final boolean renewInBackground = NullSafe.isBlankString(assumeRoleRequest.tokenCode());
+        return assumeRole(stsClient, assumeRoleRequest, renewInBackground, resources);
     }
 
     private static CloseableAwsCredentialsProvider assumeRole(final StsClient stsClient,
                                                               final AssumeRoleRequest request,
+                                                              final boolean renewInBackground,
                                                               final List<AutoCloseable> resources) {
         final StsAssumeRoleCredentialsProvider roleProvider;
         try {
             roleProvider = StsAssumeRoleCredentialsProvider.builder()
                     .stsClient(stsClient)
                     .refreshRequest(request)
-                    // Renew on a background thread, not on the caller's, which may be an async
-                    // client's event loop.
-                    .asyncCredentialUpdateEnabled(true)
+                    // A long-lived client renews on a background thread, not on the caller's, which
+                    // may be an async client's event loop.
+                    .asyncCredentialUpdateEnabled(renewInBackground)
                     .build();
         } catch (final RuntimeException e) {
             stsClient.close();
@@ -269,12 +294,17 @@ public final class AwsCredentialsProviderFactory {
                 .builder();
         // Trimmed, as AwsIdentityRules checks it trimmed.
         NullSafe.consume(web.getRoleArn(), roleArn -> builder.roleArn(roleArn.trim()));
-        NullSafe.consume(web.getRoleSessionName(), builder::roleSessionName);
-        NullSafe.consume(web.getWebIdentityTokenFile(), file -> builder.webIdentityTokenFile(Path.of(file)));
+        NullSafe.consumeNonBlankString(web.getRoleSessionName(), builder::roleSessionName);
+        // Blank is taken as unset, so the SDK's own default (such as AWS_WEB_IDENTITY_TOKEN_FILE) is used.
+        NullSafe.consumeNonBlankString(web.getWebIdentityTokenFile(), true, file ->
+                builder.webIdentityTokenFile(Path.of(file)));
         NullSafe.consume(web.getAsyncCredentialUpdateEnabled(), builder::asyncCredentialUpdateEnabled);
-        NullSafe.consume(web.getPrefetchTime(), time -> builder.prefetchTime(Duration.parse(time)));
-        NullSafe.consume(web.getStaleTime(), time -> builder.staleTime(Duration.parse(time)));
-        NullSafe.consume(web.getSessionDuration(), time -> builder.roleSessionDuration(Duration.parse(time)));
+        NullSafe.consumeNonBlankString(web.getPrefetchTime(), true, time ->
+                builder.prefetchTime(Duration.parse(time)));
+        NullSafe.consumeNonBlankString(web.getStaleTime(), true, time ->
+                builder.staleTime(Duration.parse(time)));
+        NullSafe.consumeNonBlankString(web.getSessionDuration(), true, time ->
+                builder.roleSessionDuration(Duration.parse(time)));
         return builder.build();
     }
 
@@ -297,8 +327,8 @@ public final class AwsCredentialsProviderFactory {
                         .toList()));
         NullSafe.consume(config.getTransitiveTagKeys(), builder::transitiveTagKeys);
         NullSafe.consume(config.getExternalId(), builder::externalId);
-        NullSafe.consume(config.getSerialNumber(), builder::serialNumber);
-        NullSafe.consume(config.getTokenCode(), builder::tokenCode);
+        NullSafe.consumeNonBlankString(config.getSerialNumber(), true, builder::serialNumber);
+        NullSafe.consumeNonBlankString(config.getTokenCode(), true, builder::tokenCode);
         NullSafe.consume(config.getSourceIdentity(), builder::sourceIdentity);
         NullSafe.consume(config.getProvidedContexts(), providedContexts ->
                 builder.providedContexts(providedContexts.stream()

@@ -187,8 +187,8 @@ public class CredentialsService implements StoredSecrets {
             credentialsDao.putStoredSecret(
                     new StoredSecret(newCredential, secret, readKeyStore(secret)),
                     false);
-            // Fired before the owner is set, as the credential is stored even if that fails.
-            fireEvent(newCredential.asDocRef(), null, EntityAction.CREATE);
+            // No event: nothing can have been built from a new credential's secret, and the
+            // explorer tree, which hears every CREATE, would be rebuilt on every node for nothing.
 
             // Ensure newly created credentials are owned by the current user.
             permissionServiceProvider.get().setPermission(

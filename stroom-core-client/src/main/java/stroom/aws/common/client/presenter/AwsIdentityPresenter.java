@@ -158,6 +158,19 @@ public class AwsIdentityPresenter
     @Override
     public void onTextEdit() {
         showFields();
+        markChangedIfTextDiffers();
+    }
+
+    @Override
+    public void onTextChange() {
+        showFields();
+        // Text pasted with the mouse, dropped in or filled by the browser fires no key event.
+        markChangedIfTextDiffers();
+        check();
+    }
+
+    // Marks the document changed only when the text really differs, so Tab or Ctrl+C do not.
+    private void markChangedIfTextDiffers() {
         final String roleArn = getView().getRoleArn();
         final String externalId = getView().getExternalId();
         if (!Objects.equals(roleArn, lastRoleArn) || !Objects.equals(externalId, lastExternalId)) {
@@ -165,12 +178,6 @@ public class AwsIdentityPresenter
             lastExternalId = externalId;
             changeHandler.run();
         }
-    }
-
-    @Override
-    public void onTextChange() {
-        showFields();
-        check();
     }
 
     private void changed() {

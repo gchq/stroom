@@ -153,6 +153,20 @@ class TestAwsIdentityPresenterState {
     }
 
     @Test
+    void textEnteredWithoutKeysMarksTheDocumentChangedWhenTheFieldIsLeft() {
+        presenter.read(PROFILE);
+
+        // Pasted with the mouse, so no key event.
+        externalId = "other";
+        presenter.onTextChange();
+        assertThat(changes).isEqualTo(1);
+
+        // Leaving the field again with nothing changed.
+        presenter.onTextChange();
+        assertThat(changes).isEqualTo(1);
+    }
+
+    @Test
     void writeDropsFieldsHiddenForTheChosenSource() {
         presenter.read(PROFILE);
         sourceBox.setValue(AwsIdentitySource.DEFAULT);

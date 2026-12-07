@@ -26,6 +26,7 @@ import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.aws.common.shared.AwsProfileCredentials;
 import stroom.aws.common.shared.AwsSystemPropertyCredentials;
+import stroom.aws.common.shared.AwsWebCredentials;
 import stroom.credentials.shared.AwsKeySecret;
 
 import org.junit.jupiter.api.Test;
@@ -39,9 +40,12 @@ import software.amazon.awssdk.auth.credentials.EnvironmentVariableCredentialsPro
 import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.SystemPropertyCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.WebIdentityTokenFileCredentialsProvider;
 import software.amazon.awssdk.services.sts.auth.StsAssumeRoleCredentialsProvider;
+import software.amazon.awssdk.services.sts.auth.StsCredentialsProvider;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -170,6 +174,51 @@ class TestAwsCredentialsProviderFactory {
     }
 
     @Test
+    void roleRenewsInBackgroundOnlyForLongLivedClients() {
+        final ResolvedAwsIdentity resolved = resolved(AwsIdentitySource.DEFAULT, null, ROLE);
+        try (final CloseableAwsCredentialsProvider longLived = AwsCredentialsProviderFactory.create(
+                resolved, REGION);
+                final CloseableAwsCredentialsProvider oneRequest = AwsCredentialsProviderFactory.create(
+                        resolved, REGION, false)) {
+
+            assertThat(renewsInBackground(longLived)).isTrue();
+            assertThat(renewsInBackground(oneRequest)).isFalse();
+        }
+    }
+
+    /// STS accepts an MFA token code once, so renewing with it in the background would only fail.
+    @Test
+    void inlineRoleWithAnMfaCodeIsNotRenewedInBackground() {
+        final AwsAssumeRoleRequest withMfa = new AwsAssumeRoleRequest(
+                ROLE, null, null, null, null, null, null, null,
+                "arn:aws:iam::123456789012:mfa/user", "123456", null, null);
+        final AwsAssumeRoleRequest blankMfa = new AwsAssumeRoleRequest(
+                ROLE, null, null, null, null, null, null, null, " ", " ", null, null);
+
+        try (final CloseableAwsCredentialsProvider mfa = AwsCredentialsProviderFactory.create(
+                null, new AwsAssumeRole(null, withMfa), REGION);
+                final CloseableAwsCredentialsProvider noMfa = AwsCredentialsProviderFactory.create(
+                        null, new AwsAssumeRole(null, blankMfa), REGION)) {
+
+            assertThat(renewsInBackground(mfa)).isFalse();
+            assertThat(renewsInBackground(noMfa)).isTrue();
+        }
+    }
+
+    /// Blank web identity settings are taken as unset, not as an empty path or a bad duration.
+    @Test
+    void blankInlineWebSettingsAreUnset() {
+        final AwsWebCredentials web = new AwsWebCredentials(
+                ROLE, " ", "", false, " ", "", " ");
+
+        try (final CloseableAwsCredentialsProvider provider = AwsCredentialsProviderFactory.create(
+                web, null, REGION)) {
+
+            assertThat(provider.getDelegate()).isInstanceOf(WebIdentityTokenFileCredentialsProvider.class);
+        }
+    }
+
+    @Test
     void inlineAssumeRoleWithNoCredentialsOrRegion() {
         final AwsAssumeRoleRequest request = new AwsAssumeRoleRequest(
                 ROLE, null, null, null, null, null, null, null, null, null, null, null);
@@ -249,6 +298,17 @@ class TestAwsCredentialsProviderFactory {
         try (final CloseableAwsCredentialsProvider provider = AwsCredentialsProviderFactory.create(
                 credentials, null, REGION)) {
             assertThat(provider.getDelegate()).isInstanceOf(type);
+        }
+    }
+
+    // The SDK has no getter for this, so it is read from the provider's field.
+    private static boolean renewsInBackground(final CloseableAwsCredentialsProvider provider) {
+        try {
+            final Field field = StsCredentialsProvider.class.getDeclaredField("asyncCredentialUpdateEnabled");
+            field.setAccessible(true);
+            return Boolean.TRUE.equals(field.get(provider.getDelegate()));
+        } catch (final ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 

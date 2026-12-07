@@ -30,9 +30,11 @@ class AthenaClientFactoryImpl implements AthenaClientFactory {
 
     @Override
     public CloseableAthenaClient create(final ResolvedAthenaConnection connection) {
+        // Each client serves one query or test, so a role's session is not renewed in the background.
         return build(connection.region(), AwsCredentialsProviderFactory.create(
                 connection.identity(),
-                connection.region()));
+                connection.region(),
+                false));
     }
 
     /// Builds a client with the credentials provider given, closing the provider if the client

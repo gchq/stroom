@@ -52,7 +52,6 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.OutputStream;
@@ -121,8 +120,10 @@ class TestCredentialsService {
         assertThat(events).isEmpty();
     }
 
+    /// Nothing can have been built from a new credential, and a CREATE would make every node
+    /// rebuild its explorer tree.
     @Test
-    void testCreatingACredentialFiresACreateEvent() {
+    void testCreatingACredentialFiresNoEvent() {
         when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(null);
         when(securityContext.getUserIdentityForAudit()).thenReturn("creator");
 
@@ -130,28 +131,8 @@ class TestCredentialsService {
                 createCredential("aws", CredentialType.AWS_KEY, null),
                 new AwsKeySecret("AKIAEXAMPLE", "secret")));
 
-        assertThat(events).singleElement().satisfies(event -> {
-            assertThat(event.getAction()).isEqualTo(EntityAction.CREATE);
-            assertThat(DocRef.equalsAll(event.getDocRef(), new DocRef(Credential.TYPE, UUID, "aws"))).isTrue();
-            assertThat(event.getOldDocRef()).isNull();
-        });
-    }
-
-    /// The credential is stored before its owner is set, so listeners must hear of it even if that fails.
-    @Test
-    void testCreateEventFiresEvenIfSettingTheOwnerFails() {
-        when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(null);
-        Mockito.doThrow(new RuntimeException("boom"))
-                .when(documentPermissionService).setPermission(any(), any(), any());
-
-        assertThatThrownBy(() -> credentialsService.storeCredentials(new PutCredentialRequest(
-                createCredential("aws", CredentialType.AWS_KEY, null),
-                new AwsKeySecret("AKIAEXAMPLE", "secret"))))
-                .hasMessage("boom");
-
-        assertThat(events).singleElement()
-                .extracting(EntityEvent::getAction)
-                .isEqualTo(EntityAction.CREATE);
+        verify(credentialsDao).putStoredSecret(any(), anyBoolean());
+        assertThat(events).isEmpty();
     }
 
     /// Documents name the credential they use, so a rename must tell listeners the old name.

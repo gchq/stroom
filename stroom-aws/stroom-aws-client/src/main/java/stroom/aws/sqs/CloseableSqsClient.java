@@ -37,13 +37,20 @@ public record CloseableSqsClient(SqsClient client,
 
     /// Closes the client, then its credentials provider, even if closing the client fails.
     ///
-    /// @throws Exception If either fails to close.
+    /// @throws Exception If either fails to close. If both fail, the client's error is thrown with
+    ///                   the credentials provider's added as suppressed.
     @Override
     public void close() throws Exception {
         try {
             client.close();
-        } finally {
-            credentials.close();
+        } catch (final RuntimeException e) {
+            try {
+                credentials.close();
+            } catch (final Exception credentialsError) {
+                e.addSuppressed(credentialsError);
+            }
+            throw e;
         }
+        credentials.close();
     }
 }

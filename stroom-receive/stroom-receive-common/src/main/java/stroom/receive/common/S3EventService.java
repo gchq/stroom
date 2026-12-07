@@ -749,7 +749,7 @@ public class S3EventService {
                 LOGGER.debug("closeClient() - clientState: {}", clientState);
                 clientState.sqsClient.close();
             } catch (final Exception e) {
-                LOGGER.error(LogUtil.message("Error closing sqsClient {}, config: {},  - {}",
+                LOGGER.error(() -> LogUtil.message("Error closing sqsClient {}, config: {} - {}",
                         clientState.sqsClient.client(), clientState.config, LogUtil.exceptionMessage(e)), e);
                 throw new RuntimeException(e);
             }
