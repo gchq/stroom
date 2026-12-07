@@ -97,8 +97,9 @@ public class ActiveShards {
     ///
     /// @param document The document.
     /// @param tracker  Told of the shard and writer the document goes to, before and after it is added.
-    /// @throws DocumentRefusedException If the document can't be indexed because of what is in it.
-    /// @throws RunStoppedException      If the run adding it must add nothing more.
+    /// @throws DocumentRefusedException     If the document can't be indexed because of what is in it.
+    /// @throws DocumentBrokeWriterException If adding the document broke the writer it was added to.
+    /// @throws RunStoppedException          If the run adding it must add nothing more.
     public void addDocument(final IndexDocument document, final IndexRunTracker tracker) {
         // Try and add the document silently without locking.
         final boolean success = addDocument(document, tracker, new HashMap<>(), false);
@@ -233,8 +234,8 @@ public class ActiveShards {
                     // Lucene refused the document and its writer is fine.
                     LOGGER.debug(e::getMessage, e);
                     if (!indexShardWriter.isFieldTypeClash(e)) {
-                        // The fault is in the document, e.g. a term that is too long, so no other shard would
-                        // take it either, and none is made for it.
+                        // The fault is in the document, so no other shard would take it either, and none is
+                        // made for it.
                         throw new DocumentRefusedException("Unable to index a document: " + e.getMessage(), e);
                     }
                     // The type of a field has changed since the shard was made, which another shard may take.
@@ -257,7 +258,10 @@ public class ActiveShards {
                     LOGGER.debug(e::getMessage, e);
                 }
             }
-        } catch (final DocumentRefusedException | RunStoppedException | IndexRunTrackingException e) {
+        } catch (final DocumentRefusedException
+                       | DocumentBrokeWriterException
+                       | RunStoppedException
+                       | IndexRunTrackingException e) {
             throw e;
         } catch (final RuntimeException e) {
             if (throwException) {
@@ -405,16 +409,4 @@ public class ActiveShards {
         return indexShardCreator.createIndexShard(indexShardKey, thisNodeName);
     }
 
-
-    // --------------------------------------------------------------------------------
-
-
-    // Thrown when adding a document left the writer it was added to unusable.
-    private static class DocumentBrokeWriterException extends DocumentRefusedException {
-
-        private DocumentBrokeWriterException(final long indexShardId, final RuntimeException cause) {
-            super("Adding a document broke the writer of index shard " + indexShardId + ": "
-                  + cause.getMessage(), cause);
-        }
-    }
 }

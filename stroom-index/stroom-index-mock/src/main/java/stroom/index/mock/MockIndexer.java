@@ -16,6 +16,7 @@
 
 package stroom.index.mock;
 
+import stroom.index.impl.DocumentRefusedException;
 import stroom.index.impl.IndexDocument;
 import stroom.index.impl.IndexShardCreator;
 import stroom.index.impl.IndexShardWriter;
@@ -31,6 +32,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class MockIndexer implements Indexer {
 
+    /// A document with this value in any field is refused, as when Lucene will not take a document because of
+    /// what is in it.
+    public static final String REFUSED_VALUE = "refused by Lucene";
+
     private final IndexShardCreator indexShardCreator;
     private final IndexShardWriterCache indexShardWriterCache;
     private final Map<IndexShardKey, IndexShard> indexShardMap = new ConcurrentHashMap<>();
@@ -44,6 +49,11 @@ public class MockIndexer implements Indexer {
 
     @Override
     public void addDocument(final IndexShardKey key, final IndexDocument document) {
+        if (document.getValues()
+                .stream()
+                .anyMatch(fieldValue -> REFUSED_VALUE.equals(fieldValue.value().toString()))) {
+            throw new DocumentRefusedException("Unable to index a document: it is " + REFUSED_VALUE, null);
+        }
         final IndexShard indexShard = indexShardMap.computeIfAbsent(key, k ->
                 indexShardCreator.createIndexShard(k, null));
         final IndexShardWriter indexShardWriter = indexShardWriterCache.getOrOpenWriter(indexShard.getId());

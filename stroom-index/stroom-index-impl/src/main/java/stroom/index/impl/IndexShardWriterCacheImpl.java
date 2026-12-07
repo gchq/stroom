@@ -338,10 +338,12 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
 
                     // Set the status of the shard to closing so it won't be used again immediately when removed
                     // from the map. Not if the shard's lease has been lost, as the shard may by now have
-                    // been taken from this node and be another node's to set the status of.
+                    // been taken from this node and be another node's to set the status of. The update
+                    // checks the lease too, as this process may pause after the check here for long enough
+                    // to lose it.
                     if (!leasedShards.contains(indexShardId) || indexShardLeases.isHeld(indexShardId)) {
                         try {
-                            indexShardDao.setStatus(indexShardId, IndexShardStatus.CLOSING);
+                            indexShardDao.markClosing(indexShardId, indexShardLeases.getInstanceId());
                         } catch (final RuntimeException e) {
                             // The writer is closed all the same.
                             LOGGER.error("Unable to mark index shard {} as closing", indexShardId, e);
@@ -518,7 +520,7 @@ public class IndexShardWriterCacheImpl implements IndexShardWriterCache {
             // The shard is unleased, so any node may prune it, but only one at a time, and not while
             // another node is writing to it. Holding the lease ensures both. If it can't be claimed
             // another node is pruning it or has opened it, and the writer it opens will do the job.
-            if (openWriter == null && indexShardLeases.claim(indexShardId)) {
+            if (openWriter == null && indexShardLeases.claimToPrune(indexShardId)) {
                 Long pruneCommitsDelayMs = null;
                 try {
                     final LuceneIndexDoc luceneIndexDoc = luceneIndexDocCache.get(

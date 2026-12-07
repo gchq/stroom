@@ -96,6 +96,14 @@ class TestIndexShardLeases {
     }
 
     @Test
+    void testClaimToPrune_leavesTheShardsNode() {
+        assertThat(leases.claimToPrune(SHARD)).isTrue();
+
+        Mockito.verify(indexShardDao).claimLease(SHARD, null, leases.getInstanceId(), LEASE.toMillis());
+        assertThat(leases.isHeld(SHARD)).isTrue();
+    }
+
+    @Test
     void testClaim_refusedByTheDatabase() {
         Mockito.when(indexShardDao.claimLease(eq(SHARD), any(), any(), anyLong())).thenReturn(false);
 

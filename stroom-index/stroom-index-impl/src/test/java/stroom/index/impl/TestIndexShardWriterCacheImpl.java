@@ -119,6 +119,7 @@ class TestIndexShardWriterCacheImpl {
                 invocation.<Function<Object, Object>>getArgument(1).apply(invocation.getArgument(0)));
         Mockito.when(cacheManager.create(anyString(), any(), any())).thenReturn(cache);
         Mockito.when(indexShardLeases.claim(anyLong())).thenReturn(true);
+        Mockito.when(indexShardLeases.claimToPrune(anyLong())).thenReturn(true);
         Mockito.when(indexShardLeases.leaseCheck(anyLong())).thenReturn(() -> true);
         Mockito.when(indexShardLeases.getInstanceId()).thenReturn(INSTANCE_ID);
 
@@ -169,6 +170,8 @@ class TestIndexShardWriterCacheImpl {
         Mockito.verify(secondWriter).pruneReplacedCommits();
         Mockito.verify(secondWriter).close();
         Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
+        // Claimed so as to leave the shard's node as it is, as pruning does not make it this node's.
+        Mockito.verify(indexShardLeases).claimToPrune(SHARD);
     }
 
     @Test
@@ -188,7 +191,7 @@ class TestIndexShardWriterCacheImpl {
     @Test
     void testPrune_shardThatCanNoLongerBeClaimedIsLeftAlone() {
         // Another node has opened it, or it has been deleted, since it was found.
-        Mockito.when(indexShardLeases.claim(SHARD)).thenReturn(false);
+        Mockito.when(indexShardLeases.claimToPrune(SHARD)).thenReturn(false);
         Mockito.when(indexShardDao.findShardsWithCommitsToPrune(anyInt()))
                 .thenReturn(List.of(createShard(VolumeType.SHARED)));
 
@@ -249,7 +252,7 @@ class TestIndexShardWriterCacheImpl {
 
         writerCache.pruneReplacedCommits();
 
-        Mockito.verify(indexShardLeases, Mockito.never()).claim(anyLong());
+        Mockito.verify(indexShardLeases, Mockito.never()).claimToPrune(anyLong());
         Mockito.verify(luceneProvider, Mockito.never()).createIndexShardWriter(any(), anyInt());
         Mockito.verify(indexShardDao).clearPruneCommitsTime(SHARD);
     }
@@ -373,13 +376,15 @@ class TestIndexShardWriterCacheImpl {
 
             Mockito.verify(writer).close();
             assertThat(realWriterCache.getIfPresent(SHARD)).isEmpty();
+            // Only if the lease is still this process's, or the shard has none.
+            Mockito.verify(indexShardDao).markClosing(SHARD, INSTANCE_ID);
             verifyClosedInDatabase();
         }
 
         @Test
         void testClose_markingAsClosingFails_writerIsStillClosed() throws InterruptedException {
             final IndexShardWriter writer = realWriterCache.getOrOpenWriter(SHARD);
-            Mockito.when(indexShardDao.setStatus(SHARD, IndexShardStatus.CLOSING))
+            Mockito.when(indexShardDao.markClosing(SHARD, INSTANCE_ID))
                     .thenThrow(new RuntimeException("no database"));
 
             realWriterCache.close(writer);

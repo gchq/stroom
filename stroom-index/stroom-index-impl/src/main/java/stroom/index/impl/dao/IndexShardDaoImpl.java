@@ -446,6 +446,18 @@ class IndexShardDaoImpl implements IndexShardDao {
     }
 
     @Override
+    public boolean markClosing(final long id, final String leaseInstanceId) {
+        return JooqUtil.contextResult(indexDbConnProvider, context -> context
+                .update(INDEX_SHARD)
+                .set(INDEX_SHARD.STATUS, IndexShardStatus.CLOSING.getPrimitiveValue())
+                .where(INDEX_SHARD.ID.eq(id))
+                .and(INDEX_SHARD.STATUS.eq(IndexShardStatus.OPEN.getPrimitiveValue()))
+                .and(INDEX_SHARD.LEASE_INSTANCE_ID.isNull()
+                        .or(INDEX_SHARD.LEASE_INSTANCE_ID.eq(leaseInstanceId)))
+                .execute()) > 0;
+    }
+
+    @Override
     public boolean claimLease(final long id,
                               final String nodeName,
                               final String instanceId,
@@ -453,7 +465,9 @@ class IndexShardDaoImpl implements IndexShardDao {
         return JooqUtil.contextResult(indexDbConnProvider, context -> context
                 .update(INDEX_SHARD)
                 .set(INDEX_SHARD.STATUS, IndexShardStatus.OPENING.getPrimitiveValue())
-                .set(INDEX_SHARD.NODE_NAME, nodeName)
+                .set(INDEX_SHARD.NODE_NAME, nodeName == null
+                        ? INDEX_SHARD.NODE_NAME
+                        : DSL.val(nodeName))
                 .set(INDEX_SHARD.LEASE_INSTANCE_ID, instanceId)
                 .set(INDEX_SHARD.LEASE_EXPIRY_MS, DB_TIME_MS.plus(leaseDurationMs))
                 .where(INDEX_SHARD.ID.eq(id))

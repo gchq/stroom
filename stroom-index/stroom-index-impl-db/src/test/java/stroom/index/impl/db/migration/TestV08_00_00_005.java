@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /// Tests `V08_00_00_005__index_shard_task.sql`, which adds the tables that record what tasks have written to
 /// index shards and what must be purged from them, and clears the leases and open statuses that
-/// v7.14-beta.19 and v8.0-beta.1 may have left.
+/// v7.14-beta.19 and v8.0-beta.1 may have left, except where a lease has not lapsed.
 class TestV08_00_00_005 extends AbstractSingleFlywayMigrationTest<IndexDbConfig, IndexDbConnProvider> {
 
     private static final int CLOSED = 0;
@@ -40,6 +40,9 @@ class TestV08_00_00_005 extends AbstractSingleFlywayMigrationTest<IndexDbConfig,
     private static final int CLOSING = 10;
     private static final int OPENING = 20;
     private static final int DELETED = 99;
+
+    // Far enough ahead for a lease not to lapse while the test runs.
+    private static final String LIVE_EXPIRY = "9999999999999";
 
     @Override
     protected String getTestDataScript() {
@@ -55,6 +58,10 @@ class TestV08_00_00_005 extends AbstractSingleFlywayMigrationTest<IndexDbConfig,
                 // Closed cleanly, with replaced commits to prune later.
                 .append(insertShard(5, CLOSED, "NULL", "NULL", "12345"))
                 .append(insertShard(6, DELETED, "'process'", "10", "NULL"))
+                // Open, with a lease that has not lapsed, as a node that is still running might have it.
+                .append(insertShard(7, OPEN, "'running'", LIVE_EXPIRY, "NULL"))
+                // Closed, being pruned by a node that is still running.
+                .append(insertShard(8, CLOSED, "'running'", LIVE_EXPIRY, "NULL"))
                 .append("SET FOREIGN_KEY_CHECKS = 1;")
                 .build();
     }
@@ -75,14 +82,21 @@ class TestV08_00_00_005 extends AbstractSingleFlywayMigrationTest<IndexDbConfig,
                         rec.get("prune_commits_after_ms", Long.class),
                         rec.get("writer_id", String.class)));
 
-        assertThat(shards).allSatisfy(shard -> {
+        assertThat(shards).allSatisfy(shard -> assertThat(shard.writerId()).isNull());
+        assertThat(shards.subList(0, 6)).allSatisfy(shard -> {
             assertThat(shard.leaseInstanceId()).isNull();
             assertThat(shard.leaseExpiryMs()).isNull();
-            assertThat(shard.writerId()).isNull();
         });
         assertThat(shards)
                 .extracting(Shard::status)
-                .containsExactly(CLOSED, CLOSED, CLOSED, CLOSED, CLOSED, DELETED);
+                .containsExactly(CLOSED, CLOSED, CLOSED, CLOSED, CLOSED, DELETED, OPEN, CLOSED);
+
+        // A lease that has not lapsed is left, and so is the status of its shard, for its node to finish with.
+        assertThat(shards.subList(6, 8)).allSatisfy(shard -> {
+            assertThat(shard.leaseInstanceId()).isEqualTo("running");
+            assertThat(shard.leaseExpiryMs()).isEqualTo(Long.parseLong(LIVE_EXPIRY));
+            assertThat(shard.pruneCommitsAfterMs()).isNull();
+        });
 
         // Shards that were left open keep any commits they replaced for a while yet.
         final long nowMs = System.currentTimeMillis();

@@ -18,8 +18,9 @@ package stroom.index.impl;
 
 import stroom.index.shared.IndexException;
 
-/// Thrown when Lucene will not take a document because of what is in it, e.g. a term that is too long. Every
-/// shard would refuse it, so it is not tried in another.
+/// Thrown when Lucene will not take a document because of what is in it, while its writer stays usable. Every
+/// shard would refuse it, so it is not tried in another. The document is skipped, and the rest of the stream
+/// is indexed without it.
 public class DocumentRefusedException extends IndexException {
 
     /// Creates the exception.

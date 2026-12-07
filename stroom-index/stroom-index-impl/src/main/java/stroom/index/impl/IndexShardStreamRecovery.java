@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.LongPredicate;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -56,8 +57,9 @@ public class IndexShardStreamRecovery {
     private static final int BATCH_SIZE = 1_000;
     // Rows that have changed more recently than this are left alone, as their runs may be under way.
     private static final Duration QUIET_PERIOD = Duration.ofMinutes(10);
-    // How long a task is held before the job looks at it, so that it does not race the run that held it.
-    private static final Duration HELD_GRACE = Duration.ofMinutes(1);
+    // How long a task is held before the job looks at it. Longer than the shards' 10 minute flush, as the
+    // commit completes almost every task, and the job only makes up for what was missed.
+    private static final Duration HELD_GRACE = Duration.ofMinutes(15);
     // How long tasks may be Committing, or purges waiting, before they are warned of.
     private static final Duration WARN_AFTER = Duration.ofHours(1);
 
@@ -173,12 +175,17 @@ public class IndexShardStreamRecovery {
     }
 
     /// Makes up for anything missed when runs ended as `Committing`: rows still *writing* are marked *written*,
-    /// and tasks with nothing left to commit, including any whose rows have all gone, are completed.
+    /// and tasks with nothing left to commit, including any whose rows have all gone, are completed. Each task
+    /// is looked at by one running node.
     void finishHeldTasks() {
         final Instant olderThan = Instant.now().minus(HELD_GRACE);
+        final LongPredicate isThisNodes = indexShardResponsibility.createHeldTaskTest();
         List<ProcessorTaskState> held = heldProcessorTaskService.findHeld(olderThan, 0, BATCH_SIZE);
         while (!held.isEmpty()) {
             for (final ProcessorTaskState state : held) {
+                if (!isThisNodes.test(state.taskId())) {
+                    continue;
+                }
                 try {
                     taskDao.markWritten(state.taskId(), state.runCount());
                     completion.completeIfCommitted(state.taskId(), state.runCount());

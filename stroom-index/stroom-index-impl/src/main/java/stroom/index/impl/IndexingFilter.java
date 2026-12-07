@@ -252,6 +252,10 @@ class IndexingFilter extends AbstractXMLFilter {
                         indexShardKeyMap.computeIfAbsent(partition, k -> IndexShardKey.createKey(index, k));
 
                 indexRun.addDocument(indexer, indexShardKey, document);
+            } catch (final DocumentRefusedException e) {
+                // Lucene will not take this document because of what is in it, so it is skipped and
+                // the rest of the stream is indexed without it.
+                log(Severity.ERROR, e.getMessage(), e);
             } catch (final RuntimeException e) {
                 log(Severity.FATAL_ERROR, e.getMessage(), e);
                 // Terminate processing as this is a fatal error.

@@ -32,6 +32,7 @@ import jakarta.inject.Inject;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.function.LongPredicate;
 import java.util.function.Predicate;
 
 /// Decides which node looks after an index shard, i.e. checks its retention, deletes its files and acts on
@@ -78,6 +79,30 @@ public class IndexShardResponsibility {
         return indexShard -> isResponsible(indexShard, thisNodeName, runningNodes);
     }
 
+    /// Makes a test of whether this node looks after a processor task that is held until the shards it wrote
+    /// to commit, i.e. is the one to check whether the task is finished with. Each task is looked after by
+    /// one running node, chosen as shards on shared volumes are, so that the nodes share the work. If the
+    /// running nodes are not known, every node looks after every task.
+    ///
+    /// @return The test, given a task id.
+    public LongPredicate createHeldTaskTest() {
+        final String thisNodeName = nodeInfo.getThisNodeName();
+        final Set<String> runningNodes = getRunningNodes();
+        return taskId -> isResponsibleForTask(taskId, thisNodeName, runningNodes);
+    }
+
+    /// Says whether a node looks after a held processor task.
+    ///
+    /// @param taskId       The id of the task.
+    /// @param nodeName     The node in question.
+    /// @param runningNodes The nodes that are running, or empty if that is not known.
+    /// @return True if the node looks after the task.
+    static boolean isResponsibleForTask(final long taskId,
+                                        final String nodeName,
+                                        final Set<String> runningNodes) {
+        return runningNodes.isEmpty() || nodeName.equals(highestScoringNode(taskId, runningNodes));
+    }
+
     /// Says whether a node looks after a shard.
     ///
     /// @param indexShard   The shard.
@@ -98,18 +123,18 @@ public class IndexShardResponsibility {
         }
     }
 
-    /// Picks a node for a shard by rendezvous hashing, i.e. the node with the highest score for the shard.
-    /// A shard goes to the same node each time, and when a node joins or leaves only the shards it gains or
-    /// loses move.
+    /// Picks a node for a shard, or anything else with an id, by rendezvous hashing, i.e. the node with the
+    /// highest score for the id. An id goes to the same node each time, and when a node joins or leaves only
+    /// the ids it gains or loses move.
     ///
-    /// @param shardId The id of the shard.
-    /// @param nodes   The nodes to choose from, which must not be empty.
+    /// @param id    The id of the shard, or of whatever else is to be given a node.
+    /// @param nodes The nodes to choose from, which must not be empty.
     /// @return The chosen node.
-    public static String highestScoringNode(final long shardId, final Collection<String> nodes) {
+    public static String highestScoringNode(final long id, final Collection<String> nodes) {
         String best = null;
         long bestScore = 0;
         for (final String node : nodes) {
-            final long score = score(shardId, node);
+            final long score = score(id, node);
             // The name breaks a tie so that the choice never depends on the order of the nodes.
             if (best == null || score > bestScore || (score == bestScore && node.compareTo(best) > 0)) {
                 best = node;
@@ -124,8 +149,8 @@ public class IndexShardResponsibility {
 
     // Every node must compute the same score, so this uses String.hashCode, which the language defines, and
     // then mixes the bits well so that the scores of similar ids and names are unrelated.
-    private static long score(final long shardId, final String node) {
-        long hash = shardId * 0x9E3779B97F4A7C15L + node.hashCode();
+    private static long score(final long id, final String node) {
+        long hash = id * 0x9E3779B97F4A7C15L + node.hashCode();
         hash = (hash ^ (hash >>> 30)) * 0xBF58476D1CE4E5B9L;
         hash = (hash ^ (hash >>> 27)) * 0x94D049BB133111EBL;
         return hash ^ (hash >>> 31);

@@ -97,23 +97,27 @@ CALL V08_00_00_005;
 
 DROP PROCEDURE IF EXISTS V08_00_00_005;
 
--- Every node is stopped to upgrade, so nothing is writing to any shard. v7.14-beta.19 and v8.0-beta.1 may
--- have left leases, which nothing would ever release if the job that takes lapsed leases were disabled,
--- and shards left open by nodes that no longer exist, which no node would reset. Either would stop the
--- shard being written to or deleted for good. The writers that left them open may have been keeping
+-- Every node is to be stopped to upgrade, so nothing should be writing to any shard. v7.14-beta.19 and
+-- v8.0-beta.1 may have left leases, which nothing would ever release if the job that takes lapsed leases
+-- were disabled, and shards left open by nodes that no longer exist, which no node would reset. Either
+-- would stop the shard being written to or deleted for good. A lease that has not lapsed may be held by a
+-- node that is still running, though, so it is left, with the status of its shard, for that node to give
+-- up or for the job to take once it lapses. A node of a build without leases leaves none on the shards it
+-- has open, so nothing here can protect those. The writers that left shards open may have been keeping
 -- commits they had replaced, for readers on other nodes, so those are kept for a while yet.
+SET @now_ms = CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', UTC_TIMESTAMP(3)) DIV 1000 AS SIGNED);
+
 UPDATE index_shard
 SET status = 0,
-    prune_commits_after_ms = GREATEST(
-        COALESCE(prune_commits_after_ms, 0),
-        CAST(TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', UTC_TIMESTAMP(3)) DIV 1000 AS SIGNED) + 1800000)
-WHERE status IN (1, 10, 20);
+    prune_commits_after_ms = GREATEST(COALESCE(prune_commits_after_ms, 0), @now_ms + 1800000)
+WHERE status IN (1, 10, 20)
+AND (lease_expiry_ms IS NULL OR lease_expiry_ms < @now_ms);
 
 UPDATE index_shard
 SET lease_instance_id = NULL,
     lease_expiry_ms = NULL
-WHERE lease_instance_id IS NOT NULL
-OR lease_expiry_ms IS NOT NULL;
+WHERE (lease_instance_id IS NOT NULL OR lease_expiry_ms IS NOT NULL)
+AND (lease_expiry_ms IS NULL OR lease_expiry_ms < @now_ms);
 
 SET SQL_NOTES=@OLD_SQL_NOTES;
 

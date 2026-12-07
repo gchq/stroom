@@ -94,15 +94,33 @@ class TestIndexRun {
     }
 
     @Test
-    void testDocumentRefused_countedFault() {
+    void testDocumentRefused_skippedWithoutAFault() {
         final IndexRun indexRun = IndexRun.start(holder, factory);
         Mockito.doThrow(new DocumentRefusedException("immense term", null))
+                .doNothing()
+                .when(indexer).addDocument(any(), any(), any());
+
+        // The filter reports it and goes on to the next document.
+        assertThatThrownBy(() -> indexRun.addDocument(indexer, KEY, document))
+                .isInstanceOf(DocumentRefusedException.class);
+        indexRun.addDocument(indexer, KEY, document);
+
+        // Charging the task a fault would in the end abort it, and purge everything else it indexed.
+        assertThat(runIndexing.getCouldNotIndexReason()).isEmpty();
+    }
+
+    @Test
+    void testDocumentBrokeTheWriter_countedFault() {
+        final IndexRun indexRun = IndexRun.start(holder, factory);
+        Mockito.doThrow(new DocumentBrokeWriterException(1, new IllegalStateException("tragic event")))
                 .when(indexer).addDocument(any(), any(), any());
 
         assertThatThrownBy(() -> indexRun.addDocument(indexer, KEY, document))
-                .isInstanceOf(DocumentRefusedException.class);
+                .isInstanceOf(DocumentBrokeWriterException.class);
 
-        assertThat(runIndexing.getCouldNotIndexReason()).contains("immense term");
+        // Its writer lost what it had not committed, which would put the task back without a fault for ever.
+        assertThat(runIndexing.getCouldNotIndexReason()).hasValueSatisfying(reason ->
+                assertThat(reason).contains("tragic event"));
         assertThat(runIndexing.isCouldNotIndexCounted()).isTrue();
     }
 

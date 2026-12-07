@@ -125,6 +125,19 @@ public class MockIndexShardDao implements IndexShardDao {
     }
 
     @Override
+    public synchronized boolean markClosing(final long id, final String leaseInstanceId) {
+        final IndexShard indexShard = map.get(id);
+        final String holder = leases.get(id);
+        if (indexShard == null
+            || !IndexShardStatus.OPEN.equals(indexShard.getStatus())
+            || (holder != null && !holder.equals(leaseInstanceId))) {
+            return false;
+        }
+        map.put(id, indexShard.copy().status(IndexShardStatus.CLOSING).build());
+        return true;
+    }
+
+    @Override
     public synchronized boolean markOpen(final long id, final String writerId) {
         final IndexShard indexShard = map.get(id);
         if (indexShard == null || !IndexShardStatus.OPENING.equals(indexShard.getStatus())) {
@@ -170,7 +183,12 @@ public class MockIndexShardDao implements IndexShardDao {
             return false;
         }
         leases.put(id, instanceId);
-        map.put(id, indexShard.copy().nodeName(nodeName).status(IndexShardStatus.OPENING).build());
+        map.put(id, indexShard.copy()
+                .nodeName(nodeName == null
+                        ? indexShard.getNodeName()
+                        : nodeName)
+                .status(IndexShardStatus.OPENING)
+                .build());
         return true;
     }
 

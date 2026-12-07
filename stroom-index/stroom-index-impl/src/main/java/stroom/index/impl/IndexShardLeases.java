@@ -136,12 +136,28 @@ public class IndexShardLeases {
         this.lostLeaseHandler = lostLeaseHandler;
     }
 
-    /// Tries to claim the lease on a shard, which also marks the shard as opening.
+    /// Tries to claim the lease on a shard to write to it, which also marks the shard as opening and makes
+    /// this node the shard's node.
     ///
     /// @param shardId The id of the shard, which must be on a shared volume.
     /// @return True if this process now holds the lease. False if the shard is not closed or another
     /// process holds its lease.
     public boolean claim(final long shardId) {
+        return claim(shardId, nodeInfo.getThisNodeName());
+    }
+
+    /// Tries to claim the lease on a shard to prune its replaced commits, which also marks the shard as
+    /// opening, but leaves the shard's node as it is. The shard's node is the one that wrote to it last, and
+    /// is the first to use it again, so pruning a shard must not make it this node's.
+    ///
+    /// @param shardId The id of the shard, which must be on a shared volume.
+    /// @return True if this process now holds the lease. False if the shard is not closed or another
+    /// process holds its lease.
+    public boolean claimToPrune(final long shardId) {
+        return claim(shardId, null);
+    }
+
+    private boolean claim(final long shardId, final String nodeName) {
         lock.lock();
         try {
             // A lease this process has still to give up must go first. A retry of that release cannot tell the
@@ -157,7 +173,7 @@ public class IndexShardLeases {
             final Renewal now = now(leaseDurationMs);
             final boolean claimed = indexShardDao.claimLease(
                     shardId,
-                    nodeInfo.getThisNodeName(),
+                    nodeName,
                     instanceId,
                     leaseDurationMs);
             if (claimed) {

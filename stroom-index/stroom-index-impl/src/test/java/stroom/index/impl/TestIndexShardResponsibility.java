@@ -31,7 +31,9 @@ import org.mockito.Mockito;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.LongPredicate;
 import java.util.function.Predicate;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -120,6 +122,48 @@ class TestIndexShardResponsibility {
 
         assertThat(test.test(shard(1, "node1", VolumeType.SHARED, IndexShardStatus.CLOSED))).isTrue();
         assertThat(test.test(shard(2, "node2", VolumeType.SHARED, IndexShardStatus.CLOSED))).isFalse();
+    }
+
+    @Test
+    void testHeldTask_exactlyOneRunningNode_andSpreadOverThem() {
+        int node1Count = 0;
+        for (long taskId = 1; taskId <= 3000; taskId++) {
+            final long id = taskId;
+            final List<String> nodes = ALL_NODES.stream()
+                    .filter(node -> IndexShardResponsibility.isResponsibleForTask(id, node, ALL_NODES))
+                    .toList();
+            assertThat(nodes).hasSize(1);
+            if (nodes.contains("node1")) {
+                node1Count++;
+            }
+        }
+
+        assertThat(node1Count).isBetween(850, 1150);
+    }
+
+    @Test
+    void testCreateHeldTaskTest_clusterStateNotKnown_everyTaskIsLookedAt() throws Exception {
+        final NodeInfo nodeInfo = Mockito.mock(NodeInfo.class);
+        Mockito.when(nodeInfo.getThisNodeName()).thenReturn("node1");
+        final TargetNodeSetFactory targetNodeSetFactory = Mockito.mock(TargetNodeSetFactory.class);
+        Mockito.when(targetNodeSetFactory.getEnabledActiveTargetNodeSet()).thenThrow(new NullClusterStateException());
+
+        final LongPredicate test = new IndexShardResponsibility(nodeInfo, targetNodeSetFactory).createHeldTaskTest();
+
+        // Looking at a task twice is harmless, whereas missing it would leave it Committing.
+        assertThat(LongStream.rangeClosed(1, 50).allMatch(test)).isTrue();
+    }
+
+    @Test
+    void testCreateHeldTaskTest_onlyThisNodeRunning_everyTaskIsItsOwn() throws Exception {
+        final NodeInfo nodeInfo = Mockito.mock(NodeInfo.class);
+        Mockito.when(nodeInfo.getThisNodeName()).thenReturn("node1");
+        final TargetNodeSetFactory targetNodeSetFactory = Mockito.mock(TargetNodeSetFactory.class);
+        Mockito.when(targetNodeSetFactory.getEnabledActiveTargetNodeSet()).thenReturn(Set.of("node1"));
+
+        final LongPredicate test = new IndexShardResponsibility(nodeInfo, targetNodeSetFactory).createHeldTaskTest();
+
+        assertThat(LongStream.rangeClosed(1, 50).allMatch(test)).isTrue();
     }
 
     @Test

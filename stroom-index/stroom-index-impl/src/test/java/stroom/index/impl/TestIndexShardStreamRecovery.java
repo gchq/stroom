@@ -25,13 +25,17 @@ import stroom.util.time.StroomDuration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -63,6 +67,7 @@ class TestIndexShardStreamRecovery {
         indexShardWriterCache = Mockito.mock(IndexShardWriterCache.class);
         indexShardResponsibility = Mockito.mock(IndexShardResponsibility.class);
         Mockito.when(indexShardResponsibility.createTest()).thenReturn(shard -> shard.getId() == 1L);
+        Mockito.when(indexShardResponsibility.createHeldTaskTest()).thenReturn(taskId -> taskId == TASK);
         config = new IndexWriterConfig(
                 null,
                 null,
@@ -129,6 +134,27 @@ class TestIndexShardStreamRecovery {
         final InOrder inOrder = Mockito.inOrder(taskDao, completion);
         inOrder.verify(taskDao).markWritten(TASK, RUN);
         inOrder.verify(completion).completeIfCommitted(TASK, RUN);
+    }
+
+    @Test
+    void testFinishHeldTasks_onlyThoseThisNodeLooksAfter_andOnlyOnceTheyHaveWaitedForAFlush() {
+        final long otherNodesTask = TASK + 1;
+        final Instant before = Instant.now();
+        Mockito.when(heldProcessorTaskService.findHeld(any(), Mockito.eq(0L), anyInt()))
+                .thenReturn(List.of(
+                        new ProcessorTaskState(TASK, TaskStatus.COMMITTING, RUN),
+                        new ProcessorTaskState(otherNodesTask, TaskStatus.COMMITTING, RUN)));
+
+        recovery.finishHeldTasks();
+
+        Mockito.verify(completion).completeIfCommitted(TASK, RUN);
+        // Another running node looks at it.
+        Mockito.verify(taskDao, Mockito.never()).markWritten(Mockito.eq(otherNodesTask), anyInt());
+        Mockito.verify(completion, Mockito.never()).completeIfCommitted(Mockito.eq(otherNodesTask), anyInt());
+        // Longer than the shards' 10 minute flush, which completes almost every task itself.
+        final ArgumentCaptor<Instant> olderThan = ArgumentCaptor.forClass(Instant.class);
+        Mockito.verify(heldProcessorTaskService).findHeld(olderThan.capture(), Mockito.eq(0L), anyInt());
+        assertThat(olderThan.getValue()).isBefore(before.minus(Duration.ofMinutes(10)));
     }
 
     @Test

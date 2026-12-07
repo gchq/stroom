@@ -189,8 +189,10 @@ class TestActiveShards {
         Mockito.when(indexShardWriterCache.getOrOpenWriter(anyLong())).thenReturn(myIndexShardWriter);
         final ActiveShards activeShards = createActiveShards();
 
+        // Not merely refused, which would be skipped.
         assertThatThrownBy(() -> activeShards.addDocument(new IndexDocument()))
-                .isInstanceOf(IndexException.class)
+                .isInstanceOf(DocumentBrokeWriterException.class)
+                .isNotInstanceOf(DocumentRefusedException.class)
                 .hasMessageContaining("tragic event");
 
         // Tried in one writer only. Tried in others it would break each of them in turn.

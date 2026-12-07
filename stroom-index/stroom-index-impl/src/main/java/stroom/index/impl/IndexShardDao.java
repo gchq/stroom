@@ -81,6 +81,15 @@ public interface IndexShardDao {
      */
     boolean setStatus(Long id, IndexShard.IndexShardStatus status);
 
+    /// Marks an open shard as closing, so it won't be used again at once, unless another process holds its
+    /// lease. A process that has lost a shard's lease may by then have had the shard taken from it, and
+    /// opened by another process, whose status it must not change.
+    ///
+    /// @param id              The database ID of the shard.
+    /// @param leaseInstanceId The process closing the shard.
+    /// @return True if the shard was open, and unleased or leased by that process, and is now closing.
+    boolean markClosing(long id, String leaseInstanceId);
+
     /// Marks a shard that is being opened for writing as open, and records the writer that has it open, which
     /// is what the rows of `index_shard_task` that the writer is given are compared with.
     ///
@@ -114,7 +123,8 @@ public interface IndexShardDao {
     /// that of two nodes that try to open a shard for writing only one can succeed.
     ///
     /// @param id              The database ID of the shard.
-    /// @param nodeName        The name of the node claiming the lease, which becomes the shard's node.
+    /// @param nodeName        The name of the node claiming the lease, which becomes the shard's node, or
+    ///                        null to leave the shard's node as it is, e.g. to prune the shard.
     /// @param instanceId      The id of the process claiming the lease.
     /// @param leaseDurationMs How long the lease lasts if it is not renewed.
     /// @return True if the lease was claimed, false if the shard is not closed or is leased already.

@@ -67,6 +67,8 @@ class IndexRun {
     /// @param indexer  Adds the document.
     /// @param key      Says which index and partition.
     /// @param document The document.
+    /// @throws DocumentRefusedException     If Lucene will not take the document, which is to be skipped.
+    /// @throws DocumentBrokeWriterException If the document broke a writer, which counts as a fault.
     void addDocument(final Indexer indexer, final IndexShardKey key, final IndexDocument document) {
         if (taskId != null) {
             document.setIndexedBy(streamId, taskId);
@@ -77,7 +79,12 @@ class IndexRun {
             // How the run is to end has been said already.
             throw e;
         } catch (final DocumentRefusedException e) {
-            // The cause is in the stream, so it would be refused every time.
+            // The document is skipped, which the filter reports. The task is not charged a fault for it, as
+            // aborting the task would purge everything else it indexed.
+            throw e;
+        } catch (final DocumentBrokeWriterException e) {
+            // The cause is in the stream, so it would break a writer every time. Its documents that the writer
+            // lost would put the task back without a fault, again and again, so this one counts.
             couldNotIndex(e.getMessage(), true);
             throw e;
         } catch (final RuntimeException e) {

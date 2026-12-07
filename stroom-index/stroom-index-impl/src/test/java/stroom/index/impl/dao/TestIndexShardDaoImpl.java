@@ -198,6 +198,55 @@ class TestIndexShardDaoImpl {
     }
 
     @Test
+    void testClaimLease_withNoNode_leavesTheShardsNode() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+
+        // As to prune it, which must not make the shard the pruning node's.
+        assertThat(indexShardDao.claimLease(indexShard.getId(), null, PROCESS_B, LEASE_MS)).isTrue();
+
+        final IndexShard claimed = indexShardDao.fetch(indexShard.getId()).orElseThrow();
+        assertThat(claimed.getStatus()).isEqualTo(IndexShardStatus.OPENING);
+        assertThat(claimed.getNodeName()).isEqualTo("node1");
+        assertThat(indexShardDao.findLeasedShardIds(PROCESS_B)).containsExactly(indexShard.getId());
+    }
+
+    @Test
+    void testMarkClosing_byTheLeaseHolder() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        indexShardDao.claimLease(indexShard.getId(), "node1", PROCESS_A, LEASE_MS);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+
+        assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isTrue();
+
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.CLOSING);
+    }
+
+    @Test
+    void testMarkClosing_shardAnotherProcessHolds_isLeftOpen() {
+        final IndexShard indexShard = createClosedShard(VolumeType.SHARED, "node1");
+        // Taken over by process B, as when process A paused for long enough to lose the lease.
+        indexShardDao.claimLease(indexShard.getId(), "node2", PROCESS_B, LEASE_MS);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+
+        assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isFalse();
+
+        assertThat(indexShardDao.fetch(indexShard.getId()).orElseThrow().getStatus())
+                .isEqualTo(IndexShardStatus.OPEN);
+    }
+
+    @Test
+    void testMarkClosing_shardWithNoLease() {
+        final IndexShard indexShard = createClosedShard(VolumeType.LOCAL, "node1");
+        indexShardDao.setStatus(indexShard.getId(), IndexShardStatus.OPENING);
+        indexShardDao.markOpen(indexShard.getId(), "writer");
+
+        assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isTrue();
+        // Only an open shard is marked.
+        assertThat(indexShardDao.markClosing(indexShard.getId(), PROCESS_A)).isFalse();
+    }
+
+    @Test
     void testClaimLease_newShardCanBeClaimed() {
         final IndexShard indexShard = createShard(VolumeType.SHARED, "node1");
         assertThat(indexShard.getStatus()).isEqualTo(IndexShardStatus.NEW);
