@@ -9419,8 +9419,8 @@ tool generates two sections in it and keeps the version control:
   of its Raw Size (`SurveySteps.CAPTURE_MS`, `CAPTURE_MS_PER_MB`), and 50 ms a record stepped (`RECORD_MS`). The answer is kept in the build's record
   (`documentation_sampling`), so later rounds and the build's other pipelines don't ask again, unless what going on
   needs has grown by more than half and by at least 100 records since. An answer to go on that comes after the
-  default sample was stepped steps only the records it adds, kept with those already stepped; a changed pipeline,
-  XSLT or code stepped steps them all again. Where the build has no catalogue telling
+  default sample was stepped steps the whole new sample again from the start (decided by the user, 2026-12-07, to
+  keep heap down): a stepping is kept by the records chosen, so nothing of an earlier sample stays in a section. Where the build has no catalogue telling
   event types, the streams' first records fill up to 300 once every round is done (an even share a stream, stepped
   in the walk of its locations), for the kinds of event one shape holds (told by a field's value); with one, the
   event types' three records each supersede that fill. Stream by stream so each stream is captured once, and none for
