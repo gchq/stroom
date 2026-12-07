@@ -36,11 +36,13 @@ import jakarta.inject.Singleton;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.LongSupplier;
 
@@ -60,6 +62,10 @@ import java.util.function.LongSupplier;
 /// stepped in place of an element's own, the streams, the element and the records chosen. The survey's records a call's
 /// time cut short are kept as far as they got, with the stepping session of the stream it stopped in, so a call made
 /// again carries on from there; the streams' first records cut short are not kept.
+///
+/// What is kept is bounded by the estimated size of the stepped records ([#MOST_BYTES]), across sessions, the least
+/// recently used steppings dropped first; a dropped stepping is simply stepped again where it is needed. A stepping
+/// past the bound alone is returned but never kept.
 @Singleton
 class SteppedSamples {
 
@@ -70,24 +76,30 @@ class SteppedSamples {
     // The most steppings kept for a session, and the most sessions kept: the oldest forgotten first.
     private static final int PER_SESSION = 4;
     private static final int MAX_SESSIONS = 200;
+    /// The most bytes of stepped records kept, all sessions together, as estimated by [#bytesOf]. Decided by the
+    /// user (2026-12-07): without it, the keep's bounds above allowed some 1.6 GB of heap in theory (200 sessions of
+    /// 4 steppings, each 1-2 MB at the 1,000-record ceiling, and more where the user goes on until all have three).
+    static final long MOST_BYTES = 100_000_000L;
+    // A rough allowance for each record's map entry and string headers, besides its characters.
+    private static final long RECORD_OVERHEAD_BYTES = 64L;
 
     private final PipelineStepping stepping;
     private final WriteGuard guard;
     private final Provider<DocumentAccess> documentAccessProvider;
     private final LongSupplier clock;
+    private final long mostBytes;
     // What a stream costs to read, and the catalogue's reading budget; none in tests that make the samples themselves
     // (no budget).
     private Provider<SampleStreamTexts> sampleStreamTexts;
     // Reads the build's catalogue, whose event types are each stepped first; none in tests that make the samples
     // themselves (chosen by shape alone).
     private Provider<InputDigests> inputDigests;
-    private final Map<String, Map<String, Kept>> kept = Collections.synchronizedMap(
-            new LinkedHashMap<>(16, 0.75F, true) {
-                @Override
-                protected boolean removeEldestEntry(final Map.Entry<String, Map<String, Kept>> eldest) {
-                    return size() > MAX_SESSIONS;
-                }
-            });
+    // The steppings kept, by session, then key, a session's least recently used first. Guarded by this.
+    private final Map<String, Map<String, Kept>> kept = new HashMap<>();
+    // Every stepping kept, across sessions, least recently used first, with its estimated size. Guarded by this.
+    private final Map<Slot, Long> sizes = new LinkedHashMap<>(16, 0.75F, true);
+    // The sum of the sizes. Guarded by this.
+    private long keptBytes;
 
     /// @param stepping               Steps records through a pipeline.
     /// @param guard                  Lists a build's documents.
@@ -96,7 +108,7 @@ class SteppedSamples {
     SteppedSamples(final PipelineStepping stepping,
                    final WriteGuard guard,
                    final Provider<DocumentAccess> documentAccessProvider) {
-        this(stepping, guard, documentAccessProvider, System::currentTimeMillis);
+        this(stepping, guard, documentAccessProvider, System::currentTimeMillis, MOST_BYTES);
     }
 
     /// As the injected constructor, with the clock given, for tests.
@@ -109,10 +121,26 @@ class SteppedSamples {
                    final WriteGuard guard,
                    final Provider<DocumentAccess> documentAccessProvider,
                    final LongSupplier clock) {
+        this(stepping, guard, documentAccessProvider, clock, MOST_BYTES);
+    }
+
+    /// As the injected constructor, with the clock and the bound given, for tests.
+    ///
+    /// @param stepping               Steps records through a pipeline.
+    /// @param guard                  Lists a build's documents.
+    /// @param documentAccessProvider Reads documents, as the user.
+    /// @param clock                  The time now, in milliseconds.
+    /// @param mostBytes              The most bytes of stepped records kept, all sessions together.
+    SteppedSamples(final PipelineStepping stepping,
+                   final WriteGuard guard,
+                   final Provider<DocumentAccess> documentAccessProvider,
+                   final LongSupplier clock,
+                   final long mostBytes) {
         this.stepping = stepping;
         this.guard = guard;
         this.documentAccessProvider = documentAccessProvider;
         this.clock = clock;
+        this.mostBytes = mostBytes;
     }
 
     /// Where the survey's streams stepped are picked within the catalogue's reading budget (set by injection; tests
@@ -195,7 +223,7 @@ class SteppedSamples {
         final String session = context.session().id();
         final Kept earlier = key == null
                 ? null
-                : NullSafe.map(kept.get(session)).get(key);
+                : keptFor(session, key);
         final boolean fresh = earlier != null && clock.getAsLong() - earlier.atMs() < TTL.toMillis();
         if (fresh && !earlier.sample().outputs().stopped()) {
             LOGGER.debug("Stepped records for {} reused", pipeline.name());
@@ -204,7 +232,8 @@ class SteppedSamples {
         if (chosen.isEmpty()) {
             final PipelineStepping.Outputs first = stepping.outputs(context, pipeline, streamIds, element, code, cap);
             if (key != null && !first.stopped()) {
-                keep(session, key, new Kept(new Sample(first, null, List.of(), 0, false), 0, clock.getAsLong()));
+                keep(session, key, new Kept(new Sample(first, null, List.of(), 0, false), 0, clock.getAsLong(),
+                        bytesOf(first)));
             }
             return new Sample(first, null, List.of(), 0, false);
         }
@@ -223,7 +252,7 @@ class SteppedSamples {
                 ? chosen.size() - stepped - more.notReached().size()
                 : 0, cut && key != null, more.sessionKept(), chosen.size(), stepping.keepsNone());
         if (key != null) {
-            keep(session, key, new Kept(sample, stepped, clock.getAsLong()));
+            keep(session, key, new Kept(sample, stepped, clock.getAsLong(), bytesOf(all)));
         }
         return sample;
     }
@@ -247,13 +276,102 @@ class SteppedSamples {
         }
     }
 
-    private void keep(final String session, final String key, final Kept stepped) {
-        kept.computeIfAbsent(session, k -> Collections.synchronizedMap(new LinkedHashMap<>(4, 0.75F, true) {
-            @Override
-            protected boolean removeEldestEntry(final Map.Entry<String, Kept> eldest) {
-                return size() > PER_SESSION;
+    /// @param outputs Stepped records' outputs and inputs.
+    /// @return Their estimated size in heap, in bytes: two bytes a character of every key and text, and an allowance
+    /// for each record.
+    static long bytesOf(final PipelineStepping.Outputs outputs) {
+        return bytesOf(outputs.outputs()) + bytesOf(outputs.inputs());
+    }
+
+    private static long bytesOf(final Map<String, String> texts) {
+        long bytes = 0;
+        for (final Map.Entry<String, String> entry : NullSafe.map(texts).entrySet()) {
+            bytes += RECORD_OVERHEAD_BYTES
+                     + 2L * (lengthOf(entry.getKey()) + lengthOf(entry.getValue()));
+        }
+        return bytes;
+    }
+
+    private static int lengthOf(final String text) {
+        return text == null
+                ? 0
+                : text.length();
+    }
+
+    /// @return The estimated bytes of the stepped records kept, all sessions together.
+    synchronized long keptBytes() {
+        return keptBytes;
+    }
+
+    // The stepping kept for the session by the key, marked as used; null where none is.
+    private synchronized Kept keptFor(final String session, final String key) {
+        final Map<String, Kept> steppings = kept.get(session);
+        final Kept found = steppings == null
+                ? null
+                : steppings.get(key);
+        if (found != null) {
+            // Read to mark it the most recently used across sessions.
+            sizes.get(new Slot(session, key));
+        }
+        return found;
+    }
+
+    // Keeps the stepping in place of any kept by the key, dropping the least recently used to stay within the
+    // bounds; one past the size bound alone is not kept (and any kept by the key is dropped, being out of date).
+    private synchronized void keep(final String session, final String key, final Kept stepped) {
+        drop(new Slot(session, key));
+        if (stepped.bytes() > mostBytes) {
+            LOGGER.debug(() -> LogUtil.message("Stepped records of {} bytes not kept, past the bound of {} bytes",
+                    stepped.bytes(), mostBytes));
+            return;
+        }
+        int dropped = 0;
+        while (keptBytes + stepped.bytes() > mostBytes && !sizes.isEmpty()) {
+            drop(sizes.keySet().iterator().next());
+            dropped++;
+        }
+        if (dropped > 0) {
+            final int count = dropped;
+            final long left = keptBytes;
+            LOGGER.debug("{} steppings dropped for size, {} bytes still kept", count, left);
+        }
+        final Map<String, Kept> steppings = kept.computeIfAbsent(session, k -> new LinkedHashMap<>(4, 0.75F, true));
+        steppings.put(key, stepped);
+        sizes.put(new Slot(session, key), stepped.bytes());
+        keptBytes += stepped.bytes();
+        if (steppings.size() > PER_SESSION) {
+            drop(new Slot(session, steppings.keySet().iterator().next()));
+        }
+        while (kept.size() > MAX_SESSIONS) {
+            final String eldest = leastRecentlyUsedSession();
+            List.copyOf(kept.get(eldest).keySet()).forEach(eldestKey -> drop(new Slot(eldest, eldestKey)));
+        }
+    }
+
+    // The session whose most recently used stepping was used longest ago.
+    private String leastRecentlyUsedSession() {
+        // Sessions in the order of their most recent use, as the order of their last slot.
+        final Set<String> sessions = new LinkedHashSet<>();
+        for (final Slot slot : sizes.keySet()) {
+            sessions.remove(slot.session());
+            sessions.add(slot.session());
+        }
+        return sessions.iterator().next();
+    }
+
+    // Forgets the stepping in the slot, if kept, and its session once it keeps none.
+    private void drop(final Slot slot) {
+        final Long bytes = sizes.remove(slot);
+        if (bytes != null) {
+            keptBytes -= bytes;
+        }
+        final Map<String, Kept> steppings = kept.get(slot.session());
+        if (steppings != null) {
+            steppings.remove(slot.key());
+            if (steppings.isEmpty()) {
+                kept.remove(slot.session());
             }
-        })).put(key, stepped);
+        }
     }
 
     // The build's survey states, one a feed; none without a build or a survey, or where they can't be read.
@@ -414,7 +532,11 @@ class SteppedSamples {
         }
     }
 
-    private record Kept(Sample sample, int stepped, long atMs) {
+    private record Kept(Sample sample, int stepped, long atMs, long bytes) {
+
+    }
+
+    private record Slot(String session, String key) {
 
     }
 }

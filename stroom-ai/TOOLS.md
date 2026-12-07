@@ -9440,7 +9440,9 @@ tool generates two sections in it and keeps the version control:
   CEF and reference sections always do (they read Events or reference streams, which the survey's locations are
   not of), as does the discovery section (its raw streams' first records). What is stepped is kept for the session (`SteppedSamples`, four hours, by the versions of the pipeline and
   every document it runs, the code stepped in an element's place, the streams and the records chosen), so the
-  rounds of field descriptions don't step the same records again. Survey records the call's time cut short are
+  rounds of field descriptions don't step the same records again. At most 100 MB of stepped records are kept in all, across
+  sessions (`SteppedSamples.MOST_BYTES`, estimated from the outputs' and inputs' characters), the least recently used
+  steppings dropped first and stepped again where needed; a stepping past that alone is used but not kept. Survey records the call's time cut short are
   kept as far as they got, with the stepping session of the stream it stopped in (`PipelineStepping.outputsAt` with
   the call's context, kept stepping sessions), and the section ends with a note of how many of the records chosen
   were not stepped, where Stroom's capture had got, and, only where true, that the call made again with the same

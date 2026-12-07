@@ -17,6 +17,9 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.ToolCallContext;
+import stroom.ai.impl.tools.ToolCaller;
+import stroom.ai.impl.tools.ToolSession;
+import stroom.ai.impl.tools.UserQuestions;
 import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.processing.MergedPipeline;
@@ -95,6 +98,56 @@ class TestSteppedSamples {
         // Other code stepped in an element's place: stepped afresh too.
         samples.stepped(context, pipeline, List.of(7L), "translation", Map.of("translation", "<xsl/>"), 200, BUILD);
         Mockito.verify(stepping, Mockito.times(3)).outputs(any(), any(), any(), anyString(), any(), anyInt());
+    }
+
+    @Test
+    void steppingsPastTheLimitDropTheLeastRecentlyUsedAcrossSessions() {
+        // Decided by the user (2026-12-07): at most SteppedSamples.MOST_BYTES of stepped records kept in all.
+        final long one = SteppedSamples.bytesOf(outputs(false, "7:0", "7:1"));
+        final SteppedSamples small = new SteppedSamples(stepping, guard, () -> documentAccess, () -> 0L,
+                one * 2 + one / 2);
+        final ToolCallContext a = context("session-a");
+        final ToolCallContext b = context("session-b");
+
+        small.stepped(a, pipeline, List.of(7L), "translation", null, 200, BUILD);
+        small.stepped(b, pipeline, List.of(7L), "translation", null, 200, BUILD);
+        // Session a's used again, so b's is the least recently used.
+        small.stepped(a, pipeline, List.of(7L), "translation", null, 200, BUILD);
+        assertThat(small.keptBytes()).isEqualTo(one * 2);
+        small.stepped(a, pipeline, List.of(8L), "translation", null, 200, BUILD);
+        Mockito.verify(stepping, Mockito.times(3)).outputs(any(), any(), any(), anyString(), any(), anyInt());
+        assertThat(small.keptBytes()).isEqualTo(one * 2);
+
+        // Session a's first stepping is still kept; session b's was dropped, so it is stepped again.
+        small.stepped(a, pipeline, List.of(7L), "translation", null, 200, BUILD);
+        Mockito.verify(stepping, Mockito.times(3)).outputs(any(), any(), any(), anyString(), any(), anyInt());
+        small.stepped(b, pipeline, List.of(7L), "translation", null, 200, BUILD);
+        Mockito.verify(stepping, Mockito.times(4)).outputs(any(), any(), any(), anyString(), any(), anyInt());
+        assertThat(small.keptBytes()).isLessThanOrEqualTo(one * 2 + one / 2);
+    }
+
+    @Test
+    void aSteppingLargerThanTheLimitIsReturnedButNotKept() {
+        final long one = SteppedSamples.bytesOf(outputs(false, "7:0", "7:1"));
+        final SteppedSamples small = new SteppedSamples(stepping, guard, () -> documentAccess, () -> 0L, one - 1);
+
+        final SteppedSamples.Sample first = small.stepped(context, pipeline, List.of(7L), "translation", null, 200,
+                BUILD);
+        assertThat(first.outputs().outputs()).containsOnlyKeys("7:0", "7:1");
+        assertThat(small.keptBytes()).isZero();
+
+        small.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
+        Mockito.verify(stepping, Mockito.times(2)).outputs(any(), any(), any(), anyString(), any(), anyInt());
+    }
+
+    @Test
+    void aSteppingsSizeCountsItsOutputsAndInputs() {
+        final long empty = SteppedSamples.bytesOf(new PipelineStepping.Outputs(Map.of(), Map.of(), false));
+        final long one = SteppedSamples.bytesOf(new PipelineStepping.Outputs(Map.of("7:0", "<Events/>"),
+                Map.of("7:0", "abc"), false));
+
+        assertThat(empty).isZero();
+        assertThat(one).isGreaterThan(("7:0<Events/>" + "7:0abc").length() * 2L);
     }
 
     @Test
@@ -332,6 +385,14 @@ class TestSteppedSamples {
         assertThat(located.getAllValues().get(1)).hasSize(60).containsAll(located.getAllValues().get(0));
         assertThat(more.outputs().outputs()).containsOnlyKeys("300:0");
         assertThat(more.chosen()).isEqualTo(60);
+    }
+
+    // The context of a call in the session given.
+    private static ToolCallContext context(final String session) {
+        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, session,
+                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+                .userQuestions(UserQuestions.NONE)
+                .build();
     }
 
     // Thirty shapes, each seen in stream 300 + i and 100 + i, each stream costing 10 of a budget of 40.
