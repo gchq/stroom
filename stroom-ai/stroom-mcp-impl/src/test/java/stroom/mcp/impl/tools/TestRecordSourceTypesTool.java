@@ -670,6 +670,46 @@ class TestRecordSourceTypesTool {
     }
 
     @Test
+    void theRowsAndScopeOfAnotherSourceTypeFieldAreReplacedAndSaid() {
+        // Decided by the user (2026-12-07; seen in external testing): the source type field switched, the registry's
+        // rows and scope of the old field were kept, its group chosen again, its rows offered as source types.
+        scoped("PEGA back end", List.of("PegaIntegration", "PegaDB"));
+        final Map<String, Object> counted = new LinkedHashMap<>();
+        List.of("PEGA", "SECURITYEVENT", "CATALINA").forEach(value -> counted.put(value, Map.of("records", 100)));
+        final Map<String, Object> sources = new LinkedHashMap<>();
+        sources.put(SourceTypeProfiles.FIELD, "event>appender_ref");
+        sources.put(SourceTypeProfiles.BY, "user");
+        sources.put(SourceTypeProfiles.VALUES, counted);
+        sources.put("records", 300);
+        final Map<String, Object> survey = new LinkedHashMap<>(Map.of("feed", FEED, "format", "json lines",
+                "streams_read", List.of(1), "surveys", List.of(), "shapes", Map.of()));
+        survey.put(SourceTypeProfiles.STATE_KEY, sources);
+        Mockito.when(surveyDocuments.load(BUILD, FEED)).thenReturn(Optional.of(new SurveyRecord("s",
+                "PEGA - Survey", SurveyDoc.render(survey))));
+        final GroupUser user = new GroupUser(List.of("PEGA", "SECURITYEVENT"), "Audit");
+
+        final Map<String, Object> result = called(user.context(), Map.of("group", "Audit"));
+
+        assertThat(result).as("%s", result).doesNotContainKey("error")
+                .containsEntry(RecordSourceTypesTool.ROWS_REPLACED, "The registry's 3 row(s) recorded under the old "
+                                                                    + "source type field 'sourcetype' were replaced: "
+                                                                    + "they and the group chosen from them were the "
+                                                                    + "old field's values, so the registry is written "
+                                                                    + "afresh for 'event>appender_ref'.")
+                .containsEntry("group", "Audit")
+                .containsEntry("scope", List.of("PEGA", "SECURITYEVENT"));
+        assertThat(user.intros()).as("the scope form asked again").isNotEmpty();
+        final Map<String, Object> registry = SourceTypeRegistry.read(written.getLast());
+        assertThat(registry).containsEntry("field", "event>appender_ref");
+        assertThat(rows()).extracting(row -> row.get("name"))
+                .containsExactlyInAnyOrder("PEGA", "SECURITYEVENT", "CATALINA");
+        assertThat(rows()).noneSatisfy(row -> assertThat(row.get("status")).isEqualTo(SourceTypeRegistry.NEW));
+        assertThat(JsonValues.mapOrEmpty(registry.get("scope"))).containsEntry("group", "Audit")
+                .containsEntry("source_types", List.of("PEGA", "SECURITYEVENT"));
+        assertThat(RecordSourceTypesTool.otherFieldsRows(registry, "event>appender_ref")).isNull();
+    }
+
+    @Test
     void aSettingsOnlyCallOnceTheScopeIsRecordedAsksNeitherTheTableNorTheScopeForm() {
         // Seen in chat 178: environment and system_names recorded from earlier answers asked the whole scope form.
         scoped("PEGA back end", List.of("PegaIntegration", "PegaDB"));

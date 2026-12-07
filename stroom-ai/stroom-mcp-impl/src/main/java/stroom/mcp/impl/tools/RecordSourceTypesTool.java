@@ -83,6 +83,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
     static final String REMOVE_ARG = "remove";
     static final String PATTERNS_ARG = "patterns";
     static final String SCOPE_ARG = "scope";
+    /// The result's key saying the registry's rows of another source type field were replaced.
+    static final String ROWS_REPLACED = "rows_replaced";
     static final String GROUP_ARG = "group";
     /// The result's field saying what the user chose for the scope, kept in an outline of a large result.
     static final String USER_CHOSE = "user_chose";
@@ -292,11 +294,17 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                 ? Map.of()
                 : JsonValues.mapOrEmpty(survey.get(SourceTypeProfiles.STATE_KEY));
         final SourceTypeRegistries.Found existing = registries.registry(build, feed).orElse(null);
-        final Map<String, Object> before = existing == null
+        final Map<String, Object> registered = existing == null
                 ? Map.of()
                 : existing.state();
         final String field = NullSafe.nonBlankStringElse(JsonValues.text(sources.get(SourceTypeProfiles.FIELD)),
-                JsonValues.text(before.get("field")));
+                JsonValues.text(registered.get("field")));
+        // Rows and a scope recorded under another source type field are the old field's values, not this one's
+        // (decided by the user, 2026-12-07): the registry is written afresh for the field, and the result says so.
+        final String replaced = otherFieldsRows(registered, field);
+        final Map<String, Object> before = replaced == null
+                ? registered
+                : withoutRows(registered);
         if (field.isBlank()) {
             throw new ToolRefusal("No source type field is known for feed '" + feed + "' in build '" + build
                                   + "': survey_feed build='" + build + "' feed='" + feed + "' finds it and asks the "
@@ -317,7 +325,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                         ? SourceTypeProfiles.noValueRecords(sources)
                         : SourceTypeCensus.noValueRecords(census), values));
         if (proposed.early() != null) {
-            return proposed.early();
+            return withReplaced(proposed.early(), replaced);
         }
         // The registry's translated and placed rows are kept unless removed; changing or removing one is the user's.
         final Edits edits = inRegistryOrder(edits(call, context, proposed.rows(), before), before);
@@ -355,7 +363,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                + "']: it surveys the feed afresh, and " + NAME + " offers the registry's parked "
                                + "source types for its group).");
             offerToFind(result, build, feed, unseen(registry, before, List.of()));
-            return plan.withNext(context, build, result);
+            return withReplaced(plan.withNext(context, build, result), replaced);
         }
         // The build's scope chosen already, and the call leaving its rows and source types as they are: neither the
         // table nor the scope form again (seen in chat 178: the form asked three times in one build, for a typo in
@@ -364,8 +372,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         if (recorded.isPresent() && edits.rows().equals(SourceTypeRegistry.rows(before))
             && stringListArg(call, REMOVE_ARG).isEmpty() && droppedAlready(call, before)
             && keepsSourceTypes(call, registry, recorded.get())) {
-            return kept(call, context, new Recorded(build, feed, field, existing, surveyDoc, survey, sources),
-                    registry, recorded.get(), table);
+            return withReplaced(kept(call, context, new Recorded(build, feed, field, existing, surveyDoc, survey,
+                    sources), registry, recorded.get(), table), replaced);
         }
         final Object reviewed = argsMap(call).get(REVIEWED_ARG);
         if (!Consent.wasReviewed(reviewed, table)) {
@@ -403,7 +411,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                     "rare_source_types"))) + "): seen in very few records or streams of the sample, they are easily "
                       + "missed."
                     : "") + groupsSaid(registryGroups(before)));
-            return result;
+            return withReplaced(result, replaced);
         }
         final Optional<Scope> scope = scope(call, context, feed, registry, profiles);
         if (scope.isEmpty()) {
@@ -420,7 +428,7 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
                                + "reviewed=<review_id>, " + SCOPE_ARG + "=[their names], " + GROUP_ARG
                                + "=<the name> and, if they gave one, " + REASON_ARG + " (why the rest wait); "
                                + SCOPE_ARG + "=[] with an existing group's name changes that group alone.");
-            return result;
+            return withReplaced(result, replaced);
         }
         // The group's source types: those it translates already (an existing group named), and those chosen now.
         final List<String> groupTypes = new ArrayList<>(groupRows(registry, scope.get().group()));
@@ -486,7 +494,46 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> first = new LinkedHashMap<>();
         first.put(USER_CHOSE, chose);
         first.putAll(result);
-        return plan.withNext(context, build, first);
+        return withReplaced(plan.withNext(context, build, first), replaced);
+    }
+
+    /// What the result says of a registry's rows recorded under another source type field, which this call
+    /// replaces.
+    ///
+    /// @param registered The registry's state, or empty.
+    /// @param field      The source type field the survey keeps now.
+    /// @return What is said; null when the registry's field is this one (or it has none, or no rows).
+    static String otherFieldsRows(final Map<String, Object> registered, final String field) {
+        final String was = JsonValues.text(registered.get("field"));
+        final int rows = JsonValues.maps(registered.get("rows")).size();
+        if (was.isBlank() || was.equals(field) || rows == 0 && registered.get(SourceTypeProfiles.SCOPE) == null) {
+            return null;
+        }
+        return "The registry's " + rows + " row(s) recorded under the old source type field '" + was + "' were "
+               + "replaced: they and the group chosen from them were the old field's values, so the registry is "
+               + "written afresh for '" + field + "'.";
+    }
+
+    // A registry's state without what was recorded under its field: its rows, scope and who chose the field. The
+    // feed's settings (System Name, Environment, modules, indexing) are kept.
+    private static Map<String, Object> withoutRows(final Map<String, Object> registered) {
+        final Map<String, Object> out = new LinkedHashMap<>(registered);
+        out.remove("rows");
+        out.remove(SourceTypeProfiles.SCOPE);
+        out.remove("field_by");
+        out.remove("field");
+        return out;
+    }
+
+    // The result, saying where the registry's rows of another field were replaced.
+    private static Map<String, Object> withReplaced(final Map<String, Object> result, final String replaced) {
+        if (replaced == null) {
+            return result;
+        }
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put(ROWS_REPLACED, replaced);
+        out.putAll(result);
+        return out;
     }
 
     // What the user chose, said plainly: in the form (with how it differs from the group and source types the agent
@@ -758,7 +805,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             return new Rows(SourceTypeRows.withSeparator(given.stream().map(row -> parseRow(row, parts))
                     .toList(), SourceTypeRows.separator(values.keySet())), null);
         }
-        if (!before.isEmpty()) {
+        // A registry's rows, unless they were another field's (left out of it, [#withoutRows]).
+        if (!JsonValues.maps(before.get("rows")).isEmpty()) {
             return new Rows(withValuesSeen(SourceTypeRegistry.rows(before), values, field), null);
         }
         if (values.isEmpty()) {
@@ -1150,7 +1198,8 @@ class RecordSourceTypesTool extends AbstractBuiltInTool {
             }
         }
         final List<Map<String, Object>> out = new ArrayList<>();
-        final boolean first = before.isEmpty();
+        // The registry's first rows: none before, or only another field's (replaced).
+        final boolean first = JsonValues.maps(before.get("rows")).isEmpty();
         final String now = SurveyDoc.at(Instant.now());
         for (final SourceTypeRows.Row row : rows) {
             final Map<String, Object> was = previous.getOrDefault(row.name(), Map.of());
