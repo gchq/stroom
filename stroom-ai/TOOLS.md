@@ -5902,8 +5902,11 @@ by the same cover and budget: those holding the survey's shapes first, then the 
 left out are said in `stream_ids_cut`, the kinds only they hold read from their examples (2026-12-03, replacing a
 fixed 20; from any stream's examples since 2026-12-04). What a call derives from the texts (the draft, the records as processing reads them, those listed
 with their held fields; split once for all of them) is kept for the calls after (`CatalogueReadings`: by the build,
-the texts, the splitter, the source, the column names, the cut length and the reading; at most 12 million characters
-of text, the least recently used dropped first, 15 minutes after last use), so a re-send pays only for its check.
+what decides the records read (the user, the reading's limits, each stream with its status, the cover, the survey,
+the documented records, the scope and the budget; looked up before anything is read, 2026-12-07), the splitter, the
+source, the column names, the cut length and the reading; at most 12 million characters of text, the least recently
+used dropped first, 15 minutes after last use; never one the call's time cut short), so a re-send reads nothing again
+and pays only for its check.
 They are read as the build's latest mapping reads them (the draft last sent,
 else the mapping kept with the XSLT: its input, held fields, nil values and extractions), and as processing will read
 them: strings cut at the JSONParser's `stringTruncateLength` (10,000 by default; the raised limit where the user chose

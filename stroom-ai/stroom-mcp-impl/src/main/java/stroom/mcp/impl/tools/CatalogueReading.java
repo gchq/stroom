@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.sample.RecordSplitter;
 import stroom.ai.impl.tools.sample.SampleTexts;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SplitterSpec;
+import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -40,11 +41,15 @@ import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Provider;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -158,33 +163,7 @@ class CatalogueReading {
         final Optional<TranslationInputs.At> at = inputs == null
                 ? Optional.empty()
                 : inputs.get().forBuild(calling.build());
-        final SampleStreamTexts.Texts texts;
-        if (at.isPresent()) {
-            texts = translationInputs(calling, at.get(), streams);
-        } else {
-            final SampleStreamTexts.Texts read = sampleStreamTexts.read(streams);
-            // The survey's kinds of event the streams hold only past what was read of them: read from their
-            // examples too (review #12, 2026-12-04).
-            final PartCounts counts = new PartCounts(CatalogueReading::recordCount);
-            if (cover != null) {
-                cover = SampleCover.after(states, cover, readAt(read, counts));
-            }
-            // The records the documented search found of documented event types in the build's scope join the
-            // sample (decided by the user, 2026-12-05).
-            final Covered covered = withExamples(read, cover, costs, said -> {
-            });
-            cover = covered.cover();
-            texts = withDocumented(covered.texts(), calling.notesNow(), counts);
-        }
-        final Map<String, Object> sampleSaid = cover == null
-                ? null
-                : cover.said();
         final Optional<SourceTypeScope> scope = builds.scope(calling.build());
-        final SampleStreamTexts.Scoped scoped = scope.map(found -> sampleStreamTexts.scoped(texts, found))
-                .orElse(null);
-        final Map<String, String> samples = scoped == null
-                ? texts.texts()
-                : scoped.texts().texts();
         SplitterSpec splitter = BuildTranslationXsltTool.Request.splitter(splitterArg);
         String readWith = null;
         String savedSplitter = null;
@@ -208,23 +187,120 @@ class CatalogueReading {
                 : Optional.empty();
         final Map<Integer, String> columnNames = SourceNotes.columnNames(calling.notesNow());
         final int cutLength = cutLength(calling.build());
-        // Everything the reading is derived from: the same, the reading kept from an earlier call is used.
-        final List<Object> key = new ArrayList<>(Arrays.asList(calling.build(), samples, splitterArg, savedSplitter,
+        // Everything the reading is derived from but the records read: the same, with the same records, the reading
+        // kept from an earlier call is used.
+        final List<Object> key = new ArrayList<>(Arrays.asList(calling.build(), splitterArg, savedSplitter,
                 calling.source(), columnNames, cutLength, givenReading, keptReading, latest.orElse(null),
                 at.isPresent()));
-        final long characters = samples.values().stream().mapToLong(String::length).sum();
         final SplitterSpec readBy = splitter;
-        final Derived derived = readings.reading(key, characters, () -> derive(calling, samples, readBy, cutLength,
-                columnNames));
+        final Sampled sampled;
+        if (at.isPresent()) {
+            // Stepped: keyed on the texts stepping gave, as a pre-processor's change shows only in them.
+            final SampleStreamTexts.Texts texts = translationInputs(calling, at.get(), streams);
+            final SampleStreamTexts.Scoped scoped = scope.map(found -> sampleStreamTexts.scoped(texts, found))
+                    .orElse(null);
+            final Map<String, String> samples = scoped == null
+                    ? texts.texts()
+                    : scoped.texts().texts();
+            key.add(samples);
+            final SampleCover.Read said = cover;
+            sampled = readings.reading(key, () -> new Sampled(derive(calling, samples, readBy, cutLength,
+                    columnNames), said == null
+                    ? null
+                    : said.said(), scoped == null
+                    ? null
+                    : scoped.said(), characters(samples, texts)), Sampled::characters);
+        } else {
+            // Keyed before anything is read (seen in a timed reproduction, 2026-12-07: keyed on the texts read, a
+            // call that found its reading kept had already spent some 100 s reading the records again): on what
+            // decides the records read ([#sampleKey]).
+            sampleStreamTexts.requireViewData();
+            key.add(sampleKey(calling, states, streams, cover, scope, costs));
+            final SampleCover.Read picked = cover;
+            sampled = readings.reading(key, () -> readSample(calling, states, streams, picked, scope, costs,
+                    new Deriving(readBy, cutLength, columnNames)), Sampled::characters);
+        }
+        final Derived derived = sampled.derived();
         return new Records(streams, at.isPresent()
                 ? READ_AT_INPUT
                 : readWith == null
                         ? null
                         : "the build's Data Splitter '" + readWith + "'", derived.draft(),
-                derived.sample().withFreshMatches(), derived.splitter(), scoped == null
+                derived.sample().withFreshMatches(), derived.splitter(), sampled.scopeSaid(), derived.evidenceRecords(),
+                derived.given(), streamsCut, derived.checks(), sampled.sampleSaid());
+    }
+
+    // What decides the records a call reads from the sample streams, but for how they are then read: the user and
+    // the reading's limits, the streams and their status (a stream still being written to reads differently once it
+    // is done), the cover and the survey it was taken over (which kinds of event the streams hold, and their
+    // examples), the records the documented search joined, the scope and the catalogue's reading budget.
+    private List<Object> sampleKey(final CatalogueEventTypesTool.Calling calling,
+                                   final List<Map<String, Object>> states,
+                                   final List<Long> streams,
+                                   final SampleCover.Read cover,
+                                   final Optional<SourceTypeScope> scope,
+                                   final SampleCover.Costs costs) {
+        return Arrays.asList(sampleStreamTexts.readingKey(streams), cover, digest(states),
+                DocumentedTypes.joined(calling.notesNow()), scope.map(found -> Arrays.asList(found.build(),
+                        found.field(), found.rows(), found.names())).orElse(null), costs == null
+                        ? null
+                        : costs.budget());
+    }
+
+    // The scope's records read from the sample streams, the survey's kinds of event they don't hold from their
+    // examples, and the documented search's records, through the scope; and the reading derived from them.
+    private Sampled readSample(final CatalogueEventTypesTool.Calling calling,
+                               final List<Map<String, Object>> states,
+                               final List<Long> streams,
+                               final SampleCover.Read picked,
+                               final Optional<SourceTypeScope> scope,
+                               final SampleCover.Costs costs,
+                               final Deriving deriving) {
+        SampleCover.Read cover = picked;
+        final SampleStreamTexts.Texts read = sampleStreamTexts.read(streams);
+        // The survey's kinds of event the streams hold only past what was read of them: read from their
+        // examples too (review #12, 2026-12-04).
+        final PartCounts counts = new PartCounts(CatalogueReading::recordCount);
+        if (cover != null) {
+            cover = SampleCover.after(states, cover, readAt(read, counts));
+        }
+        // The records the documented search found of documented event types in the build's scope join the
+        // sample (decided by the user, 2026-12-05).
+        final Covered covered = withExamples(read, cover, costs, said -> {
+        });
+        cover = covered.cover();
+        final SampleStreamTexts.Texts texts = withDocumented(covered.texts(), calling.notesNow(), counts);
+        final SampleStreamTexts.Scoped scoped = scope.map(found -> sampleStreamTexts.scoped(texts, found))
+                .orElse(null);
+        final Map<String, String> samples = scoped == null
+                ? texts.texts()
+                : scoped.texts().texts();
+        return new Sampled(derive(calling, samples, deriving.splitter(), deriving.cutLength(),
+                deriving.columnNames()), cover == null
                 ? null
-                : scoped.said(), derived.evidenceRecords(), derived.given(), streamsCut, derived.checks(),
-                sampleSaid);
+                : cover.said(), scoped == null
+                ? null
+                : scoped.said(), characters(samples, texts));
+    }
+
+    // The characters of the scope's texts a reading is derived from, by which the readings kept are bounded; more
+    // than any bound where the call's time cut what was read short, so it is read again by the next call.
+    private static long characters(final Map<String, String> samples, final SampleStreamTexts.Texts texts) {
+        if (SampleStreamTexts.timedOut(texts)) {
+            return Long.MAX_VALUE;
+        }
+        return samples.values().stream().mapToLong(String::length).sum();
+    }
+
+    // A digest of a value as JSON: a key part as long as the survey states is kept as its digest.
+    private static String digest(final Object value) {
+        try {
+            final byte[] hash = MessageDigest.getInstance("SHA-256").digest(ToolJson.dumpsCompact(value)
+                    .getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (final NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /// Whether a survey's location (stream, part, record) is within what was read of its stream: its part read (a
@@ -614,6 +690,22 @@ class CatalogueReading {
 
     // The texts read with the examples' records, and the cover, with how many examples its budget left out.
     private record Covered(SampleStreamTexts.Texts texts, SampleCover.Read cover) {
+
+    }
+
+
+    // How the scope's records are derived from its texts, but for the call.
+    private record Deriving(SplitterSpec splitter, int cutLength, Map<Integer, String> columnNames) {
+
+    }
+
+
+    // A call's reading, kept for the calls after ([CatalogueReadings]): the reading derived, what was read and left
+    // out, said, and the characters of the texts it was derived from (more than any bound, never to be kept).
+    private record Sampled(Derived derived,
+                           Map<String, Object> sampleSaid,
+                           Map<String, Object> scopeSaid,
+                           long characters) {
 
     }
 

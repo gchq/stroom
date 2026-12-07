@@ -76,6 +76,18 @@ class TestCatalogueReadings {
         assertThat(derived).hasValue(3);
     }
 
+    @Test
+    void aReadingWhoseSizeIsKnownOnlyOnceDerivedIsKeptByItAndOneMarkedTooBigIsNot() {
+        final CatalogueReadings readings = new CatalogueReadings(now::get, 100);
+
+        readings.reading(List.of("a"), this::derive, derived -> 10L);
+        readings.reading(List.of("a"), this::derive, derived -> 10L);
+        readings.reading(List.of("cut short"), this::derive, derived -> Long.MAX_VALUE);
+
+        assertThat(derived).hasValue(2);
+        assertThat(readings.size()).isEqualTo(1);
+    }
+
     private String derive() {
         return "reading " + derived.incrementAndGet();
     }

@@ -30,6 +30,7 @@ import stroom.ai.impl.tools.streams.StreamReader;
 import stroom.ai.impl.tools.streams.StreamReader.StreamReadException;
 import stroom.ai.impl.workspace.ToolDeadline;
 import stroom.ai.impl.workspace.ToolTimeoutException;
+import stroom.meta.shared.Meta;
 import stroom.meta.shared.MetaFields;
 import stroom.task.api.TaskTerminatedException;
 import stroom.util.logging.LambdaLogger;
@@ -41,6 +42,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -217,6 +219,36 @@ class SampleStreamTexts {
 
     private static String thousands(final long number) {
         return String.format(Locale.ROOT, "%,d", number);
+    }
+
+    /// @throws ToolRefusal if the user may not view data, which reading the sample streams needs.
+    void requireViewData() {
+        if (!documentAccess.canViewData()) {
+            throw new ToolRefusal(NO_VIEW_DATA);
+        }
+    }
+
+    /// What decides the texts [#read] reads of streams, but for their content, which a stream keeps once it is
+    /// written: the user (whose permissions they are read with), the limits of the reading (ai.sampling), and each
+    /// stream's status, as of when it was last changed (a stream still being written to reads differently once it
+    /// is done).
+    ///
+    /// @param streamIds Streams.
+    /// @return Its parts, for a key the reading is kept by.
+    /// @throws ToolRefusal if a stream can't be read (there is no such stream, or the user may not view its feed).
+    List<Object> readingKey(final List<Long> streamIds) {
+        final AiSamplingConfig sampling = sampling();
+        final List<Object> key = new ArrayList<>(List.of(streamReader.userKey(), sampling.getMaxCharsPerStream(),
+                sampling.getMaxEventChars(), sampling.getCatalogueBudgetMb()));
+        for (final long streamId : streamIds) {
+            try {
+                final Meta meta = streamReader.meta(streamId);
+                key.add(Arrays.asList(streamId, meta.getStatus(), meta.getStatusMs()));
+            } catch (final StreamReadException e) {
+                throw new ToolRefusal(e.getMessage());
+            }
+        }
+        return key;
     }
 
     /// @param streamIds Streams.

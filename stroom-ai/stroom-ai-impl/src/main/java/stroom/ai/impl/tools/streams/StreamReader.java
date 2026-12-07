@@ -1055,7 +1055,8 @@ public class StreamReader {
                                        + "viewer does.");
     }
 
-    private String userKey() {
+    /// @return The user streams are read for, as the texts kept are keyed by; blank where there is none.
+    public String userKey() {
         try {
             return NullSafe.getOrElse(securityContextProvider.get().getUserRef(), Object::toString, "");
         } catch (final RuntimeException e) {

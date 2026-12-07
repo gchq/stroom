@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import java.util.function.ToLongFunction;
 
 /// The scope's records as `catalogue_event_types` derives them from the sample streams ([CatalogueReading]), kept a
 /// while for the calls after (decided by the user 2026-12-03; seen in a PEGA chat: each re-send of the same proposals
@@ -69,8 +70,23 @@ class CatalogueReadings {
     /// @param derive     Derives the reading.
     /// @param <T>        The reading's type.
     /// @return The reading.
-    @SuppressWarnings("unchecked")
     <T> T reading(final List<Object> key, final long characters, final Supplier<T> derive) {
+        return reading(key, derive, derived -> characters);
+    }
+
+    /// The reading kept for a key, else the one derived now, kept where it may be: as
+    /// [#reading(List, long, Supplier)], where what the reading is derived from (and so its characters) is known
+    /// only once it is derived, so a key made before anything is read lets a call that finds its reading kept skip
+    /// the reading altogether.
+    ///
+    /// @param key        Everything that decides the reading.
+    /// @param derive     Derives the reading.
+    /// @param characters The characters of the texts a reading was derived from; more than the bound for one never
+    ///                   to be kept.
+    /// @param <T>        The reading's type.
+    /// @return The reading.
+    @SuppressWarnings("unchecked")
+    <T> T reading(final List<Object> key, final Supplier<T> derive, final ToLongFunction<T> characters) {
         final long now = clock.getAsLong();
         synchronized (kept) {
             kept.values().removeIf(one -> now - one.at() > KEPT_MS);
@@ -81,16 +97,17 @@ class CatalogueReadings {
             }
         }
         final T derived = derive.get();
-        if (characters > mostCharacters) {
+        final long size = characters.applyAsLong(derived);
+        if (size > mostCharacters) {
             return derived;
         }
         synchronized (kept) {
             long held = kept.values().stream().mapToLong(Kept::characters).sum();
             final List<List<Object>> oldest = new ArrayList<>(kept.keySet());
-            for (int i = 0; i < oldest.size() && held + characters > mostCharacters; i++) {
+            for (int i = 0; i < oldest.size() && held + size > mostCharacters; i++) {
                 held -= kept.remove(oldest.get(i)).characters();
             }
-            kept.put(key, new Kept(now, derived, characters));
+            kept.put(key, new Kept(now, derived, size));
         }
         return derived;
     }

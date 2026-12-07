@@ -2295,7 +2295,7 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void callsOverTheSameTextsShareTheirReadingAndChangedTextsAreReadAfresh() {
+    void callsWithTheSameInputsShareTheirReadingAndAChangedStreamIsReadAfresh() {
         // Decided by the user 2026-12-03 (a PEGA chat: each re-send of the same proposals read the same records
         // again, some 9 seconds a call).
         final CatalogueReadings readings = new CatalogueReadings();
@@ -2312,10 +2312,36 @@ class TestCatalogueEventTypesTool {
         assertThat(propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Logon", "title",
                 "Authenticate Logon")))).containsEntry("check", proposed.get("check"));
         assertThat(readings.size()).isEqualTo(1);
+        // Seen in a timed reproduction (2026-12-07): the reading kept was looked up only once the streams were read
+        // again; now nothing is read again.
+        Mockito.verify(sampleStreamTexts, Mockito.times(1)).read(List.of(7L));
 
         withAnUncataloguedRecord();
         call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
         assertThat(readings.size()).isEqualTo(2);
+        Mockito.verify(sampleStreamTexts, Mockito.times(2)).read(List.of(7L));
+    }
+
+    @Test
+    void aReadingKeptIsNotUsedOnceWhatDecidesTheRecordsReadHasChanged() {
+        final CatalogueReadings readings = new CatalogueReadings();
+        tool.setCatalogueReadings(readings);
+        call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
+
+        // The survey found more of the feed's kinds of event, whose examples may be read.
+        Mockito.when(builds.surveyStatesInBuild(BUILD)).thenReturn(List.of(Map.of("streams_read", List.of(7),
+                "shapes", Map.of("kv:action=login", Map.of("count", 8, "locations", List.of(Map.of("stream", 7,
+                        "part", 0, "record", 0)))))));
+        call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
+        // The user's reading limits, or whose permissions the streams are read with.
+        Mockito.when(sampleStreamTexts.readingKey(List.of(7L))).thenReturn(List.of("another user"));
+        call(Map.of("build", BUILD, "stream_ids", List.of(7)), plain());
+        // A Data Splitter given.
+        call(Map.of("build", BUILD, "stream_ids", List.of(7), "splitter", Map.of("kind", "delimited", "delimiter",
+                " ", "positional", true)), plain());
+
+        assertThat(readings.size()).isEqualTo(4);
+        Mockito.verify(sampleStreamTexts, Mockito.times(4)).read(List.of(7L));
     }
 
     // --------------------------------------------------------------------------------
@@ -2468,6 +2494,8 @@ class TestCatalogueEventTypesTool {
         Mockito.when(sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", sample() + "time=2026-11-06T09:31:00Z action=archive user=user1 host=web2 "
                                    + "level=INFO src=10.0.0.2 object=rec-98\n"), List.of()));
+        // Its text changed as only a stream still being written to changes: its status time with it.
+        Mockito.when(sampleStreamTexts.readingKey(List.of(7L))).thenReturn(List.of("stream 7 written to since"));
     }
 
     // The vendor's documentation the user gave, kept in the build's source notes (of its own feed, as notes are
