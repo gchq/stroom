@@ -149,14 +149,20 @@ public class S3ClientPoolImpl implements S3ClientPool {
         return pooledClient;
     }
 
-    private void throwIfStale(final S3ClientKey key) {
+    @Override
+    public boolean isCurrent(final S3ClientKey key) {
         final String credentialUuid = key.getCredentialUuid();
-        if (credentialUuid != null) {
-            final Long changedNanos = credentialChangedNanos.get(credentialUuid);
-            if (changedNanos != null && key.madeAtOrBefore(changedNanos)) {
-                LOGGER.debug("throwIfStale() - credential changed after the key was made, key: {}", key);
-                throw new StaleAwsIdentityException(key);
-            }
+        if (credentialUuid == null) {
+            return true;
+        }
+        final Long changedNanos = credentialChangedNanos.get(credentialUuid);
+        return changedNanos == null || !key.madeAtOrBefore(changedNanos);
+    }
+
+    private void throwIfStale(final S3ClientKey key) {
+        if (!isCurrent(key)) {
+            LOGGER.debug("throwIfStale() - credential changed after it was read, key: {}", key);
+            throw new StaleAwsIdentityException(key);
         }
     }
 

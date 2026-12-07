@@ -144,6 +144,28 @@ class TestS3ClientPoolImpl {
         assertThat(clientFor(inline)).isNotNull();
     }
 
+    /// A credential that changes while it is being read must not be missed: the key is out of date
+    /// from when the read began, however late the key itself is made.
+    @Test
+    void keyMadeAfterItsCredentialChangedMidReadIsRefused() {
+        final long readStarted = System.nanoTime();
+        pool.evictClientsUsingCredential("uuid-1");
+        final ResolvedAwsIdentity readDuringChange = new ResolvedAwsIdentity(
+                credential("uuid-1", "AKIAOLD").identity(),
+                new AwsKeySecret("AKIAOLD", "s3cret"),
+                "uuid-1",
+                "stroom-node1a",
+                "node1a",
+                readStarted);
+        final S3ClientKey key = new S3ClientKey(CONFIG, readDuringChange);
+
+        assertThat(pool.isCurrent(key)).isFalse();
+        assertThatThrownBy(() -> pool.getPooledS3Client(key))
+                .isInstanceOf(StaleAwsIdentityException.class);
+        assertThat(pool.isCurrent(new S3ClientKey(CONFIG, credential("uuid-1", "AKIANEW")))).isTrue();
+        assertThat(pool.isCurrent(new S3ClientKey(CONFIG, null))).isTrue();
+    }
+
     @Test
     void clientInUseIsClosedOnlyWhenItsLastUserIsDone() {
         final S3ClientKey key = new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE"));

@@ -156,10 +156,13 @@ public class AwsIdentityResolver {
         }
         final AwsIdentity cleaned = AwsIdentityRules.clean(identity);
         if (cleaned.getSource() == AwsIdentitySource.CREDENTIAL) {
+            // Taken before the read, so a change to the credential while it is read makes the
+            // identity out of date rather than being missed.
+            final long lookedUpNanos = System.nanoTime();
             final StoredSecret storedSecret = credentialLookUp.lookUp(cleaned.getCredentialName());
             final AwsKeySecret awsKey = awsKeyOf(cleaned.getCredentialName(), storedSecret);
             return new ResolvedAwsIdentity(
-                    cleaned, awsKey, storedSecret.uuid(), sessionName, nodeInfo.getThisNodeName());
+                    cleaned, awsKey, storedSecret.uuid(), sessionName, nodeInfo.getThisNodeName(), lookedUpNanos);
         }
         return new ResolvedAwsIdentity(cleaned, null, null, sessionName, nodeInfo.getThisNodeName());
     }

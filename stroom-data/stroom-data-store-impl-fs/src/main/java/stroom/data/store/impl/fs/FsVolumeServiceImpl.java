@@ -221,10 +221,6 @@ public class FsVolumeServiceImpl implements FsVolumeService {
                 : fsVolume.copy().awsIdentity(null).build();
     }
 
-    // The volume is used as the processing user, so whoever chooses where its credential is sent
-    // (the credential, role, bucket, endpoint and so on) must be able to use the credential.
-    // Saving a volume with its identity and settings unchanged, e.g. to change its status,
-    // needs no Use.
     // An identity that could not be read is stored as one with no source, so the volume is refused
     // rather than falling back to its settings' credentials or the server's own identity. The
     // dialog shows it as no identity, so saving it unchanged would drop it and lift the refusal.
@@ -241,6 +237,10 @@ public class FsVolumeServiceImpl implements FsVolumeService {
         }
     }
 
+    // The volume is used as the processing user, so whoever chooses where its credential is sent
+    // (the credential, role, bucket, endpoint and so on) must be able to use the credential.
+    // Saving a volume with its identity and settings unchanged, e.g. to change its status,
+    // needs no Use.
     private void checkCanUseCredential(final FsVolume fsVolume, final FsVolume existingFsVolume) {
         final AwsIdentity identity = fsVolume.getAwsIdentity();
         if (credentialName(identity) != null

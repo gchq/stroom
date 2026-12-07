@@ -80,6 +80,29 @@ class TestAwsIdentityResolver {
         Mockito.verify(securityContext, Mockito.never()).asProcessingUserResult(Mockito.any());
     }
 
+    /// The time is taken before the credential is read, so a change during the read is not missed.
+    @Test
+    void lookUpTimeIsTakenBeforeTheCredentialIsRead() {
+        final long[] readNanos = new long[1];
+        Mockito.when(storedSecrets.get("athena-key")).thenAnswer(invocation -> {
+            readNanos[0] = System.nanoTime();
+            return storedSecret("cred-uuid", AWS_KEY);
+        });
+
+        final ResolvedAwsIdentity resolved = resolver.resolveAsCurrentUser(credential(), AwsCaller.ATHENA);
+
+        assertThat(readNanos[0] - resolved.lookedUpNanos()).isNotNegative();
+    }
+
+    @Test
+    void equalityIgnoresTheLookUpTime() {
+        final ResolvedAwsIdentity first = new ResolvedAwsIdentity(credential(), AWS_KEY, "cred-uuid", "s", "n", 1L);
+        final ResolvedAwsIdentity second = new ResolvedAwsIdentity(credential(), AWS_KEY, "cred-uuid", "s", "n", 2L);
+
+        assertThat(first).isEqualTo(second).hasSameHashCodeAs(second);
+        assertThat(first).isNotEqualTo(new ResolvedAwsIdentity(credential(), AWS_KEY, "other", "s", "n", 1L));
+    }
+
     @Test
     void credentialIsOnlyLookedUpForAStoredCredential() {
         final AwsIdentity identity = AwsIdentity.builder()

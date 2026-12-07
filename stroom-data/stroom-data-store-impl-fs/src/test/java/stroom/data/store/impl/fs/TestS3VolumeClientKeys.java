@@ -26,6 +26,7 @@ import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.aws.s3.client.S3ClientKey;
+import stroom.aws.s3.client.S3ClientPool;
 import stroom.aws.s3.impl.S3Manager;
 import stroom.aws.s3.impl.S3ManagerFactory;
 import stroom.aws.s3.shared.S3ClientConfig;
@@ -57,6 +58,71 @@ class TestS3VolumeClientKeys {
 
     private final AwsIdentityResolver resolver = Mockito.mock(AwsIdentityResolver.class);
     private final S3ManagerFactory s3ManagerFactory = Mockito.mock(S3ManagerFactory.class);
+    private final S3ClientPool s3ClientPool = Mockito.mock(S3ClientPool.class);
+    // The aws configuration the rules and the cache see, which a test may change.
+    private AwsConfig awsConfig;
+
+    /// Streams on a volume share its key rather than each looking the credential up.
+    @Test
+    void keyIsReusedWhileNothingChanges() {
+        final ResolvedAwsIdentity resolved = new ResolvedAwsIdentity(
+                PROFILE, null, null, "stroom-node1a", "node1a");
+        Mockito.when(resolver.resolveForBackground(PROFILE, AwsCaller.S3)).thenReturn(resolved);
+        Mockito.when(s3ClientPool.isCurrent(Mockito.any())).thenReturn(true);
+        final S3VolumeClientKeys keys = keys(allowed());
+
+        final S3ClientKey first = keys.keyFor(volume(SETTINGS, PROFILE));
+        final S3ClientKey second = keys.keyFor(volume(SETTINGS, PROFILE));
+
+        assertThat(second).isSameAs(first);
+        Mockito.verify(resolver, Mockito.times(1)).resolveForBackground(PROFILE, AwsCaller.S3);
+    }
+
+    /// The pool says when the key's credential changed, so the key is made again.
+    @Test
+    void keyIsMadeAgainWhenItsCredentialChanges() {
+        Mockito.when(resolver.resolveForBackground(PROFILE, AwsCaller.S3)).thenAnswer(invocation ->
+                new ResolvedAwsIdentity(PROFILE, null, null, "stroom-node1a", "node1a"));
+        Mockito.when(s3ClientPool.isCurrent(Mockito.any())).thenReturn(false);
+        final S3VolumeClientKeys keys = keys(allowed());
+
+        keys.keyFor(volume(SETTINGS, PROFILE));
+        keys.keyFor(volume(SETTINGS, PROFILE));
+
+        Mockito.verify(resolver, Mockito.times(2)).resolveForBackground(PROFILE, AwsCaller.S3);
+    }
+
+    @Test
+    void keyIsMadeAgainWhenTheVolumeChanges() {
+        final AwsIdentity otherProfile = PROFILE.copy().profileName("s3-other").build();
+        Mockito.when(resolver.resolveForBackground(Mockito.any(), Mockito.eq(AwsCaller.S3))).thenAnswer(invocation ->
+                new ResolvedAwsIdentity(invocation.getArgument(0), null, null, "stroom-node1a", "node1a"));
+        Mockito.when(s3ClientPool.isCurrent(Mockito.any())).thenReturn(true);
+        final S3VolumeClientKeys keys = keys(new AwsConfig(false, List.of("s3-writer", "s3-other"), List.of()));
+        final S3ClientConfig otherBucket = SETTINGS.copy().bucketName("other-bucket").build();
+
+        keys.keyFor(volume(SETTINGS, PROFILE));
+        assertThat(keys.keyFor(volume(SETTINGS, otherProfile)).getIdentity().identity()).isEqualTo(otherProfile);
+        assertThat(keys.keyFor(volume(otherBucket, otherProfile)).getConfig()).isEqualTo(otherBucket);
+
+        Mockito.verify(resolver, Mockito.times(3)).resolveForBackground(Mockito.any(), Mockito.eq(AwsCaller.S3));
+    }
+
+    /// A key made while the configuration allowed the volume is not reused once it refuses it.
+    @Test
+    void keyIsNotReusedWhenTheConfigurationChanges() {
+        Mockito.when(resolver.resolveForBackground(PROFILE, AwsCaller.S3)).thenReturn(
+                new ResolvedAwsIdentity(PROFILE, null, null, "stroom-node1a", "node1a"));
+        Mockito.when(s3ClientPool.isCurrent(Mockito.any())).thenReturn(true);
+        final S3VolumeClientKeys keys = keys(allowed());
+        keys.keyFor(volume(SETTINGS, PROFILE));
+
+        awsConfig = new AwsConfig();
+
+        assertThatThrownBy(() -> keys.keyFor(volume(SETTINGS, PROFILE)))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessageContaining("aws.allowedProfiles");
+    }
 
     /// The manager is made without resolving anything; the key is made when it first calls AWS.
     @Test
@@ -169,16 +235,18 @@ class TestS3VolumeClientKeys {
                 .hasMessageContaining("S3 volume 7 has no S3 client settings");
     }
 
-    private S3VolumeClientKeys keys(final AwsIdentityRules rules) {
-        return new S3VolumeClientKeys(rules, resolver, s3ManagerFactory);
+    private S3VolumeClientKeys keys(final AwsConfig config) {
+        awsConfig = config;
+        return new S3VolumeClientKeys(
+                new AwsIdentityRules(() -> awsConfig), resolver, s3ManagerFactory, s3ClientPool, () -> awsConfig);
     }
 
-    private static AwsIdentityRules allowed() {
-        return new AwsIdentityRules(() -> new AwsConfig(true, List.of("s3-writer"), List.of()));
+    private static AwsConfig allowed() {
+        return new AwsConfig(true, List.of("s3-writer"), List.of());
     }
 
-    private static AwsIdentityRules refused() {
-        return new AwsIdentityRules(AwsConfig::new);
+    private static AwsConfig refused() {
+        return new AwsConfig();
     }
 
     private static FsVolume volume(final S3ClientConfig settings, final AwsIdentity identity) {

@@ -77,13 +77,31 @@ public interface S3ClientPool {
     /// @param credentialUuid The UUID of the credential.
     void evictClientsUsingCredential(String credentialUuid);
 
+    /// @param key The settings and, optionally, the resolved AWS identity.
+    /// @return False if the key's stored credential changed after it was read, so borrowing a
+    ///         client for it would throw [StaleAwsIdentityException].
+    boolean isCurrent(S3ClientKey key);
 
+    /// Does some work with a pooled [S3Client] that uses the credentials in the S3 client settings,
+    /// returning it to the pool afterwards.
+    ///
+    /// @param config The S3 client settings.
+    /// @param work   The work to do with the client.
+    /// @param <T>    The type of the work's result.
+    /// @return The work's result.
     default <T> T getWithS3Client(final S3ClientConfig config,
                                   final Function<S3Client, T> work) {
         Objects.requireNonNull(config);
         return getWithS3Client(new S3ClientKey(config, null), work);
     }
 
+    /// Does some work with a pooled [S3AsyncClient] that uses the credentials in the S3 client
+    /// settings, returning it to the pool afterwards.
+    ///
+    /// @param config The S3 client settings.
+    /// @param work   The work to do with the client.
+    /// @param <T>    The type of the work's result.
+    /// @return The work's result.
     default <T> T getWithAsyncS3Client(final S3ClientConfig config,
                                        final Function<S3AsyncClient, T> work) {
         Objects.requireNonNull(config);

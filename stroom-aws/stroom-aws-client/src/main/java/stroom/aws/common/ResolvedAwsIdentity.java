@@ -29,23 +29,43 @@ import java.util.Objects;
 /// @param credentialUuid  The UUID of the stored credential, or `null` for other sources.
 /// @param roleSessionName The session name to give STS when assuming the identity's role.
 /// @param nodeName        The node it was resolved on, whose AWS files hold any profile.
+/// @param lookedUpNanos   `System.nanoTime()` just before the stored credential was read, so a
+///                        change to the credential from then on makes this identity out of date.
+///                        Not part of equality.
 public record ResolvedAwsIdentity(AwsIdentity identity,
                                   AwsKeySecret awsKey,
                                   String credentialUuid,
                                   String roleSessionName,
-                                  String nodeName) {
+                                  String nodeName,
+                                  long lookedUpNanos) {
 
     /// @param identity        The identity, with only the fields its source uses.
     /// @param awsKey          The access key of a stored credential, or `null` for other sources.
     /// @param credentialUuid  The UUID of the stored credential, or `null` for other sources.
     /// @param roleSessionName The session name to give STS when assuming the identity's role.
     /// @param nodeName        The node it was resolved on, whose AWS files hold any profile.
+    /// @param lookedUpNanos   `System.nanoTime()` just before the stored credential was read.
     public ResolvedAwsIdentity {
         Objects.requireNonNull(identity);
         Objects.requireNonNull(identity.getSource());
         if (identity.getSource() == AwsIdentitySource.CREDENTIAL) {
             Objects.requireNonNull(awsKey, "A stored credential needs its access key");
         }
+    }
+
+    /// For an identity whose credential, if any, was read just now.
+    ///
+    /// @param identity        The identity, with only the fields its source uses.
+    /// @param awsKey          The access key of a stored credential, or `null` for other sources.
+    /// @param credentialUuid  The UUID of the stored credential, or `null` for other sources.
+    /// @param roleSessionName The session name to give STS when assuming the identity's role.
+    /// @param nodeName        The node it was resolved on, whose AWS files hold any profile.
+    public ResolvedAwsIdentity(final AwsIdentity identity,
+                               final AwsKeySecret awsKey,
+                               final String credentialUuid,
+                               final String roleSessionName,
+                               final String nodeName) {
+        this(identity, awsKey, credentialUuid, roleSessionName, nodeName, System.nanoTime());
     }
 
     /// Gives the parts of the identity that decide which AWS principal and role session a client
@@ -68,6 +88,28 @@ public record ResolvedAwsIdentity(AwsIdentity identity,
                                 awsKey.getAccessKeyId(),
                                 awsKey.getSecretAccessKey(),
                                 awsKey.getSessionToken()));
+    }
+
+    // When the credential was read is not part of what the identity is.
+    @Override
+    public boolean equals(final Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
+        final ResolvedAwsIdentity that = (ResolvedAwsIdentity) o;
+        return Objects.equals(identity, that.identity)
+               && Objects.equals(awsKey, that.awsKey)
+               && Objects.equals(credentialUuid, that.credentialUuid)
+               && Objects.equals(roleSessionName, that.roleSessionName)
+               && Objects.equals(nodeName, that.nodeName);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(identity, awsKey, credentialUuid, roleSessionName, nodeName);
     }
 
     // The access key and session token are left out.

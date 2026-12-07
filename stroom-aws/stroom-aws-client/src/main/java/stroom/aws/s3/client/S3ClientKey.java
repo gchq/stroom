@@ -28,14 +28,15 @@ import java.util.Objects;
 /// callers that would act as the same AWS principal share a client. The identity's access key
 /// is compared only as a hash, and never printed.
 ///
-/// A key also records when it was made, which is just after its identity was resolved, so the pool
-/// can refuse a key whose stored credential changed after that.
+/// A key also records when its identity's stored credential was read, so the pool can refuse a
+/// key whose credential changed after that.
 public final class S3ClientKey {
 
     private final S3ClientConfig config;
     private final ResolvedAwsIdentity identity;
     private final PoolKey poolKey;
-    // System.nanoTime() when the key was made. Not part of equality.
+    // System.nanoTime() just before the identity's credential was read, or when the key was made if
+    // it has no identity. Not part of equality.
     private final long createdNanos;
 
     /// @param config   The S3 client settings.
@@ -45,7 +46,9 @@ public final class S3ClientKey {
         this.config = Objects.requireNonNull(config);
         this.identity = identity;
         this.poolKey = NullSafe.get(identity, ResolvedAwsIdentity::poolKey);
-        this.createdNanos = System.nanoTime();
+        this.createdNanos = identity != null
+                ? identity.lookedUpNanos()
+                : System.nanoTime();
     }
 
     /// @return The S3 client settings.
@@ -64,7 +67,7 @@ public final class S3ClientKey {
     }
 
     /// @param nanos A time from `System.nanoTime()`.
-    /// @return Whether this key was made at or before that time.
+    /// @return Whether this key's credential was read at or before that time.
     public boolean madeAtOrBefore(final long nanos) {
         return nanos - createdNanos >= 0;
     }
