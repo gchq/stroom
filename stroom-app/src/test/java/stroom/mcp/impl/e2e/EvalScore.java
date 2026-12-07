@@ -124,6 +124,9 @@ final class EvalScore {
     private static final String PROPOSE_ANNOTATION = "propose_annotation";
     // A propose_annotation result giving the summary first.
     private static final Pattern NEEDS_SHOWING = Pattern.compile("\"status\"\\s*:\\s*\"needs_showing\"");
+    // How many needs_showing answers of one tool in a row, each with the same table, make a loop: the table shown
+    // once, shown again once (shown long ago), and then a form should follow.
+    static final int SHOWING_LOOP_CALLS = 3;
     // A propose_annotation result once its form was answered.
     private static final Pattern FORM_STATUS = Pattern.compile("\"status\"\\s*:\\s*\"(done|changes_asked)\"");
     private static final String CHECK_PROBLEM = "Problem (";
@@ -387,6 +390,57 @@ final class EvalScore {
     /// @return The checks every build case is scored on, as run so far, each with whether it passed.
     List<Map<String, Object>> genericChecks() {
         return List.copyOf(genericChecks);
+    }
+
+    /// Scores the check every case is scored on that its calls tell, whoever made them (a reference run or an
+    /// agent's), as a generic check ([#genericCheck]) named `no_needs_showing_loop`: no tool answered
+    /// `status: needs_showing` with the same table [#SHOWING_LOOP_CALLS] or more times in a row, with no other
+    /// result of that tool in between (other tools' calls between them don't count). Seen in external testing
+    /// (2026-12-07): catalogue_event_types confirm=true answered needs_showing six times in a row over /mcp, the
+    /// table never in view long enough for its form.
+    ///
+    /// @param calls The calls, in the order made.
+    void scoreShowingLoops(final List<Call> calls) {
+        final Map<String, Integer> loops = showingLoops(calls);
+        genericCheck("no_needs_showing_loop", loops.isEmpty(), loops.entrySet().stream()
+                .map(loop -> loop.getKey() + " answered needs_showing with the same table " + loop.getValue()
+                             + " times in a row, its form never asked")
+                .reduce((first, second) -> first + "; " + second)
+                .orElse(""));
+    }
+
+    /// The tools that answered `needs_showing` with the same table [#SHOWING_LOOP_CALLS] or more times in a row,
+    /// with no other result of that tool in between: a result's `table`, or its whole text where it has none (a
+    /// result the chat cut short).
+    ///
+    /// @param calls The calls, in the order made.
+    /// @return Each looping tool with the most times in a row it did so, in the order first seen looping.
+    static Map<String, Integer> showingLoops(final List<Call> calls) {
+        final Map<String, String> lastShown = new HashMap<>();
+        final Map<String, Integer> inARow = new HashMap<>();
+        final Map<String, Integer> loops = new LinkedHashMap<>();
+        for (final Call call : calls) {
+            final String result = String.valueOf(call.result());
+            if (call.error() || !NEEDS_SHOWING.matcher(result).find()) {
+                // Another result of the tool: whatever it showed before is no longer repeated.
+                lastShown.remove(call.tool());
+                inARow.remove(call.tool());
+                continue;
+            }
+            final Object table = jsonMap(result).get("table");
+            final String shown = table == null
+                    ? result
+                    : String.valueOf(table);
+            final int times = shown.equals(lastShown.get(call.tool()))
+                    ? inARow.getOrDefault(call.tool(), 0) + 1
+                    : 1;
+            lastShown.put(call.tool(), shown);
+            inARow.put(call.tool(), times);
+            if (times >= SHOWING_LOOP_CALLS) {
+                loops.merge(call.tool(), times, Math::max);
+            }
+        }
+        return loops;
     }
 
     // expected.not_repeated_as_data: paths (from the event, alternatives a|b, * any one element) whose value, where
@@ -2331,6 +2385,11 @@ final class EvalScore {
     void scoreQuestion(final Map<String, Object> evalCase, final List<ToolUse> calls, final String reply) {
         question = true;
         final Map<String, Object> expected = maps(evalCase.get("expected"));
+        scoreShowingLoops(calls.stream()
+                .map(call -> new Call(call.name(), "{}", call.text() != null
+                        ? call.text()
+                        : JsonUtil.writeValueAsString(call.result(), false), call.refused()))
+                .toList());
         final Set<String> called = new LinkedHashSet<>();
         calls.forEach(call -> called.add(call.name()));
         for (final String tool : strings(expected.get("tools_used"))) {
@@ -2742,6 +2801,9 @@ final class EvalScore {
     void scoreSkill(final Map<String, Object> evalCase, final SkillRun run) {
         question = true;
         final Map<String, Object> expected = maps(evalCase.get("expected"));
+        scoreShowingLoops(run.calls().stream()
+                .map(call -> new Call(call.tool(), "{}", call.text(), call.error()))
+                .toList());
         for (final String error : run.errors()) {
             questionCheck("chat ran", false, "the chat's run failed: " + error);
         }

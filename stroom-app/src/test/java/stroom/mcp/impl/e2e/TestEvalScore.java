@@ -406,6 +406,83 @@ class TestEvalScore {
     }
 
     @Test
+    void aToolShowingTheSameTableThreeTimesInARowFailsTheCase() {
+        // Seen in external testing (2026-12-07): catalogue_event_types confirm=true answered needs_showing six times
+        // in a row over /mcp, its form never asked. Other tools' calls between them don't break the run.
+        final String shown = "{\"status\":\"needs_showing\",\"table\":\"| Event type | Records |\"}";
+        final EvalScore score = new EvalScore("x");
+
+        score.scoreShowingLoops(List.of(
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false),
+                new EvalScore.Call("build_status", "{}", "{\"status\":\"building\"}", false),
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false),
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false)));
+
+        assertThat(score.genericChecks()).containsExactly(Map.of("check", "no_needs_showing_loop", "passed",
+                false, "problem", "catalogue_event_types answered needs_showing with the same table 3 times in a "
+                                  + "row, its form never asked"));
+        assertThat(score.passed()).isFalse();
+    }
+
+    @Test
+    void aTableShownAgainOnceAndThenItsFormPasses() {
+        final String shown = "{\"status\":\"needs_showing\",\"table\":\"| Event type | Records |\"}";
+        final String other = "{\"status\":\"needs_showing\",\"table\":\"| Catch-all | Records |\"}";
+        final EvalScore score = new EvalScore("x");
+
+        score.scoreShowingLoops(List.of(
+                // Shown, shown again (shown long ago), then the form: answered.
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false),
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false),
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", "{\"status\":\"confirmed\"}",
+                        false),
+                // The same table again later, after another result of the tool: a new run.
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false),
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false),
+                // A refusal is another result of the tool too.
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", "Not done: refused", true),
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false),
+                // Another table each time: no loop.
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", other, false),
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false),
+                // Another tool's needs_showing doesn't add to this tool's run.
+                new EvalScore.Call("draft_index_mapping", "{}", shown, false),
+                new EvalScore.Call("catalogue_event_types", "{\"confirm\":true}", shown, false)));
+
+        assertThat(score.genericChecks()).containsExactly(Map.of("check", "no_needs_showing_loop", "passed",
+                true));
+        assertThat((List<String>) score.toMap().get("problems")).isEmpty();
+    }
+
+    @Test
+    void aShowingLoopFailsAQuestionAndASkillCaseToo() {
+        // Applied to every case, as the other generic checks are: a question's and a skill's calls scored as a
+        // build's are.
+        final String shown = "{\"status\":\"needs_showing\",\"table\":\"## Annotation\"}";
+        final EvalScore question = new EvalScore("q");
+        final EvalScore skill = new EvalScore("s");
+
+        question.scoreQuestion(Map.of("kind", "question", "expected", Map.of()), List.of(
+                new EvalScore.ToolUse("propose_annotation", false, Map.of(), shown),
+                new EvalScore.ToolUse("propose_annotation", false, Map.of(), shown),
+                new EvalScore.ToolUse("propose_annotation", false, Map.of(), shown)), null);
+        skill.scoreSkill(Map.of("expected", Map.of()), new EvalScore.SkillRun(List.of(
+                new EvalScore.SkillCall("propose_annotation", Map.of("confirm", true), false, shown),
+                new EvalScore.SkillCall("propose_annotation", Map.of("confirm", true), false, shown),
+                new EvalScore.SkillCall("propose_annotation", Map.of("confirm", true), false, shown)), "Done.",
+                List.of(), List.of()));
+
+        assertThat((List<String>) question.toMap().get("problems")).contains("no_needs_showing_loop: "
+                + "propose_annotation answered needs_showing with the same table 3 times in a row, its form never "
+                + "asked");
+        assertThat(question.passed()).isFalse();
+        assertThat((List<String>) skill.toMap().get("problems")).contains("no_needs_showing_loop: "
+                + "propose_annotation answered needs_showing with the same table 3 times in a row, its form never "
+                + "asked");
+        assertThat(skill.passed()).isFalse();
+    }
+
+    @Test
     void theBuildsGenericChecksAreKeptOnceEachAndFailTheCase() {
         final EvalScore score = new EvalScore("x");
         score.genericCheck("documents_named_feed_what", false, "not named 'F - <What>': [XSLT 'F common']");

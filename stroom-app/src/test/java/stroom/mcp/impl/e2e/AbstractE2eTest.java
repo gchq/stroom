@@ -311,9 +311,9 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     Map<String, Object> agreed(final String tool, final Map<String, Object> arguments) {
         final Map<String, Object> result = answered(tool, arguments, call -> json(tool, call));
         final String status = String.valueOf(result.get("status"));
-        // A needs_showing answer is a table the chat shows the user (draft_index_mapping's field plan): nothing more
-        // is asked.
-        if (!"needs_showing".equals(status)) {
+        if (!"needs_showing".equals(status) || !showsOnly(tool, arguments)) {
+            // Any other needs_showing is a table shown before a form that never followed (seen in external testing,
+            // 2026-12-07: catalogue_event_types confirm=true answered needs_showing six times in a row).
             assertThat(status).as("%s left waiting: %s", tool, result).doesNotStartWith("needs_");
         }
         if (enablesDisabledFilters()) {
@@ -323,6 +323,24 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
             leadsOn(tool, result);
         }
         return result;
+    }
+
+    /// Whether a `needs_showing` answer of the call asks nothing more: content the user is to see as it is, with no
+    /// form to follow. Only draft_index_mapping's plan as drafted or amended (not its confirm=true, whose
+    /// needs_showing shows the plan again before its form) and promote_build's layout as promoted are such.
+    /// catalogue_event_types, propose_annotation, propose_context_lookup and set_shape_handling show a table before
+    /// the form of a call with confirm=true.
+    ///
+    /// @param tool      The tool.
+    /// @param arguments Its arguments.
+    /// @return True if a needs_showing answer leaves nothing waiting.
+    static boolean showsOnly(final String tool, final Map<String, Object> arguments) {
+        return switch (tool) {
+            case "draft_index_mapping" -> !Boolean.TRUE.equals(arguments.get("confirm"))
+                                          || arguments.get("changes") != null;
+            case "promote_build" -> true;
+            default -> false;
+        };
     }
 
     /// The rounds of a gated call answered as [#agreed] answers them: a `needs_review` reply called again with its

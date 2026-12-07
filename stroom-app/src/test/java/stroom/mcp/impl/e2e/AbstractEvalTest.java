@@ -1604,6 +1604,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @param build    The build's name.
     void runHandWrittenReference(final Map<String, Object> evalCase, final EvalScore score, final String build) {
         final HandWritten original = setUpHandWritten(evalCase);
+        final int firstCall = client.called().size();
         final Map<String, Object> values = new LinkedHashMap<>();
         values.put("<original>", original.pipeline());
         values.put("<raw>", original.raw());
@@ -1645,6 +1646,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
         }
         scoreHandWritten(evalCase, score, build, original, (String) values.get("<copy>"), made, listing);
         scoreSeveralFeeds(evalCase, score, build, (String) values.get("<copy>"), compared, indexed);
+        score.scoreShowingLoops(evalCalls(client.called().subList(firstCall, client.called().size())));
     }
 
     /// Scores a hand-written case's build from Stroom and the calls made, whoever made them
@@ -1772,6 +1774,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// @param build    The build's name.
     void runForwardingReference(final Map<String, Object> evalCase, final EvalScore score, final String build) {
         final Forwarding setup = setUpForwarding(evalCase);
+        final int firstCall = client.called().size();
         final Map<String, Object> values = new LinkedHashMap<>();
         values.put("<events>", setup.events());
         values.put("<template>", setup.template());
@@ -1791,6 +1794,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
             }
         }
         scoreForwarding(evalCase, score, build, setup, made);
+        score.scoreShowingLoops(evalCalls(client.called().subList(firstCall, client.called().size())));
     }
 
     /// Scores a CEF forwarder case's build from Stroom and the calls made, whoever made them
@@ -2935,8 +2939,9 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
     /// was last saved, and the Events checked made by that XSLT (created after the call that last saved it); its
     /// shared documents named `<feed> - <What>` ([EvalScore#sharedDocumentsMisnamed]; the runner names what it makes
     /// so too, so only the tools' names are judged); and every Elasticsearch request a tool proposed in the build
-    /// offered to the user as a user action the chat keeps. With the generic checks of its Events
-    /// ([EvalScore#scoreEvents]), the eight every build case is scored on.
+    /// offered to the user as a user action the chat keeps; and no tool answering needs_showing with the same table
+    /// again and again ([EvalScore#scoreShowingLoops]). With the generic checks of its Events
+    /// ([EvalScore#scoreEvents]), the nine every build case is scored on.
     ///
     /// @param score    The case's score.
     /// @param build    The build.
@@ -2951,6 +2956,7 @@ abstract class AbstractEvalTest extends AbstractE2eTest {
                           final String pipeline,
                           final List<Long> events,
                           final List<McpTestClient.Called> calls) {
+        score.scoreShowingLoops(evalCalls(calls));
         try {
             final String translation = pipeline != null
                     ? pipeline
