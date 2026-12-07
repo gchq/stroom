@@ -30,7 +30,6 @@ import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -286,17 +285,15 @@ final class WrapperChoice {
                 .append("Data element names for the fields inside ").append(object).append(":\n\n");
         final List<String> chain = chain(candidate);
         final List<String> shown = shownChain(candidate);
-        // Decided by the user 2026-12-07: the default name first, then each name with one more wrapper left out,
-        // from the outermost in.
-        out.append("| Field | Default name |");
-        for (int wrapping = 1; wrapping <= chain.size(); wrapping++) {
+        // Decided by the user 2026-12-07: the columns in the order of the form's options, the whole chain left out
+        // first, then one wrapper fewer each, then the name that follows the original path.
+        out.append("| Field |");
+        for (int wrapping = chain.size(); wrapping >= 1; wrapping--) {
             out.append(" Name without ").append(joined(shown.subList(0, wrapping))).append(" |");
         }
-        out.append("\n|---|---|").append("---|".repeat(chain.size())).append("\n");
+        out.append(" Follows original |\n|---|").append("---|".repeat(chain.size() + 1)).append("\n");
         for (final Map<String, Object> example : JsonValues.maps(candidate.get("examples"))) {
-            final List<String> names = new ArrayList<>(names(example, chain.size()));
-            // The names run from the whole chain left out to none: shown from none.
-            Collections.reverse(names);
+            final List<String> names = names(example, chain.size());
             out.append("| ").append(CatalogueTables.cell(String.valueOf(example.get("field")))).append(" |");
             names.forEach(name -> out.append(" ").append(CatalogueTables.cell(name)).append(" |"));
             out.append("\n");

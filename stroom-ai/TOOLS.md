@@ -8253,8 +8253,9 @@ top-level object (not JSON text) holds at least 3 and over half of the records' 
 draft), the draft looks for a chain of them, each inside the one before (from the top, or just inside a field holding JSON
 text; at each level the object holding at least 3 and over half of the level's fields; up to 3: e.g. `event`, then
 `event.properties`), and shows a table in the chat first (`WrapperChoice`, decided by the user 2026-12-07):
-`status: needs_showing` and a `table` of a few keys named with each choice (Field / Default name / Name without 'event', and
-for a chain one more column for each wrapper inside, e.g. Name without 'event' and 'properties'), the draft stopping there (no mapping: its Data names depend on the answer). The next call with the same
+`status: needs_showing` and a `table` of a few keys named with each choice (columns in the order of the form's options: for a
+chain Field / Name without 'event' and 'properties' / Name without 'event' / Follows original; for one object Field /
+Name without 'event' / Follows original), the draft stopping there (no mapping: its Data names depend on the answer). The next call with the same
 arguments asks one form: for one object, "The field 'event' contains N of the records' M fields. If 'event' only wraps
 the source's own fields, its fields' Data elements are named without 'event', as in the table above. These names are
 also the index's field names, so they are hard to change once the feed is promoted.", prompt "Does the field 'event'
