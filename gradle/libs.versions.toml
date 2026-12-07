@@ -199,7 +199,7 @@ solrj-jetty = { module = "org.apache.solr:solr-solrj-jetty", version.ref = "solr
 solrj-zookeeper = { module = "org.apache.solr:solr-solrj-zookeeper", version.ref = "solr" }
 # Yes, I know it's Spring, but it doesn't pull in any other deps and is more up to date than github.com/patrickfav/bcrypt
 # and it provides a drop in replacement for JBcrypt that we used to use. Currently only used for BCrypt hashing.
-spring-security-crypto = { module = "org.springframework.security:spring-security-crypto", version = "7.1.1" }
+spring-security-crypto = { module = "org.springframework.security:spring-security-crypto", version = "7.2.0" }
 swagger-annotations = { module = "io.swagger.core.v3:swagger-annotations", version.ref = "swagger" }
 swagger-core = { module = "io.swagger.core.v3:swagger-core", version.ref = "swagger" }
 swagger-rest = { module = "io.swagger.core.v3:swagger-rest", version.ref = "swagger" }
