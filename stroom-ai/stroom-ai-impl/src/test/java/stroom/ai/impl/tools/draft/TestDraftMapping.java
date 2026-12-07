@@ -48,6 +48,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 /// A starting mapping drafted from the sample.
 class TestDraftMapping extends DraftFixtures {
@@ -62,6 +63,13 @@ class TestDraftMapping extends DraftFixtures {
             "src_ip":"192.0.2.11","src_port":1,"dst_ip":"198.51.100.1","dst_port":22,"protocol":"TCP",\
             "action":"ALLOW","rule_id":7,"bytes_sent":0,"bytes_received":0,"username":"alice",\
             "message":"Admin login"}
+            """;
+    // Audit records whose 'event' wraps 'properties', which holds most of its fields: a chain of two.
+    private static final String CHAINED_AUDIT = """
+            {"Time":"2026-12-07T01:00:00Z","Op":"Read","event":{"Workload":"Exchange","Site":"A",\
+            "properties":{"ApplicationId":"app1","User":{"Id":"u1"},"Client":"OWA","Result":"Ok","Agent":"x"}}}
+            {"Time":"2026-12-07T01:00:01Z","Op":"Write","event":{"Workload":"SharePoint","Site":"B",\
+            "properties":{"ApplicationId":"app2","User":{"Id":"u2"},"Client":"Web","Result":"Ok","Agent":"y"}}}
             """;
     /// Audit records (synthetic) whose `event` object wraps each workload's own fields.
     static final String WRAPPED_AUDIT = """
@@ -157,10 +165,12 @@ class TestDraftMapping extends DraftFixtures {
     @Test
     void anObjectHoldingMostOfTheRecordsFieldsIsACandidateWrapper() {
         assertThat(wrappedDraft(List.of()).get(DraftMapping.WRAPPER_CANDIDATE)).isEqualTo(Map.of(
-                "object", "event", "holds", 9, "fields", 14, "examples", List.of(
-                        Map.of("field", "event.Item.Attachments", "below", "ItemAttachments", "whole",
-                                "eventItemAttachments"),
-                        Map.of("field", "event.MailboxOwnerUPN", "below", "MailboxOwnerUPN", "whole",
+                "object", "event", "holds", 9, "fields", 14, "chain", List.of("event"), "chain_holds", List.of(9),
+                "examples", List.of(
+                        Map.of("field", "event.Item.Attachments", "names", List.of("ItemAttachments",
+                                "eventItemAttachments"), "below", "ItemAttachments", "whole", "eventItemAttachments"),
+                        Map.of("field", "event.MailboxOwnerUPN", "names", List.of("MailboxOwnerUPN",
+                                "eventMailboxOwnerUPN"), "below", "MailboxOwnerUPN", "whole",
                                 "eventMailboxOwnerUPN"))));
         assertThat(notes(wrappedDraft(List.of()))).noneMatch(note -> note.contains("wrapper_fields"));
         // An object holding a few of many fields isn't.
@@ -168,6 +178,65 @@ class TestDraftMapping extends DraftFixtures {
                 {"time":"2026-12-07T01:00:00Z","host":"h1","user":"ann","action":"read","bytes":"10",\
                 "geo":{"country":"AU","city":"Canberra"}}
                 """), "App")).doesNotContainKey(DraftMapping.WRAPPER_CANDIDATE);
+    }
+
+    // Decided by the user 2026-12-07: wrappers form a chain, each inside the one before, put to the user as one
+    // proposal. 'properties' holds most of the fields in 'event', so it joins; 'User' holds few of those in
+    // 'properties', so it doesn't.
+    @Test
+    void aChainOfWrappersIsFoundEachInsideTheOneBefore() {
+        final Map<String, Object> candidate = JsonValues.mapOrEmpty(wrappedDraft(CHAINED_AUDIT, List.of())
+                .get(DraftMapping.WRAPPER_CANDIDATE));
+
+        assertThat(candidate).containsEntry("object", "event").containsEntry("fields", 9)
+                .containsEntry("chain", List.of("event", "event.properties"))
+                .containsEntry("chain_holds", List.of(7, 5));
+        // One example nested below the innermost first, so the user sees inner objects keep their names; then one
+        // directly in it, and one directly in the outermost. Each named with each choice, then as now.
+        assertThat(JsonValues.maps(candidate.get("examples"))).extracting(example -> example.get("field"),
+                example -> example.get("names")).containsExactly(
+                tuple("event.properties.User.Id", List.of("UserId", "propertiesUserId", "eventPropertiesUserId")),
+                tuple("event.properties.ApplicationId", List.of("ApplicationId", "propertiesApplicationId",
+                        "eventPropertiesApplicationId")),
+                tuple("event.Workload", List.of("Workload", "Workload", "eventWorkload")));
+    }
+
+    // A wrapper inside a wrapper: its keys named from below the innermost given.
+    @Test
+    void aNestedWrapperNamesItsKeysFromBelowTheInnermost() {
+        assertThat(dataNamesByField(mappingOf(wrappedDraft(CHAINED_AUDIT, List.of("event", "event.properties")))))
+                .containsEntry("event.properties.ApplicationId", Set.of("ApplicationId"))
+                .containsEntry("event.properties.Agent", Set.of("Agent"))
+                .containsEntry("event.Workload", Set.of("Workload"));
+        assertThat(dataNamesByField(mappingOf(wrappedDraft(CHAINED_AUDIT, List.of("event")))))
+                .containsEntry("event.properties.ApplicationId", Set.of("propertiesApplicationId"))
+                .containsEntry("event.properties.Agent", Set.of("propertiesAgent"));
+    }
+
+    // The chain stops at 3 objects, however deep the objects holding most of the fields go.
+    @Test
+    void theChainStopsAtThree() {
+        final String deep = """
+                {"Time":"2026-12-07T01:00:00Z","a":{"b":{"c":{"d":{"One":"1","Two":"2","Three":"3"}}}}}
+                {"Time":"2026-12-07T01:00:01Z","a":{"b":{"c":{"d":{"One":"4","Two":"5","Three":"6"}}}}}
+                """;
+        assertThat(JsonValues.mapOrEmpty(wrappedDraft(deep, List.of()).get(DraftMapping.WRAPPER_CANDIDATE)))
+                .containsEntry("chain", List.of("a", "a.b", "a.b.c"));
+    }
+
+    // Below a field holding JSON text the keys are named from below it already: the chain starts inside it.
+    @Test
+    void aChainStartsBelowAFieldHoldingJsonText() {
+        final String held = """
+                {"time":"2026-12-07T01:00:00Z","message":"{\\"event\\":{\\"user\\":\\"ann\\",\\"op\\":\\"read\\",\
+                \\"ip\\":\\"1\\"},\\"x\\":\\"1\\"}"}
+                {"time":"2026-12-07T01:00:01Z","message":"{\\"event\\":{\\"user\\":\\"bob\\",\\"op\\":\\"read\\",\
+                \\"ip\\":\\"2\\"},\\"x\\":\\"2\\"}"}
+                """;
+        final Map<String, Object> draft = wrappedDraft(held, List.of());
+        assertThat(JsonValues.strings(mappingOf(draft).get("json_fields"))).contains("message");
+        assertThat(JsonValues.mapOrEmpty(draft.get(DraftMapping.WRAPPER_CANDIDATE)))
+                .containsEntry("chain", List.of("message.event"));
     }
 
     // A wrapper the build kept that the records hold no object of (the sample changed) is left out.

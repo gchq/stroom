@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /// Why a table the user was shown is shown again, as it is, before its confirmation form: the confirming call
 /// started longer after the table was shown than its form may follow it. Said in the result (decided with the user
@@ -25,12 +26,33 @@ import java.util.List;
 /// table shown again and again for forms not round-tripping in its client).
 final class ShownAgain {
 
+    /// How long a table shown stays in view for the form that follows it: past it, the table is shown again first.
+    static final long SHOWN_FRESH_MS = 90_000;
+
     private static final long MS_A_SECOND = 1_000L;
     private static final long SECONDS_A_MINUTE = 60L;
     private static final long SECONDS_AN_HOUR = 3_600L;
 
     private ShownAgain() {
         // Static methods only.
+    }
+
+    /// @param shownAtMs When the table was shown, in epoch milliseconds (stamped just before its result returned).
+    /// @param startedMs When the call that would ask the form started, before its own work.
+    /// @return True if the table was shown within [#SHOWN_FRESH_MS] of the call's start, however long its work takes.
+    static boolean fresh(final long shownAtMs, final long startedMs) {
+        return startedMs - shownAtMs <= SHOWN_FRESH_MS;
+    }
+
+    /// @param shownAtMs When the table was shown, in epoch milliseconds.
+    /// @param startedMs When the call that would ask the form started.
+    /// @return How long before the call's start the table was shown, where that was longer ago than
+    /// [#SHOWN_FRESH_MS]; else empty.
+    static Optional<Long> late(final long shownAtMs, final long startedMs) {
+        final long elapsed = startedMs - shownAtMs;
+        return elapsed > SHOWN_FRESH_MS
+                ? Optional.of(elapsed)
+                : Optional.empty();
     }
 
     /// @param elapsedMs   The time from the table's showing to the confirming call's start, in milliseconds.

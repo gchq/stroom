@@ -154,6 +154,8 @@ final class TranslationWorld {
     /// The session the calls are made in: another stands for a new session of the same user (its own workspace,
     /// the same user's workspace).
     String sessionId = "mcp-session-1";
+    /// The kind of session the calls are made in: a chat in Stroom (its id a number) or an MCP client's.
+    ToolSession.Kind sessionKind = ToolSession.Kind.MCP;
     /// False for a session with no user's workspace (e.g. a chat in Stroom).
     boolean userWorkspace = true;
     /// The clock build_translation_xslt's sample check reads (when it starts, so a test can tell).
@@ -223,8 +225,10 @@ final class TranslationWorld {
     /// @return The context of a call from an MCP client, with a workspace, that shows forms only when [#forms]
     /// is set (answering each from [#answers], by the start of its question).
     ToolCallContext context() {
-        return ToolCallContext.builder(new ToolSession(ToolSession.Kind.MCP, sessionId,
-                        new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
+        return ToolCallContext.builder(new ToolSession(sessionKind, sessionId,
+                        sessionKind == ToolSession.Kind.CHAT
+                                ? new ToolCaller(ToolCaller.Kind.STROOM_AI_CHAT, "Stroom AI")
+                                : new ToolCaller(ToolCaller.Kind.EXTERNAL_CLIENT, "A test client")))
                 .userQuestions(new UserQuestions() {
                     @Override
                     public boolean canAsk() {

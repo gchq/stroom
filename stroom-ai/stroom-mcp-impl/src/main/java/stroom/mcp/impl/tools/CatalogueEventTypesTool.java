@@ -222,7 +222,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // until the set is confirmed: the amended event types are worth a look when it is shown again.
     private static final String CHANGES = "changes";
     // How long a shown set stays in view for its form: past it, the set is shown again before the form.
-    private static final long SHOWN_FRESH_MS = 90_000;
+    private static final long SHOWN_FRESH_MS = ShownAgain.SHOWN_FRESH_MS;
     // The most of the build's own sample streams named in the refusal to catalogue before a survey.
     private static final int MOST_SURVEY_STREAMS = 20;
     private static final String LISTING_FOLDER = "/outputs/catalogue/";
@@ -2314,7 +2314,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             return true;
         }
         final Object at = mark.get(AT);
-        return at instanceof final Number when && calling.startedMs() - when.longValue() <= SHOWN_FRESH_MS;
+        return at instanceof final Number when && ShownAgain.fresh(when.longValue(), calling.startedMs());
     }
 
     // How long before this call's start the same set was shown, where that was longer ago than its form may follow
@@ -2326,10 +2326,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (mark == null || !digest.equals(mark.get(DIGEST)) || !(mark.get(AT) instanceof final Number when)) {
             return Optional.empty();
         }
-        final long elapsed = calling.startedMs() - when.longValue();
-        return elapsed > SHOWN_FRESH_MS
-                ? Optional.of(elapsed)
-                : Optional.empty();
+        return ShownAgain.late(when.longValue(), calling.startedMs());
     }
 
     // Whether Stroom AI's chat shows a table itself.

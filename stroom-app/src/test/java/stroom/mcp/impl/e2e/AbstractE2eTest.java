@@ -149,6 +149,8 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
     static final int MOST_ROUNDS = 40;
     // create_index_doc's refusal of a plan the user hasn't confirmed, and the next call it gives.
     private static final String CREATE_INDEX_DOC = "create_index_doc";
+    // draft_translation_mapping, whose wrapper table is shown before its form ([#json]).
+    private static final String DRAFT_TRANSLATION_MAPPING = "draft_translation_mapping";
     private static final String UNCONFIRMED = "Not created: the user hasn't confirmed the index plan";
     private static final Pattern NEXT_CALL = Pattern.compile("next (\\{.*\\})\\. Once they accept it");
 
@@ -276,7 +278,13 @@ abstract class AbstractE2eTest extends AbstractAiIntegrationTest {
                 confirmPlan(text);
             }
         }
-        return client.json(tool, arguments);
+        final Map<String, Object> answer = client.json(tool, arguments);
+        if (DRAFT_TRANSLATION_MAPPING.equals(tool) && "needs_showing".equals(answer.get("status"))) {
+            // The wrapper table shown first (decided by the user 2026-12-07); its form follows on the call after,
+            // made with the same arguments as an agent following the hint makes it.
+            return client.json(tool, arguments);
+        }
+        return answer;
     }
 
     /// The index plan confirmed as an agent following create_index_doc's refusal does (decided by the user,

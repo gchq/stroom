@@ -274,6 +274,9 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     }
 
     private ToolResult draft(final ToolCall call, final ToolCallContext context) {
+        // When the call started, before its own work: a table shown within ShownAgain.SHOWN_FRESH_MS of it is in view
+        // for its form.
+        final long startedMs = System.currentTimeMillis();
         final Object given = ToolArgs.raw(call, SAMPLES_ARG);
         final List<Long> streamIds = StartOnboardingTool.streamIds(call, STREAM_IDS_ARG);
         final String build = stringArg(call, BUILD_ARG);
@@ -373,17 +376,26 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         all.putAll(answered);
         final Set<String> wrappersAnswered = new LinkedHashSet<>(keptWrappers.keySet());
         wrappersAnswered.addAll(wrappers);
-        final Optional<Map.Entry<String, Boolean>> wrapperAnswer = WrapperChoice.ask(call, context, consent, NAME,
-                build == null
-                        ? null
-                        : buildRecords.get(), build, first, wrappersAnswered);
-        wrapperAnswer.ifPresent(answer -> {
-            wrappersAnswered.add(answer.getKey());
-            if (answer.getValue()) {
-                wrappers.add(answer.getKey());
+        final BuildRecords records = build == null
+                ? null
+                : buildRecords.get();
+        // The table of the wrapper chain's keys named with each choice is shown in the chat first, the draft
+        // stopping there (its Data names depend on the answer); the next call asks the form (decided by the user
+        // 2026-12-07).
+        final Optional<Map<String, Object>> wrapperTable = WrapperChoice.showing(call, context, NAME, records, build,
+                first, wrappersAnswered, startedMs);
+        if (wrapperTable.isPresent()) {
+            return JsonResults.of(wrapperTable.get());
+        }
+        final Optional<Map<String, Boolean>> wrapperAnswer = WrapperChoice.ask(call, context, consent, NAME,
+                records, build, first, wrappersAnswered);
+        wrapperAnswer.ifPresent(answer -> answer.forEach((object, wraps) -> {
+            wrappersAnswered.add(object);
+            if (wraps) {
+                wrappers.add(object);
             }
-        });
-        final boolean wrapped = wrapperAnswer.map(Map.Entry::getValue).orElse(false);
+        }));
+        final boolean wrapped = wrapperAnswer.map(answer -> answer.containsValue(true)).orElse(false);
         final Map<String, Object> result = answered.isEmpty() && !wrapped
                 ? first
                 : drafted(samples, call, draftName, system.environment(), ChangeSides.withSides(sourceNotes, all),

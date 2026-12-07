@@ -114,8 +114,10 @@ public final class DraftMapping {
     private static final int MIN_ID_RECORDS = 3;
     // The most passes over JSON and XML held in each other.
     private static final int MAX_HELD_PASSES = 4;
-    // The fewest fields a top-level JSON object holds for the draft to ask if it is a wrapper (wrapper_fields).
+    // The fewest fields a JSON object holds for the draft to ask if it is a wrapper (wrapper_fields).
     private static final int MIN_WRAPPED_FIELDS = 3;
+    // The most wrappers in a chain of them, one inside another (decided by the user 2026-12-07).
+    private static final int MAX_WRAPPER_LEVELS = 3;
     // The records a naming field's values must each be in one of, a value a record, for it to read as an
     // identifier rather than kinds.
     private static final int EACH_ONCE_RECORDS = 5;
@@ -139,9 +141,11 @@ public final class DraftMapping {
     /// order) and an example item,
     /// for the draft's tool to ask the user which key holds the value before the change.
     public static final String CHANGE_LISTS = "change_lists";
-    /// The draft result's top-level JSON object that may only wrap the source's own fields, for the user to say
-    /// (decided by the user 2026-12-07): `object`, `holds` (its fields), `fields` (the records'), and `examples` (up
-    /// to two of its keys: `field`, its Name `below` the object, and its Name with the object, `whole`).
+    /// The draft result's chain of JSON objects that may only wrap the source's own fields, each inside the one
+    /// before, for the user to say (decided by the user 2026-12-07): `chain` (the objects' paths, outermost first),
+    /// `chain_holds` (the fields each holds), `object` and `holds` (the outermost's), `fields` (the records'), and
+    /// `examples` (a few keys: `field`, `names` (its Name with each choice, the whole chain left out first, then all
+    /// but the innermost, and so on, its Name as now last), `below` (the first) and `whole` (the last)).
     public static final String WRAPPER_CANDIDATE = "wrapper_candidate";
     /// The key a drafted time entry carries while its time is one of several the agent must choose from: the
     /// fields, the one drafted first. build_translation_xslt refuses the mapping until it is removed.
@@ -1603,43 +1607,103 @@ public final class DraftMapping {
             }
         }
 
-        // One top-level JSON object (not JSON text) holding at least 3 and over half of the records' fields may only
-        // wrap the source's own: said, for the user to answer (decided by the user 2026-12-07), never marked here.
+        // A chain of JSON objects, each inside the one before, that may only wrap the source's own fields: said, for
+        // the user to answer (decided by the user 2026-12-07), never marked here. From the records' top (below a
+        // field holding JSON text, whose keys are named from below it already), the object holding at least 3 and
+        // over half of the level's fields joins the chain, and the next level is inside it; up to 3.
         private void wrapperCandidate() {
             if (!wrapperFields.isEmpty() || !"json".equals(mapping.get("input"))) {
                 return;
             }
-            final Map<String, Integer> below = new LinkedHashMap<>();
-            for (final String name : names) {
-                final List<String> keys = JsonFieldNames.keys(name);
-                if (keys.size() > 1) {
-                    below.merge(JsonFieldNames.of(keys.subList(0, 1)), 1, Integer::sum);
+            final List<String> heldJson = JsonValues.strings(mapping.get("json_fields"));
+            final List<String> chain = new ArrayList<>();
+            final List<Integer> holds = new ArrayList<>();
+            String at = "";
+            List<String> level = names;
+            // Each pass goes a level down, so the loop ends; held JSON stepped into isn't a wrapper of the chain.
+            while (chain.size() < MAX_WRAPPER_LEVELS) {
+                final Optional<Map.Entry<String, Integer>> found = mostHeld(at, level, heldJson);
+                if (found.isEmpty()) {
+                    break;
+                }
+                final String object = found.get().getKey();
+                level = level.stream().filter(name -> JsonFieldNames.below(object, name) != null).toList();
+                at = object;
+                if (!heldJson.contains(object)) {
+                    chain.add(object);
+                    holds.add(found.get().getValue());
                 }
             }
-            final List<String> heldJson = JsonValues.strings(mapping.get("json_fields"));
-            below.entrySet().stream()
-                    .filter(entry -> !names.contains(entry.getKey()) && !heldJson.contains(entry.getKey()))
-                    .max(Map.Entry.comparingByValue())
-                    .filter(entry -> entry.getValue() >= MIN_WRAPPED_FIELDS && entry.getValue() * 2 > names.size())
-                    .ifPresent(entry -> wrapperCandidate = candidate(entry.getKey(), entry.getValue()));
+            if (!chain.isEmpty()) {
+                wrapperCandidate = candidate(chain, holds);
+            }
         }
 
-        // The object that may be a wrapper: its share of the fields, and two of its keys named both ways (one nested
-        // below it first, where it has one).
-        private Map<String, Object> candidate(final String object, final int holds) {
+        // The object at a level (below `at`, "" for the top) holding at least 3 and over half of the level's fields:
+        // an object of the records (no value of its own), or a field holding JSON text.
+        private Optional<Map.Entry<String, Integer>> mostHeld(final String at,
+                                                              final List<String> level,
+                                                              final List<String> heldJson) {
+            final List<String> atKeys = at.isEmpty()
+                    ? List.of()
+                    : JsonFieldNames.keys(at);
+            final Map<String, Integer> below = new LinkedHashMap<>();
+            for (final String name : level) {
+                final List<String> keys = JsonFieldNames.keys(at.isEmpty()
+                        ? name
+                        : JsonFieldNames.below(at, name));
+                if (keys.size() > 1) {
+                    final List<String> path = new ArrayList<>(atKeys);
+                    path.add(keys.getFirst());
+                    below.merge(JsonFieldNames.of(path), 1, Integer::sum);
+                }
+            }
+            return below.entrySet().stream()
+                    .filter(entry -> heldJson.contains(entry.getKey()) || !names.contains(entry.getKey()))
+                    .max(Map.Entry.comparingByValue())
+                    .filter(entry -> entry.getValue() >= MIN_WRAPPED_FIELDS && entry.getValue() * 2 > level.size());
+        }
+
+        // The chain that may be wrappers: each one's share of the fields, and a few keys named with each choice (one
+        // nested below the innermost first, so the user sees inner objects keep their names).
+        private Map<String, Object> candidate(final List<String> chain, final List<Integer> holds) {
             final DataNaming naming = DataNaming.of(mapping);
-            final DataNaming wrapped = new DataNaming(naming.jsonInput(), naming.jsonFields(), naming.xmlFields(),
-                    List.of(object), naming.join());
-            final List<String> keys = names.stream().filter(name -> JsonFieldNames.below(object, name) != null)
-                    .toList();
+            final List<DataNaming> choices = new ArrayList<>();
+            for (int wrapped = chain.size(); wrapped >= 0; wrapped--) {
+                choices.add(new DataNaming(naming.jsonInput(), naming.jsonFields(), naming.xmlFields(),
+                        chain.subList(0, wrapped), naming.join()));
+            }
+            final String outermost = chain.getFirst();
+            final String innermost = chain.getLast();
             final List<String> picked = new ArrayList<>();
-            keys.stream().filter(name -> JsonFieldNames.keys(name).size() > 2).findFirst().ifPresent(picked::add);
-            keys.stream().filter(name -> !picked.contains(name)).limit(2 - picked.size()).forEach(picked::add);
+            names.stream().filter(name -> JsonFieldNames.below(innermost, name) != null
+                                          && JsonFieldNames.keys(JsonFieldNames.below(innermost, name)).size() > 1)
+                    .findFirst().ifPresent(picked::add);
+            names.stream().filter(name -> JsonFieldNames.below(innermost, name) != null && !picked.contains(name))
+                    .findFirst().ifPresent(picked::add);
+            names.stream().filter(name -> JsonFieldNames.below(outermost, name) != null && !picked.contains(name)
+                                          && (chain.size() == 1 || JsonFieldNames.below(chain.get(1), name) == null))
+                    .limit(Math.max(0, examplesShown(chain) - picked.size()))
+                    .forEach(picked::add);
             final List<Map<String, Object>> examples = picked.stream()
-                    .map(field -> dict("field", field, "below", DataNames.itemName(field, wrapped), "whole",
-                            DataNames.itemName(field, naming)))
+                    .limit(examplesShown(chain))
+                    .map(field -> {
+                        final List<String> named = choices.stream()
+                                .map(choice -> DataNames.itemName(field, choice))
+                                .toList();
+                        return dict("field", field, "names", named, "below", named.getFirst(), "whole",
+                                named.getLast());
+                    })
                     .toList();
-            return dict("object", object, "holds", holds, "fields", names.size(), "examples", examples);
+            return dict("object", outermost, "holds", holds.getFirst(), "fields", names.size(), "chain",
+                    List.copyOf(chain), "chain_holds", List.copyOf(holds), "examples", examples);
+        }
+
+        // Two keys for one object; three for a chain, one directly inside the outermost among them.
+        private static int examplesShown(final List<String> chain) {
+            return chain.size() == 1
+                    ? 2
+                    : 3;
         }
 
         // Records whose lines after the first (a stack trace) are kept as the continuation: the exception its first

@@ -8250,9 +8250,22 @@ holding JSON as text (`event.Item.Attachments` is `ItemAttachments` for TitleCas
 `eventItemAttachments` on a clash), the innermost of a wrapper and a `json_fields` holder winning; every other object
 keeps the whole path. Naming only, the keys read as any other key. The user marks one, not the model: where one
 top-level object (not JSON text) holds at least 3 and over half of the records' fields (`wrapper_candidate` in the
-draft), the draft asks in a form (`WrapperChoice`): "'event' holds N of the records' M fields. Does it only wrap the
-source's own fields? If so, its keys' Data are named from below it: <two keys named both ways>. The names become the
-index's field names, so they are hard to change after promotion." (Yes, recommended / No). The answer is kept with
+draft), the draft looks for a chain of them, each inside the one before (from the top, or just inside a field holding JSON
+text; at each level the object holding at least 3 and over half of the level's fields; up to 3: e.g. `event`, then
+`event.properties`), and shows a table in the chat first (`WrapperChoice`, decided by the user 2026-12-07):
+`status: needs_showing` and a `table` of a few keys named with each choice (one object: Field / Data element name if
+'event' only wraps / Name if it doesn't; a chain: Field / Without 'event' and 'properties' / Without 'event' only / As
+now), the draft stopping there (no mapping: its Data names depend on the answer). The next call with the same
+arguments asks one form: for one object, "The field 'event' contains N of the records' M fields. If 'event' only wraps
+the source's own fields, its fields' Data elements are named without 'event', as in the table above. These names are
+also the index's field names, so they are hard to change once the feed is promoted.", prompt "Does the field 'event'
+only wrap the source's own fields?" ("Yes, name them without 'event'" / "No, keep 'event' in their names"); for a
+chain, prompt "Which of these only wrap the source's own fields?" ("'event' and 'properties'" / "'event' only" /
+"Neither"), the wrapper_fields being the chosen outer part of the chain (`event` and `event.properties` name
+`event.properties.ApplicationId` `ApplicationId`; `event` alone `propertiesApplicationId`). The form follows a call
+starting within 90 s of the table being shown (or the call that asked it, made again with the answer); later, the
+table is shown again, saying why. Without forms, the note names the chain and the choices, and the agent sends the
+chosen ones, outermost first, as `wrapper_fields` in `changes=`. The answer is kept with
 the build (`BuildRecords.rememberDraftChoice`, `wrapper_fields`), so a redraft doesn't ask again, not even one with
 `user_changed=true` (that is for system_name, environment and long_values; 2026-12-07, chat 214). Yes drafts again with the object in `wrapper_fields`. Without forms or a build, a note tells the agent to
 ask the user and, on a yes, to send `wrapper_fields` with `changes=`, which renames the Data the draft named (a

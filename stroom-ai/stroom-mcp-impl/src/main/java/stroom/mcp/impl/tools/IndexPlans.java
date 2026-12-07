@@ -62,7 +62,7 @@ class IndexPlans {
     /// How long a plan shown stays in view for its confirmation form: past it, the whole table is shown again right
     /// before the form, as catalogue_event_types does a set (seen there in chat 169: a form asking about a table far
     /// up the chat).
-    static final long SHOWN_FRESH_MS = 90_000;
+    static final long SHOWN_FRESH_MS = ShownAgain.SHOWN_FRESH_MS;
 
     private final IndexingMemory memory;
     private final KeptMappings keptMappings;
@@ -691,7 +691,7 @@ class IndexPlans {
             return false;
         }
         return (callId != null && callId.equals(shown.get().askedBy()))
-               || memory.nowMs() - shown.get().atMs() <= SHOWN_FRESH_MS;
+               || ShownAgain.fresh(shown.get().atMs(), memory.nowMs());
     }
 
     /// @param plan The plan.
@@ -703,10 +703,7 @@ class IndexPlans {
         if (shown.isEmpty() || !shown.get().rows().equals(rows(plan))) {
             return Optional.empty();
         }
-        final long elapsed = memory.nowMs() - shown.get().atMs();
-        return elapsed > SHOWN_FRESH_MS
-                ? Optional.of(elapsed)
-                : Optional.empty();
+        return ShownAgain.late(shown.get().atMs(), memory.nowMs());
     }
 
     /// The whole table shown again (before the confirmation form), remembered as shown now.

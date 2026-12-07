@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
@@ -71,6 +72,23 @@ class TestDraftTranslationMappingTool {
             "UserId":"cat@example.com","event":{"MailboxOwnerUPN":"cat@example.com","LogonType":"1",\
             "Item":{"Attachments":"","Subject":"Re"},"ClientInfoString":"Client=REST"}}
             """;
+
+    // Audit records whose 'event' wraps 'properties', which holds most of its fields: a chain of two.
+    private static final String CHAINED_AUDIT = """
+            {"Time":"2026-12-07T01:00:00Z","Op":"Read","event":{"Workload":"Exchange","Site":"A",\
+            "properties":{"ApplicationId":"app1","User":{"Id":"u1"},"Client":"OWA","Result":"Ok","Agent":"x"}}}
+            {"Time":"2026-12-07T01:00:01Z","Op":"Write","event":{"Workload":"SharePoint","Site":"B",\
+            "properties":{"ApplicationId":"app2","User":{"Id":"u2"},"Client":"Web","Result":"Ok","Agent":"y"}}}
+            """;
+    // The wrapper form's message's start, and the table shown before it.
+    private static final String WRAPPER_MESSAGE = "The field 'event' contains";
+    private static final String WRAPPER_TABLE = """
+            Data element names for the fields inside 'event':
+
+            | Field | Data element name if 'event' only wraps | Name if it doesn't |
+            |---|---|---|
+            | event.Item.Attachments | ItemAttachments | eventItemAttachments |
+            | event.MailboxOwnerUPN | MailboxOwnerUPN | eventMailboxOwnerUPN |""";
 
     private final TranslationWorld world = new TranslationWorld();
     private final DraftTranslationMappingTool tool = world.draftTool();
@@ -301,23 +319,41 @@ class TestDraftTranslationMappingTool {
     }
 
     // Chat 212 (2026-12-07): whether an object only wraps the source's own fields is the user's to say, in the
-    // draft's form (decided by the user 2026-12-07); the answer is kept with the build, so a redraft doesn't ask again,
-    // not even one with user_changed.
+    // draft's form (decided by the user 2026-12-07): a table of its keys named both ways is shown in the chat first,
+    // the draft stopping there, and the next call asks the form. The answer is kept with the build, so a redraft
+    // doesn't ask again, not even one with user_changed.
     @Test
-    void theUserSaysInAFormWhetherAnObjectOnlyWrapsAndTheBuildKeepsTheAnswer() {
+    void theTableIsShownFirstThenTheFormAsksAndTheBuildKeepsTheAnswer() {
         Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
                 Map.of("stream 7", WRAPPED_AUDIT), List.of()));
         world.world.folder("System/" + BuildWorld.WORKSPACE + "/audit");
         world.forms = true;
-        world.answers.put("'event' holds", WrapperChoice.YES);
+        world.answers.put(WRAPPER_MESSAGE, WrapperChoice.yes("event"));
+
+        final Map<String, Object> shown = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+
+        assertThat(shown).containsEntry("status", "needs_showing").doesNotContainKey("mapping");
+        assertThat(String.valueOf(shown.get("table"))).isEqualTo(WRAPPER_TABLE);
+        assertThat(String.valueOf(shown.get("hint")))
+                .startsWith("Show the table to the user in your reply, as it is, whole")
+                .contains("call draft_translation_mapping again with the same arguments: a short form asks the user "
+                          + "whether 'event' only wraps the source's own fields. The draft stops here");
+        assertThat(world.asked).noneMatch(question -> question.startsWith(WRAPPER_MESSAGE));
 
         final Map<String, Object> marked = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
 
-        assertThat(marked).doesNotContainKey("error");
-        assertThat(world.asked).filteredOn(question -> question.startsWith("'event' holds")).singleElement()
-                .asString().contains("Does it only wrap the source's own fields?",
-                        "event.Item.Attachments as ItemAttachments rather than eventItemAttachments",
-                        "hard to change after promotion");
+        assertThat(marked).doesNotContainKey("error").doesNotContainEntry("status", "needs_showing");
+        assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).singleElement()
+                .isEqualTo("The field 'event' contains 9 of the records' 14 fields. If 'event' only wraps the source's "
+                           + "own fields, its fields' Data elements are named without 'event', as in the table "
+                           + "above. These names are also the index's field names, so they are hard to change once "
+                           + "the feed is promoted.");
+        // Decided by the user 2026-12-07: the answer's heading is a short prompt, not the message cut off.
+        final Map<?, ?> choice = wrapperChoice();
+        assertThat(choice.get("title")).isEqualTo("Does the field 'event' only wrap the source's own fields?");
+        assertThat(String.valueOf(choice.get("title"))).doesNotEndWith("…");
+        assertThat(JsonValues.strings(choice.get("enum"))).containsExactly("Yes, name them without 'event'",
+                "No, keep 'event' in their names");
         assertThat(JsonValues.strings(((Map<?, ?>) marked.get("mapping")).get("wrapper_fields")))
                 .containsExactly("event");
         assertThat(String.valueOf(marked.get("mapping"))).contains("data_name=ItemAttachments")
@@ -325,7 +361,8 @@ class TestDraftTranslationMappingTool {
 
         world.asked.clear();
         final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
-        assertThat(world.asked).noneMatch(question -> question.startsWith("'event' holds"));
+        assertThat(again).doesNotContainEntry("status", "needs_showing");
+        assertThat(world.asked).noneMatch(question -> question.startsWith(WRAPPER_MESSAGE));
         assertThat(String.valueOf(again.get("mapping"))).contains("wrapper_fields=[event]",
                 "data_name=ItemAttachments");
 
@@ -334,9 +371,145 @@ class TestDraftTranslationMappingTool {
         world.asked.clear();
         final Map<String, Object> renamed = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
                 "system_name", "Acme", "user_changed", true));
-        assertThat(world.asked).noneMatch(question -> question.startsWith("'event' holds"));
+        assertThat(renamed).doesNotContainEntry("status", "needs_showing");
+        assertThat(world.asked).noneMatch(question -> question.startsWith(WRAPPER_MESSAGE));
         assertThat(String.valueOf(renamed.get("mapping"))).contains("wrapper_fields=[event]",
                 "data_name=ItemAttachments");
+    }
+
+    // A call starting more than 90 s after the table was shown shows it again, saying why, before the form; no
+    // fallback (as catalogue_event_types' sets are, decided with the user 2026-12-07).
+    @Test
+    void aLateCallShowsTheTableAgainSayingWhy() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", WRAPPED_AUDIT), List.of()));
+        world.world.folder("System/" + BuildWorld.WORKSPACE + "/audit");
+        world.forms = true;
+        world.answers.put(WRAPPER_MESSAGE, WrapperChoice.yes("event"));
+        assertThat(world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit")))
+                .containsEntry("status", "needs_showing");
+        final Map<String, Object> mark = new LinkedHashMap<>(JsonValues.mapOrEmpty(
+                world.world.records().draftChoice("audit", WrapperChoice.SHOWN).orElseThrow()));
+        mark.put("at", System.currentTimeMillis() - 250_000);
+        world.world.records().rememberDraftChoice("audit", WrapperChoice.SHOWN, mark);
+
+        final Map<String, Object> late = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+
+        assertThat(late).containsEntry("status", "needs_showing").containsEntry("table", WRAPPER_TABLE);
+        assertThat(String.valueOf(late.get("hint"))).startsWith("Shown again: 4 min 10 s passed since it was shown, "
+                                                                 + "more than 90 s; show it and call "
+                                                                 + "draft_translation_mapping again with the same "
+                                                                 + "arguments straight after, in the same turn. ");
+        assertThat(world.asked).noneMatch(question -> question.startsWith(WRAPPER_MESSAGE));
+
+        // Shown again just now: the form follows.
+        final Map<String, Object> marked = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+        assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).hasSize(1);
+        assertThat(String.valueOf(marked.get("mapping"))).contains("wrapper_fields=[event]");
+    }
+
+    // In Stroom AI's chat the chat shows the table itself: the hint says not to repeat it, and to call again.
+    @Test
+    void inStroomsChatTheChatShowsTheTable() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", WRAPPED_AUDIT), List.of()));
+        world.world.folder("System/" + BuildWorld.WORKSPACE + "/audit");
+        world.forms = true;
+        world.sessionKind = ToolSession.Kind.CHAT;
+        world.sessionId = "42";
+        world.answers.put(WRAPPER_MESSAGE, WrapperChoice.no("event"));
+
+        final Map<String, Object> shown = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+
+        assertThat(shown).containsEntry("status", "needs_showing").containsEntry("table", WRAPPER_TABLE);
+        assertThat(String.valueOf(shown.get("hint"))).startsWith("The chat shows the user this table itself, as it "
+                                                                 + "is: don't repeat, restyle or describe it. Now "
+                                                                 + "call draft_translation_mapping again with the "
+                                                                 + "same arguments");
+        assertThat(world.asked).isEmpty();
+
+        final Map<String, Object> kept = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+        assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).hasSize(1);
+        assertThat(String.valueOf(kept.get("mapping"))).doesNotContain("wrapper_fields")
+                .contains("eventItemAttachments");
+    }
+
+    // Decided by the user 2026-12-07: a chain of wrappers is one proposal, one table (a column per choice) and one
+    // form, its choices from the whole chain down to neither; the answer is kept with the build.
+    @Test
+    void aChainOfWrappersIsOneTableAndOneForm() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", CHAINED_AUDIT), List.of()));
+        world.world.folder("System/" + BuildWorld.WORKSPACE + "/audit");
+        world.forms = true;
+        world.answers.put(WRAPPER_MESSAGE, "'event' only");
+
+        final Map<String, Object> shown = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+
+        assertThat(shown).containsEntry("status", "needs_showing").containsEntry("table", """
+                Data element names for the fields inside 'event':
+
+                | Field | Without 'event' and 'properties' | Without 'event' only | As now |
+                |---|---|---|---|
+                | event.properties.User.Id | UserId | propertiesUserId | eventPropertiesUserId |
+                | event.properties.ApplicationId | ApplicationId | propertiesApplicationId | \
+                eventPropertiesApplicationId |
+                | event.Workload | Workload | Workload | eventWorkload |""");
+        assertThat(String.valueOf(shown.get("hint"))).contains("a short form asks the user which of 'event', "
+                                                               + "'properties' only wrap the source's own fields");
+
+        final Map<String, Object> drafted = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit"));
+
+        assertThat(world.asked).filteredOn(question -> question.startsWith(WRAPPER_MESSAGE)).singleElement()
+                .isEqualTo("The field 'event' contains 7 of the records' 9 fields, and 'properties' inside it "
+                           + "contains 5 of them. The fields inside the ones that only wrap the source's own fields "
+                           + "have Data elements named without them, as in the table above. These names are also the "
+                           + "index's field names, so they are hard to change once the feed is promoted.");
+        final Map<?, ?> choice = wrapperChoice();
+        assertThat(choice.get("title")).isEqualTo("Which of these only wrap the source's own fields?");
+        assertThat(JsonValues.strings(choice.get("enum"))).containsExactly("'event' and 'properties'",
+                "'event' only", "Neither");
+        assertThat(JsonValues.strings(((Map<?, ?>) drafted.get("mapping")).get("wrapper_fields")))
+                .containsExactly("event");
+        assertThat(String.valueOf(drafted.get("mapping"))).contains("data_name=propertiesAgent",
+                "data_name=propertiesApplicationId");
+        assertThat(WrapperChoice.kept(world.world.records(), "audit"))
+                .containsExactly(Map.entry("event", true), Map.entry("event.properties", false));
+
+        // Asked once per build: a redraft keeps the answer.
+        world.asked.clear();
+        final Map<String, Object> again = world.call(tool, Map.of("stream_ids", List.of(7), "build", "audit",
+                "user_changed", true, "system_name", "Acme"));
+        assertThat(again).doesNotContainEntry("status", "needs_showing");
+        assertThat(world.asked).noneMatch(question -> question.startsWith(WRAPPER_MESSAGE));
+        assertThat(String.valueOf(again.get("mapping"))).contains("data_name=propertiesAgent");
+    }
+
+    // With no form to ask in, the note names the whole chain, the choices, and how to send the chosen ones.
+    @Test
+    void withNoFormsTheNoteNamesTheWholeChain() {
+        Mockito.when(world.sampleStreamTexts.read(List.of(7L))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 7", CHAINED_AUDIT), List.of()));
+
+        final Map<String, Object> draft = world.call(tool, Map.of("stream_ids", List.of(7)));
+
+        assertThat(JsonValues.strings(draft.get("notes"))).contains("A chain of objects, each inside the one before, "
+                + "holds most of the records' 9 fields: 'event' 7, 'event.properties' 5. Ask the user which of them "
+                + "only wrap the source's own fields: 'event' and 'properties', 'event' only, Neither (one inside "
+                + "wraps only inside those around it). Send the ones they choose, outermost first, as wrapper_fields "
+                + "in changes= (all: ['event', 'event.properties']; none: send nothing), and their keys' Data are "
+                + "named from below the innermost chosen: event.properties.User.Id as UserId ('event' and "
+                + "'properties') or propertiesUserId ('event' only) rather than eventPropertiesUserId; "
+                + "event.properties.ApplicationId as ApplicationId ('event' and 'properties') or "
+                + "propertiesApplicationId ('event' only) rather than eventPropertiesApplicationId; event.Workload "
+                + "as Workload ('event' and 'properties') or Workload ('event' only) rather than eventWorkload.");
+    }
+
+    // The wrapper form's choice field, as the user was shown it.
+    private Map<?, ?> wrapperChoice() {
+        final int wrapperForm = world.asked.stream().map(question -> question.startsWith(WRAPPER_MESSAGE))
+                .toList().indexOf(true);
+        return (Map<?, ?>) ((Map<?, ?>) world.formsShown.get(wrapperForm).get("properties")).get("choice");
     }
 
     // With no form to ask in, the draft's note tells the agent to ask, and to send wrapper_fields with changes=.

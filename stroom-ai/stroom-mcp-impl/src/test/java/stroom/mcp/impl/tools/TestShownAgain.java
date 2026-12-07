@@ -35,6 +35,15 @@ class TestShownAgain {
                 .isEqualTo("Shown again: 4 min 10 s passed since it was shown, more than 90 s. ");
     }
 
+    // The rule every table shown before its form keeps: in view up to 90 s after it was shown, and late after.
+    @Test
+    void aTableIsFreshUpTo90SecondsAndLateAfter() {
+        assertThat(ShownAgain.fresh(1_000L, 91_000L)).isTrue();
+        assertThat(ShownAgain.late(1_000L, 91_000L)).isEmpty();
+        assertThat(ShownAgain.fresh(1_000L, 91_001L)).isFalse();
+        assertThat(ShownAgain.late(1_000L, 251_000L)).contains(250_000L);
+    }
+
     @Test
     void durationsAreReadable() {
         assertThat(ShownAgain.duration(0L)).isEqualTo("0 s");

@@ -33,7 +33,7 @@ import java.util.function.LongSupplier;
 class AnnotationProposals {
 
     /// How long a summary shown stays in view for its form: past it, the summary is shown again first.
-    static final long SHOWN_FRESH_MS = 90_000;
+    static final long SHOWN_FRESH_MS = ShownAgain.SHOWN_FRESH_MS;
     // The most sessions kept; the oldest are dropped past it.
     private static final int SESSIONS_KEPT = 1_000;
     // The most proposals kept a session.
@@ -83,7 +83,7 @@ class AnnotationProposals {
         if (callId != null && callId.equals(mark.askedBy())) {
             return true;
         }
-        return startedMs - mark.shownAt() <= SHOWN_FRESH_MS;
+        return ShownAgain.fresh(mark.shownAt(), startedMs);
     }
 
     /// @param session   The session.
@@ -93,10 +93,9 @@ class AnnotationProposals {
     /// ago than [#SHOWN_FRESH_MS]; else empty (never shown, or shown lately).
     synchronized Optional<Long> shownAgo(final ToolSession session, final String digest, final long startedMs) {
         final Mark mark = marks(session).get(digest);
-        if (mark == null || startedMs - mark.shownAt() <= SHOWN_FRESH_MS) {
-            return Optional.empty();
-        }
-        return Optional.of(startedMs - mark.shownAt());
+        return mark == null
+                ? Optional.empty()
+                : ShownAgain.late(mark.shownAt(), startedMs);
     }
 
     /// Marks the summary's form as asked by a call.
