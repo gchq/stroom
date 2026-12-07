@@ -54,7 +54,11 @@ class AthenaClientFactoryImpl implements AthenaClientFactory {
         return StaticCredentialsProvider.create(credentials(connection.awsKey()));
     }
 
-    // Package-private for testing.
+    /// Makes AWS credentials from a stored access key. Package-private for testing.
+    ///
+    /// @param awsKey The access key, with a session token if it is temporary.
+    /// @return Session credentials if the key has a non-blank session token, otherwise basic
+    /// credentials of the access key ID and secret access key alone.
     static AwsCredentials credentials(final AwsKeySecret awsKey) {
         if (NullSafe.isBlankString(awsKey.getSessionToken())) {
             return AwsBasicCredentials.create(awsKey.getAccessKeyId(), awsKey.getSecretAccessKey());
