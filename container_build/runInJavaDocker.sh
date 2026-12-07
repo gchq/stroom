@@ -375,7 +375,7 @@ docker run \
   --read-only \
   --name "java-build-env" \
   --env "CI=${CI:-}" \
-  --env "SERVICES_LOG_FILE=${SERVICES_LOG_FILE:-}" \
+  --env "SERVICES_LOG_FILE_NAME=${SERVICES_LOG_FILE_NAME:-}" \
   --env "BUILD_VERSION=${BUILD_VERSION:-SNAPSHOT}" \
   --env "DOCKER_USERNAME=${DOCKER_USERNAME}" \
   --env "DOCKER_PASSWORD=${DOCKER_PASSWORD}" \

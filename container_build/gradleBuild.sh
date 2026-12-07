@@ -150,25 +150,26 @@ wait_for_elasticsearch() {
 }
 
 show_services_start_output() {
-  if [[ -n "${SERVICES_LOG_FILE}" ]]; then
-    if [[ -f "${SERVICES_LOG_FILE}" ]]; then
-      echo "${GRP_START}Show logs from async start of stroom-all-dbs and elasticsearch"
+  # ci_build.sh creates the file in the build dir which is the current dir
+  if [[ -n "${SERVICES_LOG_FILE_NAME}" ]]; then
+    if [[ -f "${SERVICES_LOG_FILE_NAME}" ]]; then
+      echo "${GRP_START}Show logs from async start of DB and elasticsearch"
       echo "-------------------------------------------------"
-      cat "${SERVICES_LOG_FILE}"
+      cat "${SERVICES_LOG_FILE_NAME}"
       echo "-------------------------------------------------"
 
-      echo "Deleting ${SERVICES_LOG_FILE}"
+      echo "Deleting ${SERVICES_LOG_FILE_NAME}"
       # Delete it so that the main ci_build.sh script knows it has been successfully
       # output, so it only outputs it when there is a problem starting the services
-      rm "${SERVICES_LOG_FILE}"
+      rm "${SERVICES_LOG_FILE_NAME}"
 
       end_log_group
     else
-      echo "Expecting file ${SERVICES_LOG_FILE} to exist"
+      echo "Expecting file ${SERVICES_LOG_FILE_NAME} to exist"
       exit 1
     fi
   else
-    echo "Expecting SERVICES_LOG_FILE to be set"
+    echo "Expecting SERVICES_LOG_FILE_NAME to be set"
     exit 1
   fi
 }

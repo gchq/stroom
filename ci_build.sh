@@ -167,9 +167,17 @@ start_services() {
 # them to be ready before running the tests. The output goes to a file, which
 # show_services_start_output shows once they have started.
 start_services_in_background() {
-  SERVICES_LOG_FILE="$(mktemp)"
+  SERVICES_LOG_FILE_NAME="start_services.log"
+  SERVICES_LOG_FILE="${BUILD_DIR}/${SERVICES_LOG_FILE_NAME}"
+
+  # Just in case this is run locally and something didn't tidy up
+  if [[ -f "${SERVICES_LOG_FILE}" ]]; then
+    echo "Expecting SERVICES_LOG_FILE (${SERVICES_LOG_FILE} not to exist"
+    exit 1
+  fi
+
   # Export it so runInJavaDocker.sh can get at it
-  export SERVICES_LOG_FILE
+  export SERVICES_LOG_FILE_NAME
   echo -e "Starting containers [$*] in the background"
   # All background output goes into a file rather than console
   start_services "$@" > "${SERVICES_LOG_FILE}" 2>&1 &
@@ -193,6 +201,11 @@ show_services_start_output() {
     echo "-------------------------------------------------"
     cat "${SERVICES_LOG_FILE}"
     echo "-------------------------------------------------"
+
+    # Don't leave it lying around
+    echo "Deleting ${SERVICES_LOG_FILE}"
+    rm "${SERVICES_LOG_FILE}"
+
     echo "::endgroup::"
 
     if [[ ${exit_code} -ne 0 ]]; then
