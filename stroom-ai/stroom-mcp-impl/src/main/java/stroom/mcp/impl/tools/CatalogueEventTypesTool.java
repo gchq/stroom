@@ -1261,7 +1261,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         result.put(HINT, amendmentSent
                 ? "These proposals leave the catalogue as it was. The user's amendments are taken as sent: "
                   + NAME + " confirm=true puts the set to the user again."
-                : proposedHint(recorded, brought, refused, check));
+                : proposedHint(recorded, brought, refused, check, attempt.applied().catalogue()));
         // Never on to the user while any proposal was refused (seen in a PEGA chat, 2026-12-03: four event types
         // refused as not in the catalogue, the next call put the drop rule alone to the user).
         result.put("next", (recorded || amendmentSent) && refused.isEmpty() && !check.refused()
@@ -1527,7 +1527,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static String proposedHint(final boolean recorded,
                                        final List<String> brought,
                                        final List<CatalogueProposals.Refused> refused,
-                                       final CatalogueCheckResult check) {
+                                       final CatalogueCheckResult check,
+                                       final Catalogue checked) {
         final List<String> said = new ArrayList<>();
         if (!brought.isEmpty()) {
             said.add("Nothing recorded: the proposals bring problems (check.problems): " + String.join("; ",
@@ -1544,6 +1545,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                      + "check.overlaps names the record, both TypeIds and the fields whose values tell their other "
                      + "records apart: tighten one with a condition on them (op: change); where an overlap has a "
                      + "fix, add its condition (not: true) to the broader type's ways.");
+            said.addAll(dropRuleOverlaps(checked, check));
         }
         if (check.several().stream().anyMatch(CatalogueCheckResult.Several::blocking)) {
             said.add("An event type of the draft's seed may be several (check.several): split it into event types "
@@ -1733,7 +1735,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : given.withCatchAll(new Catalogue.CatchAll(EventType.PROPOSED, was.allowUnknown(),
                         was.translation()));
         if (check.refused()) {
-            throw new ToolRefusal(notConfirmable(check));
+            throw new ToolRefusal(notConfirmable(catalogue, check));
         }
         if (catchAllSettles(catalogue, check)) {
             final Catalogue settled = caught(catalogue.withCatchAllConfirmedByUser(), check);
@@ -2296,7 +2298,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                + "field or value}], from what you know of the source; stroom://guide/mapping), then confirm again.";
     }
 
-    private static String notConfirmable(final CatalogueCheckResult check) {
+    private static String notConfirmable(final Catalogue catalogue, final CatalogueCheckResult check) {
         final List<String> said = new ArrayList<>();
         check.overlaps().stream().limit(5).forEach(overlap -> said.add("record " + overlap.record() + " is "
                                                                        + "recognised by " + String.join(" and ",
@@ -2312,7 +2314,42 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                              + "one (op: change, one_type_because)"));
         check.problems().stream().limit(5).forEach(problem -> said.add(said(problem)));
         return "Not put to the user: the catalogue can't be confirmed as it is: " + String.join("; ", said) + ". "
-               + "Correct it with proposals (op: change, add or remove), then confirm again.";
+               + "Correct it with proposals (op: change, add or remove), then confirm again." + String.join("",
+                dropRuleOverlaps(catalogue, check).stream().map(one -> " " + one).toList());
+    }
+
+    /// The drop rules that overlap several event types, each said as the one to narrow or remove (decided by the user
+    /// 2026-12-07): one drop rule overlapping many event types is fixed in it, not in each of them.
+    ///
+    /// @param catalogue The catalogue checked.
+    /// @param check     Its check.
+    /// @return A sentence per such drop rule, in the catalogue's order; none where there is none.
+    static List<String> dropRuleOverlaps(final Catalogue catalogue, final CatalogueCheckResult check) {
+        final Map<String, Set<String>> overlapped = new LinkedHashMap<>();
+        final Set<String> drops = new LinkedHashSet<>();
+        catalogue.eventTypes().stream()
+                .filter(EventType::drop)
+                .forEach(type -> drops.add(type.typeId().toLowerCase(Locale.ROOT)));
+        for (final CatalogueCheckResult.Overlap overlap : check.overlaps()) {
+            for (final String one : overlap.typeIds()) {
+                if (!drops.contains(one.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                overlap.typeIds().stream()
+                        .filter(other -> !drops.contains(other.toLowerCase(Locale.ROOT)))
+                        .forEach(other -> overlapped.computeIfAbsent(one, key -> new LinkedHashSet<>()).add(other));
+            }
+        }
+        final List<String> out = new ArrayList<>();
+        overlapped.forEach((drop, types) -> {
+            if (types.size() > 1) {
+                out.add("Drop rule '" + drop + "' overlaps " + types.size() + " event types (" + String.join(", ",
+                        types) + "): it is the one to narrow (add conditions to it, op: change) or remove (op: "
+                        + "remove), in the same call as the event types you add, rather than changing each of "
+                        + "them.");
+            }
+        });
+        return out;
     }
 
     /// The set put to the user next (decided by the user 2026-11-20: at most three sets, never many forms): the

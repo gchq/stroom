@@ -6011,7 +6011,10 @@ again) is checked once, kept with the reading:
   (2026-12-04) where one condition tells them apart, `{type_id, add_condition}`: the narrower type's own `equals` or
   `one_of`, else a telling field's value in the shared records, negated (`not: true`), for the broader type (the one
   recognising more records), holding on every shared record and none of the broader's own; the refusal names it.
-  Two ways of one type may overlap.
+  Two ways of one type may overlap. A drop rule overlapping two or more event types is said (the hint, and
+  confirm=true's refusal) to be the one to narrow or remove, in the same call as the event types added (2026-12-07).
+  A way's `names` without exactly one `matches` is refused saying to remove names or give it one matches condition
+  with named groups; an empty `recognised_by` is refused with its shape (2026-12-07).
 * `uncatalogued`: records no event type recognises, by shape with examples; not refused (the catch-all translates
   them as Unknown), but counted and shown in the review. Those the build's mapping's own drop rules drop (the draft's
   and its latest mapping's `drop_when`, the catalogue's own aside, and events rules with `drop: true`) are counted

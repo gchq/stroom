@@ -901,6 +901,28 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
+    void aDropRuleOverlappingSeveralEventTypesIsSaidToBeTheOneToNarrowOrRemove() {
+        // Decided by the user 2026-12-07: one drop rule overlapping several event types is fixed in the drop rule,
+        // sent in the same call as the adds, not in each event type.
+        final Map<String, Object> noise = Map.of("op", "add", "type_id", "Info noise", "title", "Info noise",
+                "description", "Informational records the user doesn't want.", "drop", true, "confidence", "high",
+                "recognised_by", List.of(Map.of("when", List.of(Map.of("field", "level", "equals", "INFO")))));
+
+        final Map<String, Object> checked = propose(List.of(type("Authenticate-Logon", "Authenticate", "high",
+                "login"), withKeys(type("Authenticate-Logoff", "Authenticate", "high", "logout"), "placements",
+                List.of(Map.of("path", "Action", "value", "Logoff"), Map.of("path", "User/Id", "field", "user"))),
+                noise));
+
+        assertThat(String.valueOf(checked.get("hint"))).contains("Drop rule 'Info noise' overlaps 2 event types "
+                                                                 + "(Authenticate-Logon, Authenticate-Logoff): it is "
+                                                                 + "the one to narrow (add conditions to it, op: "
+                                                                 + "change) or remove (op: remove), in the same call "
+                                                                 + "as the event types you add");
+        assertThat(text(Map.of("build", BUILD, "confirm", true), user(McpAnswers.ACCEPT).context()))
+                .contains("Drop rule 'Info noise' overlaps 2 event types");
+    }
+
+    @Test
     void proposalsAllRefusedWithNoRecordsNeededReadNoStream() {
         // Decided by the user 2026-12-07: the checks that need no records run first, and where they refuse every
         // proposal no stream is read.

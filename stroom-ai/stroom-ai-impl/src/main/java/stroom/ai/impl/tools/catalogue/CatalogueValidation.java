@@ -50,6 +50,9 @@ public final class CatalogueValidation {
     // What separates the names of a field, in any of its spellings: JSON's dots, XML's slashes, a held value's >,
     // an attribute's @.
     private static final Pattern NAME_PARTS = Pattern.compile("[./>@]+");
+    // The shape of recognised_by, briefly, with the tests a condition may have (decided by the user 2026-12-07).
+    private static final String WAYS_SHAPE = "recognised_by: [{when: [{field, equals|one_of|starts_with|contains"
+                                             + "|matches|present|in_dictionary}]}]";
     // The action element saying what happened is not known.
     private static final String UNKNOWN = "Unknown";
 
@@ -107,11 +110,11 @@ public final class CatalogueValidation {
         // nothing is translated (seen in a PEGA chat, 2026-12-03: a lone drop rule with no conditions recorded).
         final boolean everyRecordAllowed = sole && !type.drop();
         if (type.recognisedBy().isEmpty() && !everyRecordAllowed) {
-            problems.add(new Problem(id, -1, type.drop()
+            problems.add(new Problem(id, -1, (type.drop()
                     ? "recognised_by is empty: a drop rule with no conditions drops every record, so nothing would "
                       + "be translated; give the conditions its records meet"
                     : "recognised_by is empty: only an event type that is its source's only one is recognised by "
-                      + "every record; give the conditions its records meet"));
+                      + "every record; give the conditions its records meet") + ", as " + WAYS_SHAPE));
         }
         for (int at = 0; at < type.recognisedBy().size(); at++) {
             final int n = at;
@@ -178,7 +181,8 @@ public final class CatalogueValidation {
         }
         if (regexes.size() != 1) {
             problems.add(new Problem(id, n, "names name a matches condition's capture groups: this way has "
-                                            + regexes.size() + " matches conditions, not one"));
+                                            + regexes.size() + " matches conditions, not one: remove names, or give "
+                                            + "it exactly one matches condition with named groups"));
         } else {
             try {
                 final int groups = XPathRegex.groups(regexes.getFirst().matches());

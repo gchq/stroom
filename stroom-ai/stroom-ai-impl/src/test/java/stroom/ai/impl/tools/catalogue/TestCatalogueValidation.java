@@ -68,7 +68,9 @@ class TestCatalogueValidation {
         assertThat(said(catalogue(null, type("Process-Request", "Request"),
                 type("Process-Response", "Response", new Way(List.of(), List.of()), way(equalsTo("a", "1"))))))
                 .containsExactly("Process-Request: recognised_by is empty: only an event type that is its source's "
-                                 + "only one is recognised by every record; give the conditions its records meet",
+                                 + "only one is recognised by every record; give the conditions its records meet"
+                                 + ", as recognised_by: [{when: [{field, equals|one_of|starts_with|contains|matches"
+                                 + "|present|in_dictionary}]}]",
                         "Process-Response#0: this way of recognising it has no conditions: only a sole event type is "
                         + "recognised by every record");
     }
@@ -97,7 +99,9 @@ class TestCatalogueValidation {
         assertThat(said(catalogue(null, none))).containsExactly("Operational: recognised_by is empty: a drop rule "
                                                                 + "with no conditions drops every record, so nothing "
                                                                 + "would be translated; give the conditions its "
-                                                                + "records meet");
+                                                                + "records meet, as recognised_by: [{when: [{field, "
+                                                                + "equals|one_of|starts_with|contains|matches|present"
+                                                                + "|in_dictionary}]}]");
         assertThat(said(catalogue(null, emptyWay))).containsExactly("Heartbeats#0: this way of recognising it has no "
                                                                     + "conditions: a drop rule with none drops every "
                                                                     + "record");
@@ -153,7 +157,7 @@ class TestCatalogueValidation {
                 "Process-Response#0: names has 2 name(s) for the regex's 1 capture group(s): one name a group",
                 "Process-Response#0: name 'path' is Process-Request's too: capture names are unique in the build",
                 "Process-Fault#0: names name a matches condition's capture groups: this way has 0 matches "
-                + "conditions, not one");
+                + "conditions, not one: remove names, or give it exactly one matches condition with named groups");
     }
 
     @Test
