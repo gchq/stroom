@@ -28,15 +28,18 @@ import java.util.Objects;
 /// @param awsKey          The access key of a stored credential, or `null` for other sources.
 /// @param credentialUuid  The UUID of the stored credential, or `null` for other sources.
 /// @param roleSessionName The session name to give STS when assuming the identity's role.
+/// @param nodeName        The node it was resolved on, whose AWS files hold any profile.
 public record ResolvedAwsIdentity(AwsIdentity identity,
                                   AwsKeySecret awsKey,
                                   String credentialUuid,
-                                  String roleSessionName) {
+                                  String roleSessionName,
+                                  String nodeName) {
 
     /// @param identity        The identity, with only the fields its source uses.
     /// @param awsKey          The access key of a stored credential, or `null` for other sources.
     /// @param credentialUuid  The UUID of the stored credential, or `null` for other sources.
     /// @param roleSessionName The session name to give STS when assuming the identity's role.
+    /// @param nodeName        The node it was resolved on, whose AWS files hold any profile.
     public ResolvedAwsIdentity {
         Objects.requireNonNull(identity);
         Objects.requireNonNull(identity.getSource());
@@ -74,6 +77,7 @@ public record ResolvedAwsIdentity(AwsIdentity identity,
                "identity=" + identity +
                ", credentialUuid='" + credentialUuid + '\'' +
                ", roleSessionName='" + roleSessionName + '\'' +
+               ", nodeName='" + nodeName + '\'' +
                '}';
     }
 

@@ -76,7 +76,7 @@
             </form:FormGroup>
             <form:FormGroup identity="dataConnectionAthenaCredential"
                             label="Credential"
-                            helpText="The AWS access key credential to query with. You need Use permission on it, as does anyone who queries this data source. With none, Stroom's own AWS identity is used, if an administrator has turned on dataConnection.allowDefaultAwsCredentials. Use an identity that can only read the tables Stroom should query.">
+                            helpText="The AWS access key credential to query with. You need Use permission on it, as does anyone who queries this data source. An Athena connection must have an AWS identity. Use an identity that can only read the tables Stroom should query.">
                 <form:DescriptionHTML ui:field="athenaCredentialNote"/>
                 <l:SelectionBox ui:field="athenaCredential" width="400px"/>
             </form:FormGroup>

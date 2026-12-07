@@ -17,6 +17,8 @@
 package stroom.dataconnection.client.presenter;
 
 import stroom.alert.client.event.AlertEvent;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.core.client.LocationManager;
 import stroom.credentials.client.presenter.CredentialClient;
 import stroom.credentials.client.presenter.CredentialListModel;
@@ -169,7 +171,8 @@ public class DataConnectionSettingsPresenter
                 athena.getMinRefreshMinutes(),
                 AthenaConnectionSettings.DEFAULT_MIN_REFRESH_MINUTES));
         view.setAthenaMaxDataScannedMb(Objects.requireNonNullElse(athena.getMaxDataScannedMb(), 0));
-        athenaCredential.show(athena.getCredentialName());
+        // Until the AWS identity part replaces the credential picker, only a stored credential is shown.
+        athenaCredential.show(NullSafe.get(athena.getIdentity(), AwsIdentity::getCredentialName));
 
         final LdapSettings ldap = Objects.requireNonNullElse(doc.getLdap(), LdapSettings.builder().build());
         view.setLdapUrl(ldap.getUrl());
@@ -294,7 +297,7 @@ public class DataConnectionSettingsPresenter
                         blankToNull(view.getDatabase()),
                         AthenaConnectionSettings.DEFAULT_DATABASE))
                 .outputLocation(blankToNull(view.getOutputLocation()))
-                .credentialName(credentialName)
+                .identity(athenaIdentity(credentialName, previous.getIdentity()))
                 .resultReuseMinutes(keepUnset(previous.getResultReuseMinutes(), view.getResultReuseMinutes(), 0))
                 .minRefreshMinutes(keepUnset(
                         previous.getMinRefreshMinutes(),
@@ -308,6 +311,25 @@ public class DataConnectionSettingsPresenter
                && view.getSourceType() != DataConnectionType.ATHENA
                 ? null
                 : written;
+    }
+
+    // Until the AWS identity part replaces the credential picker: a picked credential becomes a
+    // stored credential identity, keeping any role, and with none picked the stored identity is kept
+    // unless it was a stored credential.
+    private static AwsIdentity athenaIdentity(final String credentialName, final AwsIdentity previous) {
+        if (credentialName != null) {
+            final AwsIdentity.Builder builder = previous != null
+                    ? previous.copy()
+                    : AwsIdentity.builder();
+            return builder
+                    .source(AwsIdentitySource.CREDENTIAL)
+                    .credentialName(credentialName)
+                    .profileName(null)
+                    .build();
+        }
+        return previous != null && previous.getSource() != AwsIdentitySource.CREDENTIAL
+                ? previous
+                : null;
     }
 
     // The value to save for a setting the editor shows: unset if the document left it unset and the

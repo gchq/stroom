@@ -16531,11 +16531,11 @@
           "catalog" : {
             "type" : "string"
           },
-          "credentialName" : {
-            "type" : "string"
-          },
           "database" : {
             "type" : "string"
+          },
+          "identity" : {
+            "$ref" : "#/components/schemas/AwsIdentity"
           },
           "maxDataScannedMb" : {
             "type" : "integer",
@@ -16744,6 +16744,27 @@
           }
         }
       },
+      "AwsIdentity" : {
+        "type" : "object",
+        "properties" : {
+          "credentialName" : {
+            "type" : "string"
+          },
+          "externalId" : {
+            "type" : "string"
+          },
+          "profileName" : {
+            "type" : "string"
+          },
+          "roleArn" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "CREDENTIAL", "PROFILE", "DEFAULT", "ANONYMOUS" ]
+          }
+        }
+      },
       "AwsKeySecret" : {
         "type" : "object",
         "allOf" : [ {
@@ -16755,6 +16776,9 @@
               "type" : "string"
             },
             "secretAccessKey" : {
+              "type" : "string"
+            },
+            "sessionToken" : {
               "type" : "string"
             }
           }

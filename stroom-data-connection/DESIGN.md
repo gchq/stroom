@@ -151,7 +151,7 @@ Sources: [driver overview](https://docs.aws.amazon.com/athena/latest/ug/jdbc-v3-
 | Catalog | `AwsDataCatalog` |  |
 | Database | `default` |  |
 | Output location | none | S3 URI; optional when the workgroup sets one. |
-| AWS credentials | default chain | An AWS access key from a Credential, or Stroom's own identity from the default credentials chain. |
+| AWS identity | none (required) | The shared AWS identity (#6178): a stored AWS access key credential, an AWS profile, Stroom's default identity, with an optional role to assume. The `aws` configuration controls which are allowed. |
 | Result reuse | off | Minutes; lets repeated dashboard refreshes reuse a result. |
 
 ### How Athena changes the query model
@@ -327,7 +327,7 @@ The work splits into ten stages; each ends with code that compiles, has tests an
   - `NOTICE.md` lists none of the AWS SDK modules Stroom already uses, so Athena's was not added either.
 
   **Audit of stage 4, 10 November 2026.** Two independent reviews found no way past the read-only check, the literal quoting or the workgroup allow list. Fixed after it (305 unit tests, 25 integration tests):
-  - **New control, `allowDefaultAwsCredentials`, off by default.** Without it, an Athena document must name an AWS access key credential, whose Use permission is the per-user control. Otherwise any document creator could query whatever Stroom's own AWS role can read.
+  - **New control, `allowDefaultAwsCredentials`, off by default.** Without it, an Athena document must name an AWS access key credential, whose Use permission is the per-user control. Otherwise any document creator could query whatever Stroom's own AWS role can read. (Replaced in #6178 by `aws.allowDefaultCredentials`, and the credential name by the shared AWS identity, which must be chosen: none is refused.)
   - **New control, `allowedAthenaOutputLocations`, empty by default.** Every query writes its full result to the output location. With no patterns, documents may not set one, and the workgroup's own is used. Test connection now also reports whether the workgroup enforces its settings.
   - **Federated passthrough** (`system.query` on a connector) is documented, not blocked, as a text check is easy to dodge. The AWS identity and connector accounts must only be able to read.
   - A query is now stopped in Athena whenever Stroom fails after starting it, not only on timeout or cancel. The timeout also covers reading results. Times outside the years 1 to 9999 are refused.

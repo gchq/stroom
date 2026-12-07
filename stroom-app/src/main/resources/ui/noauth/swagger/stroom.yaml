@@ -11628,10 +11628,10 @@ components:
       properties:
         catalog:
           type: string
-        credentialName:
-          type: string
         database:
           type: string
+        identity:
+          $ref: "#/components/schemas/AwsIdentity"
         maxDataScannedMb:
           type: integer
           format: int32
@@ -11771,6 +11771,24 @@ components:
           $ref: "#/components/schemas/AwsProxyConfig"
         trustAllCertificatesEnabled:
           type: boolean
+    AwsIdentity:
+      type: object
+      properties:
+        credentialName:
+          type: string
+        externalId:
+          type: string
+        profileName:
+          type: string
+        roleArn:
+          type: string
+        source:
+          type: string
+          enum:
+          - CREDENTIAL
+          - PROFILE
+          - DEFAULT
+          - ANONYMOUS
     AwsKeySecret:
       type: object
       allOf:
@@ -11780,6 +11798,8 @@ components:
           accessKeyId:
             type: string
           secretAccessKey:
+            type: string
+          sessionToken:
             type: string
     AwsPolicyDescriptorType:
       type: object

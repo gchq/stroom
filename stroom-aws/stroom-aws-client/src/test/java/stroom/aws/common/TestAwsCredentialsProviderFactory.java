@@ -234,7 +234,7 @@ class TestAwsCredentialsProviderFactory {
                 .build();
         return new ResolvedAwsIdentity(identity, key, key == null
                 ? null
-                : "cred-uuid", "stroom-test");
+                : "cred-uuid", "stroom-test", "node1a");
     }
 
     private static void assertDelegate(final ResolvedAwsIdentity resolved, final Class<?> type) {

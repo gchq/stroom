@@ -18,7 +18,8 @@ package stroom.aws.common;
 
 import java.util.List;
 
-/// Thrown when the `aws` configuration refuses an AWS identity, so no AWS call is made with it.
+/// Thrown when the `aws` configuration refuses an AWS identity, so no AWS call is made with it, or
+/// when AWS gives no credentials for it.
 public class AwsIdentityException extends RuntimeException {
 
     private final List<String> problems;
@@ -26,6 +27,13 @@ public class AwsIdentityException extends RuntimeException {
     /// @param problems The reasons the identity is refused, as [AwsIdentityRules] words them.
     public AwsIdentityException(final List<String> problems) {
         super(String.join(" ", problems));
+        this.problems = List.copyOf(problems);
+    }
+
+    /// @param problems The reasons the call failed, in words a user can act on.
+    /// @param cause    What the AWS SDK threw.
+    public AwsIdentityException(final List<String> problems, final Throwable cause) {
+        super(String.join(" ", problems), cause);
         this.problems = List.copyOf(problems);
     }
 

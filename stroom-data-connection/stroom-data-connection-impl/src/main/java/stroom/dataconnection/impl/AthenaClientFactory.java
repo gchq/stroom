@@ -16,8 +16,6 @@
 
 package stroom.dataconnection.impl;
 
-import software.amazon.awssdk.services.athena.AthenaClient;
-
 /// Makes Amazon Athena clients.
 ///
 /// A client is made for each query or connection test and closed after it. Athena queries take
@@ -29,6 +27,6 @@ public interface AthenaClientFactory {
     /// Makes a client for a connection.
     ///
     /// @param connection The resolved connection, giving the region and credentials.
-    /// @return A client the caller must close.
-    AthenaClient create(ResolvedAthenaConnection connection);
+    /// @return A client, with its credentials provider, that the caller must close.
+    CloseableAthenaClient create(ResolvedAthenaConnection connection);
 }

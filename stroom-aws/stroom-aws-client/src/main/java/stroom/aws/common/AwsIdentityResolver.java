@@ -144,9 +144,10 @@ public class AwsIdentityResolver {
                 throw new AwsIdentityException(List.of("Credential '" + cleaned.getCredentialName()
                                                        + "' does not hold an AWS access key."));
             }
-            return new ResolvedAwsIdentity(cleaned, awsKey, storedSecret.uuid(), sessionName);
+            return new ResolvedAwsIdentity(
+                    cleaned, awsKey, storedSecret.uuid(), sessionName, nodeInfo.getThisNodeName());
         }
-        return new ResolvedAwsIdentity(cleaned, null, null, sessionName);
+        return new ResolvedAwsIdentity(cleaned, null, null, sessionName, nodeInfo.getThisNodeName());
     }
 
     // Throws if the current user does not have Use permission on the credential. A credential

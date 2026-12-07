@@ -444,7 +444,6 @@ appConfig:
       fileSystemCleanOldAge: "P1D"
       fsyncMode: "ENABLED"
   dataConnection:
-    allowDefaultAwsCredentials: false
     allowPlainLdap: false
     allowedAthenaOutputLocations: []
     allowedAthenaWorkGroups: []

@@ -16,6 +16,7 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsIdentityErrors;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.DataConnectionDoc;
 import stroom.util.logging.LambdaLogger;
@@ -160,7 +161,8 @@ public class AthenaQueryRunner {
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(limits.timeoutSeconds());
         final int maxDataScannedMb = maxDataScannedMb(doc.getAthena());
 
-        try (final AthenaClient client = clientFactory.create(connection)) {
+        try (final CloseableAthenaClient athenaClient = clientFactory.create(connection)) {
+            final AthenaClient client = athenaClient.client();
             final String id = client.startQueryExecution(startRequest(connection, parsedSql, values))
                     .queryExecutionId();
             LOGGER.debug("Started Amazon Athena query {}", id);
@@ -179,6 +181,9 @@ public class AthenaQueryRunner {
             } finally {
                 cancellation.unregister();
             }
+        } catch (final RuntimeException e) {
+            // Credentials are first fetched by the first call, so explain failures to get them.
+            throw AwsIdentityErrors.translate(connection.identity(), e);
         }
     }
 
