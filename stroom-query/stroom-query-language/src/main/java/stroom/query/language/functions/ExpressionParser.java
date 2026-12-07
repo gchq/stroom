@@ -17,10 +17,17 @@
 package stroom.query.language.functions;
 
 import stroom.query.api.token.AbstractToken;
+import stroom.query.api.token.TokenException;
+import stroom.query.language.functions.ref.StoredValues;
+import stroom.query.language.functions.ref.ValueReferenceIndex;
 import stroom.query.language.grammar.StroomQLParser;
+import stroom.query.language.grammar.StroomQLParser.DateTermEntryContext;
 
 import java.text.ParseException;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /// Reads an expression of StroomQL, by its grammar, `StroomQLParser.g4`, and makes it of functions and values, as
 /// stroom-query-language/docs/types-and-comparisons.md says. A mistake is a [stroom.query.api.token.TokenException]
@@ -84,11 +91,102 @@ public class ExpressionParser {
         return expression;
     }
 
+    /// Reads a date term, or an end of a time range: an expression of no fields that is worked out once to a
+    /// datetime, such as `day() - 1w` or `2024-07-01T00:00:00Z`. A date is its midnight in the time zone of the
+    /// query, as a datetime written with no offset is in it.
+    ///
+    /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
+    /// @param input             The date term.
+    /// @return The datetime, or null if there is no date term.
+    /// @throws TokenException If it is not one, with where it is in the text.
+    public static Instant parseDateTerm(final ExpressionContext expressionContext, final String input) {
+        if (input == null || input.isBlank()) {
+            return null;
+        }
+        return parseDateTerm(expressionContext, new SourceText(input.toCharArray(), 0, input.length()));
+    }
+
+    /// Reads a date term that is a part of a longer text, such as a query, from the first of its tokens to the
+    /// last, so that a mistake is at its place in the longer text.
+    ///
+    /// @param expressionContext The context, with the time zone of the query and the time that `now()` is.
+    /// @param tokens            The tokens of the date term, of which only the first and last are used.
+    /// @return The datetime, or null if there are no tokens.
+    /// @throws TokenException If it is not one, with where it is in the text.
+    public static Instant parseDateTerm(final ExpressionContext expressionContext,
+                                        final List<AbstractToken> tokens) {
+        if (tokens == null || tokens.isEmpty()) {
+            return null;
+        }
+        final AbstractToken first = tokens.getFirst();
+        final AbstractToken last = tokens.getLast();
+        return parseDateTerm(expressionContext, new SourceText(first.getChars(), first.getStart(),
+                last.getEnd() + 1));
+    }
+
+    private static Instant parseDateTerm(final ExpressionContext expressionContext, final SourceText source) {
+        final StroomQLParser parser = source.parser();
+        final DateTermEntryContext tree = parser.dateTermEntry();
+        final Param param = new ExpressionBuilder(expressionContext, new FieldIndex(),
+                new ParamFactory(Map.of()), source, true).visit(tree);
+        final Val value;
+        if (param instanceof final Val val) {
+            value = val;
+        } else {
+            final Expression expression = new Expression();
+            expression.setParams(new Param[]{param});
+            final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
+            expression.addValueReferences(valueReferenceIndex);
+            final StoredValues storedValues = valueReferenceIndex.createStoredValues();
+            value = expression.createGenerator().eval(storedValues, null);
+        }
+        return toInstant(expressionContext, value, source, tree);
+    }
+
+    // The datetime that a date term gives, or why it isn't one.
+    private static Instant toInstant(final ExpressionContext expressionContext,
+                                     final Val value,
+                                     final SourceText source,
+                                     final DateTermEntryContext tree) {
+        return switch (value) {
+            case final ValDateTime dateTime -> dateTime.toInstant();
+            case final ValDate date -> midnight(expressionContext, date, source, tree);
+            case final ValErr error -> throw source.refuse(tree.getStart(), error.getMessage());
+            case final ValString ignored -> throw source.refuse(tree.getStart(), "Text is not a date and time. Write "
+                                                                                + "one without quotes, as "
+                                                                                + "2024-07-01T00:00:00Z");
+            case final ValDuration ignored -> throw source.refuse(tree.getStart(), "A duration is not a date and "
+                                                                                  + "time. Add it to one, as in "
+                                                                                  + "now() - 1h");
+            case final ValPeriod ignored -> throw source.refuse(tree.getStart(), "A period is not a date and time. "
+                                                                                + "Add it to one, as in day() - 1w");
+            default -> {
+                final Val cast = Casts.toDateTime(value, new QueryZone(expressionContext),
+                        new QueryZone(expressionContext));
+                throw source.refuse(tree.getStart(), cast instanceof final ValErr error
+                        ? error.getMessage()
+                        : Casts.article(value.type()) + " is not a date and time");
+            }
+        };
+    }
+
+    // The midnight that starts a date in the time zone of the query, or why there is none.
+    private static Instant midnight(final ExpressionContext expressionContext,
+                                    final ValDate date,
+                                    final SourceText source,
+                                    final DateTermEntryContext tree) {
+        try {
+            return date.getDate().atStartOfDay(new QueryZone(expressionContext).get()).toInstant();
+        } catch (final DateTimeException e) {
+            throw source.refuse(tree.getStart(), e.getMessage(), e);
+        }
+    }
+
     private Expression parse(final ExpressionContext expressionContext,
                              final FieldIndex fieldIndex,
                              final SourceText source) throws ParseException {
         final StroomQLParser parser = source.parser();
-        final Param param = new ExpressionBuilder(expressionContext, fieldIndex, paramFactory, source)
+        final Param param = new ExpressionBuilder(expressionContext, fieldIndex, paramFactory, source, false)
                 .visit(parser.expressionEntry());
         final Expression expression = new Expression();
         expression.setParams(new Param[]{param});

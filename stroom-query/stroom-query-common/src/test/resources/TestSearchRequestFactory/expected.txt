@@ -1648,7 +1648,7 @@ from View
 where EventTime < now() - 2dx
 select StreamId, EventId, Feed
 =====
-TokenException{tokenType=STRING, start=101, end=101, text=x, message=Unexpected token}
+TokenException{tokenType=UNKNOWN, start=99, end=101, text=2dx, message='2dx' is refused, as a value can't have a letter or digit straight after it. Put a space or an operator between them}
 -----
 from 'Test Index'
 where EventTime > 2023-05-05T00:00:00.000Z and  (Field = 'blah' or Field = 'blip')

@@ -768,11 +768,14 @@ public class SearchRequestFactory {
                 sb.append(getValueText(token));
             }
 
-            final String expression = sb.toString();
             if (dateExpression) {
                 DateExpressionParser.parse(tokens, expressionContext.getDateTimeSettings());
+                // The text as it was written, as the spaces between tokens matter: in `+ 10d`, `+10` is no offset.
+                final AbstractToken first = tokens.getFirst();
+                return new String(first.getChars(), first.getStart(), tokens.getLast().getEnd() + 1 - first.getStart());
+            }
 
-            } else if (numericExpression) {
+            if (numericExpression) {
                 boolean seenSign = false;
                 boolean seenNumber = false;
                 for (final AbstractToken token : tokens) {
@@ -795,7 +798,7 @@ public class SearchRequestFactory {
                 throw new TokenException(tokens.get(1), "Unexpected token");
             }
 
-            return expression;
+            return sb.toString();
         }
 
         // The `from` clause accepts param('key') as well as a string literal, so

@@ -129,7 +129,10 @@ public class TestSearchRequestFactory2 {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "now()-1d2h",
+            "now()-1d-2h",
+            // The spaces are kept, as without them `+10` would be an offset.
+            "2024-01-01T00:00:00 + 10d",
+            "now() - 12h",
             "2024-01-01T00:00:00Z",
             "2024-01-01T00:00:00+01:00",
             "2024-01-01T00:00:00.000+0100",

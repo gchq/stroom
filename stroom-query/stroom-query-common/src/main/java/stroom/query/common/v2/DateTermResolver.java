@@ -93,7 +93,7 @@ public final class DateTermResolver {
     // A value is one date or, for conditions such as between and in, a list of them.
     private static String resolveValue(final String value, final DateTimeSettings dateTimeSettings) {
         final List<String> dates = new ArrayList<>();
-        for (final String part : value.split(DELIMITER)) {
+        for (final String part : DateExpressionParser.splitValues(value)) {
             final String trimmed = part.trim();
             try {
                 dates.add(DateExpressionParser.parse(trimmed, dateTimeSettings)

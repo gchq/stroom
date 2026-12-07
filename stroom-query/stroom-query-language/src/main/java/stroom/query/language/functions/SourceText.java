@@ -93,10 +93,15 @@ final class SourceText {
     /// @param cause   The exception that says why, or null.
     /// @return The exception to throw.
     TokenException refuse(final Token token, final String message, final Throwable cause) {
+        return refuse(token, token, message, cause);
+    }
+
+    // Refuses what is written from one token to another.
+    private TokenException refuse(final Token first, final Token token, final String message, final Throwable cause) {
         final int last = Math.max(text.length() - 1, 0);
-        final int from = token.getType() == Token.EOF
+        final int from = first.getType() == Token.EOF
                 ? last
-                : Math.min(toCharIndex(token.getStartIndex()), last);
+                : Math.min(toCharIndex(first.getStartIndex()), last);
         final int to = token.getType() == Token.EOF
                 ? last
                 : Math.max(from, Math.min(toCharIndex(token.getStopIndex() + 1) - 1, last));
@@ -128,7 +133,7 @@ final class SourceText {
                 && next.getStartIndex() == literal.getStopIndex() + 1) {
                 final char first = next.getText().charAt(0);
                 if (Character.isLetterOrDigit(first) || first == '_' || next.getType() == StroomQLLexer.DOT) {
-                    throw refuse(literal, nothingAfter(literal, next));
+                    throw refuse(literal, next, nothingAfter(literal, next), null);
                 }
             }
         }

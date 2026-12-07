@@ -52,6 +52,7 @@ import stroom.query.common.v2.EventRefs;
 import stroom.query.common.v2.EventSearch;
 import stroom.query.common.v2.ExpressionValidationException;
 import stroom.query.common.v2.ExpressionValidator;
+import stroom.query.language.types.TextReader;
 import stroom.security.api.SecurityContext;
 import stroom.task.api.ExecutorProvider;
 import stroom.task.api.TaskContext;
@@ -1101,12 +1102,12 @@ public class ProcessorTaskCreatorImpl implements ProcessorTaskCreator {
                 builder = builder.addDocRefTerm(MetaFields.PIPELINE, Condition.IS_DOC_REF, pipelineDocRef);
             }
 
-            if (minMetaCreateTimeMs != null) {
+            if (minMetaCreateTimeMs != null && TextReader.isDateTimeMillis(minMetaCreateTimeMs)) {
                 builder = builder.addDateTerm(MetaFields.PARENT_CREATE_TIME,
                         Condition.GREATER_THAN_OR_EQUAL_TO,
                         DateUtil.createNormalDateTimeString(minMetaCreateTimeMs));
             }
-            if (maxMetaCreateTimeMs != null) {
+            if (maxMetaCreateTimeMs != null && TextReader.isDateTimeMillis(maxMetaCreateTimeMs)) {
                 builder = builder.addDateTerm(MetaFields.PARENT_CREATE_TIME,
                         Condition.LESS_THAN_OR_EQUAL_TO,
                         DateUtil.createNormalDateTimeString(maxMetaCreateTimeMs));
@@ -1125,12 +1126,12 @@ public class ProcessorTaskCreatorImpl implements ProcessorTaskCreator {
                     .addIdTerm(MetaFields.ID, Condition.GREATER_THAN_OR_EQUAL_TO, minMetaId)
                     .addIdTerm(MetaFields.ID, Condition.LESS_THAN_OR_EQUAL_TO, maxMetaId);
 
-            if (minMetaCreateTimeMs != null) {
+            if (minMetaCreateTimeMs != null && TextReader.isDateTimeMillis(minMetaCreateTimeMs)) {
                 builder = builder.addDateTerm(MetaFields.CREATE_TIME,
                         Condition.GREATER_THAN_OR_EQUAL_TO,
                         DateUtil.createNormalDateTimeString(minMetaCreateTimeMs));
             }
-            if (maxMetaCreateTimeMs != null) {
+            if (maxMetaCreateTimeMs != null && TextReader.isDateTimeMillis(maxMetaCreateTimeMs)) {
                 builder = builder.addDateTerm(MetaFields.CREATE_TIME,
                         Condition.LESS_THAN_OR_EQUAL_TO,
                         DateUtil.createNormalDateTimeString(maxMetaCreateTimeMs));

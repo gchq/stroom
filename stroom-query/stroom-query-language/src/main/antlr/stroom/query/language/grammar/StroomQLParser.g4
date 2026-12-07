@@ -15,8 +15,8 @@
  */
 
 // The grammar of StroomQL, as stroom-query-language/docs/types-and-comparisons.md has it under "Writing values" and
-// "Operators". It has one entry rule for each place that StroomQL is written: an expression, here, and a query and a
-// date term to come.
+// "Operators". It has one entry rule for each place that StroomQL is written: an expression, a date term, and a
+// query to come.
 //
 // The levels of the operators are, from the first to be applied: signs, `^`, `*` `/` `%`, `+` `-`, the comparisons
 // and the text operators, `not`, `and`, `or`. Those at one level go from left to right. A comparison of a comparison,
@@ -26,6 +26,9 @@ parser grammar StroomQLParser;
 options { tokenVocab = StroomQLLexer; }
 
 expressionEntry : expression EOF ;
+
+// A date term, or an end of a time range, is an expression that is worked out once, to a datetime, as day() - 1w.
+dateTermEntry : expression EOF ;
 
 expression : orExpression ;
 

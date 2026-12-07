@@ -169,7 +169,8 @@ public class ExpressionValidator {
                                                     term.getField() +
                                                     "'");
         }
-        final String[] parts = value.split(",");
+        // Not split at the commas of a function, as in `floorTime(now(), 1d), now()`.
+        final String[] parts = DateExpressionParser.splitValues(value);
         if (parts.length < min || parts.length > max) {
             throw new ExpressionValidationException("" +
                                                     "Expression term has unexpected number of values '" +

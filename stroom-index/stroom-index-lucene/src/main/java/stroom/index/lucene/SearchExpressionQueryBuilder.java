@@ -844,7 +844,7 @@ class SearchExpressionQueryBuilder {
     }
 
     private long[] getDates(final String fieldName, final String value) {
-        final String[] values = value.split(DELIMITER);
+        final String[] values = DateExpressionParser.splitValues(value);
         final long[] dates = new long[values.length];
         for (int i = 0; i < values.length; i++) {
             dates[i] = getDate(fieldName, values[i].trim());

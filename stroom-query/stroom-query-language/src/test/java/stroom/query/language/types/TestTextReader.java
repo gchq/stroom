@@ -78,6 +78,18 @@ class TestTextReader {
         assertThat(TextReader.readDuration((days + 1) + "d")).isNull();
     }
 
+    // Long.MAX_VALUE means no limit to callers, and is no datetime, so its date term is left out.
+    @Test
+    void datetimeMillisAreTheYears1To9999() {
+        assertThat(TextReader.isDateTimeMillis(0L)).isTrue();
+        assertThat(TextReader.isDateTimeMillis(TextReader.MIN_DATE_TIME.toEpochMilli())).isTrue();
+        assertThat(TextReader.isDateTimeMillis(TextReader.MIN_DATE_TIME.toEpochMilli() - 1)).isFalse();
+        assertThat(TextReader.isDateTimeMillis(TextReader.MAX_DATE_TIME.toEpochMilli())).isTrue();
+        assertThat(TextReader.isDateTimeMillis(TextReader.MAX_DATE_TIME.toEpochMilli() + 1)).isFalse();
+        assertThat(TextReader.isDateTimeMillis(Long.MAX_VALUE)).isFalse();
+        assertThat(TextReader.isDateTimeMillis(Long.MIN_VALUE)).isFalse();
+    }
+
     // A long run of digits is read quickly, and is too large for every type.
     @Test
     void longRunOfDigits() {

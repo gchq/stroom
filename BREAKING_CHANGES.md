@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [v8.0]
 
+* Date terms, such as `EventTime > day() - 1w`, and the ends of time ranges are read by the grammar of expressions,
+  where they aren't a datetime that can be read as it is. In the terms of dashboards, processor filters, rules and
+  API clients, and in time ranges, any expression of no fields that gives a datetime can be used, as in
+  `floorTime(now(), 1h)`. A StroomQL `where` clause still takes only the date functions it took before, until its
+  terms are read by the grammar too. A date is its midnight in the time zone of the query. These are refused:
+  * Milliseconds, as in `1719820800000`, and a number added to a datetime, as in `day() + 5000`. Write
+    `fromEpoch(1719820800000, 'ms')`, or give the number a unit, as in `day() + 5000ms`.
+  * A period and a duration in one literal, as in `now() - 1d2h`, and a literal of parts with spaces between them,
+    as in `now() - 1d 2h`. Write `now() - 1d - 2h`.
+  * A datetime in quotes in a date term, as in `'2024-07-01T00:00:00Z'`. Take the quotes off. A StroomQL `where`
+    clause takes the quotes off for now, as it did before.
+  * A time zone in brackets after a datetime, as in `2024-07-01T00:00:00Z[Europe/London]`. Write its offset.
+
+  A period added to a datetime follows the calendar in the time zone of the query, even if the datetime is written
+  with an offset, so `2024-06-30T23:30:00Z + 5M` in London is 00:30 on 1 December, where it was 23:30 on
+  30 November.
+
+  **Review date terms and time ranges** that are saved in dashboards, queries, processor filters and rules, and the
+  terms that API clients send.
+
 * Expressions are read by a new grammar, in `eval`, `select`, `having` and the columns of dashboards:
   * A whole number written in an expression is a long, so `1 + 2` is the long 3 and `typeOf(1 + 2)` is `long`, where
     it was a double. `5 / 2` is still 2.5. A whole number too large for a long is refused, so write it with a point,

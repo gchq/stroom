@@ -478,7 +478,10 @@ These, with receipt rules, processor filters and conditional formatting rules, a
 and not written, so have no quotes.
 
 - A value is read as its field's type, by the one reader, and one that can't be read is refused. A datetime can be
-  written as a constant expression, such as `day() - 1w`, as can the ends of a time range.
+  written as a constant expression, such as `day() - 1w`, as can the ends of a time range. It has no fields or
+  aggregates, and gives a datetime, or a date, which is its midnight in the time zone of the query. A number is not a
+  datetime, so milliseconds, as in `1719820800000`, are refused with `fromEpoch(x, 'ms')` suggested. Decided
+  2026-11-29.
 - Everything else is as StroomQL: `=` matches case and *contains* doesn't, `!=` never matches null, and there is an
   operator to choose for anything else.
 - **A conditional formatting rule** is the exception. It is on a column and not a field, and colours what a person
@@ -964,7 +967,7 @@ content can change its meaning, so the branch isn't run against real content unt
    what no longer compiles, without changing it. The old tokeniser stays for the filters. The editor's colouring,
    `mode-stroom_query.js`, is its own copy of the rules of tokens, in the browser, so is brought up to date by hand.
    It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
-   2026-11-28, 3b date terms, 3c queries on today's model, 3d the new model and the move of what is saved, 3e
+   2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, 3d the new model and the move of what is saved, 3e
    completion and the editor's colouring, and 3f the checker.
 4. Comparing, nulls, errors, the checking of types and the case of the text operators, with each data source narrowing
    and Stroom checking, so that `=` is exact everywhere at once. The types of fields gain duration, decimal, IP address

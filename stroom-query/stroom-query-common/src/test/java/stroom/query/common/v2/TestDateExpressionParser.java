@@ -56,21 +56,26 @@ class TestDateExpressionParser {
         for (final String value : new String[]{text, text + " + 1h"}) {
             assertThatThrownBy(() -> DateExpressionParser.parse(value, nowEpochMilli))
                     .isInstanceOf(DateTimeException.class)
-                    .hasMessageContaining("Invalid date 'FEBRUARY 30'");
+                    .hasMessageContaining("'" + text + "' is not a date and time that there is");
         }
         assertThatThrownBy(() -> DateExpressionParser.getMs("Time", text))
-                .hasMessageContaining("Invalid date 'FEBRUARY 30'");
+                .hasMessageContaining("'" + text + "' is not a date and time that there is");
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
-            "2024-13-01T10:00:00Z|Invalid value for MonthOfYear (valid values 1 - 12): 13",
-            "2024-13-01T10:00:00+0100|Invalid value for MonthOfYear (valid values 1 - 12): 13",
-            "2024-13-01T10:00:00|Invalid value for MonthOfYear (valid values 1 - 12): 13",
-            "2024-07-01T25:00:00Z|Invalid value for HourOfDay (valid values 0 - 23): 25",
-            "2024-02-30T10:00:00Z[Europe/London]|Invalid date 'FEBRUARY 30'",
-            "2024-07-01T10:00:00Zsoon|unparsed text found at index 20",
-            "soon|could not be parsed at index 0"})
+            "2024-13-01T10:00:00Z|'2024-13-01T10:00:00Z' is not a date and time that there is",
+            "2024-13-01T10:00:00+0100|'2024-13-01T10:00:00+0100' is not a date and time that there is",
+            "2024-13-01T10:00:00|'2024-13-01T10:00:00' is not a date and time that there is",
+            "2024-07-01T25:00:00Z|'2024-07-01T25:00:00Z' is not a date and time that there is",
+            "2024-07-01T10:00:00Z[Europe/London]|A time zone is not written in brackets after a datetime",
+            "2024-07-01T10:00:00Zsoon|'2024-07-01T10:00:00Zsoon' is refused, as a value can't have a letter",
+            "soon|A date is worked out once, so can't name a field, as 'soon' does",
+            "1719820800000|A long is not a datetime. Use fromEpoch(x, 'ms')",
+            "day() + 5000|Can't add",
+            "'2024-07-01T00:00:00Z'|Text is not a date and time. Write one without quotes",
+            "1w|A period is not a date and time. Add it to one, as in day() - 1w",
+            "count() + day()|can't have an aggregate"})
     void theErrorSaysWhatIsWrong(final String text, final String message) {
         assertThatThrownBy(() -> DateExpressionParser.parse(text, nowEpochMilli))
                 .isInstanceOf(DateTimeException.class)
@@ -115,25 +120,25 @@ class TestDateExpressionParser {
 
     @Test
     void testComplex3() {
-        assertThat(DateExpressionParser.parse("2015-02-03T01:22:33.056Z + 2y3d1h2s", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("2015-02-03T01:22:33.056Z + 2y + 3d + 1h2s", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2017-02-06T02:22:35.056Z"));
     }
 
     @Test
     void testComplex4() {
-        assertThat(DateExpressionParser.parse("2015-02-03T01:22:33.056Z + 2y-3d1h2s", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("2015-02-03T01:22:33.056Z + 2y - 3d - 1h2s", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2017-01-31T00:22:31.056Z"));
     }
 
     @Test
     void testComplex5() {
-        assertThat(DateExpressionParser.parse("2015-02-03T01:22:33.056Z + 2y-3d1h+2s", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("2015-02-03T01:22:33.056Z + 2y - 3d - 1h + 2s", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2017-01-31T00:22:35.056Z"));
     }
 
     @Test
     void testComplex6() {
-        assertThat(DateExpressionParser.parse("2015-02-03T01:22:33.056Z + 2y-3d1h-2s", nowEpochMilli).get())
+        assertThat(DateExpressionParser.parse("2015-02-03T01:22:33.056Z + 2y - 3d - 1h - 2s", nowEpochMilli).get())
                 .isEqualTo(ZonedDateTime.parse("2017-01-31T00:22:31.056Z"));
     }
 
@@ -246,11 +251,17 @@ class TestDateExpressionParser {
 
     @Test
     void testBadDurationTokens() {
-        assertBadDurationToken("1H", "Unknown unit 'H'");
+        assertBadDurationToken("1H", "'1H' is refused");
         assertBadDurationToken("99999999999999999999s", "too large");
         // These can be read, but take the time out of range.
         assertBadDurationToken("9223372036854775807s", "");
         assertBadDurationToken("9223372036854775807w", "");
+    }
+
+    // A period and a duration can't be in one literal.
+    @Test
+    void testPeriodAndDurationInOneLiteral() {
+        assertReason("second()-1d2h3ms", "A period and a duration can't be in one literal, as in 1d2h3ms");
     }
 
     private void assertBadDurationToken(final String duration, final String message) {
@@ -263,14 +274,15 @@ class TestDateExpressionParser {
 
     @Test
     void testDayAndWeekAcrossClockChange() {
-        // The clocks go forward on 31 March 2024, so the day is 23 hours long.
-        final String time = "2024-03-30T12:00:00.000+00:00[Europe/London]";
-        assertThat(DateExpressionParser.parse(time + " + 1d", nowEpochMilli).orElseThrow().toInstant())
-                .isEqualTo(Instant.parse("2024-03-31T11:00:00Z"));
-        assertThat(DateExpressionParser.parse(time + " + 24h", nowEpochMilli).orElseThrow().toInstant())
-                .isEqualTo(Instant.parse("2024-03-31T12:00:00Z"));
-        assertThat(DateExpressionParser.parse(time + " + 1w", nowEpochMilli).orElseThrow().toInstant())
-                .isEqualTo(Instant.parse("2024-04-06T11:00:00Z"));
+        // The clocks go forward on 31 March 2024, so the day is 23 hours long in London, the zone of the query.
+        final DateTimeSettings london = DateTimeSettings.builder()
+                .referenceTime(nowEpochMilli)
+                .timeZone(UserTimeZone.builder().use(Use.ID).id("Europe/London").build())
+                .build();
+        final String time = "2024-03-30T12:00:00.000+00:00";
+        assertInstant(time + " + 1d", london, "2024-03-31T11:00:00Z");
+        assertInstant(time + " + 24h", london, "2024-03-31T12:00:00Z");
+        assertInstant(time + " + 1w", london, "2024-04-06T11:00:00Z");
     }
 
     @Test
@@ -287,8 +299,39 @@ class TestDateExpressionParser {
         assertInstant("year()", london, "2024-01-01T00:00:00Z");
         // The clocks go back on 27 October.
         assertInstant("day()+5M", london, "2024-12-01T00:00:00Z");
-        // A date with an offset keeps it.
-        assertInstant("2024-06-30T23:30:00.000Z+5M", london, "2024-11-30T23:30:00Z");
+        // A period follows the calendar in the time zone of the query, so a datetime with an offset is 00:30 on
+        // 1 July in London, and 5 months later is 00:30 on 1 December, which is in GMT.
+        assertInstant("2024-06-30T23:30:00.000Z+5M", london, "2024-12-01T00:30:00Z");
+    }
+
+    // A date term is any expression of no fields that gives a datetime, or a date, which is its midnight in the time
+    // zone of the query. Text is first read as a datetime, by the one reader of them.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "floorTime(now(), 1h)|2024-06-30T23:00:00Z",
+            "day() - 1w + 2h|2024-06-24T01:00:00Z",
+            "2024-07-01|2024-06-30T23:00:00Z",
+            "2024-07-01 + 1d|2024-07-01T23:00:00Z",
+            "fromEpoch(1719820800000, 'ms')|2024-07-01T08:00:00Z",
+            "if(true, day(), now())|2024-06-30T23:00:00Z",
+            "(now())|2024-06-30T23:30:00Z"})
+    void testExpressions(final String expression, final String expected) {
+        final DateTimeSettings london = DateTimeSettings.builder()
+                .referenceTime(Instant.parse("2024-06-30T23:30:00Z").toEpochMilli())
+                .timeZone(UserTimeZone.builder().use(Use.ID).id("Europe/London").build())
+                .build();
+        assertInstant(expression, london, expected);
+    }
+
+    // The one reader of datetimes reads what the grammar doesn't, as a lower case t and z, of text that isn't in a
+    // query.
+    @Test
+    void testTextIsReadByTheReaderFirst() {
+        assertThat(DateExpressionParser.parse("2024-07-01t09:30:00z", nowEpochMilli).orElseThrow().toInstant())
+                .isEqualTo(Instant.parse("2024-07-01T09:30:00Z"));
+        assertThat(DateExpressionParser.parse(" 2024-07-01T09:30:00.1234567891Z ", nowEpochMilli).orElseThrow()
+                .toInstant())
+                .isEqualTo(Instant.parse("2024-07-01T09:30:00.123456789Z"));
     }
 
     @Test
@@ -321,33 +364,34 @@ class TestDateExpressionParser {
     @Test
     void testCompound() {
         final DateTimeSettings noZone = DateTimeSettings.builder().referenceTime(nowEpochMilli).build();
-        assertInstant("second()-1d2h3ms", noZone, "2015-02-01T23:22:32.997Z");
+        assertInstant("second() - 1d - 2h3ms", noZone, "2015-02-01T23:22:32.997Z");
     }
 
     @Test
     void testUnreadableDurationsSayWhy() {
-        assertReason("now()-1H", "Unknown unit 'H' in '1H'");
-        assertReason("now() - 1H", "Unknown unit 'H' in '1H'");
-        assertReason("now()-1mo", "Unknown unit 'mo' in '1mo'");
-        assertReason("now()-1d-1H", "Unknown unit 'H' in '1H'");
-        assertReason("now()-1d2H", "Unknown unit 'H' in '1d2H'");
-        assertReason("2015-02-03T01:22:33.056Z+1D", "Unknown unit 'D' in '1D'");
-        assertReason("2015-02-03T01:22:33.056-1H", "Unknown unit 'H' in '1H'");
+        assertReason("now()-1H", "'1H' is refused");
+        assertReason("now() - 1H", "'1H' is refused");
+        assertReason("now()-1mo", "'1mo' is refused");
+        assertReason("now()-1d-1H", "'1H' is refused");
+        assertReason("now()-1d2H", "'1d2' is refused");
+        assertReason("2015-02-03T01:22:33.056Z+1D", "'1D' is refused");
+        assertReason("2015-02-03T01:22:33.056-1H", "'1H' is refused");
         // The hyphens of a date that can't be read are not durations.
-        assertReason("2015-02-03T99:22:33.056Z", "could not be parsed");
-        assertReason("yesterday", "could not be parsed");
+        assertReason("2015-02-03T99:22:33.056Z", "'2015-02-03T99:22:33.056Z' is not a date and time that there is");
+        assertReason("yesterday", "can't name a field, as 'yesterday' does");
     }
 
     @Test
     void testGetMsGivesReason() {
         assertThatThrownBy(() -> DateExpressionParser.getMs("EventTime", "now()-1H"))
                 .hasMessageStartingWith("Expected a standard date value for field \"EventTime\" but was given "
-                                        + "string \"now()-1H\": Unknown unit 'H' in '1H'");
+                                        + "string \"now()-1H\": '1H' is refused");
         assertThatThrownBy(() -> DateExpressionParser.getMs("EventTime", " "))
                 .hasMessage("Expected a standard date value for field \"EventTime\" but was given string \" \": "
                             + "There is no date");
         assertThatThrownBy(() -> DateExpressionParser.getMs("EventTime", null))
-                .hasMessage("Expected a standard date value for field \"EventTime\" but was given string \"null\"");
+                .hasMessage("Expected a standard date value for field \"EventTime\" but was given string \"null\": "
+                            + "There is no date");
     }
 
     @Test
@@ -356,8 +400,7 @@ class TestDateExpressionParser {
         assertThatThrownBy(() -> DateExpressionParser.parse(tokens("2024-13-01T00:00:00Z-1d"), dateTimeSettings))
                 .isInstanceOfSatisfying(TokenException.class, e ->
                         assertThat(e.getToken().getText()).isEqualTo("2024-13-01T00:00:00Z"))
-                .hasMessageContaining("2024-13-01T00:00:00Z")
-                .hasMessageContaining("could not be parsed");
+                .hasMessageContaining("'2024-13-01T00:00:00Z' is not a date and time that there is");
     }
 
     @Test
@@ -372,6 +415,38 @@ class TestDateExpressionParser {
                 .hasMessageEndingWith("Unknown time zone 'Mars/Base'. Use a name such as Europe/London");
         assertThat(DateExpressionParser.getMs("EventTime", "2024-07-01T00:00:00Z", unknown))
                 .isEqualTo(Instant.parse("2024-07-01T00:00:00Z").toEpochMilli());
+    }
+
+    // A date with no time is its midnight in the zone of the query, so a zone that is unknown is said to be where
+    // the date is in the query.
+    @Test
+    void testUnknownZoneForADate() {
+        final DateTimeSettings unknown = DateTimeSettings.builder()
+                .referenceTime(nowEpochMilli)
+                .timeZone(UserTimeZone.builder().use(Use.ID).id("Mars/Base").build())
+                .build();
+        assertThatThrownBy(() -> DateExpressionParser.parse(tokens("2024-07-01 + 1d"), unknown))
+                .isInstanceOfSatisfying(TokenException.class, e ->
+                        assertThat(e.getToken().getText()).isEqualTo("2024-07-01"))
+                .hasMessageEndingWith("Unknown time zone 'Mars/Base'. Use a name such as Europe/London");
+    }
+
+    // The values of between and in are split at commas, but not at those of a function.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "day()|day()",
+            "day() - 1w, day()|day() - 1w;day()",
+            "floorTime(now(), 1d), now()|floorTime(now(), 1d);now()",
+            "' a, b ', now()|' a, b ';now()",
+            "makeDateTime(2024, 7, 1)|makeDateTime(2024, 7, 1)",
+            // As String.split gives them, with no empty ones at the end.
+            "a,,b,,|a;;b",
+            "\"\"|"})
+    void testSplitValues(final String value, final String expected) {
+        assertThat(DateExpressionParser.splitValues(value))
+                .containsExactly(expected == null
+                        ? new String[0]
+                        : expected.split(";", -1));
     }
 
     private void assertReason(final String expression, final String reason) {
@@ -399,31 +474,28 @@ class TestDateExpressionParser {
 
     @Test
     public void testMissingTime() {
-        testError("+1w", "You must specify a time or time constant before adding or " +
-                "subtracting duration '1w'.");
+        testError("+1w", "A period is not a date and time. Add it to one, as in day() - 1w");
     }
 
     @Test
     public void testTwoTimes1() {
-        testError("now()+now()", "Text '+' could not be parsed at index 1");
+        testError("now()+now()", "Can't add a date to a date");
     }
 
     @Test
     public void testTwoTimes2() {
-        testError("now() now()", "Attempt to set the date and time twice with 'now()'. " +
-                "You cannot have more than one declaration of date and time.");
+        testError("now() now()", "'now' is not expected here");
     }
 
 
     @Test
     public void testMissingSign1() {
-        testError("now() 1w", "You must specify a plus or minus operation before " +
-                "duration '1w'.");
+        testError("now() 1w", "'1w' is not expected here");
     }
 
     @Test
     public void testMissingSign2() {
-        testError("1w", "You must specify a plus or minus operation before duration '1w'.");
+        testError("1w", "A period is not a date and time. Add it to one, as in day() - 1w");
     }
 
     private void testError(final String expression, final String expectedMessage) {

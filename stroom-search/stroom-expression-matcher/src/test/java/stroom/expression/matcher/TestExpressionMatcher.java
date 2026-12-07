@@ -37,6 +37,7 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -229,6 +230,41 @@ class TestExpressionMatcher {
 //                expression);
 //        assertThat(match)
 //                .isTrue();
+    }
+
+    // A date term is worked out once for many rows, and a function in it with commas is kept whole.
+    @Test
+    void testDateTerms() {
+        final QueryField time = QueryField.createDate("Time");
+        final ExpressionMatcher expressionMatcher = new ExpressionMatcher(
+                Map.of(time.getFldName(), time),
+                null,
+                null,
+                DateTimeSettings.builder()
+                        .referenceTime(Instant.parse("2024-07-01T09:30:00Z").toEpochMilli())
+                        .build());
+        final ExpressionOperator between = ExpressionOperator.builder()
+                .addTerm(time.getFldName(), Condition.BETWEEN, "floorTime(now(), 1h), now()")
+                .build();
+        final ExpressionOperator in = ExpressionOperator.builder()
+                .addTerm(time.getFldName(), Condition.IN, "floorTime(now(), 1h), now()")
+                .build();
+        final ExpressionOperator after = ExpressionOperator.builder()
+                .addTerm(time.getFldName(), Condition.GREATER_THAN, "now() - 1h")
+                .build();
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T09:15:00Z"), between)).isTrue();
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T08:59:59Z"), between)).isFalse();
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T09:00:00Z"), in)).isTrue();
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T09:15:00Z"), in)).isFalse();
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T08:31:00Z"), after)).isTrue();
+            assertThat(expressionMatcher.match(timeAt(time, "2024-07-01T08:29:00Z"), after)).isFalse();
+        }
+    }
+
+    private static Map<String, Object> timeAt(final QueryField time, final String instant) {
+        return Map.of(time.getFldName(), Instant.parse(instant).toEpochMilli());
     }
 
     private void test(final Map<String, Object> attributeMap,

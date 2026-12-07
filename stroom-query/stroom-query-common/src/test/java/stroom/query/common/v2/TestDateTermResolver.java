@@ -58,6 +58,8 @@ class TestDateTermResolver {
             "2024-07-01T00:00:00.000500Z|2024-07-01T00:00:00.000500Z",
             "'day()-1d,\tday()\n'|2024-06-29T23:00:00.000Z,2024-06-30T23:00:00.000Z",
             "day()-1d, day()|2024-06-29T23:00:00.000Z,2024-06-30T23:00:00.000Z",
+            // A function's commas don't split the value.
+            "floorTime(now(), 1h), now()|2024-07-01T09:00:00.000Z,2024-07-01T09:00:00.000Z",
             // Left for whatever reads the term to report.
             "yesterday|yesterday",
             "day(), yesterday|day(), yesterday",

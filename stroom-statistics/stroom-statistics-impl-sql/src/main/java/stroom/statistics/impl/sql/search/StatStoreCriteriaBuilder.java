@@ -206,7 +206,7 @@ public class StatStoreCriteriaBuilder {
             long rangeTo = Long.MAX_VALUE;
 
             if (Condition.BETWEEN.equals(term.getCondition())) {
-                final String[] dateArr = term.getValue().split(",");
+                final String[] dateArr = DateExpressionParser.splitValues(term.getValue());
 
                 if (dateArr.length != 2) {
                     throw RestUtil.badRequest("DateTime term is not a valid format, term: " + term);

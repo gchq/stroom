@@ -60,6 +60,7 @@ import stroom.query.common.v2.TableResultCreator;
 import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.types.TextReader;
 import stroom.search.extraction.AnalyticFieldListConsumer;
 import stroom.search.extraction.ExtractionException;
 import stroom.search.extraction.ExtractionState;
@@ -425,12 +426,12 @@ public class TableBuilderAnalyticExecutor {
             builder = builder.addIdTerm(MetaFields.ID, Condition.GREATER_THAN_OR_EQUAL_TO, minMetaId);
         }
 
-        if (minMetaCreateTimeMs != null) {
+        if (minMetaCreateTimeMs != null && TextReader.isDateTimeMillis(minMetaCreateTimeMs)) {
             builder = builder.addDateTerm(MetaFields.CREATE_TIME,
                     Condition.GREATER_THAN_OR_EQUAL_TO,
                     DateUtil.createNormalDateTimeString(minMetaCreateTimeMs));
         }
-        if (maxMetaCreateTimeMs != null) {
+        if (maxMetaCreateTimeMs != null && TextReader.isDateTimeMillis(maxMetaCreateTimeMs)) {
             builder = builder.addDateTerm(MetaFields.CREATE_TIME,
                     Condition.LESS_THAN_OR_EQUAL_TO,
                     DateUtil.createNormalDateTimeString(maxMetaCreateTimeMs));

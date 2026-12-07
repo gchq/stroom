@@ -55,6 +55,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -1440,13 +1441,18 @@ class TestSearchExpressionQueryBuilder {
                             "\" but was given string \"1.2.3\"");
     }
 
+    // The reason says what is wrong with the value.
     @ParameterizedTest
-    @ValueSource(strings = {"not a date", "2021-13-45T00:00:00.000Z", "yesterday"})
-    void testUnparseableDate(final String value) {
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "not a date|'date' is not expected here",
+            "2021-13-45T00:00:00.000Z|'2021-13-45T00:00:00.000Z' is not a date and time that there is, from the year 1 "
+            + "to 9999",
+            "yesterday|A date is worked out once, so can't name a field, as 'yesterday' does"})
+    void testUnparseableDate(final String value, final String reason) {
         assertThatThrownBy(() -> buildSingleTerm(DATE_FIELD, Condition.EQUALS, value))
                 .isInstanceOf(RuntimeException.class)
-                .hasMessageStartingWith("Expected a standard date value for field \"" + DATE_FIELD +
-                                        "\" but was given string \"" + value + "\": Text '" + value + "'");
+                .hasMessage("Expected a standard date value for field \"" + DATE_FIELD +
+                            "\" but was given string \"" + value + "\": " + reason);
     }
 
     @ParameterizedTest

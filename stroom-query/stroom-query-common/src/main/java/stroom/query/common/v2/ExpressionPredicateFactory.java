@@ -684,7 +684,7 @@ public class ExpressionPredicateFactory {
     private static long[] getTermDates(final ExpressionTerm term,
                                        final Object value,
                                        final DateTimeSettings dateTimeSettings) {
-        final String[] values = value.toString().split(DELIMITER);
+        final String[] values = DateExpressionParser.splitValues(value.toString());
         final long[] dates = new long[values.length];
         for (int i = 0; i < values.length; i++) {
             dates[i] = getTermDate(term, values[i].trim(), dateTimeSettings);

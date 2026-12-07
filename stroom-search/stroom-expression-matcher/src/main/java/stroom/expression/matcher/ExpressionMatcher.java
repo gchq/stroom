@@ -41,6 +41,10 @@ import java.util.regex.Pattern;
 public class ExpressionMatcher {
 
     private static final String DELIMITER = ",";
+    // How long the datetime of a date term is kept, so that `now()` in it is never more than this old.
+    private static final long TERM_DATE_LIFE_MS = 1000;
+    // The most date terms kept, so that the datetimes of terms that are no longer matched are let go.
+    private static final int MAX_TERM_DATES = 1000;
 
     private final Map<String, QueryField> fieldMap;
     private final WordListProvider wordListProvider;
@@ -49,6 +53,8 @@ public class ExpressionMatcher {
     private final Map<DocRef, String[]> wordMap = new ConcurrentHashMap<>();
     private final Map<String, Pattern> patternMap = new ConcurrentHashMap<>();
     private final DateTimeSettings dateTimeSettings;
+    // The datetimes of date terms, such as `now() - 30d`, so that one is not worked out again for every row.
+    private final Map<String, TermDate> termDates = new ConcurrentHashMap<>();
 
     public ExpressionMatcher(final Map<String, QueryField> fieldMap) {
         this.fieldMap = fieldMap;
@@ -229,32 +235,32 @@ public class ExpressionMatcher {
             switch (condition) {
                 case EQUALS, CONTAINS: {
                     final long date1 = getDate(fieldName, attribute);
-                    final long date2 = getDate(fieldName, termValue);
+                    final long date2 = getTermDate(fieldName, termValue);
                     return date1 == date2;
                 }
                 case NOT_EQUALS: {
                     final long date1 = getDate(fieldName, attribute);
-                    final long date2 = getDate(fieldName, termValue);
+                    final long date2 = getTermDate(fieldName, termValue);
                     return date1 != date2;
                 }
                 case GREATER_THAN: {
                     final long date1 = getDate(fieldName, attribute);
-                    final long date2 = getDate(fieldName, termValue);
+                    final long date2 = getTermDate(fieldName, termValue);
                     return date1 > date2;
                 }
                 case GREATER_THAN_OR_EQUAL_TO: {
                     final long date1 = getDate(fieldName, attribute);
-                    final long date2 = getDate(fieldName, termValue);
+                    final long date2 = getTermDate(fieldName, termValue);
                     return date1 >= date2;
                 }
                 case LESS_THAN: {
                     final long date1 = getDate(fieldName, attribute);
-                    final long date2 = getDate(fieldName, termValue);
+                    final long date2 = getTermDate(fieldName, termValue);
                     return date1 < date2;
                 }
                 case LESS_THAN_OR_EQUAL_TO: {
                     final long date1 = getDate(fieldName, attribute);
-                    final long date2 = getDate(fieldName, termValue);
+                    final long date2 = getTermDate(fieldName, termValue);
                     return date1 <= date2;
                 }
                 case BETWEEN: {
@@ -489,11 +495,30 @@ public class ExpressionMatcher {
         }
     }
 
+    // The datetime of a date term, worked out once a second at most, rather than once a row.
+    private long getTermDate(final String fieldName, final Object value) {
+        if (value instanceof final Long ms) {
+            return ms;
+        }
+        final String text = value.toString();
+        final long now = System.currentTimeMillis();
+        final TermDate termDate = termDates.get(text);
+        if (termDate != null && now - termDate.workedOutMs() < TERM_DATE_LIFE_MS) {
+            return termDate.ms();
+        }
+        final long ms = getDate(fieldName, text);
+        if (termDates.size() >= MAX_TERM_DATES) {
+            termDates.clear();
+        }
+        termDates.put(text, new TermDate(now, ms));
+        return ms;
+    }
+
     private long[] getDates(final String fieldName, final Object value) {
-        final String[] values = value.toString().split(DELIMITER);
+        final String[] values = DateExpressionParser.splitValues(value.toString());
         final long[] dates = new long[values.length];
         for (int i = 0; i < values.length; i++) {
-            dates[i] = getDate(fieldName, values[i].trim());
+            dates[i] = getTermDate(fieldName, values[i]);
         }
 
         return dates;
@@ -530,5 +555,10 @@ public class ExpressionMatcher {
         MatchException(final String message) {
             super(message);
         }
+    }
+
+    // The datetime of a date term, and when it was worked out.
+    private record TermDate(long workedOutMs, long ms) {
+
     }
 }

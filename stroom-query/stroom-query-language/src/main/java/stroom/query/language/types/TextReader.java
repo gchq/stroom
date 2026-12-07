@@ -192,6 +192,15 @@ public final class TextReader {
                 : null;
     }
 
+    /// Tells whether milliseconds since the epoch are a datetime: in the years 1 to 9999. A limit outside them, such
+    /// as `Long.MAX_VALUE` for no limit, can't be written as a date term, and excludes nothing.
+    ///
+    /// @param epochMillis Milliseconds since 1970-01-01T00:00:00Z.
+    /// @return `true` if they are in the years 1 to 9999.
+    public static boolean isDateTimeMillis(final long epochMillis) {
+        return epochMillis >= MIN_DATE_TIME.toEpochMilli() && epochMillis <= MAX_DATE_TIME.toEpochMilli();
+    }
+
     /// Reads a datetime in UTC, if the text has no offset.
     ///
     /// @param text The text.

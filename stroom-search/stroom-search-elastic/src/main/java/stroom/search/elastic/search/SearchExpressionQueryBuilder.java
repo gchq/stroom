@@ -841,7 +841,7 @@ public class SearchExpressionQueryBuilder {
                                 .value(fieldValue))));
             }
             case IN -> {
-                fieldValues = tokenizeExpression(rawValue)
+                fieldValues = scalarValues(indexField, rawValue)
                         .map(val -> valueParser.apply(condition, fieldName, val))
                         .toList();
                 return wrapInNested(nestedPaths, QueryBuilders
@@ -882,7 +882,7 @@ public class SearchExpressionQueryBuilder {
                         )));
             }
             case BETWEEN -> {
-                fieldValues = tokenizeExpression(rawValue)
+                fieldValues = scalarValues(indexField, rawValue)
                         .map(val -> valueParser.apply(condition, fieldName, val))
                         .toList();
                 if (fieldValues.size() != 2) {
@@ -1017,6 +1017,16 @@ public class SearchExpressionQueryBuilder {
         } else {
             return Stream.empty();
         }
+    }
+
+    // The values of a list, where a date term is not split at the commas of a function, as in
+    // `floorTime(now(), 1d), now()`.
+    private Stream<String> scalarValues(final ElasticIndexField indexField, final String rawValue) {
+        if (FieldType.DATE.equals(indexField.getFldType()) && rawValue != null) {
+            return Arrays.stream(DateExpressionParser.splitValues(rawValue))
+                    .filter(token -> !token.isEmpty());
+        }
+        return tokenizeExpression(rawValue);
     }
 
     private FieldValue getDate(final Condition condition, final String fieldName, final String value) {

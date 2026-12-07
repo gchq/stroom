@@ -26,6 +26,7 @@ import stroom.query.language.grammar.StroomQLParser.BracketsPrimaryContext;
 import stroom.query.language.grammar.StroomQLParser.CompareConditionContext;
 import stroom.query.language.grammar.StroomQLParser.ComparisonContext;
 import stroom.query.language.grammar.StroomQLParser.ConditionContext;
+import stroom.query.language.grammar.StroomQLParser.DateTermEntryContext;
 import stroom.query.language.grammar.StroomQLParser.DistinctConditionContext;
 import stroom.query.language.grammar.StroomQLParser.ExpressionContext;
 import stroom.query.language.grammar.StroomQLParser.ExpressionEntryContext;
@@ -104,20 +105,38 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
     private final FieldIndex fieldIndex;
     private final ParamFactory paramFactory;
     private final SourceText source;
+    private final boolean constant;
 
+    /// @param expressionContext The context, whose time zone a datetime written with no offset is in.
+    /// @param fieldIndex        The fields, to which those that the expression names are added.
+    /// @param paramFactory      What makes the names of the expression fields, or the expressions that they name.
+    /// @param source            The text, to refuse what is written in it.
+    /// @param constant          Whether the expression is worked out once, so can't name a field or have an
+    ///                          aggregate, as a date term is.
     ExpressionBuilder(final stroom.query.language.functions.ExpressionContext expressionContext,
                       final FieldIndex fieldIndex,
                       final ParamFactory paramFactory,
-                      final SourceText source) {
+                      final SourceText source,
+                      final boolean constant) {
         this.expressionContext = expressionContext;
         this.fieldIndex = fieldIndex;
         this.paramFactory = paramFactory;
         this.source = source;
+        this.constant = constant;
     }
 
     @Override
     public Param visitExpressionEntry(final ExpressionEntryContext ctx) {
         return visit(ctx.expression());
+    }
+
+    @Override
+    public Param visitDateTermEntry(final DateTermEntryContext ctx) {
+        final Param param = visit(ctx.expression());
+        if (param instanceof final Function function && function.hasAggregate()) {
+            throw refuse(ctx.getStart(), "A date is worked out once, so can't have an aggregate, such as count()");
+        }
+        return param;
     }
 
     @Override
@@ -318,7 +337,13 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
 
     @Override
     public Param visitPostfix(final PostfixContext ctx) {
-        if (!ctx.LEFT_BRACKET().isEmpty()) {
+        if (!ctx.LEFT_BRACKET().isEmpty()
+            && ctx.primary() instanceof final LiteralPrimaryContext literal
+            && literal.literal().DATETIME() != null) {
+            throw refuse(ctx.LEFT_BRACKET(0).getSymbol(), "A time zone is not written in brackets after a datetime. "
+                                                          + "Write its offset, as in +01:00, or leave it out for the "
+                                                          + "time zone of the query");
+        } else if (!ctx.LEFT_BRACKET().isEmpty()) {
             throw refuse(ctx.LEFT_BRACKET(0).getSymbol(), "Indexes, as in x[0], come with lists and JSON in stage 7 of "
                                                           + "types-and-comparisons.md");
         }
@@ -342,6 +367,10 @@ final class ExpressionBuilder extends StroomQLParserBaseVisitor<Param> {
 
     @Override
     public Param visitNamePrimary(final NamePrimaryContext ctx) {
+        if (constant) {
+            throw refuse(ctx.getStart(), "A date is worked out once, so can't name a field, as '" + ctx.getText()
+                                         + "' does");
+        }
         // A dot is for a field of a joined source, or a field whose name has dots, as in source.geo.city.
         final StringBuilder name = new StringBuilder();
         for (final NameContext part : ctx.name()) {
