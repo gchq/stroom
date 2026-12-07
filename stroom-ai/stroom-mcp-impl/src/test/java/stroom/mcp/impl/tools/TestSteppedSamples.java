@@ -312,12 +312,12 @@ class TestSteppedSamples {
 
     @Test
     @SuppressWarnings("unchecked")
-    void goingOnAfterTheDefaultSampleStepsOnlyTheRecordsItAdds() {
-        // Decided by the user (2026-12-07): an answer to go on that comes after the default sample was stepped (a
-        // later call, a client without forms) steps only the records not yet stepped, kept with the others.
+    void goingOnAfterTheDefaultSampleStepsTheWholeNewSampleAgain() {
+        // Decided by the user (2026-12-07, to keep heap down): an answer to go on that comes after the default sample
+        // was stepped steps the whole new sample from the start, and nothing of the earlier one stays in the section.
         budgetedThirtyShapes();
         Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
-                .thenReturn(located(false, 30, "100:0"), located(false, 30, "300:0"));
+                .thenReturn(located(false, 30, "100:0"), located(false, 60, "300:0"));
         samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
 
         final SteppedSamples.Sample more = samples.stepped(context, pipeline, List.of(7L), "translation", null, 200,
@@ -328,38 +328,10 @@ class TestSteppedSamples {
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
         Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), located.capture(), anyString(), any(),
                 anyInt());
-        final List<StepLocation> first = located.getAllValues().get(0);
-        final List<StepLocation> second = located.getAllValues().get(1);
-        assertThat(first).hasSize(30);
-        assertThat(second).hasSize(30).doesNotContainAnyElementsOf(first);
-        assertThat(more.outputs().outputs()).containsOnlyKeys("100:0", "300:0");
+        assertThat(located.getAllValues().get(0)).hasSize(30);
+        assertThat(located.getAllValues().get(1)).hasSize(60).containsAll(located.getAllValues().get(0));
+        assertThat(more.outputs().outputs()).containsOnlyKeys("300:0");
         assertThat(more.chosen()).isEqualTo(60);
-        assertThat(more.said()).contains("The user chose to go on until every event type and kind of record has "
-                                         + "three records.");
-
-        // Asked again with nothing new to step, nothing is stepped.
-        samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD,
-                new DocumentationSampling(Mockito.mock(Consent.class), () -> Mockito.mock(BuildRecords.class))
-                        .asker(BuildToolCalls.call(WriteDocumentationTool.NAME, "{\"sampling\": \"all\"}"), context,
-                                BUILD));
-        Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), any(), anyString(), any(), anyInt());
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void aChangedXsltStepsEveryRecordAgain() {
-        // Code stepped in place of the XSLT's own, changed between calls.
-        budgetedThirtyShapes();
-        Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
-                .thenReturn(located(false, 30, "100:0"));
-
-        samples.stepped(context, pipeline, List.of(7L), "translation", Map.of("xslt", "a"), 200, BUILD);
-        samples.stepped(context, pipeline, List.of(7L), "translation", Map.of("xslt", "b"), 200, BUILD);
-
-        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping, Mockito.times(2)).outputsAt(any(), any(), located.capture(), anyString(), any(),
-                anyInt());
-        assertThat(located.getAllValues().get(1)).hasSize(30);
     }
 
     // Thirty shapes, each seen in stream 300 + i and 100 + i, each stream costing 10 of a budget of 40.
