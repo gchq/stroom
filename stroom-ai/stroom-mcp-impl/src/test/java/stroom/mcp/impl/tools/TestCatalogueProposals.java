@@ -65,6 +65,40 @@ class TestCatalogueProposals {
         });
     }
 
+    // Decided by the user 2026-12-07: the readers were lax, so a misspelt key was dropped unsaid (recognized_by left
+    // the event type with no ways, refused only as "recognised_by is empty"). Each key no reader takes is refused,
+    // naming the key it most likely meant.
+    @Test
+    void aKeyNoReaderTakesIsRefusedNamingTheKeyItMeant() {
+        final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
+        final Map<String, Object> proposal = new LinkedHashMap<>();
+        proposal.put("op", "add");
+        proposal.put("type_id", "Authenticate-Logon");
+        proposal.put("title", "Logon");
+        proposal.put("description", "A user logged on.");
+        proposal.put("event_detail", "Authenticate");
+        proposal.put("recognized_by", List.of(Map.of("when", List.of(Map.of("field", "evt", "equals", "logon")))));
+        proposal.put("data_name", "evt");
+        proposal.put("basis", "agent_knowledge");
+        final Map<String, Object> wayKeys = new LinkedHashMap<>(proposal);
+        wayKeys.remove("recognized_by");
+        wayKeys.remove("data_name");
+        wayKeys.put("type_id", "Authenticate-Logoff");
+        wayKeys.put("title", "Logoff");
+        wayKeys.put("recognised_by", List.of(Map.of("when", List.of(Map.of("field", "evt", "equal", "logoff")),
+                "name", List.of())));
+        wayKeys.put("placements", List.of(Map.of("path", "User/Id", "feild", "user")));
+
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(empty, List.of(proposal, wayKeys));
+
+        assertThat(applied.catalogue().eventTypes()).isEmpty();
+        assertThat(applied.refused()).extracting(CatalogueProposals.Refused::why).containsExactly(
+                "recognized_by: no such key, did you mean recognised_by?; data_name: no such key, a field kept as "
+                + "Data goes in kept_as_data: {field: why}",
+                "recognised_by.0.name: no such key, did you mean names?; recognised_by.0.when.0.equal: no such key, "
+                + "did you mean equals?; placements.0.feild: no such key, did you mean field?");
+    }
+
     // Seen in testing: "How is Drop-PEGAOperational an event type, sounds like a rule": a drop rule writes no event,
     // so it is named by a plain label, never a made-up Verb-Object TypeId.
     @Test

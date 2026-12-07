@@ -32,6 +32,9 @@ import java.util.Objects;
 /// @param names The capture groups' names, in order; empty when none are named.
 public record Way(List<Condition> when, List<String> names) {
 
+    /// The keys a way may have.
+    public static final List<String> KEYS = List.of("when", "names");
+
     /// Fills in empty lists for null ones.
     public Way {
         when = List.copyOf(Objects.requireNonNullElse(when, List.of()));

@@ -57,6 +57,9 @@ public record Condition(String field,
 
     /// The scopes a field may have with `for_each`.
     public static final List<String> SCOPES = List.of("record", "item");
+    /// The keys a condition may have: what it tests (a field or an xpath), its one test, `not` and `scope`.
+    public static final List<String> KEYS = List.of("field", "xpath", "equals", "one_of", "matches", "present",
+            "in_dictionary", "starts_with", "contains", "not", "scope");
 
     private static final List<String> TESTS = List.of("equals", "one_of", "matches", "in_dictionary", "starts_with",
             "contains");

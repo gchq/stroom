@@ -120,6 +120,11 @@ public record EventType(String typeId,
     public static final String TIMELINE_PERIOD = "timeline_period";
     /// The key of the key its period's ends are paired by.
     public static final String TIMELINE_PERIOD_KEY = "timeline_period_key";
+    /// The keys an event type may have, as [#toJson()] writes them.
+    public static final List<String> KEYS = List.of("type_id", "title", "description", "event_detail", "action",
+            "success", "actor", "affected", "affected_as", "recognised_by", "drop", BASIS, "confidence",
+            "one_type_because", "status", "doubt", PLACEMENTS, TIMELINE_ROLE, TIMELINE_ROLE_FROM, TIMELINE_PERIOD,
+            TIMELINE_PERIOD_KEY, KEPT_AS_DATA);
     /// Where a timeline role may come from.
     public static final List<String> ROLE_FROMS = List.of(TimelineRoles.FROM_SCHEMA, TimelineRoles.FROM_GIVEN);
 

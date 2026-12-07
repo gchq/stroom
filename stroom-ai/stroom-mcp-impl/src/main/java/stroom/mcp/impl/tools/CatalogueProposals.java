@@ -23,6 +23,7 @@ import stroom.ai.impl.tools.catalogue.CatalogueOrder;
 import stroom.ai.impl.tools.catalogue.EventMeaning;
 import stroom.ai.impl.tools.catalogue.EventType;
 import stroom.ai.impl.tools.catalogue.Placement;
+import stroom.ai.impl.tools.catalogue.ProposalKeys;
 import stroom.ai.impl.tools.catalogue.TimelineRoles;
 import stroom.ai.impl.tools.catalogue.TypeIds;
 import stroom.ai.impl.tools.catalogue.Way;
@@ -44,8 +45,8 @@ import java.util.TreeMap;
 
 /// The agent's proposals to a catalogue of event types (`catalogue_event_types` `proposals=`), applied by TypeId:
 /// `add` a new event type, `change` the keys given of one (the rest kept), `remove` one. The catalogue is never sent
-/// whole (seen: 304 kinds in one build). Each proposal is read laxly ([EventType#read]), and one that can't be
-/// applied (not read, a TypeId that isn't Verb-Object (a drop rule's that isn't a short label), an add of a TypeId
+/// whole (seen: 304 kinds in one build). Each proposal is read laxly ([EventType#read]), but a key no reader takes
+/// is refused ([ProposalKeys]), and one that can't be applied (not read, a TypeId that isn't Verb-Object (a drop rule's that isn't a short label), an add of a TypeId
 /// already there, a change or remove of one not there, the user's basis claimed) is refused with why. A drop is the
 /// user's word only, relayed by the agent:
 /// an event type proposed with `drop: true` has the user's basis (`user_confirmed`), and is still put to the user in
@@ -75,6 +76,8 @@ final class CatalogueProposals {
                                                        + "removed), so nothing of it is recorded: send it as op: add "
                                                        + "with all its keys";
     private static final List<String> OPS = List.of(ADD, CHANGE, REMOVE, CatalogueAcrossGroups.ADOPT);
+    // The keys a proposal has besides an event type's.
+    private static final List<String> OWN_KEYS = List.of(OP, CatalogueAcrossGroups.FROM_GROUP);
     private static final String STATUS = "status";
     private static final String RECOGNISED_BY = "recognised_by";
     // The most dropped ways a note shows of one event type.
@@ -154,9 +157,13 @@ final class CatalogueProposals {
             final String undocumented = documentationKept || REMOVE.equals(op)
                     ? null
                     : undocumentedBasis(proposal);
-            final String why = undocumented != null
-                    ? undocumented
-                    : applied(types, op, typeId, proposal, others);
+            // A key no reader takes is refused, never dropped unsaid (decided by the user 2026-12-07).
+            final List<String> unknown = ProposalKeys.unknown(proposal, OWN_KEYS);
+            final String why = !unknown.isEmpty()
+                    ? String.join("; ", unknown)
+                    : undocumented != null
+                            ? undocumented
+                            : applied(types, op, typeId, proposal, others);
             if (why == null) {
                 changed = true;
                 // An add's TypeId as the catalogue holds it (a drop rule given none is named for it).
