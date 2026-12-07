@@ -46,6 +46,7 @@ import stroom.task.api.SimpleTaskContext;
 import stroom.test.AbstractProcessIntegrationTest;
 import stroom.test.common.StroomPipelineTestFileUtil;
 import stroom.util.pipeline.scope.PipelineScopeRunnable;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -80,6 +81,7 @@ class TestIndexingFilter extends AbstractProcessIntegrationTest {
     private PipelineDataCache pipelineDataCache;
     @Inject
     private PipelineScopeRunnable pipelineScopeRunnable;
+    private LoggingErrorReceiver loggingErrorReceiver;
 
     @BeforeEach
     @AfterEach
@@ -226,6 +228,22 @@ class TestIndexingFilter extends AbstractProcessIntegrationTest {
         assertThat(documents).hasSize(3);
     }
 
+    @Test
+    void testDocumentRefused_isSkippedWithAnErrorAndTheRestIndexed() {
+        final List<LuceneIndexField> indexFields = IndexFields.createStreamIndexFields();
+        indexFields.add(LuceneIndexField.createField("sid"));
+
+        // Its middle record holds MockIndexer.REFUSED_VALUE.
+        final List<IndexDocument> documents = doTest("TestIndexDocumentFilter/RefusedDocument.xml", indexFields);
+
+        // The record either side of it is indexed.
+        assertThat(documents)
+                .extracting(document -> getValue(document, "sid"))
+                .containsExactly("before", "after");
+        assertThat(loggingErrorReceiver.getTotal(Severity.ERROR)).isOne();
+        assertThat(loggingErrorReceiver.getTotal(Severity.FATAL_ERROR)).isZero();
+    }
+
     private List<IndexDocument> doTest(final String resourceName, final List<LuceneIndexField> indexFields) {
         return doTest(resourceName, indexFields, null, null);
     }
@@ -248,7 +266,7 @@ class TestIndexingFilter extends AbstractProcessIntegrationTest {
             index = indexStore.writeDocument(index);
 
             // Setup the error handler.
-            final LoggingErrorReceiver loggingErrorReceiver = new LoggingErrorReceiver();
+            loggingErrorReceiver = new LoggingErrorReceiver();
             errorReceiverProvider.get().setErrorReceiver(loggingErrorReceiver);
 
             // Create the pipeline.

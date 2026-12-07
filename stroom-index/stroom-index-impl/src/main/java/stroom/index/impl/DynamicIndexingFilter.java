@@ -18,6 +18,7 @@ package stroom.index.impl;
 
 import stroom.docref.DocRef;
 import stroom.index.shared.AllPartition;
+import stroom.index.shared.IndexConstants;
 import stroom.index.shared.IndexShardKey;
 import stroom.index.shared.LuceneIndexDoc;
 import stroom.index.shared.Partition;
@@ -31,6 +32,7 @@ import stroom.pipeline.factory.PipelinePropertyDocRef;
 import stroom.pipeline.shared.data.PipelineElementType;
 import stroom.pipeline.shared.data.PipelineElementType.Category;
 import stroom.pipeline.state.MetaHolder;
+import stroom.pipeline.state.StreamProcessorHolder;
 import stroom.query.api.datasource.IndexField;
 import stroom.search.extraction.AbstractFieldFilter;
 import stroom.search.extraction.FieldValue;
@@ -84,6 +86,9 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     private final Map<Partition, IndexShardKey> indexShardKeyMap = new HashMap<>();
 
     private Locator locator;
+    private final StreamProcessorHolder streamProcessorHolder;
+    private final IndexRunTrackerFactory indexRunTrackerFactory;
+    private IndexRun indexRun;
 
     private Long currentEventTime;
     private Partition defaultPartition;
@@ -96,7 +101,9 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
                           final Indexer indexer,
                           final ErrorReceiverProxy errorReceiverProxy,
                           final IndexFieldService indexFieldService,
-                          final LuceneIndexDocCache luceneIndexDocCache) {
+                          final LuceneIndexDocCache luceneIndexDocCache,
+                          final StreamProcessorHolder streamProcessorHolder,
+                          final IndexRunTrackerFactory indexRunTrackerFactory) {
         super(locationFactory, errorReceiverProxy);
         this.metaHolder = metaHolder;
         this.locationFactory = locationFactory;
@@ -104,6 +111,8 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
         this.errorReceiverProxy = errorReceiverProxy;
         this.indexFieldService = indexFieldService;
         this.luceneIndexDocCache = luceneIndexDocCache;
+        this.streamProcessorHolder = streamProcessorHolder;
+        this.indexRunTrackerFactory = indexRunTrackerFactory;
     }
 
     /**
@@ -112,6 +121,7 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
     @Override
     public void startProcessing() {
         try {
+            indexRun = IndexRun.start(streamProcessorHolder, indexRunTrackerFactory);
             if (indexRef == null) {
                 log(Severity.FATAL_ERROR, "Index has not been set", null);
                 throw LoggedException.create("Index has not been set");
@@ -179,6 +189,11 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
         final IndexDocument document = new IndexDocument();
         for (final FieldValue fieldValue : fieldValues) {
             final IndexField indexField = fieldValue.field();
+            if (IndexConstants.isInternalFieldName(indexField.getFldName())) {
+                log(Severity.WARNING, "The field name '" + indexField.getFldName()
+                                      + "' is reserved for Stroom's own use, so is not indexed", null);
+                continue;
+            }
             foundFields.add(indexField);
             if (foundFields.size() > 10_000) {
                 flushFields();
@@ -230,7 +245,11 @@ class DynamicIndexingFilter extends AbstractFieldFilter {
                 final IndexShardKey indexShardKey =
                         indexShardKeyMap.computeIfAbsent(partition, k -> IndexShardKey.createKey(index, k));
 
-                indexer.addDocument(indexShardKey, document);
+                indexRun.addDocument(indexer, indexShardKey, document);
+            } catch (final DocumentRefusedException e) {
+                // Lucene will not take this document because of what is in it, so it is skipped and
+                // the rest of the stream is indexed without it.
+                log(Severity.ERROR, e.getMessage(), e);
             } catch (final RuntimeException e) {
                 log(Severity.FATAL_ERROR, e.getMessage(), e);
                 // Terminate processing as this is a fatal error.

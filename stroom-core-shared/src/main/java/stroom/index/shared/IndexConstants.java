@@ -20,4 +20,21 @@ public interface IndexConstants {
 
     String STREAM_ID = "StreamId";
     String EVENT_ID = "EventId";
+
+    /// The internal field that every document a processor task indexes carries, holding the id of the stream
+    /// it came from, whatever the index's fields say. Indexed but not stored, and never an index field, so
+    /// searches can't see it. Named as the hidden search column that holds a row's stream id.
+    String INTERNAL_STREAM_ID = "__stream_id__";
+    /// The internal field that every document a processor task indexes carries, holding the id of that task,
+    /// so that a purge deletes only what its own task indexed. Indexed but not stored, and never an index
+    /// field.
+    String INTERNAL_TASK_ID = "__task_id__";
+
+    /// Says whether a name is reserved for an internal field, so may not be given to an index field.
+    ///
+    /// @param fieldName The name.
+    /// @return True if it is reserved.
+    static boolean isInternalFieldName(final String fieldName) {
+        return INTERNAL_STREAM_ID.equals(fieldName) || INTERNAL_TASK_ID.equals(fieldName);
+    }
 }

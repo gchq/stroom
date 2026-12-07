@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<records>
+  <record>
+    <data name="sid" value="before" />
+  </record>
+  <record>
+    <data name="sid" value="refused by Lucene" />
+  </record>
+  <record>
+    <data name="sid" value="after" />
+  </record>
+</records>

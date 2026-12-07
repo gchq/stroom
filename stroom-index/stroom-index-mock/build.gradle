@@ -26,9 +26,11 @@ dependencies {
     implementation project(':stroom-index:stroom-index-impl')
     implementation project(':stroom-node:stroom-node-api')
     implementation project(':stroom-pipeline')
+    implementation project(':stroom-processor:stroom-processor-api')
     implementation project(':stroom-query:stroom-query-api')
     implementation project(':stroom-query:stroom-query-common')
     implementation project(':stroom-query:stroom-query-language')
+    implementation project(':stroom-search:stroom-search-extraction')
     implementation project(':stroom-util')
     implementation project(':stroom-util-shared')
 
