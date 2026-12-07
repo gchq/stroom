@@ -167,10 +167,12 @@ start_services() {
 # them to be ready before running the tests. The output goes to a file, which
 # show_services_start_output shows once they have started.
 start_services_in_background() {
-  services_log_file="$(mktemp)"
+  SERVICES_LOG_FILE="$(mktemp)"
+  # Export it so runInJavaDocker.sh can get at it
+  export SERVICES_LOG_FILE
   echo -e "Starting containers [$*] in the background"
   # All background output goes into a file rather than console
-  start_services "$@" > "${services_log_file}" 2>&1 &
+  start_services "$@" > "${SERVICES_LOG_FILE}" 2>&1 &
   services_pid=$!
 }
 
@@ -180,19 +182,23 @@ show_services_start_output() {
   if [[ -z "${services_pid:-}" ]]; then
     return 0
   fi
-  local exit_code=0
-  wait "${services_pid}" || exit_code=$?
-  services_pid=
+  # This log file is also output in gradleBuild.sh. If that script
+  # has output it, then it deletes the file so we know we don't have to
+  if [[ -f "${SERVICES_LOG_FILE}" ]]; then
+    local exit_code=0
+    wait "${services_pid}" || exit_code=$?
+    services_pid=
 
-  echo "::group::Show logs from async start of ${STROOM_DB_SERVICE_NAME} and elasticsearch"
-  echo "-------------------------------------------------"
-  cat "${services_log_file}"
-  echo "-------------------------------------------------"
-  echo "::endgroup::"
+    echo "::group::Show logs from async start of ${STROOM_DB_SERVICE_NAME} and elasticsearch"
+    echo "-------------------------------------------------"
+    cat "${SERVICES_LOG_FILE}"
+    echo "-------------------------------------------------"
+    echo "::endgroup::"
 
-  if [[ ${exit_code} -ne 0 ]]; then
-    echo -e "${RED}ERROR${NC} Starting the services failed with exit code ${exit_code}" >&2
-    exit 1
+    if [[ ${exit_code} -ne 0 ]]; then
+      echo -e "${RED}ERROR${NC} Starting the services failed with exit code ${exit_code}" >&2
+      exit 1
+    fi
   fi
 }
 
