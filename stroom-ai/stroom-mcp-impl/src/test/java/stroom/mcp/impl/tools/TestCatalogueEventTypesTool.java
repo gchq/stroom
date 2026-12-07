@@ -2005,10 +2005,12 @@ class TestCatalogueEventTypesTool {
         assertThat(SourceNotes.catalogue(notes()).eventTypes()).extracting(EventType::typeId)
                 .contains("View-Case", "Operational");
         // Said as worth a look, naming the tool that asks the user's choice for long values (catalogue_event_types
-        // takes no long_values).
+        // asks it only where the cut hides a source type).
         assertThat(String.valueOf(map(checked.get("check")).get("worth_a_look"))).contains("Operational",
                 "couldn't be checked on them", "draft_translation_mapping").doesNotContain("long_values=");
-        assertThat(JsonUtil.writeValueAsString(tool.definition(), false)).doesNotContain("long_values");
+        // Declared for clients without forms, as the draft takes it (decided by the user 2026-12-07).
+        assertThat(JsonUtil.writeValueAsString(tool.definition(), false)).contains("\"long_values\"",
+                "The user's answer to the long values question, where the result asks it without a form.");
         // Kept for the long values' form.
         assertThat(CatalogueEventTypesTool.heldCuts(notes())).singleElement().satisfies(cut -> assertThat(cut)
                 .containsEntry("type_id", "Operational").containsEntry("field", "event.logger_name")

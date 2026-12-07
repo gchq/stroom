@@ -477,6 +477,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                              + "for an in-place description's survey.")
                                 .items(StringSchema.builder().build())
                                 .build())
+                        .addEnumProperty(LongValues.ARG, LongValues.CHOICES, "The user's answer to the long "
+                                                                             + "values question, where the result "
+                                                                             + "asks it without a form.")
                         .addBooleanProperty(ANSWERED_ARG, "With confirm, after the user wrote a question in the "
                                                           + "form instead of amendments: true once you've "
                                                           + "answered it; the set is put to them again as it is.")

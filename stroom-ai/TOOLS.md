@@ -5911,7 +5911,8 @@ them: strings cut at the JSONParser's `stringTruncateLength` (10,000 by default;
 the cut hides some records' source type (read whole they have one; cut, not), a proposals or confirm=true call with no
 choice recorded asks the draft's long values question itself, in the draft's form, keeping the answer where the draft
 reads it, then reads the records again at the raised cut; without forms, `long_values` gives the question to ask in
-the chat, the answer sent back as `long_values=<choice>` (2026-12-07, `CatalogueLongValues`). The reading, in order: the `reading` given; else a `reading` an earlier call gave (kept in the notes' confirming block, so confirm calls read the same records); else the build's latest mapping; else the draft's own (2026-11-20: an earlier draft reading whole batches no longer overrides a `for_each` given). draft_translation_mapping reads the records the same way. A source with no mapping yet is read as the draft reads it, or as `reading` says
+the chat, the answer sent back as `long_values=<choice>` (2026-12-07, `CatalogueLongValues`; declared in the schema,
+`whole`, `cut` or `leave_out` as the draft takes them, 2026-12-07). The reading, in order: the `reading` given; else a `reading` an earlier call gave (kept in the notes' confirming block, so confirm calls read the same records); else the build's latest mapping; else the draft's own (2026-11-20: an earlier draft reading whole batches no longer overrides a `for_each` given). draft_translation_mapping reads the records the same way. A source with no mapping yet is read as the draft reads it, or as `reading` says
 (`input`, `json_fields`, `xml_fields`, `extract`, `pairs`). Conditions are evaluated by the one evaluator the
 generated XSLT agrees with (`LocalCheck`; parity suites `TestConditionParity`, `TestE2eConditionParityProcessed`).
 What the translation writes is judged from the build's latest mapping where it writes fields (a common or rule entry
