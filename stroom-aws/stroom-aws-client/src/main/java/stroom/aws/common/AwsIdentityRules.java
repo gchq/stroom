@@ -143,7 +143,8 @@ public class AwsIdentityRules {
     /// them: with a role request, the STS client's own credentials if set, otherwise `credentials`;
     /// without one, `credentials`. An STS endpoint override is refused when the STS client would
     /// sign with the server's own identity, as a signed request sent to another host could be
-    /// replayed to AWS to get the role's credentials.
+    /// replayed to AWS to get the role's credentials. Session tags, transitive tag keys, a source
+    /// identity and provided contexts are refused, as IAM policies can grant access on them.
     ///
     /// @param credentials The inline credentials, or `null` for the SDK's default chain.
     /// @param assumeRole  The inline role settings, or `null`.
@@ -166,6 +167,7 @@ public class AwsIdentityRules {
             if (NullSafe.isNonBlankString(request.getRoleArn())) {
                 checkRole(request.getRoleArn().trim(), config, problems);
             }
+            checkWideningRequestFields(request, problems);
             final String endpointOverride = NullSafe.get(
                     clientConfig,
                     AwsAssumeRoleClientConfig::getEndpointOverride);
@@ -322,6 +324,31 @@ public class AwsIdentityRules {
                 problems.add(BAD_EXTERNAL_ID);
             }
         }
+    }
+
+    // Session tags, source identity and provided contexts can be what an IAM policy grants access
+    // on, so a document author could use them to reach more than the role was allowed for.
+    // Policies and policy ARNs can only narrow a session, so they stay allowed.
+    private static void checkWideningRequestFields(final AwsAssumeRoleRequest request,
+                                                   final Collection<String> problems) {
+        if (NullSafe.hasItems(request.getTags())) {
+            problems.add(wideningField("tags"));
+        }
+        if (NullSafe.hasItems(request.getTransitiveTagKeys())) {
+            problems.add(wideningField("transitiveTagKeys"));
+        }
+        if (NullSafe.isNonBlankString(request.getSourceIdentity())) {
+            problems.add(wideningField("sourceIdentity"));
+        }
+        if (NullSafe.hasItems(request.getProvidedContexts())) {
+            problems.add(wideningField("providedContexts"));
+        }
+    }
+
+    // Package-private for testing.
+    static String wideningField(final String field) {
+        return "An S3 configuration may not set assumeRole.request." + field + ", as IAM policies can " +
+               "grant access on it. Remove it.";
     }
 
     private static boolean reachesServerIdentity(final AwsCredentials credentials) {

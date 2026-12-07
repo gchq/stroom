@@ -40,6 +40,8 @@ public class AwsIdentityResolver {
     static final String SESSION_NAME_PREFIX = "stroom-";
     // STS's limit on a role session name.
     static final int MAX_SESSION_NAME_LENGTH = 64;
+    // The hex characters of hash added to a name that had to be changed.
+    static final int HASH_LENGTH = 8;
 
     private final AwsIdentityRules rules;
     private final StoredSecrets storedSecrets;
@@ -103,16 +105,24 @@ public class AwsIdentityResolver {
     }
 
     /// Makes a role session name STS accepts from a name: `stroom-` and the name, with any
-    /// character STS refuses replaced by `-`, cut to 64 characters.
+    /// character STS refuses replaced by `-`, within 64 characters. If the name had to be changed
+    /// or cut, a short hash of it is added, so different names stay different.
     ///
     /// @param name The user's subject ID or the node name, which may be `null`.
     /// @return The session name.
     static String sessionName(final String name) {
-        final String cleaned = NullSafe.string(name).replaceAll("[^\\w+=,.@-]", "-");
+        final String original = NullSafe.string(name);
+        final String cleaned = original.replaceAll("[^\\w+=,.@-]", "-");
         final String sessionName = SESSION_NAME_PREFIX + cleaned;
-        return sessionName.length() > MAX_SESSION_NAME_LENGTH
-                ? sessionName.substring(0, MAX_SESSION_NAME_LENGTH)
-                : sessionName;
+        if (cleaned.equals(original) && sessionName.length() <= MAX_SESSION_NAME_LENGTH) {
+            return sessionName;
+        }
+        final String suffix = "-" + AwsHashes.sha256Hex(original).substring(0, HASH_LENGTH);
+        final int maxLength = MAX_SESSION_NAME_LENGTH - suffix.length();
+        return (sessionName.length() > maxLength
+                ? sessionName.substring(0, maxLength)
+                : sessionName)
+               + suffix;
     }
 
     private String nodeSessionName() {

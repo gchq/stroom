@@ -47,7 +47,8 @@ public record ResolvedAwsIdentity(AwsIdentity identity,
 
     /// Gives the parts of the identity that decide which AWS principal and role session a client
     /// acts as, so clients are only shared between callers that would act as the same one. The
-    /// access key itself is left out: the credential's UUID stands for it.
+    /// access key is held only as a hash, so a client built before a credential's key was
+    /// replaced is not reused for the new key.
     ///
     /// @return The pool key.
     public PoolKey poolKey() {
@@ -57,7 +58,13 @@ public record ResolvedAwsIdentity(AwsIdentity identity,
                 identity.getProfileName(),
                 identity.getRoleArn(),
                 identity.getExternalId(),
-                roleSessionName);
+                roleSessionName,
+                awsKey == null
+                        ? null
+                        : AwsHashes.sha256Hex(
+                                awsKey.getAccessKeyId(),
+                                awsKey.getSecretAccessKey(),
+                                awsKey.getSessionToken()));
     }
 
     // The access key and session token are left out.
@@ -83,12 +90,14 @@ public record ResolvedAwsIdentity(AwsIdentity identity,
     /// @param roleArn         The role ARN, or `null`.
     /// @param externalId      The external ID, or `null`.
     /// @param roleSessionName The role session name.
+    /// @param keyHash         A SHA-256 hash of the stored access key, or `null`.
     public record PoolKey(AwsIdentitySource source,
                           String credentialUuid,
                           String profileName,
                           String roleArn,
                           String externalId,
-                          String roleSessionName) {
+                          String roleSessionName,
+                          String keyHash) {
 
     }
 }

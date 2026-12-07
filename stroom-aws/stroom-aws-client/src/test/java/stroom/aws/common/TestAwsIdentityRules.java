@@ -26,9 +26,12 @@ import stroom.aws.common.shared.AwsDefaultCredentials;
 import stroom.aws.common.shared.AwsEnvironmentVariableCredentials;
 import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
+import stroom.aws.common.shared.AwsPolicyDescriptorType;
 import stroom.aws.common.shared.AwsProfileCredentials;
+import stroom.aws.common.shared.AwsProvidedContext;
 import stroom.aws.common.shared.AwsSessionCredentials;
 import stroom.aws.common.shared.AwsSystemPropertyCredentials;
+import stroom.aws.common.shared.AwsTag;
 import stroom.aws.common.shared.AwsWebCredentials;
 
 import org.junit.jupiter.api.Test;
@@ -396,6 +399,52 @@ class TestAwsIdentityRules {
                 .containsExactly(AwsIdentityRules.STS_ENDPOINT_REFUSED);
         assertThat(rules.findProblems(null,
                 assumeRole(ROLE, new AwsBasicCredentials("AKIA", "secret"), endpoint)))
+                .isEmpty();
+    }
+
+    @Test
+    void inlineRequestFieldsThatCanWidenARoleAreRefused() {
+        final AwsAssumeRoleRequest request = new AwsAssumeRoleRequest(
+                ROLE,
+                "session",
+                List.of(new AwsPolicyDescriptorType("arn:aws:iam::aws:policy/ReadOnlyAccess")),
+                "{}",
+                900,
+                List.of(new AwsTag("team", "secops")),
+                List.of("team"),
+                "ext-1",
+                null,
+                null,
+                "someone",
+                List.of(new AwsProvidedContext("arn:aws:iam::aws:contextProvider/IdentityCenter", "x")));
+
+        assertThat(everythingAllowed().findProblems(new AwsBasicCredentials("AKIA", "secret"),
+                new AwsAssumeRole(null, request)))
+                .containsExactly(
+                        AwsIdentityRules.wideningField("tags"),
+                        AwsIdentityRules.wideningField("transitiveTagKeys"),
+                        AwsIdentityRules.wideningField("sourceIdentity"),
+                        AwsIdentityRules.wideningField("providedContexts"));
+    }
+
+    @Test
+    void inlineRequestFieldsThatOnlyNarrowARoleAreAllowed() {
+        final AwsAssumeRoleRequest request = new AwsAssumeRoleRequest(
+                ROLE,
+                "session",
+                List.of(new AwsPolicyDescriptorType("arn:aws:iam::aws:policy/ReadOnlyAccess")),
+                "{}",
+                900,
+                List.of(),
+                List.of(),
+                "ext-1",
+                null,
+                null,
+                " ",
+                List.of());
+
+        assertThat(everythingAllowed().findProblems(new AwsBasicCredentials("AKIA", "secret"),
+                new AwsAssumeRole(null, request)))
                 .isEmpty();
     }
 

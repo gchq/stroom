@@ -162,15 +162,38 @@ class TestAwsIdentityResolver {
     }
 
     @Test
-    void sessionNamesAreCleanedAndCut() {
+    void sessionNamesThatFitAreKept() {
         assertThat(AwsIdentityResolver.sessionName("jbloggs@example.org"))
                 .isEqualTo("stroom-jbloggs@example.org");
-        assertThat(AwsIdentityResolver.sessionName("CN=Joe Bloggs/O=Org"))
-                .isEqualTo("stroom-CN=Joe-Bloggs-O=Org");
-        assertThat(AwsIdentityResolver.sessionName("x".repeat(100)))
+        final String longest = "x".repeat(AwsIdentityResolver.MAX_SESSION_NAME_LENGTH - 7);
+        assertThat(AwsIdentityResolver.sessionName(longest)).isEqualTo("stroom-" + longest);
+        assertThat(AwsIdentityResolver.sessionName(null)).isEqualTo("stroom-");
+    }
+
+    @Test
+    void sessionNamesThatAreChangedGetAHash() {
+        final String cleaned = AwsIdentityResolver.sessionName("CN=Joe Bloggs/O=Org");
+
+        assertThat(cleaned)
+                .startsWith("stroom-CN=Joe-Bloggs-O=Org-")
+                .hasSize("stroom-CN=Joe-Bloggs-O=Org-".length() + AwsIdentityResolver.HASH_LENGTH)
+                .matches("[\\w+=,.@-]+");
+        // Two names that clean to the same text stay apart.
+        assertThat(AwsIdentityResolver.sessionName("alice smith"))
+                .isNotEqualTo(AwsIdentityResolver.sessionName("alice/smith"))
+                .isNotEqualTo(AwsIdentityResolver.sessionName("alice-smith"));
+    }
+
+    @Test
+    void sessionNamesThatAreCutGetAHash() {
+        final String common = "x".repeat(100);
+        final String first = AwsIdentityResolver.sessionName(common + "1");
+        final String second = AwsIdentityResolver.sessionName(common + "2");
+
+        assertThat(first)
                 .hasSize(AwsIdentityResolver.MAX_SESSION_NAME_LENGTH)
                 .startsWith("stroom-xxx");
-        assertThat(AwsIdentityResolver.sessionName(null)).isEqualTo("stroom-");
+        assertThat(first).isNotEqualTo(second);
     }
 
     @Test
@@ -193,8 +216,35 @@ class TestAwsIdentityResolver {
         final ResolvedAwsIdentity resolved = resolver.resolveAsCurrentUser(
                 credential().copy().roleArn(ROLE).build(), AwsCaller.ATHENA);
 
-        assertThat(resolved.poolKey()).isEqualTo(new ResolvedAwsIdentity.PoolKey(
-                AwsIdentitySource.CREDENTIAL, "cred-uuid", null, ROLE, null, "stroom-jbloggs"));
+        assertThat(resolved.poolKey())
+                .extracting(ResolvedAwsIdentity.PoolKey::source,
+                        ResolvedAwsIdentity.PoolKey::credentialUuid,
+                        ResolvedAwsIdentity.PoolKey::roleArn,
+                        ResolvedAwsIdentity.PoolKey::roleSessionName)
+                .containsExactly(AwsIdentitySource.CREDENTIAL, "cred-uuid", ROLE, "stroom-jbloggs");
+        assertThat(resolved.poolKey().keyHash())
+                .hasSize(64)
+                .doesNotContain("s3cret");
+    }
+
+    @Test
+    void poolKeyChangesWhenTheCredentialsKeyIsReplaced() {
+        Mockito.when(storedSecrets.get("athena-key"))
+                .thenReturn(storedSecret("cred-uuid", AWS_KEY))
+                .thenReturn(storedSecret("cred-uuid", new AwsKeySecret("AKIAEXAMPLE", "n3wSecret")));
+
+        final ResolvedAwsIdentity before = resolver.resolveAsCurrentUser(credential(), AwsCaller.ATHENA);
+        final ResolvedAwsIdentity after = resolver.resolveAsCurrentUser(credential(), AwsCaller.ATHENA);
+
+        assertThat(after.poolKey()).isNotEqualTo(before.poolKey());
+    }
+
+    @Test
+    void poolKeyHasNoKeyHashWithoutAStoredCredential() {
+        final ResolvedAwsIdentity resolved = resolver.resolveAsCurrentUser(
+                AwsIdentity.builder().source(AwsIdentitySource.DEFAULT).build(), AwsCaller.ATHENA);
+
+        assertThat(resolved.poolKey().keyHash()).isNull();
     }
 
     private static AwsIdentity credential() {

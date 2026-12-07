@@ -64,9 +64,10 @@ import java.util.function.Supplier;
 
 /// Builds AWS SDK credentials providers, for every Stroom and Stroom-Proxy AWS caller.
 ///
-/// A role is assumed with an [StsAssumeRoleCredentialsProvider], which renews the role's session
-/// before it expires, so long-lived clients keep working. Its STS client is owned by the returned
-/// provider, which the caller must close with the client it builds.
+/// A role is assumed with an [StsAssumeRoleCredentialsProvider], which renews the role's
+/// session on a background thread before it expires, so long-lived clients keep working. Its
+/// STS client is owned by the returned provider, which the caller must close with the client it
+/// builds.
 ///
 /// This needs no Stroom services, so Stroom-Proxy can use it. It does not check identities against
 /// the `aws` configuration: [AwsIdentityResolver] and [AwsIdentityRules] do that in Stroom.
@@ -173,6 +174,9 @@ public final class AwsCredentialsProviderFactory {
             roleProvider = StsAssumeRoleCredentialsProvider.builder()
                     .stsClient(stsClient)
                     .refreshRequest(request)
+                    // Renew on a background thread, not on the caller's, which may be an async
+                    // client's event loop.
+                    .asyncCredentialUpdateEnabled(true)
                     .build();
         } catch (final RuntimeException e) {
             stsClient.close();

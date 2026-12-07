@@ -70,6 +70,17 @@ class TestAwsConfig {
     }
 
     @Test
+    void allowedEntriesAreTrimmedAndBlanksDropped() {
+        final AwsConfig config = new AwsConfig(
+                false,
+                List.of(" athena-readonly ", " "),
+                List.of(" ^arn:aws:iam::123456789012:role/.*$\t", ""));
+
+        assertThat(config.getAllowedProfiles()).containsExactly("athena-readonly");
+        assertThat(config.getAllowedRoleArns()).containsExactly("^arn:aws:iam::123456789012:role/.*$");
+    }
+
+    @Test
     void survivesJson() {
         final AwsConfig config = new AwsConfig(
                 true,

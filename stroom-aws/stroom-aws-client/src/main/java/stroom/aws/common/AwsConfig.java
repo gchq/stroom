@@ -58,8 +58,8 @@ public class AwsConfig extends AbstractConfig implements IsStroomConfig {
                      @JsonProperty("allowedProfiles") final List<String> allowedProfiles,
                      @JsonProperty("allowedRoleArns") final List<String> allowedRoleArns) {
         this.allowDefaultCredentials = Objects.requireNonNullElse(allowDefaultCredentials, false);
-        this.allowedProfiles = NullSafe.list(allowedProfiles);
-        this.allowedRoleArns = NullSafe.list(allowedRoleArns);
+        this.allowedProfiles = trimmed(allowedProfiles);
+        this.allowedRoleArns = trimmed(allowedRoleArns);
     }
 
     /// @return True if features may use Stroom's own AWS identity.
@@ -93,6 +93,16 @@ public class AwsConfig extends AbstractConfig implements IsStroomConfig {
     @JsonProperty("allowedRoleArns")
     public List<@ValidRegex String> getAllowedRoleArns() {
         return allowedRoleArns;
+    }
+
+    // Entries are trimmed and blank ones dropped, so stray spaces in YAML or the UI do not stop a
+    // match.
+    private static List<String> trimmed(final List<String> values) {
+        return NullSafe.list(values)
+                .stream()
+                .filter(NullSafe::isNonBlankString)
+                .map(String::trim)
+                .toList();
     }
 
     @Override
