@@ -148,7 +148,7 @@ else
     run_cmd=( \
       "bash" \
       "-c"  \
-      "SERVICES_LOG_FILE=\"${SERVICES_LOG_FILE}\" SKIP_TESTS=\"${SKIP_TESTS:-false}\" MAX_WORKERS=\"${MAX_WORKERS:-6}\" GWT_MIN_HEAP=\"${GWT_MIN_HEAP:-1G}\" GWT_MAX_HEAP=\"${GWT_MAX_HEAP:-2G}\" ./container_build/gradleBuild.sh" \
+      "SERVICES_LOG_FILE=\"${SERVICES_LOG_FILE:-}\" SKIP_TESTS=\"${SKIP_TESTS:-false}\" MAX_WORKERS=\"${MAX_WORKERS:-6}\" GWT_MIN_HEAP=\"${GWT_MIN_HEAP:-1G}\" GWT_MAX_HEAP=\"${GWT_MAX_HEAP:-2G}\" ./container_build/gradleBuild.sh" \
     )
   elif [[ $# -eq 1 ]] && [[ "${func}" = "GRADLE_COMPILE" ]]; then
     # Run the full CI gradle build
