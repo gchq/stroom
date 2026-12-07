@@ -38,9 +38,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.LongSupplier;
 
@@ -57,9 +60,11 @@ import java.util.function.LongSupplier;
 /// What was stepped is kept for the session, so the documentation's later rounds (a call a round of field
 /// descriptions) don't step the same records again (seen in chat 173: some 20 rounds, each stepping the same 200
 /// records). Kept by everything the steps depend on: the pipeline and every document it runs, by version, the code
-/// stepped in place of an element's own, the streams, the element and the records chosen. The survey's records a call's
-/// time cut short are kept as far as they got, with the stepping session of the stream it stopped in, so a call made
-/// again carries on from there; the streams' first records cut short are not kept.
+/// stepped in place of an element's own, the streams and the element; a change to any of them steps every record
+/// again. The survey's records already stepped are not stepped again: those a call's time cut short are kept as far as
+/// they got, with the stepping session of the stream it stopped in, so a call made again carries on from there, and a
+/// sample the user chose to go on with steps only the records it adds, kept with the others (decided by the user,
+/// 2026-12-07). The streams' first records cut short are not kept.
 @Singleton
 class SteppedSamples {
 
@@ -191,39 +196,54 @@ class SteppedSamples {
             }
         }
         final List<StepLocation> chosen = PipelineStepping.inStreamOrder(plan.locations());
-        final String key = key(pipeline, streamIds, element, code, cap, chosen);
+        final String key = key(pipeline, streamIds, element, code, cap, !chosen.isEmpty());
         final String session = context.session().id();
         final Kept earlier = key == null
                 ? null
                 : NullSafe.map(kept.get(session)).get(key);
         final boolean fresh = earlier != null && clock.getAsLong() - earlier.atMs() < TTL.toMillis();
-        if (fresh && !earlier.sample().outputs().stopped()) {
-            LOGGER.debug("Stepped records for {} reused", pipeline.name());
-            return earlier.sample();
-        }
         if (chosen.isEmpty()) {
+            if (fresh && !earlier.sample().outputs().stopped()) {
+                LOGGER.debug("Stepped records for {} reused", pipeline.name());
+                return earlier.sample();
+            }
             final PipelineStepping.Outputs first = stepping.outputs(context, pipeline, streamIds, element, code, cap);
             if (key != null && !first.stopped()) {
-                keep(session, key, new Kept(new Sample(first, null, List.of(), 0, false), 0, clock.getAsLong()));
+                keep(session, key, new Kept(new Sample(first, null, List.of(), 0, false), Set.of(),
+                        clock.getAsLong()));
             }
             return new Sample(first, null, List.of(), 0, false);
         }
-        // A survey's records cut short in an earlier call: carried on from the first not stepped.
-        final int from = fresh
-                ? earlier.stepped()
-                : 0;
-        final PipelineStepping.Located more = stepping.outputsAt(context, pipeline, chosen.subList(from,
-                chosen.size()), element, code, plan.share());
+        // The records stepped already in the session, while nothing they depend on has changed, are not stepped
+        // again: a call cut short carries on, and a sample the user chose to go on with steps only its new records,
+        // added to those (decided by the user, 2026-12-07).
+        final Set<StepLocation> done = fresh
+                ? earlier.done()
+                : Set.of();
+        final List<StepLocation> left = chosen.stream()
+                .filter(location -> !done.contains(location))
+                .toList();
+        if (fresh && left.isEmpty() && !earlier.sample().outputs().stopped()) {
+            LOGGER.debug("Stepped records for {} reused", pipeline.name());
+            return earlier.sample().chosen() == chosen.size() && Objects.equals(earlier.sample().said(), plan.said())
+                    ? earlier.sample()
+                    : new Sample(earlier.sample().outputs(), plan.said(), List.of(), 0, false, false, chosen.size(),
+                            stepping.keepsNone());
+        }
+        final PipelineStepping.Located more = stepping.outputsAt(context, pipeline, left, element, code,
+                plan.share());
         final PipelineStepping.Outputs all = fresh
                 ? merged(earlier.sample().outputs(), more.outputs())
                 : more.outputs();
-        final int stepped = from + more.stepped();
+        final Set<StepLocation> nowDone = new LinkedHashSet<>(done);
+        nowDone.addAll(left.subList(0, Math.min(left.size(), more.stepped())));
+        final int stepped = (int) chosen.stream().filter(nowDone::contains).count();
         final boolean cut = all.stopped();
         final Sample sample = new Sample(all, plan.said(), more.notReached(), cut
-                ? chosen.size() - stepped - more.notReached().size()
+                ? Math.max(0, chosen.size() - stepped - more.notReached().size())
                 : 0, cut && key != null, more.sessionKept(), chosen.size(), stepping.keepsNone());
         if (key != null) {
-            keep(session, key, new Kept(sample, stepped, clock.getAsLong()));
+            keep(session, key, new Kept(sample, Set.copyOf(nowDone), clock.getAsLong()));
         }
         return sample;
     }
@@ -277,13 +297,14 @@ class SteppedSamples {
         return states;
     }
 
-    // What the steps depend on, as one key; null when a document's version can't be read (then nothing is kept).
+    // What the steps depend on (everything stepping runs, by version, and whether the survey's records or the streams'
+    // first records are stepped), as one key; null when a document's version can't be read (then nothing is kept).
     private String key(final SteppedPipeline pipeline,
                        final List<Long> streamIds,
                        final String element,
                        final Map<String, String> code,
                        final int cap,
-                       final List<StepLocation> chosen) {
+                       final boolean survey) {
         try {
             final List<Object> parts = new ArrayList<>();
             parts.add(pipeline.ref().getUuid());
@@ -300,10 +321,10 @@ class SteppedSamples {
             parts.add(List.copyOf(streamIds));
             parts.add(element);
             parts.add(cap);
-            parts.add(chosen.stream()
-                    .map(location -> location.getMetaId() + ":" + location.getPartIndex() + ":"
-                                     + location.getRecordIndex())
-                    .toList());
+            // The survey's records aren't part of it: a stepping that chooses more of them steps only those added.
+            parts.add(survey
+                    ? "survey"
+                    : "first records");
             return XsltCode.sha256(String.valueOf(parts));
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("Stepped records for {} not kept: {}", pipeline.name(),
@@ -414,7 +435,8 @@ class SteppedSamples {
         }
     }
 
-    private record Kept(Sample sample, int stepped, long atMs) {
+    // A stepping kept for the session: its sample, the survey's records it has stepped, and when.
+    private record Kept(Sample sample, Set<StepLocation> done, long atMs) {
 
     }
 }
