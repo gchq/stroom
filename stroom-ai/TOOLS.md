@@ -5425,6 +5425,18 @@ assessment build (`no_build`). A build that then translates the feed whole, with
 the survey read with its mapping, and its XSLT logs a value outside them once a stream (`build_translation_xslt`, a
 feed translated whole).
 
+**Another source type field given** (decided by the user, 2026-12-07; seen in external testing: switched from
+`event.logger_name` to `event.appender_ref` once the sample was read, the field was ignored and the old scope and
+group stood). A `source_type_field` other than the one the survey keeps (`SurveyFeedTool.sourceTypeFieldChanged`: by
+its spelling, any case, `.` and `>` alike, a bare name the same as a kept field ending in it; `none` for a kept field,
+a field for a kept `none`) starts the survey afresh under it, as another kind field does, even where every stream of
+the sample was read: the source types counted by the old field and its scope go, the census reads the sample under
+the new field, and the user chooses the group again (record_source_types). The result's `source_type_field_changed`
+says: `The source type field changed from '<old>' to '<new>': the build's sample is surveyed again under it from the
+start (the source type census first). The source types counted by the old field, and the group chosen from them, no
+longer apply: record_source_types lists the new field's source types and the user chooses the build's group
+again.`
+
 **A source type read inside a held value** (decided 2026-11-17, built 2026-11-18). The source type field may be a
 reading (`SourceTypeReading`): a field, then `>` into the structured data its string value holds (`HeldText`: JSON,
 encoded once or twice; XML; an RFC 5424 or RFC 3164 syslog header's `host`, `app`, `message`; two or more pairs,
@@ -5576,7 +5588,17 @@ more than one; kinds, signals and the suggested category stay the survey's own, 
 Records cell says `about 0.3% (3 in 1 stream(s) of the sample; RARE)`; `rare_source_types` names the rare rows and the
 hint asks the agent to point them out. Each row says what its profile rests on (`profile_basis`, in the Suggested
 cell: `security audit (high; profiled from 5 of 14 records, 1 stream(s))`, or `- (not profiled)`), and a line under
-the table says how many values weren't profiled past `ai.sampling.censusProfiledValues`. Rows come from the values the survey counted: a value each,
+the table says how many values weren't profiled past `ai.sampling.censusProfiledValues`.
+
+**Rows of another source type field** (decided by the user, 2026-12-07). Where the registry's `field` is not the
+field the survey keeps now, its rows, scope and who chose the field are left out (`RecordSourceTypesTool.withoutRows`;
+its feed-wide settings, System Name, Environment, modules and indexing, are kept): the table, the scope form and the
+registry are the new field's, written afresh (no row `new`), and every result of the call says so first in
+`rows_replaced`: `The registry's <n> row(s) recorded under the old source type field '<old>' were replaced: they and
+the group chosen from them were the old field's values, so the registry is written afresh for '<new>'.` A scope this
+build recorded under the old field is not kept, so the scope form is asked again.
+
+Rows come from the values the survey counted: a value each,
 or, where the values are many structured ones or share containers (paths, URLs, dotted names), anchored patterns a
 container, narrower before wider, a common root's own values kept as rows of their own; patterns are put to the user
 (`Use these patterns` / `One source type per value`). Where the values are lists (at least two, and 30% of them, hold
@@ -5851,6 +5873,16 @@ only its build · chat group build · Classes: `CatalogueEventTypesTool`, `Catal
 `stroom.ai.impl.tools.catalogue` (`Catalogue`, `EventType`, `Way`, `CatalogueCheck`, `CatalogueValidation`,
 `CatalogueSample`, `CatalogueSeed`, `CatalogueOrder`, `TellingFields`, `TypeIds`, `CatalogueDiff`,
 `DocumentedMatches`)
+
+**A catalogue of an old source type field** (decided by the user, 2026-12-07). Each call first drops from the
+build's source notes every catalogue (its group's entry) whose `scope.source_type_field` is set and is not the field
+the build's survey keeps now (`CatalogueNotes.dropRecordedUnderOtherFields`): its event types and drop rules were told
+apart by the old field's values, and it was offered back as another group's (`other_groups`). A catalogue recorded
+with no field is kept. Done here rather than by survey_feed, which made the change, so it holds whether or not
+record_source_types was called again. The call's result says what went in `dropped_with_old_field`: `The catalogue
+recorded under the old source type field '<old>' (group '<group>') was dropped: <TypeId>, <TypeId> (drop rule), ...
+and N more. Their records were told apart by the old field's values; propose the event types again for the build's
+source types by '<new>'.` (at most 10 TypeIds named).
 
 Replaces classify_kinds (DESIGN.md, Event type catalogue, built 2026-11-19). Before the translation is drafted, the
 source's **event types** are catalogued: what types of event it writes, what each means, and how a **record** of each
