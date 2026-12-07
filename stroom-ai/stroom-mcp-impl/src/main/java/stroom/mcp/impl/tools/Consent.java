@@ -412,6 +412,9 @@ public class Consent {
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "string");
             field.put("title", heading(question.text()));
+            if (NullSafe.isNonBlankString(question.detail())) {
+                field.put("description", heading(question.detail(), DESCRIPTION_LIMIT));
+            }
             field.put("enum", List.copyOf(question.options()));
             properties.put(fieldKey, field);
         });
@@ -1344,12 +1347,20 @@ public class Consent {
         if (request.editable().isEmpty()) {
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "boolean");
-            field.put("title", NullSafe.nonBlankStringElse(heading(request.summary()),
-                    request.kind() == Kind.APPROVAL
-                            ? "Approve"
-                            : "Confirm"));
-            // Short: the form's message carries the summary.
-            field.put("description", heading(request.summary(), DESCRIPTION_LIMIT));
+            final String summary = NullSafe.string(request.summary()).strip();
+            if (summary.lines().findFirst().orElse("").length() <= HEADING_LIMIT) {
+                field.put("title", NullSafe.nonBlankStringElse(heading(summary), request.kind() == Kind.APPROVAL
+                        ? "Approve"
+                        : "Confirm"));
+                // Short: the form's message carries the summary.
+                field.put("description", heading(summary, DESCRIPTION_LIMIT));
+            } else {
+                // Too long for a heading: a short prompt, the summary said whole in the message above it, not cut
+                // off here (decided by the user 2026-12-07: forms carry a short prompt beside a longer message).
+                field.put("title", request.kind() == Kind.APPROVAL
+                        ? "Do you approve this?"
+                        : "Do you agree to this?");
+            }
             properties.put("value", field);
             request.options().forEach((name, option) -> {
                 final Map<String, Object> choice = new LinkedHashMap<>();
@@ -1555,10 +1566,19 @@ public class Consent {
 
     /// A question asked with [#chooseEach].
     ///
-    /// @param text    The question.
+    /// @param text    The question, short enough to be its field's heading whole.
     /// @param options Its options, the recommended one first.
-    public record Question(String text, List<String> options) {
+    /// @param detail  What the question is about, said under it, or null: where saying it in the question would make
+    ///                the heading too long to show whole.
+    public record Question(String text, List<String> options, String detail) {
 
+        /// A question with nothing said under it.
+        ///
+        /// @param text    The question.
+        /// @param options Its options, the recommended one first.
+        public Question(final String text, final List<String> options) {
+            this(text, options, null);
+        }
     }
 
     /// A question asked with [#chooseOrTypeEach].

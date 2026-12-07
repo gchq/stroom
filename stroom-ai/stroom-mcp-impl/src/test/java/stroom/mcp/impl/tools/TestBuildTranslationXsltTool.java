@@ -1402,7 +1402,8 @@ class TestBuildTranslationXsltTool {
         assertThat(saved).as(String.valueOf(saved)).containsKey("saved");
         // Keep first (recommended), and no plain "Leave out".
         final String form = String.valueOf(world.formsShown.getLast());
-        assertThat(form).contains("the only source of EventSource/Device", PlaceholderChoices.DEVICE_FALLBACK)
+        assertThat(form).contains("description=The only source of EventSource/Device",
+                        PlaceholderChoices.DEVICE_FALLBACK)
                 .doesNotContain("[" + PlaceholderChoices.LEAVE_OUT + ",", PlaceholderChoices.LEAVE_OUT + "]");
         assertThat(form.indexOf(PlaceholderChoices.KEEP)).isLessThan(form.indexOf(
                 PlaceholderChoices.DEVICE_FALLBACK));

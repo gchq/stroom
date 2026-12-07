@@ -165,6 +165,42 @@ class TestConsent {
                 .hasMessageMatching("No answer yet to: Create feed X\\..*call create_feed again.*");
     }
 
+    // Decided by the user 2026-12-07: a summary too long for a heading is said whole in the message, its field a short
+    // prompt, not the summary cut off.
+    @Test
+    void aSummaryTooLongForAHeadingHasAShortPrompt() {
+        final String summary = "Save the mapping rebuilt from XSLT 'Acme-VPN-V1.0' (mappings), and the XSLT "
+                               + "regenerated "
+                               + "from it: it wrote the same output as the XSLT for all 120 records of the sample";
+        assertThat(summary).hasSizeGreaterThan(150);
+        final Questions approve = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        consent.require(CALL, approve.context(), Consent.Request.approval("rebuild_mapping", summary, Map.of()));
+        assertThat(approve.intros.getFirst()).startsWith(summary);
+        final Map<?, ?> approval = (Map<?, ?>) ((Map<?, ?>) approve.forms.getFirst().get("properties")).get("value");
+        assertThat(approval.get("title")).isEqualTo("Do you approve this?");
+        assertThat(approval.containsKey("description")).isFalse();
+
+        final Questions agree = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("value", true)));
+        consent.require(CALL, agree.context(), Consent.Request.confirmation("rebuild_mapping", summary, Map.of()));
+        final Map<?, ?> confirmation = (Map<?, ?>) ((Map<?, ?>) agree.forms.getFirst().get("properties"))
+                .get("value");
+        assertThat(confirmation.get("title")).isEqualTo("Do you agree to this?");
+    }
+
+    // A question of a several-question form with a detail: its heading the question, the detail under it.
+    @Test
+    void aQuestionsDetailIsSaidUnderIt() {
+        final Questions picked = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("q1", "Same")));
+        consent.chooseEach(CALL, picked.context(), "a_tool", "Clashes.", Map.of("UserId", new Consent.Question(
+                "Does field UserId mean the same here as in index audit?", List.of("Same", "Different"),
+                "Here it reads EventSource/User/Id; in index audit it reads EventDetail/Authenticate/User/Id.")));
+        final Map<?, ?> field = (Map<?, ?>) ((Map<?, ?>) picked.forms.getFirst().get("properties")).get("q1");
+        assertThat(field.get("title")).isEqualTo("Does field UserId mean the same here as in index audit?");
+        assertThat(field.get("description"))
+                .isEqualTo("Here it reads EventSource/User/Id; in index audit it reads "
+                           + "EventDetail/Authenticate/User/Id.");
+    }
+
     @Test
     void anApprovalOffersAChoiceTickedToStartThatTheUserCanUntick() {
         // Decided by the user (2026-11-17): promotion's tidy-up is a choice in its approval, on by default.

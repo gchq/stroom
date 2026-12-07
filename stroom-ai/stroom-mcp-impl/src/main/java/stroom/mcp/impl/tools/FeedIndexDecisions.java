@@ -426,7 +426,8 @@ class FeedIndexDecisions {
         final List<Clash> others = clashes.subList(oneByOne, clashes.size());
         final Map<String, Consent.Question> questions = new LinkedHashMap<>();
         clashes.subList(0, oneByOne).forEach(clash -> questions.put(clash.ours().name(),
-                new Consent.Question(clash.question(), List.copyOf(clash.options(suffix).keySet()))));
+                new Consent.Question(clash.question(), List.copyOf(clash.options(suffix).keySet()),
+                        clash.detail())));
         if (!others.isEmpty()) {
             questions.put(OTHER_CLASHES, new Consent.Question(othersQuestion(others),
                     List.copyOf(othersOptions(others).keySet())));

@@ -240,10 +240,11 @@ class TestFeedIndexes {
         assertThat(byPath).singleElement().satisfies(clash -> {
             assertThat(clash.kind()).isEqualTo(FeedIndexes.MEANING_CLASH);
             assertThat(clash.choices()).containsExactly(FeedIndexes.SAME_MEANING, FeedIndexes.RENAME);
-            assertThat(clash.question()).contains("reads EventDetail/Send/Source/User/Id", "reads EventSource/User/Id",
-                    "Same meaning?");
+            assertThat(clash.question()).isEqualTo("Does field " + clash.ours().name() + " mean the same here as in "
+                                                   + "index " + clash.where().index() + "?");
+            assertThat(clash.detail()).contains("reads EventDetail/Send/Source/User/Id", "reads EventSource/User/Id");
         });
-        assertThat(byDescription).singleElement().satisfies(clash -> assertThat(clash.question())
+        assertThat(byDescription).singleElement().satisfies(clash -> assertThat(clash.detail())
                 .contains("described as 'The operator acting.'", "described as 'The user logging on.'"));
     }
 

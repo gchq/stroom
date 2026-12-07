@@ -131,8 +131,9 @@ final class PlaceholderChoices {
                 ? ordered.size()
                 : MAX_QUESTIONS - 1;
         ordered.subList(0, oneByOne).forEach(each -> out.put(each.value(), emptied.containsKey(each.value())
-                ? new Consent.Question(question(each) + ": the only source of EventSource/Device. Left out, those "
-                                       + "events would have no Device, which the schema requires", DEVICE_OPTIONS)
+                // Why, said under the question: with it, the question was too long for its heading to show whole.
+                ? new Consent.Question(question(each), DEVICE_OPTIONS, "The only source of EventSource/Device. Left "
+                                       + "out, those events would have no Device, which the schema requires.")
                 : new Consent.Question(question(each), options)));
         if (oneByOne < ordered.size()) {
             out.put(OTHERS, new Consent.Question(others(ordered.subList(oneByOne, ordered.size())), options));

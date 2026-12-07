@@ -131,7 +131,7 @@ final class ChangeSides {
             answers.put(first + " holds the value before, " + second + " the value after", first);
             answers.put(second + " holds the value before, " + first + " the value after", second);
             final Optional<String> chosen = consent.choose(call, context, action, question(list),
-                    List.copyOf(answers.keySet()), null).map(answers::get);
+                    List.copyOf(answers.keySet()), prompt(list)).map(answers::get);
             chosen.ifPresent(before -> answered.put(name, before));
         }
         if (!answered.isEmpty()) {
@@ -155,6 +155,13 @@ final class ChangeSides {
                + list.get(OLD_KEY) + " or " + list.get(NEW_KEY) + (example == null
                 ? ""
                 : "? E.g. " + ToolJson.dumps(example)) + ".";
+    }
+
+    /// @param list A list the draft found ([DraftMapping#CHANGE_LISTS]).
+    /// @return The form's short prompt, its answer's heading (the question, with its example, is the message).
+    static String prompt(final Map<String, Object> list) {
+        return "In " + list.get(LIST) + ", which key holds the value before the change: " + list.get(OLD_KEY)
+               + " or " + list.get(NEW_KEY) + "?";
     }
 
     /// Says, in the draft's notes, the lists whose old key the user's answer set (now or earlier for the build).

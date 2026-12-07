@@ -2142,7 +2142,7 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
                     : " The feed's groups differ: " + feedAnswers.entrySet().stream()
                             .map(entry -> entry.getKey() + " in " + ToolText.list(entry.getValue()))
                             .collect(Collectors.joining("; ")) + "."),
-                    List.of(DomainSplits.SPLIT, DomainSplits.KEEP), null);
+                    List.of(DomainSplits.SPLIT, DomainSplits.KEEP), DomainSplits.PROMPT);
         }
         TranslationMapping mapping = b.mapping;
         final List<String> done = new ArrayList<>();

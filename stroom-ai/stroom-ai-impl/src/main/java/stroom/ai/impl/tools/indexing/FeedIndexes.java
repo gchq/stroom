@@ -625,8 +625,16 @@ public final class FeedIndexes {
             return TYPE_CLASH.equals(kind)
                     ? "Field " + ours.name() + " is " + ours.type() + " here but " + theirs.type() + " in index "
                       + where.index() + ". Which?"
-                    : "Field " + ours.name() + " here: " + meaning(ours) + "; in index " + where.index() + ": "
-                      + meaning(theirs) + ". Same meaning?";
+                    : "Does field " + ours.name() + " mean the same here as in index " + where.index() + "?";
+        }
+
+        /// @return What a meaning clash's question is about, said under it (each side's meanings, too long for the
+        /// question's heading with them: decided by the user 2026-12-07, forms carry a short prompt); null for the
+        /// other clashes, whose question says it all.
+        public String detail() {
+            return MEANING_CLASH.equals(kind)
+                    ? "Here it " + meaning(ours) + "; in index " + where.index() + " it " + meaning(theirs) + "."
+                    : null;
         }
 
         /// @return What the clash is, said in full for the agent and the form's message.

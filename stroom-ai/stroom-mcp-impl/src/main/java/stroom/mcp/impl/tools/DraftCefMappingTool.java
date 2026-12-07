@@ -119,6 +119,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                                             + "CEF line to the template's shared XSLT, which writes the Kafka records "
                                             + "and sets the topic; with one, its own XSLT writes the Kafka records, "
                                             + "the topic in it.";
+    /// The template form's short prompt: its answer's heading, the question above it its message.
+    static final String TEMPLATE_PROMPT = "Which template should the CEF pipeline inherit from?";
     static final String CHAINED = "chained";
     static final String SINGLE = "single";
 
@@ -127,6 +129,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                                           + "custom slots (cs1-cs6, cn1-cn3 and the rest, each with a label) are "
                                           + "used either way; without keys outside the dictionary, values no key or "
                                           + "slot takes are not sent, and the documentation lists them.";
+    /// The custom keys form's short prompt.
+    static final String CUSTOM_PROMPT = "May the CEF output use keys outside ArcSight's CEF dictionary?";
     static final List<String> CUSTOM_OPTIONS = List.of("No: only keys in ArcSight's CEF dictionary",
             "Yes: keys outside the dictionary may be added");
 
@@ -672,7 +676,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
             return Shape.single(null, null);
         }
         final List<String> offered = new ArrayList<>(options.keySet());
-        final Optional<String> chosen = consent.choose(call, context, NAME, TEMPLATE_QUESTION, offered, null);
+        final Optional<String> chosen = consent.choose(call, context, NAME, TEMPLATE_QUESTION, offered,
+                TEMPLATE_PROMPT);
         if (chosen.isPresent() && byOption.containsKey(chosen.get())) {
             return decided(byOption.get(chosen.get()), "the user chose '" + byOption.get(chosen.get()).getName()
                                                        + "'");
@@ -1107,7 +1112,8 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
         if (earlier.isPresent()) {
             return earlier;
         }
-        final Optional<Boolean> chosen = consent.choose(call, context, NAME, CUSTOM_QUESTION, CUSTOM_OPTIONS, null)
+        final Optional<Boolean> chosen = consent.choose(call, context, NAME, CUSTOM_QUESTION, CUSTOM_OPTIONS,
+                        CUSTOM_PROMPT)
                 .map(CUSTOM_OPTIONS.get(1)::equals);
         chosen.ifPresent(allowed -> choices.chooseCustomKeys(request.build(), allowed));
         return chosen;

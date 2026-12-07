@@ -183,7 +183,7 @@ class TestDraftCefMappingTool {
         // Seen: asked whether keys outside ArcSight's dictionary may be used on every call of one CEF pipeline's
         // building.
         Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                        eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), isNull()))
+                        eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT)))
                 .thenReturn(Optional.of(DraftCefMappingTool.CUSTOM_OPTIONS.get(1)));
 
         assertThat(draft("{\"stream_ids\": [7], \"topic\": \"t\", \"build\": \"b\"}").get("custom_keys"))
@@ -191,11 +191,11 @@ class TestDraftCefMappingTool {
         assertThat(draft("{\"stream_ids\": [7], \"topic\": \"t\", \"build\": \"b\"}").get("custom_keys"))
                 .isEqualTo(true);
         Mockito.verify(consent, Mockito.times(1)).choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), isNull());
+                eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT));
         // Another build's is its own.
         draft("{\"stream_ids\": [7], \"topic\": \"t\", \"build\": \"other\"}");
         Mockito.verify(consent, Mockito.times(2)).choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), isNull());
+                eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT));
     }
 
     @Test
@@ -237,7 +237,7 @@ class TestDraftCefMappingTool {
     @Test
     void theUsersAnswerInAFormIsTaken() throws Exception {
         Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                        eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), isNull()))
+                        eq(DraftCefMappingTool.CUSTOM_QUESTION), anyList(), eq(DraftCefMappingTool.CUSTOM_PROMPT)))
                 .thenReturn(Optional.of(DraftCefMappingTool.CUSTOM_OPTIONS.get(1)));
 
         final Map<String, Object> result = draft("{\"stream_ids\": [7], \"topic\": \"t\"}");
@@ -481,7 +481,7 @@ class TestDraftCefMappingTool {
 
         // Answered in a form: the two stages.
         Mockito.when(consent.choose(any(), any(), eq(DraftCefMappingTool.NAME),
-                        eq(DraftCefMappingTool.TEMPLATE_QUESTION), anyList(), isNull()))
+                        eq(DraftCefMappingTool.TEMPLATE_QUESTION), anyList(), eq(DraftCefMappingTool.TEMPLATE_PROMPT)))
                 .thenAnswer(inv -> Optional.of(((List<String>) inv.getArgument(4)).getFirst()));
         final Map<String, Object> chosen = draft("{\"stream_ids\": [7], \"custom_keys\": false}");
         assertThat(((Map<?, ?>) chosen.get("shape")).get("decided_by")).isEqualTo("the user chose 'Kafka Forwarding'");

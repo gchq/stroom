@@ -47,6 +47,9 @@ final class DomainSplits {
     /// The option that keeps the Ids as they are.
     static final String KEEP = "Keep as is";
 
+    /// The form's short prompt, its answer's heading (the question, with its fields and example, is the message).
+    static final String PROMPT = "Split the domain off the users' Ids?";
+
     private DomainSplits() {
         // Static only.
     }
