@@ -79,7 +79,7 @@ class TestDocumentationSampling {
         assertThat(intro.getValue()).isEqualTo("The documentation's sample is 1,000 records: 5 kinds of record have "
                                                + "none; 2 event types and 40 kinds of record have fewer than three. "
                                                + "Going on needs about 300 more records from 4 more streams (about "
-                                               + "60 MB, under a minute).");
+                                               + "60 MB, an estimated 7 min).");
         assertThat(kept).containsEntry("choice", "all").containsEntry("how", "form").containsEntry("more_records",
                 300);
         assertThat(asker.question()).isEmpty();

@@ -46,7 +46,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 
-/// The records the documentation is written from: those the build's survey chooses (one or two of each shape), or the
+/// The records the documentation is written from: those the build's survey chooses (up to three of each shape), or the
 /// streams' first records without one, kept for the session while nothing they depend on changes. Seen in chat 173:
 /// a stream of 10,000 records documented from its first 200, and the same 200 stepped again in each of some 20 rounds
 /// of field descriptions.

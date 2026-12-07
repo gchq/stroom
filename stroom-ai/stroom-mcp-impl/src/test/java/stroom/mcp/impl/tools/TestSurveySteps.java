@@ -360,7 +360,7 @@ class TestSurveySteps {
         assertThat(shortfall.summary()).isEqualTo("The documentation's sample is 5 records: every kind of record "
                                                   + "has at least one; 4 kinds of record have fewer than three. Going "
                                                   + "on needs about 7 more records from 4 more streams (about 8 MB, "
-                                                  + "under a minute).");
+                                                  + "an estimated 1 min).");
         assertThat(shortfall.question()).endsWith(" Continue sampling?");
     }
 

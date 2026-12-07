@@ -96,8 +96,8 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
         assertThat(stepped.get("records_passed_over")).isEqualTo(2 * OTHERS);
         assertThat(stepped.get("records_stepped")).isEqualTo(2 * (OTHERS + OWN));
 
-        // Documented from the records the build's survey chooses (decided by the user, 2026-12-03): its scope's
-        // examples, one or two a shape, then those streams' first records up to the most stepped, those passed over
+        // Documented from the records the build's survey chooses (decided by the user, 2026-12-03 and 2026-12-07): its
+        // scope's examples, up to three a shape, then those streams' first records up to 300, those passed over
         // said. The three operations are one shape to the survey (told by OperationName's values), so the fill
         // steps the third.
         final Map<String, Object> documented = agreed("write_documentation", args("build", BUILD, "pipeline_uuid",
@@ -106,8 +106,8 @@ class TestE2eGroupInLaterParts extends AbstractE2eTest {
                                                              + "Generated.\n", "change", "Created"));
         dump("write_documentation", documented);
         final String docText = documentation(uuidOf(documented));
-        assertThat(docText).contains("Stepped records chosen from the build's survey: 2 records, one or two of "
-                                     + "each of the 1 record shapes (sets of fields)")
+        assertThat(docText).contains("Stepped records chosen from the build's survey: 2 records, up to three of "
+                                     + "each of the 1 kinds of record (sets of fields)")
                 .contains("then those streams' first records, up to " + 300 + " in all")
                 .contains("records of other source types, which it passes over, were stepped past and left out");
         for (final String operation : OPERATIONS) {

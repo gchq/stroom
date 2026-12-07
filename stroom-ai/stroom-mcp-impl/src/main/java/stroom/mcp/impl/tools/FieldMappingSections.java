@@ -739,9 +739,9 @@ class FieldMappingSections {
         }
         final SteppedPipeline loaded = load(pipeline.getUuid());
         final Map<String, String> markedCode = Map.of(kept.element(), marked.xslt());
-        // The records the build's survey chooses, one or two of each kind of event it found (decided by the user,
-        // 2026-12-03); the streams' first records without one; a group's own records, those it passes over stepped
-        // past.
+        // The records the build's survey chooses, up to three of each kind of event it found (decided by the user,
+        // 2026-12-03 and 2026-12-07); the streams' first records without one; a group's own records, those it passes
+        // over stepped past.
         final SteppedSamples.Sample sample = sampled(context, loaded, streamIds, kept.element(), markedCode, build);
         final PipelineStepping.Outputs sampled = sample.outputs();
         final Map<String, String> outputs = sampled.outputs();

@@ -65,16 +65,20 @@ final class SurveySteps {
 
     /// The most records of one event type or shape stepped: a round each.
     static final int ROUNDS = 3;
-    /// The most records stepped unless the user chooses to go on (decided by the user, 2026-12-07, measured on e2e
-    /// data: see [#CAPTURE_MS] and [#RECORD_MS]).
+    /// The most records stepped unless the user chooses to go on (decided by the user, 2026-12-07). Measured on e2e
+    /// data (2026-12-07): a record steps in some 3 to 60 ms once its stream is captured, so 1,000 records are under a
+    /// minute; the captures, bounded by the reading budget, cost more ([#CAPTURE_MS_PER_MB]).
     static final int MOST_RECORDS = 1_000;
     /// The most records stepped, the streams' first records filling up to it, where no catalogue tells event types.
     static final int FILLED_TO = 300;
-    /// About how long Stroom's capture of a stream for stepping takes, in milliseconds, before its first record is
-    /// stepped (measured on e2e data, 2026-12-07).
-    static final long CAPTURE_MS = 1_000;
+    /// About how long Stroom's capture of a stream for stepping takes before reading it, in milliseconds (measured on
+    /// e2e data, 2026-12-07: some 60 to 130 ms for a stream of a few KB).
+    static final long CAPTURE_MS = 100;
+    /// About how long Stroom's capture of a stream takes a megabyte of it, in milliseconds (measured on e2e data,
+    /// 2026-12-07: 34.5 s to capture a stream of 40,000 records, about 5.2 MB, before its first record was stepped).
+    static final long CAPTURE_MS_PER_MB = 6_500;
     /// About how long stepping a record takes once its stream is captured, in milliseconds (measured on e2e data,
-    /// 2026-12-07).
+    /// 2026-12-07: 3 to 61 ms, the more for the first records of a large stream).
     static final long RECORD_MS = 50;
 
     private SurveySteps() {
@@ -359,9 +363,11 @@ final class SurveySteps {
                      boolean most,
                      int allRecords) {
 
-        /// @return About how long going on would take, in milliseconds: a capture a stream, a step a record.
+        /// @return About how long going on would take, in milliseconds: a capture a stream, by its size, and a step a
+        /// record.
         long estimateMs() {
-            return moreStreams * CAPTURE_MS + moreRecords * RECORD_MS;
+            return moreStreams * CAPTURE_MS + moreBytes * CAPTURE_MS_PER_MB / SurveySamples.BYTES_A_MB
+                   + moreRecords * RECORD_MS;
         }
 
         /// @return The form's message, short plain text, e.g. `The documentation's sample is 1,000 records: every
