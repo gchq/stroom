@@ -947,6 +947,16 @@ class TranslationBuilds {
         if (NullSafe.isBlankString(build)) {
             return Optional.empty();
         }
+        return dataSplitterIn(guard, documentAccess, build);
+    }
+
+    /// @param guard          Finds the build's documents.
+    /// @param documentAccess Reads them, as the user.
+    /// @param build          A build.
+    /// @return The build's one Data Splitter, by its name and its data; empty where it has none, or several.
+    static Optional<Map.Entry<String, String>> dataSplitterIn(final WriteGuard guard,
+                                                              final DocumentAccess documentAccess,
+                                                              final String build) {
         final List<Map.Entry<String, String>> found = new ArrayList<>();
         for (final WriteGuard.BuildDoc doc : guard.folderContents(build)) {
             if (TextConverterDoc.TYPE.equals(doc.type())) {

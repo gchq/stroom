@@ -5861,8 +5861,17 @@ record could be read says why in place of "no record has the field" (`CatalogueS
 not XML a parser could read").
 
 **Over the survey as it is** (2026-12-02, `InputDigests`): a catalogue confirmed (`status: confirmed`) records the
-survey's kinds of event it was confirmed over; once the survey finds new ones, the plan's `catalogue` step is to do
-again (`next.why`), and build_translation_xslt waits for it, until it is confirmed again. The kinds are those
+survey's kinds of event it was confirmed over (their digest, and since 2026-12-07 the kinds themselves); once the
+survey finds new ones that nothing in it recognises, the plan's `catalogue` step is to do again (`next.why` names
+them, and says confirm=true re-checks; only the kinds nothing recognises go back to the user, in the catch-all's
+form), and build_translation_xslt waits for it, until it is confirmed again. New kinds an event type or a drop rule
+takes (or the catch-all was confirmed for) leave it confirmed (2026-12-07, decided by the user;
+`InputDigests.catalogueReopened`, `NewSurveyKinds`): judged with no stream read, from the survey's own examples of
+each new kind, read as the catalogue reads its records (the reading its calls were given, else the one kept with the
+build's translation, else the draft's of the survey's examples; the build's Data Splitter, else the draft's) and
+checked against it; a kind with no example kept, or none read, counts as nothing recognising it. A catalogue whose
+kinds weren't kept reopens on any new kind, as before. The steps after a reopened catalogue's that are done keep
+`state: done` with `state_note: done before the catalogue reopened`. The kinds are those
 survey_feed counts: a known text template widened by a routine record (`user root`, then `user alice`) is kept as
 the kind it widens (`widens` on the survey doc's shape), so it changes nothing, as `new_shapes: 0` says; a structured
 record with a field not seen before is a new kind (kept so by the user, 2026-12-02).

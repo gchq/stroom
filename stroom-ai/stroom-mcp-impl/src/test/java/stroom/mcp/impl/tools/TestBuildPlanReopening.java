@@ -122,6 +122,33 @@ class TestBuildPlanReopening {
     }
 
     @Test
+    void theStepsAfterAReopenedCatalogueAreSaidToBeDoneBeforeItReopened() {
+        // Decided by the user 2026-12-07: their state stays done (the plan's readers go by it), with a note.
+        indexedAndDocumentedBuild();
+        facts.catalogueStale = "The catalogue was confirmed before the survey (it found new kinds of event since)";
+
+        final List<Map<String, Object>> steps = steps(plan.status("b", null));
+
+        assertThat(steps).filteredOn(step -> "stepped".equals(step.get("step"))).singleElement()
+                .satisfies(step -> assertThat(step).containsEntry("state", "done")
+                        .containsEntry(BuildPlan.STATE_NOTE, BuildPlan.DONE_BEFORE_REOPENED));
+        // Before the catalogue's step, and the catalogue's own: no note.
+        assertThat(steps).filteredOn(step -> "catalogue".equals(step.get("step")) || "surveyed".equals(
+                step.get("step"))).allSatisfy(step -> assertThat(step).doesNotContainKey(BuildPlan.STATE_NOTE));
+        assertThat(plan.plannedSteps("b")).allSatisfy(step -> assertThat(step)
+                .doesNotContainKey(BuildPlan.STATE_NOTE));
+        // Not reopened: no note.
+        facts.catalogueStale = null;
+        assertThat(steps(plan.status("b", null))).allSatisfy(step -> assertThat(step)
+                .doesNotContainKey(BuildPlan.STATE_NOTE));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> steps(final Map<String, Object> status) {
+        return (List<Map<String, Object>>) status.get("steps");
+    }
+
+    @Test
     void documentedEventTypesTheUserHasNotSettledShowTheCatalogueStepWithWhy() {
         // Decided by the user (2026-12-05): the step shows while documented event types have no record in the
         // sample and the user hasn't chosen to search for them, keep them or leave them out.

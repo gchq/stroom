@@ -110,6 +110,10 @@ public class BuildPlan {
     /// The status's key for the steps reopened because an output was made before an input of it changed, each with
     /// why ([InputDigests]).
     static final String REOPENED = "reopened";
+    /// A step's note beside its state: [#DONE_BEFORE_REOPENED] for a step done before the catalogue reopened.
+    static final String STATE_NOTE = "state_note";
+    /// Said of a step after the catalogue's, done before the catalogue reopened.
+    static final String DONE_BEFORE_REOPENED = "done before the catalogue reopened";
     // How a check says an index plan is older than the translation it indexes the Events of (IndexPlans).
     private static final String INDEX_PLAN_PREDATES = "the index plan for '";
     // The step that writes the build's Events.
@@ -685,6 +689,7 @@ public class BuildPlan {
                     ? list
                     : List.of()) {
                 final Map<String, Object> step = new LinkedHashMap<>(JsonValues.map(item));
+                step.remove(STATE_NOTE);
                 if (!"not needed".equals(step.remove("state"))) {
                     steps.add(step);
                 }
@@ -1453,6 +1458,9 @@ public class BuildPlan {
                 survey != null || surveyRequired, existing, !copies.isEmpty() && !ownFeed,
                 stage1 && !declined.contains(STAGE_EVENTS),
                 stage2 && !declined.contains(STAGE_INDEXING), cefBuild && !declined.contains(STAGE_OUTPUT)));
+        if (reopened.containsKey(CATALOGUE)) {
+            doneBeforeReopened(steps);
+        }
         final Map<String, Object> next = steps.stream()
                 .filter(step -> "to do".equals(step.get("state")))
                 .findFirst()
@@ -2507,6 +2515,18 @@ public class BuildPlan {
                                        + "translation serves them all.");
         }
         return start;
+    }
+
+    // The steps after the catalogue's that are done, said to have been done before it reopened (decided by the user
+    // 2026-12-07): their state stays done, which the plan's readers go by, and the note says they may follow it again.
+    private static void doneBeforeReopened(final List<Map<String, Object>> steps) {
+        boolean after = false;
+        for (final Map<String, Object> step : steps) {
+            if (after && "done".equals(step.get("state"))) {
+                step.put(STATE_NOTE, DONE_BEFORE_REOPENED);
+            }
+            after = after || CATALOGUE.equals(step.get("step"));
+        }
     }
 
     private static List<Map<String, Object>> steps(final Map<String, Boolean> done, final Set<String> skipped) {

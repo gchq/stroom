@@ -108,6 +108,47 @@ class TestInputDigests {
     }
 
     @Test
+    void aConfirmedCatalogueReopensOnlyForNewKindsNothingInItRecognises() {
+        // Decided by the user 2026-12-07: any new kind reopened the confirmed catalogue, and build_translation_xslt
+        // refused; now only the new kinds no event type or drop rule takes do (to the catch-all's form), judged from
+        // the survey's examples of them, no stream read.
+        final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source notes", "notes").getUuid();
+        final Map<String, Object> sessions = mapOf("type_id", "Authenticate-Session", "title", "Session",
+                "description", "A user's session started or ended", "event_detail", "Authenticate", "action",
+                "Logon", "recognised_by", List.of(Map.of("when", List.of(Map.of("field", "action", "one_of",
+                        List.of("login", "logout"))))), "basis", "user_confirmed", "confidence", "high", "status",
+                "confirmed");
+        catalogueNotes(notes, sessions, Map.of("status", "confirmed", "caught", Map.of()), null);
+        final String survey = surveyDoc(examples(state("login"), "login"));
+        inputs.record(BUILD, InputDigests.CATALOGUE, null, List.of(InputDigests.SURVEY));
+
+        // A new kind the catalogue's event type recognises: the survey changed, the catalogue stands.
+        writeSurvey(survey, examples(state("login", "logout"), "login", "logout"));
+        assertThat(inputs.changed(BUILD, InputDigests.CATALOGUE, null)).map(InputDigests.Changed::input)
+                .contains(InputDigests.SURVEY);
+        assertThat(inputs.catalogueReopened(BUILD)).isEmpty();
+
+        // One nothing recognises: reopened, naming it.
+        writeSurvey(survey, examples(state("login", "logout", "purge"), "login", "logout", "purge"));
+        assertThat(inputs.catalogueReopened(BUILD)).map(InputDigests.Changed::said).hasValueSatisfying(said ->
+                assertThat(said).isEqualTo("the survey found 1 new kind(s) of event that no event type or drop rule "
+                                           + "recognises (kv:action=purge)"));
+    }
+
+    @Test
+    void aCatalogueWhoseKindsWereNotKeptReopensOnAnyNewKindAsBefore() {
+        final String notes = world.inBuild(BUILD, DocumentationDoc.TYPE, "ACME - Source notes", "notes").getUuid();
+        catalogueNotes(notes, eventType("login"), Map.of("status", "confirmed", "caught", Map.of()), null);
+        final String survey = surveyDoc(examples(state("login"), "login"));
+        world.records().rememberInputDigests(BUILD, InputDigests.CATALOGUE, Map.of(InputDigests.SURVEY,
+                InputDigests.surveyDigest(List.of(examples(state("login"), "login")))));
+
+        writeSurvey(survey, examples(state("login", "logout"), "login", "logout"));
+
+        assertThat(inputs.catalogueReopened(BUILD)).map(InputDigests.Changed::input).contains(InputDigests.SURVEY);
+    }
+
+    @Test
     void aDocumentationIsStaleOnceItsPipelinesCodeChanges() {
         world.inBuild(BUILD, PipelineDoc.TYPE, "ACME-Events", "p");
         surveyDoc(state("login"));
@@ -189,6 +230,19 @@ class TestInputDigests {
         }
         return mapOf("feed", "ACME", "format", "key value", "streams_read", new ArrayList<>(List.of(1L)),
                 "surveys", new ArrayList<>(), "saturated", true, "shapes", shapes);
+    }
+
+    // The state with an example record of each kind, `{"action": "<kind>", "user": "bob"}`.
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> examples(final Map<String, Object> state, final String... kinds) {
+        final Map<String, Object> shapes = (Map<String, Object>) state.get("shapes");
+        for (final String kind : kinds) {
+            final Map<String, Object> shape = (Map<String, Object>) shapes.get("kv:action=" + kind);
+            final String text = "{\"action\": \"" + kind + "\", \"user\": \"bob\"}";
+            shape.put("examples", new ArrayList<>(List.of(mapOf("text", text, "location", mapOf("stream", 1L,
+                    "part", 0L, "record", 0L)))));
+        }
+        return state;
     }
 
     // The build's survey doc, holding the state.

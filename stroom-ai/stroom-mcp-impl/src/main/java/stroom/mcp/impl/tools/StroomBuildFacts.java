@@ -230,11 +230,12 @@ class StroomBuildFacts implements BuildFacts {
     public Optional<String> catalogueStale(final String build) {
         return inputsProvider == null
                 ? Optional.empty()
-                : inputsProvider.get().changed(build, InputDigests.CATALOGUE, null)
+                : inputsProvider.get().catalogueReopened(build)
                         .map(changed -> "The catalogue was confirmed before " + changed.said() + ": "
-                                        + CatalogueEventTypesTool.NAME + " build=" + build + " lists the evidence "
-                                        + "again; propose event types for the new kinds (or say which existing "
-                                        + "ones recognise them), then confirm=true");
+                                        + CatalogueEventTypesTool.NAME + " build=" + build + " confirm=true "
+                                        + "re-checks it over the survey as it is now, and only the kinds nothing "
+                                        + "recognises go back to the user (the catch-all's form); propose event types "
+                                        + "for those that are events of their own first");
     }
 
     @Override

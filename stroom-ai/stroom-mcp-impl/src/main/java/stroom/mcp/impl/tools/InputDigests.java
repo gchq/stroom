@@ -21,6 +21,7 @@ import stroom.ai.impl.tools.catalogue.Catalogue;
 import stroom.ai.impl.tools.documents.DocumentAccess;
 import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.draft.SourceNotes;
+import stroom.ai.impl.tools.sample.SplitterSpec;
 import stroom.ai.impl.tools.sample.SurveyDoc;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.docref.DocRef;
@@ -41,7 +42,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 
 /// The inputs a build's outputs and decisions were made from, by digest (decided by the user, 2026-12-01): each
 /// output keeps the digests of the inputs it read when it was made, in the build's record
@@ -73,6 +73,9 @@ class InputDigests {
     static final String CATALOGUE = "catalogue";
     /// The catalogue's content, as an input: its event types, catch-all and scope, whatever their counts.
     static final String CATALOGUE_CONTENT = "catalogue content";
+    /// Kept with the catalogue beside the survey's digest: the survey's kinds of event it was confirmed over, so the
+    /// kinds found since can be told ([#catalogueReopened]). Not an input judged by [#changed].
+    static final String SURVEY_KINDS = "survey kinds";
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(InputDigests.class);
 
@@ -133,6 +136,9 @@ class InputDigests {
         }
         try {
             final Map<String, String> now = now(build, pipelineUuid, inputs);
+            if (CATALOGUE.equals(output) && now.containsKey(SURVEY)) {
+                now.put(SURVEY_KINDS, String.join("\n", NewSurveyKinds.kinds(surveyStates(build))));
+            }
             if (!now.isEmpty()) {
                 recordsProvider.get().rememberInputDigests(build, output, now);
             }
@@ -164,6 +170,50 @@ class InputDigests {
             LOGGER.debug(() -> LogUtil.message("Inputs of {} in build {} not checked: {}", output, build,
                     e.getMessage()), e);
             return Optional.empty();
+        }
+    }
+
+    /// The catalogue's staleness, as the plan reopens it (decided by the user 2026-12-07): its survey changed since it
+    /// was confirmed, and the survey found new kinds of event that nothing in it recognises ([NewSurveyKinds]). New
+    /// kinds an event type or a drop rule takes leave it confirmed. Where the kinds it was confirmed over weren't kept
+    /// (a catalogue confirmed before they were), or it can't be read, any change of the survey reopens it, as before.
+    ///
+    /// @param build The build, or null.
+    /// @return The change, said with the kinds nothing recognises; empty when it stands.
+    Optional<Changed> catalogueReopened(final String build) {
+        final Optional<Changed> changed = changed(build, CATALOGUE, null);
+        if (changed.isEmpty() || !SURVEY.equals(changed.get().input())) {
+            return changed;
+        }
+        try {
+            final String keptKinds = recordsProvider.get().inputDigests(build, CATALOGUE).get(SURVEY_KINDS);
+            final Map<String, Object> notes = TranslationBuilds.notesInBuild(guardProvider.get(), documentAccess,
+                    build);
+            final Catalogue catalogue = SourceNotes.catalogue(notes);
+            if (keptKinds == null || catalogue == null) {
+                return changed;
+            }
+            final Map<String, Object> reading = JsonValues.map(CatalogueEventTypesTool.confirming(notes)
+                    .get(CatalogueEventTypesTool.READING));
+            final SplitterSpec splitter = TranslationBuilds.dataSplitterIn(guardProvider.get(), documentAccess, build)
+                    .map(saved -> SplitterSpec.ofConverter(saved.getValue()))
+                    .orElse(null);
+            final List<String> unrecognised = NewSurveyKinds.unrecognised(catalogue, surveyStates(build),
+                    Set.copyOf(List.of(keptKinds.split("\n"))), reading != null
+                            ? reading
+                            : keptReading(build), splitter, build, LongValues.cutLength(recordsProvider.get(), build));
+            return unrecognised.isEmpty()
+                    ? Optional.empty()
+                    : Optional.of(new Changed(SURVEY, "the survey found " + unrecognised.size() + " new kind(s) of "
+                                                      + "event that no event type or drop rule recognises ("
+                                                      + String.join(", ", unrecognised.subList(0, Math.min(5,
+                            unrecognised.size()))) + (unrecognised.size() > 5
+                            ? ", ..."
+                            : "") + ")"));
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("The new kinds of build {} weren't judged: {}", build,
+                    e.getMessage()), e);
+            return changed;
         }
     }
 
@@ -207,10 +257,7 @@ class InputDigests {
     /// order, a shape whose text template widens known ones taken as those ([SurveyDoc#kindsOf]).
     static String surveyDigest(final List<Map<String, Object>> states) {
         // The kinds of event as survey_feed counts them: a known kind's template widened since is the same kind.
-        final Set<String> signatures = new TreeSet<>();
-        states.forEach(state -> JsonValues.mapOrEmpty(state.get("shapes")).forEach((signature, shape) ->
-                signatures.addAll(SurveyDoc.kindsOf(String.valueOf(signature), JsonValues.mapOrEmpty(shape)))));
-        return XsltCode.sha256(String.join("\n", signatures));
+        return XsltCode.sha256(String.join("\n", NewSurveyKinds.kinds(states)));
     }
 
     /// @param catalogue A catalogue, or null.
@@ -241,6 +288,9 @@ class InputDigests {
                 case CATALOGUE_CONTENT -> NullSafe.consume(catalogueDigest(SourceNotes.catalogue(
                         TranslationBuilds.notesInBuild(guardProvider.get(), documentAccess, build))),
                         digest -> now.put(CATALOGUE_CONTENT, digest));
+                case SURVEY_KINDS -> {
+                    // Kept beside the survey's digest, never judged.
+                }
                 case CODE -> {
                     if (pipelineUuid != null) {
                         freshnessProvider.get().codeDigest(pipelineUuid).ifPresent(digest -> now.put(CODE, digest));
@@ -262,6 +312,30 @@ class InputDigests {
                         .orElse(null))
                 .filter(state -> state != null)
                 .toList();
+    }
+
+    // The reading keys of the translation mapping kept with one of the build's XSLTs, as the catalogue reads its
+    // records by it where its calls were given no reading; null where none is kept.
+    private Map<String, Object> keptReading(final String build) {
+        for (final WriteGuard.BuildDoc doc : guardProvider.get().folderContents(build)) {
+            if (!XsltDoc.TYPE.equals(doc.type())) {
+                continue;
+            }
+            final Optional<Map<String, Object>> mapping = documentAccess.read(doc.docRef(), XsltDoc.class)
+                    .flatMap(xslt -> KeptMapping.readMapping(xslt.getDescription()))
+                    .filter(kept -> KeptMapping.TRANSLATION.equals(kept.kind()))
+                    .map(kept -> JsonValues.map(kept.payload().get("mapping")));
+            if (mapping.isPresent()) {
+                final Map<String, Object> reading = new LinkedHashMap<>();
+                CatalogueReading.READING_KEYS.forEach(key -> {
+                    if (mapping.get().get(key) != null) {
+                        reading.put(key, mapping.get().get(key));
+                    }
+                });
+                return reading;
+            }
+        }
+        return null;
     }
 
     // The digest of the translation mappings the build's XSLTs keep, by XSLT.

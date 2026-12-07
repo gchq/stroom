@@ -77,6 +77,32 @@ class TestStroomBuildFacts {
     }
 
     @Test
+    void aReopenedCatalogueSaysConfirmAgainReChecksItAndOnlyKindsNothingRecognisesGoBackToTheUser() {
+        // Decided by the user 2026-12-07: the reopen text sent the agent to list the evidence and propose again,
+        // where confirm=true re-checks and asks only of the kinds nothing recognises.
+        final BuildWorld world = new BuildWorld();
+        final StroomBuildFacts facts = new StroomBuildFacts(null, world.records(), world.documentAccess, null, null,
+                null, null, null, null, null, null, null, null);
+        final InputDigests inputs = Mockito.mock(InputDigests.class);
+        facts.setInputDigests(() -> inputs);
+        Mockito.when(inputs.catalogueReopened("acme")).thenReturn(Optional.of(new InputDigests.Changed(
+                InputDigests.SURVEY, "the survey found 1 new kind(s) of event that no event type or drop rule "
+                                     + "recognises (kv:action=purge)")));
+
+        assertThat(facts.catalogueStale("acme")).hasValue("The catalogue was confirmed before the survey found 1 new "
+                                                          + "kind(s) of event that no event type or drop rule "
+                                                          + "recognises (kv:action=purge): catalogue_event_types "
+                                                          + "build=acme confirm=true re-checks it over the survey as "
+                                                          + "it is now, and only the kinds nothing recognises go "
+                                                          + "back to the user (the catch-all's form); propose event "
+                                                          + "types for those that are events of their own first");
+
+        // New kinds the catalogue recognises: not reopened.
+        Mockito.when(inputs.catalogueReopened("acme")).thenReturn(Optional.empty());
+        assertThat(facts.catalogueStale("acme")).isEmpty();
+    }
+
+    @Test
     void surveysSayTogetherWhetherTheFeedIsCovered() {
         final Map<String, Object> one = state(true, "json lines", 5, 3);
         final Map<String, Object> two = state(false, null, 6, 2);

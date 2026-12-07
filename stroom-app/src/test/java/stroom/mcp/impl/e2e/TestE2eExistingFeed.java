@@ -185,7 +185,10 @@ class TestE2eExistingFeed extends AbstractE2eTest {
         // do again (decided by the user, 2026-12-01: a build's outputs know their inputs), and confirmed again.
         final Map<String, Object> grown = json("build_status", args("build", BUILD));
         assertThat(map(grown, "steps")).containsEntry("catalogue", "to do");
-        assertThat(String.valueOf(map(grown, "next").get("why"))).contains("found new kinds of event since");
+        // Reopened only for kinds nothing recognises (decided by the user 2026-12-07): passwd_change, no event type's.
+        assertThat(String.valueOf(map(grown, "next").get("why"))).contains("new kind(s) of event that no event type or "
+                                                                           + "drop rule recognises", "passwd_change",
+                "confirm=true re-checks it");
         confirmedCatalogue(BUILD);
         assertThat(map(json("build_status", args("build", BUILD)), "steps")).containsEntry("catalogue", "done");
 
