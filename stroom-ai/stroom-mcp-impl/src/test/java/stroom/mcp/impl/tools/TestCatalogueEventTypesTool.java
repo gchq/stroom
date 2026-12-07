@@ -1903,6 +1903,79 @@ class TestCatalogueEventTypesTool {
     // type kept, a listing of the refused batch showing them as the catalogue.
 
     @Test
+    void whereTheCutHidesASourceTypeTheCatalogueAsksTheLongValuesQuestionOnceAndReadsTheRecordsWhole() {
+        // Decided by the user 2026-12-07: the long values question, asked only by the draft after the catalogue,
+        // came too late; the catalogue refused the event type of records whose source type processing's cut hides.
+        withCutSourceType();
+        final BuildToolCalls.FormUser user = user(Map.of("choice", "Keep them whole (raise the JSON parser's limit "
+                                                                   + "to 30,000 characters)"));
+
+        final Map<String, Object> checked = call(cutSourceTypeProposal(), user.context());
+
+        assertThat(user.shown()).singleElement().asString().contains("longer than Stroom's JSON parser keeps");
+        assertThat(world.records().longValues(BUILD)).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "whole").containsEntry("limit", 30_000));
+        assertThat(checked).containsEntry("recorded", true).doesNotContainKey("refused")
+                .doesNotContainKey("long_values");
+        assertThat(String.valueOf(map(checked.get("check")).get("problems"))).doesNotContain("source type field");
+
+        // Kept: never asked again, by the catalogue (nor by the draft, which reads the same record).
+        call(cutSourceTypeProposal(), user.context());
+        assertThat(user.shown()).hasSize(1);
+    }
+
+    @Test
+    void withoutFormsTheCatalogueSaysTheLongValuesQuestionAndTakesTheAnswerAsTheDraftDoes() {
+        withCutSourceType();
+
+        final Map<String, Object> asked = call(cutSourceTypeProposal(), plain());
+
+        assertThat(String.valueOf(asked.get("long_values"))).startsWith("Ask the user in the chat: \"Some values "
+                                                                        + "are longer than Stroom's JSON parser keeps")
+                .contains("then call catalogue_event_types build=acme with long_values=");
+        assertThat(world.records().longValues(BUILD)).isEmpty();
+        assertThat(asked).containsEntry("recorded", false);
+
+        final Map<String, Object> answered = new LinkedHashMap<>(cutSourceTypeProposal());
+        answered.put("long_values", "whole");
+        final Map<String, Object> checked = call(answered, plain());
+
+        assertThat(world.records().longValues(BUILD)).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "whole").containsEntry("how", "given"));
+        assertThat(checked).containsEntry("recorded", true).doesNotContainKey("long_values");
+    }
+
+    // A group of two source types told by a key of the JSON the event field holds, one of whose logons holds a
+    // message past the JSON parser's cut: processing can't read that record's source type.
+    private void withCutSourceType() {
+        Mockito.when(builds.scope(BUILD)).thenReturn(Optional.of(new SourceTypeScope(BUILD, "event>log_type",
+                List.of(new SourceTypeRows.Row("Security", SourceTypeRows.VALUE, "Security"),
+                        new SourceTypeRows.Row("Integration", SourceTypeRows.VALUE, "Integration")),
+                List.of("Security", "Integration"))));
+        final List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            final Map<String, Object> event = new LinkedHashMap<>();
+            event.put("log_type", i % 2 == 0
+                    ? "Security"
+                    : "Integration");
+            event.put("eventType", "Login");
+            event.put("message", "Login failed" + (i == 0
+                    ? "p".repeat(10_050)
+                    : ""));
+            lines.add(pegaLine("login", "user" + i, event));
+        }
+        Mockito.when(sampleStreamTexts.read(List.of(PEGA_STREAM))).thenReturn(new SampleStreamTexts.Texts(
+                Map.of("stream 9", String.join("\n", lines) + "\n"), List.of()));
+    }
+
+    private static Map<String, Object> cutSourceTypeProposal() {
+        return Map.of("build", BUILD, "stream_ids", List.of(PEGA_STREAM), "reading", Map.of("input", "json",
+                "json_fields", List.of("event")), "proposals", List.of(withKeys(type("Authenticate-Logon",
+                "Authenticate", "high", null), "recognised_by", List.of(Map.of("when", List.of(Map.of("field",
+                "event", "contains", "Login failed")))))));
+    }
+
+    @Test
     void eachProposalIsRecordedOnItsOwnAndOnlyThoseBringingProblemsAreRefused() {
         // The drop rule's condition names a field no record has: it alone is refused, the four recorded.
         final Map<String, Object> checked = proposePega(securityBatch(withKeys(operationalDrop(), "recognised_by",

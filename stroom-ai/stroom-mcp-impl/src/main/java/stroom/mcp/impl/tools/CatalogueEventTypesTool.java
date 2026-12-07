@@ -19,6 +19,7 @@ package stroom.mcp.impl.tools;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.LargeResults;
+import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
@@ -1131,7 +1132,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (early.all(proposals.size())) {
             return refusedStatically(calling, proposals, leftOut, early);
         }
-        final CatalogueReading.Records read = read(calling);
+        final LongValuesAsked asked = readAsking(calling);
+        final CatalogueReading.Records read = asked.read();
         // Problems the proposals bring are refused, not those the catalogue had already.
         final Set<String> before = new LinkedHashSet<>();
         if (!calling.catalogue().eventTypes().isEmpty()) {
@@ -1165,6 +1167,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, CHECKED);
         result.put("recorded", recorded);
+        if (asked.question() != null) {
+            result.put(LongValues.ARG, asked.question());
+        }
         if (!leftOut.said().isEmpty()) {
             result.put("actions_left_out", leftOut.said());
         }
@@ -1615,6 +1620,34 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return recordReading.read(calling, rawArg(calling.call(), SPLITTER_ARG));
     }
 
+    // The scope's records, read as processing will, the user asked first for long values where processing's string
+    // cut hides some records' source type (decided by the user 2026-12-07: the long values question, asked by the
+    // draft after the catalogue, came too late; those records can't be routed to any group, and the catalogue refused
+    // their event types). The draft's own question and record of the answer ([LongValues#apply]), so the draft
+    // follows it and never asks again; once kept whole, the records are read again past the cut. Without forms, the
+    // question for the agent to ask in the chat, its answer sent as long_values (as the draft takes it).
+    private LongValuesAsked readAsking(final Calling calling) {
+        final CatalogueReading.Records read = read(calling);
+        if (!CatalogueLongValues.sourceTypeCut(calling.catalogue().scope().sourceTypeField(), read.sample())) {
+            return new LongValuesAsked(read, null);
+        }
+        final BuildRecords records = buildRecords.get();
+        final boolean given = ToolArgs.raw(calling.call(), LongValues.ARG) != null;
+        if (!given && LongValues.recorded(records, calling.build()).isPresent()) {
+            // The user chose already (to cut them, as the source type is still cut): the refusal says why.
+            return new LongValuesAsked(read, null);
+        }
+        final Map<String, Object> draft = JsonValues.deepCopy(read.draft());
+        LongValues.apply(calling.call(), calling.context(), consent, records, calling.build(), draft,
+                calling.notesNow());
+        if (LongValues.recorded(records, calling.build()).isPresent()) {
+            return new LongValuesAsked(read(calling), null);
+        }
+        return new LongValuesAsked(read, LongValues.askedInChat(draft, calling.notesNow(), NAME + " build="
+                                                                                         + calling.build())
+                .orElse(null));
+    }
+
     // The catalogue's check over the scope's records.
     private CatalogueCheckResult check(final Calling calling,
                                        final Catalogue catalogue,
@@ -1718,7 +1751,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private Map<String, Object> confirmed(final Calling calling) {
         final Catalogue given = catchAllForms.withCatchAllTranslation(calling);
         final Map<String, Object> confirming = confirming(calling.notesNow());
-        final CatalogueReading.Records read = read(calling);
+        final LongValuesAsked asked = readAsking(calling);
+        final CatalogueReading.Records read = asked.read();
         final CatalogueCheckResult check = check(calling, given, read);
         // Documented event types the sample has no record of, put to the user before the sets (decided by the user,
         // 2026-12-05): searched for, kept, or left out.
@@ -1735,7 +1769,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 : given.withCatchAll(new Catalogue.CatchAll(EventType.PROPOSED, was.allowUnknown(),
                         was.translation()));
         if (check.refused()) {
-            throw new ToolRefusal(notConfirmable(catalogue, check));
+            throw new ToolRefusal(notConfirmable(catalogue, check) + (asked.question() == null
+                    ? ""
+                    : " " + asked.question()));
         }
         if (catchAllSettles(catalogue, check)) {
             final Catalogue settled = caught(catalogue.withCatchAllConfirmedByUser(), check);
@@ -2731,6 +2767,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                            Map<String, Object> notesNow,
                            Catalogue catalogue,
                            long startedMs) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// The scope's records, and the long values question for the agent to ask where no form could.
+    ///
+    /// @param read     The records.
+    /// @param question The question, or null where none is to ask.
+    private record LongValuesAsked(CatalogueReading.Records read, String question) {
 
     }
 

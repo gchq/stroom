@@ -546,6 +546,29 @@ final class LongValues {
         return answers;
     }
 
+    /// The form's question, for the agent to ask in the chat where no form can (a client without forms): the
+    /// question, its answers, and the call that keeps the user's answer.
+    ///
+    /// @param result   A draft's result (its `long_strings` and `mapping`).
+    /// @param notesNow The build's source notes, or empty.
+    /// @param keptBy   The call that keeps the answer, given `long_values=<choice>`.
+    /// @return The question to ask; empty where the draft holds no long values.
+    static Optional<String> askedInChat(final Map<String, Object> result,
+                                        final Map<String, Object> notesNow,
+                                        final String keptBy) {
+        final List<Map<String, Object>> longest = JsonStringValues.longStringsOf(result);
+        if (longest.isEmpty()) {
+            return Optional.empty();
+        }
+        final List<LongField> fields = LongField.of(longest, JsonValues.mapOrEmpty(result.get("mapping")),
+                NullSafe.map(notesNow));
+        final Map<String, String> answers = answers(longest, fields);
+        return Optional.of("Ask the user in the chat: \"" + question(longest, fields) + "\" (" + String.join("; ",
+                answers.keySet()) + "), then call " + keptBy + " with " + ARG + "=" + String.join("|",
+                new LinkedHashSet<>(answers.values())) + ": their answer is kept for the build, and the draft "
+                           + "follows it.");
+    }
+
     /// The form's question: the long fields, what cutting does to each, and the recommendation.
     ///
     /// @param longest The longest values, as [JsonStringValues#longStrings] gives them.
