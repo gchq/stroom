@@ -85,12 +85,12 @@ class TestCatalogueOutline {
         // the set is shown as a summary, prose first.
         final ChatWorkspace chats = TestLargeResults.writable();
         final List<EventType> set = new ArrayList<>();
-        for (int k = 0; k < 900; k++) {
+        for (int k = 0; k < 1_400; k++) {
             set.add(EventType.builder()
-                    .typeId("Process-Code%03d".formatted(k))
+                    .typeId("Process-Code%04d".formatted(k))
                     .title("Code " + k + " run")
                     .description("Code " + k + " was run")
-                    .eventDetail("Element%03d".formatted(k))
+                    .eventDetail("Element%04d".formatted(k))
                     .basis(EventType.AGENT_KNOWLEDGE)
                     .confidence("high")
                     .status(EventType.PROPOSED)

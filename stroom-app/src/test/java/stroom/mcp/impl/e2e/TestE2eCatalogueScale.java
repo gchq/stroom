@@ -119,7 +119,7 @@ class TestE2eCatalogueScale extends AbstractE2eTest {
         assertThat(summaries).as("three summaries: high, medium and low").hasSize(3);
         assertThat(summaries.getFirst()).as("the high-confidence ones summarised, not a row each")
                 .startsWith("**100 high-confidence event types**, by what happened")
-                .contains("- Process: 100 event types, 200 records; e.g. Process-Code000 (2)",
+                .contains("| Action | Event types |", "| Process | Process-Code000 (2) |", "|  | and 95 more |",
                         "row by row, is in the source notes [", "ask about any of them in the chat")
                 .doesNotContain("| `Process-Code0");
         // The medium and the low each with the agent's doubt (decided by the user 2026-12-07).

@@ -56,8 +56,8 @@ class TestCatalogueSummary {
         assertThat(CatalogueSummary.summary(set, check, DOC))
                 .startsWith("**3 high-confidence event types**, by what happened. Each one, row by row, is in the "
                             + "source notes 'acme source notes'; ask about any of them in the chat.")
-                .contains("- Authenticate: 2 event types, 13 records; Authenticate-Logon (8), Authenticate-Logoff (5)")
-                .contains("- Process: 1 event type, 3 records; Process-Request (3)")
+                .contains("| Action | Event types |\n| --- | --- |\n| Authenticate | Authenticate-Logon (8) |\n"
+                          + "|  | Authenticate-Logoff (5) |\n| Process | Process-Request (3) |")
                 .contains("Worth a look: none.")
                 .doesNotContain(CatalogueTables.SET_HEADER);
     }
@@ -77,11 +77,10 @@ class TestCatalogueSummary {
         assertThat(summary)
                 .startsWith("**3 high-confidence event types**, by what happened; the 1 worth a look is in the "
                             + "table below, not in this list.")
-                .contains("- Authenticate: 1 event type, 8 records; Authenticate-Logon (8)")
-                .contains("- Process: 1 event type, 3 records; Process-Request (3)")
+                .contains("| Authenticate | Authenticate-Logon (8) |")
+                .contains("| Process | Process-Request (3) |")
                 .contains("| `Authenticate-Logoff`");
-        assertThat(summary.lines().filter(line -> line.startsWith("- ")))
-                .noneMatch(line -> line.contains("Authenticate-Logoff"));
+        assertThat(summary.lines()).noneMatch(line -> line.contains("Authenticate-Logoff ("));
     }
 
     @Test
@@ -110,8 +109,8 @@ class TestCatalogueSummary {
         }
 
         assertThat(CatalogueSummary.summary(set, check(set, counts), DOC))
-                .contains("- Process: 40 event types, 128 records; e.g. Process-Code07 (50), Process-Code00 (2), "
-                          + "Process-Code01 (2) and 37 more");
+                .contains("| Process | Process-Code07 (50) |\n|  | Process-Code00 (2) |")
+                .contains("|  | and 35 more |");
     }
 
     @Test
@@ -225,12 +224,12 @@ class TestCatalogueSummary {
         assertThat(summary)
                 .startsWith("**2 high-confidence event types and 1 drop rule**, by what happened. Each one, row by "
                             + "row, is in the source notes 'acme source notes'")
-                .contains("- Authenticate: 2 event types, 3 records")
+                .contains("| Authenticate | Authenticate-Logon (2) |")
                 .contains("**Drop rules (not translated)** (1): their records are left untranslated, no event "
                           + "written.")
                 .contains("- `Operational logging` Operational logging: recognised by every record; 4380 records")
                 .contains("Worth a look: none.");
-        assertThat(summary.lines().filter(line -> line.startsWith("|"))).isEmpty();
+        assertThat(summary).doesNotContain(CatalogueTables.SET_HEADER);
         assertThat(CatalogueSummary.summary(List.of(set.getLast()), check, DOC))
                 .startsWith("**1 high-confidence drop rule**. Each one")
                 .doesNotContain("Worth a look");
@@ -271,7 +270,7 @@ class TestCatalogueSummary {
 
         assertThat(summary.length()).as("well under the 40,000 characters a client takes: %s", summary)
                 .isLessThan(2_000);
-        assertThat(summary).contains("- Authenticate: 50 event types, 100 records; e.g. Authenticate-Code000 (2)");
+        assertThat(summary).contains("| Authenticate | Authenticate-Code000 (2) |", "|  | and 45 more |");
     }
 
     @Test
@@ -298,7 +297,7 @@ class TestCatalogueSummary {
         assertThat(summary).startsWith("**16 event types the agent isn't sure of**, by what happened: each is worth a "
                                        + "look below, with why.")
                 // The ten in the table aren't in the list too: the other six are.
-                .contains("- Process: 6 event types, 18 records")
+                .contains("| Process | Process-Code08 (3) |")
                 .contains("**Worth a look** (16 event types):")
                 .doesNotContain(CatalogueTables.SET_HEADER + "\n")
                 .endsWith("And 6 more worth a look, in the source notes 'acme source notes'.");

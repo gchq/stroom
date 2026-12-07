@@ -73,8 +73,10 @@ final class CatalogueSummary {
 
     /// The fewest event types in a set for an action element only one of them is written under to be worth a look.
     static final int LONE_FROM = 10;
-    /// The most TypeIds a group names.
-    static final int EXAMPLES = 3;
+    /// The most event types an action's rows name, the commonest first.
+    static final int MOST_A_ACTION = 5;
+    /// The header of the table of event types by action.
+    static final String BY_ACTION_HEADER = "| Action | Event types |";
     /// The most event types worth a look listed row by row; the rest counted.
     static final int MOST_LISTED = 10;
     /// The header of the table of event types worth a look.
@@ -138,8 +140,11 @@ final class CatalogueSummary {
                   + notesDoc + "; ask about any of them in the chat.");
         lines.add("");
         if (!rest.isEmpty()) {
+            // A table by action, each event type a row of its own (decided by the user 2026-12-07).
+            lines.add(BY_ACTION_HEADER);
+            lines.add("| --- | --- |");
             for (final Group group : groups(rest, check)) {
-                lines.add("- " + said(group, check));
+                lines.addAll(rows(group, check));
             }
             lines.add("");
         }
@@ -394,24 +399,28 @@ final class CatalogueSummary {
         return out;
     }
 
-    // A group said in a line: `Authenticate: 2 event types, 16 records: Authenticate-Logon (8), ...`, its commonest
-    // TypeIds named.
-    private static String said(final Group group, final CatalogueCheckResult check) {
+    // A group's rows: its action in the first, each event type in its own with its records in brackets, the
+    // commonest first, at most MOST_A_ACTION, then how many more.
+    private static List<String> rows(final Group group, final CatalogueCheckResult check) {
         final List<EventType> commonest = group.types().stream()
                 .sorted(Comparator.comparingInt((EventType type) -> -records(type, check)))
-                .limit(EXAMPLES)
+                .limit(MOST_A_ACTION)
                 .toList();
         final List<String> named = new ArrayList<>();
         for (final EventType type : commonest) {
             named.add(type.typeId() + " (" + records(type, check) + ")");
         }
         final int more = group.types().size() - commonest.size();
-        return group.whatHappened() + ": " + group.types().size() + " event type" + plural(group.types().size())
-               + ", " + group.records() + " record" + plural(group.records()) + (more > 0
-                ? "; e.g. "
-                : "; ") + String.join(", ", named) + (more > 0
-                ? " and " + more + " more"
-                : "");
+        if (more > 0) {
+            named.add("and " + more + " more");
+        }
+        final List<String> rows = new ArrayList<>();
+        for (int i = 0; i < named.size(); i++) {
+            rows.add("| " + (i == 0
+                    ? CatalogueTables.cell(group.whatHappened())
+                    : "") + " | " + CatalogueTables.cell(named.get(i)) + " |");
+        }
+        return rows;
     }
 
     // What happened, for grouping: the action element; the drop rules together.

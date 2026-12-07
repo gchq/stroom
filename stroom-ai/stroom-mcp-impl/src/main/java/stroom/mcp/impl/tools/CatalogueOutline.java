@@ -165,12 +165,16 @@ final class CatalogueOutline {
         final List<String> lines = summary.lines().toList();
         final StringBuilder sb = new StringBuilder();
         int shown = 0;
+        // Counted as JSON: each line as JSON gives it, and its newline escaped (two characters, not the one in the
+        // text; seen once the set's actions became a table, a row a short line: 1,400 of them ran over).
+        long used = 0;
         for (final String line : lines) {
-            // As JSON, each line its newline escaped.
-            if (shown >= 1 && sb.length() + LargeResults.length(line) > room.target() - TABLE_NOTE_ROOM) {
+            final long cost = LargeResults.length(line) + 2;
+            if (shown >= 1 && used + cost > room.target() - TABLE_NOTE_ROOM) {
                 break;
             }
             sb.append(line).append('\n');
+            used += cost;
             shown++;
         }
         if (shown >= lines.size()) {
