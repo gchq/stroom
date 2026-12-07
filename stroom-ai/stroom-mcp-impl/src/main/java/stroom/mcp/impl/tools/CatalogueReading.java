@@ -208,9 +208,7 @@ class CatalogueReading {
             key.add(samples);
             final SampleCover.Read said = cover;
             sampled = readings.reading(key, () -> new Sampled(derive(calling, samples, readBy, cutLength,
-                    columnNames), said == null
-                    ? null
-                    : said.said(), scoped == null
+                    columnNames), said, scoped == null
                     ? null
                     : scoped.said(), characters(samples, texts)), Sampled::characters);
         } else {
@@ -224,13 +222,18 @@ class CatalogueReading {
                     new Deriving(readBy, cutLength, columnNames)), Sampled::characters);
         }
         final Derived derived = sampled.derived();
+        // What the cover read said as this call picked it: its budget, and whether the budget held more streams (a
+        // reading kept from a call that picked the same streams another way reads the same records).
+        final Map<String, Object> sampleSaid = sampled.cover() == null || cover == null
+                ? null
+                : sampled.cover().withBudget(cover.budget(), cover.full()).said();
         return new Records(streams, at.isPresent()
                 ? READ_AT_INPUT
                 : readWith == null
                         ? null
                         : "the build's Data Splitter '" + readWith + "'", derived.draft(),
                 derived.sample().withFreshMatches(), derived.splitter(), sampled.scopeSaid(), derived.evidenceRecords(),
-                derived.given(), streamsCut, derived.checks(), sampled.sampleSaid(), new Progress(calling.context()));
+                derived.given(), streamsCut, derived.checks(), sampleSaid, new Progress(calling.context()));
     }
 
     // What decides the records a call reads from the sample streams, but for how they are then read: the user and
@@ -243,7 +246,13 @@ class CatalogueReading {
                                    final SampleCover.Read cover,
                                    final Optional<SourceTypeScope> scope,
                                    final SampleCover.Costs costs) {
-        return Arrays.asList(sampleStreamTexts.readingKey(streams), cover, digest(states),
+        // The cover by what it reads (its streams, its examples, the streams given left out), not by what it says of
+        // the budget: the catalogue's own streams, once kept, read the same records as the survey's cover that picked
+        // them (seen in the timed reproduction: a listing after the first proposals read everything again).
+        final List<Object> covered = cover == null
+                ? null
+                : Arrays.asList(cover.streams(), cover.examples(), cover.leftOut());
+        return Arrays.asList(sampleStreamTexts.readingKey(streams), covered, digest(states),
                 DocumentedTypes.joined(calling.notesNow()), scope.map(found -> Arrays.asList(found.build(),
                         found.field(), found.rows(), found.names())).orElse(null), costs == null
                         ? null
@@ -283,11 +292,8 @@ class CatalogueReading {
                 ? texts.texts()
                 : scoped.texts().texts();
         final Derived derived = progress.whileWorking("Reading the sample's records as processing will",
-                () -> derive(calling, samples,
-                deriving.splitter(), deriving.cutLength(), deriving.columnNames()));
-        return new Sampled(derived, cover == null
-                ? null
-                : cover.said(), scoped == null
+                () -> derive(calling, samples, deriving.splitter(), deriving.cutLength(), deriving.columnNames()));
+        return new Sampled(derived, cover, scoped == null
                 ? null
                 : scoped.said(), characters(samples, texts));
     }
@@ -736,10 +742,11 @@ class CatalogueReading {
     }
 
 
-    // A call's reading, kept for the calls after ([CatalogueReadings]): the reading derived, what was read and left
-    // out, said, and the characters of the texts it was derived from (more than any bound, never to be kept).
+    // A call's reading, kept for the calls after ([CatalogueReadings]): the reading derived, the cover as read (the
+    // kinds of event the streams hold, and the examples read), what the scope left out, said, and the characters of
+    // the texts it was derived from (more than any bound, never to be kept).
     private record Sampled(Derived derived,
-                           Map<String, Object> sampleSaid,
+                           SampleCover.Read cover,
                            Map<String, Object> scopeSaid,
                            long characters) {
 

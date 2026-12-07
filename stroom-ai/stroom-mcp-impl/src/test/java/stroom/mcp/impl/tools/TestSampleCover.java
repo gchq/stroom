@@ -143,6 +143,22 @@ class TestSampleCover {
     }
 
     @Test
+    void aCoverReadAgainUnderAnotherBudgetSaysThatBudgetAndReadsTheSame() {
+        final Map<String, Object> state = state("F", Map.of(
+                "a", shape(List.of(7L), List.of()),
+                "b", shape(List.of(3L, 9L), List.of())));
+        final SampleCover.Read kept = SampleCover.over(List.of(state), List.of(7L), null, false, List.of(),
+                location -> true);
+
+        final SampleCover.Read picked = kept.withBudget(2_000_000L, true);
+
+        assertThat(picked.examples()).isEqualTo(kept.examples());
+        assertThat((String) picked.said().get("said")).endsWith("(the catalogue's reading budget, 2 MB, holds no "
+                                                                + "more streams)");
+        assertThat((String) kept.said().get("said")).doesNotContain("budget");
+    }
+
+    @Test
     void examplesTheBudgetLeftOutAreSaidWithTheCover() {
         // Stream 7 holds a; b only 3 and 9. Each stream costs 10; the budget holds two.
         final Map<String, Object> state = state("F", Map.of(

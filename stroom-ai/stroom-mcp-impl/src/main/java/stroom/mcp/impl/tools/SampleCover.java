@@ -314,6 +314,15 @@ final class SampleCover {
                 boolean full,
                 int examplesCut) {
 
+        /// @param budget The budget, in characters, or null without one.
+        /// @param full   True if the budget held no more streams.
+        /// @return This, picked within that budget: what is read is the same, only what is said of the budget
+        /// differs.
+        Read withBudget(final Long budget, final boolean full) {
+            return new Read(streams, held, shapes, fromExamples, unread, examples, leftOut, budget, full,
+                    examplesCut);
+        }
+
         /// @param cut How many of the examples' records were left out, past the budget.
         /// @return This, with that said.
         Read withExamplesCut(final int cut) {
