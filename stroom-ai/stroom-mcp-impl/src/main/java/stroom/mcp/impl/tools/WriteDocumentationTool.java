@@ -109,6 +109,9 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     private final PendingDocumentation pendingDocs;
     // Keeps the digests of what each documentation was made from; none in tests that make the tool themselves.
     private Provider<InputDigests> inputDigests;
+    // Asks how far the documentation's sample goes past its limits; none in tests that make the tool themselves (the
+    // sample then stops at them).
+    private DocumentationSampling sampling;
 
     @Inject
     WriteDocumentationTool(final BuildDocumentation docs,
@@ -146,6 +149,15 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
     @Inject
     void setInputDigests(final Provider<InputDigests> inputDigests) {
         this.inputDigests = inputDigests;
+    }
+
+    /// Where the user is asked how far the documentation's sample goes past its limits (set by injection;
+    /// [DocumentationSampling]).
+    ///
+    /// @param sampling Asks, and keeps the answer with the build.
+    @Inject
+    void setSampling(final DocumentationSampling sampling) {
+        this.sampling = sampling;
     }
 
     @Override
@@ -272,6 +284,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                                                                      + "per event type). Left out: an AGENTS doc's "
                                                                      + "Documentation section decides, else "
                                                                      + "by_event_type.")
+                        .addStringProperty(DocumentationSampling.ARG, DocumentationSampling.ARG_DESCRIPTION)
                         .required(BUILD_ARG)
                         .build())
                 .build();
@@ -418,8 +431,23 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
         if (ToolArgs.flag(call, EVALUATION_ARG)) {
             return writeEvaluation(context, build, pipelineUuid, body, change);
         }
-        return documentPipeline(call, context, new Pipeline(build, readPipeline(pipelineUuid), body, change,
-                streamIds, accepting, layout, descriptions));
+        final Pipeline request = new Pipeline(build, readPipeline(pipelineUuid), body, change, streamIds, accepting,
+                layout, descriptions);
+        if (sampling == null) {
+            return documentPipeline(call, context, request);
+        }
+        // Asked once for the build where the sample stops short (decided by the user, 2026-12-07); where no form can
+        // be shown, the result asks.
+        final DocumentationSampling.Asker asker = sampling.asker(call, context, build);
+        final Map<String, Object> result;
+        sections.askWith(context, asker);
+        try {
+            result = new LinkedHashMap<>(documentPipeline(call, context, request));
+        } finally {
+            sections.askWith(context, null);
+        }
+        asker.question().ifPresent(question -> result.put(DocumentationSampling.QUESTION_KEY, question));
+        return result;
     }
 
     private Map<String, Object> documentPipeline(final ToolCall call,

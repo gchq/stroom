@@ -128,7 +128,8 @@ class TestSteppedSamples {
         assertThat(located.getValue()).extracting(StepLocation::getRecordIndex).containsExactly(1L, 4500L);
         Mockito.verify(stepping, Mockito.never()).outputs(any(), any(), any(), anyString(), any(), anyInt());
         assertThat(stepped.outputs().outputs()).containsOnlyKeys("7:1", "7:4500");
-        assertThat(stepped.said()).contains("2 records, one or two of each of the 2 record shapes (sets of fields)")
+        assertThat(stepped.said()).contains("2 records, up to three of each of the 2 kinds of record (sets of "
+                                            + "fields)")
                 .contains("(1 streams surveyed)");
     }
 
@@ -271,10 +272,42 @@ class TestSteppedSamples {
 
     @Test
     @SuppressWarnings("unchecked")
-    void theSurveysStreamsArePickedWithinTheCataloguesReadingBudget() {
-        // Decided by the user (2026-12-04): the catalogue's budgeted cover, not at most 20 streams. Each shape is
-        // first seen in a stream of its own (300 + i) and held by another (100 + i), which the cover picks while
-        // it fits; the shapes past it are stepped from their own first location.
+    void theSurveysStreamsArePickedWithinTheCataloguesReadingBudgetAndNoneIsCapturedPastIt() {
+        // Decided by the user (2026-12-04 and 2026-12-07): the catalogue's budgeted cover, and no stream captured
+        // past the budget. Each shape is first seen in a stream of its own (300 + i) and held by another (100 + i),
+        // which the cover picks while it fits.
+        budgetedThirtyShapes();
+
+        samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
+
+        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
+        assertThat(located.getValue()).extracting(StepLocation::getMetaId)
+                .containsExactly(100L, 101L, 102L, 103L);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theUsersAnswerToGoOnStepsPastTheBudget() {
+        budgetedThirtyShapes();
+        final Consent consent = Mockito.mock(Consent.class);
+        Mockito.when(consent.chooseOrTypeEach(any(), any(), anyString(), anyString(), any()))
+                .thenReturn(Optional.of(Map.of("go_on", DocumentationSampling.ALL_OPTION)));
+        final DocumentationSampling sampling = new DocumentationSampling(consent, () -> Mockito.mock(
+                BuildRecords.class));
+
+        final SteppedSamples.Sample stepped = samples.stepped(context, pipeline, List.of(7L), "translation", null,
+                200, BUILD, sampling.asker(BuildToolCalls.call(WriteDocumentationTool.NAME, "{}"), context, BUILD));
+
+        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
+        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
+        assertThat(located.getValue()).hasSize(60);
+        assertThat(stepped.said()).contains("The user chose to go on until every event type and kind of record has "
+                                            + "three records.");
+    }
+
+    // Thirty shapes, each seen in stream 300 + i and 100 + i, each stream costing 10 of a budget of 40.
+    private void budgetedThirtyShapes() {
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
         for (int i = 0; i < 30; i++) {
             final String signature = "json:kind" + i;
@@ -299,15 +332,6 @@ class TestSteppedSamples {
             }
         });
         samples.setSampleStreamTexts(() -> texts);
-
-        samples.stepped(context, pipeline, List.of(7L), "translation", null, 200, BUILD);
-
-        final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
-        Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
-        assertThat(located.getValue()).hasSize(30);
-        assertThat(located.getValue()).extracting(StepLocation::getMetaId)
-                .filteredOn(stream -> stream < 300L)
-                .containsExactly(100L, 101L, 102L, 103L);
     }
 
     @Test
@@ -316,7 +340,7 @@ class TestSteppedSamples {
         // Decided by the user (2026-12-07): seen from an external tester, some 15,500 shapes, so an event type whose
         // shapes came past the most records stepped showed "(not in the sample)".
         final Map<String, Map<String, Object>> shapes = new LinkedHashMap<>();
-        for (int i = 0; i < 400; i++) {
+        for (int i = 0; i < 1_200; i++) {
             final String signature = "json:kind" + i;
             final String text = "{\"action\": \"a" + i + "\"}";
             shapes.put(signature, new LinkedHashMap<>(Map.of("signature", signature, "count", 1,
@@ -327,7 +351,7 @@ class TestSteppedSamples {
         Mockito.when(stepping.outputsAt(any(), any(), any(), anyString(), any(), anyInt()))
                 .thenReturn(located(false, 300));
         final InputDigests digests = Mockito.mock(InputDigests.class);
-        final Catalogue catalogue = Catalogue.fromJson(Map.of("event_types", List.of(eventType("Rare", "a399"),
+        final Catalogue catalogue = Catalogue.fromJson(Map.of("event_types", List.of(eventType("Rare", "a1199"),
                 eventType("Never", "none"))));
         Mockito.when(digests.catalogueRead(BUILD)).thenReturn(Optional.of(new InputDigests.CatalogueRead(catalogue,
                 null, null, null, 0)));
@@ -339,8 +363,8 @@ class TestSteppedSamples {
         final ArgumentCaptor<List<StepLocation>> located = ArgumentCaptor.forClass(List.class);
         Mockito.verify(stepping).outputsAt(any(), any(), located.capture(), anyString(), any(), anyInt());
         assertThat(located.getValue()).hasSize(SurveySteps.MOST_RECORDS);
-        assertThat(located.getValue()).extracting(StepLocation::getMetaId).contains(1_399L);
-        assertThat(stepped.said()).contains("one of each of 1 of the 2 event types of the build's catalogue")
+        assertThat(located.getValue()).extracting(StepLocation::getMetaId).contains(2_199L);
+        assertThat(stepped.said()).contains("up to three of each of 1 of the 2 event types of the build's catalogue")
                 .contains("No sample record of: Never");
     }
 

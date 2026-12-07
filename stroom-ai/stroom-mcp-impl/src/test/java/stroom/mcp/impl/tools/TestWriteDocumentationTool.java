@@ -183,6 +183,76 @@ class TestWriteDocumentationTool {
     }
 
     @Test
+    void whereNoFormCanBeShownTheResultAsksHowFarTheSampleGoesAndTheArgumentKeepsTheAnswer() {
+        // Decided by the user (2026-12-07): asked once for the build where the sample stops short; a client
+        // without forms is asked in the result, and its answer comes back as sampling.
+        final List<DocumentationSampling.Extent> settled = stopsShort();
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
+                "markdown", "# Acme\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
+
+        final Map<String, Object> asked = world.call(tool, context, DocumentationWorld.args(args));
+
+        assertThat(asked).containsEntry("written", "created");
+        assertThat(String.valueOf(asked.get(DocumentationSampling.QUESTION_KEY)))
+                .startsWith("Ask the user in the chat: \"The documentation's sample is 1,000 records:")
+                .contains("sampling=stop|all|<records>");
+        assertThat(settled).containsExactly(DocumentationSampling.Extent.STOP_HERE);
+        assertThat(world.world.records().documentationSampling(BUILD)).isEmpty();
+
+        // A later round (the build's other pipeline here).
+        args.put("sampling", "all");
+        args.put("pipeline_uuid", "q");
+        final Map<String, Object> answered = world.call(tool, context, DocumentationWorld.args(args));
+
+        assertThat(answered).doesNotContainKey(DocumentationSampling.QUESTION_KEY);
+        assertThat(settled).last().isEqualTo(DocumentationSampling.Extent.EVERY_ONE);
+        assertThat(world.world.records().documentationSampling(BUILD)).hasValueSatisfying(kept ->
+                assertThat(kept).containsEntry("choice", "all").containsEntry("how", "given"));
+    }
+
+    @Test
+    void theSampleFormIsAskedOnceForTheBuild() {
+        final List<DocumentationSampling.Extent> settled = stopsShort();
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("a1", "4,000"));
+        final Map<String, Object> args = new LinkedHashMap<>(Map.of("build", BUILD, "pipeline_uuid", "p",
+                "markdown", "# Acme\n\n## Purpose and data\n\nx\n", "stream_ids", List.of(7)));
+
+        assertThat(world.call(tool, user.context(), DocumentationWorld.args(args))).containsEntry("written",
+                "created").doesNotContainKey(DocumentationSampling.QUESTION_KEY);
+        args.put("pipeline_uuid", "q");
+        world.call(tool, user.context(), DocumentationWorld.args(args));
+
+        assertThat(user.shown()).filteredOn(message -> message.contains("The documentation's sample is")).hasSize(1);
+        assertThat(settled).containsExactly(DocumentationSampling.Extent.upTo(4_000),
+                DocumentationSampling.Extent.upTo(4_000));
+    }
+
+    // A translation pipeline whose Field mapping section's sample stops short of every kind having three records:
+    // what each call settled, in order.
+    private List<DocumentationSampling.Extent> stopsShort() {
+        world.pipeline(BUILD, "Acme", "p");
+        world.pipeline(BUILD, "Acme Other", "q");
+        Mockito.when(world.keptMappings.keptXslt(anyString())).thenReturn(Optional.of(kept("translation",
+                Map.of("mapping", Map.of()))));
+        tool.setSampling(new DocumentationSampling(world.translation.consent, world.world::records));
+        final List<DocumentationSampling.Asker> askers = new ArrayList<>();
+        Mockito.doAnswer(invocation -> {
+            if (invocation.getArgument(1) != null) {
+                askers.add(invocation.getArgument(1));
+            }
+            return null;
+        }).when(world.sections).askWith(any(), any());
+        final List<DocumentationSampling.Extent> settled = new ArrayList<>();
+        Mockito.when(world.sections.fieldMappingSection(any(), anyString(), any(), any(), any(), anyString(), any()))
+                .thenAnswer(invocation -> {
+                    settled.add(askers.getLast().extent(new SurveySteps.Shortfall(1_000, 4, 2_000, 1, 300, 0, 2,
+                            900, 30, 45_000_000L, true, true, 1_900)));
+                    return "The generated section.";
+                });
+        return settled;
+    }
+
+    @Test
     void descriptionsSentWithoutThePipelineAreRefusedPlainly() {
         // Seen in testing: field_descriptions sent alone (no pipeline_uuid, no markdown) failed with a
         // NullPointerException.

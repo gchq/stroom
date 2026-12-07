@@ -165,6 +165,9 @@ public class BuildRecords {
     private static final String SYSTEM = "system";
     /// The record's key for the user's choice for JSON string values longer than Stroom's JSON parser keeps.
     public static final String LONG_VALUES = "long_values";
+    /// The record's key for the user's answer to how far the documentation's stepped sample goes past its limits
+    /// ([DocumentationSampling]).
+    public static final String DOCUMENTATION_SAMPLING = "documentation_sampling";
     /// The record's key for the zone the user said the source writes times with no zone or offset in.
     public static final String TIME_ZONE = "time_zone";
     /// The record's key for the other answers the user gave a draft of the build (where records with no time or
@@ -698,6 +701,31 @@ public class BuildRecords {
         return load(build).get(LONG_VALUES) instanceof final Map<?, ?> chosen
                 ? Optional.of(asMap(chosen))
                 : Optional.empty();
+    }
+
+    /// @param build A build's name, or null.
+    /// @return The user's answer to how far the documentation's stepped sample goes, as
+    /// [#rememberDocumentationSampling] kept it ([DocumentationSampling] reads it); empty when none was recorded (or
+    /// `build` is null).
+    public Optional<Map<String, Object>> documentationSampling(final String build) {
+        if (NullSafe.isBlankString(build)) {
+            return Optional.empty();
+        }
+        return load(build).get(DOCUMENTATION_SAMPLING) instanceof final Map<?, ?> chosen
+                ? Optional.of(asMap(chosen))
+                : Optional.empty();
+    }
+
+    /// Records the user's answer to how far the documentation's stepped sample goes past its limits (decided by the
+    /// user, 2026-12-07), so the documentation's later rounds don't ask again.
+    ///
+    /// @param build  A build's name.
+    /// @param answer The answer, as [DocumentationSampling] writes it.
+    /// @return The record as saved.
+    public Map<String, Object> rememberDocumentationSampling(final String build, final Map<String, Object> answer) {
+        final Optional<WriteGuard.BuildDoc> found = recordDoc(guardProvider.get().folderContents(build, true));
+        return save(build, found.orElse(null), state -> state.put(DOCUMENTATION_SAMPLING,
+                new LinkedHashMap<>(answer)));
     }
 
     /// Records the user's choice for JSON string values longer than Stroom's JSON parser keeps (cut or kept whole),

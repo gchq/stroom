@@ -379,12 +379,17 @@ class SampleStreamTexts {
         return new SampleCover.Costs() {
             @Override
             public long cost(final long streamId) {
-                return Math.min(most, size(streamId, most));
+                return Math.min(most, SampleStreamTexts.this.size(streamId, most));
             }
 
             @Override
             public long budget() {
                 return budget;
+            }
+
+            @Override
+            public long size(final long streamId) {
+                return SampleStreamTexts.this.size(streamId, most);
             }
         };
     }

@@ -31,32 +31,51 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /// The records the documentation steps where the build has a survey (decided by the user, 2026-12-03): chosen for
-/// coverage, not a count of records from a few streams. The survey's streams that hold its kinds of event (shapes)
-/// are picked as the catalogue picks them, within its reading budget ([SampleCover#coverWithin], 2026-12-04); one
-/// record of each shape is taken first, so every shape is stepped (a shape past the budget from its own first
-/// location), then a second of each where one is in a stream already taken. The rest of [#MOST_RECORDS] is filled
-/// from those streams' first records ([Plan#share()]), for the kinds of event a shape holds more than one of (told by
-/// a field's value, which the survey's shapes, by the records' fields, don't tell apart: seen in
-/// TestE2eGroupInLaterParts, three operations one shape). The records are given stream by stream, so each stream is
-/// captured once for all of its records: stepping costs a capture a stream, not a step a record; no stream is
-/// captured for filling alone.
+/// coverage, not a count of records from a few streams. The survey's streams that hold its kinds of record (shapes)
+/// are picked as the catalogue picks them, within its reading budget ([SampleCover#coverWithin], 2026-12-04), and
+/// the records are given stream by stream, so each stream is captured once for all of its records: stepping costs a
+/// capture a stream, then a step a record.
 ///
-/// Where the build has a catalogue, one record of each of its event types comes before any shape's (decided by the
-/// user, 2026-12-07, [#of(List, SourceTypeScope, int, SampleCover.Costs, SurveyEventTypes.Typed)]): the documentation
-/// is written by event type, and a feed of some 15,500 shapes left event types' records past the most stepped.
+/// The records are taken in rounds, up to [#ROUNDS] (decided by the user, 2026-12-07): round 1 takes one record of
+/// each event type of the build's catalogue ([SurveyEventTypes]), then the catch-all's, then one of each shape not yet
+/// held; round 2 a second of each event type, then of each shape; round 3 a third. In each, a record in a stream
+/// already taken comes first, else in the stream the cover picked first. The survey keeps at most three locations of
+/// a shape ([Shapes#LOCATIONS]), so three is the most of one. The event types come first because the documentation is
+/// written by event type, and a feed of some 15,500 shapes left event types' records past the most stepped.
+///
+/// The rounds stop at whichever comes first: the reading budget (no record whose stream would be captured past it:
+/// the cover's streams are within it, and any other stream is taken only while it still fits) or the most records
+/// ([Limits#most()]). Where they stop before every event type and shape has its three (or every record the survey
+/// kept of it), the plan says by how much ([Shortfall]), so the user is asked once for the build whether to go on
+/// ([DocumentationSampling]).
+///
+/// Where no catalogue tells event types, the streams' first records fill up to [#FILLED_TO] once every round is done
+/// ([Plan#share()]), as before: for the kinds of event a shape holds more than one of (told by a field's value, which
+/// the survey's shapes don't tell apart: seen in TestE2eGroupInLaterParts, three operations one shape). Where one does,
+/// its event types' three records each are what told those kinds apart, so nothing is filled.
 ///
 /// Seen in user testing (2026-12-03): a 24-hour sample of 1,000 streams surveyed, and the documentation stepped the
 /// first 200 records of the build's 10 processed streams and 60 survey examples, so most rules said "(no sample
 /// record reaches this rule)".
 final class SurveySteps {
 
-    /// The most records stepped from the survey's locations: one of each shape first, then a second of each.
-    static final int MOST_RECORDS = 300;
-    /// The most records of one shape stepped.
-    static final int A_SHAPE = 2;
+    /// The most records of one event type or shape stepped: a round each.
+    static final int ROUNDS = 3;
+    /// The most records stepped unless the user chooses to go on (decided by the user, 2026-12-07, measured on e2e
+    /// data: see [#CAPTURE_MS] and [#RECORD_MS]).
+    static final int MOST_RECORDS = 1_000;
+    /// The most records stepped, the streams' first records filling up to it, where no catalogue tells event types.
+    static final int FILLED_TO = 300;
+    /// About how long Stroom's capture of a stream for stepping takes, in milliseconds, before its first record is
+    /// stepped (measured on e2e data, 2026-12-07).
+    static final long CAPTURE_MS = 1_000;
+    /// About how long stepping a record takes once its stream is captured, in milliseconds (measured on e2e data,
+    /// 2026-12-07).
+    static final long RECORD_MS = 50;
 
     private SurveySteps() {
         // Static methods only.
@@ -74,27 +93,39 @@ final class SurveySteps {
                    final SourceTypeScope scope,
                    final int most,
                    final SampleCover.Costs costs) {
-        return of(states, scope, most, costs, null);
+        return of(states, scope, new Limits(costs, most, null), null);
     }
 
-    /// As [#of(List, SourceTypeScope, int, SampleCover.Costs)], one record of each of the catalogue's event types
-    /// chosen first (decided by the user, 2026-12-07), then the catch-all's, then by shape as without: event types are
-    /// far fewer than shapes, and the documentation is written by event type, so none is left past the most records
-    /// for want of a shape stepped. Each is the example of it ([SurveyEventTypes]) in a stream already taken, else the
-    /// one picked first, so stepping still costs a capture a stream. A shape whose record an event type took has its
-    /// first.
+    /// As [#of(List, SourceTypeScope, Limits, SurveyEventTypes.Typed)], within the most records and the budget.
     ///
     /// @param states The build's survey states (one a feed).
     /// @param scope  The source type group's scope whose pipeline is stepped, or null for every shape.
     /// @param most   The most records.
     /// @param costs  What a stream costs to read and the catalogue's reading budget, or null for no budget.
-    /// @param typed  The survey's examples each event type recognises, or null to choose by shape alone (no
-    ///               catalogue, or none of its event types could be told).
+    /// @param typed  The survey's examples each event type recognises, or null to choose by shape alone.
     /// @return The records to step, stream by stream; none where the survey kept no locations.
     static Plan of(final List<Map<String, Object>> states,
                    final SourceTypeScope scope,
                    final int most,
                    final SampleCover.Costs costs,
+                   final SurveyEventTypes.Typed typed) {
+        return of(states, scope, new Limits(costs, most, null), typed);
+    }
+
+    /// The records to step, in rounds up to [#ROUNDS] (decided by the user, 2026-12-07): in each, the catalogue's
+    /// event types first (and, in the first, the catch-all's), then the shapes; each record in a stream already taken
+    /// where one serves, else in the stream picked first. Where the limits stop the rounds short, the plan's
+    /// [Plan#shortfall()] says what going on would take, from the plan without them.
+    ///
+    /// @param states The build's survey states (one a feed).
+    /// @param scope  The source type group's scope whose pipeline is stepped, or null for every shape.
+    /// @param limits The reading budget and the most records.
+    /// @param typed  The survey's examples each event type recognises, or null to choose by shape alone (no
+    ///               catalogue, or none of its event types could be told).
+    /// @return The records to step, stream by stream; none where the survey kept no locations.
+    static Plan of(final List<Map<String, Object>> states,
+                   final SourceTypeScope scope,
+                   final Limits limits,
                    final SurveyEventTypes.Typed typed) {
         final Map<String, List<List<Long>>> shapes = shapeLocations(states, scope);
         final Map<String, Set<Long>> shapeStreams = new LinkedHashMap<>();
@@ -103,101 +134,103 @@ final class SurveySteps {
             locations.forEach(location -> streams.add(location.getFirst()));
             shapeStreams.put(shape, streams);
         });
+        final SampleCover.Costs costs = remembered(limits.costs());
         final List<Long> cover = SampleCover.coverWithin(shapeStreams, costs);
-        final Map<Long, Integer> rank = new HashMap<>();
-        for (int i = 0; i < cover.size(); i++) {
-            rank.put(cover.get(i), i);
-        }
-        final Set<List<Long>> chosen = new LinkedHashSet<>();
-        final Set<Long> streamsTaken = new LinkedHashSet<>();
-        final Map<String, List<Long>> firsts = new HashMap<>();
-        // One record of each event type, then one the catch-all takes: each from a stream already taken where it
-        // has one there, else from the stream picked first.
-        int typesStepped = 0;
-        final List<String> missing = new ArrayList<>();
-        if (typed != null) {
-            for (final Map.Entry<String, List<SurveyEventTypes.Example>> type : typed.byType().entrySet()) {
-                if (type.getValue().isEmpty()) {
-                    missing.add(type.getKey());
-                } else if (chosen.size() < most) {
-                    take(cheapest(type.getValue(), streamsTaken, rank), shapes, chosen, streamsTaken, firsts);
-                    typesStepped++;
-                }
-            }
-            if (!typed.uncatalogued().isEmpty() && chosen.size() < most) {
-                take(cheapest(typed.uncatalogued(), streamsTaken, rank), shapes, chosen, streamsTaken, firsts);
-            }
-        }
-        // Each shape's first record in the stream picked first that holds it; a shape the picked streams don't hold
-        // (past the reading budget) its first location.
-        for (final Map.Entry<String, List<List<Long>>> entry : shapes.entrySet()) {
-            if (chosen.size() >= most) {
-                break;
-            }
-            if (firsts.containsKey(entry.getKey())) {
-                continue;
-            }
-            final List<Long> first = entry.getValue().stream()
-                    .min(Comparator.comparingInt(location -> rank.getOrDefault(location.getFirst(),
-                            Integer.MAX_VALUE)))
-                    .orElseThrow();
-            firsts.put(entry.getKey(), first);
-            chosen.add(first);
-            streamsTaken.add(first.getFirst());
-        }
-        // A second of each, in the shapes' order, from a stream already taken: no stream captured for a second
-        // record alone.
-        for (final String shape : shapes.keySet()) {
-            if (chosen.size() >= most) {
-                break;
-            }
-            if (!firsts.containsKey(shape)) {
-                continue;
-            }
-            shapes.get(shape).stream()
-                    .filter(location -> !chosen.contains(location) && streamsTaken.contains(location.getFirst()))
-                    .limit(A_SHAPE - 1L)
-                    .forEach(chosen::add);
-        }
-        final List<Long> streamOrder = new ArrayList<>(cover);
-        streamsTaken.stream().filter(stream -> !rank.containsKey(stream)).forEach(streamOrder::add);
-        final List<StepLocation> locations = chosen.stream()
-                .sorted(Comparator.<List<Long>>comparingInt(location -> streamOrder.indexOf(location.getFirst()))
+        final Chooser limited = choose(shapes, typed, cover, new Limits(costs, limits.most(), limits.said()));
+        final Shortfall shortfall = limited.stopped()
+                ? shortfall(limited, choose(shapes, typed, cover, Limits.NONE), costs)
+                : null;
+        final List<String> missing = typed == null
+                ? List.of()
+                : typed.missing();
+        final Map<Long, Integer> streamOrder = new HashMap<>();
+        cover.forEach(stream -> streamOrder.putIfAbsent(stream, streamOrder.size()));
+        limited.streamsTaken.forEach(stream -> streamOrder.putIfAbsent(stream, streamOrder.size()));
+        final List<StepLocation> locations = limited.chosen.stream()
+                .sorted(Comparator.<List<Long>>comparingInt(location -> streamOrder.get(location.getFirst()))
                         .thenComparing(location -> location.get(1))
                         .thenComparing(location -> location.get(2)))
                 .map(location -> new StepLocation(location.get(0), location.get(1), location.get(2)))
                 .toList();
-        return new Plan(locations, shapes.size(), firsts.size(), streamsTaken.size(), sampleSaid(states), typed == null
+        return new Plan(locations, shapes.size(), limited.held(limited.shapeCounts), limited.streamsTaken.size(),
+                sampleSaid(states), typed == null
                 ? 0
-                : typed.byType().size(), typesStepped, List.copyOf(missing));
+                : typed.byType().size(), limited.held(limited.typeCounts), List.copyOf(missing), typed == null,
+                limits, shortfall);
     }
 
-    // The example to step of those of an event type: one in a stream already taken, else in the stream picked first
-    // (the cover's order), else the first.
-    private static SurveyEventTypes.Example cheapest(final List<SurveyEventTypes.Example> examples,
-                                                     final Set<Long> streamsTaken,
-                                                     final Map<Long, Integer> rank) {
-        return examples.stream()
-                .min(Comparator.<SurveyEventTypes.Example>comparingInt(example ->
-                                streamsTaken.contains(example.location().getFirst())
-                                        ? 0
-                                        : 1)
-                        .thenComparingInt(example -> rank.getOrDefault(example.location().getFirst(),
-                                Integer.MAX_VALUE)))
-                .orElseThrow();
-    }
-
-    // An event type's record taken: its stream taken, and its shape's first where the shape has none yet.
-    private static void take(final SurveyEventTypes.Example example,
-                             final Map<String, List<List<Long>>> shapes,
-                             final Set<List<Long>> chosen,
-                             final Set<Long> streamsTaken,
-                             final Map<String, List<Long>> firsts) {
-        chosen.add(example.location());
-        streamsTaken.add(example.location().getFirst());
-        if (shapes.containsKey(example.shape())) {
-            firsts.putIfAbsent(example.shape(), example.location());
+    // The rounds, within the limits.
+    private static Chooser choose(final Map<String, List<List<Long>>> shapes,
+                                  final SurveyEventTypes.Typed typed,
+                                  final List<Long> cover,
+                                  final Limits limits) {
+        final Chooser chooser = new Chooser(shapes, typed, cover, limits);
+        for (int round = 1; round <= ROUNDS; round++) {
+            if (typed != null) {
+                for (final Map.Entry<String, List<SurveyEventTypes.Example>> type : typed.byType().entrySet()) {
+                    if (!type.getValue().isEmpty() && chooser.typeCounts.get(type.getKey()) < round) {
+                        chooser.pick(type.getValue().stream().map(SurveyEventTypes.Example::location).toList());
+                    }
+                }
+                if (round == 1 && !typed.uncatalogued().isEmpty()) {
+                    chooser.pick(typed.uncatalogued().stream().map(SurveyEventTypes.Example::location).toList());
+                }
+            }
+            for (final Map.Entry<String, List<List<Long>>> shape : shapes.entrySet()) {
+                if (chooser.shapeCounts.get(shape.getKey()) < round) {
+                    chooser.pick(shape.getValue());
+                }
+            }
         }
+        return chooser;
+    }
+
+    // What the limits left short, against the rounds without them: the event types and shapes with fewer records
+    // than they would have, and the records and streams (and their sizes) going on would add.
+    private static Shortfall shortfall(final Chooser limited,
+                                       final Chooser all,
+                                       final SampleCover.Costs costs) {
+        final int[] types = limited.fewer(limited.typeCounts, all.typeCounts);
+        final int[] shapes = limited.fewer(limited.shapeCounts, all.shapeCounts);
+        if (types[0] == 0 && shapes[0] == 0) {
+            return null;
+        }
+        final Set<Long> more = new LinkedHashSet<>(all.streamsTaken);
+        more.removeAll(limited.streamsTaken);
+        long bytes = 0;
+        if (costs != null) {
+            for (final Long stream : more) {
+                bytes += costs.size(stream);
+            }
+        }
+        return new Shortfall(limited.chosen.size(), limited.typeCounts.size(), limited.shapeCounts.size(), types[0],
+                shapes[0], types[1], shapes[1], Math.max(0, all.chosen.size() - limited.chosen.size()), more.size(),
+                bytes, limited.overBudget, limited.overMost, all.chosen.size());
+    }
+
+    // The costs, each stream's found once: the plan weighs some streams more than once.
+    private static SampleCover.Costs remembered(final SampleCover.Costs costs) {
+        if (costs == null) {
+            return null;
+        }
+        final Map<Long, Long> known = new HashMap<>();
+        final Map<Long, Long> sizes = new HashMap<>();
+        return new SampleCover.Costs() {
+            @Override
+            public long cost(final long streamId) {
+                return known.computeIfAbsent(streamId, costs::cost);
+            }
+
+            @Override
+            public long budget() {
+                return costs.budget();
+            }
+
+            @Override
+            public long size(final long streamId) {
+                return sizes.computeIfAbsent(streamId, costs::size);
+            }
+        };
     }
 
     // Each shape's locations, by the shape (its state and signature), in the order kept: its locations (a record in
@@ -277,16 +310,135 @@ final class SurveySteps {
     // --------------------------------------------------------------------------------
 
 
+    /// The limits the rounds stop at.
+    ///
+    /// @param costs What a stream costs to read and the reading budget, or null for no budget.
+    /// @param most  The most records.
+    /// @param said  The user's choice to go on past the default limits, a sentence for the documentation's note, e.g.
+    ///              `The user chose to go on up to 3,000 records.`; null for the defaults.
+    record Limits(SampleCover.Costs costs, int most, String said) {
+
+        /// No budget and no most records: every round done.
+        static final Limits NONE = new Limits(null, Integer.MAX_VALUE, null);
+
+        /// @param costs What a stream costs to read and the reading budget, or null for no budget.
+        /// @return The defaults: the reading budget and [#MOST_RECORDS].
+        static Limits defaults(final SampleCover.Costs costs) {
+            return new Limits(costs, MOST_RECORDS, null);
+        }
+    }
+
+
+    /// What the limits left short of every event type and kind of record having its three records (or every one
+    /// the survey kept of it), and what going on would take.
+    ///
+    /// @param records     The records the limits allow.
+    /// @param types       How many event types were looked for.
+    /// @param shapes      How many kinds of record (shapes) were looked for.
+    /// @param typesShort  How many event types have fewer records than going on would give them.
+    /// @param shapesShort How many kinds of record do.
+    /// @param typesNone   How many of those event types have none.
+    /// @param shapesNone  How many of those kinds of record have none.
+    /// @param moreRecords The records going on would add.
+    /// @param moreStreams The streams going on would capture besides.
+    /// @param moreBytes   Their size, in bytes (their Raw Size where known).
+    /// @param budget      True if the reading budget stopped a record.
+    /// @param most        True if the most records did.
+    /// @param allRecords  The records going on would step in all.
+    record Shortfall(int records,
+                     int types,
+                     int shapes,
+                     int typesShort,
+                     int shapesShort,
+                     int typesNone,
+                     int shapesNone,
+                     int moreRecords,
+                     int moreStreams,
+                     long moreBytes,
+                     boolean budget,
+                     boolean most,
+                     int allRecords) {
+
+        /// @return About how long going on would take, in milliseconds: a capture a stream, a step a record.
+        long estimateMs() {
+            return moreStreams * CAPTURE_MS + moreRecords * RECORD_MS;
+        }
+
+        /// @return The form's message, short plain text, e.g. `The documentation's sample is 1,000 records: every
+        /// event type and kind of record has at least one; 2,300 kinds of record have fewer than three. Going on needs
+        /// about 4,100 more records from 40 more streams (about 60 MB, an estimated 4 min).`
+        String summary() {
+            final String minutes = SurveySamples.minutes(estimateMs());
+            final String time = minutes.startsWith("under")
+                    ? minutes
+                    : "an estimated " + minutes;
+            final String streams = moreStreams == 0
+                    ? "from the same streams (" + time + ")"
+                    : String.format(Locale.ROOT, "from %,d more streams (about %s, %s)", moreStreams,
+                            SurveySamples.megabytes(moreBytes), time);
+            return String.format(Locale.ROOT, "The documentation's sample is %,d records: %s; %s. Going on needs "
+                                              + "about %,d more records %s.", records, noneSaid(), fewerSaid(),
+                    moreRecords, streams);
+        }
+
+        /// @return [#summary()] and its question, for the agent to ask in the chat.
+        String question() {
+            return summary() + " Continue sampling?";
+        }
+
+        /// @return Which event types and kinds of record have fewer than three, e.g. `12 event types and 2,300 kinds
+        /// of record have fewer than three`.
+        String fewerSaid() {
+            return kinds(typesShort, shapesShort) + (typesShort + shapesShort == 1
+                    ? " has"
+                    : " have") + " fewer than three";
+        }
+
+        /// @return Whether every event type and kind of record has a record, e.g. `every event type and kind of
+        /// record has at least one`, or `3 event types and 40 kinds of record have none`.
+        String noneSaid() {
+            if (typesNone + shapesNone == 0) {
+                return types > 0
+                        ? "every event type and kind of record has at least one"
+                        : "every kind of record has at least one";
+            }
+            return kinds(typesNone, shapesNone) + (typesNone + shapesNone == 1
+                    ? " has"
+                    : " have") + " none";
+        }
+
+        // How many event types and kinds of record, in words, e.g. "12 event types and 2,300 kinds of record".
+        private static String kinds(final int eventTypes, final int shapes) {
+            final String typesSaid = String.format(Locale.ROOT, "%,d event type%s", eventTypes, eventTypes == 1
+                    ? ""
+                    : "s");
+            final String shapesSaid = String.format(Locale.ROOT, "%,d kind%s of record", shapes, shapes == 1
+                    ? ""
+                    : "s");
+            if (eventTypes == 0) {
+                return shapesSaid;
+            }
+            return shapes == 0
+                    ? typesSaid
+                    : typesSaid + " and " + shapesSaid;
+        }
+    }
+
+
     /// The records chosen from a survey to step.
     ///
     /// @param locations     The records, stream by stream, then by part and record.
     /// @param shapes        How many shapes have a location.
-    /// @param shapesStepped How many of them have a record chosen (fewer only past the most records).
+    /// @param shapesStepped How many of them have a record chosen (fewer only past the limits).
     /// @param streams       How many streams the records are in.
     /// @param sample        The build's sample in words, e.g. `the 24 hours to 2026-12-03T00:00:00Z, 1,000 streams`.
     /// @param types         How many event types of the build's catalogue were looked for; 0 where none was.
     /// @param typesStepped  How many of them have a record chosen.
     /// @param missing       Those of them none of the survey's examples read is recognised as.
+    /// @param byShape       True if the records were chosen by shape alone (no catalogue told event types), so the
+    ///                      streams' first records fill up to [#FILLED_TO].
+    /// @param limits        The limits the rounds stopped at.
+    /// @param shortfall     What the limits left short, or null where every round was done.
     record Plan(List<StepLocation> locations,
                 int shapes,
                 int shapesStepped,
@@ -294,38 +446,48 @@ final class SurveySteps {
                 String sample,
                 int types,
                 int typesStepped,
-                List<String> missing) {
+                List<String> missing,
+                boolean byShape,
+                Limits limits,
+                Shortfall shortfall) {
 
-        /// @return The most of each stream's first records stepped after its locations: the rest of
-        /// [#MOST_RECORDS], an even share a stream; 0 for none left.
+        /// @return The most of each stream's first records stepped after its locations: where the records were
+        /// chosen by shape alone and every round was done, the rest of [#FILLED_TO] (within the most records), an
+        /// even share a stream; 0 for none.
         int share() {
-            final int left = MOST_RECORDS - locations.size();
+            if (!byShape || shortfall != null) {
+                return 0;
+            }
+            final int left = Math.min(FILLED_TO, limits.most()) - locations.size();
             return left <= 0 || streams == 0
                     ? 0
                     : -Math.floorDiv(-left, streams);
         }
 
-        /// @return The line saying which records were stepped, ending with a blank line; with the event types no
-        /// record was found of named.
+        /// @return The line saying which records were stepped and what they cover, ending with a blank line: every
+        /// event type and kind of record at three, or the shortfall; with the event types no record was found of
+        /// named.
         String said() {
             final String each = shapesStepped == shapes
                     ? "each of the " + String.format(Locale.ROOT, "%,d", shapes)
                     : "each of " + String.format(Locale.ROOT, "%,d of the %,d", shapesStepped, shapes);
             final String byType = types == 0
                     ? ""
-                    : "one of each of " + (typesStepped == types
+                    : "of each of " + (typesStepped == types
                             ? String.format(Locale.ROOT, "the %,d", types)
                             : String.format(Locale.ROOT, "%,d of the %,d", typesStepped, types))
                       + " event types of the build's catalogue, then ";
             final String said = String.format(Locale.ROOT, "Stepped records chosen from the build's survey: %,d "
-                                                           + "records, %sone or two of %s record shapes (sets of "
+                                                           + "records, up to three %sof %s kinds of record (sets of "
                                                            + "fields) the survey found in the build's sample (%s), "
                                                            + "from %,d of its streams%s.",
-                    locations.size(), byType, each, sample, streams, shapesStepped == shapes
-                            ? share() > 0
-                            ? ", then those streams' first records, up to " + MOST_RECORDS + " in all"
-                            : ""
-                            : "; the other shapes are past the most records stepped (" + MOST_RECORDS + ")");
+                    locations.size(), byType, each, sample, streams, share() > 0
+                            ? ", then those streams' first records, up to " + Math.min(FILLED_TO, limits.most())
+                              + " in all"
+                            : "");
+            final String chose = limits.said() == null
+                    ? ""
+                    : " " + limits.said();
             final String none = missing.isEmpty()
                     ? ""
                     : " No sample record of: " + String.join(", ", missing) + (missing.size() == 1
@@ -333,7 +495,153 @@ final class SurveySteps {
                               + "record here)."
                             : " (none of the survey's examples read is recognised as them, so their rules show no "
                               + "sample record here).");
-            return said + none + "\n\n";
+            return said + coverage() + chose + none + "\n\n";
+        }
+
+        // What the records cover: every event type and kind of record at three (or every record the survey kept of
+        // it), or where the limits stopped and what is short.
+        private String coverage() {
+            if (shortfall == null) {
+                return types == 0
+                        ? " Every kind of record has three records, or every one the survey kept of it."
+                        : " Every event type and kind of record has three records, or every one the survey kept of "
+                          + "it.";
+            }
+            final List<String> stops = new ArrayList<>();
+            if (shortfall.budget() && limits.costs() != null) {
+                stops.add("the reading budget (" + limits.costs().budget() / SurveySamples.BYTES_A_MB + " MB)");
+            }
+            if (shortfall.most()) {
+                stops.add(String.format(Locale.ROOT, "the most records stepped (%,d)", limits.most()));
+            }
+            return " Stopped at " + String.join(" and ", stops) + ": " + shortfall.fewerSaid() + " records, and "
+                   + shortfall.noneSaid() + ".";
+        }
+    }
+
+
+    // The rounds' choice so far: the records chosen, the streams taken, each event type's and shape's records, and
+    // what the limits stopped.
+    private static final class Chooser {
+
+        private final Limits limits;
+        // The cover's streams by the order picked: within the budget.
+        private final Map<Long, Integer> rank = new HashMap<>();
+        private final Map<List<Long>, String> shapeAt = new HashMap<>();
+        private final Map<List<Long>, List<String>> typesAt = new HashMap<>();
+        private final Set<List<Long>> chosen = new LinkedHashSet<>();
+        private final Set<Long> streamsTaken = new LinkedHashSet<>();
+        private final Map<String, Integer> shapeCounts = new LinkedHashMap<>();
+        private final Map<String, Integer> typeCounts = new LinkedHashMap<>();
+        // The budget spent: the cover's streams from the start, so another stream is taken only where it still fits.
+        private long spent;
+        private boolean overBudget;
+        private boolean overMost;
+
+        private Chooser(final Map<String, List<List<Long>>> shapes,
+                        final SurveyEventTypes.Typed typed,
+                        final List<Long> cover,
+                        final Limits limits) {
+            this.limits = limits;
+            for (int i = 0; i < cover.size(); i++) {
+                rank.put(cover.get(i), i);
+                if (limits.costs() != null) {
+                    spent += limits.costs().cost(cover.get(i));
+                }
+            }
+            shapes.forEach((shape, locations) -> {
+                shapeCounts.put(shape, 0);
+                locations.forEach(location -> shapeAt.putIfAbsent(location, shape));
+            });
+            if (typed != null) {
+                typed.byType().forEach((type, examples) -> {
+                    typeCounts.put(type, 0);
+                    examples.forEach(example -> {
+                        typesAt.computeIfAbsent(example.location(), k -> new ArrayList<>()).add(type);
+                        placeShape(example);
+                    });
+                });
+                typed.uncatalogued().forEach(this::placeShape);
+            }
+        }
+
+        private void placeShape(final SurveyEventTypes.Example example) {
+            if (shapeCounts.containsKey(example.shape())) {
+                shapeAt.putIfAbsent(example.location(), example.shape());
+            }
+        }
+
+        // One of the candidates not yet chosen: in a stream already taken, else the cover's first, within the
+        // limits; what stops it noted.
+        private void pick(final List<List<Long>> candidates) {
+            final List<List<Long>> open = candidates.stream()
+                    .filter(location -> !chosen.contains(location))
+                    .toList();
+            if (open.isEmpty()) {
+                return;
+            }
+            if (chosen.size() >= limits.most()) {
+                overMost = true;
+                return;
+            }
+            final Optional<List<Long>> best = open.stream()
+                    .filter(this::fits)
+                    .min(Comparator.<List<Long>>comparingInt(location -> streamsTaken.contains(location.getFirst())
+                                    ? 0
+                                    : 1)
+                            .thenComparingInt(location -> rank.getOrDefault(location.getFirst(),
+                                    Integer.MAX_VALUE)));
+            if (best.isEmpty()) {
+                overBudget = true;
+                return;
+            }
+            take(best.get());
+        }
+
+        // A record whose stream is taken or the cover's, or that still fits the budget (the first whatever its cost).
+        private boolean fits(final List<Long> location) {
+            final long stream = location.getFirst();
+            return limits.costs() == null
+                   || streamsTaken.contains(stream)
+                   || rank.containsKey(stream)
+                   || streamsTaken.isEmpty() && rank.isEmpty()
+                   || spent + limits.costs().cost(stream) <= limits.costs().budget();
+        }
+
+        private void take(final List<Long> location) {
+            chosen.add(location);
+            final long stream = location.getFirst();
+            if (streamsTaken.add(stream) && limits.costs() != null && !rank.containsKey(stream)) {
+                spent += limits.costs().cost(stream);
+            }
+            NullSafe.consume(shapeAt.get(location), shape -> shapeCounts.merge(shape, 1, Integer::sum));
+            typesAt.getOrDefault(location, List.of()).forEach(type -> typeCounts.merge(type, 1, Integer::sum));
+        }
+
+        private boolean stopped() {
+            return overBudget || overMost;
+        }
+
+        // How many have a record.
+        private int held(final Map<String, Integer> counts) {
+            return (int) counts.values().stream().filter(count -> count > 0).count();
+        }
+
+        // How many have fewer records here than the rounds without limits give them (up to ROUNDS), and how many of
+        // those have none.
+        private int[] fewer(final Map<String, Integer> here, final Map<String, Integer> all) {
+            int fewer = 0;
+            int none = 0;
+            for (final Map.Entry<String, Integer> entry : here.entrySet()) {
+                final int wanted = Math.min(ROUNDS, all.getOrDefault(entry.getKey(), 0));
+                if (entry.getValue() < wanted) {
+                    fewer++;
+                    if (entry.getValue() == 0) {
+                        none++;
+                    }
+                }
+            }
+            return new int[]{fewer, none};
         }
     }
 }

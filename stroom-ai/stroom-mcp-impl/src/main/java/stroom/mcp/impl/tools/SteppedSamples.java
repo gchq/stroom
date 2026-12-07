@@ -46,11 +46,12 @@ import java.util.function.LongSupplier;
 
 /// The records the documentation's Field mapping is written from, stepped through the pipeline. Where the build has a
 /// survey that kept where its kinds of event (shapes) are, they are the records [SurveySteps] chooses for coverage:
-/// one of each event type of the build's catalogue first (decided by the user, 2026-12-07: [SurveyEventTypes]), then
-/// one or two of each shape, from the survey's streams that hold them, then those streams' first records up to the
-/// most stepped, each stream captured once (decided by the user,
-/// 2026-12-03: seen in user testing, a 24-hour sample of 1,000 streams surveyed, and the documentation stepped the
-/// first 200 records of 10 streams and 60 survey examples, most rules then "(no sample record reaches this rule)").
+/// up to three of each event type of the build's catalogue and of each shape, a round at a time, event types first
+/// (decided by the user, 2026-12-07: [SurveyEventTypes]), within the reading budget and the most records (the user
+/// asked once whether to go on where they stop short: [DocumentationSampling]), each stream captured once (decided
+/// by the user, 2026-12-03: seen in user testing, a 24-hour sample of 1,000 streams surveyed, and the documentation
+/// stepped the first 200 records of 10 streams and 60 survey examples, most rules then "(no sample record reaches
+/// this rule)").
 /// Without one, the sample streams' first records ([PipelineStepping#outputs]).
 ///
 /// What was stepped is kept for the session, so the documentation's later rounds (a call a round of field
@@ -150,12 +151,45 @@ class SteppedSamples {
                    final Map<String, String> code,
                    final int cap,
                    final String build) {
+        return stepped(context, pipeline, streamIds, element, code, cap, build, null);
+    }
+
+    /// As [#stepped(ToolCallContext, SteppedPipeline, List, String, Map, int, String)], asking how far the survey's
+    /// records go where the limits stop them short (decided by the user, 2026-12-07): the rounds are planned within
+    /// the reading budget and [SurveySteps#MOST_RECORDS]; where that leaves an event type or kind of record short of
+    /// three records, the asker settles whether to go on ([DocumentationSampling]), and the records are planned again
+    /// within what it settles.
+    ///
+    /// @param context   The call's context.
+    /// @param pipeline  The pipeline.
+    /// @param streamIds The sample streams.
+    /// @param element   The element whose output and input are read.
+    /// @param code      Code to step in place of an element's own, by element, or null.
+    /// @param cap       The most of the streams' first records stepped, where the build's survey gives no records.
+    /// @param build     The build whose survey chooses the records, or null for the streams' first records.
+    /// @param asker     Settles how far the sample goes past its limits, or null to stop at them.
+    /// @return As [#stepped(ToolCallContext, SteppedPipeline, List, String, Map, int, String)].
+    Sample stepped(final ToolCallContext context,
+                   final SteppedPipeline pipeline,
+                   final List<Long> streamIds,
+                   final String element,
+                   final Map<String, String> code,
+                   final int cap,
+                   final String build,
+                   final DocumentationSampling.Asker asker) {
         final List<Map<String, Object>> states = surveyStates(build);
         final SourceTypeScope scope = stepping.groupScope(pipeline).orElse(null);
-        final SurveySteps.Plan plan = SurveySteps.of(states, scope, SurveySteps.MOST_RECORDS,
-                states.isEmpty() || sampleStreamTexts == null
-                        ? null
-                        : sampleStreamTexts.get().costs(), typed(build, states, scope));
+        final SampleCover.Costs costs = states.isEmpty() || sampleStreamTexts == null
+                ? null
+                : sampleStreamTexts.get().costs();
+        final SurveyEventTypes.Typed typed = typed(build, states, scope);
+        SurveySteps.Plan plan = SurveySteps.of(states, scope, SurveySteps.Limits.defaults(costs), typed);
+        if (plan.shortfall() != null && asker != null) {
+            final DocumentationSampling.Extent extent = asker.extent(plan.shortfall());
+            if (!DocumentationSampling.Extent.STOP_HERE.equals(extent)) {
+                plan = SurveySteps.of(states, scope, extent.limits(costs), typed);
+            }
+        }
         final List<StepLocation> chosen = PipelineStepping.inStreamOrder(plan.locations());
         final String key = key(pipeline, streamIds, element, code, cap, chosen);
         final String session = context.session().id();

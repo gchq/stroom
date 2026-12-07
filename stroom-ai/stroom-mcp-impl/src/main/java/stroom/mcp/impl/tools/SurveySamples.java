@@ -601,8 +601,9 @@ class SurveySamples {
         return String.format(Locale.ROOT, "%,d MB", Math.round((double) bytes / BYTES_A_MB));
     }
 
-    // A time in words, in minutes (or under one).
-    private static String minutes(final double ms) {
+    /// @param ms A time, in milliseconds.
+    /// @return It in words, in minutes (or under one), e.g. `4 min`.
+    static String minutes(final double ms) {
         final long minutes = Math.round(ms / 60_000);
         return minutes < 1
                 ? "under a minute"

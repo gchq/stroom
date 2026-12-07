@@ -311,6 +311,13 @@ final class SampleCover {
 
         /// @return The most characters read.
         long budget();
+
+        /// @param streamId A stream.
+        /// @return Its size in bytes, for an estimate of what reading it takes: its Raw Size where known, else its
+        /// cost.
+        default long size(final long streamId) {
+            return cost(streamId);
+        }
     }
 
 

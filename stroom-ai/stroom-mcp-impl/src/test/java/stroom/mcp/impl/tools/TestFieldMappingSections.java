@@ -298,7 +298,8 @@ class TestFieldMappingSections {
         final SteppedSamples.Sample cut = new SteppedSamples.Sample(new PipelineStepping.Outputs(Map.of("5:0",
                 marked), Map.of(), true), "Stepped records chosen from the build's survey: 4 records.\n\n", List.of(),
                 3, true, false, 4, false);
-        Mockito.when(samples.stepped(any(), any(), any(), anyString(), any(), anyInt(), any())).thenReturn(cut);
+        Mockito.when(samples.stepped(any(), any(), any(), anyString(), any(), anyInt(), any(), any()))
+                .thenReturn(cut);
         final KeptMappings.KeptXslt kept = kept("translation", Map.of("mapping", TranslationWorld.mapping()));
         final ToolCallContext context = BuildToolCalls.context();
 

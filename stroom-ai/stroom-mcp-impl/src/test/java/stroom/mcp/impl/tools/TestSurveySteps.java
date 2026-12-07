@@ -32,12 +32,13 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// The records the documentation steps where the build has a survey (decided by the user, 2026-12-03): one of each
-/// shape first, then a second where one is in a stream already taken, stream by stream, up to a cap.
+/// The records the documentation steps where the build has a survey (decided by the user, 2026-12-03 and 2026-12-07):
+/// up to three of each event type and shape, a round at a time, event types first, within the reading budget and the
+/// most records.
 class TestSurveySteps {
 
     @Test
-    void everyShapeHasOneRecordThenASecondFromAStreamAlreadyTaken() {
+    void everyShapeHasARecordARoundPreferringStreamsAlreadyTaken() {
         final Map<String, Object> shapes = new LinkedHashMap<>();
         // Stream 1 holds a and b; stream 2 holds c; a has another record in stream 9, which nothing else needs.
         shapes.put("a", shape(List.of(location(9, 0, 5), location(1, 0, 3)), List.of(location(1, 0, 3),
@@ -47,12 +48,13 @@ class TestSurveySteps {
 
         final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS, null);
 
-        // Stream 9 isn't captured for a's second record: its second is stream 1's other one.
+        // Stream 9 isn't captured for a's second record (its second is stream 1's other one), only for its third.
         assertThat(plan.locations()).extracting(TestSurveySteps::key)
-                .containsExactly("1:0:3", "1:0:4", "1:0:8", "2:1:7", "2:1:9");
+                .containsExactly("1:0:3", "1:0:4", "1:0:8", "2:1:7", "2:1:9", "9:0:5");
         assertThat(plan.shapes()).isEqualTo(3);
         assertThat(plan.shapesStepped()).isEqualTo(3);
-        assertThat(plan.streams()).isEqualTo(2);
+        assertThat(plan.streams()).isEqualTo(3);
+        assertThat(plan.shortfall()).isNull();
     }
 
     @Test
@@ -70,8 +72,12 @@ class TestSurveySteps {
         final SurveySteps.Plan fewer = SurveySteps.of(List.of(state(shapes)), null, 4, null);
         assertThat(fewer.locations()).hasSize(4);
         assertThat(fewer.shapesStepped()).isEqualTo(4);
-        assertThat(fewer.said()).contains("each of 4 of the 10 record shapes")
-                .contains("past the most records stepped (" + SurveySteps.MOST_RECORDS + ")");
+        assertThat(fewer.said()).contains("up to three of each of 4 of the 10 kinds of record")
+                .contains("Stopped at the most records stepped (4): 10 kinds of record have fewer than three "
+                          + "records, and 6 kinds of record have none.");
+        assertThat(fewer.shortfall().most()).isTrue();
+        assertThat(fewer.shortfall().budget()).isFalse();
+        assertThat(fewer.shortfall().moreRecords()).isEqualTo(16);
     }
 
     @Test
@@ -131,10 +137,11 @@ class TestSurveySteps {
                 SurveySamples.SAID, "the 24 hours to 2026-12-03T00:00:00Z"));
 
         assertThat(SurveySteps.of(List.of(period), null, SurveySteps.MOST_RECORDS, null).said()).isEqualTo(
-                "Stepped records chosen from the build's survey: 2 records, one or two of each of the 1 record "
-                + "shapes (sets of fields) the survey found in the build's sample (the 24 hours to "
+                "Stepped records chosen from the build's survey: 2 records, up to three of each of the 1 kinds of "
+                + "record (sets of fields) the survey found in the build's sample (the 24 hours to "
                 + "2026-12-03T00:00:00Z, 1,000 streams), from 1 of its streams, then those streams' first records, "
-                + "up to 300 in all.\n\n");
+                + "up to 300 in all. Every kind of record has three records, or every one the survey kept of "
+                + "it.\n\n");
 
         final Map<String, Object> spread = state(shapes);
         spread.put(SurveyDoc.SAMPLE, Map.of(SurveySamples.KIND, SurveySamples.STREAMS, SurveySamples.COUNT, 300,
@@ -144,37 +151,59 @@ class TestSurveySteps {
     }
 
     @Test
-    void theStreamsArePickedWithinTheReadingBudgetAndEveryShapeIsStillStepped() {
-        // Decided by the user (2026-12-04): the catalogue's budgeted cover, not at most 20 streams. Each shape is
-        // first seen in a stream of its own (300 + i) and held by another (100 + i), which the cover picks.
+    void noStreamIsCapturedPastTheReadingBudget() {
+        // Decided by the user (2026-12-07): the rounds stop at the budget. Each shape is first seen in a stream of its
+        // own (300 + i) and held by another (100 + i), which the cover picks.
         final Map<String, Object> shapes = thirtyShapes();
 
         final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS,
                 costs(10, 50));
 
-        // Five streams of 10 fit the budget of 50; the 25 shapes past it are stepped from their own first location.
-        assertThat(plan.shapesStepped()).isEqualTo(30);
-        assertThat(plan.locations()).hasSize(30);
+        // Five streams of 10 fill the budget of 50: no other stream is captured, for a first record or a second.
         assertThat(plan.locations()).extracting(StepLocation::getMetaId)
-                .filteredOn(stream -> stream < 300L)
                 .containsExactly(100L, 101L, 102L, 103L, 104L);
-        assertThat(plan.locations()).extracting(StepLocation::getMetaId)
-                .filteredOn(stream -> stream >= 300L)
-                .hasSize(25);
-        assertThat(plan.locations().getFirst().getMetaId()).isEqualTo(100L);
+        assertThat(plan.shapesStepped()).isEqualTo(5);
+        final SurveySteps.Shortfall shortfall = plan.shortfall();
+        assertThat(shortfall.budget()).isTrue();
+        assertThat(shortfall.most()).isFalse();
+        assertThat(shortfall.shapesShort()).isEqualTo(30);
+        assertThat(shortfall.shapesNone()).isEqualTo(25);
+        assertThat(shortfall.moreRecords()).isEqualTo(55);
+        assertThat(shortfall.moreStreams()).isEqualTo(55);
+        assertThat(shortfall.moreBytes()).isEqualTo(550);
+        assertThat(plan.said()).contains("Stopped at the reading budget (0 MB): 30 kinds of record have fewer than "
+                                         + "three records, and 25 kinds of record have none.");
+        assertThat(plan.share()).isZero();
     }
 
     @Test
-    void smallStreamsArePickedPastTwenty() {
+    void anotherStreamIsTakenWhileItFitsWhatTheCoverLeavesOfTheBudget() {
+        final Map<String, Object> shapes = thirtyShapes();
+
+        // The cover's 30 streams cost 30 of 40: ten more fit, for ten shapes' second records.
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS,
+                costs(1, 40));
+
+        assertThat(plan.streams()).isEqualTo(40);
+        assertThat(plan.locations()).hasSize(40);
+        assertThat(plan.shortfall().shapesShort()).isEqualTo(20);
+        assertThat(plan.shortfall().shapesNone()).isZero();
+    }
+
+    @Test
+    void withEverythingFittingEveryShapeHasAllItsRecordsAndNothingIsShort() {
         final Map<String, Object> shapes = thirtyShapes();
 
         final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS,
                 costs(1, 1_000));
 
-        // All 30 covering streams fit: each shape stepped where the cover holds it, none from its first location.
-        assertThat(plan.locations()).extracting(StepLocation::getMetaId).allMatch(stream -> stream < 300L)
-                .hasSize(30);
-        assertThat(plan.streams()).isEqualTo(30);
+        // Each shape's first where the cover holds it, its second (all the survey kept of it) in its own stream.
+        assertThat(plan.locations()).hasSize(60);
+        assertThat(plan.locations().subList(0, 30)).extracting(StepLocation::getMetaId)
+                .allMatch(stream -> stream < 300L);
+        assertThat(plan.shortfall()).isNull();
+        assertThat(plan.said()).contains("Every kind of record has three records, or every one the survey kept of "
+                                         + "it.");
     }
 
     // Thirty shapes, each first seen in stream 300 + i, and held by stream 100 + i too.
@@ -218,10 +247,9 @@ class TestSurveySteps {
         final SurveyEventTypes.Typed typed = typed(Map.of("Common", List.of(example("s0", 1_000, 0, 0)), "Rare",
                 List.of(example("s399", 1_399, 0, 0))), List.of());
 
-        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS, null,
-                typed);
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, 300, null, typed);
 
-        assertThat(plan.locations()).hasSize(SurveySteps.MOST_RECORDS);
+        assertThat(plan.locations()).hasSize(300);
         assertThat(plan.locations()).extracting(TestSurveySteps::key).contains("1000:0:0", "1399:0:0");
         assertThat(plan.typesStepped()).isEqualTo(2);
         assertThat(plan.missing()).isEmpty();
@@ -250,7 +278,7 @@ class TestSurveySteps {
         assertThat(plan.types()).isEqualTo(4);
         assertThat(plan.typesStepped()).isEqualTo(3);
         assertThat(plan.missing()).containsExactly("Unseen");
-        assertThat(plan.said()).contains("one of each of 3 of the 4 event types of the build's catalogue")
+        assertThat(plan.said()).contains("up to three of each of 3 of the 4 event types of the build's catalogue")
                 .contains("No sample record of: Unseen (none of the survey's examples read is recognised as it, so "
                           + "its rules show no sample record here).");
     }
@@ -280,9 +308,60 @@ class TestSurveySteps {
                 null);
 
         assertThat(plan.locations()).extracting(TestSurveySteps::key)
-                .containsExactly("1:0:3", "1:0:4", "1:0:8", "2:1:7", "2:1:9");
+                .containsExactly("1:0:3", "1:0:4", "1:0:8", "2:1:7", "2:1:9", "9:0:5");
         assertThat(plan.types()).isZero();
         assertThat(plan.said()).doesNotContain("event type").doesNotContain("No sample record");
+    }
+
+    @Test
+    void eachRoundTakesTheEventTypesBeforeTheShapesAndNoThirdBeforeEverySecond() {
+        // Four shapes of three records each, in a stream each; an event type seen in s3's three.
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 4; i++) {
+            shapes.put("s" + i, shape(List.of(), List.of(location(100 + i, 0, 0), location(100 + i, 0, 1),
+                    location(100 + i, 0, 2))));
+        }
+        final SurveyEventTypes.Typed typed = typed(Map.of("T", List.of(example("s3", 103, 0, 0),
+                example("s3", 103, 0, 1), example("s3", 103, 0, 2))), List.of());
+
+        final SurveySteps.Plan six = SurveySteps.of(List.of(state(shapes)), null, 6, null, typed);
+
+        // Round 1: T, then s0, s1 and s2 (s3 is T's). Round 2: T's second before any shape's, then s0's.
+        assertThat(six.locations()).extracting(TestSurveySteps::key).containsExactly("100:0:0", "100:0:1",
+                "101:0:0", "102:0:0", "103:0:0", "103:0:1");
+
+        final SurveySteps.Plan nine = SurveySteps.of(List.of(state(shapes)), null, 9, null, typed);
+        // Every second (T's and s0 to s2's) before T's third.
+        assertThat(nine.locations()).extracting(TestSurveySteps::key).containsExactly("100:0:0", "100:0:1",
+                "101:0:0", "101:0:1", "102:0:0", "102:0:1", "103:0:0", "103:0:1", "103:0:2");
+
+        final SurveySteps.Plan all = SurveySteps.of(List.of(state(shapes)), null, SurveySteps.MOST_RECORDS, null,
+                typed);
+        assertThat(all.locations()).hasSize(12);
+        assertThat(all.shortfall()).isNull();
+        assertThat(all.said()).contains("Every event type and kind of record has three records, or every one the "
+                                        + "survey kept of it.");
+        assertThat(all.share()).isZero();
+    }
+
+    @Test
+    void theMostRecordsIsHonouredAndWhatIsShortSaidForTheForm() {
+        final Map<String, Object> shapes = new LinkedHashMap<>();
+        for (int i = 0; i < 4; i++) {
+            shapes.put("s" + i, shape(List.of(), List.of(location(100 + i, 0, 0), location(100 + i, 0, 1),
+                    location(200 + i, 0, 2))));
+        }
+
+        final SurveySteps.Plan plan = SurveySteps.of(List.of(state(shapes)), null, 5, costs(2_000_000, 50_000_000));
+
+        assertThat(plan.locations()).hasSize(5);
+        final SurveySteps.Shortfall shortfall = plan.shortfall();
+        assertThat(shortfall.most()).isTrue();
+        assertThat(shortfall.summary()).isEqualTo("The documentation's sample is 5 records: every kind of record "
+                                                  + "has at least one; 4 kinds of record have fewer than three. Going "
+                                                  + "on needs about 7 more records from 4 more streams (about 8 MB, "
+                                                  + "under a minute).");
+        assertThat(shortfall.question()).endsWith(" Continue sampling?");
     }
 
     private static SurveyEventTypes.Typed typed(final Map<String, List<SurveyEventTypes.Example>> byType,

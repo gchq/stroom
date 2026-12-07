@@ -115,6 +115,8 @@ class FieldMappingSections {
     private final SteppedSamples steppedSamples;
     // The steppings a call's time cut short, by the session, for the call's result to say.
     private final Map<String, List<SteppedSamples.Sample>> cuts = new ConcurrentHashMap<>();
+    // What settles how far the documentation's sample goes past its limits, by the session, for the call that set it.
+    private final Map<String, DocumentationSampling.Asker> askers = new ConcurrentHashMap<>();
     // Gives the feeds a build is for; none in tests that make this themselves.
     private Provider<BuildPlan> planProvider;
     // Tells each XSLT's stage; none in tests that make this themselves.
@@ -805,6 +807,19 @@ class FieldMappingSections {
         }
     }
 
+    /// Sets what settles, for the session's call, how far the documentation's sample goes past its limits
+    /// ([DocumentationSampling]); without one, the sample stops at them.
+    ///
+    /// @param context The call's context.
+    /// @param asker   The call's asker, or null to clear it once the call is done.
+    void askWith(final ToolCallContext context, final DocumentationSampling.Asker asker) {
+        if (asker == null) {
+            askers.remove(context.session().id());
+        } else {
+            askers.put(context.session().id(), asker);
+        }
+    }
+
     /// @param context The call's context.
     /// @return The steppings the call's time cut short since this was last asked in the session (the Field mapping's,
     /// the XSLT's as it runs, the Decoration section's), taken (said once); none where every one finished.
@@ -1175,8 +1190,9 @@ class FieldMappingSections {
                                           final Map<String, String> code,
                                           final String build) {
         try {
+            final DocumentationSampling.Asker asker = askers.get(context.session().id());
             return PipelineStepping.withinTimeLimit(context, () -> steppedSamples.stepped(context, pipeline,
-                    streamIds, element, code, RECORDS, build));
+                    streamIds, element, code, RECORDS, build, asker));
         } finally {
             stepping.audit(context, streamIds, "Stepped stream(s) through " + pipeline.name() + " with the "
                                                + WriteDocumentationTool.NAME + " tool");
