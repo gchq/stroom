@@ -54,6 +54,10 @@ public class AwsIdentityViewImpl
     @UiField
     SelectionBox<String> profile;
     @UiField
+    FormGroup profileNameGroup;
+    @UiField
+    TextBox profileName;
+    @UiField
     FormGroup roleArnGroup;
     @UiField
     TextBox roleArn;
@@ -69,6 +73,8 @@ public class AwsIdentityViewImpl
         setCredentialNote(null);
         setWarning(null);
 
+        profileName.addKeyUpHandler(event -> onTextEdit());
+        profileName.addValueChangeHandler(event -> onTextChange());
         roleArn.addKeyUpHandler(event -> onTextEdit());
         externalId.addKeyUpHandler(event -> onTextEdit());
         roleArn.addValueChangeHandler(event -> onTextChange());
@@ -93,6 +99,21 @@ public class AwsIdentityViewImpl
     @Override
     public SelectionBox<String> getProfileBox() {
         return profile;
+    }
+
+    @Override
+    public String getProfileName() {
+        return profileName.getValue();
+    }
+
+    @Override
+    public void setProfileName(final String profileName) {
+        this.profileName.setValue(profileName);
+    }
+
+    @Override
+    public void setProfileNameVisible(final boolean visible) {
+        profileNameGroup.setVisible(visible);
     }
 
     @Override
@@ -150,6 +171,7 @@ public class AwsIdentityViewImpl
         source.setEnabled(enabled);
         credential.setEnabled(enabled);
         profile.setEnabled(enabled);
+        profileName.setEnabled(enabled);
         roleArn.setEnabled(enabled);
         externalId.setEnabled(enabled);
     }

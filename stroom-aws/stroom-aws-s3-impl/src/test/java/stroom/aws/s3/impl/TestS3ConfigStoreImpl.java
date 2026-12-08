@@ -133,15 +133,44 @@ class TestS3ConfigStoreImpl {
         Mockito.when(resolver.identityToImport(IDENTITY, null, true)).thenReturn(withoutCredential);
         final ImportState importState = new ImportState(doc.asDocRef(), "My S3");
 
+        // The confirmation and then the import itself, with the same state, warn once.
+        configStore.importDocument(doc.asDocRef(), exported, importState, ImportSettings.auto());
         configStore.importDocument(doc.asDocRef(), exported, importState, ImportSettings.auto());
 
-        Mockito.verify(store).importDocument(doc.asDocRef(), withoutIt, importState, ImportSettings.auto());
+        Mockito.verify(store, Mockito.times(2))
+                .importDocument(doc.asDocRef(), withoutIt, importState, ImportSettings.auto());
         assertThat(importState.getMessageList())
                 .singleElement()
                 .extracting(Message::getSeverity)
                 .isEqualTo(Severity.WARNING);
     }
 
+    /// One document that cannot be checked fails alone, as the store does for any document it
+    /// cannot import, rather than stopping the whole import.
+    @Test
+    void documentThatCannotBeCheckedFailsAlone() throws IOException {
+        final S3ConfigDoc doc = document(IDENTITY, """
+                {"region": "eu-west-2"}""");
+        final ImportExportDocument exported = new ImportExportDocument();
+        Mockito.when(serialiser.read(exported)).thenReturn(doc);
+        Mockito.when(resolver.identityToImport(IDENTITY, null, true))
+                .thenThrow(new IllegalStateException("Credentials store unavailable"));
+        final ImportState importState = new ImportState(doc.asDocRef(), "My S3");
+
+        assertThat(configStore.importDocument(doc.asDocRef(), exported, importState, ImportSettings.auto()))
+                .isEqualTo(doc.asDocRef());
+
+        Mockito.verify(store, Mockito.never()).importDocument(
+                Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any());
+        assertThat(importState.getMessageList())
+                .singleElement()
+                .satisfies(message -> {
+                    assertThat(message.getSeverity()).isEqualTo(Severity.ERROR);
+                    assertThat(message.getMessage()).contains("Credentials store unavailable");
+                });
+    }
+
+    /// A credential the user can use is imported as it is.
     @Test
     void importOfACredentialTheUserCanUseIsUnchanged() throws IOException {
         final S3ConfigDoc doc = document(IDENTITY, """

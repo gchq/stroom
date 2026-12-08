@@ -92,22 +92,30 @@ class TestAwsIdentityPresenter {
 
     @Test
     void refusedSourcesAreMarkedInTheirNames() {
-        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.PROFILE, NOTHING_ALLOWED))
+        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.PROFILE, NOTHING_ALLOWED, AwsCaller.ATHENA))
                 .isEqualTo("AWS profile (none allowed)");
-        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.DEFAULT, NOTHING_ALLOWED))
+        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.DEFAULT, NOTHING_ALLOWED, AwsCaller.ATHENA))
                 .isEqualTo("Stroom's default AWS identity (turned off)");
-        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.CREDENTIAL, NOTHING_ALLOWED))
+        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.CREDENTIAL, NOTHING_ALLOWED, AwsCaller.ATHENA))
                 .isEqualTo("Stored credential");
-        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.S3_SETTINGS, NOTHING_ALLOWED))
+        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.S3_SETTINGS, NOTHING_ALLOWED, AwsCaller.ATHENA))
                 .isEqualTo("Credentials in the S3 client settings below");
 
-        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.PROFILE, ALL_ALLOWED)).isEqualTo("AWS profile");
-        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.DEFAULT, ALL_ALLOWED))
+        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.PROFILE, ALL_ALLOWED, AwsCaller.ATHENA))
+                .isEqualTo("AWS profile");
+        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.DEFAULT, ALL_ALLOWED, AwsCaller.ATHENA))
                 .isEqualTo("Stroom's default AWS identity");
-        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.DEFAULT, null))
+        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.DEFAULT, null, AwsCaller.ATHENA))
                 .as("nothing is marked before the first check returns")
                 .isEqualTo("Stroom's default AWS identity");
-        assertThat(AwsIdentityPresenter.sourceName(null, null)).isEmpty();
+        assertThat(AwsIdentityPresenter.sourceName(null, null, AwsCaller.ATHENA)).isEmpty();
+    }
+
+    /// An S3 volume may use any profile, so none are listed, and it is not marked as refused.
+    @Test
+    void profileIsNotMarkedRefusedForAVolume() {
+        assertThat(AwsIdentityPresenter.sourceName(AwsIdentityChoice.PROFILE, NOTHING_ALLOWED, AwsCaller.S3_VOLUME))
+                .isEqualTo("AWS profile");
     }
 
     @Test
@@ -174,6 +182,7 @@ class TestAwsIdentityPresenter {
         private SelectionBox<AwsIdentityChoice> sourceBox;
         private SelectionBox<String> profileBox;
         private AwsIdentityView view;
+        private String profileName;
         private String roleArn;
         private String externalId;
         private int changes;
@@ -241,6 +250,24 @@ class TestAwsIdentityPresenter {
                     .isEqualTo("Stroom's default AWS identity (turned off)");
             assertThat(sourceBox.getValue()).isEqualTo(AwsIdentityChoice.PROFILE);
             Mockito.verify(profileBox, Mockito.atLeastOnce()).addItems(List.of("athena-readonly"));
+        }
+
+        /// A volume's profile is typed, as it need only be defined on the nodes that do its work.
+        @Test
+        void volumeProfileIsTyped() {
+            Mockito.when(view.getProfileName()).thenAnswer(invocation -> profileName);
+            Mockito.doAnswer(invocation -> profileName = invocation.getArgument(0))
+                    .when(view).setProfileName(Mockito.any());
+            presenter.setCaller(AwsCaller.S3_VOLUME);
+            presenter.read(PROFILE);
+            Mockito.verify(view, Mockito.atLeastOnce()).setProfileNameVisible(true);
+            Mockito.verify(view, Mockito.never()).setProfileVisible(true);
+
+            profileName = "s3-store";
+            presenter.onTextEdit();
+
+            assertThat(changes).isEqualTo(1);
+            assertThat(presenter.write()).isEqualTo(PROFILE.copy().profileName("s3-store").build());
         }
 
         @Test
@@ -315,6 +342,7 @@ class TestAwsIdentityPresenter {
         void s3DocumentWithoutAnIdentityShowsItsSettingsAreUsed() {
             presenter.setCaller(AwsCaller.S3);
             presenter.setS3ClientConfigJsonSupplier(() -> "{\"region\": \"eu-west-2\"}");
+            Mockito.clearInvocations(view);
 
             presenter.read(null);
 

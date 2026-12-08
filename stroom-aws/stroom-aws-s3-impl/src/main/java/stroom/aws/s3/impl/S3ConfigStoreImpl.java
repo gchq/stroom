@@ -29,6 +29,7 @@ import stroom.importexport.shared.ImportSettings;
 import stroom.importexport.shared.ImportState;
 import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.Severity;
 
@@ -37,7 +38,6 @@ import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.Objects;
 
 @Singleton
@@ -144,13 +144,15 @@ class S3ConfigStoreImpl
                             NullSafe.get(stored, S3ConfigDoc::getIdentity),
                             stored == null || !Objects.equals(doc.getData(), stored.getData()));
                     if (!Objects.equals(imported, incoming)) {
-                        importState.addMessage(Severity.WARNING, AwsIdentityResolver.credentialLeftOut(
-                                incoming.getCredentialName(), docRef.getName()));
+                        AwsIdentityResolver.warnCredentialLeftOut(
+                                importState, incoming.getCredentialName(), docRef.getName());
                         toImport = serialiser.write(doc.copy().identity(imported).build());
                     }
                 }
-            } catch (final IOException e) {
-                throw new UncheckedIOException(e);
+            } catch (final IOException | RuntimeException e) {
+                // As the store does for any document it cannot import, so the rest still are.
+                importState.addMessage(Severity.ERROR, LogUtil.exceptionMessage(e));
+                return docRef;
             }
         }
         return super.importDocument(docRef, toImport, importState, importSettings);

@@ -679,6 +679,7 @@ class TestAwsIdentityRules {
         assertThat(nothingAllowed().isDefaultAllowed(AwsCaller.S3)).isFalse();
     }
 
+    /// The rules that protect the server's identity from a replayed request still apply to volumes.
     @Test
     void s3VolumeStillRefusesFilesEndpointsAndTrustAll() {
         final S3ClientConfig noKey = S3ClientConfig.builder().region("eu-west-2").build();

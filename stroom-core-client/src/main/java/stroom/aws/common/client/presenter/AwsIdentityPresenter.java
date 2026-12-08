@@ -78,6 +78,7 @@ public class AwsIdentityPresenter
     // the document changed.
     private String lastRoleArn;
     private String lastExternalId;
+    private String lastProfileName;
     private Runnable changeHandler = () -> {
     };
     // Gives the S3 client settings JSON on screens that have one, or null.
@@ -99,7 +100,7 @@ public class AwsIdentityPresenter
                 eventBus, credentialClient, Set.of(CredentialType.AWS_KEY));
         model.setTaskMonitorFactory(this);
         view.getCredentialBox().setModel(model);
-        view.getSourceBox().setDisplayValueFunction(source -> sourceName(source, check));
+        view.getSourceBox().setDisplayValueFunction(source -> sourceName(source, check, caller));
         view.getProfileBox().setDisplayValueFunction(profile -> profileName(profile, check));
         setSources();
 
@@ -116,12 +117,15 @@ public class AwsIdentityPresenter
         view.setUiHandlers(this);
     }
 
-    /// Says which kind of feature the identity is for. Only S3 may use no credentials.
+    /// Says which kind of feature the identity is for. Only S3 may use no credentials. An S3 volume
+    /// may use any profile, defined on the nodes that do its work rather than the one checking it,
+    /// so its profile name is typed rather than chosen from a list.
     ///
     /// @param caller The kind of feature.
     public void setCaller(final AwsCaller caller) {
         this.caller = Objects.requireNonNull(caller);
         setSources();
+        showFields();
     }
 
     /// For screens that also edit S3 client settings: the check then covers the settings too, and
@@ -173,10 +177,12 @@ public class AwsIdentityPresenter
         }
         final AwsIdentityView view = getView();
         view.getSourceBox().setValue(choice);
-        setProfiles(NullSafe.get(identity, AwsIdentity::getProfileName));
-        view.getProfileBox().setValue(NullSafe.get(identity, AwsIdentity::getProfileName));
+        final String profileName = NullSafe.get(identity, AwsIdentity::getProfileName);
+        setProfiles(profileName);
+        view.setProfileName(profileName);
         view.setRoleArn(NullSafe.get(identity, AwsIdentity::getRoleArn));
         view.setExternalId(NullSafe.get(identity, AwsIdentity::getExternalId));
+        lastProfileName = view.getProfileName();
         lastRoleArn = view.getRoleArn();
         lastExternalId = view.getExternalId();
         showCredential(NullSafe.get(identity, AwsIdentity::getCredentialName));
@@ -217,13 +223,21 @@ public class AwsIdentityPresenter
 
     // Marks the document changed only when the text really differs, so Tab or Ctrl+C do not.
     private void markChangedIfTextDiffers() {
+        final String profileName = getView().getProfileName();
         final String roleArn = getView().getRoleArn();
         final String externalId = getView().getExternalId();
-        if (!Objects.equals(roleArn, lastRoleArn) || !Objects.equals(externalId, lastExternalId)) {
+        if (!Objects.equals(profileName, lastProfileName)
+            || !Objects.equals(roleArn, lastRoleArn)
+            || !Objects.equals(externalId, lastExternalId)) {
+            lastProfileName = profileName;
             lastRoleArn = roleArn;
             lastExternalId = externalId;
             changeHandler.run();
         }
+    }
+
+    private boolean isProfileTyped() {
+        return caller == AwsCaller.S3_VOLUME;
     }
 
     private void changed() {
@@ -240,7 +254,9 @@ public class AwsIdentityPresenter
         return build(
                 NullSafe.get(view.getSourceBox().getValue(), AwsIdentityChoice::getSource),
                 credentialChoice.getName(),
-                view.getProfileBox().getValue(),
+                isProfileTyped()
+                        ? view.getProfileName()
+                        : view.getProfileBox().getValue(),
                 view.getRoleArn(),
                 view.getExternalId());
     }
@@ -266,7 +282,8 @@ public class AwsIdentityPresenter
         // The settings' own role settings are used with their credentials.
         final boolean roleShown = choice != AwsIdentityChoice.ANONYMOUS && choice != AwsIdentityChoice.S3_SETTINGS;
         view.setCredentialVisible(choice == AwsIdentityChoice.CREDENTIAL);
-        view.setProfileVisible(choice == AwsIdentityChoice.PROFILE);
+        view.setProfileVisible(choice == AwsIdentityChoice.PROFILE && !isProfileTyped());
+        view.setProfileNameVisible(choice == AwsIdentityChoice.PROFILE && isProfileTyped());
         view.setRoleArnVisible(roleShown);
         view.setExternalIdVisible(roleShown && !NullSafe.isBlankString(view.getRoleArn()));
     }
@@ -362,12 +379,16 @@ public class AwsIdentityPresenter
     ///
     /// @param choice The source.
     /// @param check  The last check, or `null` before the first one returns.
+    /// @param caller The kind of feature. An S3 volume may use any profile, so none are listed.
     /// @return The name to show.
-    static String sourceName(final AwsIdentityChoice choice, final AwsIdentityCheck check) {
+    static String sourceName(final AwsIdentityChoice choice, final AwsIdentityCheck check, final AwsCaller caller) {
         if (choice == null) {
             return "";
         }
-        if (check != null && choice == AwsIdentityChoice.PROFILE && check.getProfiles().isEmpty()) {
+        if (check != null
+            && choice == AwsIdentityChoice.PROFILE
+            && caller != AwsCaller.S3_VOLUME
+            && check.getProfiles().isEmpty()) {
             return choice.getDisplayValue() + " (none allowed)";
         }
         if (check != null && choice == AwsIdentityChoice.DEFAULT && !check.isDefaultAllowed()) {
@@ -489,6 +510,15 @@ public class AwsIdentityPresenter
 
         /// @param visible Whether the profile choice shows.
         void setProfileVisible(boolean visible);
+
+        /// @return The profile name as typed, where any profile may be used.
+        String getProfileName();
+
+        /// @param profileName The profile name to show in the typed field, or `null`.
+        void setProfileName(String profileName);
+
+        /// @param visible Whether the typed profile name shows, in place of the choice.
+        void setProfileNameVisible(boolean visible);
 
         /// @param visible Whether the role ARN shows.
         void setRoleArnVisible(boolean visible);

@@ -22,13 +22,16 @@ import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.credentials.api.StoredSecret;
 import stroom.credentials.api.StoredSecrets;
 import stroom.credentials.shared.AwsKeySecret;
+import stroom.importexport.shared.ImportState;
 import stroom.node.api.NodeInfo;
 import stroom.security.api.SecurityContext;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
+import stroom.util.shared.Message;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PermissionException;
+import stroom.util.shared.Severity;
 import stroom.util.shared.UserRef;
 
 import jakarta.inject.Inject;
@@ -178,14 +181,21 @@ public class AwsIdentityResolver {
         }
     }
 
-    /// Words the warning given when [#identityToImport] leaves a credential out.
+    /// Adds the warning given when [#identityToImport] leaves a credential out to a document's
+    /// import state, once, as the confirmation and the import itself both look at the document.
     ///
+    /// @param importState    The document's import state.
     /// @param credentialName The credential left out.
     /// @param documentName   The document imported.
-    /// @return The warning.
-    public static String credentialLeftOut(final String credentialName, final String documentName) {
-        return "The credential '" + credentialName + "' of '" + documentName + "' was not imported, as "
-               + "you cannot use it or it does not exist. Choose its credential once it exists.";
+    public static void warnCredentialLeftOut(final ImportState importState,
+                                             final String credentialName,
+                                             final String documentName) {
+        final Message warning = new Message(Severity.WARNING, "The credential '" + credentialName + "' of '"
+                + documentName + "' was not imported, as you cannot use it or it does not exist. Choose its "
+                + "credential once it exists.");
+        if (!importState.getMessageList().contains(warning)) {
+            importState.getMessageList().add(warning);
+        }
     }
 
     /// Makes a role session name STS accepts from a name: the prefix and the name, with any

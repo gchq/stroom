@@ -20,8 +20,14 @@
         <form:FormGroup ui:field="profileGroup"
                         identity="awsIdentityProfile"
                         label="AWS Profile"
-                        helpText="A profile from the Stroom nodes' AWS config files, from those an administrator has allowed in the aws.allowedProfiles property (any, for an S3 volume).">
+                        helpText="A profile from the Stroom nodes' AWS config files, from those an administrator has allowed in the aws.allowedProfiles property.">
             <l:SelectionBox ui:field="profile" width="400px"/>
+        </form:FormGroup>
+        <form:FormGroup ui:field="profileNameGroup"
+                        identity="awsIdentityProfileName"
+                        label="AWS Profile"
+                        helpText="The name of a profile in the AWS config files of every Stroom node that reads or writes this volume.">
+            <g:TextBox ui:field="profileName" width="400px"/>
         </form:FormGroup>
         <form:FormGroup ui:field="roleArnGroup"
                         identity="awsIdentityRoleArn"

@@ -41,7 +41,6 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
-import software.amazon.awssdk.profiles.ProfileFile;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -387,28 +386,16 @@ public class AwsIdentityRules {
         return config == null || config.isAllowDefaultCredentials();
     }
 
-    /// The AWS profiles a feature may use: those in `aws.allowedProfiles`, or for an S3 volume
-    /// every profile in the node's own AWS config and credentials files.
+    /// The AWS profiles a feature may choose from: those in `aws.allowedProfiles`. An S3 volume may
+    /// use any profile, so none are listed for it.
     ///
     /// @param caller The kind of feature.
     /// @return The profile names.
     public List<String> profilesFor(final AwsCaller caller) {
         final AwsConfig config = allowListsFor(caller);
-        if (config != null) {
-            return config.getAllowedProfiles();
-        }
-        try {
-            return ProfileFile.defaultProfileFile()
-                    .profiles()
-                    .keySet()
-                    .stream()
-                    .sorted()
-                    .toList();
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> LogUtil.message("profilesFor() - unable to read the AWS profile files: {}",
-                    e.getMessage()), e);
-            return List.of();
-        }
+        return config == null
+                ? List.of()
+                : config.getAllowedProfiles();
     }
 
     // The aws properties that allow the server's identities, or null for none, as for an S3

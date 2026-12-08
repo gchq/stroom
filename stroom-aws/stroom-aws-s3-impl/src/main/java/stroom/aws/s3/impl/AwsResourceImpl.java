@@ -17,20 +17,16 @@
 package stroom.aws.s3.impl;
 
 import stroom.aws.common.AwsIdentityRules;
-import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsIdentityCheck;
 import stroom.aws.common.shared.AwsIdentityCheckRequest;
 import stroom.aws.common.shared.AwsResource;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
-import stroom.security.api.SecurityContext;
-import stroom.security.shared.AppPermission;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
-import stroom.util.shared.PermissionException;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -42,10 +38,9 @@ import java.util.List;
 /// Checks AWS identities for the screens that edit them, with the same rules every AWS call uses,
 /// so a screen and a call never disagree.
 ///
-/// Any signed-in user may check a document's identity. The answer holds no secret, but it does
-/// give the allowed profile names, and whether a role ARN matches an allowed pattern, so the
-/// patterns can be found by trying ARNs. Only a user who may manage volumes can check an S3
-/// volume's identity, as the answer then names every profile on the node.
+/// Any signed-in user may call it. The answer holds no secret, but it does give the allowed
+/// profile names, and whether a role ARN matches an allowed pattern, so the patterns can be found
+/// by trying ARNs.
 @AutoLogged(OperationType.UNLOGGED)
 public class AwsResourceImpl implements AwsResource {
 
@@ -57,14 +52,11 @@ public class AwsResourceImpl implements AwsResource {
     static final int MAX_SETTINGS_LENGTH = 64 * 1024;
 
     private final Provider<AwsIdentityRules> rulesProvider;
-    private final Provider<SecurityContext> securityContextProvider;
 
     /// Creates the resource. Guice supplies every argument.
     @Inject
-    AwsResourceImpl(final Provider<AwsIdentityRules> rulesProvider,
-                    final Provider<SecurityContext> securityContextProvider) {
+    AwsResourceImpl(final Provider<AwsIdentityRules> rulesProvider) {
         this.rulesProvider = rulesProvider;
-        this.securityContextProvider = securityContextProvider;
     }
 
     @Override
@@ -74,11 +66,6 @@ public class AwsResourceImpl implements AwsResource {
         }
         if (NullSafe.string(request.getS3ClientConfigJson()).length() > MAX_SETTINGS_LENGTH) {
             throw new BadRequestException("The S3 client settings are too long to check");
-        }
-        if (request.getCaller() == AwsCaller.S3_VOLUME
-            && !securityContextProvider.get().hasAppPermission(AppPermission.MANAGE_VOLUMES_PERMISSION)) {
-            throw new PermissionException(securityContextProvider.get().getUserRef(),
-                    "Only a user who may manage volumes can check an S3 volume's AWS identity");
         }
         final AwsIdentityRules rules = rulesProvider.get();
         return new AwsIdentityCheck(
