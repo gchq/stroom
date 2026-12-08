@@ -4997,8 +4997,8 @@ per feed, each indexing pipeline's filter gains its own feed's `Feed is` term. T
 **Gates and in-place builds (2026-11-25, evening).** An in-place build promotes only its new documents (an index, a
 forwarder): the described pipeline and its XSLT (and any copy) are never promoted, shown as `described_in_place`
 ("described in place, not promoted"); with nothing new it refuses ("Nothing to promote ... has made nothing new").
-A build on an existing hand-written translation (the existing start, or a translation-stage copy of a pipeline
-keeping no mapping) is refused before any review until its catalogue (each event type and the catch-all) is
+A build on an existing hand-written translation (the existing start, or a translation-stage copy of a translation
+the tools didn't build: hand-written, one described in place included) is refused before any review until its catalogue (each event type and the catch-all) is
 confirmed. Copies, versions and the review state the template a pipeline inherits (`inheritance`) and flag one
 unlike its predecessor's or siblings', or an own XSLT where the template supplies one (`PipelineInheritance`).
 

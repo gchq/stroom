@@ -239,6 +239,37 @@ class TestPromoteBuildTool {
     }
 
     @Test
+    void aCopyOfAHandWrittenTranslationDescribedInPlaceIsHeldForItsCatalogue() {
+        // Decided by the user (2026-12-08): the same test as the start question's. Its original keeps a mapping
+        // read back from its own XSLT (described in place), which is still hand-written.
+        exists("System/Feeds/Acme");
+        listed(doc(FeedDoc.TYPE, "f", "ACME", null), FakeBuildFacts.doc(PipelineDoc.TYPE, "ev", "ACME-V1.1-Events",
+                "role", "Events", "version_of", "p"));
+        docs.facts.stages.put("ev", "translation");
+        docs.facts.catalogued = false;
+        docs.facts.keptXslt = "x";
+        docs.facts.translationBuiltByTools = false;
+
+        assertThat(docs.refusal(tool, BuildToolCalls.context(), DocumentationWorld.args(Map.of("build", BUILD,
+                "destinations", Map.of("Feed", "System/Feeds/Acme"))))).contains("Not promoted",
+                "catalogue of event types");
+    }
+
+    @Test
+    void aCopyOfAToolsBuiltTranslationNeedsNoCatalogueConfirmation() {
+        // A copy of one the tools built carries its promoted catalogue.
+        exists("System/Feeds/Acme");
+        listed(doc(FeedDoc.TYPE, "f", "ACME", null), FakeBuildFacts.doc(PipelineDoc.TYPE, "ev", "ACME-V1.1-Events",
+                "role", "Events", "version_of", "p"));
+        docs.facts.stages.put("ev", "translation");
+        docs.facts.catalogued = false;
+        docs.facts.keptXslt = "x";
+        docs.facts.translationBuiltByTools = true;
+
+        assertThat(review(Map.of("Feed", "System/Feeds/Acme"))).containsKey("layout");
+    }
+
+    @Test
     void aNewVersionOfAnIndexingPipelineAloneNeedsNoCatalogue() {
         exists("System/Feeds/Acme");
         listed(doc(FeedDoc.TYPE, "f", "ACME", null), FakeBuildFacts.doc(PipelineDoc.TYPE, "ix", "ACME-V1.1-Indexing",
