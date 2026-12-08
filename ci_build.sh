@@ -430,23 +430,28 @@ releaseToDockerHub() {
   echo -e "Target:            [${GREEN}${buildTarget}${NC}]"
   echo -e "Tags:              [${GREEN}${allTagArgs[*]}${NC}]"
   # If we have a BUILD_TAG (git tag) then use that, else use the floating tag
+  local total_secs=${SECONDS}
+  local build_secs=${SECONDS}
   docker build \
     "${allTagArgs[@]}" \
     --target "${buildTarget}" \
     --build-arg GIT_COMMIT="${BUILD_COMMIT}" \
     --build-arg GIT_TAG="${BUILD_TAG:-${SNAPSHOT_FLOATING_TAG}}" \
     "./docker"
+  echo -e "${GREEN}Docker Scout (fixed) took ${BLUE}$((SECONDS - build_secs))s${NC}"
   echo "::endgroup::"
 
   # Vulns with no-fix available, so just log them so we can investigate
   echo "::group::Docker Scout un-fixed scan (${dockerRepo})"
   echo -e "Doing Scout un-fixed CVE scan with tag ${GREEN}${firstTag}${NC}" \
     "and threshold ${GREEN}${DOCKER_SCOUT_THRESHOLD}${NC}"
+  local scout_unfixed_secs=${SECONDS}
   docker scout \
     cves \
     "${firstTag}" \
     --only-unfixed \
     --only-severity "${DOCKER_SCOUT_THRESHOLD}"
+  echo -e "${GREEN}Docker Scout (unfixed) took ${BLUE}$((SECONDS - scout_unfixed_secs))s${NC}"
   echo "::endgroup::"
 
   # TODO add '--exit-code' arg back in once vulns are fixed and vex files are in place
@@ -455,12 +460,17 @@ releaseToDockerHub() {
   echo "::group::Docker Scout fixed scan (${dockerRepo})"
   echo -e "Doing Scout fixed CVE scan with tag ${GREEN}${firstTag}${NC}" \
     "and threshold ${GREEN}${DOCKER_SCOUT_THRESHOLD}${NC}"
+  local scout_fixed_secs=${SECONDS}
   docker scout \
     cves \
     "${firstTag}" \
     --only-fixed \
     --only-severity "${DOCKER_SCOUT_THRESHOLD}"
+  echo -e "${GREEN}Docker Scout (fixed) took ${BLUE}$((SECONDS - scout_fixed_secs))s${NC}"
   echo "::endgroup::"
+
+  echo -e "${GREEN}Docker build & scan of ${BLUE}${dockerRepo}${GREEN}" \
+    "took ${BLUE}$((SECONDS - total_secs))s${NC}"
 
   echo "::group::Docker release (${dockerRepo})"
   # Re-check doDockerBuild as we may be in here due to BUILD_ALL
