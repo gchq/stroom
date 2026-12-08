@@ -148,7 +148,7 @@ jmh-generator-annprocess = { module = "org.openjdk.jmh:jmh-generator-annprocess"
 jooq = { module = "org.jooq:jooq", version.ref = "jooq" }
 jooq-codegen = { module = "org.jooq:jooq-codegen", version.ref = "jooq" }
 jooq-meta = { module = "org.jooq:jooq-meta", version.ref = "jooq" }
-jose4j = { module = "org.bitbucket.b_c:jose4j", version = "0.9.6" }
+jose4j = { module = "org.bitbucket.b_c:jose4j", version = "0.9.7" }
 # jsr173-api = { module = "javax.xml.bind:jsr173_api", version = "1.0" }
 jul-to-slf4j = { module = "org.slf4j:jul-to-slf4j" } # version controlled by dropwizard-dependencies
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit-jupiter" }
