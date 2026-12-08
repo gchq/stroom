@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+plugins {
+    id 'java-test-fixtures'
+}
+
 ext.moduleName = 'stroom.query.common'
 
 dependencies {
@@ -43,6 +47,20 @@ dependencies {
     implementation libs.slf4j.api
     implementation libs.swagger.annotations
     implementation libs.zero.allocation.hashing
+
+    testFixturesImplementation project(':stroom-docref')
+    testFixturesApi project(':stroom-query:stroom-query-api')
+    testFixturesApi project(':stroom-query:stroom-query-language')
+    testFixturesImplementation project(':stroom-docstore:stroom-docstore-api')
+    testFixturesImplementation project(':stroom-security:stroom-security-api')
+    testFixturesImplementation project(':stroom-security:stroom-security-mock')
+    testFixturesImplementation project(':stroom-util-shared')
+    testFixturesApi testFixtures(project(':stroom-query:stroom-query-language'))
+    testFixturesImplementation platform(libs.junit.bom)
+    testFixturesImplementation platform(libs.dropwizard.dependencies)
+    testFixturesImplementation libs.assertj.core
+    testFixturesImplementation libs.jakarta.inject
+    testFixturesImplementation libs.junit.jupiter.api
 
     testImplementation testFixtures(project(':stroom-query:stroom-query-language'))
     testImplementation project(':stroom-security:stroom-security-mock')

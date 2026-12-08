@@ -16,10 +16,17 @@
 
 package stroom.query.language.functions;
 
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.UserTimeZone;
 import stroom.query.api.token.TokenException;
+import stroom.query.language.cases.CaseTable;
+import stroom.query.language.cases.CaseTable.Case;
+import stroom.query.language.functions.ref.StoredValues;
+import stroom.query.language.functions.ref.ValueReferenceIndex;
 
 import io.vavr.Tuple;
 import org.assertj.core.api.Assertions;
+import org.assertj.core.api.Assumptions;
 import org.assertj.core.data.Offset;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -29,7 +36,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
+import java.text.ParseException;
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -45,6 +54,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SuppressWarnings("checkstyle:localvariablename")
 class TestExpressionParser extends AbstractExpressionParserTest {
+
+    private static final String CASE_REFUSED = "refused";
+    private static final String CASE_ERROR = "error";
+
+    private static final ExpressionContext CASE_CONTEXT = ExpressionContext.builder()
+            .dateTimeSettings(DateTimeSettings.builder()
+                    .timeZone(UserTimeZone.utc())
+                    .referenceTime(Instant.parse("2024-07-01T12:00:00Z").toEpochMilli())
+                    .build())
+            .build();
 
     @TestFactory
     Stream<DynamicTest> testBasic() {
@@ -2223,5 +2242,68 @@ class TestExpressionParser extends AbstractExpressionParserTest {
                 DateFunctionTestUtil.NO_SETTINGS.copy().dateTimeSettings(null).build(), "day()", ValNull.INSTANCE))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("dateTimeSettings not set");
+    }
+
+    /// Runs the table of cases of expressions, `expressions.md`. Each is worked out with no rows, in UTC, on
+    /// 2024-07-01 at 12:00.
+    ///
+    /// @return A test for each case.
+    @TestFactory
+    Stream<DynamicTest> expressionCases() {
+        return CaseTable.read("expressions.md")
+                .stream()
+                .map(c -> DynamicTest.dynamicTest(c.name(), () -> testCase(c)));
+    }
+
+    private static void testCase(final Case c) {
+        Assumptions.assumeThat(c.isDue()).as("Holds from stage %s", c.stage()).isTrue();
+        final String expression = c.get("Expression");
+        final String gives = c.get("Gives");
+        final String type = c.get("Type");
+
+        final Val val;
+        try {
+            val = evaluateCase(expression);
+        } catch (final ParseException | TokenException e) {
+            assertThat(CASE_REFUSED).as("%s: %s is refused: %s", c.where(), expression, e.getMessage()).isEqualTo(type);
+            assertThat(e.getMessage()).as(c.where()).contains(gives);
+            return;
+        }
+
+        final String actualType = typeName(val);
+        assertThat(actualType)
+                .as("%s: The type of %s, which gives %s", c.where(), expression, val)
+                .isEqualTo(type);
+        if (val instanceof final ValErr valErr) {
+            assertThat(valErr.getMessage()).as(c.where()).contains(gives);
+        } else {
+            assertThat(shown(val)).as("%s: What %s gives", c.where(), expression).isEqualTo(gives);
+        }
+    }
+
+    private static Val evaluateCase(final String expression) throws ParseException {
+        final ExpressionParser parser = new ExpressionParser(new ParamFactory(new HashMap<>()));
+        final Expression exp = parser.parse(CASE_CONTEXT, new FieldIndex(), expression);
+        final ValueReferenceIndex valueReferenceIndex = new ValueReferenceIndex();
+        exp.addValueReferences(valueReferenceIndex);
+        final StoredValues storedValues = valueReferenceIndex.createStoredValues();
+        return exp.createGenerator().eval(storedValues, null);
+    }
+
+    // The record's name of a type, where it differs from today's.
+    private static String typeName(final Val val) {
+        return switch (val.type()) {
+            case STRING -> "text";
+            case DATETIME -> "datetime";
+            case ERR -> CASE_ERROR;
+            default -> val.type().getName();
+        };
+    }
+
+    // Null is shown as nothing.
+    private static String shown(final Val val) {
+        return val.type().isNull()
+                ? ""
+                : val.toString();
     }
 }

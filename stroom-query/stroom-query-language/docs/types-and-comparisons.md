@@ -1116,6 +1116,40 @@ content can change its meaning, so the branch isn't run against real content unt
    starts with a test that each source finds at least the right rows, for every Lucene analyser, as the rules for
    sources rest on that. A result of an analytic rule whose time can't be read, which `not (Time > x)` and `Time != x`
    find today, as receipt rules' `!=` does, is then found by neither.
+
+   Decided 2026-12-08:
+
+   - **Typed values only.** The rules of this stage hold for a term whose value is a literal, as StroomQL writes, and
+     for condition items. A term with an untyped value, as all that is saved today is, keeps today's meaning, with
+     its wildcards and its `=` that ignores case, until stage 5's editor or stage 9's checker makes it typed, so
+     nothing saved changes its meaning in this stage.
+   - **Stroom checks only what a source narrowed.** Each source's builder of its search says which conditions it
+     could only narrow, as `=` on an analysed field or in SQL whose collation ignores case, and Stroom checks only
+     those, on each row once its values are extracted. Only their fields need to be fetched, and only they are
+     refused if a value can't be.
+   - **Built in nine tasks:** 4a a test that each source finds at least the right rows, for every Lucene analyser, in
+     SQL and in memory; 4b the field types duration, decimal, IP address and date; 4c the types of an expression
+     checked when it is compiled; 4d nulls, errors and exact `=` in expressions; 4e expression trees in memory and
+     Stroom's check of the rows of a `where`; 4f Lucene and streaming rules; 4g Solr and Elasticsearch; 4h SQL and
+     SQL Statistics; 4i the help, `BREAKING_CHANGES.md` and the case tables.
+   - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
+     double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
+     conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of
+     `stroom-query-common`, reads it and makes the tree of each condition. It is run in memory by
+     `ExpressionPredicateFactory`, which must find just the rows, by `ExpressionMatcher`, which must too, by Lucene in
+     memory, as streaming rules are, with the text field indexed by each analyser, with case and without where the
+     analyser has the choice, and by the SQL of Stroom's own stores, in a table whose text has MySQL's collation,
+     which must each find at least them. Every case is of stage 4, as none passes in every source today. Run with
+     `testAllCases`, it finds these, beside what the record already lists:
+     - **In memory**, `<` and `<=` on a number or a datetime find rows with no value, and `<` on text throws for one.
+     - **`ExpressionMatcher`** throws for a row that hasn't the field, refuses a double attribute and `<` on text.
+     - **SQL** finds rows with no value for `= ''`, and a text field refuses `is null` and `<`, a long field `in`.
+     - **Lucene** finds nothing for `not (Count = 5 or Count = 10)`, nor for `< 'B'` on text, and no analyser but
+       Keyword finds `= 'crème'`, as the builder of its search makes each character that isn't an ASCII letter or
+       digit a space, so `crème` is the words `cr` and `me`.
+     - **Narrowing that loses rows**: `!=` and `not =` in SQL whose collation ignores case, and in Lucene with any
+       analyser, leave out rows that differ only in case or that share a word, as `Apple` and `apple pie` for
+       `!= 'apple'`, so a narrowed `!=` can't be searched by the source and is checked by Stroom alone.
 5. `has` and the sources' own searches, receipt rules, processor filters, analytic rules, conditional formatting rules
    and `${x}` in their values, and the editor of terms in the browser, by `stroom-gwt/UI-GUIDE.md`, with its stories.
    Analytic rules and reports have a time zone that their author can set, and run in that of the user they run as if

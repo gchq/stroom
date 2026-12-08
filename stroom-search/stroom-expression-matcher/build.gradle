@@ -28,6 +28,7 @@ dependencies {
     implementation libs.jakarta.inject
 
     testImplementation project(':stroom-core-shared')
+    testImplementation testFixtures(project(':stroom-query:stroom-query-common'))
 
     testImplementation libs.bundles.common.test.implementation
     testRuntimeOnly libs.bundles.common.test.runtime

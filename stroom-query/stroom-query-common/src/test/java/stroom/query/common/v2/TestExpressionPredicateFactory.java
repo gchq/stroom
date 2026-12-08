@@ -32,6 +32,9 @@ import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactories;
 import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
+import stroom.query.language.cases.SourceCases;
+import stroom.query.language.cases.SourceCases.SourceCase;
+import stroom.query.language.cases.SourceCases.SourceRow;
 import stroom.query.language.filter.FieldProviderImpl;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
@@ -45,6 +48,7 @@ import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 import stroom.util.date.DateUtil;
 
+import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -1266,5 +1270,52 @@ class TestExpressionPredicateFactory {
 
         assertThat(predicate.test("A")).isTrue();
         assertThat(predicate.test("B")).isFalse();
+    }
+
+    /// Runs the table of cases of data sources, `sources.md`, against the rows that Stroom works out a condition for
+    /// itself, as for `filter` and the sources that test each row, which must find just the rows of each case.
+    ///
+    /// Each case finds just its rows.
+    ///
+    /// @return A test for each case.
+    @TestFactory
+    Stream<DynamicTest> sourceCases() {
+        final List<SourceRow> rows = SourceCases.rows();
+        return SourceCases.cases()
+                .stream()
+                .map(sourceCase -> DynamicTest.dynamicTest(sourceCase.name(), () -> testCase(sourceCase, rows)));
+    }
+
+    private static void testCase(final SourceCase sourceCase, final List<SourceRow> rows) {
+        Assumptions.assumeThat(sourceCase.isDue()).as("Holds from stage %s", sourceCase.c().stage()).isTrue();
+        final Predicate<Values> predicate = new ExpressionPredicateFactory()
+                .createOptional(sourceCase.expression(), valueFunctionFactories(), SourceCases.dateTimeSettings())
+                .orElse(values -> true);
+        SourceCases.assertFindsExactly(sourceCase,
+                SourceCases.matching(rows, row -> predicate.test(values(row))));
+    }
+
+    private static Values values(final SourceRow row) {
+        return Values.of(SourceCases.FIELDS.stream()
+                .map(field -> row.get(field.getFldName()))
+                .toArray(Val[]::new));
+    }
+
+    // The values of each field, as a table's columns are formatted by the type of their field.
+    private static ValueFunctionFactories<Values> valueFunctionFactories() {
+        return fieldName -> {
+            for (int i = 0; i < SourceCases.FIELDS.size(); i++) {
+                final QueryField field = SourceCases.FIELDS.get(i);
+                if (field.getFldName().equals(fieldName)) {
+                    final Format format = switch (field.getFldType()) {
+                        case LONG, DOUBLE -> Format.NUMBER;
+                        case DATE -> Format.DATE_TIME;
+                        default -> Format.TEXT;
+                    };
+                    return new ValuesFunctionFactory(Column.builder().name(fieldName).format(format).build(), i);
+                }
+            }
+            throw new IllegalArgumentException("No field " + fieldName);
+        };
     }
 }

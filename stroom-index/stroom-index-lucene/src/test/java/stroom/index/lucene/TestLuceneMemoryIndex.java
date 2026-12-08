@@ -26,13 +26,25 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.SearchRequest;
+import stroom.query.api.datasource.AnalyzerType;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.api.datasource.QueryField;
+import stroom.query.language.cases.SourceCases;
+import stroom.query.language.cases.SourceCases.SourceCase;
+import stroom.query.language.cases.SourceCases.SourceRow;
+import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValString;
 import stroom.search.extraction.FieldValue;
 import stroom.search.impl.SearchConfig;
 
+import org.assertj.core.api.Assumptions;
+import org.junit.jupiter.api.DynamicContainer;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -192,5 +204,92 @@ class TestLuceneMemoryIndex {
         assertThat(index.match(rule, event("B", "jo"))).isTrue();
         assertThat(index.match(rule, event("A", "jo"))).isFalse();
         assertThat(index.match(rule, event("B", "bob"))).isFalse();
+    }
+
+    /// Runs the table of cases of data sources, `sources.md`, against Lucene, with the text field indexed by each
+    /// analyser, with case and without where the analyser has the choice. Lucene can only narrow a condition on text
+    /// that an analyser splits or changes, so it must find at least the rows of each case. Events of streaming rules
+    /// are matched by Lucene in the same way, in memory.
+    ///
+    /// Each case finds at least its rows, for each analyser of the text field.
+    ///
+    /// @return The tests of each analyser.
+    @TestFactory
+    Stream<DynamicContainer> sourceCases() {
+        final List<SourceRow> rows = SourceCases.rows();
+        final List<SourceCase> cases = SourceCases.cases();
+        return analysers().map(text -> DynamicContainer.dynamicContainer(describe(text), cases.stream()
+                .map(sourceCase -> DynamicTest.dynamicTest(describe(text) + ": " + sourceCase.name(),
+                        () -> testCase(sourceCase, rows, text)))));
+    }
+
+    private static void testCase(final SourceCase sourceCase, final List<SourceRow> rows, final LuceneIndexField text) {
+        Assumptions.assumeThat(sourceCase.isDue()).as("Holds from stage %s", sourceCase.c().stage()).isTrue();
+        final SearchRequest request = new SearchRequest(
+                null,
+                new QueryKey("cases"),
+                Query.builder()
+                        .dataSource(new DocRef("Index", SourceCases.DATA_SOURCE))
+                        .expression(sourceCase.expression())
+                        .build(),
+                List.of(),
+                SourceCases.dateTimeSettings(),
+                false);
+        final LuceneMemoryIndex index = new LuceneMemoryIndex(
+                new SearchExpressionQueryBuilderFactory(null, SearchConfig::new, () -> null),
+                FieldFactory::new);
+        SourceCases.assertFindsAtLeast(sourceCase,
+                SourceCases.matching(rows, row -> index.match(request, fieldValues(row, text))));
+    }
+
+    // The value of each field of a row, with null for none, as an event's values are given.
+    private static List<FieldValue> fieldValues(final SourceRow row, final LuceneIndexField text) {
+        return SourceCases.FIELDS.stream()
+                .map(field -> {
+                    final Val value = row.get(field.getFldName());
+                    return new FieldValue(indexField(field, text), value.type().isNull()
+                            ? null
+                            : value);
+                })
+                .toList();
+    }
+
+    private static LuceneIndexField indexField(final QueryField field, final LuceneIndexField text) {
+        return switch (field.getFldType()) {
+            case TEXT -> text;
+            case DATE -> LuceneIndexField.builder()
+                    .fldName(field.getFldName())
+                    .fldType(FieldType.DATE)
+                    .build();
+            default -> LuceneIndexField.builder()
+                    .fldName(field.getFldName())
+                    .fldType(field.getFldType())
+                    .analyzerType(AnalyzerType.NUMERIC)
+                    .build();
+        };
+    }
+
+    // The text field indexed by each analyser, with case and without where the analyser has the choice.
+    private static Stream<LuceneIndexField> analysers() {
+        return Stream.of(AnalyzerType.values())
+                .flatMap(type -> switch (type) {
+                    case KEYWORD, ALPHA, ALPHA_NUMERIC -> Stream.of(text(type, true), text(type, false));
+                    default -> Stream.of(text(type, false));
+                });
+    }
+
+    private static LuceneIndexField text(final AnalyzerType type, final boolean caseSensitive) {
+        return LuceneIndexField.builder()
+                .fldName(SourceCases.NAME)
+                .fldType(FieldType.TEXT)
+                .analyzerType(type)
+                .caseSensitive(caseSensitive)
+                .build();
+    }
+
+    private static String describe(final LuceneIndexField text) {
+        return text.getAnalyzerType().getDisplayValue() + (text.isCaseSensitive()
+                ? ", with case"
+                : "");
     }
 }

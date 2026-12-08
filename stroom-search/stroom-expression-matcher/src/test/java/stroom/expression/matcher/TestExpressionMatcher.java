@@ -29,7 +29,11 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.UserTimeZone;
 import stroom.query.api.UserTimeZone.Use;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.cases.SourceCases;
+import stroom.query.language.cases.SourceCases.SourceCase;
+import stroom.query.language.cases.SourceCases.SourceRow;
 
+import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -44,6 +48,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -417,5 +422,41 @@ class TestExpressionMatcher {
 
         assertThat(matcher.match(Map.of("Time", 500L), expression)).isTrue();
         assertThat(matcher.match(Map.of("Time", 2_000L), expression)).isFalse();
+    }
+
+    /// Runs the table of cases of data sources, `sources.md`, against the matcher of the sources that test each row's
+    /// attributes, as tasks and the results of analytic rules are, which must find just the rows of each case.
+    ///
+    /// Each case finds just its rows.
+    ///
+    /// @return A test for each case.
+    @TestFactory
+    Stream<DynamicTest> sourceCases() {
+        final List<SourceRow> rows = SourceCases.rows();
+        return SourceCases.cases()
+                .stream()
+                .map(sourceCase -> DynamicTest.dynamicTest(sourceCase.name(), () -> testCase(sourceCase, rows)));
+    }
+
+    private static void testCase(final SourceCase sourceCase, final List<SourceRow> rows) {
+        Assumptions.assumeThat(sourceCase.isDue()).as("Holds from stage %s", sourceCase.c().stage()).isTrue();
+        final Map<String, QueryField> fields = SourceCases.FIELDS.stream()
+                .collect(Collectors.toMap(QueryField::getFldName, field -> field));
+        final ExpressionMatcher matcher = new ExpressionMatcher(fields, null, null,
+                SourceCases.dateTimeSettings());
+        SourceCases.assertFindsExactly(sourceCase,
+                SourceCases.matching(rows, row -> matcher.match(attributes(row), sourceCase.expression())));
+    }
+
+    // The attributes of a row, as a store of data holds them. A field with no value isn't an attribute.
+    private static Map<String, Object> attributes(final SourceRow row) {
+        final Map<String, Object> attributes = new HashMap<>();
+        for (final QueryField field : SourceCases.FIELDS) {
+            final Object value = row.plain(field.getFldName());
+            if (value != null) {
+                attributes.put(field.getFldName(), value);
+            }
+        }
+        return attributes;
     }
 }
