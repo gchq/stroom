@@ -220,8 +220,11 @@ public final class DraftMapping {
     private static final String RECORD_FIELDS = "record_fields";
     // The type of a value ending in a JSON object after words of its own.
     private static final String JSON_AFTER_WORDS = "embedded json after prefix";
-    // The words and the JSON object a text ends with. No lookahead: the XSLT's regexes have none.
-    private static final String JSON_TAIL = "^(.*?)\\s*(\\{.*\\})\\s*$";
+    // The words and the JSON object a text ends with. No lookahead: the XSLT's regexes have none. The words hold no
+    // brace: written as any text (`^(.*?)`), each place tried took the rest of the text again, quadratic, and Saxon
+    // stopped at its backtracking limit on JSON cut short at 51 KB (the regex audit of 2026-12-08). The object
+    // starts at the first brace either way.
+    static final String JSON_TAIL = "^([^{]*?)\\s*(\\{.*\\})\\s*$";
     // What the JSON after a text's words is read out as: <field>.json.
     private static final String JSON_SUFFIX = ".json";
     // What the words before a text's structure (its pairs, its JSON) are read out as: <field>.text.
@@ -235,8 +238,11 @@ public final class DraftMapping {
     // The type of a value ending in XML after words of its own.
     private static final String XML_AFTER_WORDS = SampleProfiler.EMBEDDED_XML + " after prefix";
     // The XML a text ends with, after words of its own: from the first < opening an element (as
-    // SampleProfiler.xmlStart finds it). No lookahead: the XSLT's regexes have none.
-    private static final String XML_TAIL = "^.*?(<[A-Za-z_?].*>)\\s*$";
+    // SampleProfiler.xmlStart finds it). No lookahead: the XSLT's regexes have none. Before it, text that can't
+    // pass a < opening an element (a < before anything else is passed over): written as any text (`^.*?`), each
+    // place tried took the rest of the text again, quadratic, Saxon stopping at its backtracking limit on XML cut
+    // short at 51 KB (the regex audit of 2026-12-08).
+    static final String XML_TAIL = "^[^<]*(?:<+[^A-Za-z_?<][^<]*)*<*(<[A-Za-z_?].*>)\\s*$";
     private static final Pattern SOURCE_SIDE = ignoringCase("^(src|source|client|orig|origin)(_|$)");
     private static final Pattern DESTINATION_SIDE = ignoringCase(
             "^(dst|dest|destination|server|target|resp|responder)(_|$)");
