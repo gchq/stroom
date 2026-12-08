@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -273,5 +274,26 @@ class TestDraftWrappedSyslog extends DraftFixtures {
                 .doesNotContain("relay_message");
         assertThat(mapping).contains("path=EventTime/TimeCreated, field=time")
                 .contains("path=EventSource/Device/HostName, field=host");
+    }
+
+    @Test
+    void aSyslogLinesPairsTwoHeldLevelsDownAreReadFromItsMessageNotItsHeader() {
+        // Seen in a probe (2026-12-08): a JSON record whose message held JSON whose msg held a syslog line with
+        // pairs; `CaseAudit: user=alice` (the header's app, then the message) was read as a pair named CaseAudit,
+        // swallowing user. A quarter of the msg values are plain text, so the line's header is not read into fields
+        // of its own (fewer than four in five values are syslog lines).
+        final String lines = IntStream.range(0, 12)
+                .mapToObj(i -> ToolJson.dumps(Map.of("host", "relay", "message", ToolJson.dumps(Map.of(
+                        "level", "INFO", "msg", i % 4 == 3
+                                ? "Heartbeat ok, " + i + " ms since last check"
+                                : "<13>Dec  8 10:00:0" + i % 10 + " app0" + (i % 3) + " CaseAudit: user="
+                                  + List.of("alice", "bob").get(i % 2) + " case=C-" + i + " action="
+                                  + List.of("assign", "close").get(i % 2))))))
+                .collect(Collectors.joining("\n"));
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines), "Held syslog", null, null, null, null,
+                null);
+
+        assertThat(String.valueOf(draft.get("fields_seen"))).contains("user", "action").doesNotContain("CaseAudit");
+        assertThat(String.valueOf(mappingOf(draft).get("extract"))).doesNotContain("CaseAudit");
     }
 }

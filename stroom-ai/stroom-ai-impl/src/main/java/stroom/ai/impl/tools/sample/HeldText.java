@@ -174,6 +174,28 @@ public final class HeldText {
         return count;
     }
 
+    /// The text a held value's key=value pairs are read from: a syslog line's message (after the header's `app:`),
+    /// never its header, whose `app: ` would read as a pair named for the app, swallowing the message's first key
+    /// (seen in a probe, 2026-12-08: `CaseAudit: user=alice` read as `CaseAudit` = `user=alice`); any other text as
+    /// it is.
+    ///
+    /// @param text A held value, or null.
+    /// @return The text its pairs are read from; null for null.
+    public static String pairsText(final String text) {
+        if (text == null) {
+            return null;
+        }
+        final String stripped = AROUND_PATTERN.matcher(text).replaceAll("");
+        final Matcher m5424 = SYSLOG_5424_PATTERN.matcher(guarded(stripped));
+        if (m5424.find()) {
+            return orEmpty(m5424.group(SYSLOG_GROUPS.get("message").get(0)));
+        }
+        final Matcher m3164 = SYSLOG_3164_PATTERN.matcher(guarded(stripped));
+        return m3164.find()
+                ? orEmpty(m3164.group(SYSLOG_GROUPS.get("message").get(1)))
+                : text;
+    }
+
     /// @param key A key of pairs, or null.
     /// @return Whether a reading may name it: a word (dotted or dashed), or one to four words ([#KEY]).
     public static boolean isKey(final String key) {

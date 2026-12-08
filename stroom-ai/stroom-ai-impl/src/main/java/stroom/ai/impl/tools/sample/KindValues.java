@@ -70,20 +70,26 @@ public final class KindValues {
     /// @return Its naming pairs (`a=x, b=y`), without the shape of a message field's content that may follow them
     /// in a structured record's; null for a signature without them (text, CEF).
     public static String namingPart(final String signature) {
+        final int bar = signature.indexOf(" | ");
+        if (signature.startsWith("kv:") && bar >= 0) {
+            // A text of pairs signed by its keys, then its naming pairs (`kv:action,user | action=login`).
+            return signature.substring(bar + 3);
+        }
         if (signature.startsWith("row:") || signature.startsWith("kv:")) {
             return signature.substring(signature.indexOf(':') + 1);
         }
-        final int bar = signature.indexOf(" | ");
-        if (signature.startsWith("text:") || signature.startsWith("cef:") || bar < 0) {
+        // A bar after a message field's content is that content's own (`> msg: kv:action,user | action=login`).
+        final int message = signature.indexOf(MESSAGE_PART);
+        if (signature.startsWith("text:") || signature.startsWith("cef:") || bar < 0 || message >= 0 && bar > message) {
             return null;
         }
         // Seen in testing (2026-12-03): a JSON record's message signed after its naming pairs, read as part of the
         // last pair's value.
         final String naming = signature.substring(bar + 3);
-        final int message = naming.indexOf(MESSAGE_PART);
-        return message < 0
+        final int after = naming.indexOf(MESSAGE_PART);
+        return after < 0
                 ? naming
-                : naming.substring(0, message);
+                : naming.substring(0, after);
     }
 
     /// The kind values as the survey doc lists them: a line a field, every value with its records.

@@ -242,8 +242,8 @@ class TestShapes {
 
         final String prefix = "json:level,loggerName,message,timestamp | ";
         assertThat(kinds).isEqualTo(Map.of(
-                prefix + "loggerName=org.keycloak.events > message: kv:type=LOGIN", 2,
-                prefix + "loggerName=org.keycloak.events > message: kv:type=LOGIN_ERROR", 1,
+                prefix + "loggerName=org.keycloak.events > message: kv:ipAddress,realmId,type,userId | type=LOGIN", 2,
+                prefix + "loggerName=org.keycloak.events > message: kv:error,realmId,type | type=LOGIN_ERROR", 1,
                 // A logger names these, so their free text isn't split further.
                 prefix + "loggerName=org.infinispan.CLUSTER", 2));
     }
@@ -314,6 +314,25 @@ class TestShapes {
     }
 
     @Test
+    void aHeldTextOfPairsIsSignedByItsKeysAsHeldJsonIsByItsOwn() {
+        // A probe (2026-12-08): a held text's keys showed in its signature only where named like a kind field's, so
+        // its user, case and operator never did. A syslog line's pairs are read from its message, not its header.
+        // (Where nothing names the event, its masked text signs it as before.)
+        final String text = json(
+                SampleProfiler.map("logger", "CaseAudit", "msg", "2026-12-08 10:00:00,100 [exec-0] INFO  CaseAudit - "
+                                                                 + "user=alice case=C-1 operator=op1 "
+                                                                 + "pxEventType=transfer"),
+                SampleProfiler.map("logger", "CaseAudit", "msg", "<13>Dec  8 10:00:00 app01 CaseAudit: user=bob "
+                                                                 + "pxEventType=login action=login"));
+
+        final Set<String> signatures = shapesOf(text).shapes().keySet();
+
+        assertThat(signatures).containsExactlyInAnyOrder(
+                "fields:logger,msg | logger=CaseAudit > msg: kv:case,operator,pxEventType,user",
+                "fields:logger,msg | logger=CaseAudit > msg: kv:action,pxEventType,user | action=login");
+    }
+
+    @Test
     void theKindOfEventInsideFreeTextIsReadByItsNamingPairs() {
         // Seen in production: Secret Server's audit events, every one an identical Windows event but for the
         // message in Data ("Event: [User] Action: [Login]"); the survey found one kind of event where there were
@@ -331,7 +350,8 @@ class TestShapes {
         final Map<String, Integer> found = counts(shapesOf(String.join("\n", lines)));
 
         assertThat(found).hasSize(3);
-        assertThat(found.keySet()).anyMatch(k -> k.endsWith("Data: kv:Action=Login Failed, Event=User"));
+        assertThat(found.keySet()).anyMatch(k -> k.endsWith("Data: kv:Action,By User,Event,Item Id,Source IP,User | "
+                                                            + "Action=Login Failed, Event=User"));
         // Free text that names nothing isn't masked into a shape of its own (only a field named as a message is).
         final String plain = IntStream.range(0, 3).mapToObj(n -> "<Event><Id>1</Id><Data>The quick brown fox "
                                                                  + "number " + n + " jumped over the lazy dog</Data>"

@@ -18,12 +18,15 @@ package stroom.ai.impl.tools.sample;
 
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.FieldHomes;
+import stroom.ai.impl.tools.generation.Pairs;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,6 +34,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -73,6 +77,11 @@ public final class KindFields {
     static final int MIN_RECORDS = 6;
     // The most candidates put to the user.
     private static final int MAX_CANDIDATES = 5;
+    // The share of a field's records whose fields are their value's commonest for its values to part the records
+    // into groups of different fields (parts): four in five, so a few records of a kind with a field missing or
+    // added don't hide the parting, while a field beside the kinds (a user, a thread), whose every value has records
+    // of several kinds, falls far short.
+    private static final double MIN_PURITY = 0.8;
     // The most of a candidate's values said.
     private static final int VALUES_SAID = 4;
     private static final Set<String> NIL = Set.of("-", "", "null", "none", "n/a");
@@ -134,11 +143,12 @@ public final class KindFields {
         final Map<String, List<String>> values = valuesByField(records);
         final List<Candidate> candidates = passing(values);
         // The names inside the structured data the records' string fields hold (`event` a JSON string holding
-        // `logger_name`), as the source type field's candidates are (decided 2026-12-04): spelt as the draft reads
-        // them (`event.logger_name`), and chosen only where none of the records' own fields is a kind field.
-        final Map<String, List<String>> held = heldValuesByField(records, values.keySet());
+        // `logger_name`), at any held depth as the source type field's candidates are (decided 2026-12-04, its
+        // reach extended 2026-12-08): spelt as the draft reads them (`event.logger_name`; a pair's key by itself,
+        // `pxEventType`), and chosen only where none of the records' own fields is a kind field.
+        final Held held = held(records, values.keySet());
         final Set<String> recordFields = new LinkedHashSet<>(values.keySet());
-        recordFields.addAll(held.keySet());
+        recordFields.addAll(held.values().keySet());
         // Named like a kind field and with a value in most records: else the kinds it tells leave most records in
         // none (seen in testing, 2026-11-19: Pega's `operation`, on the SOAP third of the Integration records,
         // settled the choice, no form was shown, and the draft ended in one kind), so it is a candidate with the rest.
@@ -150,13 +160,29 @@ public final class KindFields {
         if (!named.isEmpty()) {
             return new Choice(named, true, List.of(), Set.copyOf(recordFields));
         }
-        final List<String> heldNamed = passing(held).stream()
+        // By how their values behave (decided by the user 2026-12-08): a field whose few values part the records
+        // into groups of different fields is a kind field whatever its name, the records' own first, then a held
+        // value's names; a name like a kind field's breaks ties. A field of the records' own named so and in most
+        // records is still taken first, above: a protocol parts a firewall's records too (ports or none), but names
+        // no kind.
+        final List<Map<String, String>> rows = rows(records, held);
+        final List<String> ownSplitting = splitting(candidates, rows);
+        if (!ownSplitting.isEmpty()) {
+            return new Choice(ownSplitting, true, List.of(), Set.copyOf(recordFields));
+        }
+        // Among a held value's names, those whose values part the records first, then those named like kind fields
+        // in most records (a logger beside the kind key of its message's pairs): every one, the survey's shapes
+        // being finer rather than missing kinds.
+        final List<Candidate> heldCandidates = passing(held.values());
+        final List<String> heldChosen = new ArrayList<>(splitting(heldCandidates, rows));
+        heldCandidates.stream()
                 .filter(Candidate::named)
                 .filter(candidate -> inMost(candidate, records.size()))
                 .map(Candidate::field)
-                .toList();
-        if (!heldNamed.isEmpty()) {
-            return new Choice(heldNamed, true, List.of(), Set.copyOf(recordFields));
+                .filter(field -> !heldChosen.contains(field))
+                .forEach(heldChosen::add);
+        if (!heldChosen.isEmpty()) {
+            return new Choice(List.copyOf(heldChosen), true, List.of(), Set.copyOf(recordFields));
         }
         if (candidates.isEmpty()) {
             return new Choice(List.of(), true, List.of(), Set.copyOf(recordFields));
@@ -168,28 +194,90 @@ public final class KindFields {
         return new Choice(List.of(shown.getFirst().field()), false, List.copyOf(shown), Set.copyOf(recordFields));
     }
 
+    /// The fields whose values part the records into groups of different fields ([#choose]'s value behaviour),
+    /// best first, each after the first giving a value to records the ones before it leave without: what the draft
+    /// tells kinds apart by where no field is named like a kind field.
+    ///
+    /// @param records The records, parsed (flat, a value text, as the draft reads them).
+    /// @param fields  The fields that may be chosen.
+    /// @return The fields chosen; empty when none parts them.
+    public static List<String> splitting(final List<Map<String, Object>> records, final Collection<String> fields) {
+        final Map<String, List<String>> values = new LinkedHashMap<>(valuesByField(records));
+        values.keySet().retainAll(fields);
+        return splitting(passing(values), rows(records, new Held(Map.of(), List.of(), List.of())));
+    }
+
     /// A kind field's value in a record: its own field's, or for a name inside the structured data a string field
-    /// holds, spelt as the draft reads it (`event.logger_name`, `event/Header/logger`), that held value's.
+    /// holds, spelt as the draft reads it (`event.logger_name`, `event/Header/logger`, a pair's key by itself), that
+    /// held value's.
     ///
     /// @param parsed A record, parsed (flattened to dotted names), or null.
     /// @param field  A kind field.
     /// @return Its value, or null for none.
     public static Object valueIn(final Map<String, Object> parsed, final String field) {
+        return valueIn(parsed, field, new Readings());
+    }
+
+    /// As [#valueIn(Map, String)], the readings of the held names found kept in `readings`, so a held name is looked
+    /// for until found and read from then on (a survey signs every record by its kind fields).
+    ///
+    /// @param parsed   A record, parsed (flattened to dotted names), or null.
+    /// @param field    A kind field.
+    /// @param readings The held names' readings found so far; added to.
+    /// @return Its value, or null for none.
+    public static Object valueIn(final Map<String, Object> parsed, final String field, final Readings readings) {
         if (parsed == null) {
             return null;
         }
         if (parsed.containsKey(field)) {
             return parsed.get(field);
         }
+        final String found = readings.specs.get(field);
+        if (found != null) {
+            return readValue(parsed, found);
+        }
         for (int at = field.length() - 1; at > 0; at--) {
             final char c = field.charAt(at);
             if ((c == '.' || c == '/') && parsed.get(field.substring(0, at)) instanceof String) {
-                final String rest = field.substring(at + 1).replace('/', '.');
-                final SourceTypeReading reading = SourceTypeReading.cached(field.substring(0, at)
-                                                                           + SourceTypeReading.HELD + rest);
-                return reading == null
-                        ? null
-                        : reading.valueOf(parsed);
+                final String spec = field.substring(0, at) + SourceTypeReading.HELD
+                                    + field.substring(at + 1).replace('/', '.');
+                final String value = readValue(parsed, spec);
+                if (value != null) {
+                    readings.specs.put(field, spec);
+                    return value;
+                }
+                break;
+            }
+        }
+        // A name the draft spells otherwise than its path (a pair's key by itself, JSON held in held JSON): looked
+        // for among the record's held names, in at most MAX_LOOKUPS records that don't hold it.
+        if (readings.misses.getOrDefault(field, 0) >= Readings.MAX_LOOKUPS) {
+            return null;
+        }
+        final String path = heldPath(parsed, field);
+        if (path == null) {
+            readings.misses.merge(field, 1, Integer::sum);
+            return null;
+        }
+        readings.specs.put(field, path);
+        return readValue(parsed, path);
+    }
+
+    // A reading's value in a record; null where the reading isn't one or reads nothing.
+    private static String readValue(final Map<String, Object> parsed, final String spec) {
+        final SourceTypeReading reading = SourceTypeReading.cached(spec);
+        return reading == null
+                ? null
+                : reading.valueOf(parsed);
+    }
+
+    // The held path (`message>msg>pxEventType`) a record's held name, as the draft spells it, is read at; null
+    // where the record holds none so spelt.
+    private static String heldPath(final Map<String, Object> parsed, final String field) {
+        final Map<String, String> paths = held(List.of(parsed), parsed.keySet()).paths().getFirst();
+        for (final Map.Entry<String, String> entry : paths.entrySet()) {
+            if (entry.getValue().equals(field)) {
+                return entry.getKey();
             }
         }
         return null;
@@ -476,24 +564,32 @@ public final class KindFields {
         }
         final List<String> out = new ArrayList<>();
         for (final String name : given) {
-            final List<String> spellings = heldSpellings(name);
-            fields.stream()
-                    .filter(field -> spellings.stream().anyMatch(field::equalsIgnoreCase))
-                    .findFirst()
+            spelt(heldSpellings(name), fields)
                     .filter(field -> !out.contains(field))
                     .ifPresent(out::add);
         }
         return out;
     }
 
-    // A name as given, and, for a held value's name (`event>a.b`), the draft's names for it: `event.a.b` for JSON and
-    // `event/a/b` for XML.
+    // The first of a name's spellings, in order, the records have (matched ignoring case), as they spell it.
+    private static Optional<String> spelt(final List<String> spellings, final Set<String> fields) {
+        for (final String spelling : spellings) {
+            final Optional<String> found = fields.stream().filter(spelling::equalsIgnoreCase).findFirst();
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        return Optional.empty();
+    }
+
+    // A name as given, and, for a held value's name (`event>a.b`), the draft's names for it: `event.a.b` for JSON,
+    // `event/a/b` for XML, and a key of pairs by itself (`b`).
     private static List<String> heldSpellings(final String name) {
         if (!name.contains(SourceTypeReading.HELD)) {
             return List.of(name);
         }
         return List.of(name, name.replace(SourceTypeReading.HELD, "."), name.replace(SourceTypeReading.HELD, "/")
-                .replace('.', '/'));
+                .replace('.', '/'), Pairs.keyName(name.substring(name.lastIndexOf(SourceTypeReading.HELD) + 1)));
     }
 
     /// @param fields Kind fields as kept (a choice's, or the user's).
@@ -522,11 +618,7 @@ public final class KindFields {
         }
         final List<String> named = new ArrayList<>();
         for (final String part : given.split("[,;+]|\\band\\b")) {
-            final List<String> spellings = heldSpellings(unquoted(part));
-            fields.stream()
-                    .filter(field -> spellings.stream().anyMatch(field::equalsIgnoreCase))
-                    .findFirst()
-                    .ifPresent(named::add);
+            spelt(heldSpellings(unquoted(part)), fields).ifPresent(named::add);
         }
         return List.copyOf(new LinkedHashSet<>(named));
     }
@@ -557,33 +649,149 @@ public final class KindFields {
         return out;
     }
 
-    // The values of the names inside the structured data the records' string fields hold (HeldText#expand), one held
-    // value deep, by the name the draft reads each by: a JSON or key=value name dotted after its field
-    // (`event.logger_name`), an XML one by its path (`event/Header/logger`). Names the records have themselves aside.
-    private static Map<String, List<String>> heldValuesByField(final List<Map<String, Object>> records,
-                                                              final Set<String> own) {
+    // The values of the names inside the structured data the records' string fields hold (HeldText#expand), at any
+    // held depth it reads (SourceTypeReading#MAX_HELD), by the name the draft reads each by (draftName). Names the
+    // records have themselves aside, and a name two paths spell alike (a pair's key in two held values) read at the
+    // first only. Also each record's held paths, by their names.
+    private static Held held(final List<Map<String, Object>> records, final Set<String> own) {
         final Map<String, List<String>> out = new LinkedHashMap<>();
+        final List<Map<String, String>> paths = new ArrayList<>();
+        final List<Map<String, String>> rows = new ArrayList<>();
+        final Set<String> ownLower = new HashSet<>();
+        own.forEach(name -> ownLower.add(name.toLowerCase(Locale.ROOT)));
+        final Map<String, String> pathOf = new HashMap<>();
         for (final Map<String, Object> record : records) {
+            final Map<String, String> recordPaths = new LinkedHashMap<>();
+            final Map<String, String> row = new HashMap<>();
+            paths.add(recordPaths);
+            rows.add(row);
             if (record == null) {
                 continue;
             }
             final HeldText.Expansion expansion = HeldText.expand(record);
             expansion.values().forEach((path, value) -> {
-                final int step = path.indexOf(SourceTypeReading.HELD);
-                if (step < 0 || path.indexOf(SourceTypeReading.HELD, step + 1) >= 0) {
+                final String name = draftName(path, expansion.formats());
+                if (name == null || ownLower.contains(name.toLowerCase(Locale.ROOT))
+                    || !path.equals(pathOf.computeIfAbsent(name, k -> path))) {
                     return;
                 }
-                final String holder = path.substring(0, step);
-                final String inner = path.substring(step + 1);
-                final String name = HeldText.XML.equals(expansion.formats().get(holder))
-                        ? holder + "/" + inner.replace('.', '/')
-                        : holder + "." + inner;
-                if (!own.contains(name) && !NIL.contains(value.toLowerCase(Locale.ROOT))) {
+                recordPaths.put(path, name);
+                if (!NIL.contains(value.toLowerCase(Locale.ROOT))) {
                     out.computeIfAbsent(name, k -> new ArrayList<>()).add(value);
+                    row.put(name, value);
                 }
             });
         }
-        return out;
+        return new Held(out, rows, paths);
+    }
+
+    // A held path's name as the draft reads it: a JSON object's key dotted after its holder (`event.logger_name`,
+    // JSON held in JSON `event.inner.key`), a syslog header's part likewise (`log.app`), an XML document's element by
+    // its path (`event/Header/logger`), and a key of pairs by itself (`pxEventType`, as the draft's pairs name it:
+    // Pairs#keyName); null for a path of none of these.
+    private static String draftName(final String path, final Map<String, String> formats) {
+        final String[] steps = path.split(SourceTypeReading.HELD, -1);
+        String name = steps[0];
+        String holder = steps[0];
+        for (int i = 1; i < steps.length; i++) {
+            final String format = formats.get(holder);
+            if (format == null) {
+                return null;
+            }
+            name = switch (format) {
+                case HeldText.XML -> name + "/" + steps[i].replace('.', '/');
+                case HeldText.KEY_VALUE -> Pairs.keyName(steps[i]);
+                default -> name + "." + steps[i];
+            };
+            holder = holder + SourceTypeReading.HELD + steps[i];
+        }
+        return name;
+    }
+
+    // Each record's values by name, its own fields' and its held values', nil values aside: what its fields are.
+    private static List<Map<String, String>> rows(final List<Map<String, Object>> records, final Held held) {
+        final List<Map<String, String>> rows = new ArrayList<>();
+        for (int i = 0; i < records.size(); i++) {
+            final Map<String, String> row = new HashMap<>();
+            final Map<String, Object> record = records.get(i);
+            if (record != null) {
+                record.forEach((field, value) -> {
+                    final String text = HeldText.scalar(value);
+                    if (text != null && !NIL.contains(text.strip().toLowerCase(Locale.ROOT))) {
+                        row.put(field, text.strip());
+                    }
+                });
+            }
+            if (i < held.rows().size()) {
+                held.rows().get(i).forEach(row::putIfAbsent);
+            }
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    // The candidates whose values part the records into groups of different fields (parts), best first: most
+    // records, a name like a kind field's breaking ties (the only use of the name here), then the purest parting,
+    // then the most values (a kind field refines the records' shapes, several kinds often sharing one). The first,
+    // then each that gives a value to records the ones before it leave without (a source writing its kinds in two
+    // fields, by record shape), as the draft covers its records.
+    private static List<String> splitting(final List<Candidate> candidates, final List<Map<String, String>> rows) {
+        final Map<Candidate, Double> parting = new LinkedHashMap<>();
+        for (final Candidate candidate : candidates) {
+            final double purity = parts(candidate.field(), rows);
+            if (purity >= MIN_PURITY) {
+                parting.put(candidate, purity);
+            }
+        }
+        final List<Candidate> ranked = new ArrayList<>(parting.keySet());
+        ranked.sort(Comparator.comparingInt(Candidate::records).reversed()
+                .thenComparing(candidate -> !candidate.named())
+                .thenComparing(Comparator.comparingDouble(parting::get).reversed())
+                .thenComparing(Comparator.comparingInt((Candidate candidate) -> candidate.values().size())
+                        .reversed()));
+        final List<String> chosen = new ArrayList<>();
+        for (final Candidate candidate : ranked) {
+            if (chosen.isEmpty() || rows.stream().anyMatch(row -> row.containsKey(candidate.field())
+                                                                  && chosen.stream().noneMatch(row::containsKey))) {
+                chosen.add(candidate.field());
+            }
+        }
+        return chosen;
+    }
+
+    // How purely a field's values part its records into groups of different fields: the share of its records whose
+    // fields are their value's commonest fields, where at least two of its values' commonest fields differ; 0
+    // where they don't (every value's records alike, as a firewall's allow and deny are: its name may still say it
+    // is a kind field) or too few records have it to tell (MIN_RECORDS). A user or a thread beside the kinds has
+    // records of every kind under each value, so its parting is far from pure.
+    private static double parts(final String field, final List<Map<String, String>> rows) {
+        final Map<String, Map<Set<String>, Integer>> byValue = new LinkedHashMap<>();
+        int records = 0;
+        for (final Map<String, String> row : rows) {
+            final String value = row.get(field);
+            if (value == null) {
+                continue;
+            }
+            records++;
+            final Set<String> fields = new HashSet<>(row.keySet());
+            fields.remove(field);
+            byValue.computeIfAbsent(value, k -> new HashMap<>()).merge(fields, 1, Integer::sum);
+        }
+        if (records < MIN_RECORDS) {
+            return 0;
+        }
+        int pure = 0;
+        final Set<Set<String>> commonest = new HashSet<>();
+        for (final Map<Set<String>, Integer> sets : byValue.values()) {
+            final Map.Entry<Set<String>, Integer> most = sets.entrySet().stream()
+                    .max(Map.Entry.comparingByValue())
+                    .orElseThrow();
+            pure += most.getValue();
+            commonest.add(most.getKey());
+        }
+        return commonest.size() < 2
+                ? 0
+                : pure / (double) records;
     }
 
     // Whether a field named like a kind field holds kinds: values that aren't one a record (a mail log's msg_id, each
@@ -702,6 +910,30 @@ public final class KindFields {
 
     // --------------------------------------------------------------------------------
 
+
+    // The names inside the records' held values, as the draft spells them (held).
+    //
+    // values: each name's values, over the records.
+    // rows:   each record's values by name.
+    // paths:  each record's held paths (`message>msg>pxEventType`), to their names.
+    private record Held(Map<String, List<String>> values,
+                        List<Map<String, String>> rows,
+                        List<Map<String, String>> paths) {
+
+    }
+
+    /// The readings of held kind fields found in records ([#valueIn(Map, String, Readings)]), kept so each is looked
+    /// for once; safe to share between threads.
+    public static final class Readings {
+
+        // The records a held name is looked for in, each by its held values read whole, before it is taken to be in
+        // none: a name found reads cheaply from then on, one never found costs a reading of every record's held
+        // values.
+        static final int MAX_LOOKUPS = 1_000;
+
+        private final Map<String, String> specs = new ConcurrentHashMap<>();
+        private final Map<String, Integer> misses = new ConcurrentHashMap<>();
+    }
 
     /// The fields chosen, and how sure.
     ///

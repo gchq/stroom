@@ -89,6 +89,11 @@ public final class Shapes {
     // A bracketed label: a short word of letters (`[SEGTrap]`, `[required]`), no digits (a pid, a time).
     private static final Pattern LABEL = Pattern.compile("\\[[A-Za-z][A-Za-z_.-]{0,31}\\]");
     private static final int DEPTH = 3;
+    // The most of a held text's keys of pairs its signature lists, the rest counted (`,+3`): a JSON object's keys are
+    // listed whole, but a text of pairs may hold a long tail of keys, one or two a record.
+    private static final int MAX_HELD_KEYS = 24;
+    // A key of pairs a reading can name (HeldText#KEY).
+    private static final Pattern KEY = Pattern.compile(HeldText.KEY);
     private static final List<Map.Entry<Pattern, String>> MASKS = List.of(
             Map.entry(ToolText.re("\"[^\"]*\""), "<s>"),
             Map.entry(ToolText.re("'[^']*'"), "<s>"),
@@ -111,6 +116,8 @@ public final class Shapes {
     // The fields that tell structured records' kinds apart, chosen once for the survey (KindFields), or null to
     // choose by name in each part as before.
     private List<String> kindFields;
+    // Where the kind fields held in a record's string fields are read (KindFields#valueIn), found once.
+    private final KindFields.Readings kindReadings = new KindFields.Readings();
     // The part last signed on the adding thread, and its kind fields (kindFieldsFor).
     private RecordSplitter.Chunk kindsChunk;
     private List<String> kindsOfChunk;
@@ -278,7 +285,7 @@ public final class Shapes {
         }
         for (final Map<String, Object> parsed : chunk.parsed()) {
             if (parsed != null && kindFields.stream().anyMatch(field -> parsed.containsKey(field)
-                                                                       || KindFields.valueIn(parsed, field) != null)) {
+                                                                       || kindValue(parsed, field) != null)) {
                 return kindFields;
             }
         }
@@ -352,7 +359,7 @@ public final class Shapes {
                     ? ""
                     : parsed.containsKey(c)
                             ? parsed.get(c)
-                            : Objects.requireNonNullElse(KindFields.valueIn(parsed, c), ""))));
+                            : Objects.requireNonNullElse(kindValue(parsed, c), ""))));
             return "row:" + String.join(", ", values);
         }
         if (parsed != null) {
@@ -399,6 +406,11 @@ public final class Shapes {
         }
     }
 
+    // A kind field's value in a record, its own or held (KindFields#valueIn).
+    private Object kindValue(final Map<String, Object> parsed, final String kind) {
+        return KindFields.valueIn(parsed, kind, kindReadings);
+    }
+
     private static String lastPart(final String key) {
         final int at = key.lastIndexOf('@');
         return at < 0
@@ -434,7 +446,7 @@ public final class Shapes {
             // A kind field inside the structured data a string field holds (`event.logger_name` with `event` a JSON
             // string): read there (decided 2026-12-04, KindFields considering held names).
             for (final String kind : kinds) {
-                if (!parsed.containsKey(kind) && KindFields.valueIn(parsed, kind) instanceof final String value
+                if (!parsed.containsKey(kind) && kindValue(parsed, kind) instanceof final String value
                     && ToolText.len(value) <= 60) {
                     naming.add(kind + "=" + value);
                 }
@@ -511,13 +523,31 @@ public final class Shapes {
                 return "json:" + fields(SampleProfiler.flatten(json), depth, stateless, kinds);
             }
         }
-        // Read by the one pair reader the draft and the checks read pairs by (2026-12-01).
+        // Read by the one pair reader the draft and the checks read pairs by (2026-12-01), from a syslog line's
+        // message, never its header (whose `app: ` reads as a pair: HeldText#pairsText).
+        final PairScanner.Scan scan = PairScanner.scan(HeldText.pairsText(text));
         final Set<String> pairs = new TreeSet<>(ToolText::compare);
-        for (final PairScanner.Pair pair : PairScanner.scan(text).pairs()) {
+        final Set<String> keys = new TreeSet<>(ToolText::compare);
+        for (final PairScanner.Pair pair : scan.pairs()) {
+            if (pair.strong() && pair.nested() == null && KEY.matcher(pair.key()).matches()) {
+                keys.add(pair.key());
+            }
             if (ToolText.search(NAMING, pair.key()) && !ToolText.isBlank(pair.value())
                 && ToolText.len(pair.value()) <= 60) {
                 pairs.add(pair.key() + "=" + ToolText.strip(pair.value()));
             }
+        }
+        // A text of pairs is signed by its keys, as a held JSON object is by its own (decided by the user
+        // 2026-12-08: a held text's kinds otherwise showed only by keys named like kind fields), then by the values
+        // of those named so; a text with fewer pairs by those values alone, as before. Where nothing names the event
+        // (no naming pair, nothing before it), its masked text signs it as before: its words before the pairs (`AUTH
+        // ok`, `AUTH fail`) may be all that tells two kinds with the same keys apart.
+        if (keys.size() >= HeldText.MIN_PAIRS && (!drain || !pairs.isEmpty())) {
+            return "kv:" + String.join(",", keys.stream().limit(MAX_HELD_KEYS).toList()) + (keys.size() > MAX_HELD_KEYS
+                    ? ",+" + (keys.size() - MAX_HELD_KEYS)
+                    : "") + (pairs.isEmpty()
+                    ? ""
+                    : " | " + String.join(", ", pairs));
         }
         if (!pairs.isEmpty()) {
             return "kv:" + String.join(", ", pairs);
@@ -687,7 +717,9 @@ public final class Shapes {
             return signature;
         }
         final int bar = signature.indexOf(" | ");
-        if (bar < 0) {
+        final int content = signature.indexOf(" > ");
+        if (bar < 0 || content >= 0 && bar > content) {
+            // No naming pairs of its own: a bar after a message field's content is the content's.
             return signature;
         }
         final String rest = signature.substring(bar + 3);

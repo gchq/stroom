@@ -5085,7 +5085,11 @@ chosen once for the survey (`KindFields`), from the heads the source type candid
 values suggest (seen in testing: a CSV mail log's `msg_act`, chosen afresh in each part, 16 kinds from 3, never
 covered). A field named like a kind field (`type`, `action`, `event_id`...) whose values aren't one a record, nor
 addresses or times, and which has a value in most records, is chosen without asking; one on fewer records is a
-candidate with the rest. A qualified name (three or more identifiers joined by `.`, `::`, `/` or `$`, such as a Java
+candidate with the rest. Where none is, a field whose few values part the records into groups of different fields
+(four in five of a value's records with its commonest fields, two or more values' fields differing) is chosen
+whatever its name (2026-12-08), the records' own first, then the names inside their held values at any held depth
+(spelt as the draft reads them: `message.logger`, a pair's key by itself, `pxEventType`), with those named like kind
+fields in most records beside them; a name like a kind field's only breaks ties. A qualified name (three or more identifiers joined by `.`, `::`, `/` or `$`, such as a Java
 logger's class) is a code at any length up to 200 characters, its last part shown in the form's label. Fields naming
 where a record was handled (hosts and nodes, levels and severities, a shipper's `collector` or `agent`) are never
 offered, though the user may name one. Where no field is chosen, but fields with a few short values that repeat could
@@ -11019,7 +11023,9 @@ fragment wrapper (`FragmentWrappers`).
 * **`Shapes`**: groups records into kinds of event. JSON, XML and key=value are signed by their fields plus the values
   of fields that usually name the event (action, event, type, category, logger...); a message-like field (body,
   message, msg) is unwrapped (JSON inside it after any prefix or byte order mark, naming `key=value` and `Key: [Value]`
-  pairs), and a free-text field by another name (a Windows event's `Data`) is read for naming pairs, so a wrapper such
+  pairs; a text of pairs is signed by its keys then its naming pairs, `kv:action,case,user | action=assign`, as held
+  JSON is by its keys, unless nothing names the event, when its masked text signs it; a syslog line's pairs are read
+  from its message, never its header), and a free-text field by another name (a Windows event's `Data`) is read for naming pairs, so a wrapper such
   as syslog shipped as JSON doesn't hide the kinds. Delimited rows by their naming (or low-variety) columns; CEF by the
   header's vendor, product, signature id and name; syslog and other text by the message with variable parts masked,
   merged with messages differing in a few words. Among lines of no one format (mixed lines, unknown text) a line that

@@ -18,6 +18,7 @@ package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolText;
+import stroom.ai.impl.tools.sample.KindValues;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -115,14 +116,11 @@ final class FeedShapeComparison {
         if (!signature.startsWith(FIELDS)) {
             return Optional.of(signature);
         }
-        final int at = signature.indexOf(" | ");
-        if (at < 0) {
-            return Optional.empty();
-        }
-        final int inner = signature.indexOf(" > ", at);
-        return Optional.of(signature.substring(at + 3, inner < 0
-                ? signature.length()
-                : inner).strip());
+        // Its own naming pairs, never those of a message field's content after it (`> msg: kv:a,b | action=x`).
+        final String naming = KindValues.namingPart(signature);
+        return naming == null
+                ? Optional.empty()
+                : Optional.of(naming.strip());
     }
 
     /// @param text A record's text.

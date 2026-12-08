@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.generation.PairScanner;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.ZoneSource;
 import stroom.ai.impl.tools.sample.HeldMarkup;
+import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.JsonFieldNames;
 import stroom.ai.impl.tools.sample.JsonStringValues;
 import stroom.ai.impl.tools.sample.KindFields;
@@ -2473,7 +2474,9 @@ public final class DraftMapping {
                         : "are") + " the text the splitter's body reads into fields: its key/value pairs "
                           + "are fields already, so the text isn't read again or mapped.");
             }
-            final Map<String, PairEntries> paired = pairEntries(values, skipped);
+            // A syslog line's pairs are read from its message, never its header (whose `app: ` reads as a pair):
+            // where too few of a field's values are syslog lines for the header to be read into fields of its own.
+            final Map<String, PairEntries> paired = pairEntries(syslogMessages(values), skipped);
             paired.forEach((field, pairs) -> {
                 withPairEntries(records, pairs.entries(), matches, pairs.fields());
                 pairKeys.putAll(pairs.keys());
@@ -2510,6 +2513,14 @@ public final class DraftMapping {
             if (!paired.isEmpty()) {
                 survey();
             }
+            return out;
+        }
+
+        // Each field's values with a syslog line's header left out (HeldText#pairsText): what its pairs are read
+        // from.
+        private static Map<String, List<String>> syslogMessages(final Map<String, List<String>> values) {
+            final Map<String, List<String>> out = new LinkedHashMap<>();
+            values.forEach((name, held) -> out.put(name, held.stream().map(HeldText::pairsText).toList()));
             return out;
         }
 
@@ -3486,6 +3497,18 @@ public final class DraftMapping {
             }
             if (naming == null) {
                 naming = names.stream().filter(n -> !taken.contains(n) && namesKinds(n)).findFirst().orElse(null);
+            }
+            if (naming == null) {
+                // No field named like one: by how the fields' values behave (decided by the user 2026-12-08), a field
+                // whose few values part the records into groups of different fields, as the survey chooses its kind
+                // fields (KindFields; seen in a probe: a held text's `pxEventType`, drafted as one 'other' event). Not
+                // before a named field: a protocol parts a firewall's records too (ports or none), but names no kind.
+                final List<String> parting = KindFields.splitting(records, names.stream()
+                        .filter(n -> !taken.contains(n))
+                        .toList());
+                if (!parting.isEmpty()) {
+                    return kindsBy(parting);
+                }
             }
             return kindsBy(naming == null
                     ? List.of()

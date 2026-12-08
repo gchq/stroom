@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -64,6 +65,99 @@ class TestKindFields {
         }
 
         assertThat(KindFields.choose(records).fields()).containsExactly("action");
+    }
+
+    @Test
+    void aKindKeyOfPairsTwoHeldLevelsDownIsChosenAndReadAsTheDraftSpellsIt() {
+        // A probe (2026-12-08): JSON whose message held JSON whose msg held a preamble then pairs, the kinds in
+        // pxEventType; candidates were taken one held level down only, so the kinds were never found.
+        final List<Map<String, Object>> records = heldPairs("pxEventType", i -> "u" + i % 4);
+
+        final KindFields.Choice choice = KindFields.choose(records);
+
+        assertThat(choice.fields()).first().isEqualTo("pxEventType");
+        assertThat(choice.certain()).isTrue();
+        assertThat(choice.recordFields()).contains("message.logger", "pxEventType", "case");
+        assertThat(KindFields.valueIn(records.get(1), "pxEventType")).isEqualTo("assign");
+        assertThat(KindFields.valueIn(records.get(3), "pxEventType")).isNull();
+        // Named as a held reading writes it, or by its key alone.
+        assertThat(KindFields.asRecordsSpellThem(List.of("message>msg>pxEventType"), choice.recordFields()))
+                .containsExactly("pxEventType");
+    }
+
+    @Test
+    void aKindKeyIsChosenByHowItsValuesPartTheRecordsWhateverItsName() {
+        // Own fields: the kinds in a field of no kind field's name, each kind's records with fields of their own.
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            final Map<String, Object> one = new LinkedHashMap<>();
+            one.put("ts", "2026-12-08T10:00:" + String.format("%02d", i % 60) + "Z");
+            one.put("thread", "t" + i % 7);
+            one.put("evt", List.of("open", "close", "move", "delete").get(i % 4));
+            if (i % 4 == 2) {
+                one.put("dest", "/d" + i);
+            }
+            if (i % 4 == 3) {
+                one.put("reason", "r" + i % 3);
+            }
+            records.add(one);
+        }
+
+        final KindFields.Choice choice = KindFields.choose(records);
+
+        assertThat(choice.fields()).containsExactly("evt");
+        assertThat(choice.certain()).isTrue();
+    }
+
+    @Test
+    void aKeyOfManyValuesOrOneBesideTheKindsIsNotChosen() {
+        // Each user's own id in the pairs, and a thread beside the kinds: neither parts the records by kind.
+        final List<Map<String, Object>> records = heldPairs("op", i -> "user" + i);
+
+        final KindFields.Choice choice = KindFields.choose(records);
+
+        assertThat(choice.fields()).first().isEqualTo("op");
+        assertThat(choice.fields()).doesNotContain("user", "message.thread", "case");
+    }
+
+    // Records shaped as the probe's (2026-12-08): JSON whose message holds JSON whose msg holds a preamble then
+    // pairs, the kind in the key given; one record in four of another logger, with no pairs.
+    private static List<Map<String, Object>> heldPairs(final String kindKey,
+                                                       final IntFunction<String> user) {
+        final List<Map<String, Object>> records = new ArrayList<>();
+        for (int i = 0; i < 48; i++) {
+            final Map<String, Object> inner = new LinkedHashMap<>();
+            inner.put("level", "INFO");
+            inner.put("thread", "exec-" + i % 7);
+            final String preamble = "2026-12-08 10:00:00," + (100 + i) + " [exec-" + i % 7 + "] INFO  CaseAudit - ";
+            switch (i % 4) {
+                case 0 -> {
+                    inner.put("logger", "CaseAudit");
+                    inner.put("msg", preamble + "user=" + user.apply(i) + " " + kindKey + "="
+                                     + (i % 8 == 0 ? "login" : "logout") + " src=10.0.0." + i % 9);
+                }
+                case 1 -> {
+                    inner.put("logger", "CaseAudit");
+                    inner.put("msg", preamble + "user=" + user.apply(i) + " case=C-" + (100 + i) + " " + kindKey
+                                     + "=" + List.of("create", "assign", "close").get(i % 3));
+                }
+                case 2 -> {
+                    inner.put("logger", "CaseAudit");
+                    inner.put("msg", preamble + "user=" + user.apply(i) + " case=C-" + (100 + i) + " operator=op"
+                                     + i % 5 + " " + kindKey + "=" + (i % 3 == 0 ? "escalate" : "transfer"));
+                }
+                default -> {
+                    inner.put("logger", i % 8 == 3 ? "Engine" : "Health");
+                    inner.put("msg", "Heartbeat ok, " + i * 3 + " ms since last check");
+                }
+            }
+            final Map<String, Object> record = new LinkedHashMap<>();
+            record.put("timestamp", "2026-12-08T10:00:" + String.format("%02d", i % 60) + ".000Z");
+            record.put("host", "pega-app0" + i % 3);
+            record.put("message", ToolJson.dumps(inner));
+            records.add(record);
+        }
+        return records;
     }
 
     private static final List<String> ACTS = List.of("allow", "quarantine", "reject");

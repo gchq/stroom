@@ -10817,16 +10817,22 @@
      {
       "path": "EventSource/Generator",
       "value": "39_w3c_bluecoat_proxy"
+     },
+     {
+      "path": "EventDetail/TypeId",
+      "field": "s-action"
      }
     ],
     "events": [
      {
-      "name": "other",
-      "fields": [
+      "name": "tcp_nc_miss",
+      "when": [
        {
-        "path": "EventDetail/TypeId",
-        "value": "Other"
-       },
+        "field": "s-action",
+        "equals": "TCP_NC_MISS"
+       }
+      ],
+      "fields": [
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "#Software",
@@ -10899,8 +10905,405 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "s-action",
-        "field": "s-action"
+        "data_name": "cs-method",
+        "field": "cs-method"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "rs_Content-Type",
+        "field": "rs(Content-Type)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-scheme",
+        "field": "cs-uri-scheme"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-host",
+        "field": "cs-host"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-port",
+        "field": "cs-uri-port"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-path",
+        "field": "cs-uri-path"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-query",
+        "field": "cs-uri-query"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs_User-Agent",
+        "field": "cs(User-Agent)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "s-ip",
+        "field": "s-ip"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-bytes",
+        "field": "sc-bytes"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-bytes",
+        "field": "cs-bytes"
+       }
+      ]
+     },
+     {
+      "name": "tcp_hit",
+      "when": [
+       {
+        "field": "s-action",
+        "equals": "TCP_HIT"
+       }
+      ],
+      "fields": [
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Software",
+        "field": "#Software"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Version",
+        "field": "#Version"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Start-Date",
+        "field": "#Start-Date"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Date",
+        "field": "#Date"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Remark",
+        "field": "#Remark"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "time-taken",
+        "field": "time-taken"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "c-ip",
+        "field": "c-ip"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-username",
+        "field": "cs-username"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-auth-group",
+        "field": "cs-auth-group"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "x-exception-id",
+        "field": "x-exception-id"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-filter-result",
+        "field": "sc-filter-result"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-categories",
+        "field": "cs-categories"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs_Referer",
+        "field": "cs(Referer)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-status",
+        "field": "sc-status"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-method",
+        "field": "cs-method"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "rs_Content-Type",
+        "field": "rs(Content-Type)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-scheme",
+        "field": "cs-uri-scheme"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-host",
+        "field": "cs-host"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-port",
+        "field": "cs-uri-port"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-path",
+        "field": "cs-uri-path"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-query",
+        "field": "cs-uri-query"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs_User-Agent",
+        "field": "cs(User-Agent)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "s-ip",
+        "field": "s-ip"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-bytes",
+        "field": "sc-bytes"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-bytes",
+        "field": "cs-bytes"
+       }
+      ]
+     },
+     {
+      "name": "tcp_denied",
+      "when": [
+       {
+        "field": "s-action",
+        "equals": "TCP_DENIED"
+       }
+      ],
+      "fields": [
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Software",
+        "field": "#Software"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Version",
+        "field": "#Version"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Start-Date",
+        "field": "#Start-Date"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Date",
+        "field": "#Date"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Remark",
+        "field": "#Remark"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "time-taken",
+        "field": "time-taken"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "c-ip",
+        "field": "c-ip"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-username",
+        "field": "cs-username"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-auth-group",
+        "field": "cs-auth-group"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "x-exception-id",
+        "field": "x-exception-id"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-filter-result",
+        "field": "sc-filter-result"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-categories",
+        "field": "cs-categories"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs_Referer",
+        "field": "cs(Referer)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-status",
+        "field": "sc-status"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-method",
+        "field": "cs-method"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "rs_Content-Type",
+        "field": "rs(Content-Type)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-scheme",
+        "field": "cs-uri-scheme"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-host",
+        "field": "cs-host"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-port",
+        "field": "cs-uri-port"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-path",
+        "field": "cs-uri-path"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-uri-query",
+        "field": "cs-uri-query"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs_User-Agent",
+        "field": "cs(User-Agent)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "s-ip",
+        "field": "s-ip"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-bytes",
+        "field": "sc-bytes"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-bytes",
+        "field": "cs-bytes"
+       }
+      ]
+     },
+     {
+      "name": "other",
+      "fields": [
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Software",
+        "field": "#Software"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Version",
+        "field": "#Version"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Start-Date",
+        "field": "#Start-Date"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Date",
+        "field": "#Date"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "#Remark",
+        "field": "#Remark"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "time-taken",
+        "field": "time-taken"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "c-ip",
+        "field": "c-ip"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-username",
+        "field": "cs-username"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-auth-group",
+        "field": "cs-auth-group"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "x-exception-id",
+        "field": "x-exception-id"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-filter-result",
+        "field": "sc-filter-result"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs-categories",
+        "field": "cs-categories"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "cs_Referer",
+        "field": "cs(Referer)"
+       },
+       {
+        "path": "EventDetail/Unknown/Data",
+        "data_name": "sc-status",
+        "field": "sc-status"
        },
        {
         "path": "EventDetail/Unknown/Data",
@@ -10980,13 +11383,17 @@
    },
    "format": "delimited",
    "records": 144,
-   "kinds": [],
+   "kinds": [
+    "TCP_NC_MISS",
+    "TCP_HIT",
+    "TCP_DENIED"
+   ],
    "notes": [
     "'date' and 'time' are joined for EventTime/TimeCreated. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: '#Start-Date' (a time its name says nothing of, in 100% of records, yyyy-MM-dd HH:mm:ss); '#Date' (a time its name says nothing of, in 100% of records, yyyy-MM-dd HH:mm:ss); 'date' (may be the event's time or something else's (a creation, a period's start or end): check, in 100% of records, yyyy-MM-dd). EventTime/TimeCreated reads 'date', 'time'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft doesn't keep it.",
-    "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
+    "One rule per value of 's-action' (TCP_NC_MISS, TCP_HIT, TCP_DENIED): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue."
    ],
    "unmapped_fields": [
@@ -11004,7 +11411,6 @@
     "cs-categories",
     "cs(Referer)",
     "sc-status",
-    "s-action",
     "cs-method",
     "rs(Content-Type)",
     "cs-uri-scheme",
@@ -14361,16 +14767,139 @@
      {
       "path": "EventSource/Generator",
       "value": "45_jsonl_gelf"
+     },
+     {
+      "path": "EventDetail/TypeId",
+      "field": "_action"
      }
     ],
     "events": [
      {
-      "name": "other",
+      "name": "alert",
+      "when": [
+       {
+        "field": "_action",
+        "equals": "disk_alert"
+       }
+      ],
       "fields": [
        {
-        "path": "EventDetail/TypeId",
-        "value": "Other"
+        "path": "EventDetail/Alert/Type",
+        "field": "_action",
+        "map": {
+         "disk_alert": "Other"
+        }
        },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "version",
+        "field": "version"
+       },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "short_message",
+        "field": "short_message"
+       },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "level",
+        "field": "level"
+       },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "disk",
+        "field": "_disk"
+       },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "pct",
+        "field": "_pct"
+       }
+      ]
+     },
+     {
+      "name": "login",
+      "when": [
+       {
+        "field": "_action",
+        "equals": "login"
+       }
+      ],
+      "fields": [
+       {
+        "path": "EventDetail/Authenticate/Action",
+        "value": "Logon"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "version",
+        "field": "version"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "short_message",
+        "field": "short_message"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "level",
+        "field": "level"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "user",
+        "field": "_user"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "src_ip",
+        "field": "_src_ip"
+       }
+      ]
+     },
+     {
+      "name": "logout",
+      "when": [
+       {
+        "field": "_action",
+        "equals": "logout"
+       }
+      ],
+      "fields": [
+       {
+        "path": "EventDetail/Authenticate/Action",
+        "value": "Logoff"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "version",
+        "field": "version"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "short_message",
+        "field": "short_message"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "full_message",
+        "field": "full_message"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "level",
+        "field": "level"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "user",
+        "field": "_user"
+       }
+      ]
+     },
+     {
+      "name": "other",
+      "fields": [
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "version",
@@ -14398,11 +14927,6 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "action",
-        "field": "_action"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "disk",
         "field": "_disk"
        },
@@ -14425,12 +14949,17 @@
    "splitter": null,
    "format": "json lines",
    "records": 6,
-   "kinds": [],
+   "kinds": [
+    "disk_alert",
+    "login",
+    "logout"
+   ],
    "notes": [
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
-    "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
+    "Drafted from the sample's values (check them): disk_alert: Alert for _action disk_alert.",
+    "One rule per value of '_action' (disk_alert, login, logout), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue.",
-    "Data Names are written without leading underscores, as Stroom's Elasticsearch indexing drops any key starting with _: '_user' -> 'user', '_action' -> 'action', '_disk' -> 'disk', '_pct' -> 'pct', '_src_ip' -> 'src_ip' (a name of underscores only is 'unnamed'; one made the same as another Data's of its element is numbered _2, _3). Search and map them by the new names."
+    "Data Names are written without leading underscores, as Stroom's Elasticsearch indexing drops any key starting with _: '_disk' -> 'disk', '_pct' -> 'pct', '_user' -> 'user', '_src_ip' -> 'src_ip' (a name of underscores only is 'unnamed'; one made the same as another Data's of its element is numbered _2, _3). Search and map them by the new names."
    ],
    "unmapped_fields": [
     "version",
@@ -14438,7 +14967,6 @@
     "full_message",
     "level",
     "_user",
-    "_action",
     "_disk",
     "_pct",
     "_src_ip"
@@ -14490,16 +15018,139 @@
      {
       "path": "EventSource/Generator",
       "value": "45_jsonl_gelf"
+     },
+     {
+      "path": "EventDetail/TypeId",
+      "field": "_action"
      }
     ],
     "events": [
      {
-      "name": "other",
+      "name": "alert",
+      "when": [
+       {
+        "field": "_action",
+        "equals": "disk_alert"
+       }
+      ],
       "fields": [
        {
-        "path": "EventDetail/TypeId",
-        "value": "Other"
+        "path": "EventDetail/Alert/Type",
+        "field": "_action",
+        "map": {
+         "disk_alert": "Other"
+        }
        },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "version",
+        "field": "version"
+       },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "short_message",
+        "field": "short_message"
+       },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "level",
+        "field": "level"
+       },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "disk",
+        "field": "_disk"
+       },
+       {
+        "path": "EventDetail/Alert/Data",
+        "data_name": "pct",
+        "field": "_pct"
+       }
+      ]
+     },
+     {
+      "name": "login",
+      "when": [
+       {
+        "field": "_action",
+        "equals": "login"
+       }
+      ],
+      "fields": [
+       {
+        "path": "EventDetail/Authenticate/Action",
+        "value": "Logon"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "version",
+        "field": "version"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "short_message",
+        "field": "short_message"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "level",
+        "field": "level"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "user",
+        "field": "_user"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "src_ip",
+        "field": "_src_ip"
+       }
+      ]
+     },
+     {
+      "name": "logout",
+      "when": [
+       {
+        "field": "_action",
+        "equals": "logout"
+       }
+      ],
+      "fields": [
+       {
+        "path": "EventDetail/Authenticate/Action",
+        "value": "Logoff"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "version",
+        "field": "version"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "short_message",
+        "field": "short_message"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "full_message",
+        "field": "full_message"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "level",
+        "field": "level"
+       },
+       {
+        "path": "EventDetail/Authenticate/Data",
+        "data_name": "user",
+        "field": "_user"
+       }
+      ]
+     },
+     {
+      "name": "other",
+      "fields": [
        {
         "path": "EventDetail/Unknown/Data",
         "data_name": "version",
@@ -14527,11 +15178,6 @@
        },
        {
         "path": "EventDetail/Unknown/Data",
-        "data_name": "action",
-        "field": "_action"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
         "data_name": "disk",
         "field": "_disk"
        },
@@ -14554,12 +15200,17 @@
    "splitter": null,
    "format": "json lines",
    "records": 150,
-   "kinds": [],
+   "kinds": [
+    "disk_alert",
+    "login",
+    "logout"
+   ],
    "notes": [
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
-    "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
+    "Drafted from the sample's values (check them): disk_alert: Alert for _action disk_alert.",
+    "One rule per value of '_action' (disk_alert, login, logout), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
     "No catalogue of event types yet: these rules are the draft's own guesses from the sample's values, a draft to be catalogued. Catalogue the event types (catalogue_event_types) and draft again before building: the translation follows the catalogue.",
-    "Data Names are written without leading underscores, as Stroom's Elasticsearch indexing drops any key starting with _: '_user' -> 'user', '_action' -> 'action', '_disk' -> 'disk', '_pct' -> 'pct', '_src_ip' -> 'src_ip' (a name of underscores only is 'unnamed'; one made the same as another Data's of its element is numbered _2, _3). Search and map them by the new names."
+    "Data Names are written without leading underscores, as Stroom's Elasticsearch indexing drops any key starting with _: '_disk' -> 'disk', '_pct' -> 'pct', '_user' -> 'user', '_src_ip' -> 'src_ip' (a name of underscores only is 'unnamed'; one made the same as another Data's of its element is numbered _2, _3). Search and map them by the new names."
    ],
    "unmapped_fields": [
     "version",
@@ -14567,7 +15218,6 @@
     "full_message",
     "level",
     "_user",
-    "_action",
     "_disk",
     "_pct",
     "_src_ip"

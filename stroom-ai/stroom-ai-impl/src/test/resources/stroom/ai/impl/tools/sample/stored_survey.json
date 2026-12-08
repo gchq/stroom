@@ -344,8 +344,8 @@
   "split_format": "json array",
   "split_records": 3,
   "shapes": {
-   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action=LOGIN": 2,
-   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action=LOGOUT": 1
+   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action,result,src,user | action=LOGIN": 2,
+   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action,result,src,user | action=LOGOUT": 1
   }
  },
  "eval:14_csv_two_files_variants:0": {
@@ -603,39 +603,39 @@
   "split_format": "xml fragments",
   "split_records": 33,
   "shapes": {
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Create, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Move, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Permissions Changed, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Grant, Event=Permission": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Revoke, Event=Permission": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Access Denied, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Checkin, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Checkout, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Copy Password, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Create, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Delete, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Edit, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Export, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Heartbeat Failed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Launch, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Change Failed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Changed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Displayed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Restore, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=View, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=End, Event=Session": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Recording Viewed, Event=Session": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Start, Event=Session": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Audit Export, Event=System": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Configuration Changed, Event=System": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Discovery Completed, Event=System": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Account Locked, Event=User": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Login, Event=User": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Login Failed, Event=User": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Logout, Event=User": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=MFA Challenge, Event=User": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Reset, Event=User": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Role Changed, Event=User": 1
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Folder Id,Item Id,Parent Folder,Target Folder,User | Action=Create, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Folder,Folder Id,Item Id,Parent Folder,Target Folder,Ticket,User | Action=Move, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Folder Id,Inheritance,Item Id,Parent Folder,Permission,Principal,Target Folder,User | Action=Permissions Changed, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Permission,Principal,Scope,Secret,Secret Id,User | Action=Grant, Event=Permission": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Item Id,Permission,Principal,Scope,Secret,Secret Id,User | Action=Revoke, Event=Permission": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Effective Permission,Event,Folder,Item Id,Required Permission,Secret,Secret Id,Source IP,User | Action=Access Denied, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Checked Out By,Checkout Id,Event,Expiration,Folder,Item Id,Reason,Secret,Secret Id,Server Node,User | Action=Checkin, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Checkout Id,Correlation Id,Event,Expiration,Folder,Item Id,Reason,Secret,Secret Id,User | Action=Checkout, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Correlation Id,Event,Folder,Item Id,Secret,Secret Id,Source IP,User | Action=Copy Password, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Create, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Delete, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Changed Fields,Correlation Id,Event,Folder,Item Id,Reason,Secret,Secret Id,User | Action=Edit, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Event,Export Format,Folder,Item Id,Record Count,Secret,Secret Id,Source IP,User | Action=Export, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Duration Ms,Error,Event,Folder,Item Id,RPC Account,Retry Count,Secret,Secret Id,Target,User | Action=Heartbeat Failed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Item Id,Launcher,Secret,Secret Id,Session Id,Target Host,User | Action=Launch, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Duration Ms,Error,Event,Folder,Item Id,RPC Account,Retry Count,Secret,Secret Id,Server Node,Target,User | Action=Password Change Failed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Change Method,Duration Ms,Event,Folder,Item Id,RPC Account,Result,Secret,Secret Id,Target,User | Action=Password Changed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Correlation Id,Event,Folder,Item Id,Secret,Secret Id,Server Node,Source IP,User | Action=Password Displayed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Details,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Restore, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Event,Folder,Item Id,Secret,Secret Id,Source IP,User | Action=View, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Duration Seconds,Event,Item Id,Protocol,Session Id,Source IP,Target Host,Termination Reason,User | Action=End, Event=Session": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Protocol,Reason,Recording Id,Session Id,Source IP,Target Host,User | Action=Recording Viewed, Event=Session": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Item Id,Protocol,Session Id,Source IP,Target Host,User | Action=Start, Event=Session": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Component,Correlation Id,Event,Format,Item Id,Job Id,Records,Result,User | Action=Audit Export, Event=System": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Component,Event,Item Id,Job Id,New Value,Old Value,Result,Setting,User | Action=Configuration Changed, Event=System": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Component,Event,Item Id,Job Id,Result,User | Action=Discovery Completed, Event=System": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,Authentication,By User,Client,Correlation Id,Event,Failed Attempts,Item Id,Lockout Duration,Session Id,Source IP,User | Action=Account Locked, Event=User": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,Authentication,By User,Client,Correlation Id,Details,Event,Item Id,Server Node,Session Id,Source IP,Ticket,User | Action=Login, Event=User": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,Attempt,Authentication,By User,Client,Event,Failure Reason,Item Id,Session Id,Source IP,User | Action=Login Failed, Event=User": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Duration,Event,Item Id,Session Id,Source IP,User | Action=Logout, Event=User": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,Authentication,By User,Client,Event,Item Id,MFA Method,Result,Session Id,Source IP,User | Action=MFA Challenge, Event=User": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Require Change At Login,Reset Type,Target User,User | Action=Password Reset, Event=User": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Item Id,New Role,Old Role,Request Id,Target User,User | Action=Role Changed, Event=User": 1
   }
  },
  "extra:bluecoat": {
@@ -861,8 +861,8 @@
   "split_format": "json array",
   "split_records": 4,
   "shapes": {
-   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:type=LOGIN": 1,
-   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:type=LOGIN_ERROR": 1,
+   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:realmId,type,userId | type=LOGIN": 1,
+   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:error,type | type=LOGIN_ERROR": 1,
    "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.infinispan.CLUSTER": 2
   }
  },
@@ -885,9 +885,9 @@
   "split_format": "xml fragments",
   "split_records": 3,
   "shapes": {
-   "fields:Data,EventID | EventID=1000 > Data: kv:Action=Login, Event=User": 1,
-   "fields:Data,EventID | EventID=1000 > Data: kv:Action=Login Failed, Event=User": 1,
-   "fields:Data,EventID | EventID=1000 > Data: kv:Action=View, Event=Secret": 1
+   "fields:Data,EventID | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Source IP,User | Action=Login, Event=User": 1,
+   "fields:Data,EventID | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Source IP,User | Action=Login Failed, Event=User": 1,
+   "fields:Data,EventID | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Source IP,User | Action=View, Event=Secret": 1
   }
  },
  "extra:cef_kinds": {
@@ -909,7 +909,7 @@
   "split_format": "json array",
   "split_records": 135,
   "shapes": {
-   "fields:body,hostname,timestamp > body: kv:action=deny, type=traffic": 135
+   "fields:body,hostname,timestamp > body: kv:action,dstport,eventtime,srcip,type | action=deny, type=traffic": 135
   }
  },
  "extra:nested_json": {
@@ -1824,7 +1824,7 @@
   "split_format": "json array",
   "split_records": 2,
   "shapes": {
-   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action=LOGIN": 2
+   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action,result,src,user | action=LOGIN": 2
   }
  },
  "eval:13_json_embedded_message:0:third:head": {
@@ -1833,7 +1833,7 @@
   "split_format": "json array",
   "split_records": 1,
   "shapes": {
-   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action=LOGIN": 1
+   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action,result,src,user | action=LOGIN": 1
   }
  },
  "eval:13_json_embedded_message:0:most:head": {
@@ -1842,7 +1842,7 @@
   "split_format": "json array",
   "split_records": 2,
   "shapes": {
-   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action=LOGIN": 2
+   "fields:host,payload,received > payload: json:level,msg,ts > msg: kv:action,result,src,user | action=LOGIN": 2
   }
  },
  "eval:14_csv_two_files_variants:0:head": {
@@ -2476,27 +2476,27 @@
   "split_format": "xml fragments",
   "split_records": 21,
   "shapes": {
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Create, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Move, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Permissions Changed, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Grant, Event=Permission": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Revoke, Event=Permission": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Access Denied, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Checkin, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Checkout, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Copy Password, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Create, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Delete, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Edit, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Export, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Heartbeat Failed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Launch, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Change Failed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Changed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Displayed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Restore, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=View, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=End, Event=Session": 1
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Folder Id,Item Id,Parent Folder,Target Folder,User | Action=Create, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Folder,Folder Id,Item Id,Parent Folder,Target Folder,Ticket,User | Action=Move, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Folder Id,Inheritance,Item Id,Parent Folder,Permission,Principal,Target Folder,User | Action=Permissions Changed, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Permission,Principal,Scope,Secret,Secret Id,User | Action=Grant, Event=Permission": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Item Id,Permission,Principal,Scope,Secret,Secret Id,User | Action=Revoke, Event=Permission": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Effective Permission,Event,Folder,Item Id,Required Permission,Secret,Secret Id,Source IP,User | Action=Access Denied, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Checked Out By,Checkout Id,Event,Expiration,Folder,Item Id,Reason,Secret,Secret Id,Server Node,User | Action=Checkin, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Checkout Id,Correlation Id,Event,Expiration,Folder,Item Id,Reason,Secret,Secret Id,User | Action=Checkout, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Correlation Id,Event,Folder,Item Id,Secret,Secret Id,Source IP,User | Action=Copy Password, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Create, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Delete, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Changed Fields,Correlation Id,Event,Folder,Item Id,Reason,Secret,Secret Id,User | Action=Edit, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Event,Export Format,Folder,Item Id,Record Count,Secret,Secret Id,Source IP,User | Action=Export, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Duration Ms,Error,Event,Folder,Item Id,RPC Account,Retry Count,Secret,Secret Id,Target,User | Action=Heartbeat Failed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Item Id,Launcher,Secret,Secret Id,Session Id,Target Host,User | Action=Launch, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Duration Ms,Error,Event,Folder,Item Id,RPC Account,Retry Count,Secret,Secret Id,Server Node,Target,User | Action=Password Change Failed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Change Method,Duration Ms,Event,Folder,Item Id,RPC Account,Result,Secret,Secret Id,Target,User | Action=Password Changed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Correlation Id,Event,Folder,Item Id,Secret,Secret Id,Server Node,Source IP,User | Action=Password Displayed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Details,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Restore, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Event,Folder,Item Id,Secret,Secret Id,Source IP,User | Action=View, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Duration Seconds,Event,Item Id,Protocol,Session Id,Source IP,Target Host,Termination Reason,User | Action=End, Event=Session": 1
   }
  },
  "eval:35_xml_fragments_secretserver_messages:0:third:head": {
@@ -2505,16 +2505,16 @@
   "split_format": "xml fragments",
   "split_records": 10,
   "shapes": {
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Create, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Move, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Permissions Changed, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Grant, Event=Permission": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Revoke, Event=Permission": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Access Denied, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Checkin, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Checkout, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Copy Password, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Create, Event=Secret": 1
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Folder Id,Item Id,Parent Folder,Target Folder,User | Action=Create, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Folder,Folder Id,Item Id,Parent Folder,Target Folder,Ticket,User | Action=Move, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Folder Id,Inheritance,Item Id,Parent Folder,Permission,Principal,Target Folder,User | Action=Permissions Changed, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Permission,Principal,Scope,Secret,Secret Id,User | Action=Grant, Event=Permission": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Item Id,Permission,Principal,Scope,Secret,Secret Id,User | Action=Revoke, Event=Permission": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Effective Permission,Event,Folder,Item Id,Required Permission,Secret,Secret Id,Source IP,User | Action=Access Denied, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Checked Out By,Checkout Id,Event,Expiration,Folder,Item Id,Reason,Secret,Secret Id,Server Node,User | Action=Checkin, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Checkout Id,Correlation Id,Event,Expiration,Folder,Item Id,Reason,Secret,Secret Id,User | Action=Checkout, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Correlation Id,Event,Folder,Item Id,Secret,Secret Id,Source IP,User | Action=Copy Password, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Create, Event=Secret": 1
   }
  },
  "eval:35_xml_fragments_secretserver_messages:0:most:head": {
@@ -2523,35 +2523,35 @@
   "split_format": "xml fragments",
   "split_records": 29,
   "shapes": {
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Create, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Move, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Permissions Changed, Event=Folder": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Grant, Event=Permission": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Revoke, Event=Permission": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Access Denied, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Checkin, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Checkout, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Copy Password, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Create, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Delete, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Edit, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Export, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Heartbeat Failed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Launch, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Change Failed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Changed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Password Displayed, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Restore, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=View, Event=Secret": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=End, Event=Session": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Recording Viewed, Event=Session": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Start, Event=Session": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Audit Export, Event=System": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Configuration Changed, Event=System": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Discovery Completed, Event=System": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Account Locked, Event=User": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Login, Event=User": 1,
-   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action=Login Failed, Event=User": 1
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Folder Id,Item Id,Parent Folder,Target Folder,User | Action=Create, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Folder,Folder Id,Item Id,Parent Folder,Target Folder,Ticket,User | Action=Move, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Folder Id,Inheritance,Item Id,Parent Folder,Permission,Principal,Target Folder,User | Action=Permissions Changed, Event=Folder": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Permission,Principal,Scope,Secret,Secret Id,User | Action=Grant, Event=Permission": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Item Id,Permission,Principal,Scope,Secret,Secret Id,User | Action=Revoke, Event=Permission": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Effective Permission,Event,Folder,Item Id,Required Permission,Secret,Secret Id,Source IP,User | Action=Access Denied, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Checked Out By,Checkout Id,Event,Expiration,Folder,Item Id,Reason,Secret,Secret Id,Server Node,User | Action=Checkin, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Checkout Id,Correlation Id,Event,Expiration,Folder,Item Id,Reason,Secret,Secret Id,User | Action=Checkout, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Correlation Id,Event,Folder,Item Id,Secret,Secret Id,Source IP,User | Action=Copy Password, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Create, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Delete, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Changed Fields,Correlation Id,Event,Folder,Item Id,Reason,Secret,Secret Id,User | Action=Edit, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Event,Export Format,Folder,Item Id,Record Count,Secret,Secret Id,Source IP,User | Action=Export, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Duration Ms,Error,Event,Folder,Item Id,RPC Account,Retry Count,Secret,Secret Id,Target,User | Action=Heartbeat Failed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Folder,Item Id,Launcher,Secret,Secret Id,Session Id,Target Host,User | Action=Launch, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Duration Ms,Error,Event,Folder,Item Id,RPC Account,Retry Count,Secret,Secret Id,Server Node,Target,User | Action=Password Change Failed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Change Method,Duration Ms,Event,Folder,Item Id,RPC Account,Result,Secret,Secret Id,Target,User | Action=Password Changed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Correlation Id,Event,Folder,Item Id,Secret,Secret Id,Server Node,Source IP,User | Action=Password Displayed, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Details,Event,Folder,Item Id,Reason,Secret,Secret Id,Template,User | Action=Restore, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Access Method,Action,By User,Event,Folder,Item Id,Secret,Secret Id,Source IP,User | Action=View, Event=Secret": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Duration Seconds,Event,Item Id,Protocol,Session Id,Source IP,Target Host,Termination Reason,User | Action=End, Event=Session": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Protocol,Reason,Recording Id,Session Id,Source IP,Target Host,User | Action=Recording Viewed, Event=Session": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Correlation Id,Event,Item Id,Protocol,Session Id,Source IP,Target Host,User | Action=Start, Event=Session": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Component,Correlation Id,Event,Format,Item Id,Job Id,Records,Result,User | Action=Audit Export, Event=System": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Component,Event,Item Id,Job Id,New Value,Old Value,Result,Setting,User | Action=Configuration Changed, Event=System": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,By User,Component,Event,Item Id,Job Id,Result,User | Action=Discovery Completed, Event=System": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,Authentication,By User,Client,Correlation Id,Event,Failed Attempts,Item Id,Lockout Duration,Session Id,Source IP,User | Action=Account Locked, Event=User": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,Authentication,By User,Client,Correlation Id,Details,Event,Item Id,Server Node,Session Id,Source IP,Ticket,User | Action=Login, Event=User": 1,
+   "fields:Channel,Computer,Data,EventID,EventRecordID,Keywords,Level,Opcode,Provider@Name,Task,TimeCreated@SystemTime | EventID=1000 > Data: kv:Action,Attempt,Authentication,By User,Client,Event,Failure Reason,Item Id,Session Id,Source IP,User | Action=Login Failed, Event=User": 1
   }
  },
  "extra:bluecoat:head": {
@@ -3000,8 +3000,8 @@
   "split_format": "json array",
   "split_records": 2,
   "shapes": {
-   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:type=LOGIN": 1,
-   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:type=LOGIN_ERROR": 1
+   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:realmId,type,userId | type=LOGIN": 1,
+   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:error,type | type=LOGIN_ERROR": 1
   }
  },
  "extra:keycloak:third:head": {
@@ -3010,7 +3010,7 @@
   "split_format": "json array",
   "split_records": 1,
   "shapes": {
-   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:type=LOGIN": 1
+   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:realmId,type,userId | type=LOGIN": 1
   }
  },
  "extra:keycloak:most:head": {
@@ -3019,8 +3019,8 @@
   "split_format": "json array",
   "split_records": 3,
   "shapes": {
-   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:type=LOGIN": 1,
-   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:type=LOGIN_ERROR": 1,
+   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:realmId,type,userId | type=LOGIN": 1,
+   "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.keycloak.events > message: kv:error,type | type=LOGIN_ERROR": 1,
    "fields:body,facility,hostname,timestamp > body: json:level,loggerName,message,timestamp | loggerName=org.infinispan.CLUSTER": 1
   }
  },
@@ -3059,7 +3059,7 @@
   "split_records": 2,
   "shapes": {
    "fields:EventID | EventID=1000": 1,
-   "fields:Data > Data: kv:Action=Login, Event=User": 1
+   "fields:Data > Data: kv:Action,By User,Event,Item Id,Source IP,User | Action=Login, Event=User": 1
   }
  },
  "extra:secret_server:third:head": {
@@ -3069,7 +3069,7 @@
   "split_records": 2,
   "shapes": {
    "fields:EventID | EventID=1000": 1,
-   "fields:Data > Data: kv:Action=Login, Event=User": 1
+   "fields:Data > Data: kv:Action,By User,Event,Item Id,Source IP,User | Action=Login, Event=User": 1
   }
  },
  "extra:secret_server:most:head": {
@@ -3078,8 +3078,8 @@
   "split_format": "xml fragments",
   "split_records": 2,
   "shapes": {
-   "fields:Data,EventID | EventID=1000 > Data: kv:Action=Login, Event=User": 1,
-   "fields:Data,EventID | EventID=1000 > Data: kv:Action=Login Failed, Event=User": 1
+   "fields:Data,EventID | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Source IP,User | Action=Login, Event=User": 1,
+   "fields:Data,EventID | EventID=1000 > Data: kv:Action,By User,Event,Item Id,Source IP,User | Action=Login Failed, Event=User": 1
   }
  },
  "extra:cef_kinds:head": {
@@ -3121,7 +3121,7 @@
   "split_format": "json array",
   "split_records": 90,
   "shapes": {
-   "fields:body,hostname,timestamp > body: kv:action=deny, type=traffic": 90
+   "fields:body,hostname,timestamp > body: kv:action,dstport,eventtime,srcip,type | action=deny, type=traffic": 90
   }
  },
  "extra:big_array:third:head": {
@@ -3130,7 +3130,7 @@
   "split_format": "json array",
   "split_records": 45,
   "shapes": {
-   "fields:body,hostname,timestamp > body: kv:action=deny, type=traffic": 45
+   "fields:body,hostname,timestamp > body: kv:action,dstport,eventtime,srcip,type | action=deny, type=traffic": 45
   }
  },
  "extra:big_array:most:head": {
@@ -3139,7 +3139,7 @@
   "split_format": "json array",
   "split_records": 122,
   "shapes": {
-   "fields:body,hostname,timestamp > body: kv:action=deny, type=traffic": 122
+   "fields:body,hostname,timestamp > body: kv:action,dstport,eventtime,srcip,type | action=deny, type=traffic": 122
   }
  },
  "extra:nested_json:head": {
