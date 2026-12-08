@@ -32,7 +32,7 @@
       <xsl:if test="$time">
         <EventTime>
           <TimeCreated>
-            <xsl:value-of select="stroom:format-date(replace($time[1], '^\s+|\s+$', ''), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
+            <xsl:value-of select="stroom:format-date((let $v := $time[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ssX')"/>
           </TimeCreated>
         </EventTime>
       </xsl:if>

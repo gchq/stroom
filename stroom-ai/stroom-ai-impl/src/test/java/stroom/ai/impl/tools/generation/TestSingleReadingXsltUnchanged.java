@@ -35,8 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// 2026-11-18 takes a text holding a document type declaration as no XML, as the tools do; and for the value read,
 /// which since 2026-11-18 is stripped of control characters before white space, as the tools strip it; for held
 /// pairs, which since 2026-12-02 are told and read by the pair scanner's regexes, as the tools read them; for held
-/// pairs joined by `&`, whose values since 2026-12-03 stop at the next `&key=`, as the scanner reads them; and for
-/// held pairs, which since 2026-12-08 are read in one pass by the function a mapping's pairs entries use).
+/// pairs joined by `&`, whose values since 2026-12-03 stop at the next `&key=`, as the scanner reads them; for held
+/// pairs, which since 2026-12-08 are read in one pass by the function a mapping's pairs entries use; and for white
+/// space trimmed round a value, which since 2026-12-08 is read once, not by `replace(v, '^…+|…+$', '')`).
 class TestSingleReadingXsltUnchanged extends XsltRuns {
 
     private static final String COMMON_HREF = "uuid='c0000000-0000-0000-0000-000000000001', name='Held common'";

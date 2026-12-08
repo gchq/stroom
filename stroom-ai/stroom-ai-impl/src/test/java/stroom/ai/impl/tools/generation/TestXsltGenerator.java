@@ -272,7 +272,7 @@ class TestXsltGenerator extends XsltRuns {
                  "timezone": "UTC"}"""));
         common.addAll(BASE.subList(1, BASE.size()));
         assertThat(generate(mapping(with("common", common))).xslt())
-                .contains("stroom:format-date(replace((data[@name='time']/@value)[1], '^\\s+|\\s+$', ''), "
+                .contains("stroom:format-date(" + XPathText.trimmedText("(data[@name='time']/@value)[1]") + ", "
                           + "'yyyy-MM-dd''T''HH:mm:ss', 'UTC')");
         final List<Map<String, Object>> epoch = new ArrayList<>();
         epoch.add(json("{\"path\": \"EventTime/TimeCreated\", \"field\": \"time\", \"time_format\": \"epoch_s\"}"));
@@ -298,7 +298,8 @@ class TestXsltGenerator extends XsltRuns {
                  "timezone": "UTC"}"""));
         common.addAll(BASE.subList(1, BASE.size()));
         final String xslt = generate(mapping(with("common", common))).xslt();
-        assertThat(xslt).contains("stroom:format-date(replace((data[@name='time']/@value)[1], '^\\s+|\\s+$', ''), "
+        assertThat(xslt).contains("stroom:format-date(" + XPathText.trimmedText("(data[@name='time']/@value)[1]")
+                                  + ", "
                                   + "'yyyy-MM-dd HH:mm:ss.SSSSSS', 'UTC')")
                 .doesNotContain("mcp:time-ms");
     }
@@ -905,7 +906,7 @@ class TestXsltGenerator extends XsltRuns {
         assertThat(functions).hasSize(1);
         assertThat(functions.getFirst().get("name")).isEqualTo("mcp:parseTime");
         assertThat(functions.getFirst().childElements(XSL, "sequence").getFirst().get("select"))
-                .isEqualTo("stroom:format-date(replace($value, '^\\s+|\\s+$', ''), 'dd/MM/yyyy HH:mm:ss', "
+                .isEqualTo("stroom:format-date(" + XPathText.trimmedText("$value") + ", 'dd/MM/yyyy HH:mm:ss', "
                            + "'+10:00')");
         assertThat(count(result.xslt(), "mcp:parseTime(")).isEqualTo(2);
         assertThat(sheet.get("exclude-result-prefixes").split(" ")).contains("mcp");

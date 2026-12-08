@@ -442,7 +442,7 @@ final class MappingRebuild {
             final Set<String> separators = new HashSet<>();
             for (final Map.Entry<String, String> list : group.lists().entrySet()) {
                 final XPathNode node = XsltReader.parseOrNull(list.getValue(), reading.parser());
-                final XPathMatch pieces = unify("pieces", node);
+                final XPathMatch pieces = pieces(node);
                 final SourceField field = pieces != null
                         ? sourceField(pieces.expr(1), outer, false)
                         : sourceField(members(node), outer, false);
@@ -490,7 +490,7 @@ final class MappingRebuild {
                     : ""));
         } else {
             final XPathNode node = XsltReader.parseOrNull(group.items(), reading.parser());
-            final XPathMatch pieces = unify("pieces", node);
+            final XPathMatch pieces = pieces(node);
             final SourceField field = pieces != null
                     ? sourceField(pieces.expr(1), outer, false)
                     : sourceField(members(node), outer, true);
@@ -567,6 +567,14 @@ final class MappingRebuild {
         return json != null
                 ? json.expr(1)
                 : node;
+    }
+
+    // A split's pieces, as the generator writes them, or as it wrote them before 2026-12-08 (trimmed by replace()).
+    private static XPathMatch pieces(final XPathNode node) {
+        final XPathMatch now = unify("pieces", node);
+        return now != null
+                ? now
+                : unify("pieces, " + ReadShapes.REPLACE_TRIMMED, node);
     }
 
     private static XPathMatch unify(final String shape, final XPathNode node) {

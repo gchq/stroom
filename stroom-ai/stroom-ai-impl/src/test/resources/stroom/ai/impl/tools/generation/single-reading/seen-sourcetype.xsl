@@ -93,12 +93,12 @@
   <xsl:function name="mcp:source_type_value" as="xs:string">
     <!-- A record's sourcetype as the tools read it: stripped (controls, white space), and '' for none or a nil value -->
     <xsl:param name="record" as="element()"/>
-    <xsl:variable name="stripped" select="replace(replace(string(($record/*[@key='sourcetype'])[1]), '[\p{Cc}�-[\t\n\r]]', ''), '^[ \t\n\r]+|[ \t\n\r]+$', '')"/>
+    <xsl:variable name="stripped" select="(let $v := replace(string(($record/*[@key='sourcetype'])[1]), '[\p{Cc}�-[\t\n\r]]', '') return if (normalize-space($v) = '') then '' else replace($v, '^[ \t\n\r]*([^ \t\n\r](.*[^ \t\n\r])?)[ \t\n\r]*$', '$1', 's'))"/>
     <xsl:sequence select="if (lower-case($stripped) = ('-', 'null', 'none', 'n/a')) then '' else $stripped"/>
   </xsl:function>
   <xsl:function name="mcp:seen_source_type" as="xs:boolean">
     <!-- True for a value of sourcetype seen when the feed was surveyed -->
     <xsl:param name="value" as="xs:string"/>
-    <xsl:sequence select="$value = ('com.x.Auth') or matches($value, '^/var/log/mail/') or (some $item in (for $part in tokenize($value, ';') return replace($part, '^[ \t\n\r]+|[ \t\n\r]+$', '')) satisfies $item = ('Directory Services'))"/>
+    <xsl:sequence select="$value = ('com.x.Auth') or matches($value, '^/var/log/mail/') or (some $item in (for $part in tokenize($value, ';') return (let $v := $part return if (normalize-space($v) = '') then '' else replace($v, '^[ \t\n\r]*([^ \t\n\r](.*[^ \t\n\r])?)[ \t\n\r]*$', '$1', 's'))) satisfies $item = ('Directory Services'))"/>
   </xsl:function>
 </xsl:stylesheet>

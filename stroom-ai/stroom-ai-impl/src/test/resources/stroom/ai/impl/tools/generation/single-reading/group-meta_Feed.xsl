@@ -94,7 +94,7 @@
       <xsl:when test="matches($value, '^/var/log/mail/')">
         <xsl:sequence select="'Mail'"/>
       </xsl:when>
-      <xsl:when test="some $item in (for $part in tokenize($value, ';') return replace($part, '^[ \t\n\r]+|[ \t\n\r]+$', '')) satisfies $item = 'Directory Services'">
+      <xsl:when test="some $item in (for $part in tokenize($value, ';') return (let $v := $part return if (normalize-space($v) = '') then '' else replace($v, '^[ \t\n\r]*([^ \t\n\r](.*[^ \t\n\r])?)[ \t\n\r]*$', '$1', 's'))) satisfies $item = 'Directory Services'">
         <xsl:sequence select="'Directory'"/>
       </xsl:when>
       <xsl:when test="$value = ''">
@@ -108,7 +108,7 @@
   <xsl:function name="mcp:held_all_source_type_value" as="xs:string">
     <!-- The part's meta attribute Feed as the tools read it: stripped (controls, white space), and '' for none or a nil
        value -->
-    <xsl:variable name="stripped" select="replace(replace(string(stroom:meta('Feed')), '[\p{Cc}�-[\t\n\r]]', ''), '^[ \t\n\r]+|[ \t\n\r]+$', '')"/>
+    <xsl:variable name="stripped" select="(let $v := replace(string(stroom:meta('Feed')), '[\p{Cc}�-[\t\n\r]]', '') return if (normalize-space($v) = '') then '' else replace($v, '^[ \t\n\r]*([^ \t\n\r](.*[^ \t\n\r])?)[ \t\n\r]*$', '$1', 's'))"/>
     <xsl:sequence select="if (lower-case($stripped) = ('-', 'null', 'none', 'n/a')) then '' else $stripped"/>
   </xsl:function>
 </xsl:stylesheet>

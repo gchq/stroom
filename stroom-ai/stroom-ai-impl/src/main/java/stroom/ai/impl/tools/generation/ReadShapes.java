@@ -28,6 +28,8 @@ import java.util.Map;
 /// apart (asked for by the user).
 public final class ReadShapes {
 
+    /// What ends the name of a shape as written before 2026-12-08, its value trimmed by replace().
+    static final String REPLACE_TRIMMED = "trimmed by replace";
     /// The parser of the shapes: the prefixes the generator binds.
     static final XPathTreeParser PARSER = XPathTreeParser.parserFor(Map.of("stroom", "stroom", "mcp",
             MappingFacts.MCP_NS, "fn", MappingFacts.FN, "map", MappingFacts.MAP_NS, "xs", MappingFacts.XS));
@@ -114,6 +116,17 @@ public final class ReadShapes {
             out.put(epoch.getKey() + ", untrimmed", shape("stroom:format-date(string(xs:integer(floor(xs:decimal("
                                                           + expr(1) + "[1]) " + epoch.getValue() + "))))"));
         }
+        // Before a value's white space was trimmed in one pass (2026-12-08): the same times and pieces trimmed by
+        // replace(), read from XSLTs saved then.
+        final String replaced = "replace(" + expr(1) + "[1], '^\\s+|\\s+$', '')";
+        out.put("time, " + REPLACE_TRIMMED, shape(XPathText.timeOfTrimmed(text(1), null, replaced)));
+        out.put("time, zone, " + REPLACE_TRIMMED, shape(XPathText.timeOfTrimmed(text(1), text(2), replaced)));
+        for (final String epoch : XPathText.EPOCH_FORMATS) {
+            out.put(epoch + ", " + REPLACE_TRIMMED, shape(XPathText.timeOfTrimmed(epoch, null, replaced)));
+        }
+        out.put("pieces, " + REPLACE_TRIMMED, shape("(" + expr(1) + ") ! tokenize(string(.), "
+                                                   + XPathText.literal(text(1))
+                                                   + ", 'q') ! replace(., '^\\s+|\\s+$', '')"));
         // A group's items (XsltGenerator): a split's pieces, a JSON array's members, a zip's positions.
         out.put("pieces", shape(XsltGenerator.pieces(expr(1), text(1))));
         out.put("json members", shape(XsltGenerator.jsonMembers(expr(1))));

@@ -24,6 +24,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -74,6 +76,33 @@ class TestXsltReaderGroups extends XsltRuns {
                             {"path": "Data", "data_name": "domain", "item": true, "transform": "domain"}]}"""));
 
         assertRoundTrip(mapping, SPLIT_RECORDS);
+    }
+
+    @Test
+    void anXsltTrimmedByReplaceAsSavedBeforeIsReadBackAlike() {
+        // Before 2026-12-08 a time's value and a split's pieces were trimmed by replace(v, '^\\s+|\\s+$', ''):
+        // XSLTs saved then read back as the generator's own.
+        final TranslationMapping mapping = sendMapping("data_splitter", entry("""
+                {"path": "EventDetail/Send/Destination/User", "for_each": {"split": "recipients", "on": ","},
+                 "as": "recipient", "fields": [{"path": "Id", "item": true}]}"""), entry("""
+                {"path": "EventDetail/Send/Data", "data_name": "sent", "field": "time",
+                 "time_format": "yyyy-MM-dd'T'HH:mm:ss", "timezone": "UTC"}"""), entry("""
+                {"path": "EventDetail/Send/Data", "data_name": "epoch", "field": "time", "time_format": "epoch_s"}"""));
+        final String code = codeOf(mapping);
+        final Matcher trim = Pattern.compile("\\(let \\$v := (.+?) return if \\(normalize-space\\(\\$v\\) = ''\\) "
+                                             + "then '' else replace\\(\\$v, '[^']*', '\\$1', 's'\\)\\)")
+                .matcher(code);
+        final String saved = trim.replaceAll(m -> Matcher.quoteReplacement("replace(" + m.group(1)
+                                                                           + ", '^\\s+|\\s+$', '')"));
+        assertThat(saved).contains("format-date(replace(", "decimal(replace(", "! replace(., '^\\s+|\\s+$', '')");
+
+        final RebuiltMapping before = XsltReader.rebuild(saved, null, null);
+        final RebuiltMapping now = XsltReader.rebuild(code, null, null);
+
+        assertThat(before.problems()).as("%s", before.summary()).isEmpty();
+        assertThat(groups(before.mapping())).isEqualTo(groups(mapping));
+        assertThat(normalise(codeOf(before.mapping()))).isEqualTo(normalise(codeOf(now.mapping())));
+        assertThat(events(saved, SPLIT_RECORDS)).isEqualTo(events(code, SPLIT_RECORDS));
     }
 
     @Test
@@ -447,7 +476,7 @@ class TestXsltReaderGroups extends XsltRuns {
                  "as": "recipient", "fields": [{"path": "Id", "item": true}]}"""));
         final String code = codeOf(mapping);
         final String items = "((data[@name='recipients']/@value) ! tokenize(string(.), ',', 'q') ! "
-                             + "replace(., '^\\s+|\\s+$', ''))[normalize-space(.)]";
+                             + XPathText.trimmedText(".") + ")[normalize-space(.)]";
         assertThat(code).contains("<xsl:for-each select=\"" + items + "\">");
         // Made distinct by hand: no group's items are.
         final String edited = code.replace("<xsl:for-each select=\"" + items + "\">",

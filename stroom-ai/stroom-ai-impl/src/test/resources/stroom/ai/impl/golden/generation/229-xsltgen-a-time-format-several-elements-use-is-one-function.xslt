@@ -81,7 +81,7 @@
           </xsl:if>
           <xsl:if test="$sid">
             <Data Name="stamp">
-              <xsl:attribute name="Value" select="stroom:format-date(string(xs:integer(floor((if (replace($sid[1], '^\s+|\s+$', '') castable as xs:decimal) then xs:decimal(replace($sid[1], '^\s+|\s+$', '')) else if (matches(replace($sid[1], '^\s+|\s+$', ''), '^-?[0-9]+(\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double(replace($sid[1], '^\s+|\s+$', '')) else ())))))"/>
+              <xsl:attribute name="Value" select="stroom:format-date(string(xs:integer(floor((if ((let $v := $sid[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')) castable as xs:decimal) then xs:decimal((let $v := $sid[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's'))) else if (matches((let $v := $sid[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), '^-?[0-9]+(\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double((let $v := $sid[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's'))) else ())))))"/>
             </Data>
           </xsl:if>
         </Authenticate>
@@ -98,6 +98,6 @@
   </xsl:function>
   <xsl:function name="mcp:parseTime" as="xs:string?">
     <xsl:param name="value" as="item()?"/>
-    <xsl:sequence select="stroom:format-date(replace($value, '^\s+|\s+$', ''), 'dd/MM/yyyy HH:mm:ss', '+10:00')"/>
+    <xsl:sequence select="stroom:format-date((let $v := $value return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), 'dd/MM/yyyy HH:mm:ss', '+10:00')"/>
   </xsl:function>
 </xsl:stylesheet>

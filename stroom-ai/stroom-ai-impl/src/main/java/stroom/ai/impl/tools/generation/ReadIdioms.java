@@ -64,7 +64,10 @@ final class ReadIdioms {
             "epoch_us", "epoch_ns", "windows_filetime", "time, zone, untrimmed", "time, untrimmed",
             "epoch_ms, untrimmed", "epoch_s, untrimmed", "epoch_us, untrimmed", "epoch_ns, untrimmed",
             "windows_filetime, untrimmed", "epoch_s, truncated", "epoch_s, rounded", "epoch_us, rounded",
-            "epoch_ns, rounded");
+            "epoch_ns, rounded", "time, zone, " + ReadShapes.REPLACE_TRIMMED, "time, " + ReadShapes.REPLACE_TRIMMED,
+            "epoch_ms, " + ReadShapes.REPLACE_TRIMMED, "epoch_s, " + ReadShapes.REPLACE_TRIMMED,
+            "epoch_us, " + ReadShapes.REPLACE_TRIMMED, "epoch_ns, " + ReadShapes.REPLACE_TRIMMED,
+            "windows_filetime, " + ReadShapes.REPLACE_TRIMMED);
 
     private final XsltReading reading;
     private final String kind;

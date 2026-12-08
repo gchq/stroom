@@ -39,6 +39,9 @@ public final class XPathText {
     /// The epoch time formats (FILETIME among them: a number, converted as they are).
     public static final List<String> EPOCH_FORMATS = List.of("epoch_ms", "epoch_s", "epoch_us", "epoch_ns",
             "windows_filetime");
+    /// XML's white space (space, tab, new line, CR) as a regex character class's content: what XPath's `\s` and
+    /// normalize-space() take.
+    public static final String XML_SPACE = " \\t\\n\\r";
     /// Transforms worth a function of their own when repeated; lower, upper and trim are one XPath call already.
     public static final List<String> FUNCTION_TRANSFORMS = List.of("strip_domain", "domain", "digits");
 
@@ -322,7 +325,15 @@ public final class XPathText {
     /// time a millisecond late). Stroom's format-date cuts a pattern's
     /// digits below the millisecond itself.
     public static String timeExpression(final String format, final String timezone, final String one) {
-        final String trimmed = trimmedText(one);
+        return timeOfTrimmed(format, timezone, trimmedText(one));
+    }
+
+    /// @param format   A time format, as for [#timeExpression(String, String, String)].
+    /// @param timezone The time zone, or null.
+    /// @param trimmed  The value's expression, already trimmed: by the generator's own trim, or by one an XSLT
+    ///                 saved before was written with ([ReadShapes]).
+    /// @return The time's expression.
+    static String timeOfTrimmed(final String format, final String timezone, final String trimmed) {
         if (EPOCH_FORMATS.contains(format)) {
             final String scaled = EPOCH_SCALE.containsKey(format)
                     ? epochNumberText(trimmed) + " " + EPOCH_SCALE.get(format)
@@ -339,7 +350,30 @@ public final class XPathText {
     /// format-date reads ` 2026-11-26` as nothing, and its epoch reading a number with a space before it as none
     /// (found in the audit of 2026-11-26: the check stripped such values, and passed them).
     public static String trimmedText(final String one) {
-        return "replace(" + one + ", '^\\s+|\\s+$', '')";
+        return trimmedText(one, null, null);
+    }
+
+    /// The value without the characters given round it, as `replace(value, '^[lead]+|[trail]+$', '')` takes them
+    /// off, but read once: from the first character not in `lead` to the last not in `trail`, a value of `lead`
+    /// characters alone being ''. Written as that replace, the end's run was tried from every place in a run inside
+    /// the value, quadratic (the regex audit of 2026-12-08: in Saxon, 16 KB of spaces inside a value took 1.1 s,
+    /// 51 KB 10.4 s, for every value trimmed).
+    ///
+    /// @param one   A value's expression.
+    /// @param lead  The characters taken off its start, as a regex character class's content (`trail`'s among
+    ///              them), or null for XPath's white space (`\s`: space, tab, new line, CR).
+    /// @param trail The characters taken off its end, likewise, or null for XPath's white space.
+    /// @return The trimmed value.
+    public static String trimmedText(final String one, final String lead, final String trail) {
+        final String regex = lead == null
+                ? "^\\s*(\\S(.*\\S)?)\\s*$"
+                : "^[" + lead + "]*([^" + lead + "](.*[^" + trail + "])?)[" + trail + "]*$";
+        // normalize-space() takes XML's white space, XPath's \s.
+        final String blank = lead == null || XML_SPACE.equals(lead)
+                ? "normalize-space($v) = ''"
+                : "not(matches($v, " + literal("[^" + lead + "]") + "))";
+        return "(let $v := " + one + " return if (" + blank + ") then '' else replace($v, " + literal(regex)
+               + ", '$1', 's'))";
     }
 
     /// @param text A number's text.

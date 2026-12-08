@@ -157,10 +157,9 @@ final class SourceTypeReadingXslt {
         final XmlElement function = function(sheet, namer, "reading-value", "xs:string",
                 "A value read, stripped of control characters, then of XML's white space; '' for a nil value");
         function.addElement(XSL, "param", "name", "value", "as", "xs:string?");
-        function.addElement(XSL, "variable", "name", "stripped", "select", "replace(replace(string($value), "
-                                                                           + literal(HeldText.CONTROL) + ", ''), "
-                                                                           + literal(HeldText.SPACE_AROUND)
-                                                                           + ", '')");
+        function.addElement(XSL, "variable", "name", "stripped", "select", XPathText.trimmedText(
+                "replace(string($value), " + literal(HeldText.CONTROL) + ", '')", XPathText.XML_SPACE,
+                XPathText.XML_SPACE));
         function.addElement(XSL, "sequence", "select", "if (lower-case($stripped) = (" + HeldText.NIL_VALUES.stream()
                 .map(XPathText::literal).collect(Collectors.joining(", ")) + ")) then '' else $stripped");
     }
@@ -176,8 +175,7 @@ final class SourceTypeReadingXslt {
                 {"local", "xs:string*"}, {"attribute", "xs:string"}}) {
             function.addElement(XSL, "param", "name", param[0], "as", param[1]);
         }
-        function.addElement(XSL, "variable", "name", "t", "select", "replace(string($text), "
-                                                                    + literal(HeldText.AROUND) + ", '')");
+        function.addElement(XSL, "variable", "name", "t", "select", aroundTrimmed("string($text)"));
         function.addElement(XSL, "variable", "name", "json", "as", "element()?", "select",
                 call(namer, "reading-json", "$t"));
         function.addElement(XSL, "variable", "name", "xml", "as", "element()?", "select",
@@ -205,6 +203,12 @@ final class SourceTypeReadingXslt {
                 + " else ''");
     }
 
+    // A held text without HeldText.AROUND round it: a byte order mark or XML's white space at its start, XML's
+    // white space at its end.
+    private static String aroundTrimmed(final String text) {
+        return XPathText.trimmedText(text, "\uFEFF" + XPathText.XML_SPACE, XPathText.XML_SPACE);
+    }
+
     // A syslog header's field: the RFC 5424 header's group, else the RFC 3164 header's.
     private static String syslog() {
         final StringBuilder out = new StringBuilder();
@@ -228,8 +232,8 @@ final class SourceTypeReadingXslt {
         final XmlElement attempt = function.addElement(XSL, "try");
         attempt.addElement(XSL, "sequence", "select",
                 "if (starts-with($t, '{')) then json-to-xml($t)/*[local-name() eq 'map'] else if (starts-with($t, "
-                + "'\"')) then (let $inner := replace(string(json-to-xml($t)/*[local-name() eq 'string']), "
-                + literal(HeldText.AROUND) + ", '') return if (starts-with($inner, '{')) then json-to-xml($inner)"
+                + "'\"')) then (let $inner := " + aroundTrimmed("string(json-to-xml($t)/*[local-name() eq 'string'])")
+                + " return if (starts-with($inner, '{')) then json-to-xml($inner)"
                 + "/*[local-name() eq 'map'] else ()) else ()");
         attempt.addElement(XSL, "catch").addElement(XSL, "sequence", "select", "()");
     }

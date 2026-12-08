@@ -16,7 +16,6 @@
 
 package stroom.ai.impl.tools.generation;
 
-import stroom.ai.impl.tools.sample.HeldText;
 import stroom.ai.impl.tools.sample.SourceTypeReading;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.validation.XmlTrees;
@@ -82,7 +81,7 @@ final class SourceTypeTupleXslt {
     static void declareParts(final XmlElement function) {
         function.addElement(XSL, "variable", "name", PARTS, "as", "xs:string*", "select",
                 "for $part in tokenize($value, " + XPathText.literal(SourceTypeReading.KEY_SEPARATOR.strip())
-                + ") return replace($part, " + XPathText.literal(HeldText.SPACE_AROUND) + ", '')");
+                + ") return " + XPathText.trimmedText("$part", XPathText.XML_SPACE, XPathText.XML_SPACE));
     }
 
     /// @param parts     A combination row's parts, as the registry keeps them.

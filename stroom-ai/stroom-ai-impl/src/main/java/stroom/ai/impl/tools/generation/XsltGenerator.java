@@ -133,14 +133,12 @@ public final class XsltGenerator {
     /// The end of an [#UNSEEN_SOURCE_TYPE] line.
     public static final String UNSEEN_SOURCE_TYPE_END = ", not seen when this feed was surveyed: survey the feed "
                                                         + "again to cover it";
-    // XML's white space around a value, as XPath's replace() strips it (and SourceTypeFields.valueOf).
     /// How a rule's warning that required elements are left out when their inputs are empty goes on after its list.
     static final String REQUIRED_LEFT_OUT = " are left out when their input fields are empty, which makes the "
                                             + "event invalid.";
     private static final Pattern REQUIRED_LEFT_OUT_WARNING = Pattern.compile(
             "^\\[([^\\]]+)\\] required \\[('[^\\]]*')\\](" + Pattern.quote(REQUIRED_LEFT_OUT) + ".*)$",
             Pattern.DOTALL);
-    private static final String XML_SPACE_AROUND = "'^[ \\t\\n\\r]+|[ \\t\\n\\r]+$'";
     // The rule the common module's parts are written from: the wrapper's entries alone.
     private static final String COMMON_RULE = "common";
     // The field names a template's xpaths read, Data Splitter's and JSON's: data[@name='x'], *[@key='x'].
@@ -196,7 +194,7 @@ public final class XsltGenerator {
     // The scope of an input read from a group's item: an expression of the loop's variables, read where it is.
     private static final String ITEM_SCOPE = "mcp-group-item";
     // A split's pieces, trimmed: a short regex over each piece, never one over the whole text.
-    private static final String TRIM = "replace(., '^\\s+|\\s+$', '')";
+    private static final String TRIM = XPathText.trimmedText(".");
     // The XSLT's own function writing a record's time zone as Stroom reads one.
     private static final String ZONE_FUNCTION = "zone";
     private static final Map<String, String> EPOCH_FUNCTIONS = Map.of("epoch_ms", "from-epoch-ms",
@@ -2816,8 +2814,8 @@ public final class XsltGenerator {
         } else {
             read = "string(stroom:meta(" + XPathText.literal(attribute) + "))";
         }
-        value.addElement(XSL, "variable", "name", "stripped", "select", "replace(replace(" + read + ", "
-                + XPathText.literal(HeldText.CONTROL) + ", ''), " + XML_SPACE_AROUND + ", '')");
+        value.addElement(XSL, "variable", "name", "stripped", "select", XPathText.trimmedText("replace(" + read
+                + ", " + XPathText.literal(HeldText.CONTROL) + ", '')", XPathText.XML_SPACE, XPathText.XML_SPACE));
         value.addElement(XSL, "sequence", "select", "if (lower-case($stripped) = ("
                                                     + literals(SourceTypeFields.NIL_VALUES)
                                                     + ")) then '' else $stripped");
@@ -2882,8 +2880,8 @@ public final class XsltGenerator {
         final String split = SourceTypeRows.escape(separator == null || separator.isEmpty()
                 ? SourceTypeRows.DEFAULT_SEPARATOR
                 : separator);
-        return "(for $part in tokenize(" + value + ", " + XPathText.literal(split) + ") return replace($part, "
-               + XML_SPACE_AROUND + ", ''))";
+        return "(for $part in tokenize(" + value + ", " + XPathText.literal(split) + ") return "
+               + XPathText.trimmedText("$part", XPathText.XML_SPACE, XPathText.XML_SPACE) + ")";
     }
 
     // --- a whole translation on a feed whose survey confirmed a source type field: values it didn't see ---

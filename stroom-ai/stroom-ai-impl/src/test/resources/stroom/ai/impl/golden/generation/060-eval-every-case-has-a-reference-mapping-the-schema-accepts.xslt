@@ -106,7 +106,7 @@
     <xsl:if test="$eventtime_ms">
       <EventTime>
         <TimeCreated>
-          <xsl:value-of select="stroom:format-date(string(xs:integer(floor((if (replace($eventtime_ms[1], '^\s+|\s+$', '') castable as xs:decimal) then xs:decimal(replace($eventtime_ms[1], '^\s+|\s+$', '')) else if (matches(replace($eventtime_ms[1], '^\s+|\s+$', ''), '^-?[0-9]+(\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double(replace($eventtime_ms[1], '^\s+|\s+$', '')) else ())))))"/>
+          <xsl:value-of select="stroom:format-date(string(xs:integer(floor((if ((let $v := $eventtime_ms[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')) castable as xs:decimal) then xs:decimal((let $v := $eventtime_ms[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's'))) else if (matches((let $v := $eventtime_ms[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's')), '^-?[0-9]+(\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double((let $v := $eventtime_ms[1] return if (normalize-space($v) = '') then '' else replace($v, '^\s*(\S(.*\S)?)\s*$', '$1', 's'))) else ())))))"/>
         </TimeCreated>
       </EventTime>
     </xsl:if>

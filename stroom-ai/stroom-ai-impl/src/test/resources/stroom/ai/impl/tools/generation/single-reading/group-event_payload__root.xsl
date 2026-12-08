@@ -97,7 +97,7 @@
       <xsl:when test="matches($value, '^/var/log/mail/')">
         <xsl:sequence select="'Mail'"/>
       </xsl:when>
-      <xsl:when test="some $item in (for $part in tokenize($value, ';') return replace($part, '^[ \t\n\r]+|[ \t\n\r]+$', '')) satisfies $item = 'Directory Services'">
+      <xsl:when test="some $item in (for $part in tokenize($value, ';') return (let $v := $part return if (normalize-space($v) = '') then '' else replace($v, '^[ \t\n\r]*([^ \t\n\r](.*[^ \t\n\r])?)[ \t\n\r]*$', '$1', 's'))) satisfies $item = 'Directory Services'">
         <xsl:sequence select="'Directory'"/>
       </xsl:when>
       <xsl:when test="$value = ''">
@@ -118,7 +118,7 @@
   <xsl:function name="mcp:held_all_reading_value" as="xs:string">
     <!-- A value read, stripped of control characters, then of XML's white space; '' for a nil value -->
     <xsl:param name="value" as="xs:string?"/>
-    <xsl:variable name="stripped" select="replace(replace(string($value), '[\p{Cc}�-[\t\n\r]]', ''), '^[ \t\n\r]+|[ \t\n\r]+$', '')"/>
+    <xsl:variable name="stripped" select="(let $v := replace(string($value), '[\p{Cc}�-[\t\n\r]]', '') return if (normalize-space($v) = '') then '' else replace($v, '^[ \t\n\r]*([^ \t\n\r](.*[^ \t\n\r])?)[ \t\n\r]*$', '$1', 's'))"/>
     <xsl:sequence select="if (lower-case($stripped) = ('-', 'null', 'none', 'n/a')) then '' else $stripped"/>
   </xsl:function>
   <xsl:function name="mcp:held_all_reading_held" as="xs:string">
@@ -131,7 +131,7 @@
     <xsl:param name="names" as="xs:string*"/>
     <xsl:param name="local" as="xs:string*"/>
     <xsl:param name="attribute" as="xs:string"/>
-    <xsl:variable name="t" select="replace(string($text), '^[﻿ \t\n\r]+|[ \t\n\r]+$', '')"/>
+    <xsl:variable name="t" select="(let $v := string($text) return if (not(matches($v, '[^﻿ \t\n\r]'))) then '' else replace($v, '^[﻿ \t\n\r]*([^﻿ \t\n\r](.*[^ \t\n\r])?)[ \t\n\r]*$', '$1', 's'))"/>
     <xsl:variable name="json" as="element()?" select="mcp:held_all_reading_json($t)"/>
     <xsl:variable name="xml" as="element()?" select="if (exists($json)) then () else mcp:held_all_reading_xml($t)"/>
     <xsl:variable name="found" as="xs:string" select="if (exists($json)) then 'json' else if (exists($xml)) then 'xml' else if ($t ne '' and (matches($t, '^&lt;[0-9]{1,3}&gt;1 [^ \t\n\r]+ ([^ \t\n\r]+) ([^ \t\n\r]+) [^ \t\n\r]+ [^ \t\n\r]+( (.*))?$', 's') or matches($t, '^(&lt;[0-9]{1,3}&gt;)?[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2} ([^ \t\n\r]+) (([^ \t\n\r:\[]+)(\[[^\]]*\])?: ?)?(.*)$', 's'))) then 'syslog' else if ($t ne '' and count(tokenize($t, '(^|[ \t\n\r,;|&amp;''&quot;\[\](){}&lt;&gt;])[A-Za-z_][A-Za-z0-9_.\-]*(=| = |: )')) - 1 ge 2) then 'kv' else 'text'"/>
@@ -153,7 +153,7 @@
     <!-- The JSON object a held text is (or a JSON string holding one), or nothing -->
     <xsl:param name="t" as="xs:string"/>
     <xsl:try>
-      <xsl:sequence select="if (starts-with($t, '{')) then json-to-xml($t)/*[local-name() eq 'map'] else if (starts-with($t, '&quot;')) then (let $inner := replace(string(json-to-xml($t)/*[local-name() eq 'string']), '^[﻿ \t\n\r]+|[ \t\n\r]+$', '') return if (starts-with($inner, '{')) then json-to-xml($inner)/*[local-name() eq 'map'] else ()) else ()"/>
+      <xsl:sequence select="if (starts-with($t, '{')) then json-to-xml($t)/*[local-name() eq 'map'] else if (starts-with($t, '&quot;')) then (let $inner := (let $v := string(json-to-xml($t)/*[local-name() eq 'string']) return if (not(matches($v, '[^﻿ \t\n\r]'))) then '' else replace($v, '^[﻿ \t\n\r]*([^﻿ \t\n\r](.*[^ \t\n\r])?)[ \t\n\r]*$', '$1', 's')) return if (starts-with($inner, '{')) then json-to-xml($inner)/*[local-name() eq 'map'] else ()) else ()"/>
       <xsl:catch>
         <xsl:sequence select="()"/>
       </xsl:catch>

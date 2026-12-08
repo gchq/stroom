@@ -2023,7 +2023,7 @@
    null,
    "$v[1]"
   ],
-  "result": "stroom:format-date(string(xs:integer(floor((if (replace($v[1], '^\\s+|\\s+$', '') castable as xs:decimal) then xs:decimal(replace($v[1], '^\\s+|\\s+$', '')) else if (matches(replace($v[1], '^\\s+|\\s+$', ''), '^-?[0-9]+(\\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double(replace($v[1], '^\\s+|\\s+$', '')) else ())))))"
+  "result": "stroom:format-date(string(xs:integer(floor((if ((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')) castable as xs:decimal) then xs:decimal((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's'))) else if (matches((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')), '^-?[0-9]+(\\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's'))) else ())))))"
  },
  {
   "call": "time_expr",
@@ -2032,7 +2032,7 @@
    null,
    "$v[1]"
   ],
-  "result": "stroom:format-date(string(xs:integer(floor((if (replace($v[1], '^\\s+|\\s+$', '') castable as xs:decimal) then xs:decimal(replace($v[1], '^\\s+|\\s+$', '')) else if (matches(replace($v[1], '^\\s+|\\s+$', ''), '^-?[0-9]+(\\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double(replace($v[1], '^\\s+|\\s+$', '')) else ()) * 1000))))"
+  "result": "stroom:format-date(string(xs:integer(floor((if ((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')) castable as xs:decimal) then xs:decimal((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's'))) else if (matches((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')), '^-?[0-9]+(\\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's'))) else ()) * 1000))))"
  },
  {
   "call": "time_expr",
@@ -2041,7 +2041,7 @@
    "UTC",
    "$v[1]"
   ],
-  "result": "stroom:format-date(string(xs:integer(floor((if (replace($v[1], '^\\s+|\\s+$', '') castable as xs:decimal) then xs:decimal(replace($v[1], '^\\s+|\\s+$', '')) else if (matches(replace($v[1], '^\\s+|\\s+$', ''), '^-?[0-9]+(\\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double(replace($v[1], '^\\s+|\\s+$', '')) else ()) div 1000))))"
+  "result": "stroom:format-date(string(xs:integer(floor((if ((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')) castable as xs:decimal) then xs:decimal((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's'))) else if (matches((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')), '^-?[0-9]+(\\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's'))) else ()) div 1000))))"
  },
  {
   "call": "time_expr",
@@ -2050,7 +2050,7 @@
    null,
    "$v[1]"
   ],
-  "result": "stroom:format-date(string(xs:integer(floor((if (replace($v[1], '^\\s+|\\s+$', '') castable as xs:decimal) then xs:decimal(replace($v[1], '^\\s+|\\s+$', '')) else if (matches(replace($v[1], '^\\s+|\\s+$', ''), '^-?[0-9]+(\\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double(replace($v[1], '^\\s+|\\s+$', '')) else ()) div 1000000))))"
+  "result": "stroom:format-date(string(xs:integer(floor((if ((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')) castable as xs:decimal) then xs:decimal((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's'))) else if (matches((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')), '^-?[0-9]+(\\.[0-9]+)?[eE][+-]?[0-9]{1,2}$')) then xs:double((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's'))) else ()) div 1000000))))"
  },
  {
   "call": "time_expr",
@@ -2059,7 +2059,7 @@
    "UTC",
    "$v[1]"
   ],
-  "result": "stroom:format-date(replace($v[1], '^\\s+|\\s+$', ''), 'yyyy-MM-dd''T''HH:mm:ss', 'UTC')"
+  "result": "stroom:format-date((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')), 'yyyy-MM-dd''T''HH:mm:ss', 'UTC')"
  },
  {
   "call": "time_expr",
@@ -2068,7 +2068,7 @@
    null,
    "$v[1]"
   ],
-  "result": "stroom:format-date(replace($v[1], '^\\s+|\\s+$', ''), 'yyyy-MM-dd HH:mm:ss.SSSSSS')"
+  "result": "stroom:format-date((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')), 'yyyy-MM-dd HH:mm:ss.SSSSSS')"
  },
  {
   "call": "time_expr",
@@ -2077,7 +2077,7 @@
    "+10:00",
    "$v[1]"
   ],
-  "result": "stroom:format-date(replace($v[1], '^\\s+|\\s+$', ''), 'yyyy-MM-dd HH:mm:ss.SSSSSS', '+10:00')"
+  "result": "stroom:format-date((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')), 'yyyy-MM-dd HH:mm:ss.SSSSSS', '+10:00')"
  },
  {
   "call": "time_expr",
@@ -2086,7 +2086,7 @@
    null,
    "$v[1]"
   ],
-  "result": "stroom:format-date(replace($v[1], '^\\s+|\\s+$', ''), 'dd/MM/yyyy')"
+  "result": "stroom:format-date((let $v := $v[1] return if (normalize-space($v) = '') then '' else replace($v, '^\\s*(\\S(.*\\S)?)\\s*$', '$1', 's')), 'dd/MM/yyyy')"
  },
  {
   "call": "transform_expr",
