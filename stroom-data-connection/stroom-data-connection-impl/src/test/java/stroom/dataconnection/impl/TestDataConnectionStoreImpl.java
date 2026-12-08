@@ -32,15 +32,19 @@ import stroom.docstore.impl.Serialiser2FactoryImpl;
 import stroom.docstore.impl.StoreFactoryImpl;
 import stroom.docstore.impl.memory.MemoryPersistence;
 import stroom.importexport.api.ImportExportDocument;
+import stroom.importexport.shared.ImportSettings;
+import stroom.importexport.shared.ImportState;
 import stroom.security.mock.MockSecurityContext;
 import stroom.util.io.ByteSize;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResourceKey;
+import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.IOException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -213,6 +217,49 @@ class TestDataConnectionStoreImpl {
                 .build()))
                 .isInstanceOf(PermissionException.class);
         assertThat(store.readDocument(doc.asDocRef()).getAthena().getWorkGroup()).isEqualTo("stroom-reports");
+    }
+
+    /// Importing must not get round the Use check on save, but a content pack is often imported
+    /// before its credentials exist, so the credential is left out with a warning.
+    @Test
+    void importLeavesOutACredentialTheUserCannotUse() throws IOException {
+        final AwsIdentityResolver resolver = Mockito.mock(AwsIdentityResolver.class);
+        final DataConnectionStoreImpl store = store(null, Mockito.mock(ExcelUploads.class), resolver);
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .credentialName("athena-key")
+                .build();
+        final AwsIdentity withoutCredential = AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .build();
+        Mockito.when(resolver.identityToImport(identity, null, true)).thenReturn(withoutCredential);
+        final DocRef docRef = DataConnectionDoc.buildDocRef().uuid("imported-uuid").name("Events").build();
+        final DataConnectionDoc doc = DataConnectionDoc.builder()
+                .uuid(docRef.getUuid())
+                .name(docRef.getName())
+                .sourceType(DataConnectionType.ATHENA)
+                .athena(AthenaConnectionSettings.builder()
+                        .region("eu-west-2")
+                        .identity(identity)
+                        .build())
+                .build();
+        final ImportState importState = new ImportState(docRef, "Events");
+
+        store.importDocument(
+                docRef,
+                new DataConnectionSerialiser(new Serialiser2FactoryImpl()).write(doc),
+                importState,
+                ImportSettings.auto());
+
+        final DataConnectionDoc imported = store.readDocument(docRef);
+        assertThat(imported.getAthena().getIdentity()).isEqualTo(withoutCredential);
+        assertThat(imported.getAthena().getRegion()).isEqualTo("eu-west-2");
+        assertThat(importState.getMessageList())
+                .singleElement()
+                .satisfies(message -> {
+                    assertThat(message.getSeverity()).isEqualTo(Severity.WARNING);
+                    assertThat(message.getMessage()).contains("'athena-key'", "'Events'");
+                });
     }
 
     @Test

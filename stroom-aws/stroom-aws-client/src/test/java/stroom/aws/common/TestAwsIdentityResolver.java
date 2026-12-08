@@ -181,6 +181,21 @@ class TestAwsIdentityResolver {
                 .isInstanceOf(PermissionException.class);
     }
 
+    /// A content pack is often imported before its credentials exist, so the import keeps the
+    /// identity without a credential the user cannot use, rather than being refused.
+    @Test
+    void importLeavesOutACredentialTheUserCannotUse() {
+        final AwsIdentity other = credential().copy().credentialName("other-key").roleArn(ROLE).build();
+        Mockito.when(storedSecrets.get("athena-key")).thenReturn(storedSecret("cred-uuid", AWS_KEY));
+
+        assertThat(resolver.identityToImport(other, null, true))
+                .isEqualTo(other.copy().credentialName(null).build());
+        assertThat(resolver.identityToImport(other, other, false))
+                .as("unchanged, so kept")
+                .isSameAs(other);
+        assertThat(resolver.identityToImport(credential(), null, true)).isEqualTo(credential());
+    }
+
     @Test
     void identitiesWithoutAStoredCredentialNeedNoUse() {
         resolver.checkCurrentUserCanUse(null);

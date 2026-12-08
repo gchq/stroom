@@ -23,14 +23,21 @@ import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.docstore.api.Store;
 import stroom.docstore.api.StoreFactory;
+import stroom.importexport.api.ImportExportDocument;
+import stroom.importexport.shared.ImportSettings;
+import stroom.importexport.shared.ImportState;
 import stroom.security.api.SecurityContext;
+import stroom.util.shared.Message;
 import stroom.util.shared.PermissionException;
+import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
+
+import java.io.IOException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -45,6 +52,7 @@ class TestS3ConfigStoreImpl {
     @SuppressWarnings("unchecked")
     private final Store<S3ConfigDoc> store = Mockito.mock(Store.class);
     private final AwsIdentityResolver resolver = Mockito.mock(AwsIdentityResolver.class);
+    private final S3ConfigSerialiser serialiser = Mockito.mock(S3ConfigSerialiser.class);
     private S3ConfigStoreImpl configStore;
 
     @BeforeEach
@@ -62,7 +70,7 @@ class TestS3ConfigStoreImpl {
                 storeFactory,
                 securityContext,
                 S3Config::new,
-                Mockito.mock(S3ConfigSerialiser.class),
+                serialiser,
                 () -> resolver);
     }
 
@@ -109,6 +117,45 @@ class TestS3ConfigStoreImpl {
         assertThatThrownBy(() -> configStore.writeDocument(moved))
                 .isInstanceOf(PermissionException.class);
         Mockito.verify(store, Mockito.times(1)).writeDocument(Mockito.any());
+    }
+
+    /// Importing must not get round the Use check on save, but a content pack is often imported
+    /// before its credentials exist, so the credential is left out with a warning.
+    @Test
+    void importLeavesOutACredentialTheUserCannotUse() throws IOException {
+        final S3ConfigDoc doc = document(IDENTITY, """
+                {"region": "eu-west-2"}""");
+        final AwsIdentity withoutCredential = IDENTITY.copy().credentialName(null).build();
+        final ImportExportDocument exported = new ImportExportDocument();
+        final ImportExportDocument withoutIt = new ImportExportDocument();
+        Mockito.when(serialiser.read(exported)).thenReturn(doc);
+        Mockito.when(serialiser.write(doc.copy().identity(withoutCredential).build())).thenReturn(withoutIt);
+        Mockito.when(resolver.identityToImport(IDENTITY, null, true)).thenReturn(withoutCredential);
+        final ImportState importState = new ImportState(doc.asDocRef(), "My S3");
+
+        configStore.importDocument(doc.asDocRef(), exported, importState, ImportSettings.auto());
+
+        Mockito.verify(store).importDocument(doc.asDocRef(), withoutIt, importState, ImportSettings.auto());
+        assertThat(importState.getMessageList())
+                .singleElement()
+                .extracting(Message::getSeverity)
+                .isEqualTo(Severity.WARNING);
+    }
+
+    @Test
+    void importOfACredentialTheUserCanUseIsUnchanged() throws IOException {
+        final S3ConfigDoc doc = document(IDENTITY, """
+                {"region": "eu-west-2"}""");
+        final ImportExportDocument exported = new ImportExportDocument();
+        Mockito.when(serialiser.read(exported)).thenReturn(doc);
+        Mockito.when(resolver.identityToImport(IDENTITY, null, true)).thenReturn(IDENTITY);
+        final ImportState importState = new ImportState(doc.asDocRef(), "My S3");
+
+        configStore.importDocument(doc.asDocRef(), exported, importState, ImportSettings.auto());
+
+        Mockito.verify(store).importDocument(doc.asDocRef(), exported, importState, ImportSettings.auto());
+        Mockito.verify(serialiser, Mockito.never()).write(Mockito.any());
+        assertThat(importState.getMessageList()).isEmpty();
     }
 
     @Test

@@ -24,6 +24,9 @@ import stroom.credentials.api.StoredSecrets;
 import stroom.credentials.shared.AwsKeySecret;
 import stroom.node.api.NodeInfo;
 import stroom.security.api.SecurityContext;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.PermissionException;
 import stroom.util.shared.UserRef;
@@ -42,6 +45,8 @@ import java.util.Objects;
 ///
 /// Only Stroom binds this, as Stroom-Proxy has no Credentials store or security context.
 public class AwsIdentityResolver {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AwsIdentityResolver.class);
 
     static final String SESSION_NAME_PREFIX = "stroom-";
     // STS's limit on a role session name.
@@ -143,6 +148,30 @@ public class AwsIdentityResolver {
         if (settingsChanged
             || !Objects.equals(AwsIdentityRules.clean(identity), AwsIdentityRules.clean(storedIdentity))) {
             checkCurrentUserCanUse(identity);
+        }
+    }
+
+    /// The identity to keep when a document is imported. The rule is the one
+    /// [#checkCurrentUserCanUseIfChanged] applies on save, but an import is not refused: if the
+    /// user cannot use the credential, or it does not exist yet, as is usual when a content pack is
+    /// first imported, the identity is kept without the credential, so it is refused at use until
+    /// someone who may use a credential chooses one.
+    ///
+    /// @param identity        The identity being imported, or `null` for none.
+    /// @param storedIdentity  The identity as stored, or `null` for none or a new document.
+    /// @param settingsChanged Whether the settings beside the identity changed, or the document is new.
+    /// @return The identity to import: the one given, or a copy without its credential name.
+    public AwsIdentity identityToImport(final AwsIdentity identity,
+                                        final AwsIdentity storedIdentity,
+                                        final boolean settingsChanged) {
+        try {
+            checkCurrentUserCanUseIfChanged(identity, storedIdentity, settingsChanged);
+            return identity;
+        } catch (final PermissionException | AwsIdentityException e) {
+            LOGGER.debug(() -> LogUtil.message("identityToImport() - credential left out: {}", e.getMessage()));
+            return identity.copy()
+                    .credentialName(null)
+                    .build();
         }
     }
 

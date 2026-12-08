@@ -17,6 +17,7 @@
 package stroom.dataconnection.impl;
 
 import stroom.aws.common.AwsIdentityResolver;
+import stroom.aws.common.shared.AwsIdentity;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.CsvSettings;
 import stroom.dataconnection.shared.DataConnectionDoc;
@@ -27,15 +28,21 @@ import stroom.dataconnection.shared.LdapSettings;
 import stroom.docref.DocRef;
 import stroom.docstore.api.AbstractDocumentStore;
 import stroom.docstore.api.StoreFactory;
+import stroom.importexport.api.ImportExportDocument;
+import stroom.importexport.shared.ImportSettings;
+import stroom.importexport.shared.ImportState;
 import stroom.security.api.SecurityContext;
 import stroom.util.shared.EntityServiceException;
 import stroom.util.shared.NullSafe;
 import stroom.util.shared.ResourceKey;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -57,6 +64,7 @@ public class DataConnectionStoreImpl
     private final Provider<DataConnectionConfig> configProvider;
     private final ExcelUploads excelUploads;
     private final Provider<AwsIdentityResolver> awsIdentityResolverProvider;
+    private final DataConnectionSerialiser serialiser;
 
     /// Creates the instance. Guice supplies every argument.
     @Inject
@@ -75,6 +83,7 @@ public class DataConnectionStoreImpl
         this.configProvider = configProvider;
         this.excelUploads = excelUploads;
         this.awsIdentityResolverProvider = awsIdentityResolverProvider;
+        this.serialiser = serialiser;
     }
 
     /// Saves a document, refusing settings the administrator has not allowed: a JDBC URL or driver
@@ -155,6 +164,52 @@ public class DataConnectionStoreImpl
                     NullSafe.get(stored, AthenaConnectionSettings::getIdentity),
                     !Objects.equals(athena, stored));
         }
+    }
+
+    /// Imports the document. If its Athena identity names a stored credential the importing user
+    /// cannot use, or that does not exist, and the Athena settings differ from those stored, the
+    /// credential is left out with a warning, as a save would be refused. See
+    /// [AwsIdentityResolver#identityToImport]. The other settings are not checked, so a content
+    /// pack can be imported and then edited.
+    ///
+    /// @param docRef               The document.
+    /// @param importExportDocument The document as exported.
+    /// @param importState          Collects the import's messages.
+    /// @param importSettings       How to import.
+    /// @return The document.
+    @Override
+    public DocRef importDocument(final DocRef docRef,
+                                 final ImportExportDocument importExportDocument,
+                                 final ImportState importState,
+                                 final ImportSettings importSettings) {
+        ImportExportDocument toImport = importExportDocument;
+        if (importExportDocument != null) {
+            try {
+                final DataConnectionDoc doc = serialiser.read(importExportDocument);
+                final AthenaConnectionSettings athena = doc.getAthena();
+                final AwsIdentity incoming = NullSafe.get(athena, AthenaConnectionSettings::getIdentity);
+                if (incoming != null) {
+                    final AthenaConnectionSettings stored = getStore().exists(docRef)
+                            ? NullSafe.get(getStore().readDocument(docRef), DataConnectionDoc::getAthena)
+                            : null;
+                    final AwsIdentity imported = awsIdentityResolverProvider.get().identityToImport(
+                            incoming,
+                            NullSafe.get(stored, AthenaConnectionSettings::getIdentity),
+                            !Objects.equals(athena, stored));
+                    if (!Objects.equals(imported, incoming)) {
+                        importState.addMessage(Severity.WARNING, "The credential '" + incoming.getCredentialName() + "' of '" + docRef.getName() + "'"
+                                    + " was not imported, as you cannot use it or it does not exist. "
+                                    + "Choose its credential once it exists.");
+                        toImport = serialiser.write(doc.copy()
+                                .athena(athena.copy().identity(imported).build())
+                                .build());
+                    }
+                }
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return super.importDocument(docRef, toImport, importState, importSettings);
     }
 
     // Reading the document checks the user may read it.

@@ -18,19 +18,26 @@ package stroom.aws.s3.impl;
 
 import stroom.aws.common.AwsIdentityResolver;
 import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.docref.DocRef;
 import stroom.docstore.api.AbstractDocumentStore;
 import stroom.docstore.api.StoreFactory;
+import stroom.importexport.api.ImportExportDocument;
+import stroom.importexport.shared.ImportSettings;
+import stroom.importexport.shared.ImportState;
 import stroom.security.api.SecurityContext;
 import stroom.util.json.JsonUtil;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.Severity;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Objects;
 
 @Singleton
@@ -40,6 +47,7 @@ class S3ConfigStoreImpl
 
     private final Provider<S3Config> s3ConfigProvider;
     private final Provider<AwsIdentityResolver> awsIdentityResolverProvider;
+    private final S3ConfigSerialiser serialiser;
 
     @Inject
     S3ConfigStoreImpl(final StoreFactory storeFactory,
@@ -55,6 +63,7 @@ class S3ConfigStoreImpl
                 S3ConfigDoc::copy);
         this.s3ConfigProvider = s3ConfigProvider;
         this.awsIdentityResolverProvider = awsIdentityResolverProvider;
+        this.serialiser = serialiser;
     }
 
     @Override
@@ -104,5 +113,47 @@ class S3ConfigStoreImpl
                 stored == null || !Objects.equals(document.getData(), stored.getData()));
 
         return super.writeDocument(document);
+    }
+
+    /// Imports the document. If its identity names a stored credential the importing user cannot
+    /// use, or that does not exist, and the identity or settings differ from those stored, the
+    /// credential is left out with a warning, as a save would be refused. See
+    /// [AwsIdentityResolver#identityToImport].
+    ///
+    /// @param docRef               The document.
+    /// @param importExportDocument The document as exported.
+    /// @param importState          Collects the import's messages.
+    /// @param importSettings       How to import.
+    /// @return The document.
+    @Override
+    public DocRef importDocument(final DocRef docRef,
+                                 final ImportExportDocument importExportDocument,
+                                 final ImportState importState,
+                                 final ImportSettings importSettings) {
+        ImportExportDocument toImport = importExportDocument;
+        if (importExportDocument != null) {
+            try {
+                final S3ConfigDoc doc = serialiser.read(importExportDocument);
+                final AwsIdentity incoming = doc.getIdentity();
+                if (incoming != null) {
+                    final S3ConfigDoc stored = getStore().exists(docRef)
+                            ? getStore().readDocument(docRef)
+                            : null;
+                    final AwsIdentity imported = awsIdentityResolverProvider.get().identityToImport(
+                            incoming,
+                            NullSafe.get(stored, S3ConfigDoc::getIdentity),
+                            stored == null || !Objects.equals(doc.getData(), stored.getData()));
+                    if (!Objects.equals(imported, incoming)) {
+                        importState.addMessage(Severity.WARNING, "The credential '" + incoming.getCredentialName() + "' of '" + docRef.getName() + "'"
+                                    + " was not imported, as you cannot use it or it does not exist. "
+                                    + "Choose its credential once it exists.");
+                        toImport = serialiser.write(doc.copy().identity(imported).build());
+                    }
+                }
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return super.importDocument(docRef, toImport, importState, importSettings);
     }
 }
