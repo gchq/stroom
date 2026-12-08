@@ -11830,6 +11830,7 @@ components:
           enum:
           - ATHENA
           - S3
+          - S3_VOLUME
         identity:
           $ref: "#/components/schemas/AwsIdentity"
         s3ClientConfigJson:

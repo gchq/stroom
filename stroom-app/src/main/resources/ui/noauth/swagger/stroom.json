@@ -16820,7 +16820,7 @@
         "properties" : {
           "caller" : {
             "type" : "string",
-            "enum" : [ "ATHENA", "S3" ]
+            "enum" : [ "ATHENA", "S3", "S3_VOLUME" ]
           },
           "identity" : {
             "$ref" : "#/components/schemas/AwsIdentity"
