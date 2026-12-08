@@ -144,4 +144,53 @@ class TestDraftedEvents extends XsltRuns {
         events.iterElements(EVT, "Data").forEach(d -> values.put(d.get("Name"), d.get("Value")));
         assertThat(values).containsEntry("uid_2", "0");
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSyslogLinesPairsHeldTwoLevelsDownComeOutFromItsMessage() {
+        // A probe's records (2026-12-08): JSON whose message holds JSON whose msg is mostly a syslog line with pairs,
+        // a quarter plain text. The XSLT reads the pairs from the line's message, as the draft did, not the header's
+        // `CaseAudit: ` as a pair swallowing user; a plain value is read as it was, its words the description.
+        final List<String> msgs = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            msgs.add(i % 4 == 3
+                    ? "Heartbeat ok, " + i + " ms since last check"
+                    : "<13>Dec  8 10:00:0" + i % 10 + " app0" + (i % 3) + " CaseAudit: user="
+                      + List.of("alice", "bob").get(i % 2) + " case=C-" + i + " action="
+                      + List.of("assign", "close").get(i % 2));
+        }
+        final StringBuilder lines = new StringBuilder();
+        final StringBuilder xml = new StringBuilder("<map xmlns=\"http://www.w3.org/2013/XSL/json\">");
+        for (final String msg : msgs) {
+            final String message = "{\"level\": \"INFO\", \"msg\": \"" + msg + "\"}";
+            lines.append("{\"host\": \"relay\", \"message\": \"").append(message.replace("\"", "\\\""))
+                    .append("\"}\n");
+            xml.append("<map><string key=\"host\">relay</string><string key=\"message\">")
+                    .append(message.replace("<", "&lt;")).append("</string></map>");
+        }
+        xml.append("</map>");
+        final Map<String, Object> mapping = decided(DraftMapping.draft(Map.of("held.jsonl", lines.toString()),
+                "Case audit", "Cases", "Prod", null, null, null));
+        mapping.put("unmatched", "skip");
+        final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA,
+                "4.1.0");
+        assertThat(result.problems()).as(String.valueOf(mapping)).isEmpty();
+        final List<XmlElement> all = children(transform(result.xslt(), xml.toString()), "Event");
+
+        assertThat(all).hasSize(12);
+        final XmlElement first = all.get(0);
+        assertThat(text(first, "EventSource/User/Id")).isEqualTo("alice");
+        assertThat(text(first, "EventSource/Device/HostName")).isEqualTo("app00");
+        assertThat(text(first, "EventDetail/TypeId")).isEqualTo("assign");
+        final Map<String, String> values = new LinkedHashMap<>();
+        first.iterElements(EVT, "Data").forEach(d -> values.put(d.get("Name"), d.get("Value")));
+        assertThat(values).containsEntry("case", "C-0").doesNotContainKey("CaseAudit");
+        assertThat(text(all.get(1), "EventSource/User/Id")).isEqualTo("bob");
+        assertThat(text(all.get(1), "EventDetail/TypeId")).isEqualTo("close");
+        // The plain value: its words the event's description, and the wrapper's host its host.
+        final XmlElement plain = all.get(3);
+        assertThat(text(plain, "EventDetail/Description")).isEqualTo("Heartbeat ok, 3 ms since last check");
+        assertThat(text(plain, "EventSource/Device/HostName")).isEqualTo("relay");
+        assertThat(find(plain, "EventSource/User")).isNull();
+    }
 }

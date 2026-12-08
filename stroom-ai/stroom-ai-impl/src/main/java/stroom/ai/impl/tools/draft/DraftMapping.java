@@ -157,6 +157,9 @@ public final class DraftMapping {
     // Records holding a time for it to be put to the agent beside another as the event's.
     private static final int CANDIDATE_SHARE = 90;
     private static final String BYTE_ORDER_MARK = String.valueOf((char) 0xFEFF);
+    // The rest of a line after a syslog header that may be missing (DraftMapping#optionalHeader): at least one
+    // character.
+    private static final String SOME_OF_LINE = "([^\\n]+)$";
     // The fields a CEF or LEEF header names each kind of event in, best first: the format's own, so taken before a
     // field whose name only looks like a kind's (seen: NetScaler's CEF split by act, blocked or not, rather than by
     // its name, APPFW_SQL...).
@@ -1381,22 +1384,9 @@ public final class DraftMapping {
         if (texts.isEmpty()) {
             return null;
         }
-        final Map<String, Integer> formats = new LinkedHashMap<>();
-        texts.forEach(text -> formats.merge(Objects.requireNonNullElse(SyslogHeaders.formatOf(text), ""), 1,
-                Integer::sum));
-        final Map.Entry<String, Integer> most = formats.entrySet().stream()
-                .filter(entry -> !entry.getKey().isEmpty())
-                .max(Map.Entry.comparingByValue())
-                .orElse(null);
-        if (most != null && most.getValue() >= 0.8 * texts.size()) {
-            final boolean rfc5424 = SampleProfiler.SYSLOG_5424_FORMAT.equals(most.getKey());
-            return new HeldHeader(rfc5424
-                    ? SplitterDryRun.SYSLOG_5424
-                    : SplitterDryRun.SYSLOG_3164, "", rfc5424
-                    ? SplitterDryRun.SYSLOG_5424_NAMES
-                    : SplitterDryRun.SYSLOG_3164_NAMES, "a syslog line (" + (rfc5424
-                    ? "RFC 5424"
-                    : "RFC 3164") + ")", true);
+        final HeldHeader lines = syslogLines(held, 0.8, false);
+        if (lines != null) {
+            return lines;
         }
         final long tails = texts.stream().filter(SyslogHeaders::isTail).count();
         if (tails >= 0.8 * texts.size() && texts.stream().anyMatch(SyslogHeaders::hasStructuredData)) {
@@ -1405,6 +1395,52 @@ public final class DraftMapping {
                                   + "data, message)", false);
         }
         return null;
+    }
+
+    // How a text field's syslog lines are read, by the format most of its lines are in, when at least the share of
+    // its values given are lines in that format (and one is); else null. Some lines among other text: the header
+    // optional, a value that is no syslog line read whole as the message.
+    private static HeldHeader syslogLines(final List<String> held, final double share, final boolean some) {
+        final List<String> texts = held.stream().map(value -> ToolText.strip(value.replace(BYTE_ORDER_MARK, "")))
+                .filter(value -> !value.isEmpty())
+                .toList();
+        final Map<String, Integer> formats = new LinkedHashMap<>();
+        texts.forEach(text -> formats.merge(Objects.requireNonNullElse(SyslogHeaders.formatOf(text), ""), 1,
+                Integer::sum));
+        final Map.Entry<String, Integer> most = formats.entrySet().stream()
+                .filter(entry -> !entry.getKey().isEmpty())
+                .max(Map.Entry.comparingByValue())
+                .orElse(null);
+        if (most == null || most.getValue() < share * texts.size()) {
+            return null;
+        }
+        final boolean rfc5424 = SampleProfiler.SYSLOG_5424_FORMAT.equals(most.getKey());
+        final String regex = rfc5424
+                ? SplitterDryRun.SYSLOG_5424
+                : SplitterDryRun.SYSLOG_3164;
+        final String rfc = rfc5424
+                ? "RFC 5424"
+                : "RFC 3164";
+        return new HeldHeader(some
+                ? optionalHeader(regex)
+                : regex, "", rfc5424
+                ? SplitterDryRun.SYSLOG_5424_NAMES
+                : SplitterDryRun.SYSLOG_3164_NAMES, some
+                ? "syslog lines (" + rfc + ") among other text, the lines' messages holding key/value pairs (a value "
+                  + "that is no syslog line is its message whole)"
+                : "a syslog line (" + rfc + ")", true);
+    }
+
+    // A syslog line's regex (^, the header, then the rest of the line) with its header optional: a text that is no
+    // syslog line matches too, the whole of it the rest, and its header's groups empty. The rest is one character
+    // or more, as analyze-string() refuses a regex matching the empty text: a line with no message is its rest
+    // whole.
+    private static String optionalHeader(final String regex) {
+        if (!regex.startsWith("^") || !regex.endsWith(SplitterDryRun.REST_OF_LINE)) {
+            throw new IllegalArgumentException("Not a syslog line's regex: " + regex);
+        }
+        return "^(?:" + regex.substring(1, regex.length() - SplitterDryRun.REST_OF_LINE.length()) + ")?"
+               + SOME_OF_LINE;
     }
 
     // --------------------------------------------------------------------------------
@@ -2369,10 +2405,15 @@ public final class DraftMapping {
             final List<String> derived = new ArrayList<>();
             for (final String name : List.copyOf(names)) {
                 // Text, or text ending in XML (a syslog line whose message is XML).
-                final HeldHeader header = skipped.contains(name) || !"string".equals(type(name))
+                final HeldHeader mostly = skipped.contains(name) || !"string".equals(type(name))
                                           && !XML_AFTER_WORDS.equals(type(name))
                         ? null
                         : heldHeader(values.get(name));
+                // Else syslog lines among other text, their messages holding pairs: read the same way.
+                final boolean someLines = mostly == null && !skipped.contains(name) && "string".equals(type(name));
+                final HeldHeader header = someLines
+                        ? pairedSyslogLines(name, values.get(name))
+                        : mostly;
                 if (header == null) {
                     continue;
                 }
@@ -2419,6 +2460,19 @@ public final class DraftMapping {
                 survey();
             }
             return out;
+        }
+
+        // A text field too few of whose values are syslog lines for heldHeader (fewer than four in five), but whose
+        // lines' messages hold the key/value pairs heldPairs finds (HeldText#pairsText): its header is read into
+        // fields of its own all the same, so the pairs entry is on the message, and the XSLT reads the pairs the
+        // draft found, not the header's `app: ` as a pair (decided by the user 2026-12-08). The header is optional
+        // in the regex: a value that is no syslog line is its message whole. Else null.
+        private HeldHeader pairedSyslogLines(final String name, final List<String> held) {
+            if (held.stream().allMatch(value -> value.equals(HeldText.pairsText(value))) || pairsAlreadyRead(name)
+                || pairEntries(syslogMessages(Map.of(name, held)), Set.of()).isEmpty()) {
+                return null;
+            }
+            return syslogLines(held, 0, true);
         }
 
         // The splitter's text that is a whole line it reads further as a syslog header (a relay's message holding

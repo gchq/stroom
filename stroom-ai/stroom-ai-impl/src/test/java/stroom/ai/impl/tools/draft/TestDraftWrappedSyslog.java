@@ -19,6 +19,7 @@ package stroom.ai.impl.tools.draft;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.generation.TranslationMapping;
 import stroom.ai.impl.tools.generation.XsltGenerator;
+import stroom.ai.impl.tools.sample.SplitterDryRun;
 import stroom.ai.impl.tools.sample.SyslogHeaders;
 import stroom.ai.impl.tools.sample.ToolJson;
 
@@ -282,18 +283,67 @@ class TestDraftWrappedSyslog extends DraftFixtures {
         // pairs; `CaseAudit: user=alice` (the header's app, then the message) was read as a pair named CaseAudit,
         // swallowing user. A quarter of the msg values are plain text, so the line's header is not read into fields
         // of its own (fewer than four in five values are syslog lines).
-        final String lines = IntStream.range(0, 12)
+        final Map<String, Object> draft = DraftMapping.draft(List.of(heldSyslogLines(4)), "Held syslog", null, null,
+                null, null, null);
+        final Map<String, Object> mapping = mappingOf(draft);
+
+        assertThat(String.valueOf(draft.get("fields_seen"))).contains("user", "action").doesNotContain("CaseAudit");
+        assertThat(String.valueOf(mapping.get("extract"))).doesNotContain("CaseAudit");
+        // The header is read into fields of its own all the same (decided by the user 2026-12-08), optional so a
+        // value that is no syslog line is its message whole, and the pairs are read from the message: the XSLT
+        // reads what the draft found.
+        assertThat(JsonValues.maps(mapping.get("extract"))).anySatisfy(extract -> assertThat(extract)
+                .containsEntry("field", "message.msg")
+                .containsEntry("regex", "^(?:" + SplitterDryRun.SYSLOG_3164.substring(1,
+                        SplitterDryRun.SYSLOG_3164.length() - SplitterDryRun.REST_OF_LINE.length()) + ")?"
+                                        + "([^\\n]+)$")
+                .containsEntry("names", List.of("message.msg.pri", "message.msg.time", "message.msg.host",
+                        "message.msg.app", "message.msg.pid", "message.msg.message")));
+        assertThat(JsonValues.maps(mapping.get("pairs"))).singleElement().satisfies(entry -> assertThat(entry)
+                .containsEntry("field", "message.msg.message")
+                .containsEntry("keys", List.of("user", "case", "action")));
+        assertThat(notes(draft)).anySatisfy(note -> assertThat(note).startsWith("'message.msg' holds syslog lines "
+                                                                                + "(RFC 3164) among other text"));
+    }
+
+    @Test
+    void aFieldMostlyOfSyslogLinesIsReadAsBefore() {
+        // Five in six values syslog lines: the header read as it always was, not optional.
+        final Map<String, Object> draft = DraftMapping.draft(List.of(heldSyslogLines(6)), "Held syslog", null, null,
+                null, null, null);
+        final Map<String, Object> mapping = mappingOf(draft);
+
+        assertThat(JsonValues.maps(mapping.get("extract"))).singleElement().satisfies(extract -> assertThat(extract)
+                .containsEntry("field", "message.msg")
+                .containsEntry("regex", SplitterDryRun.SYSLOG_3164));
+        assertThat(JsonValues.maps(mapping.get("pairs"))).singleElement().satisfies(entry -> assertThat(entry)
+                .containsEntry("field", "message.msg.message"));
+        assertThat(notes(draft)).anySatisfy(note -> assertThat(note).startsWith("'message.msg' holds a syslog line "
+                                                                                + "(RFC 3164)"));
+    }
+
+    @Test
+    void plainTextWithPairsAndNoSyslogLinesIsNotReadForAHeader() {
+        final String lines = IntStream.range(0, 6)
+                .mapToObj(i -> ToolJson.dumps(Map.of("host", "relay", "msg", "CaseAudit: user=u" + i + " case=C-" + i
+                                                                              + " action=assign")))
+                .collect(Collectors.joining("\n"));
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines), "Plain pairs", null, null, null, null,
+                null);
+
+        assertThat(String.valueOf(mappingOf(draft).get("extract"))).doesNotContain("msg.app");
+    }
+
+    // JSON records whose message holds JSON whose msg is a syslog line with pairs, but for one in every (at the
+    // fourth), which is plain text.
+    private static String heldSyslogLines(final int every) {
+        return IntStream.range(0, 12)
                 .mapToObj(i -> ToolJson.dumps(Map.of("host", "relay", "message", ToolJson.dumps(Map.of(
-                        "level", "INFO", "msg", i % 4 == 3
+                        "level", "INFO", "msg", i % every == 3
                                 ? "Heartbeat ok, " + i + " ms since last check"
                                 : "<13>Dec  8 10:00:0" + i % 10 + " app0" + (i % 3) + " CaseAudit: user="
                                   + List.of("alice", "bob").get(i % 2) + " case=C-" + i + " action="
                                   + List.of("assign", "close").get(i % 2))))))
                 .collect(Collectors.joining("\n"));
-        final Map<String, Object> draft = DraftMapping.draft(List.of(lines), "Held syslog", null, null, null, null,
-                null);
-
-        assertThat(String.valueOf(draft.get("fields_seen"))).contains("user", "action").doesNotContain("CaseAudit");
-        assertThat(String.valueOf(mappingOf(draft).get("extract"))).doesNotContain("CaseAudit");
     }
 }
