@@ -174,4 +174,40 @@ class TestDashboardContextImpl {
         Mockito.when(hasComponentSelection.getSelection()).thenReturn(selection);
         return pane;
     }
+
+    @Test
+    void replaceExpression_literalKeepsItsValuesApart() {
+        dashboardContext.setLinkParams(List.of(new Param("x", "c")));
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Feed")
+                        .condition(Condition.IN)
+                        .literal("('a, b', ${link.param.x})")
+                        .build())
+                .build();
+
+        final ExpressionOperator replaced = dashboardContext.replaceExpression(operator, false);
+
+        assertThat(replaced.getChildren())
+                .singleElement()
+                .isInstanceOfSatisfying(ExpressionTerm.class, term -> {
+                    assertThat(term.getLiteral()).isEqualTo("('a, b', 'c')");
+                    assertThat(term.getValues()).containsExactly("a, b", "c");
+                });
+    }
+
+    @Test
+    void replaceExpression_literalLeftWithNoValueIsLeftOut() {
+        final ExpressionOperator operator = ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder()
+                        .field("Feed")
+                        .condition(Condition.EQUALS)
+                        .literal("${missing}")
+                        .build())
+                .build();
+
+        final ExpressionOperator replaced = dashboardContext.replaceExpression(operator, false);
+
+        assertThat(replaced.getChildren()).isNullOrEmpty();
+    }
 }

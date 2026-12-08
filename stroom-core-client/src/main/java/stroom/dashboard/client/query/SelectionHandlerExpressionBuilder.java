@@ -22,6 +22,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.ParamUtil;
+import stroom.query.api.StroomQLLiterals;
 import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
@@ -78,15 +79,23 @@ public class SelectionHandlerExpressionBuilder {
                                 replacements.put(key, "${" + "component." + componentId + ".selection." + key + "}");
                             }
                         }
-                        final String replaced = ParamUtil.replaceParameters(value, replacements::get);
-                        final ExpressionTerm expressionTerm = ExpressionTerm.builder()
+                        final ExpressionTerm.Builder termBuilder = ExpressionTerm.builder()
                                 .enabled(term.enabled())
                                 .field(term.getField())
                                 .condition(term.getCondition())
-                                .value(replaced)
                                 .docRef(term.getDocRef())
-                                .options(term.getOptions())
-                                .build();
+                                .options(term.getOptions());
+                        if (term.hasLiteral()) {
+                            // Each value of the literal that is a parameter alone is renamed, which keeps the
+                            // values apart and keeps their types; a parameter in quotes is text.
+                            termBuilder.literal(StroomQLLiterals.mapValues(term.getLiteral(), one -> List.of(
+                                    ExpressionUtil.isParam(one)
+                                            ? ParamUtil.replaceParameters(one, replacements::get)
+                                            : one)));
+                        } else {
+                            termBuilder.value(ParamUtil.replaceParameters(value, replacements::get));
+                        }
+                        final ExpressionTerm expressionTerm = termBuilder.build();
                         if (ExpressionUtil.isValidTerm(expressionTerm, false)) {
                             builder.addTerm(expressionTerm);
                         }

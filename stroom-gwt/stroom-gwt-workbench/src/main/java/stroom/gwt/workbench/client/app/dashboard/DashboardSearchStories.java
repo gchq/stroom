@@ -554,7 +554,8 @@ public final class DashboardSearchStories {
                     DashboardPlays.expectNoProblems(play);
                 })
                 // A table's column expressions have the dashboard's parameters replaced before they
-                // are sent
+                // are sent, each value written as StroomQL would read it: prod is the text 'prod', and
+                // not the name of a field
                 .story("TableColumnParamSubstitution", DashboardSupport.story(DashboardDocs.PARAM_COLUMN_DASHBOARD,
                         routes -> routes.route(DashboardSupport.SEARCH, RestReply.json(
                                 DashboardSupport.tableResponse("t1", "[" + DashboardDocs.NAME_FIELD + "]",
@@ -565,7 +566,7 @@ public final class DashboardSearchStories {
                     DashboardPlays.runQuery(play, 0);
                     play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
                             DashboardSupport.SEARCH
-                                    .withBody("resolves t1's column expression", body -> "prod".equals(
+                                    .withBody("resolves t1's column expression", body -> "'prod'".equals(
                                             DashboardPlays.at(DashboardPlays.componentRequest(body, "t1"),
                                                     "tableSettings", "fields", 0, "expression")))
                                     .toSpyMatcher()));

@@ -29,6 +29,7 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.Param;
 import stroom.query.api.ParamUtil;
+import stroom.query.api.StroomQLLiterals;
 import stroom.query.api.TimeRange;
 import stroom.query.client.component.QueryToolbarController;
 import stroom.query.client.result.table.ComponentSelection;
@@ -401,6 +402,17 @@ public class DashboardContextImpl implements HasHandlers, DashboardContext {
                             if (valueFilter != null) {
                                 expandFilterTerm(term, valueFilter, componentStates).map(children::add);
 
+                            } else if (term.hasLiteral()) {
+                                // The parameters are replaced in the values of the literal, which keeps them apart
+                                // and keeps their types; a term left with no value is left out, as one of plain text
+                                // is.
+                                final ExpressionTerm resolved = ExpressionUtil.replaceTermParameters(term,
+                                        v -> getParamValue(v, componentStates), keepUnmatched);
+                                if (StroomQLLiterals.values(resolved.getLiteral())
+                                        .stream()
+                                        .anyMatch(one -> NullSafe.isNonBlankString(StroomQLLiterals.text(one)))) {
+                                    children.add(resolved);
+                                }
                             } else {
                                 final String value = term.getValue();
                                 final String resolved = ParamUtil.replaceTermValueParameters(term.getValue(),

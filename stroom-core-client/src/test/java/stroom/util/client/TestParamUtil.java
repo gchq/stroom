@@ -231,4 +231,18 @@ class TestParamUtil {
             assertThat(map.get(key)).isEqualTo(value);
         }
     }
+
+    // In an expression, such as a table's column, a value is what StroomQL would read it as, so that text such as
+    // prod is not read as the name of a field.
+    @Test
+    void expressionParametersAreWrittenAsLiterals() {
+        final ParamValues paramValues = new ParamValuesImpl(getMap("env=prod n=3 user=\"user1 user2\""));
+
+        assertThat(ParamUtil.replaceExpressionParameters("${env}", paramValues)).isEqualTo("'prod'");
+        assertThat(ParamUtil.replaceExpressionParameters("${n} * 2", paramValues)).isEqualTo("3 * 2");
+        assertThat(ParamUtil.replaceExpressionParameters("concat(${user}, ${missing:-a b})", paramValues))
+                .isEqualTo("concat('user1 user2', 'a b')");
+        // A parameter with no value, as one that names a field, is kept.
+        assertThat(ParamUtil.replaceExpressionParameters("${EventTime}", paramValues)).isEqualTo("${EventTime}");
+    }
 }

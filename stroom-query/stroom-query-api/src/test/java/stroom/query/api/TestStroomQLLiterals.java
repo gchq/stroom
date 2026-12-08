@@ -98,4 +98,74 @@ class TestStroomQLLiterals {
         // One value that becomes two is a list.
         assertThat(StroomQLLiterals.mapValues("'a'", value -> List.of("'b'", "'c'"))).isEqualTo("('b', 'c')");
     }
+
+    // A parameter's value is written as StroomQL would read it if it were written in the expression.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "3                    | 3",
+            "-3                   | -3",
+            "1_000                | 1_000",
+            "0x1F                 | 0x1F",
+            "1.5                  | 1.5",
+            ".5                   | .5",
+            "1e3                  | 1e3",
+            "-1.5E-3              | -1.5E-3",
+            "TRUE                 | TRUE",
+            "false                | false",
+            "2024-01-01           | 2024-01-01",
+            "2024-01-01T10:00     | 2024-01-01T10:00",
+            "2024-01-01T10:00:00.5Z | 2024-01-01T10:00:00.5Z",
+            "2024-01-01T10:00+01:00 | 2024-01-01T10:00+01:00",
+            "2024-01-01T10:00+0100  | 2024-01-01T10:00+0100",
+            "1h30m                | 1h30m",
+            "1.5s                 | 1.5s",
+            "-90m                 | -90m",
+            "1y2M                 | 1y2M",
+            "3mon                 | 3mon",
+            "prod                 | 'prod'",
+            "user1 user2          | 'user1 user2'",
+            "it's                 | 'it\\'s'",
+            "010                  | '010'",
+            "1.                   | '1.'",
+            "1_                   | '1_'",
+            "1.5d                 | '1.5d'",
+            "1h2d                 | '1h2d'",
+            "1min                 | '1min'",
+            "2024-1-1             | '2024-1-1'",
+            "2024-01-01T10        | '2024-01-01T10'",
+            "NaN                  | 'NaN'",
+            "-                    | '-'",
+            "+3                   | +3",
+            "+1h                  | +1h",
+            "9223372036854775807  | 9223372036854775807",
+            "-9223372036854775808 | -9223372036854775808",
+            "9223372036854775808  | '9223372036854775808'",
+            "0x7FFFFFFFFFFFFFFF   | 0x7FFFFFFFFFFFFFFF",
+            "0x8000000000000000   | '0x8000000000000000'",
+            "1e400                | '1e400'",
+            "1e-400               | '1e-400'",
+            "0.0e-400             | 0.0e-400",
+            "2024-02-29           | 2024-02-29",
+            "2023-02-29           | '2023-02-29'",
+            "2024-02-30           | '2024-02-30'",
+            "2024-13-01           | '2024-13-01'",
+            "0000-01-01           | '0000-01-01'",
+            "2024-01-01T24:00     | 2024-01-01T24:00",
+            "2024-01-01T24:01     | '2024-01-01T24:01'",
+            "2024-01-01T10:60     | '2024-01-01T10:60'",
+            "2024-01-01T10:00+19:00 | '2024-01-01T10:00+19:00'",
+            "1234567890d          | '1234567890d'",
+            "123456789d           | 123456789d",
+            "1234567890123456h    | '1234567890123456h'",
+            "'prod'               | 'prod'",
+            "'it\\'s'            | 'it\\'s'",
+            "'a'b'                | '\\'a\\'b\\''"})
+    void parameterValueIsReadAsStroomQLWouldReadIt(final String value, final String expected) {
+        assertThat(StroomQLLiterals.ofParameter(value)).isEqualTo(expected);
+    }
+
+    @Test
+    void emptyParameterValueIsEmptyText() {
+        assertThat(StroomQLLiterals.ofParameter("")).isEqualTo("''");
+    }
 }

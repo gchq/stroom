@@ -88,6 +88,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   named with a keyword or a symbol.
 
 * Expressions are read by a new grammar, in `eval`, `select`, `having` and the columns of dashboards:
+  * A parameter, as `${env}`, in the expression of a dashboard table's column is replaced by its value as StroomQL
+    would read it if it were written there: a number, `true` or `false`, a date or a duration as it is, and anything
+    else as text in quotes, so `${env}` with `env=prod` is the text `'prod'`. A value already in single quotes, as
+    `'prod'`, is kept as it is, and one shaped as a number or date that StroomQL would refuse, as a whole number too
+    large for a long or `2024-02-30`, is text. It used to be pasted in as it was, in quotes only if it had a space,
+    which the new grammar would read as the name of a field. A parameter that held the
+    name of a field, to choose a column's field, is now that name as text; write the field's name in the expression.
   * A whole number written in an expression is a long, so `1 + 2` is the long 3 and `typeOf(1 + 2)` is `long`, where
     it was a double. `5 / 2` is still 2.5. A whole number too large for a long is refused, so write it with a point,
     as in `12345678901234567890.0`.

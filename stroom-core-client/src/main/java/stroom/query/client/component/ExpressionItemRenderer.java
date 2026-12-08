@@ -16,6 +16,7 @@
 
 package stroom.query.client.component;
 
+import stroom.query.client.ConditionItem;
 import stroom.query.client.Item;
 import stroom.query.client.Operator;
 import stroom.query.client.Term;
@@ -122,8 +123,9 @@ public final class ExpressionItemRenderer implements CellRenderer<Item>, NodeExt
                         : ", disabled"));
     }
 
-    /// Gets an item's name, e.g. for assistive technology: a term's text ("StreamId > 1000"), or an
-    /// operator's and how many items it has ("OR, 2 items").
+    /// Gets an item's name, e.g. for assistive technology: a term's text ("StreamId > 1000"), a condition's
+    /// with what it is ("lowerCase(Feed) = 'x', condition, can't be edited here yet"), or an operator's and how many
+    /// items it has ("OR, 2 items").
     ///
     /// @param tree The tree.
     /// @param item The item.
@@ -138,6 +140,11 @@ public final class ExpressionItemRenderer implements CellRenderer<Item>, NodeExt
                     : " items");
         }
         final String text = item.toString().trim();
+        if (item instanceof ConditionItem) {
+            // A condition is written in StroomQL, which the tree can show, move, copy, disable and delete, but not
+            // yet edit.
+            return text + ", condition, can't be edited here yet";
+        }
         return text.isEmpty()
                 ? "New term"
                 : text;

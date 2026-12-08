@@ -118,6 +118,44 @@ public final class ParamUtil {
         return list;
     }
 
+    /// Replaces each parameter, as `${x}` or `${x:-default}`, in an expression of StroomQL, such as that of a
+    /// table's column, by its value, written as StroomQL would read it if it were written there (see
+    /// [StroomQLLiterals#ofParameter]): `3` stays a number, and `prod` is the text `'prod'`, not the name of a field.
+    /// A parameter that has no value and no default is kept as it is, as it may be the name of a field.
+    ///
+    /// @param expression  The expression.
+    /// @param paramValues The parameters' values.
+    /// @return The expression with the parameters replaced.
+    public static String replaceExpressionParameters(final String expression,
+                                                     final ParamValues paramValues) {
+        if (NullSafe.isBlankString(expression)) {
+            return expression;
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (final Token token : BasicTokeniser.parse(expression)) {
+            if (TokenType.PARAM.equals(token.getTokenType())) {
+                String key = token.getUnescapedText();
+                String defaultValue = null;
+                final int defaultValueIndex = key.indexOf(DEFAULT_VALUE_SEPARATOR);
+                if (defaultValueIndex != -1) {
+                    defaultValue = key.substring(defaultValueIndex + 2);
+                    key = key.substring(0, defaultValueIndex);
+                }
+                final String paramValue = paramValues.getParamValue(key);
+                if (paramValue != null) {
+                    sb.append(StroomQLLiterals.ofParameter(paramValue));
+                } else if (defaultValue != null) {
+                    sb.append(StroomQLLiterals.ofParameter(defaultValue));
+                } else {
+                    sb.append(token.getText());
+                }
+            } else {
+                sb.append(token.getText());
+            }
+        }
+        return sb.toString();
+    }
+
     public static String replaceParameters(final String value,
                                            final ParamValues paramValues) {
         return replaceParameters(value, paramValues, false);

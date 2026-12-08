@@ -1227,10 +1227,10 @@ public class TableController extends DashboardPaneController
             final List<Column> columnsOut = new ArrayList<>(columnsIn.size());
             columnsIn.forEach(column -> {
                 final Column.Builder columnBuilder = column.copy();
+                // A parameter's value is written as StroomQL would read it, so that text is not a field's name.
                 if (column.getExpression() != null) {
-                    columnBuilder.expression(ParamUtil.replaceParameters(column.getExpression(),
-                            dashboardContext,
-                            true));
+                    columnBuilder.expression(ParamUtil.replaceExpressionParameters(column.getExpression(),
+                            dashboardContext));
                 }
                 if (column.getFilter() != null) {
                     columnBuilder.filter(new IncludeExcludeFilter(

@@ -131,8 +131,8 @@ public class ExpressionModel {
                             .docRef(term.getDocRef())
                             .options(term.getOptions());
                     // A literal is kept while the value is still its plain text, and is plain text once edited.
-                    if (term.getLiteral() != null && isTextOf(termValue, term.getLiteral())) {
-                        builder.literal(term.getLiteral());
+                    if (term.getCurrentLiteral() != null) {
+                        builder.literal(term.getCurrentLiteral());
                     } else {
                         builder.value(termValue);
                     }
@@ -146,11 +146,5 @@ public class ExpressionModel {
                 }
             }
         }
-    }
-
-    // Whether a value is the plain text of a literal, as the editor shows it.
-    private static boolean isTextOf(final String value, final String literal) {
-        final String text = ExpressionTerm.builder().literal(literal).build().getValue();
-        return StringUtil.trimWhitespace(text).equals(value);
     }
 }

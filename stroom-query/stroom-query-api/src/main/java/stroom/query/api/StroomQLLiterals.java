@@ -16,6 +16,7 @@
 
 package stroom.query.api;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -26,6 +27,15 @@ import java.util.function.Function;
 public final class StroomQLLiterals {
 
     private static final String TRIPLE_QUOTE = "\"\"\"";
+    // The units of a duration, which can have a fraction, and, longest first so that `ms` isn't read as `m`, all the
+    // units of a duration or period.
+    private static final List<String> DURATION_UNITS = List.of("ns", "us", "ms", "s", "m", "h");
+    private static final List<String> UNITS = List.of("mon", "ns", "us", "ms", "s", "m", "h", "d", "w", "M", "y");
+    // The most digits of a number of a period or a duration that StroomQL reads, so that none overflows, and the
+    // letters that only the units of a period have.
+    private static final int MAX_PERIOD_DIGITS = 9;
+    private static final int MAX_DURATION_DIGITS = 15;
+    private static final String PERIOD_UNIT_CHARS = "dwMoy";
 
     private StroomQLLiterals() {
         // Utility class.
@@ -49,6 +59,364 @@ public final class StroomQLLiterals {
             }
         }
         return sb.append('\'').toString();
+    }
+
+    /// Writes the value of a parameter, as `${x}` is replaced by, into an expression, as StroomQL would read it if it
+    /// were written there: a number, `true` or `false`, a date or datetime, or a duration or period, as it is, and
+    /// anything else as text, in quotes, so that a value such as `prod` is text and not the name of a field. One that
+    /// is shaped as a number or a date but that StroomQL would refuse, as a whole number too large for a long or a
+    /// day that its month doesn't have, is text, and one that is already text in quotes, as `'prod'`, is as it is.
+    ///
+    /// @param value The value of the parameter.
+    /// @return The literal.
+    public static String ofParameter(final String value) {
+        return isNonTextLiteral(value) || isTextLiteral(value)
+                ? value
+                : quote(value);
+    }
+
+    // Whether text is a literal of StroomQL that isn't text, which StroomQL would read: a number (with an optional
+    // sign), a boolean, a date or datetime, or a duration or period (with an optional sign).
+    private static boolean isNonTextLiteral(final String value) {
+        if (value == null || value.isEmpty()) {
+            return false;
+        } else if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) {
+            return true;
+        } else if (isDate(value)) {
+            return isRealDate(value);
+        }
+        final int start = value.charAt(0) == '-' || value.charAt(0) == '+'
+                ? 1
+                : 0;
+        if (isNumber(value, start)) {
+            return isNumberInRange(value, start);
+        }
+        return isDuration(value, start) && isDurationInRange(value, start);
+    }
+
+    // Whether text is one whole literal of text in single quotes, as `'prod'` or `'it\'s'`.
+    private static boolean isTextLiteral(final String value) {
+        if (value == null
+            || value.length() < 2
+            || value.charAt(0) != '\''
+            || value.charAt(value.length() - 1) != '\'') {
+            return false;
+        }
+        int i = 1;
+        while (i < value.length() - 1) {
+            final char c = value.charAt(i);
+            if (c == '\'' || c == '\n' || c == '\r') {
+                return false;
+            } else if (c == '\\') {
+                if (i + 1 >= value.length() - 1) {
+                    return false;
+                }
+                final char escaped = value.charAt(i + 1);
+                if (escaped == 'u') {
+                    for (int j = i + 2; j < i + 6; j++) {
+                        if (j >= value.length() - 1 || !isDigit(value, j, true)) {
+                            return false;
+                        }
+                    }
+                    i += 6;
+                } else if ("\\'\"nrt".indexOf(escaped) >= 0) {
+                    i += 2;
+                } else {
+                    return false;
+                }
+            } else {
+                i++;
+            }
+        }
+        return true;
+    }
+
+    // Whether a number that is shaped as one is one that StroomQL reads: a whole number in the range of a long, or
+    // one with a point or an exponent that a double can hold.
+    private static boolean isNumberInRange(final String value, final int start) {
+        final String sign = value.charAt(0) == '-'
+                ? "-"
+                : "";
+        final String digits = value.substring(start).replace("_", "");
+        if (digits.startsWith("0x")) {
+            return fitsLong(new BigInteger(sign + digits.substring(2), 16));
+        } else if (digits.indexOf('.') < 0 && digits.indexOf('e') < 0 && digits.indexOf('E') < 0) {
+            return fitsLong(new BigInteger(sign + digits));
+        }
+        final double number = Double.parseDouble(digits);
+        if (Double.isInfinite(number) || Double.isNaN(number)) {
+            return false;
+        }
+        // A number that isn't zero, too small for a double, is refused too.
+        return number != 0 || !hasNonZeroDigit(digits);
+    }
+
+    private static boolean fitsLong(final BigInteger number) {
+        return number.compareTo(BigInteger.valueOf(Long.MIN_VALUE)) >= 0
+               && number.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) <= 0;
+    }
+
+    // Whether the digits before any exponent have one that isn't zero.
+    private static boolean hasNonZeroDigit(final String number) {
+        for (int i = 0; i < number.length(); i++) {
+            final char c = number.charAt(i);
+            if (c == 'e' || c == 'E') {
+                return false;
+            } else if (c >= '1' && c <= '9') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether each number of a duration or period is small enough for StroomQL to read it: a period's numbers are
+    // ints, and a duration's, in hours at most, are seconds that a long holds.
+    private static boolean isDurationInRange(final String value, final int start) {
+        boolean period = false;
+        for (int i = 0; i < PERIOD_UNIT_CHARS.length(); i++) {
+            period |= value.indexOf(PERIOD_UNIT_CHARS.charAt(i)) >= 0;
+        }
+        final int maxDigits = period
+                ? MAX_PERIOD_DIGITS
+                : MAX_DURATION_DIGITS;
+        int digits = 0;
+        for (int i = start; i < value.length(); i++) {
+            final char c = value.charAt(i);
+            if (c >= '0' && c <= '9') {
+                digits++;
+                if (digits > maxDigits) {
+                    return false;
+                }
+            } else if (c != '_') {
+                digits = 0;
+            }
+        }
+        return true;
+    }
+
+    // Whether a date or datetime that is shaped as one is a day and time that there are: a month of the year, a
+    // day of the month, in the years 1 to 9999, a time of the day, with 24:00 for the midnight that ends it, and an
+    // offset of at most 18 hours.
+    private static boolean isRealDate(final String value) {
+        final int year = Integer.parseInt(value.substring(0, 4));
+        final int month = Integer.parseInt(value.substring(5, 7));
+        final int day = Integer.parseInt(value.substring(8, 10));
+        if (year < 1 || month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
+            return false;
+        } else if (value.length() == 10) {
+            return true;
+        }
+        final int hour = Integer.parseInt(value.substring(11, 13));
+        final int minute = Integer.parseInt(value.substring(14, 16));
+        int i = 16;
+        int second = 0;
+        boolean fraction = false;
+        if (charAt(value, i, ':')) {
+            second = Integer.parseInt(value.substring(i + 1, i + 3));
+            i += 3;
+            if (charAt(value, i, '.')) {
+                i++;
+                while (isDigit(value, i, false)) {
+                    fraction |= value.charAt(i) != '0';
+                    i++;
+                }
+            }
+        }
+        if (minute > 59 || second > 59 || hour > 24 || hour == 24 && (minute != 0 || second != 0 || fraction)) {
+            return false;
+        }
+        if (charAt(value, i, '+') || charAt(value, i, '-')) {
+            final int offsetHours = Integer.parseInt(value.substring(i + 1, i + 3));
+            final int offsetMinutes = i + 3 < value.length()
+                    ? Integer.parseInt(value.substring(value.length() - 2))
+                    : 0;
+            return offsetHours < 18 && offsetMinutes <= 59 || offsetHours == 18 && offsetMinutes == 0;
+        }
+        return true;
+    }
+
+    private static int daysInMonth(final int year, final int month) {
+        return switch (month) {
+            case 2 -> year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+                    ? 29
+                    : 28;
+            case 4, 6, 9, 11 -> 30;
+            default -> 31;
+        };
+    }
+
+    // A long, as 5, 1_000 or 0x1F, or a double, as 1.5, .5 or 1e3, to the end of the text.
+    private static boolean isNumber(final String text, final int start) {
+        if (text.startsWith("0x", start)) {
+            final int end = digits(text, start + 2, true);
+            return end > start + 2 && end == text.length();
+        }
+        int i = start;
+        final boolean whole;
+        if (i < text.length() && text.charAt(i) == '.') {
+            whole = false;
+        } else {
+            i = integer(text, i);
+            if (i < 0) {
+                return false;
+            }
+            whole = true;
+        }
+        if (i < text.length() && text.charAt(i) == '.') {
+            i = digits(text, i + 1, false);
+            if (i < 0) {
+                return false;
+            }
+        } else if (!whole) {
+            return false;
+        }
+        if (i < text.length() && (text.charAt(i) == 'e' || text.charAt(i) == 'E')) {
+            i++;
+            if (i < text.length() && (text.charAt(i) == '+' || text.charAt(i) == '-')) {
+                i++;
+            }
+            i = digits(text, i, false);
+            if (i < 0) {
+                return false;
+            }
+        }
+        return i == text.length();
+    }
+
+    // A duration, as 1h30m or 1.5s, or a period, as 1y2M or 3d, to the end of the text. A period's units have no
+    // fraction, and the two aren't mixed in one literal.
+    private static boolean isDuration(final String text, final int start) {
+        int i = start;
+        boolean duration = false;
+        boolean period = false;
+        while (i < text.length()) {
+            i = integer(text, i);
+            if (i < 0) {
+                return false;
+            }
+            boolean fraction = false;
+            if (i < text.length() && text.charAt(i) == '.') {
+                i = digits(text, i + 1, false);
+                if (i < 0) {
+                    return false;
+                }
+                fraction = true;
+            }
+            final String unit = unit(text, i);
+            if (unit == null) {
+                return false;
+            } else if (DURATION_UNITS.contains(unit)) {
+                duration = true;
+            } else if (fraction) {
+                return false;
+            } else {
+                period = true;
+            }
+            i += unit.length();
+        }
+        return i > start && duration != period;
+    }
+
+    // The longest unit of a duration or period at a place in text, or null if there is none.
+    private static String unit(final String text, final int start) {
+        for (final String unit : UNITS) {
+            if (text.startsWith(unit, start)) {
+                return unit;
+            }
+        }
+        return null;
+    }
+
+    // A date, as 2024-01-01, or a datetime, as 2024-01-01T10:00, 2024-01-01T10:00:00.5Z or 2024-01-01T10:00+01:00.
+    private static boolean isDate(final String text) {
+        if (!(digitsAt(text, 0, 4) && charAt(text, 4, '-') && digitsAt(text, 5, 2) && charAt(text, 7, '-')
+              && digitsAt(text, 8, 2))) {
+            return false;
+        } else if (text.length() == 10) {
+            return true;
+        } else if (!(charAt(text, 10, 'T') && digitsAt(text, 11, 2) && charAt(text, 13, ':')
+                     && digitsAt(text, 14, 2))) {
+            return false;
+        }
+        int i = 16;
+        if (charAt(text, i, ':')) {
+            if (!digitsAt(text, i + 1, 2)) {
+                return false;
+            }
+            i += 3;
+            if (charAt(text, i, '.')) {
+                final int end = digits(text, i + 1, false);
+                if (end < 0 || text.substring(i + 1, end).contains("_")) {
+                    return false;
+                }
+                i = end;
+            }
+        }
+        if (i == text.length()) {
+            return true;
+        } else if (charAt(text, i, 'Z')) {
+            return i + 1 == text.length();
+        } else if (charAt(text, i, '+') || charAt(text, i, '-')) {
+            if (!digitsAt(text, i + 1, 2)) {
+                return false;
+            }
+            i += 3;
+            if (charAt(text, i, ':')) {
+                i++;
+            }
+            return i == text.length() || digitsAt(text, i, 2) && i + 2 == text.length();
+        }
+        return false;
+    }
+
+    // The end of an integer, as 0, 5 or 1_000, from a place in text, or -1 if there is none there.
+    private static int integer(final String text, final int start) {
+        if (charAt(text, start, '0')) {
+            return start + 1;
+        } else if (start < text.length() && text.charAt(start) >= '1' && text.charAt(start) <= '9') {
+            return digits(text, start, false);
+        }
+        return -1;
+    }
+
+    // The end of digits, with a single _ between any two, from a place in text, or -1 if there is no digit there.
+    private static int digits(final String text, final int start, final boolean hex) {
+        int i = start;
+        if (!isDigit(text, i, hex)) {
+            return -1;
+        }
+        i++;
+        while (i < text.length()) {
+            if (isDigit(text, i, hex)) {
+                i++;
+            } else if (text.charAt(i) == '_' && isDigit(text, i + 1, hex)) {
+                i += 2;
+            } else {
+                break;
+            }
+        }
+        return i;
+    }
+
+    private static boolean digitsAt(final String text, final int start, final int count) {
+        for (int i = start; i < start + count; i++) {
+            if (!isDigit(text, i, false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isDigit(final String text, final int i, final boolean hex) {
+        if (i >= text.length()) {
+            return false;
+        }
+        final char c = text.charAt(i);
+        return c >= '0' && c <= '9' || hex && (c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F');
+    }
+
+    private static boolean charAt(final String text, final int i, final char c) {
+        return i < text.length() && text.charAt(i) == c;
     }
 
     /// Writes values as a list, in brackets, as `('a', 'b')`.

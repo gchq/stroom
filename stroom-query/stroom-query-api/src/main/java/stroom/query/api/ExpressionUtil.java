@@ -341,13 +341,18 @@ public class ExpressionUtil {
         return builder.build();
     }
 
-    // A term with the parameters in its value replaced. In a literal, each value that is a parameter alone, as
-    // `${currentUser()}` is, is replaced by its value in quotes, so that the value can't change the literal; for in,
-    // a parameter of values separated by commas gives each of them, as it does in plain text. A parameter in quotes
-    // is text.
-    private static ExpressionTerm replaceTermParameters(final ExpressionTerm term,
-                                                        final ParamValues paramValues,
-                                                        final boolean keepUnmatched) {
+    /// Gives a term with the parameters in its value replaced. In a literal, each value that is a parameter alone,
+    /// as `${currentUser()}` is, is replaced by its value in quotes, so that the value can't change the literal; for
+    /// in, a parameter of values separated by commas gives each of them, as it does in plain text. A parameter in
+    /// quotes is text.
+    ///
+    /// @param term          The term.
+    /// @param paramValues   The values of the parameters.
+    /// @param keepUnmatched Whether a parameter with no value is kept as it is, rather than left out.
+    /// @return The term with its parameters replaced.
+    public static ExpressionTerm replaceTermParameters(final ExpressionTerm term,
+                                                       final ParamValues paramValues,
+                                                       final boolean keepUnmatched) {
         final ExpressionTerm.Builder builder = term.copy().enabled(term.enabled());
         if (!term.hasLiteral()) {
             return builder
@@ -375,8 +380,12 @@ public class ExpressionUtil {
         })).build();
     }
 
-    // Whether a value of a literal is a parameter alone, as `${feed}`.
-    private static boolean isParam(final String value) {
+    /// Tells whether a value of a literal is a parameter alone, as `${feed}`, which is a parameter, where one in
+    /// quotes, as `'${feed}'`, is text.
+    ///
+    /// @param value A value of a literal.
+    /// @return Whether it is a parameter alone.
+    public static boolean isParam(final String value) {
         return value.startsWith("${") && value.endsWith("}") && value.indexOf('}') == value.length() - 1;
     }
 

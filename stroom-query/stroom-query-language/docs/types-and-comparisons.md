@@ -972,7 +972,7 @@ content can change its meaning, so the branch isn't run against real content unt
    It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
    2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, built 2026-12-07, 3d the new model and the
    move of what is saved, in tasks 3d1 the model, built 2026-12-07, 3d2 StroomQL writing literals and condition
-   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, built 2026-12-08, 3d4 the browser and 3d5 any Flyway migration, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
+   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, built 2026-12-08, 3d4 the browser, built 2026-12-08, and 3d5 any Flyway migration, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
    today's model of terms can't hold, which isn't a field compared with a value, is a hidden column in `filter` and
    `having` that a term tests for `true`, and is refused in `where`, as is a name on the right, until 3d2 makes it
    a condition item; and a value of `in`
@@ -1005,6 +1005,14 @@ content can change its meaning, so the branch isn't run against real content unt
      it, as it can work out condition items, and leaving out a rule that rejects would let what it rejects through
      to the rule after it. Most of this was built with 3d1, and the rest with 3d3. The editor of 3d4 writes plain
      values for the terms of receipt rules, so that they can still be saved.
+   - **The browser, 3d4**, decided 2026-12-08: a term whose value is a literal shows it as it is written, as
+     `Feed in ('a, b', 'c')`, until its value is edited, when it is plain text. A condition item shows its text, and
+     can be selected, moved, copied, disabled and deleted, but not edited or added, and its name says so ("…,
+     condition, can't be edited here yet"), as most screens that show an expression tree can't search by one;
+     stage 5 brings its editor, with the editor of terms. A parameter in a dashboard table's column is written as
+     StroomQL would read it: a number, boolean, date or duration as it is, else text in quotes, so that `${env}`
+     isn't read as the name of a field (column filters and include and exclude, which aren't StroomQL, are as they
+     were).
    - **A matcher that lives long follows the clock.** One built with no reference time, as the matchers of retention
      and receipt are, works out `now()` in a date term or a condition item again each second, and one given a
      reference time, as a search is, keeps it. Before 3d3 a long-lived matcher kept the time it was built at.

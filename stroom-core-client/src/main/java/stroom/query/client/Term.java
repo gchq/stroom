@@ -17,9 +17,12 @@
 package stroom.query.client;
 
 import stroom.docref.DocRef;
+import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.util.shared.StringUtil;
 
 import java.util.Map;
+import java.util.Objects;
 
 public final class Term extends Item {
 
@@ -27,6 +30,9 @@ public final class Term extends Item {
     private Condition condition;
     private String value;
     private String literal;
+    // The field and condition that the literal was given with, as it fits them alone.
+    private String literalField;
+    private Condition literalCondition;
     private DocRef docRef;
     private Map<String, String> options;
 
@@ -60,9 +66,27 @@ public final class Term extends Item {
         return literal;
     }
 
-    /// @param literal The literal of StroomQL that the value was given as, or null if it was plain text.
+    /// Sets the literal of StroomQL that the value was given as, with the term's field and condition as they are
+    /// now, which it fits.
+    ///
+    /// @param literal The literal, or null if the value was plain text.
     public void setLiteral(final String literal) {
         this.literal = literal;
+        this.literalField = field;
+        this.literalCondition = condition;
+    }
+
+    /// @return The literal that the value was given as, while the value is still its plain text and the field and
+    /// condition are those it was given with, or null if it has none or any of them has been edited, so that the
+    /// value is now plain text.
+    public String getCurrentLiteral() {
+        if (literal == null || !Objects.equals(field, literalField) || condition != literalCondition) {
+            return null;
+        }
+        final String text = StringUtil.trimWhitespace(ExpressionTerm.builder().literal(literal).build().getValue());
+        return Objects.equals(text, StringUtil.trimWhitespace(value))
+                ? literal
+                : null;
     }
 
     public DocRef getDocRef() {
@@ -106,10 +130,11 @@ public final class Term extends Item {
             if (docRef != null && docRef.getName() != null) {
                 sb.append(docRef.getName());
             }
-        } else {
-            if (value != null) {
-                sb.append(value);
-            }
+        } else if (getCurrentLiteral() != null) {
+            // As it is written, so that the values of in, such as ('a, b', 'c'), are told apart.
+            sb.append(getCurrentLiteral());
+        } else if (value != null) {
+            sb.append(value);
         }
         return sb.toString();
     }

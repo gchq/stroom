@@ -33,6 +33,7 @@ import stroom.gwt.workbench.framework.client.play.TextMatch;
 import stroom.gwt.workbench.framework.client.story.StoryContext;
 import stroom.gwt.workbench.framework.client.story.StoryLayout;
 import stroom.gwt.workbench.framework.client.story.StoryRegistry;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -83,6 +84,9 @@ public final class ExpressionEditorStories {
     private static final String STATUS = ".draggable-tree__status";
     private static final String USER_ID = "UserId contains admin";
     private static final String EVENT_TIME = "EventTime between 2024-01-01T00:00:00.000Z,2024-02-01T00:00:00.000Z";
+    private static final String LITERAL = "Feed in ('a, b', 'c')";
+    private static final String CONDITION = "lowerCase(UserId) = 'x'";
+    private static final String CONDITION_NAME = CONDITION + ", condition, can't be edited here yet";
 
     private ExpressionEditorStories() {
         // Static utility
@@ -615,6 +619,43 @@ public final class ExpressionEditorStories {
                     play.click(play.getByText(USER_ID, ".expression-item__label"));
                     play.waitFor(() -> play.expect(item(play, "Feed is TEST_FEED")).toBeInTheDocument());
                 })
+                // A term whose value is a literal of StroomQL shows it as it is written, so that the
+                // values of in are told apart, and a condition item that isn't a field compared with a
+                // value (written by StroomQL's where) shows its text. A condition can be selected,
+                // moved, copied, disabled and deleted, but has no editor yet, and both are written back
+                // as they were
+                .story("ConditionsAndLiterals", context -> editor(context, conditionsExpression(), false))
+                .withPlay(play -> {
+                    play.expect(item(play, LITERAL)).toBeInTheDocument();
+                    play.expect(item(play, CONDITION_NAME)).toBeInTheDocument();
+                    play.expect(item(play, "lowerCase(Feed) = 'y', condition, can't be edited here yet, disabled"))
+                            .toBeInTheDocument();
+
+                    // A click selects a condition, with no editor, and Enter opens none
+                    play.click(play.getByText(CONDITION, ".expression-item__label"));
+                    play.waitFor(() -> play.expect(item(play, CONDITION_NAME)).toHaveFocus());
+                    play.expect(play.querySelector(FIELD_PICKER)).toBeNull();
+                    play.keyboard("{Enter}");
+                    play.waitFor(() -> play.expect(item(play, CONDITION_NAME)).toHaveFocus());
+                    play.expect(play.querySelector(FIELD_PICKER)).toBeNull();
+
+                    // Deleting the term after it writes the literal and the condition as they were
+                    play.keyboard("{ArrowDown}");
+                    play.waitFor(() -> play.expect(item(play, USER_ID)).toHaveFocus());
+                    play.keyboard("{Delete}");
+                    play.waitFor(() -> play.expect(play.queryByText(USER_ID)).toBeNull());
+                    play.waitFor(() -> play.expect(play.spy(ON_CHANGE))
+                            .toHaveBeenCalledWith("AND {" + LITERAL + ", " + CONDITION + "}"));
+                })
+                // Read only, with a literal and condition items
+                .story("ConditionsAndLiteralsReadOnly", context -> readOnly(context, conditionsExpression()))
+                .withPlay(play -> {
+                    play.expect(item(play, LITERAL)).toBeInTheDocument();
+                    play.expect(item(play, CONDITION_NAME)).toBeInTheDocument();
+                    for (final String title : TOOLBAR) {
+                        play.expect(play.queryByTitle(title)).toBeNull();
+                    }
+                })
                 // A new, empty expression (just the root AND)
                 .story("NewExpression", context -> editor(context, emptyExpression(), false))
                 // Read only - the populated expression, with no selection, editing or dragging
@@ -758,6 +799,33 @@ public final class ExpressionEditorStories {
                 .fldType(FieldType.TEXT)
                 .conditionSet(ConditionSet.SQL_TEXT)
                 .queryable(true)
+                .build();
+    }
+
+    /// `Feed in ('a, b', 'c')`, whose value is a literal, the condition item `lowerCase(UserId) = 'x'`,
+    /// `UserId contains admin`, and the disabled condition item `lowerCase(Feed) = 'y'`.
+    private static ExpressionOperator conditionsExpression() {
+        return ExpressionOperator.builder()
+                .op(Op.AND)
+                .addTerm(ExpressionTerm.builder()
+                        .field("Feed")
+                        .condition(Condition.IN)
+                        .literal("('a, b', 'c')")
+                        .build())
+                .addItem(ExpressionCondition.builder()
+                        .expression(CONDITION)
+                        .fields(List.of("UserId"))
+                        .build())
+                .addTerm(ExpressionTerm.builder()
+                        .field("UserId")
+                        .condition(Condition.CONTAINS)
+                        .value("admin")
+                        .build())
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(Feed) = 'y'")
+                        .fields(List.of("Feed"))
+                        .enabled(false)
+                        .build())
                 .build();
     }
 
@@ -960,13 +1028,17 @@ public final class ExpressionEditorStories {
     }
 
     private static Widget readOnly(final StoryContext context) {
+        return readOnly(context, populatedExpression());
+    }
+
+    private static Widget readOnly(final StoryContext context, final ExpressionOperator expression) {
         final ScreenHarness harness = harness(context);
         final ExpressionTreeController tree = treeController(harness).attach(new ExpressionTree());
         harness.own(tree);
         // As Stroom's read only views of an expression (e.g. ProcessorsController) do
         tree.setSelectionModel(null);
         tree.init(DATA_SOURCE, fieldModel(harness, false));
-        tree.read(populatedExpression());
+        tree.read(expression);
         harness.add(frame(tree.asWidget()));
         return harness.asWidget();
     }
