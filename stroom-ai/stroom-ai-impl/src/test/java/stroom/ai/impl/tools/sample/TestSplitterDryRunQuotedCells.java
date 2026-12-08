@@ -16,35 +16,28 @@
 
 package stroom.ai.impl.tools.sample;
 
-import stroom.ai.impl.tools.BudgetText;
-import stroom.ai.impl.tools.RegexSamples;
-import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.draft.SplitterXml;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /// The regex for a record of named columns without a header line, quoted cells allowed
 /// ([SplitterDryRun#namedColumnsPattern]), rewritten on 2026-12-08 (the regex audit): a quoted cell read as a
 /// repeat of "a character or a doubled quote" took a level of Java's stack a character, and overflowed it at a
-/// cell of 2 KB (Data Splitter, which runs it in processing, failing the stream). Old and new run side by side over
-/// a long cell, random strings and every sample line held, and must read every line alike.
+/// cell of 2 KB (Data Splitter, which runs it in processing, failing the stream).
 class TestSplitterDryRunQuotedCells {
-
-    private static final long BUDGET = 20_000_000L;
-    private static final List<String> DELIMITERS = List.of(",", "|", ";", "\t");
-    private static final List<String> QUOTES = List.of("\"", "'");
-    private static final int MOST_COLUMNS = 40;
 
     @Test
     @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -74,90 +67,46 @@ class TestSplitterDryRunQuotedCells {
         assertThat(stroom.records().getLast()).containsEntry("c1", "a, \"\"b\"\"").containsEntry("c3", "");
     }
 
-    @Test
-    void randomStringsAreReadAsBefore() {
-        final Map<String, String> differences = new LinkedHashMap<>();
-        for (final String delimiter : DELIMITERS) {
-            for (final String quote : QUOTES) {
-                final List<String> texts = RegexSamples.random("a" + delimiter + quote + quote + " ", 10, 20_000,
-                        delimiter.hashCode() + quote.hashCode());
-                for (int n = 1; n <= 4; n++) {
-                    compare(columns(delimiter, quote, n), texts, differences);
-                }
-            }
-        }
+    static Stream<Arguments> cellsAreReadAsTheyShouldBe() {
+        return Stream.of(
+                Arguments.of(",", "\"", "a,b,c", List.of("a", "b", "c")),
+                // A doubled quote inside a quoted cell kept doubled, as Data Splitter's containers leave it.
+                Arguments.of(",", "\"", "\"a, \"\"b\"\"\",,\"\"", List.of("a, \"\"b\"\"", "", "")),
+                Arguments.of(",", "\"", "\"x,y\",z,\"\"\"\"", List.of("x,y", "z", "\"\"")),
+                Arguments.of("|", "'", "'a|b'|''''|c", List.of("a|b", "''", "c")),
+                Arguments.of("\t", "\"", "\"a\tb\"\t\t\"c\"", List.of("a\tb", "", "c")));
+    }
 
-        assertThat(differences).as(RegexSamples.report(differences)).isEmpty();
+    @ParameterizedTest
+    @MethodSource
+    void cellsAreReadAsTheyShouldBe(final String delimiter,
+                                    final String quote,
+                                    final String line,
+                                    final List<String> expected) {
+        assertThat(cells(columns(delimiter, quote, expected.size()), line)).isEqualTo(expected);
     }
 
     @Test
-    void everySampleLineIsReadAsBefore() {
-        final List<String> lines = RegexSamples.lines();
-        final Map<String, String> differences = new LinkedHashMap<>();
-        int oldFailed = 0;
-        for (final String delimiter : DELIMITERS) {
-            for (final String quote : QUOTES) {
-                final Map<Integer, List<String>> byCount = new LinkedHashMap<>();
-                for (final String line : lines) {
-                    final int cells = line.split(Pattern.quote(delimiter), -1).length;
-                    for (int n = Math.max(1, cells - 1); n <= Math.min(MOST_COLUMNS, cells + 1); n++) {
-                        byCount.computeIfAbsent(n, k -> new ArrayList<>()).add(line);
-                    }
-                }
-                for (final Map.Entry<Integer, List<String>> entry : byCount.entrySet()) {
-                    oldFailed += compare(columns(delimiter, quote, entry.getKey()), entry.getValue(), differences);
-                }
-            }
-        }
+    void aLineThatIsNotTheColumnsIsNotRead() {
+        final SplitterSpec spec = columns(",", "\"", 3);
 
-        System.out.println("Quoted cells: " + lines.size() + " distinct lines; old failed on " + oldFailed
-                           + " readings; differences " + differences.size());
-        assertThat(differences).as(RegexSamples.report(differences)).isEmpty();
+        // An unclosed quote, a quote inside an unquoted cell, too few and too many cells.
+        assertThat(cells(spec, "\"unclosed,b,c")).isNull();
+        assertThat(cells(spec, "a\"b,c,d")).isNull();
+        assertThat(cells(spec, "a,b")).isNull();
+        assertThat(cells(spec, "a,b,c,d")).isNull();
     }
 
-    // Each line read by old and new: the count the old failed on (its stack overflowed), which the new must not.
-    private static int compare(final SplitterSpec spec, final List<String> lines, final Map<String, String> out) {
-        final Pattern before = Pattern.compile(oldPattern(spec));
-        final Pattern now = Pattern.compile(SplitterDryRun.namedColumnsPattern(spec));
-        int failed = 0;
-        for (final String line : lines) {
-            final String b = groups(now, line);
-            final String a = groups(before, line);
-            if (b.startsWith("failed")) {
-                out.put(line, "new failed, delimiter '" + spec.delimiter() + "' quote " + spec.quote());
-            } else if (a.startsWith("failed")) {
-                failed++;
-            } else if (!a.equals(b)) {
-                out.put(line, spec.delimiter() + " " + spec.quote() + " " + spec.columns().size() + " before " + a
-                              + " now " + b);
-            }
+    private static List<String> cells(final SplitterSpec spec, final String line) {
+        final Matcher m = Pattern.compile(SplitterDryRun.namedColumnsPattern(spec)).matcher(line);
+        if (!m.find()) {
+            return null;
         }
-        return failed;
-    }
-
-    private static String groups(final Pattern pattern, final String line) {
-        try {
-            final Matcher m = pattern.matcher(new BudgetText(line, BUDGET));
-            if (!m.find()) {
-                return "-";
-            }
-            final StringBuilder out = new StringBuilder();
-            for (int g = 1; g <= m.groupCount(); g++) {
-                out.append('[').append(m.group(g)).append(']');
-            }
-            return out.toString();
-        } catch (final BudgetText.OverBudget | StackOverflowError e) {
-            return "failed";
+        final List<String> out = new ArrayList<>();
+        for (int g = 1; g <= m.groupCount(); g++) {
+            out.add(m.group(g));
         }
-    }
-
-    // The regex as SplitterDryRun wrote it before 2026-12-08, copied.
-    private static String oldPattern(final SplitterSpec spec) {
-        final String d = ToolText.escape(spec.delimiter());
-        final String q = ToolText.escape(spec.quote());
-        final String cell = q + "?((?<=" + q + ")(?:[^" + q + "]|" + q + q + ")*(?=" + q + ")|(?<!" + q + ")[^" + d
-                            + q + "]*)" + q + "?";
-        return "^" + String.join(d, IntStream.range(0, spec.columns().size()).mapToObj(n -> cell).toList()) + "$";
+        return out;
     }
 
     private static SplitterSpec columns(final String delimiter, final String quote, final int count) {

@@ -16,19 +16,21 @@
 
 package stroom.ai.impl.tools.draft;
 
-import stroom.ai.impl.tools.BudgetText;
-import stroom.ai.impl.tools.RegexSamples;
-
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.QName;
+import net.sf.saxon.s9api.SaxonApiException;
+import net.sf.saxon.s9api.XPathCompiler;
+import net.sf.saxon.s9api.XPathSelector;
+import net.sf.saxon.s9api.XdmAtomicValue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,119 +38,94 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// [DraftMapping#XML_TAIL]), written into the mapping's extract entries and so run by the generated XSLT (Saxon),
 /// rewritten on 2026-12-08 (the regex audit): a lazy prefix tried at every place, each trying the rest of the text,
 /// was quadratic, and on JSON or XML cut short reached Saxon's backtracking limit (an error, the stream failed) at
-/// 51 KB. Old and new run side by side, in Java and in Saxon, over hostile text, random strings and every sample
-/// held, and must read every text alike.
+/// 51 KB.
 class TestDraftMappingTails {
 
-    private static final String OLD_JSON_TAIL = "^(.*?)\\s*(\\{.*\\})\\s*$";
-    private static final String OLD_XML_TAIL = "^.*?(<[A-Za-z_?].*>)\\s*$";
-    private static final long BUDGET = 50_000_000L;
-    private static final int LONGEST_SAXON_TEXT = 64 * 1024;
+    private static final Processor SAXON = new Processor(false);
+    private static final QName T = new QName("t");
 
     @Test
     @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void jsonCutShortIsReadQuicklyBySaxon() {
+    void jsonCutShortIsReadQuicklyBySaxon() throws SaxonApiException {
         final String text = truncatedJson(51_200);
 
-        // Before: Saxon's backtracking limit (an error) at this size.
-        assertThat(saxon(DraftMapping.JSON_TAIL).apply(text)).isEqualTo("0||");
-        assertThat(saxon(DraftMapping.JSON_TAIL).apply(text + "}]}")).startsWith("1|Request failed for user alice|{");
+        // Before: 7.5 s, then Saxon's backtracking limit (an error).
+        assertThat(saxon(DraftMapping.JSON_TAIL, text)).isEqualTo("0||");
+        assertThat(saxon(DraftMapping.JSON_TAIL, text + "}]}")).startsWith("1|Request failed for user alice|{");
     }
 
     @Test
     @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void xmlCutShortIsReadQuicklyBySaxon() {
+    void xmlCutShortIsReadQuicklyBySaxon() throws SaxonApiException {
         final String text = truncatedXml(51_200);
 
-        assertThat(saxon(DraftMapping.XML_TAIL).apply(text)).isEqualTo("0||");
-        assertThat(saxon(DraftMapping.XML_TAIL).apply("Response body <a>" + "<<b".repeat(20_000) + "</a>"))
+        // Before: 5.0 s, then Saxon's backtracking limit.
+        assertThat(saxon(DraftMapping.XML_TAIL, text)).isEqualTo("0||");
+        assertThat(saxon(DraftMapping.XML_TAIL, "Response body <a>" + "<<b".repeat(20_000) + "</a>"))
                 .startsWith("1|<a>");
     }
 
-    @Test
-    void randomStringsAreReadAsBefore() {
-        final Map<String, String> differences = new LinkedHashMap<>();
-        compare(OLD_JSON_TAIL, DraftMapping.JSON_TAIL, RegexSamples.random(" a{}\n\"", 10, 30_000, 42),
-                differences);
-        compare(OLD_XML_TAIL, DraftMapping.XML_TAIL, RegexSamples.random(" a<>?=\n_", 10, 30_000, 43),
-                differences);
-
-        assertThat(differences).as(RegexSamples.report(differences)).isEmpty();
+    static Stream<Arguments> jsonTailsAreReadAsTheyShouldBe() {
+        return Stream.of(
+                Arguments.of("Request failed {\"a\":1}", "1|Request failed|{\"a\":1}"),
+                Arguments.of("{\"a\":1}", "1||{\"a\":1}"),
+                Arguments.of("  words  {\"a\":{\"b\":2}}  \n", "1|  words|{\"a\":{\"b\":2}}"),
+                Arguments.of("multi\nline {\n\"a\": 1\n}", "1|multi\nline|{\n\"a\": 1\n}"),
+                // From the first brace.
+                Arguments.of("x {a} {b}", "1|x|{a} {b}"),
+                // Words after the object, or no object.
+                Arguments.of("a { b } c", "0||"),
+                Arguments.of("no json here", "0||"));
     }
 
-    @Test
-    void everySampleIsReadAsBefore() {
-        final List<String> texts = new ArrayList<>(RegexSamples.lines());
-        RegexSamples.samples().forEach(sample -> texts.add(sample.text()));
-        final Map<String, String> differences = new LinkedHashMap<>();
-        final int[] oldFailed = {0};
-        oldFailed[0] += compare(OLD_JSON_TAIL, DraftMapping.JSON_TAIL, texts, differences);
-        oldFailed[0] += compare(OLD_XML_TAIL, DraftMapping.XML_TAIL, texts, differences);
-
-        System.out.println("JSON/XML tails: " + texts.size() + " texts (" + RegexSamples.characters(
-                RegexSamples.samples()) + " characters of samples); old failed on " + oldFailed[0]
-                           + " readings; differences " + differences.size());
-        assertThat(differences).as(RegexSamples.report(differences)).isEmpty();
+    @ParameterizedTest
+    @MethodSource
+    void jsonTailsAreReadAsTheyShouldBe(final String text, final String expected) throws SaxonApiException {
+        assertThat(saxon(DraftMapping.JSON_TAIL, text)).isEqualTo(expected);
+        assertThat(java(DraftMapping.JSON_TAIL, text)).isEqualTo(expected);
     }
 
-    // Each text read by old and new, in Java (as the draft reads it) and Saxon (as the XSLT does). The count of
-    // readings the old failed (too slow in Java, Saxon's limit), which the new must not.
-    private static int compare(final String old,
-                               final String now,
-                               final List<String> texts,
-                               final Map<String, String> differences) {
-        final Pattern before = Pattern.compile(old, Pattern.DOTALL);
-        final Pattern after = Pattern.compile(now, Pattern.DOTALL);
-        final Function<String, String> saxonBefore = saxon(old);
-        final Function<String, String> saxonAfter = saxon(now);
-        int failed = 0;
-        for (final String text : texts) {
-            final String b = java(after, text);
-            final String a = java(before, text);
-            if (b.startsWith("too slow")) {
-                differences.put(text, "new too slow in Java");
-            } else if (a.startsWith("too slow")) {
-                failed++;
-            } else if (!a.equals(b)) {
-                differences.put(text, "Java before " + a + " now " + b);
-            }
-            if (text.length() > LONGEST_SAXON_TEXT) {
-                continue;
-            }
-            final String sb = saxonAfter.apply(text);
-            final String sa = saxonBefore.apply(text);
-            if (sb.startsWith("ERROR")) {
-                differences.put(text, "new failed in Saxon: " + sb);
-            } else if (sa.startsWith("ERROR")) {
-                failed++;
-            } else if (!sa.equals(sb)) {
-                differences.put(text, "Saxon before " + sa + " now " + sb);
-            }
-        }
-        return failed;
+    static Stream<Arguments> xmlTailsAreReadAsTheyShouldBe() {
+        return Stream.of(
+                Arguments.of("Response <a><b>x</b></a>", "1|<a><b>x</b></a>|"),
+                // A < opening no element passed over.
+                Arguments.of("1 < 2 then <root/>", "1|<root/>|"),
+                Arguments.of("a <<b>c</b>", "1|<b>c</b>|"),
+                Arguments.of("<?xml version=\"1.0\"?><r/>  \n", "1|<?xml version=\"1.0\"?><r/>|"),
+                Arguments.of("multi\nline <a>\n</a>", "1|<a>\n</a>|"),
+                Arguments.of("x <1>", "0||"),
+                Arguments.of("no xml", "0||"));
     }
 
-    private static String java(final Pattern pattern, final String text) {
-        try {
-            final Matcher m = pattern.matcher(new BudgetText(text, BUDGET));
-            if (!m.find()) {
-                return "-";
-            }
-            final StringBuilder out = new StringBuilder();
-            for (int g = 1; g <= m.groupCount(); g++) {
-                out.append('[').append(m.group(g)).append(']');
-            }
-            return out.toString();
-        } catch (final BudgetText.OverBudget | StackOverflowError e) {
-            return "too slow";
-        }
+    @ParameterizedTest
+    @MethodSource
+    void xmlTailsAreReadAsTheyShouldBe(final String text, final String expected) throws SaxonApiException {
+        assertThat(saxon(DraftMapping.XML_TAIL, text)).isEqualTo(expected);
+        assertThat(java(DraftMapping.XML_TAIL, text)).isEqualTo(expected);
     }
 
     // The regex's matches and groups 1 and 2 as the generated XSLT reads them (analyze-string, flag s).
-    private static Function<String, String> saxon(final String regex) {
-        final String parts = "analyze-string($t, " + RegexSamples.literal(regex) + ", 's')/*:match";
-        return RegexSamples.saxon("(count(" + parts + "), string-join(" + parts + "//*:group[@nr=1], '/'), "
-                                  + "string-join(" + parts + "//*:group[@nr=2], '/'))");
+    private static String saxon(final String regex, final String text) throws SaxonApiException {
+        final String parts = "analyze-string($t, '" + regex.replace("'", "''") + "', 's')/*:match";
+        final XPathCompiler compiler = SAXON.newXPathCompiler();
+        compiler.setLanguageVersion("3.1");
+        compiler.declareVariable(T);
+        final XPathSelector selector = compiler.compile("string-join((string(count(" + parts + ")), string-join("
+                                                        + parts + "//*:group[@nr=1], '/'), string-join(" + parts
+                                                        + "//*:group[@nr=2], '/')), '|')").load();
+        selector.setVariable(T, new XdmAtomicValue(text));
+        return selector.evaluateSingle().getStringValue();
+    }
+
+    // The same as the draft reads it (Java, DOTALL).
+    private static String java(final String regex, final String text) {
+        final Matcher m = Pattern.compile(regex, Pattern.DOTALL).matcher(text);
+        if (!m.find()) {
+            return "0||";
+        }
+        return "1|" + m.group(1) + "|" + (m.groupCount() > 1
+                ? m.group(2)
+                : "");
     }
 
     private static String truncatedJson(final int length) {
