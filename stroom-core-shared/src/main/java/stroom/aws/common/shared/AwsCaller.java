@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Crown Copyright
+ * Copyright 2026 Crown Copyright
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,17 +14,16 @@
  * limitations under the License.
  */
 
-package stroom.aws.s3.shared;
+package stroom.aws.common.shared;
 
+/// The kind of Stroom feature making an AWS call, as some identities suit only some features.
+public enum AwsCaller {
 
-import java.util.Optional;
-
-public interface S3ClientConfigService {
-
-    Optional<S3ClientConfig> getS3ClientConfig(final String regionName,
-                                               final String bucketName);
-
-    default Optional<S3ClientConfig> getS3ClientConfig(final S3Location s3Location) {
-        return getS3ClientConfig(s3Location.getRegionName(), s3Location.getBucketName());
-    }
+    /// An Athena Data Connection.
+    ATHENA,
+    /// An S3 Config document.
+    S3,
+    /// An S3 volume. Only a user who may manage volumes can change one, so the `aws` properties
+    /// that keep the server's identities from document authors do not apply to it.
+    S3_VOLUME
 }

@@ -1,0 +1,20 @@
+<!DOCTYPE ui:UiBinder SYSTEM "http://dl.google.com/gwt/DTD/xhtml.ent">
+<!-- An S3 Config document's Config tab: its AWS identity, which keeps its height, above the other
+     S3 client settings, which take the rest of the tab -->
+<ui:UiBinder xmlns:ui="urn:ui:com.google.gwt.uibinder"
+             xmlns:g="urn:import:com.google.gwt.user.client.ui"
+             xmlns:form="urn:import:stroom.widget.form.client"
+             xmlns:aws="urn:import:stroom.aws.common.client.component"
+             xmlns:ed="urn:import:stroom.editor.client.component">
+    <g:FlowPanel styleName="max form-padding form dock-container-vertical">
+        <aws:AwsIdentityForm ui:field="identity" addStyleNames="dock-min"/>
+        <form:FormGroup identity="s3ConfigSettings"
+                        label="S3 Client Settings"
+                        addStyleNames="default-min-sizes dock-max"
+                        helpText="The other S3 client settings, as JSON: region, bucket name and key patterns, endpoint and so on. Choose the AWS identity above rather than setting credentials or assumeRole here.">
+            <g:ResizeLayoutPanel addStyleNames="dock-max form-control-border">
+                <ed:CodeEditor ui:field="editor"/>
+            </g:ResizeLayoutPanel>
+        </form:FormGroup>
+    </g:FlowPanel>
+</ui:UiBinder>

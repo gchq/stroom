@@ -1,0 +1,47 @@
+<!DOCTYPE ui:UiBinder SYSTEM "http://dl.google.com/gwt/DTD/xhtml.ent">
+<!-- An AWS identity: where it comes from, the credential or profile that goes with it, and an
+     optional role to assume, under a warning of what stops it being used -->
+<ui:UiBinder xmlns:ui="urn:ui:com.google.gwt.uibinder"
+             xmlns:g="urn:import:com.google.gwt.user.client.ui"
+             xmlns:l="urn:import:stroom.widget.selection.client"
+             xmlns:form="urn:import:stroom.widget.form.client">
+    <g:FlowPanel>
+        <form:FormGroup identity="awsIdentitySource"
+                        label="AWS Identity"
+                        helpText="Where the AWS identity comes from. Profiles and Stroom's default identity belong to the Stroom server, so administrators decide which may be used.">
+            <form:DescriptionHTML ui:field="warning"/>
+            <l:SelectionBox ui:field="source" addStyleNames="text-field--wide"/>
+        </form:FormGroup>
+        <form:FormGroup ui:field="credentialGroup"
+                        identity="awsIdentityCredential"
+                        label="Credential"
+                        helpText="The AWS access key credential to use. You need Use permission on it, as does anyone whose queries or tasks use it to call AWS. Use an identity that can only do what Stroom needs here.">
+            <form:DescriptionHTML ui:field="credentialNote"/>
+            <l:SelectionBox ui:field="credential" addStyleNames="text-field--wide"/>
+        </form:FormGroup>
+        <form:FormGroup ui:field="profileGroup"
+                        identity="awsIdentityProfile"
+                        label="AWS Profile"
+                        helpText="A profile from the Stroom nodes' AWS config files, from those an administrator has allowed in the aws.allowedProfiles property.">
+            <l:SelectionBox ui:field="profile" addStyleNames="text-field--wide"/>
+        </form:FormGroup>
+        <form:FormGroup ui:field="profileNameGroup"
+                        identity="awsIdentityProfileName"
+                        label="AWS Profile"
+                        helpText="The name of a profile in the AWS config files of every Stroom node that reads or writes this volume.">
+            <form:TextBox ui:field="profileName" addStyleNames="text-field--wide"/>
+        </form:FormGroup>
+        <form:FormGroup ui:field="roleArnGroup"
+                        identity="awsIdentityRoleArn"
+                        label="Role ARN (optional)"
+                        helpText="An IAM role to assume, e.g. arn:aws:iam::123456789012:role/StroomReadOnly. It must match one of the patterns an administrator has allowed in the aws.allowedRoleArns property, except for an S3 volume. Leave empty to use the identity itself.">
+            <form:TextBox ui:field="roleArn" addStyleNames="text-field--wide"/>
+        </form:FormGroup>
+        <form:FormGroup ui:field="externalIdGroup"
+                        identity="awsIdentityExternalId"
+                        label="External ID (optional)"
+                        helpText="The external ID the role's trust policy requires, if any. Usually only for a role in another AWS account.">
+            <form:TextBox ui:field="externalId" addStyleNames="text-field--wide"/>
+        </form:FormGroup>
+    </g:FlowPanel>
+</ui:UiBinder>

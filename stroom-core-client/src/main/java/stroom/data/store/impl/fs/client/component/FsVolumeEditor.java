@@ -16,6 +16,7 @@
 
 package stroom.data.store.impl.fs.client.component;
 
+import stroom.aws.common.client.component.AwsIdentityForm;
 import stroom.data.store.impl.fs.shared.FsVolume.VolumeUseStatus;
 import stroom.data.store.impl.fs.shared.FsVolumeType;
 import stroom.editor.client.component.CodeEditor;
@@ -30,9 +31,11 @@ import com.google.gwt.user.client.ui.Widget;
 
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-/// A data volume: its type, path, status, byte limit and, for S3 volumes, its configuration.
+/// A data volume: its type, path, status, byte limit and, for S3 volumes, its AWS identity and
+/// configuration.
 public class FsVolumeEditor extends Component {
 
     private static final Binder BINDER = GWT.create(Binder.class);
@@ -45,6 +48,8 @@ public class FsVolumeEditor extends Component {
     SelectionBox<VolumeUseStatus> status;
     @UiField
     TextBox byteLimit;
+    @UiField
+    AwsIdentityForm identity;
     @UiField
     CodeEditor configEditor;
 
@@ -60,6 +65,21 @@ public class FsVolumeEditor extends Component {
     /// Puts the focus on the path.
     public void focus() {
         path.setFocus(true);
+    }
+
+    /// @param onVolumeTypeChange Given the volume type the user chooses.
+    public void setOnVolumeTypeChange(final Consumer<FsVolumeType> onVolumeTypeChange) {
+        volumeType.setOnChange(onVolumeTypeChange);
+    }
+
+    /// @return The AWS identity, for its controller to attach to.
+    public AwsIdentityForm getIdentity() {
+        return identity;
+    }
+
+    /// @param visible Whether the AWS identity shows, as only S3 volumes have one.
+    public void setIdentityVisible(final boolean visible) {
+        identity.setVisible(visible);
     }
 
     /// @return The S3 configuration's editor, for its controller to attach to.

@@ -28,7 +28,8 @@ import com.google.gwt.uibinder.client.UiField;
 import com.google.gwt.user.client.ui.Widget;
 
 /// The secret of an AWS access key credential, e.g. for an Amazon Athena Data Connection: the access
-/// key ID and the secret access key, both required.
+/// key ID and the secret access key, both required, and, for temporary credentials, the session
+/// token.
 public final class AwsKeySecretForm extends Component implements SecretForm {
 
     private static final Binder BINDER = GWT.create(Binder.class);
@@ -37,6 +38,8 @@ public final class AwsKeySecretForm extends Component implements SecretForm {
     TextBox accessKeyId;
     @UiField
     PasswordBox secretAccessKey;
+    @UiField
+    PasswordBox sessionToken;
 
     /// Makes an empty form.
     public AwsKeySecretForm() {
@@ -45,7 +48,13 @@ public final class AwsKeySecretForm extends Component implements SecretForm {
 
     @Override
     public Secret getSecret() {
-        return new AwsKeySecret(accessKeyId.getValue().trim(), secretAccessKey.getValue().trim());
+        final String token = sessionToken.getValue().trim();
+        return new AwsKeySecret(
+                accessKeyId.getValue().trim(),
+                secretAccessKey.getValue().trim(),
+                token.isEmpty()
+                        ? null
+                        : token);
     }
 
     @Override

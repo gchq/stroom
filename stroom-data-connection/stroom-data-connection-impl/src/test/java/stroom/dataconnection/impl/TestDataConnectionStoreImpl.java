@@ -16,6 +16,9 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsIdentityResolver;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.CsvSettings;
 import stroom.dataconnection.shared.DataColumn;
@@ -29,14 +32,19 @@ import stroom.docstore.impl.Serialiser2FactoryImpl;
 import stroom.docstore.impl.StoreFactoryImpl;
 import stroom.docstore.impl.memory.MemoryPersistence;
 import stroom.importexport.api.ImportExportDocument;
+import stroom.importexport.shared.ImportSettings;
+import stroom.importexport.shared.ImportState;
 import stroom.security.mock.MockSecurityContext;
 import stroom.util.io.ByteSize;
 import stroom.util.shared.EntityServiceException;
+import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResourceKey;
+import stroom.util.shared.Severity;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.io.IOException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,16 +62,23 @@ class TestDataConnectionStoreImpl {
 
     private static DataConnectionStoreImpl store(final ByteSize maxStoredDataSize,
                                                      final ExcelUploads excelUploads) {
+        return store(maxStoredDataSize, excelUploads, Mockito.mock(AwsIdentityResolver.class));
+    }
+
+    private static DataConnectionStoreImpl store(final ByteSize maxStoredDataSize,
+                                                 final ExcelUploads excelUploads,
+                                                 final AwsIdentityResolver resolver) {
         final MockSecurityContext securityContext = new MockSecurityContext();
         final DataConnectionConfig config = new DataConnectionConfig(
                 List.of("^jdbc:mysql://reporting-db:3306/.*$"), null, null, null, null, null, null, null,
-                List.of("^eu-west-2/stroom-.*$"), null, true, maxStoredDataSize, null, null, null);
+                List.of("^eu-west-2/stroom-.*$"), null, maxStoredDataSize, null, null, null);
         return new DataConnectionStoreImpl(
                 new StoreFactoryImpl(new MemoryPersistence(), null, securityContext, null, () -> null),
                 securityContext,
                 new DataConnectionSerialiser(new Serialiser2FactoryImpl()),
                 () -> config,
-                excelUploads);
+                excelUploads,
+                () -> resolver);
     }
 
     private static DataConnectionDoc withUrl(final DataConnectionDoc doc, final String url) {
@@ -166,6 +181,85 @@ class TestDataConnectionStoreImpl {
                 .build()))
                 .isInstanceOf(EntityServiceException.class)
                 .hasMessageContaining("allowedAthenaWorkGroups");
+    }
+
+    /// Queries run by others send the credential where the Athena settings say, so whoever changes
+    /// them must be able to use it.
+    @Test
+    void changingAthenaSettingsNeedsUseOnTheCredential() {
+        final AwsIdentityResolver resolver = Mockito.mock(AwsIdentityResolver.class);
+        final DataConnectionStoreImpl store = store(null, Mockito.mock(ExcelUploads.class), resolver);
+        final DataConnectionDoc doc = store.readDocument(store.createDocument("Events"));
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .credentialName("athena-key")
+                .build();
+        final AthenaConnectionSettings athena = AthenaConnectionSettings.builder()
+                .region("eu-west-2")
+                .workGroup("stroom-reports")
+                .identity(identity)
+                .build();
+        final DataConnectionDoc withAthena = doc.copy()
+                .sourceType(DataConnectionType.ATHENA)
+                .athena(athena)
+                .build();
+
+        final DataConnectionDoc saved = store.writeDocument(withAthena);
+        Mockito.verify(resolver).checkCurrentUserCanUseIfChanged(identity, null, true);
+        store.writeDocument(saved.copy().name("Renamed").build());
+        Mockito.verify(resolver).checkCurrentUserCanUseIfChanged(identity, identity, false);
+
+        Mockito.doThrow(new PermissionException(null, "Unable to use credential 'athena-key'."))
+                .when(resolver)
+                .checkCurrentUserCanUseIfChanged(identity, identity, true);
+        assertThatThrownBy(() -> store.writeDocument(saved.copy()
+                .athena(athena.copy().workGroup("stroom-other").build())
+                .build()))
+                .isInstanceOf(PermissionException.class);
+        assertThat(store.readDocument(doc.asDocRef()).getAthena().getWorkGroup()).isEqualTo("stroom-reports");
+    }
+
+    /// Importing must not get round the Use check on save, but a content pack is often imported
+    /// before its credentials exist, so the credential is left out with a warning.
+    @Test
+    void importLeavesOutACredentialTheUserCannotUse() throws IOException {
+        final AwsIdentityResolver resolver = Mockito.mock(AwsIdentityResolver.class);
+        final DataConnectionStoreImpl store = store(null, Mockito.mock(ExcelUploads.class), resolver);
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .credentialName("athena-key")
+                .build();
+        final AwsIdentity withoutCredential = AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .build();
+        Mockito.when(resolver.identityToImport(identity, null, true)).thenReturn(withoutCredential);
+        final DocRef docRef = DataConnectionDoc.buildDocRef().uuid("imported-uuid").name("Events").build();
+        final DataConnectionDoc doc = DataConnectionDoc.builder()
+                .uuid(docRef.getUuid())
+                .name(docRef.getName())
+                .sourceType(DataConnectionType.ATHENA)
+                .athena(AthenaConnectionSettings.builder()
+                        .region("eu-west-2")
+                        .identity(identity)
+                        .build())
+                .build();
+        final ImportState importState = new ImportState(docRef, "Events");
+
+        store.importDocument(
+                docRef,
+                new DataConnectionSerialiser(new Serialiser2FactoryImpl()).write(doc),
+                importState,
+                ImportSettings.auto());
+
+        final DataConnectionDoc imported = store.readDocument(docRef);
+        assertThat(imported.getAthena().getIdentity()).isEqualTo(withoutCredential);
+        assertThat(imported.getAthena().getRegion()).isEqualTo("eu-west-2");
+        assertThat(importState.getMessageList())
+                .singleElement()
+                .satisfies(message -> {
+                    assertThat(message.getSeverity()).isEqualTo(Severity.WARNING);
+                    assertThat(message.getMessage()).contains("'athena-key'", "'Events'");
+                });
     }
 
     @Test

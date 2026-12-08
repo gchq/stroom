@@ -16,13 +16,9 @@
 
 package stroom.dataconnection.client.component;
 
-import stroom.credentials.shared.Credential;
+import stroom.aws.common.client.component.AwsIdentityForm;
 import stroom.widget.component.client.Component;
-import stroom.widget.form.client.DescriptionHTML;
 import stroom.widget.form.client.TextBox;
-import stroom.widget.selection.client.SelectionBox;
-import stroom.widget.selection.client.SelectionListModel;
-import stroom.widget.selection.client.SimpleSelectionItemWrapper;
 import stroom.widget.valuespinner.client.ValueSpinner;
 
 import com.google.gwt.core.client.GWT;
@@ -30,12 +26,10 @@ import com.google.gwt.uibinder.client.UiBinder;
 import com.google.gwt.uibinder.client.UiField;
 import com.google.gwt.user.client.ui.Widget;
 
-import java.util.function.Consumer;
-
 /// The settings of an Amazon Athena Data Connection, in its Settings tab ([DataConnectionSettings]):
-/// where queries run (region, workgroup, catalog, database, output location), the AWS access key to
-/// query with, and the limits on cost (result reuse, the shortest automatic dashboard refresh and the
-/// most data a query may scan).
+/// where queries run (region, workgroup, catalog, database, output location), the AWS identity to
+/// query with ([AwsIdentityForm]), and the limits on cost (result reuse, the shortest automatic
+/// dashboard refresh and the most data a query may scan).
 public class AthenaSection extends Component {
 
     private static final Binder BINDER = GWT.create(Binder.class);
@@ -51,9 +45,7 @@ public class AthenaSection extends Component {
     @UiField
     TextBox outputLocation;
     @UiField
-    DescriptionHTML credentialNote;
-    @UiField
-    SelectionBox<Credential> credential;
+    AwsIdentityForm identity;
     @UiField
     ValueSpinner resultReuseMinutes;
     @UiField
@@ -73,33 +65,16 @@ public class AthenaSection extends Component {
         for (final ValueSpinner spinner : new ValueSpinner[]{resultReuseMinutes, minRefreshMinutes, maxDataScannedMb}) {
             spinner.addValueChangeHandler(e -> onChange.run());
         }
-        setCredentialNote(null);
     }
 
-    /// @param onChange Run when the user changes a setting other than the credential.
+    /// @param onChange Run when the user changes a setting other than the AWS identity.
     public void setOnChange(final Runnable onChange) {
         this.onChange = onChange;
     }
 
-    /// @param model The AWS access key credentials to choose from.
-    public void setCredentialModel(final SelectionListModel<Credential, SimpleSelectionItemWrapper<Credential>> model) {
-        credential.setModel(model);
-    }
-
-    /// @param onCredentialChange Given the credential the user picks, or `null` for none.
-    public void setOnCredentialChange(final Consumer<Credential> onCredentialChange) {
-        credential.addValueChangeHandler(e -> onCredentialChange.accept(e.getValue()));
-    }
-
-    /// @param credential The credential to show, or `null` for none.
-    public void setCredential(final Credential credential) {
-        this.credential.setValue(credential);
-    }
-
-    /// @param note A note about the credential, e.g. that it can't be shown, or `null` for none.
-    public void setCredentialNote(final String note) {
-        credentialNote.setText(note);
-        credentialNote.setVisible(note != null);
+    /// @return The AWS identity, for its controller to attach to.
+    public AwsIdentityForm getIdentity() {
+        return identity;
     }
 
     /// @return The AWS region as entered.
@@ -187,7 +162,6 @@ public class AthenaSection extends Component {
         for (final TextBox textBox : new TextBox[]{region, workGroup, catalog, database, outputLocation}) {
             textBox.setReadOnly(readOnly);
         }
-        credential.setReadOnly(readOnly);
         resultReuseMinutes.setReadOnly(readOnly);
         minRefreshMinutes.setReadOnly(readOnly);
         maxDataScannedMb.setReadOnly(readOnly);

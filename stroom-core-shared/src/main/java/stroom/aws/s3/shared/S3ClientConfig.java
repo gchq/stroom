@@ -238,6 +238,7 @@ public class S3ClientConfig extends AbstractConfig implements IsProxyConfig {
                multipart == that.multipart &&
                createBuckets == that.createBuckets &&
                Objects.equals(credentials, that.credentials) &&
+               Objects.equals(assumeRole, that.assumeRole) &&
                Objects.equals(readBufferSizeInBytes, that.readBufferSizeInBytes) &&
                Objects.equals(region, that.region) &&
                Objects.equals(minimalPartSizeInBytes, that.minimalPartSizeInBytes) &&
@@ -273,6 +274,7 @@ public class S3ClientConfig extends AbstractConfig implements IsProxyConfig {
     public int buildHashCode() {
         return Objects.hash(
                 credentials,
+                assumeRole,
                 readBufferSizeInBytes,
                 region,
                 minimalPartSizeInBytes,
@@ -352,6 +354,7 @@ public class S3ClientConfig extends AbstractConfig implements IsProxyConfig {
 
         public Builder(final S3ClientConfig s3ClientConfig) {
             this.credentials = s3ClientConfig.credentials;
+            this.assumeRole = s3ClientConfig.assumeRole;
 
             this.readBufferSizeInBytes = s3ClientConfig.readBufferSizeInBytes;
             this.region = s3ClientConfig.region;

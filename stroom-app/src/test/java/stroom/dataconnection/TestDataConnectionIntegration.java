@@ -16,6 +16,10 @@
 
 package stroom.dataconnection;
 
+import stroom.aws.common.AwsClientWithCredentials;
+import stroom.aws.common.ResolvedAwsIdentity;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.credentials.impl.CredentialsService;
 import stroom.credentials.shared.AwsKeySecret;
 import stroom.dataconnection.impl.AthenaClientFactory;
@@ -476,10 +480,18 @@ class TestDataConnectionIntegration extends AbstractCoreIntegrationTest {
         // between unless told. Building a client makes no call to AWS.
         final ResolvedAthenaConnection connection = new ResolvedAthenaConnection(
                 "eu-west-2", "primary", "AwsDataCatalog", "default", null, 0,
-                new AwsKeySecret("AKIAEXAMPLE", "not-a-real-secret"));
+                new ResolvedAwsIdentity(
+                        AwsIdentity.builder()
+                                .source(AwsIdentitySource.CREDENTIAL)
+                                .credentialName("athena-key")
+                                .build(),
+                        new AwsKeySecret("AKIAEXAMPLE", "not-a-real-secret"),
+                        "cred-uuid",
+                        "stroom-test",
+                        "node1a"));
 
-        try (final AthenaClient client = athenaClientFactory.create(connection)) {
-            assertThat(client.serviceClientConfiguration().region().id()).isEqualTo("eu-west-2");
+        try (final AwsClientWithCredentials<AthenaClient> athenaClient = athenaClientFactory.create(connection)) {
+            assertThat(athenaClient.client().serviceClientConfiguration().region().id()).isEqualTo("eu-west-2");
         }
     }
 

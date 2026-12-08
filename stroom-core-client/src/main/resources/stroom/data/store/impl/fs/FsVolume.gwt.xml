@@ -3,6 +3,8 @@
 <module>
   <!-- Inherit the core Web Toolkit stuff. -->
   <inherits name='com.google.gwt.user.User' />
+  <!-- A volume has an AWS identity, and an S3 volume's editor shows it. -->
+  <inherits name='stroom.aws.common.AwsCommon' />
 
   <source path="client" />
   <source path="shared" />

@@ -18,6 +18,9 @@ package stroom.data.store.util;
 
 import stroom.cluster.lock.mock.MockClusterLockModule;
 import stroom.collection.mock.MockCollectionModule;
+import stroom.credentials.api.KeyStore;
+import stroom.credentials.api.StoredSecret;
+import stroom.credentials.api.StoredSecrets;
 import stroom.data.retention.api.DataRetentionRulesProvider;
 import stroom.data.retention.shared.DataRetentionRules;
 import stroom.dictionary.mock.MockWordListProviderModule;
@@ -79,6 +82,8 @@ public class ToolModule extends AbstractModule {
         bind(Metrics.class).toInstance(new MetricsImpl(new MetricRegistry()));
         bind(DataRetentionRulesProvider.class).toInstance(createDataRetentionRulesProvider());
         bind(ContextVariableResolver.class).toInstance(ContextVariableResolver.NO_OP);
+        // The tools have no stored credentials, so S3 volumes using one cannot be read.
+        bind(StoredSecrets.class).toInstance(new NoStoredSecrets());
         install(new DirProvidersModule());
     }
 
@@ -99,5 +104,22 @@ public class ToolModule extends AbstractModule {
                 return Optional.empty();
             }
         };
+    }
+
+    // --------------------------------------------------------------------------------
+
+
+    // Finds no stored credential.
+    private static final class NoStoredSecrets implements StoredSecrets {
+
+        @Override
+        public StoredSecret get(final String name) {
+            return null;
+        }
+
+        @Override
+        public KeyStore getKeyStore(final String name) {
+            return null;
+        }
     }
 }

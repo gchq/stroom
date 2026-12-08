@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package stroom.dataconnection.client.model;
+package stroom.credentials.client.model;
 
 import stroom.credentials.shared.Credential;
 import stroom.credentials.shared.CredentialType;

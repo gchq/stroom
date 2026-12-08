@@ -1452,6 +1452,26 @@ paths:
         credentials
       tags:
       - AuthProxy
+  /aws/v1/checkIdentity:
+    post:
+      operationId: checkAwsIdentity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AwsIdentityCheckRequest"
+        description: request
+        required: true
+      responses:
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AwsIdentityCheck"
+          description: default response
+      summary: Check an AWS identity against the aws configuration
+      tags:
+      - AWS
   /cache/v1:
     delete:
       operationId: clearCache
@@ -11761,10 +11781,10 @@ components:
       properties:
         catalog:
           type: string
-        credentialName:
-          type: string
         database:
           type: string
+        identity:
+          $ref: "#/components/schemas/AwsIdentity"
         maxDataScannedMb:
           type: integer
           format: int32
@@ -11904,6 +11924,50 @@ components:
           $ref: "#/components/schemas/AwsProxyConfig"
         trustAllCertificatesEnabled:
           type: boolean
+    AwsIdentity:
+      type: object
+      properties:
+        credentialName:
+          type: string
+        externalId:
+          type: string
+        profileName:
+          type: string
+        roleArn:
+          type: string
+        source:
+          type: string
+          enum:
+          - CREDENTIAL
+          - PROFILE
+          - DEFAULT
+          - ANONYMOUS
+    AwsIdentityCheck:
+      type: object
+      properties:
+        defaultAllowed:
+          type: boolean
+        problems:
+          type: array
+          items:
+            type: string
+        profiles:
+          type: array
+          items:
+            type: string
+    AwsIdentityCheckRequest:
+      type: object
+      properties:
+        caller:
+          type: string
+          enum:
+          - ATHENA
+          - S3
+          - S3_VOLUME
+        identity:
+          $ref: "#/components/schemas/AwsIdentity"
+        s3ClientConfigJson:
+          type: string
     AwsKeySecret:
       type: object
       allOf:
@@ -11913,6 +11977,8 @@ components:
           accessKeyId:
             type: string
           secretAccessKey:
+            type: string
+          sessionToken:
             type: string
     AwsPolicyDescriptorType:
       type: object
@@ -16354,6 +16420,8 @@ components:
     FsVolume:
       type: object
       properties:
+        awsIdentity:
+          $ref: "#/components/schemas/AwsIdentity"
         byteLimit:
           type: integer
           format: int64
@@ -21244,6 +21312,8 @@ components:
           type: string
         description:
           type: string
+        identity:
+          $ref: "#/components/schemas/AwsIdentity"
         name:
           type: string
         type:
