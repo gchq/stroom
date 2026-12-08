@@ -92,6 +92,8 @@ final class FakeBuildFacts implements BuildFacts {
     String scopeRecordedBy;
     List<String> checks = List.of();
     String keptXslt;
+    // Whether the tools built a pipeline's translation, as the start question tells it; null follows keptXslt.
+    Boolean translationBuiltByTools;
     List<Map<String, Object>> filters = List.of();
     Map<String, Map<String, Object>> destinations = new LinkedHashMap<>();
     String agreementProblem;
@@ -393,6 +395,13 @@ final class FakeBuildFacts implements BuildFacts {
     @Override
     public Optional<String> keptXsltUuid(final String pipelineUuid) {
         return Optional.ofNullable(keptXslt);
+    }
+
+    @Override
+    public boolean translationBuiltByTools(final String pipelineUuid) {
+        return translationBuiltByTools == null
+                ? keptXslt != null
+                : translationBuiltByTools;
     }
 
     @Override

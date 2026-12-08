@@ -364,6 +364,12 @@ interface BuildFacts {
     /// @return The UUID of its own XSLT that keeps its mapping, or empty.
     Optional<String> keptXsltUuid(String pipelineUuid);
 
+    /// @param pipelineUuid A pipeline.
+    /// @return Whether the tools built its translation, as the start question tells it
+    /// ([ExistingTranslations#builtByTools]): false for a hand-written XSLT, a mapping read back from it when it was
+    /// described in place included.
+    boolean translationBuiltByTools(String pipelineUuid);
+
     /// @param feeds Feeds' names.
     /// @return The pipelines translating their raw data now (their processor filters read it): each `name` and
     /// `uuid`.

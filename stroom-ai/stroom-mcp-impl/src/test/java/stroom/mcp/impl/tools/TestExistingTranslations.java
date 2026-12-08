@@ -182,6 +182,38 @@ class TestExistingTranslations {
     }
 
     @Test
+    void whetherTheToolsBuiltAPipelinesTranslationIsToldAsTheStartQuestionTellsIt() {
+        // Decided by the user 2026-12-08: copy_pipeline's guard asks the start question's test, a mapping read back
+        // from the XSLT itself leaving it hand-written.
+        Mockito.when(pipelineShapes.merged("prod-ev")).thenReturn(MergedPipeline.of(List.of(
+                new PipelineLayer(new DocRef(PipelineDoc.TYPE, "prod-ev", "ACME-V1.0-Events"),
+                        chain(List.of("translationFilter")).addProperty(xsltOn("translationFilter", "tr"))
+                                .build()))));
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, null);
+        assertThat(existing.builtByTools("prod-ev")).isFalse();
+
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, KeptMapping.withMapping(null, KeptMapping.TRANSLATION,
+                Map.of("mapping", Map.of(), InPlaceInduction.INDUCTED, Map.of(InPlaceInduction.XSLT, "tr"))));
+        assertThat(existing.builtByTools("prod-ev")).isFalse();
+
+        // A copy carries the original's mark, naming another XSLT: the tools'.
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, KeptMapping.withMapping(null, KeptMapping.TRANSLATION,
+                Map.of("mapping", Map.of(), InPlaceInduction.INDUCTED, Map.of(InPlaceInduction.XSLT, "other"))));
+        assertThat(existing.builtByTools("prod-ev")).isTrue();
+
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, KeptMapping.withMapping(null, KeptMapping.TRANSLATION,
+                Map.of("mapping", Map.of())));
+        assertThat(existing.builtByTools("prod-ev")).isTrue();
+
+        // No translation XSLT, or a pipeline Stroom can't read: not the tools'.
+        Mockito.when(pipelineShapes.merged("bare")).thenReturn(MergedPipeline.of(List.of(
+                new PipelineLayer(new DocRef(PipelineDoc.TYPE, "bare", "Bare"), chain(List.of()).build()))));
+        assertThat(existing.builtByTools("bare")).isFalse();
+        Mockito.when(pipelineShapes.merged("gone")).thenThrow(new IllegalStateException("gone"));
+        assertThat(existing.builtByTools("gone")).isFalse();
+    }
+
+    @Test
     void aTranslationInheritedFromAParentPipelineIsOfferedSayingSo() {
         xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION);
         final DocRef parent = new DocRef(PipelineDoc.TYPE, "parent", "ACME translation");

@@ -389,6 +389,24 @@ class TestBuildPlanStartFromExisting {
         assertThat(plan.handWrittenToOffer("b")).isEmpty();
     }
 
+    @Test
+    void aHandWrittenTranslationDescribedInPlaceIsStillHandWritten() {
+        // Decided by the user 2026-12-08: its XSLT keeps the mapping read back from it, which the start question
+        // still tells as hand-written; the copy guard tells it the same.
+        facts.existing = EXISTING;
+        facts.stages = Map.of("prod-ev", "translation");
+        facts.keptXslt = "prod-x";
+        facts.translationBuiltByTools = false;
+
+        assertThat(plan.handWrittenToOffer("b")).contains(EXISTING);
+        assertThat(plan.handWrittenTranslation("prod-ev")).isTrue();
+
+        // A mapping it was generated from (or a copy's, naming its original): the tools'.
+        facts.translationBuiltByTools = true;
+        assertThat(plan.handWrittenToOffer("b")).isEmpty();
+        assertThat(plan.handWrittenTranslation("prod-ev")).isFalse();
+    }
+
     // The build holds a copy of a pipeline of that stage, and of its XSLT.
     private void copied(final String stage) {
         facts.docs = List.of(FakeBuildFacts.doc("Documentation", "s", "ACME - Survey"),

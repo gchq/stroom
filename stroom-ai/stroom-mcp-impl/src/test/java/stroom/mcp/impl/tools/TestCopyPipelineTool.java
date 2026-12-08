@@ -288,6 +288,23 @@ class TestCopyPipelineTool {
     }
 
     @Test
+    void aCopyOfAHandWrittenOfferDescribedInPlaceIsRefusedUntilTheUserChoosesHowTheBuildStarts() {
+        // Decided by the user 2026-12-08: a hand-written XSLT described in place keeps the mapping read back from
+        // it, which the start question still tells as hand-written, offering to describe it in place again.
+        source();
+        pipelines.feeds.facts.existing = Map.of("name", "ACME-V1 - Indexing", "uuid", "p1");
+        pipelines.feeds.facts.keptXslt = "x1";
+        pipelines.feeds.facts.translationBuiltByTools = false;
+
+        final ToolResult refused = call("{\"build\": \"" + BUILD + "\", \"source_uuid\": \"p1\", \"new_name\": "
+                                        + "\"ACME-V2 - Indexing\"}", BuildToolCalls.answering(Map.of("value", true)));
+
+        assertThat(refused.isError()).isTrue();
+        assertThat(refused.text()).contains("'ACME-V1 - Indexing'", "the user chooses how the build starts");
+        assertNothingCopied();
+    }
+
+    @Test
     void aCopyOfAnotherPipelineRunningTheOfferedTranslationIsRefusedToo() {
         // Another pipeline running the offered translation's XSLT: copying it is a new version of that translation.
         source();
@@ -369,6 +386,21 @@ class TestCopyPipelineTool {
                     .containsEntry("by", CopyPipelineTool.NAME);
             assertThat(startFrom.get("pipeline")).isEqualTo(Map.of("name", "ACME-V1 - Indexing", "uuid", "p1"));
         });
+    }
+
+    @Test
+    void aCopyOfAHandWrittenTranslationDescribedInPlaceWithNoStartRecordedStartsTheBuildFromIt() {
+        source();
+        pipelines.feeds.facts.stages.put("p1", "translation");
+        pipelines.feeds.facts.keptXslt = "x1";
+        pipelines.feeds.facts.translationBuiltByTools = false;
+
+        final ToolResult made = call("{\"build\": \"" + BUILD + "\", \"source_uuid\": \"p1\", \"new_name\": "
+                                     + "\"ACME-V2 - Indexing\"}", BuildToolCalls.answering(Map.of("value", true)));
+
+        assertThat(made.isError()).as(made.text()).isFalse();
+        assertThat(pipelines.world.records().startFrom(BUILD)).hasValueSatisfying(startFrom ->
+                assertThat(startFrom).containsEntry("choice", ExistingTranslations.EXISTING));
     }
 
     @Test

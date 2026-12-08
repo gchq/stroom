@@ -446,7 +446,8 @@ class CopyPipelineTool extends AbstractBuiltInTool {
         return plan.withNext(context, build, result);
     }
 
-    // A copy of a translation whose XSLT keeps no mapping (one the tools never built), made with no start recorded
+    // A copy of a translation the tools never built (as the start question tells it: one described in place keeps
+    // the mapping read back from it, still hand-written), made with no start recorded
     // (none offered, or the offer not for it): the build starts from it, recorded as the user's choice is, so every
     // tool reads the copy back as an existing pipeline's (its catalogue put to the user, its TypeIds kept). Decided
     // by the user (2026-11-26) after the e2e suite showed the tools disagreeing: such a copy held for its read-back,

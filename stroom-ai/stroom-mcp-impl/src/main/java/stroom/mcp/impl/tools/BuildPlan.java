@@ -750,12 +750,13 @@ public class BuildPlan {
     }
 
     /// @param pipelineUuid A pipeline.
-    /// @return True if it is a translation pipeline whose XSLT keeps no mapping (one the tools never built); false
-    /// where Stroom can't load it or it can't be told.
+    /// @return True if it is a translation pipeline the tools never built, as the start question tells it
+    /// ([BuildFacts#translationBuiltByTools]: a mapping read back from its XSLT when it was described in place still
+    /// leaves it hand-written); false where Stroom can't load it or it can't be told.
     public boolean handWrittenTranslation(final String pipelineUuid) {
         try {
             return "translation".equals(facts.pipelineShape(pipelineUuid).stage())
-                   && facts.keptXsltUuid(pipelineUuid).isEmpty();
+                   && !facts.translationBuiltByTools(pipelineUuid);
         } catch (final RuntimeException e) {
             LOGGER.debug(() -> LogUtil.message("Whether {} is a hand-written translation wasn't read: {}",
                     pipelineUuid, e.getMessage()), e);
@@ -763,16 +764,17 @@ public class BuildPlan {
         }
     }
 
-    /// The pipeline [#existingToOffer] offers, where its translation is one the tools never built (its XSLT keeps
-    /// no mapping): copy_pipeline refuses to copy it (or any pipeline running its translation XSLT) until the user
-    /// has chosen how the build starts.
+    /// The pipeline [#existingToOffer] offers, where its translation is one the tools never built, as the start
+    /// question tells it ([BuildFacts#translationBuiltByTools]: a mapping read back from its XSLT when it was
+    /// described in place still leaves it hand-written, decided by the user 2026-12-08): copy_pipeline refuses to
+    /// copy it (or any pipeline running its translation XSLT) until the user has chosen how the build starts.
     ///
     /// @param build A build.
     /// @return The pipeline (`name`, `uuid`), or empty when none is offered or the tools built it.
     public Optional<Map<String, Object>> handWrittenToOffer(final String build) {
         return existingToOffer(build).filter(pipeline -> {
             try {
-                return facts.keptXsltUuid(ToolText.str(pipeline.get("uuid"))).isEmpty();
+                return !facts.translationBuiltByTools(ToolText.str(pipeline.get("uuid")));
             } catch (final RuntimeException e) {
                 LOGGER.debug(() -> LogUtil.message("Whether build {}'s offer is hand-written wasn't read: {}", build,
                         e.getMessage()), e);

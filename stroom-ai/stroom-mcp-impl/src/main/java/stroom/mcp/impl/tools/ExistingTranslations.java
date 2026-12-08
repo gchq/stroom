@@ -204,11 +204,8 @@ class ExistingTranslations {
         final Map<String, Object> out = new LinkedHashMap<>(pipeline);
         final String uuid = String.valueOf(pipeline.get("uuid"));
         try {
-            // The translation stage's XSLT, its own or one it inherits from its template: not a pre-processor
-            // before it (seen: the first own XSLT, a JSON unpacker, offered as the translation).
-            final Optional<StagedXslt> translation = XsltStages.first(xsltStages.classify(
-                    pipelineShapes.merged(uuid)), Stage.TRANSLATION);
-            if (translation.isEmpty() || translation.get().xslt() == null) {
+            final Optional<StagedXslt> translation = translationStage(uuid);
+            if (translation.isEmpty()) {
                 return out;
             }
             final Optional<XsltDoc> xslt = documentAccess.read(new DocRef(XsltDoc.TYPE,
@@ -224,13 +221,7 @@ class ExistingTranslations {
                 ref.put("inherited_from", translation.get().setBy());
             }
             out.put("xslt", ref);
-            // A mapping read back from this very XSLT, written by hand, when it was described in place leaves it
-            // hand-written (decided by the user 2026-12-08); one it was generated from makes it the tools'.
-            out.put("built_by_tools", KeptMapping.readMapping(doc.getDescription())
-                                              .filter(kept -> !readBackFrom(kept, doc.getUuid()))
-                                              .isPresent()
-                                      || guard.tags(new DocRef(XsltDoc.TYPE, doc.getUuid()))
-                                              .contains(WriteGuard.GENERATED));
+            out.put("built_by_tools", builtByTools(doc));
             if (doc.getUpdateTimeMs() != null) {
                 out.put("changed", zone.date(Instant.ofEpochMilli(doc.getUpdateTimeMs())));
             }
@@ -245,6 +236,46 @@ class ExistingTranslations {
                     e.getMessage()), e);
         }
         return out;
+    }
+
+    /// Whether the tools built a pipeline's translation, told as the start question tells it ([#describe]'s
+    /// `built_by_tools`): copy_pipeline holds back a copy of a hand-written one until the user has chosen how the
+    /// build starts (decided by the user 2026-12-08: one test for both).
+    ///
+    /// @param pipelineUuid A pipeline.
+    /// @return True when its translation stage's XSLT (its own or inherited) keeps a mapping it was generated from,
+    /// or is tagged as generated; false for one written by hand (a mapping read back from it when it was described
+    /// in place included), where it has no translation XSLT, or where Stroom can't read it.
+    boolean builtByTools(final String pipelineUuid) {
+        try {
+            final Optional<StagedXslt> translation = translationStage(pipelineUuid);
+            if (translation.isEmpty()) {
+                return false;
+            }
+            return documentAccess.read(new DocRef(XsltDoc.TYPE, translation.get().xslt().getUuid()), XsltDoc.class)
+                    .map(this::builtByTools)
+                    .orElse(false);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("Whether the tools built {}'s translation wasn't read: {}",
+                    pipelineUuid, e.getMessage()), e);
+            return false;
+        }
+    }
+
+    // The translation stage's XSLT, its own or one it inherits from its template: not a pre-processor before it
+    // (seen: the first own XSLT, a JSON unpacker, offered as the translation). Empty where it has none.
+    private Optional<StagedXslt> translationStage(final String pipelineUuid) {
+        return XsltStages.first(xsltStages.classify(pipelineShapes.merged(pipelineUuid)), Stage.TRANSLATION)
+                .filter(staged -> staged.xslt() != null);
+    }
+
+    // A mapping read back from this very XSLT, written by hand, when it was described in place leaves it
+    // hand-written (decided by the user 2026-12-08); one it was generated from makes it the tools'.
+    private boolean builtByTools(final XsltDoc doc) {
+        return KeptMapping.readMapping(doc.getDescription())
+                       .filter(kept -> !readBackFrom(kept, doc.getUuid()))
+                       .isPresent()
+               || guard.tags(new DocRef(XsltDoc.TYPE, doc.getUuid())).contains(WriteGuard.GENERATED);
     }
 
     // Whether a kept mapping was read back from the XSLT itself, when it was described in place (its inducted mark
