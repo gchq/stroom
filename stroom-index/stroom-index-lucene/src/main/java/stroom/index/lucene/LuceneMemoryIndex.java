@@ -164,8 +164,9 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
                             .allMatch(child -> matchItem(searchRequest, child, memoryIndex, values));
                     case OR -> children.isEmpty() || children.stream()
                             .anyMatch(child -> matchItem(searchRequest, child, memoryIndex, values));
-                    case NOT -> children.size() == 1
-                                && !matchItem(searchRequest, children.getFirst(), memoryIndex, values);
+                    // As the Lucene query reads not, of each of its children: none of them matches.
+                    case NOT -> children.stream()
+                            .noneMatch(child -> matchItem(searchRequest, child, memoryIndex, values));
                 };
             }
             default -> false;

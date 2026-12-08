@@ -1225,4 +1225,46 @@ class TestExpressionPredicateFactory {
         assertThat(predicate.test("yes")).isTrue();
         assertThat(predicate.test("false")).isFalse();
     }
+
+    @Test
+    void conditionReadsAFieldWithNoTypeAsText() {
+        final ValueFunctionFactory<String> untyped = new ValueFunctionFactory<>() {
+            @Override
+            public Function<String, Boolean> createNullCheck() {
+                return text -> text == null;
+            }
+
+            @Override
+            public Function<String, String> createStringExtractor() {
+                return text -> text;
+            }
+
+            @Override
+            public Function<String, Long> createDateExtractor() {
+                return text -> null;
+            }
+
+            @Override
+            public Function<String, Double> createNumberExtractor() {
+                return text -> null;
+            }
+
+            @Override
+            public FieldType getFieldType() {
+                return null;
+            }
+        };
+        final Predicate<String> predicate = new ExpressionPredicateFactory(null).createOptional(
+                ExpressionOperator.builder()
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(Name) = 'a'")
+                                .fields(List.of("Name"))
+                                .build())
+                        .build(),
+                (ValueFunctionFactories<String>) fieldName -> untyped,
+                DateTimeSettings.builder().build()).orElseThrow();
+
+        assertThat(predicate.test("A")).isTrue();
+        assertThat(predicate.test("B")).isFalse();
+    }
 }

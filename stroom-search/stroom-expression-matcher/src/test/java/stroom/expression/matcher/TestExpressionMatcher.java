@@ -384,4 +384,38 @@ class TestExpressionMatcher {
                 .isInstanceOf(RuntimeException.class)
                 .hasMessage("A condition has nothing written in it");
     }
+
+    @Test
+    void matcherThatFollowsTheClockMovesNowOn() throws InterruptedException {
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of("Time", QueryField.createDate("Time")));
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("now() > Time")
+                        .fields(List.of("Time"))
+                        .build())
+                .build();
+        final long soon = System.currentTimeMillis() + 300;
+
+        assertThat(matcher.match(Map.of("Time", soon), expression)).isFalse();
+        Thread.sleep(1_200);
+        assertThat(matcher.match(Map.of("Time", soon), expression)).isTrue();
+    }
+
+    @Test
+    void matcherGivenAReferenceTimeKeepsIt() {
+        final ExpressionMatcher matcher = new ExpressionMatcher(
+                Map.of("Time", QueryField.createDate("Time")),
+                null,
+                null,
+                DateTimeSettings.builder().referenceTime(1_000L).build());
+        final ExpressionOperator expression = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder()
+                        .expression("now() > Time")
+                        .fields(List.of("Time"))
+                        .build())
+                .build();
+
+        assertThat(matcher.match(Map.of("Time", 500L), expression)).isTrue();
+        assertThat(matcher.match(Map.of("Time", 2_000L), expression)).isFalse();
+    }
 }

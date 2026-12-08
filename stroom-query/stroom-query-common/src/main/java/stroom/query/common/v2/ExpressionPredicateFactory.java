@@ -928,7 +928,7 @@ public class ExpressionPredicateFactory {
                 // gives fields of addresses their own values.
                 final Function<T, String> strings = createStringExtractor();
                 extractor = t -> NullSafe.getOrElse(strings.apply(t), ValString::create, ValNull.INSTANCE);
-            } else if (fieldType.isNumeric()) {
+            } else if (fieldType != null && fieldType.isNumeric()) {
                 final Function<T, Double> numbers = createNumberExtractor();
                 extractor = t -> NullSafe.getOrElse(numbers.apply(t), ValDouble::create, ValNull.INSTANCE);
             } else if (FieldType.BOOLEAN.equals(fieldType)) {

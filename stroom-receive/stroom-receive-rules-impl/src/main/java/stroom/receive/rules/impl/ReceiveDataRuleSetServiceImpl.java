@@ -109,7 +109,7 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
     @Override
     public ReceiveDataRules updateReceiveDataRules(final ReceiveDataRules receiveDataRules) {
         // Proxies, which can be older than Stroom, are sent rules in the form that they can read.
-        NullSafe.list(receiveDataRules.getRules()).forEach(rule -> refuseNewForms(rule.getExpression()));
+        refuseNewForms(receiveDataRules);
 
         final ReceiveDataRules receiveDataRules2 = securityContext.secureResult(
                 MANAGE_RULES_PERM_SET, () ->
@@ -146,8 +146,11 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
         return securityContext.secureResult(
                 FETCH_HASHED_RULES_PERM_SET,
                 () -> {
+                    // Stroom's own receipt is given the rules as they are, as it can work out condition items.
+                    // Leaving out a rule, as proxies must, would let what a rule rejects fall through to a rule
+                    // after it.
                     final BundledRules bundledRules = new BundledRules(
-                            inOldForm(getReceiveDataRules()),
+                            getReceiveDataRules(),
                             wordListProvider,
                             AttributeMapper.identity());
                     LOGGER.debug("getBundledRules() - bundledRules: {}", bundledRules);
@@ -189,7 +192,7 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
                     .withExpression(obfuscatedExpression)
                     .build();
             ruleCopies.add(obfuscatedRule);
-            final List<String> fieldsInExpression = ExpressionUtil.fields(rule.getExpression());
+            final List<String> fieldsInExpression = ExpressionUtil.fields(oldForm);
             fieldsInExpression.stream()
                     .map(fieldNameToFieldMap::get)
                     .filter(Objects::nonNull)
@@ -211,11 +214,21 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
                 obfuscationHashAlgorithm);
     }
 
-    // Refuses what an older proxy can't read: a condition item, or a term whose value is a literal. Stage 5 of
-    // stroom-query-language/docs/types-and-comparisons.md moves receipt rules to the new form.
+    /// Refuses rules that an older proxy can't read, when they are saved or imported: an enabled condition item, or
+    /// an enabled term whose value is a literal. Stage 5 of `stroom-query-language/docs/types-and-comparisons.md`
+    /// moves receipt rules to the new form. A disabled item changes nothing, and is left out of what proxies get.
+    ///
+    /// @param receiveDataRules The rules.
+    /// @throws IllegalArgumentException If a rule has a new form.
+    static void refuseNewForms(final ReceiveDataRules receiveDataRules) {
+        NullSafe.list(receiveDataRules.getRules()).forEach(rule -> refuseNewForms(rule.getExpression()));
+    }
+
     private static void refuseNewForms(final ExpressionItem item) {
         switch (item) {
             case null -> {
+            }
+            case final ExpressionItem disabled when !disabled.enabled() -> {
             }
             case final ExpressionOperator operator -> NullSafe.list(operator.getChildren())
                     .forEach(ReceiveDataRuleSetServiceImpl::refuseNewForms);
@@ -231,7 +244,8 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
     }
 
     // The rules with the values of their terms as plain text, which a proxy reads, and without any rule that has a
-    // condition item, which can't be saved but could be imported.
+    // condition item, which can be neither saved nor imported, but could have been imported before that was
+    // refused.
     private ReceiveDataRules inOldForm(final ReceiveDataRules receiveDataRules) {
         final List<ReceiveDataRule> rules = new ArrayList<>();
         for (final ReceiveDataRule rule : NullSafe.list(receiveDataRules.getRules())) {
@@ -258,7 +272,12 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
         return (ExpressionOperator) inOldForm(rule.getExpression());
     }
 
+    // Whether an item has an enabled condition item. A disabled one, or one under a disabled operator, changes
+    // nothing, as a disabled root matches everything.
     private static boolean hasCondition(final ExpressionItem item) {
+        if (!item.enabled()) {
+            return false;
+        }
         return switch (item) {
             case final ExpressionOperator operator -> NullSafe.list(operator.getChildren())
                     .stream()
@@ -268,11 +287,14 @@ public class ReceiveDataRuleSetServiceImpl implements ReceiveDataRuleSetService 
         };
     }
 
+    // An item with the values of its terms as plain text. A disabled condition item, which changes nothing, is left
+    // out, as a proxy can't read one.
     private static ExpressionItem inOldForm(final ExpressionItem item) {
         return switch (item) {
             case final ExpressionOperator operator -> operator.copy()
                     .children(NullSafe.list(operator.getChildren())
                             .stream()
+                            .filter(child -> !(child instanceof ExpressionCondition))
                             .map(ReceiveDataRuleSetServiceImpl::inOldForm)
                             .toList())
                     .build();

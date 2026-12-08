@@ -177,4 +177,20 @@ class TestLuceneMemoryIndex {
         assertThat(index.match(rule, event("A", "BOB"))).isTrue();
         assertThat(index.match(rule, event("A", "jo"))).isFalse();
     }
+
+    @Test
+    void notOfSeveralChildrenMatchesWhereNoneOfThemDoes() {
+        final SearchRequest rule = rule(ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addTerm(ExpressionTerm.equals("Feed", "A"))
+                        .addItem(USER_IS_BOB)
+                        .build())
+                .build());
+        final LuceneMemoryIndex index = index();
+
+        assertThat(index.match(rule, event("B", "jo"))).isTrue();
+        assertThat(index.match(rule, event("A", "jo"))).isFalse();
+        assertThat(index.match(rule, event("B", "bob"))).isFalse();
+    }
 }

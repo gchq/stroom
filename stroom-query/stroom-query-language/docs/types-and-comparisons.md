@@ -972,7 +972,7 @@ content can change its meaning, so the branch isn't run against real content unt
    It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
    2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, built 2026-12-07, 3d the new model and the
    move of what is saved, in tasks 3d1 the model, built 2026-12-07, 3d2 StroomQL writing literals and condition
-   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, 3d4 the browser and 3d5 any Flyway migration, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
+   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, built 2026-12-08, 3d4 the browser and 3d5 any Flyway migration, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
    today's model of terms can't hold, which isn't a field compared with a value, is a hidden column in `filter` and
    `having` that a term tests for `true`, and is refused in `where`, as is a name on the right, until 3d2 makes it
    a condition item; and a value of `in`
@@ -998,7 +998,18 @@ content can change its meaning, so the branch isn't run against real content unt
      API that send the old form keep working. A Flyway migration rewrites what is saved where it can be moved with
      certainty; as old values stay untyped, that is only a change of the shape of an item, if any.
    - **Receipt rules** are sent to proxies in the old form, as an older proxy can't read the new one, and a receipt
-     rule that needs the new form is refused when it is saved, until stage 5 moves receipt rules.
+     rule that needs the new form is refused when it is saved or imported, until stage 5 moves receipt rules. A
+     disabled item changes nothing, so isn't refused, and a disabled condition item is left out of what proxies get.
+     A rule that was imported with a condition item before imports were refused is left out of what proxies get,
+     with the reason logged, as sending a part of it would match what the rule doesn't; Stroom's own receipt keeps
+     it, as it can work out condition items, and leaving out a rule that rejects would let what it rejects through
+     to the rule after it. Most of this was built with 3d1, and the rest with 3d3. The editor of 3d4 writes plain
+     values for the terms of receipt rules, so that they can still be saved.
+   - **A matcher that lives long follows the clock.** One built with no reference time, as the matchers of retention
+     and receipt are, works out `now()` in a date term or a condition item again each second, and one given a
+     reference time, as a search is, keeps it. Before 3d3 a long-lived matcher kept the time it was built at.
+   - **`not` of several children** is that none of them is true, in a streaming rule that has a condition item as in
+     its Lucene query.
 
    What StroomQL writes, decided 2026-12-07 for 3d2:
 

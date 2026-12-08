@@ -426,7 +426,67 @@ class TestReceiveDataRuleSetServiceImpl {
         final ExpressionTerm term = getChildAsTerm(hashed.getRules().getFirst().getExpression(), 0);
         assertThat(term.getLiteral()).isNull();
         assertThat(term.getValue()).isEqualTo("A,B");
+        // Stroom's own receipt works out condition items, so it keeps the rule, which would otherwise let what it
+        // rejects fall through to the rule after it.
         assertThat(service.getBundledRules().receiveDataRules().getRules())
+                .extracting(ReceiveDataRule::getRuleNumber)
+                .containsExactly(1, 2);
+    }
+
+    @Test
+    void disabledConditionItemIsLeftOutOfTheRulesThatProxiesGet() {
+        final ReceiveDataRuleSetServiceImpl service = createService();
+        Mockito.when(receiptPolicyConfig.getObfuscatedFields()).thenReturn(Set.of());
+        Mockito.when(receiptPolicyConfig.getObfuscationHashAlgorithm()).thenReturn(HASH_ALGORITHM);
+        Mockito.when(mockHashFunctionFactory.getHashFunction(Mockito.any())).thenReturn(new Md5Hasher());
+        Mockito.when(mockReceiveDataRuleSetStore.getOrCreate()).thenReturn(rules(
+                rule(1, ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.equals(StandardHeaderArguments.FEED, "A"))
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(System) = 'a'")
+                                .fields(List.of("System"))
+                                .enabled(false)
+                                .build())
+                        .build())));
+
+        final HashedReceiveDataRules hashed = service.getHashedReceiveDataRules();
+
+        assertThat(hashed.getRules()).extracting(ReceiveDataRule::getRuleNumber).containsExactly(1);
+        assertThat(hashed.getRules().getFirst().getExpression().toString()).isEqualTo("AND {Feed = A}");
+    }
+
+    @Test
+    void disabledConditionItemDoesNotStopTheRulesBeingSaved() {
+        final ReceiveDataRuleSetServiceImpl service = createService();
+        final ReceiveDataRules rules = rules(rule(1, ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.equals(StandardHeaderArguments.FEED, "A"))
+                .addItem(ExpressionCondition.builder()
+                        .expression("lowerCase(System) = 'a'")
+                        .fields(List.of("System"))
+                        .enabled(false)
+                        .build())
+                .build()));
+        Mockito.when(mockReceiveDataRuleSetStore.writeDocument(rules)).thenReturn(rules);
+
+        assertThat(service.updateReceiveDataRules(rules)).isSameAs(rules);
+    }
+
+    @Test
+    void ruleWhoseRootIsDisabledIsSentToProxiesWithoutItsConditionItem() {
+        final ReceiveDataRuleSetServiceImpl service = createService();
+        Mockito.when(receiptPolicyConfig.getObfuscatedFields()).thenReturn(Set.of());
+        Mockito.when(receiptPolicyConfig.getObfuscationHashAlgorithm()).thenReturn(HASH_ALGORITHM);
+        Mockito.when(mockHashFunctionFactory.getHashFunction(Mockito.any())).thenReturn(new Md5Hasher());
+        Mockito.when(mockReceiveDataRuleSetStore.getOrCreate()).thenReturn(rules(
+                rule(1, ExpressionOperator.builder()
+                        .enabled(false)
+                        .addItem(ExpressionCondition.builder()
+                                .expression("lowerCase(System) = 'a'")
+                                .fields(List.of("System"))
+                                .build())
+                        .build())));
+
+        assertThat(service.getHashedReceiveDataRules().getRules())
                 .extracting(ReceiveDataRule::getRuleNumber)
                 .containsExactly(1);
     }

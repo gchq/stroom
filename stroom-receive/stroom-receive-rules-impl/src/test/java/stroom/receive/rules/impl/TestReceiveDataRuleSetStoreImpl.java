@@ -19,8 +19,11 @@ package stroom.receive.rules.impl;
 import stroom.cluster.lock.api.ClusterLockService;
 import stroom.docref.DocRef;
 import stroom.docstore.api.DependencyRemapper;
+import stroom.docstore.api.Serialiser2;
 import stroom.docstore.api.Serialiser2Factory;
 import stroom.docstore.api.StoreFactory;
+import stroom.importexport.api.ImportExportDocument;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
@@ -34,12 +37,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @ExtendWith(MockitoExtension.class)
 class TestReceiveDataRuleSetStoreImpl {
@@ -138,5 +144,39 @@ class TestReceiveDataRuleSetStoreImpl {
                 .name("Rules")
                 .rules(List.of(rule))
                 .build();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void importOfARuleThatProxiesCanNotReadIsRefused() throws IOException {
+        final Serialiser2<ReceiveDataRules> serialiser = Mockito.mock(Serialiser2.class);
+        Mockito.when(serialiser2Factory.createSerialiser(ReceiveDataRules.class)).thenReturn(serialiser);
+        final ImportExportDocument document = Mockito.mock(ImportExportDocument.class);
+        Mockito.when(serialiser.read(document)).thenReturn(ReceiveDataRules.builder()
+                .uuid("rules-uuid")
+                .name("Rules")
+                .rules(List.of(ReceiveDataRule.builder()
+                        .withRuleNumber(1)
+                        .withName("Rule")
+                        .withAction(ReceiveAction.REJECT)
+                        .withExpression(ExpressionOperator.builder()
+                                .addItem(ExpressionCondition.builder()
+                                        .expression("lowerCase(System) = 'bad'")
+                                        .fields(List.of("System"))
+                                        .build())
+                                .build())
+                        .build()))
+                .build());
+        final ReceiveDataRuleSetStoreImpl store = new ReceiveDataRuleSetStoreImpl(
+                storeFactory,
+                securityContext,
+                serialiser2Factory,
+                stroomReceiptPolicyConfigProvider,
+                clusterLockService);
+
+        assertThatThrownBy(() -> store.importDocument(
+                new DocRef(ReceiveDataRules.TYPE, "rules-uuid"), document, null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("lowerCase(System) = 'bad'");
     }
 }

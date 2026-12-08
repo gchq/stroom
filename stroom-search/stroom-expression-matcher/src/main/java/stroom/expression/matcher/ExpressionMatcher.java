@@ -53,7 +53,8 @@ import java.util.regex.Pattern;
 public class ExpressionMatcher {
 
     private static final String DELIMITER = ",";
-    // How long the datetime of a date term is kept, so that `now()` in it is never more than this old.
+    // How long the datetime of a date term, or a condition item, is kept, so that `now()` in it is never more than
+    // this old, if the matcher follows the clock.
     private static final long TERM_DATE_LIFE_MS = 1000;
     // The most date terms kept, so that the datetimes of terms that are no longer matched are let go.
     private static final int MAX_TERM_DATES = 1000;
@@ -64,17 +65,18 @@ public class ExpressionMatcher {
     // TODO Ideally we should be holding a map of Set<S
     private final Map<DocRef, String[]> wordMap = new ConcurrentHashMap<>();
     private final Map<String, Pattern> patternMap = new ConcurrentHashMap<>();
+    // With no reference time if the matcher follows the clock, as one that lives long must, so that now() moves.
     private final DateTimeSettings dateTimeSettings;
     // The datetimes of date terms, such as `now() - 30d`, so that one is not worked out again for every row.
     private final Map<String, TermDate> termDates = new ConcurrentHashMap<>();
-    // Each condition item, read once, by its text.
-    private final Map<String, ConditionEvaluator> conditionEvaluators = new ConcurrentHashMap<>();
+    // Each condition item, read once, by its text, and again each second if the matcher follows the clock.
+    private final Map<String, Evaluator> conditionEvaluators = new ConcurrentHashMap<>();
 
     public ExpressionMatcher(final Map<String, QueryField> fieldMap) {
         this.fieldMap = fieldMap;
         this.wordListProvider = null;
         this.collectionService = null;
-        this.dateTimeSettings = DateTimeSettings.builder().build();
+        this.dateTimeSettings = DateTimeSettings.builder().build().withoutReferenceTime();
     }
 
     public ExpressionMatcher(final Map<String, QueryField> fieldMap,
@@ -84,7 +86,8 @@ public class ExpressionMatcher {
         this.fieldMap = fieldMap;
         this.wordListProvider = wordListProvider;
         this.collectionService = collectionService;
-        this.dateTimeSettings = dateTimeSettings;
+        this.dateTimeSettings = Objects.requireNonNullElseGet(dateTimeSettings,
+                () -> DateTimeSettings.builder().build().withoutReferenceTime());
     }
 
     public boolean match(final Map<String, Object> attributeMap, final ExpressionItem item) {
@@ -147,13 +150,18 @@ public class ExpressionMatcher {
         if (condition.getExpression() == null) {
             throw new MatchException("A condition has nothing written in it");
         }
-        final ConditionEvaluator evaluator = conditionEvaluators.computeIfAbsent(condition.getExpression(), k -> {
+        final long now = System.currentTimeMillis();
+        final ConditionEvaluator evaluator = conditionEvaluators.compute(condition.getExpression(), (k, existing) -> {
+            if (existing != null
+                && (dateTimeSettings.getReferenceTime() != null || now - existing.madeMs() < TERM_DATE_LIFE_MS)) {
+                return existing;
+            }
             try {
-                return ConditionEvaluator.create(condition, dateTimeSettings);
+                return new Evaluator(now, ConditionEvaluator.create(condition, currentDateTimeSettings(now)));
             } catch (final IllegalArgumentException e) {
                 throw new MatchException(e.getMessage());
             }
-        });
+        }).evaluator();
         final List<String> fields = evaluator.getFields();
         final Val[] values = new Val[fields.size()];
         for (int i = 0; i < values.length; i++) {
@@ -566,10 +574,18 @@ public class ExpressionMatcher {
             return DateExpressionParser.getMs(
                     fieldName,
                     value.toString(),
-                    dateTimeSettings);
+                    currentDateTimeSettings(System.currentTimeMillis()));
         } catch (final Exception e) {
             throw new MatchException(e.getMessage());
         }
+    }
+
+    // The settings to work out a date term or condition item by: those the matcher was given, or, if it follows the
+    // clock, with now as the reference time.
+    private DateTimeSettings currentDateTimeSettings(final long now) {
+        return dateTimeSettings.getReferenceTime() != null
+                ? dateTimeSettings
+                : dateTimeSettings.copy().referenceTime(now).build();
     }
 
     // The datetime of a date term, worked out once a second at most, rather than once a row.
@@ -635,6 +651,11 @@ public class ExpressionMatcher {
     }
 
     // The datetime of a date term, and when it was worked out.
+    // A condition item read, and when.
+    private record Evaluator(long madeMs, ConditionEvaluator evaluator) {
+
+    }
+
     private record TermDate(long workedOutMs, long ms) {
 
     }
