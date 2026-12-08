@@ -18,6 +18,7 @@
 package stroom.gwt.workbench.client.app.data;
 
 import stroom.data.store.impl.fs.client.component.FsVolumeGroupsController;
+import stroom.gwt.workbench.client.app.editors.AwsIdentityPlays;
 import stroom.gwt.workbench.client.app.gin.content.ContentScreenGinjector;
 import stroom.gwt.workbench.client.app.rest.RequestMatcher;
 import stroom.gwt.workbench.client.app.rest.RestFixtures;
@@ -41,7 +42,9 @@ import com.google.gwt.user.client.ui.Widget;
 ///
 /// The stories answer Stroom's `FsVolumeGroupResource` (`/fsVolume/volumeGroup/v2`: `findExtended`,
 /// `fetch`) and `FsVolumeResource` (`/fsVolume/v1`: `find`, `validate`, `create`, and `fetch` and
-/// `update` for an edit), and the requests made are checked on the request spy.
+/// `update` for an edit), and the requests made are checked on the request spy. An S3 volume's AWS
+/// identity is checked with `POST /aws/v1/checkIdentity`, and its credentials listed with
+/// `POST /credentials/findCredentials` ([AwsIdentityPlays]).
 public final class DataVolumesScreenStories {
 
     private static final String GROUP = "{\"id\": 1, \"name\": \"Default\"}";
@@ -54,6 +57,20 @@ public final class DataVolumesScreenStories {
     private static final String VOLUMES = "{\"values\": [" + VOLUME + "], "
                                           + "\"pageResponse\": {\"offset\": 0, \"length\": 1, \"total\": 1, "
                                           + "\"exact\": true}}";
+
+    // An S3 volume whose AWS identity is a profile, typed as it is defined on the nodes that do
+    // its work
+    private static final String S3_VOLUME = """
+            {"id": 11, "volumeGroup": {"id": 1, "name": "Default"}, "volumeType": "S3_V1", "status": "ACTIVE",
+              "s3ClientConfigData": "{\\"bucketName\\": \\"stroom-data\\"}",
+              "awsIdentity": {"source": "PROFILE", "profileName": "s3-store"},
+              "volumeState": {"bytesUsed": 0, "updateTimeMs": 1700000000000}}""";
+
+    private static final String S3_VOLUMES = "{\"values\": [" + S3_VOLUME + "], "
+                                             + "\"pageResponse\": {\"offset\": 0, \"length\": 1, \"total\": 1, "
+                                             + "\"exact\": true}}";
+
+    private static final String VOLUME_TYPE = "#fsVolumeType";
 
     // The path the volume is given by an edit
     private static final String EDITED_PATH = "/archive1";
@@ -158,6 +175,70 @@ public final class DataVolumesScreenStories {
                     play.expect(groupDialog.queryByText("/data1")).toBeNull();
                     ContentStorySupport.expectNoProblems(play);
                 })
+                // An S3 volume's AWS identity: its profile is typed, as only the nodes that do its
+                // work need it. It is checked with the S3 settings, and a volume changed to
+                // Standard is saved with no identity
+                .story("S3VolumeIdentity", context -> render(context, s3Fixtures()))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.dblClick(play.findByText("Default"));
+                    final Play groupDialog = screen.within(screen.findByText("Edit Data Volume Group - Default")
+                            .closest(StroomDom.DIALOG));
+                    play.click(groupDialog.findByText("S3 v1"));
+                    play.click(groupDialog.getByTitle("Edit Selected Data Volume"));
+                    final Play volumeDialog = screen.within(
+                            screen.findByText("Edit Data Volume", StroomDom.DIALOG_TITLE).closest(StroomDom.DIALOG));
+                    play.waitFor(() -> play.expect(volumeDialog.querySelector(AwsIdentityPlays.PROFILE_NAME))
+                            .toHaveValue("s3-store"));
+                    play.expect(volumeDialog.within(volumeDialog.querySelector(AwsIdentityPlays.SOURCE))
+                            .querySelector(StroomDom.SELECTION_BOX)).toHaveValue("AWS profile");
+                    play.expect(volumeDialog.querySelector(AwsIdentityPlays.PROFILE)).not().toBeVisible();
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.post(AwsIdentityPlays.CHECK)
+                                    .withJsonBodyContaining("""
+                                            {"identity": {"source": "PROFILE", "profileName": "s3-store"},
+                                             "caller": "S3_VOLUME",
+                                             "s3ClientConfigJson": "{\\"bucketName\\": \\"stroom-data\\"}"}""")
+                                    .toSpyMatcher()));
+                    chooseVolumeType(play, volumeDialog, "Standard");
+                    play.waitFor(() -> play.expect(volumeDialog.querySelector(AwsIdentityPlays.SOURCE))
+                            .not().toBeVisible());
+                    play.click(volumeDialog.getByRole("button", StroomDom.button("OK")));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.put("/fsVolume/v1/11")
+                                    .withJsonBodyContaining("{\"id\": 11, \"volumeType\": \"STANDARD\"}")
+                                    .withBody("no AWS identity",
+                                            body -> !AwsIdentityPlays.hasValue(body, "awsIdentity"))
+                                    .toSpyMatcher()));
+                    ContentStorySupport.expectNoProblems(play);
+                })
+                // A new volume is Standard, with no AWS identity, and none is checked; choosing an
+                // S3 type shows it, using the S3 settings' own credentials, and checks it
+                .story("NewS3Volume", context -> render(context, s3Fixtures()))
+                .withPlay(play -> {
+                    final Play screen = play.screen();
+                    play.dblClick(play.findByText("Default"));
+                    final Play groupDialog = screen.within(screen.findByText("Edit Data Volume Group - Default")
+                            .closest(StroomDom.DIALOG));
+                    groupDialog.findByText("S3 v1");
+                    play.click(groupDialog.getByTitle(NEW_VOLUME));
+                    final Play volumeDialog = screen.within(screen.findByText(NEW_VOLUME, StroomDom.DIALOG_TITLE)
+                            .closest(StroomDom.DIALOG));
+                    volumeDialog.findByLabelText("Path");
+                    play.expect(volumeDialog.querySelector(AwsIdentityPlays.SOURCE)).not().toBeVisible();
+                    play.expect(play.spy(ScreenHarness.REQUEST_SPY)).not().toHaveBeenCalledWith(
+                            RequestMatcher.post(AwsIdentityPlays.CHECK).toSpyMatcher());
+                    chooseVolumeType(play, volumeDialog, "S3 v1");
+                    play.waitFor(() -> play.expect(volumeDialog.within(volumeDialog.querySelector(
+                            AwsIdentityPlays.SOURCE)).querySelector(StroomDom.SELECTION_BOX))
+                            .toHaveValue("Credentials in the S3 client settings below"));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.post(AwsIdentityPlays.CHECK)
+                                    .withJsonBodyContaining("{\"caller\": \"S3_VOLUME\"}")
+                                    .toSpyMatcher()));
+                    play.click(volumeDialog.getByRole("button", StroomDom.button("Cancel")));
+                    ContentStorySupport.expectNoProblems(play);
+                })
                 // New group: a name, then Enter, creates it, and its dialog opens
                 .story("NewGroup", context -> render(context, NEW_GROUP_FIXTURES))
                 .withPlay(play -> {
@@ -204,6 +285,21 @@ public final class DataVolumesScreenStories {
                             RequestMatcher.post("/fsVolume/volumeGroup/v2").toSpyMatcher());
                     play.expect(play.spy(ScreenHarness.UNHANDLED_REQUEST_SPY)).not().toHaveBeenCalled();
                 });
+    }
+
+    private static void chooseVolumeType(final Play play, final Play dialog, final String type) {
+        play.click(dialog.within(dialog.querySelector(VOLUME_TYPE)).querySelector(StroomDom.SELECTION_BOX));
+        play.click(play.screen().findByRole("option", type));
+    }
+
+    // A group holding an S3 volume, whose identity is checked
+    private static RestFixtures s3Fixtures() {
+        return AwsIdentityPlays.routes(RestFixtures.builder())
+                .get("/fsVolume/v1/11", RestReply.json(S3_VOLUME))
+                .put("/fsVolume/v1/11", request -> RestReply.json(request.getBody()))
+                .post("/fsVolume/v1/find", RestReply.json(S3_VOLUMES))
+                .addAll(FIXTURES)
+                .build();
     }
 
     // Volumes as a server keeps them: once volume 10 is updated, it is found as updated. Made for

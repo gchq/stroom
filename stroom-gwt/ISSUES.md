@@ -505,6 +505,16 @@ each story re-run against both builds with the same runner options):
   the page's `Date` (`--fixed-time`), and `TypeAhead` timed the pause between keys with it, so the
   pause never ended and "s", "s", "re" was read as "ssre". It now uses `performance.now()`.
 
+### The workbench didn't compile after the 26 November 7.14 merge
+
+**Fixed** (8 December 2026, tenth 7.14 merge). The merge of 7.14 on 26 November (`ad8b5ef85a`)
+brought #6127, which moved `LoginController`'s private `isSameOrigin` into
+`RedirectUrlUtil.isSameOrigin`, but the workbench's `IdpPage` still called the old method with JSNI,
+so `workbenchDraftCompile` failed (`unable to resolve method`) and no story could run. The
+`Screens/SignIn/redirectUrl` stories now call `RedirectUrlUtil.isSameOrigin` directly, and
+`OffOriginRejected` expects no `redirect_uri` to be refused (`false`) rather than to throw, as
+#6127 made it null safe.
+
 ### The workbench's stories fail in a checkout that hasn't run gwtCompile
 
 **Re-checked** (6 November 2026, against the code): still open: `iframe.html` loads `ui/stroom/ace/ace.js`, served only from the git-ignored `stroom-app/src/main/resources/ui/stroom`, and `workbenchTest` depends on no copy task. The Groovy `+` is fixed (`build.gradle:973`).
