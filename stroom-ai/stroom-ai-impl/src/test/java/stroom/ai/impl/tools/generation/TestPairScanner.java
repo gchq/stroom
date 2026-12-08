@@ -17,31 +17,19 @@
 package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.workspace.StopSignals;
-import stroom.ai.impl.workspace.ToolDeadline;
-import stroom.ai.impl.workspace.ToolTimeoutException;
-import stroom.task.api.TaskTerminatedException;
 
-import net.sf.saxon.s9api.Processor;
-import net.sf.saxon.s9api.QName;
-import net.sf.saxon.s9api.SaxonApiException;
-import net.sf.saxon.s9api.XPathCompiler;
-import net.sf.saxon.s9api.XPathSelector;
-import net.sf.saxon.s9api.XdmAtomicValue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// The one pair reader (2026-12-01, root cause B): every way a text writes its pairs that it reads, what it leaves
 /// to the model (said as left over), and the regexes it reads them by reading the same in Java and in the XSLT.
@@ -163,60 +151,23 @@ class TestPairScanner {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("texts")
-    void eachPairIsReadByItsStylesRegexInJavaAndInTheXslt(final String name,
-                                                          final String text,
-                                                          final Map<String, String> expected,
-                                                          final List<String> leftover) throws SaxonApiException {
-        final XPathCompiler xpath = new Processor(false).newXPathCompiler();
-        xpath.declareVariable(new QName("text"));
-        xpath.declareVariable(new QName("regex"));
-        final XPathSelector selector = xpath.compile(
-                "string((analyze-string($text, $regex)//*:group[@nr = 1])[1])").load();
-        for (final PairScanner.Pair pair : PairScanner.scan(text).pairs()) {
-            if (!pair.value().equals(expected.get(pair.key()))) {
-                continue;     // a key given twice: its first value is the one read
-            }
-            final String regex = Pairs.pairRegex(pair.style(), pair.key());
-            assertThat(PairScanner.regexValue(text, pair.style(), pair.key())).as(pair.key() + " " + pair.style())
-                    .isEqualTo(pair.value());
-            selector.setVariable(new QName("text"), new XdmAtomicValue(text));
-            selector.setVariable(new QName("regex"), new XdmAtomicValue(regex));
-            assertThat(selector.evaluateSingle().getStringValue()).as(pair.key() + " " + pair.style() + " in XPath")
-                    .isEqualTo(pair.value());
-        }
-    }
-
-    @ParameterizedTest(name = "{0}")
     @MethodSource("repeated")
-    void aKeyGivenAgainIsReadEachTimeInJavaAndInTheXslt(final String name,
-                                                        final String text,
-                                                        final String key,
-                                                        final List<String> expected) throws SaxonApiException {
+    void aKeyGivenAgainIsReadEachTimeInOnePass(final String name,
+                                               final String text,
+                                               final String key,
+                                               final List<String> expected) {
         // Decided by the user 2026-12-02 (eval case 136: sshd's "user gus.pereira(uid=1106) by (uid=0)", the second
-        // uid lost): each time a field of its own.
+        // uid lost): each time a field of its own, `key#n` read from one pass (2026-12-08).
         final List<PairScanner.Pair> given = PairScanner.scan(text).pairs().stream()
                 .filter(pair -> pair.key().equals(key))
                 .toList();
         assertThat(given).extracting(PairScanner.Pair::value).as("scanned").isEqualTo(expected);
-        final XPathCompiler xpath = new Processor(false).newXPathCompiler();
-        xpath.declareVariable(new QName("text"));
-        xpath.declareVariable(new QName("regex"));
-        final XPathSelector selector = xpath.compile(
-                "string((analyze-string($text, $regex)//*:group[@nr = 1])[1])").load();
+        final Map<String, List<String>> read = PairMap.read(text, given.getFirst().style());
         for (int time = 1; time <= expected.size(); time++) {
-            final String style = given.get(time - 1).style();
-            final String regex = Pairs.occurrenceRegex(style, key, time);
-            assertThat(PairScanner.regexValue(text, style, key, time)).as(key + " time " + time)
-                    .isEqualTo(expected.get(time - 1));
-            selector.setVariable(new QName("text"), new XdmAtomicValue(text));
-            selector.setVariable(new QName("regex"), new XdmAtomicValue(regex));
-            assertThat(selector.evaluateSingle().getStringValue()).as(key + " time " + time + " in XPath")
-                    .isEqualTo(expected.get(time - 1));
-            assertThat(Pairs.occurrenceOf(regex).map(Pairs.Occurrence::occurrence).orElse(1)).isEqualTo(time);
+            assertThat(PairMap.value(read, key, time)).as(key + " time " + time).isEqualTo(expected.get(time - 1));
         }
         // Not a time it is given: nothing read.
-        assertThat(PairScanner.regexValue(text, given.getFirst().style(), key, expected.size() + 1)).isNull();
+        assertThat(PairMap.value(read, key, expected.size() + 1)).isNull();
     }
 
     static Stream<Arguments> repeated() {
@@ -229,17 +180,6 @@ class TestPairScanner {
                 Arguments.of("quoted", "name=\"a b\" other=1 name=\"c d\"", "name", List.of("a b", "c d")),
                 Arguments.of("spaced", "[Remote ip = 10.0.0.1][Remote ip = 10.0.0.2] Message = done", "Remote ip",
                         List.of("10.0.0.1", "10.0.0.2")));
-    }
-
-    @Test
-    void aRegexForALaterTimeIsToldFromOtherRegexes() {
-        assertThat(Pairs.occurrenceOf(Pairs.pairRegex(Pairs.EQUALS, "uid"))).isEmpty();
-        assertThat(Pairs.occurrenceOf("^(.+):(\\d+)$")).isEmpty();
-        assertThat(Pairs.occurrenceOf(Pairs.occurrenceRegex(Pairs.QUOTED, "Group(s)", 3)))
-                .contains(new Pairs.Occurrence(Pairs.QUOTED, "Group(s)", 3));
-        assertThat(Pairs.occurrenceRegex(Pairs.EQUALS, "uid", 1)).isEqualTo(Pairs.pairRegex(Pairs.EQUALS, "uid"));
-        assertThat(Pairs.occurrenceName("Source IP", 2)).isEqualTo("Source_IP_2");
-        assertThat(Pairs.occurrenceName("uid", 1)).isEqualTo("uid");
     }
 
     @Test
@@ -292,7 +232,7 @@ class TestPairScanner {
         PairScanner.scan("msg=\"" + value + "\" a=1 b='" + single + "'")
                 .pairs().forEach(pair -> read.put(pair.key(), pair.value()));
         assertThat(read).containsEntry("msg", value).containsEntry("a", "1").containsEntry("b", single);
-        assertThat(PairScanner.regexValue("x msg=\"" + value + "\"", Pairs.QUOTED, "msg")).isEqualTo(value);
+        assertThat(PairMap.value(PairMap.read("x msg=\"" + value + "\"", Pairs.QUOTED), "msg", 1)).isEqualTo(value);
         final String run = "https://api.example.com/x" + "0123456789abcdef".repeat(15_625);
         read.clear();
         PairScanner.scan("a=1;url=" + run + ";b=2").pairs().forEach(pair -> read.put(pair.key(), pair.value()));
@@ -300,34 +240,11 @@ class TestPairScanner {
     }
 
     @Test
-    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void theChatsStopEndsAKeysLaterTimeStuckBacktracking() {
-        // Seen 2026-12-08: a catalogue call hung for over an hour in the occurrence regex of a key given dozens of
-        // times whose later times it can't read, deaf to the chat's Stop. The Stop is now seen as the regex reads.
-        final AtomicBoolean stopped = new AtomicBoolean();
-        Thread.ofVirtual().start(() -> {
-            try {
-                Thread.sleep(200);
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            stopped.set(true);
-        });
-        final long start = System.nanoTime();
-        assertThatThrownBy(() -> ToolDeadline.stoppable(stopped::get, () -> PairScanner.regexValue(
-                unreadLaterTimes(30), Pairs.DASHED, "Elapsed", 15)))
-                .isInstanceOf(TaskTerminatedException.class);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
-    }
-
-    @Test
-    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void theCallsTimeLimitEndsAKeysLaterTimeStuckBacktracking() {
-        final long start = System.nanoTime();
-        assertThatThrownBy(() -> ToolDeadline.run(Duration.ofMillis(200), () -> PairScanner.regexValue(
-                unreadLaterTimes(30), Pairs.DASHED, "Elapsed", 15)))
-                .isInstanceOf(ToolTimeoutException.class);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aKeyGivenDozensOfTimesIsReadInOnePass() {
+        // Seen 2026-12-08: a catalogue call hung for over an hour reading a key's later times one regex a time; the
+        // one pass reads every time at once.
+        assertThat(PairMap.read(unreadLaterTimes(30), Pairs.DASHED)).isNotNull();
     }
 
     @Test
@@ -336,16 +253,6 @@ class TestPairScanner {
         // A long text's scan reads through the guard too: stopped at the first check after the Stop.
         final String text = "user=alice src=10.0.0.1 action=login ".repeat(2_000);
         StopSignals.assertStopsOnRunStop(1, () -> PairScanner.scan(text));
-    }
-
-    @Test
-    void aKeyGivenAgainIsStillReadEachTime() {
-        // The guard changes nothing on a text that reads promptly.
-        final String text = unreadLaterTimes(3).replace("ms]", "ms - z 1]");
-        assertThat(PairScanner.regexValue(text, Pairs.DASHED, "Elapsed")).isEqualTo("1ms");
-        assertThat(PairScanner.regexValue(text, Pairs.DASHED, "Elapsed", 2)).isEqualTo("2ms");
-        assertThat(PairScanner.regexValue(text, Pairs.DASHED, "Elapsed", 3)).isEqualTo("3ms");
-        assertThat(PairScanner.regexValue(text, Pairs.DASHED, "Elapsed", 4)).isNull();
     }
 
     /// A text giving `Elapsed` the given number of times, dashed in brackets a line each: the first is read by its

@@ -6230,41 +6230,41 @@
   },
   "compact": {
    "input": "json",
-   "extract": [
+   "pairs": [
     {
      "field": "body",
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])a=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-     "names": [
+     "style": "equals",
+     "keys": [
       "a"
      ]
     },
     {
      "field": "body",
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])type=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-     "names": [
-      "kind"
-     ]
+     "style": "quoted",
+     "keys": [
+      "type",
+      "Source IP"
+     ],
+     "names": {
+      "type": "kind",
+      "Source IP": ""
+     }
     },
     {
-     "field": "body",
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Source IP=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-     "names": [
-      "Source_IP"
+     "field": "rest",
+     "style": "equals",
+     "keys": [
+      "user"
      ]
-    },
+    }
+   ],
+   "extract": [
     {
      "field": "msg",
      "regex": "^(\\S+) (.*)$",
      "names": [
       "host",
       "rest"
-     ]
-    },
-    {
-     "field": "rest",
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])user=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-     "names": [
-      "user"
      ]
     }
    ],
@@ -6286,46 +6286,43 @@
    "json_layout": "array",
    "json_fields": [],
    "xml_fields": [],
-   "pairs": [],
-   "extract": [
+   "pairs": [
     {
      "field": "body",
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])a=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-     "names": [
+     "style": "equals",
+     "keys": [
       "a"
      ],
-     "flags": ""
+     "names": {}
     },
     {
      "field": "body",
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])type=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-     "names": [
-      "kind"
+     "style": "quoted",
+     "keys": [
+      "type",
+      "Source IP"
      ],
-     "flags": ""
+     "names": {
+      "type": "kind",
+      "Source IP": ""
+     }
     },
     {
-     "field": "body",
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Source IP=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-     "names": [
-      "Source_IP"
+     "field": "rest",
+     "style": "equals",
+     "keys": [
+      "user"
      ],
-     "flags": ""
-    },
+     "names": {}
+    }
+   ],
+   "extract": [
     {
      "field": "msg",
      "regex": "^(\\S+) (.*)$",
      "names": [
       "host",
       "rest"
-     ],
-     "flags": ""
-    },
-    {
-     "field": "rest",
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])user=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-     "names": [
-      "user"
      ],
      "flags": ""
     }
@@ -6377,38 +6374,46 @@
    "json_layout": "array",
    "json_fields": [],
    "xml_fields": [],
-   "pairs": [],
-   "extract": [
+   "pairs": [
     {
      "field": "body",
      "xpath": null,
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])a=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-     "names": [
+     "scope": null,
+     "style": "equals",
+     "keys": [
       "a"
      ],
-     "flags": "",
-     "scope": null
+     "names": {},
+     "transform": null
     },
     {
      "field": "body",
      "xpath": null,
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])type=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-     "names": [
-      "kind"
+     "scope": null,
+     "style": "quoted",
+     "keys": [
+      "type",
+      "Source IP"
      ],
-     "flags": "",
-     "scope": null
+     "names": {
+      "type": "kind",
+      "Source IP": ""
+     },
+     "transform": null
     },
     {
-     "field": "body",
+     "field": "rest",
      "xpath": null,
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Source IP=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-     "names": [
-      "Source_IP"
+     "scope": null,
+     "style": "equals",
+     "keys": [
+      "user"
      ],
-     "flags": "",
-     "scope": null
-    },
+     "names": {},
+     "transform": null
+    }
+   ],
+   "extract": [
     {
      "field": "msg",
      "xpath": null,
@@ -6416,16 +6421,6 @@
      "names": [
       "host",
       "rest"
-     ],
-     "flags": "",
-     "scope": null
-    },
-    {
-     "field": "rest",
-     "xpath": null,
-     "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])user=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-     "names": [
-      "user"
      ],
      "flags": "",
      "scope": null

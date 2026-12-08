@@ -53,6 +53,7 @@ final class VariantDrafts {
     private static final String WHEN = "when";
     private static final String NAME = "name";
     private static final String NOTES = "notes";
+    private static final String PAIRS = "pairs";
     // The field the splitter writes a header's date in on each record after it.
     private static final String HEADER_DATE = SplitterDryRun.CARRIED_DATE;
     private static final String TIME = "time";
@@ -155,6 +156,7 @@ final class VariantDrafts {
         mapping.put(COMMON, new ArrayList<>(common));
         final List<Map<String, Object>> events = new ArrayList<>();
         final List<Object> extract = new ArrayList<>();
+        final List<Map<String, Object>> pairs = new ArrayList<>();
         final List<Object> notes = new ArrayList<>();
         final Set<String> unmapped = new LinkedHashSet<>();
         final Set<String> seen = new LinkedHashSet<>(List.of(field));
@@ -197,6 +199,7 @@ final class VariantDrafts {
                     extract.add(entry);
                 }
             }
+            JsonValues.maps(drafted.mapping().get(PAIRS)).forEach(entry -> mergePairs(pairs, entry));
             for (final Object note : (List<Object>) drafted.result().getOrDefault(NOTES, List.of())) {
                 if (dateless.isPresent() && String.valueOf(note).startsWith("No timestamp field was recognised")) {
                     // Its time is the header's date joined with its own.
@@ -242,6 +245,11 @@ final class VariantDrafts {
             mapping.remove("extract");
         } else {
             mapping.put("extract", extract);
+        }
+        if (pairs.isEmpty()) {
+            mapping.remove(PAIRS);
+        } else {
+            mapping.put(PAIRS, pairs);
         }
         notes.addFirst("Records in several formats: each format's records (its variant, in '" + field + "') are "
                        + "drafted on their own, so each has its own time and fields; a rule is for one variant's "
@@ -375,12 +383,40 @@ final class VariantDrafts {
         return Optional.of(entry);
     }
 
+    // A variant's pairs entry merged in: its keys (and their names) added to the entry reading the same text in the
+    // same way, so a key two variants read is one field; added as it is otherwise.
+    @SuppressWarnings("unchecked")
+    private static void mergePairs(final List<Map<String, Object>> pairs, final Map<String, Object> entry) {
+        final Map<String, Object> how = new LinkedHashMap<>(entry);
+        how.remove("keys");
+        how.remove("names");
+        for (final Map<String, Object> had : pairs) {
+            final Map<String, Object> hadHow = new LinkedHashMap<>(had);
+            hadHow.remove("keys");
+            hadHow.remove("names");
+            if (hadHow.equals(how)) {
+                final List<Object> keys = (List<Object>) had.get("keys");
+                JsonValues.listOrEmpty(entry.get("keys")).stream().filter(key -> !keys.contains(key))
+                        .forEach(keys::add);
+                if (entry.get("names") instanceof final Map<?, ?> names) {
+                    final Map<Object, Object> merged = (Map<Object, Object>) had.computeIfAbsent("names",
+                            ignored -> new LinkedHashMap<>());
+                    names.forEach(merged::putIfAbsent);
+                }
+                return;
+            }
+        }
+        final Map<String, Object> copy = new LinkedHashMap<>(entry);
+        copy.put("keys", new ArrayList<>(JsonValues.listOrEmpty(entry.get("keys"))));
+        pairs.add(copy);
+    }
+
     // The rest of a variant's mapping (nil_values, json_fields...): a list taken with its items once each, anything
     // else as the first variant has it.
     @SuppressWarnings("unchecked")
     private static void mergeRest(final Map<String, Object> mapping, final Map<String, Object> variant) {
         variant.forEach((key, value) -> {
-            if (Set.of(COMMON, EVENTS, "extract").contains(key)) {
+            if (Set.of(COMMON, EVENTS, "extract", PAIRS).contains(key)) {
                 return;
             }
             final Object had = mapping.get(key);

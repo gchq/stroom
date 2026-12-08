@@ -150,12 +150,7 @@ class TestGenerationHelperCases {
             case "pattern_problem" -> MappingFacts.patternProblem(text(args, 0));
             case "action_home" -> MappingFacts.actionHome((List<String>) args.getFirst());
             case "compact_rules" -> MappingCompaction.compactRules((Map<String, Object>) args.getFirst());
-            case "compact_pairs" -> MappingCompaction.compactPairs((Map<String, Object>) args.getFirst());
             case "grouped" -> MappingCompaction.grouped((List<String>) args.getFirst());
-            case "pair_of" -> Pairs.pairOf(text(args, 0))
-                    .map(found -> (Object) List.of(found.style(), found.key()))
-                    .orElse(null);
-            case "pair_regex" -> Pairs.pairRegex(text(args, 0), text(args, 1));
             case "key_name" -> Pairs.keyName(text(args, 0));
             case "xml_steps" -> XPathText.xmlSteps(text(args, 0));
             case "comment" -> XsltComments.comment(text(args, 0));

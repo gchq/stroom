@@ -990,6 +990,25 @@ final class EventTrees {
         }
     }
 
+    /// A pairs entry's keys are keys its style reads: a word for `=`, up to four words before `: ` or ` = `, a
+    /// dashed part's key.
+    ///
+    /// @param pairs The pairs entry.
+    void checkPairs(final KeyValuePairs pairs) {
+        final List<String> unread = pairs.pairKeys().stream()
+                .map(Pairs.PairKey::key)
+                .filter(key -> !PairMap.readsKey(pairs.style(), key))
+                .distinct()
+                .toList();
+        if (!unread.isEmpty()) {
+            note(warnings, "pairs (" + (isSet(pairs.field())
+                    ? pairs.field()
+                    : pairs.xpath()) + "): style " + pairs.style() + " reads no key like " + ToolText.list(unread)
+                           + ", so they are never read: a key of words is read before ': ' or ' = ' (colon, "
+                           + "spaced_equals, bracketed, mixed), a dashed part's key by dashed");
+        }
+    }
+
     /// Data entries whose name says the schema has an element for them (the draft's own field-name homes: a client
     /// address, a user, a host, a session id), where the event doesn't map that element. Seen: a source IP and a
     /// session id carried as Data on every SecretServer event, where EventSource/Client/IPAddress and

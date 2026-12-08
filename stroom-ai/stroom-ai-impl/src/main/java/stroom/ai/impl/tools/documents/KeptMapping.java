@@ -340,6 +340,9 @@ public final class KeptMapping {
             summary.put("rules", eventKinds(body));
             summary.put("common_entries", JsonValues.listOrEmpty(body.get("common")).size());
             summary.put("extractions", JsonValues.listOrEmpty(body.get("extract")).size());
+            if (!JsonValues.listOrEmpty(body.get("pairs")).isEmpty()) {
+                summary.put("pairs_entries", JsonValues.listOrEmpty(body.get("pairs")).size());
+            }
             summary.put("style", isTruthy(body.get("style"))
                     ? body.get("style")
                     : "the generator's current defaults");

@@ -115,14 +115,8 @@ final class HeldKindRecords {
         // The draft's extractions alone, each read on its own: the rest of the draft may still be unfinished (seen in
         // chat 171: its time left for the agent to choose, the whole mapping refused, and every field the draft read
         // from NetScaler's message bodies missing from the listing).
-        final List<Extraction> extractions = new ArrayList<>();
-        for (final Map<String, Object> entry : JsonValues.maps(mapping.get("extract"))) {
-            try {
-                extractions.add(Extraction.fromJson(entry));
-            } catch (final RuntimeException e) {
-                LOGGER.info("An extraction of the draft can't be read, so it isn't applied: {}", e.getMessage());
-            }
-        }
+        final List<Extraction> extractions = Extraction.allOf(mapping, e -> LOGGER.info(
+                "An extraction of the draft can't be read, so it isn't applied: {}", e.getMessage()));
         final List<Object> held = new ArrayList<>(records);
         // Each held value read, JSON and XML held in each other, and the extractions run, in turn to a fixed point:
         // an extraction may read from a held field, and a held field may be one an extraction gives (words then

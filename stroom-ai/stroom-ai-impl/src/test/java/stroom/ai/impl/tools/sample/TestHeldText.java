@@ -149,17 +149,28 @@ class TestHeldText {
     @Test
     void theRegularExpressionsAreOnesXPathReadsToo() {
         for (final String regex : List.of(HeldText.AROUND, HeldText.SPACE_AROUND, HeldText.CONTROL, HeldText.PAIR,
-                HeldText.SYSLOG_5424, HeldText.SYSLOG_3164, HeldText.keyRegex("logger_name"),
-                HeldText.keyRegex("Remote ip"), HeldText.keyRegex("a.b-c"),
-                HeldText.JOINED_BODY.replace("{key}", "k"))) {
+                HeldText.SYSLOG_5424, HeldText.SYSLOG_3164, "^(?:" + HeldText.KEY + ")$")) {
             assertThat(XPathRegex.problem(regex)).as(regex).isEmpty();
         }
         // A key of one to four words (as `Remote ip = x` writes it); five words, or other characters, are none.
-        assertThat(HeldText.keyRegex("Remote ip")).isNotNull();
-        assertThat(HeldText.keyRegex("one two three four five")).isNull();
-        assertThat(HeldText.keyRegex("not-a-key!")).isNull();
-        assertThat(HeldText.keyRegex("")).isNull();
-        assertThat(HeldText.keyRegex(null)).isNull();
+        assertThat(HeldText.isKey("Remote ip")).isTrue();
+        assertThat(HeldText.isKey("one two three four five")).isFalse();
+        assertThat(HeldText.isKey("not-a-key!")).isFalse();
+        assertThat(HeldText.isKey("")).isFalse();
+        assertThat(HeldText.isKey(null)).isFalse();
+    }
+
+    @Test
+    void heldPairsJoinedByPipesOfferEveryKey() {
+        // Found by a probe (2026-12-08): read a key at a time, each `|`-joined value ran on to the text's end, so it
+        // disagreed with the scanner and every key but the last was skipped. One reader (the mixed pass) reads them
+        // all.
+        final Map<String, String> values = HeldText.expand(Map.of("msg", "user=gus|action=login|src=10.0.0.1"))
+                .values();
+        assertThat(values).containsEntry("msg>user", "gus").containsEntry("msg>action", "login")
+                .containsEntry("msg>src", "10.0.0.1");
+        final HeldText.Parsed parsed = HeldText.parse("user=gus|action=login|src=10.0.0.1");
+        assertThat(HeldText.read(parsed, SourceTypeReading.Step.of("user"))).isEqualTo("gus");
     }
 
     @Test

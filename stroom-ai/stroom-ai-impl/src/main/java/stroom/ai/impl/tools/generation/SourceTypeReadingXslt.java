@@ -32,9 +32,9 @@ import java.util.stream.IntStream;
 /// the tools read it ([HeldText]): each held value's format told per record by the same rules in the same order
 /// (JSON, encoded once or twice; XML; a syslog header; key=value pairs; else text, never read), with the same
 /// regular expressions, and stepped into the same way (JSON keys; XML elements and attributes by local name, the
-/// first in document order; a key's value where it is first written, by [Pairs]' regexes; a syslog field). Each
-/// reading's value is stripped and a nil value is none, then the first reading with a value gives it. So processing
-/// counts the same records as each source type as the survey, the scope and the registry do.
+/// first in document order; a key's value where it is first written, by the pairs reader [PairMap]; a syslog field).
+/// Each reading's value is stripped and a nil value is none, then the first reading with a value gives it. So
+/// processing counts the same records as each source type as the survey, the scope and the registry do.
 ///
 /// Every function is named by the caller (a source type group prefixes its names with its mode), so the functions of
 /// two groups never meet.
@@ -93,8 +93,8 @@ final class SourceTypeReadingXslt {
             String read = fieldRead(input, path.field());
             for (final SourceTypeReading.Step step : path.held()) {
                 read = call(namer, "reading-held", read, literal(step.format()), literal(step.special()),
-                        literal(step.raw()), literal(HeldText.keyRegex(step.raw())), sequence(step.names()),
-                        sequence(step.localNames()), literal(step.attribute()));
+                        literal(step.raw()), sequence(step.names()), sequence(step.localNames()),
+                        literal(step.attribute()));
             }
             readings.add(call(namer, "reading-value", read));
         }
@@ -144,6 +144,8 @@ final class SourceTypeReadingXslt {
             return;
         }
         heldRead(sheet, namer);
+        // A key's value of held pairs: read by the pairs reader the mappings' pairs entries use, mixed.
+        sheet.append(PairMap.function(namer.apply("reading-pairs"), List.of(PairMap.MIXED)));
         heldJson(sheet, namer);
         heldXml(sheet, namer);
         jsonAt(sheet, namer);
@@ -170,7 +172,7 @@ final class SourceTypeReadingXslt {
                 "One step into a held value, as the tools take it: its format told per record (JSON, XML, a syslog "
                 + "header, key=value pairs, else text, never read), then the step read in it");
         for (final String[] param : new String[][]{{"text", "xs:string?"}, {"format", "xs:string"},
-                {"special", "xs:string"}, {"key", "xs:string"}, {"pair", "xs:string"}, {"names", "xs:string*"},
+                {"special", "xs:string"}, {"key", "xs:string"}, {"names", "xs:string*"},
                 {"local", "xs:string*"}, {"attribute", "xs:string"}}) {
             function.addElement(XSL, "param", "name", param[0], "as", param[1]);
         }
@@ -197,9 +199,9 @@ final class SourceTypeReadingXslt {
                 + "else " + call(namer, "reading-xml-at", "$xml", "$local", "$attribute") + ")"
                 + " else if ($found eq '" + HeldText.SYSLOG + "') then (if (" + plain + ") then '' else "
                 + syslog() + ")"
-                + " else if ($found eq '" + HeldText.KEY_VALUE + "') then (if (" + plain + " or $pair eq '') then '' "
-                + "else if (matches($t, $pair, " + S + ")) then replace($t, $pair, '" + HeldText.KEY_VALUE_GROUPS
-                + "', " + S + ") else '')"
+                + " else if ($found eq '" + HeldText.KEY_VALUE + "') then (if (" + plain + " or not(matches($key, "
+                + literal("^(?:" + HeldText.KEY + ")$") + "))) then '' else string(" + call(namer, "reading-pairs",
+                "$t", literal(PairMap.MIXED)) + "($key)[1]))"
                 + " else ''");
     }
 

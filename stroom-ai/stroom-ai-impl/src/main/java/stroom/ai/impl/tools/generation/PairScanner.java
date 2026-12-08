@@ -28,8 +28,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /// The one reader of the key/value pairs a text writes (decided 2026-12-01, root cause B: some twelve readers
-/// disagreed), for the draft, the sample check and the catalogue; each pair it finds is read by one of [Pairs]'
-/// regexes, which the generator writes, so what the tools read is what processing reads.
+/// disagreed), for the draft, the sample check and the catalogue to find keys and how they are written; each pair it
+/// finds is read by one of [Pairs]' regexes, as the one-pass reader the XSLT runs ([PairMap]) reads it.
 ///
 /// A text is read as spans: a key (one word; one to four words after the text's start, a separator or a bracket)
 /// then `=`, ` = ` or `: `, then its value: quoted (escaped quotes kept in it), `[bracketed]` after a colon, or to its
@@ -103,34 +103,6 @@ public final class PairScanner {
                 : text);
         scanner.items(0, scanner.text.length(), false);
         return new Scan(scanner.text, List.copyOf(scanner.pairs), scanner.covered, scanner.structure);
-    }
-
-    /// @param text  A text.
-    /// @param style One of [Pairs#STYLES].
-    /// @param key   A key of the text.
-    /// @return The value the style's regex reads from the text (its first match anywhere, as the XSLT reads it),
-    /// or null where it reads none.
-    public static String regexValue(final String text, final String style, final String key) {
-        final Matcher matcher = compiled(Pairs.pairRegex(style, key)).matcher(new DeadlineCharSequence(text));
-        return matcher.find()
-                ? matcher.group(1)
-                : null;
-    }
-
-    /// @param text       A text.
-    /// @param style      One of [Pairs#STYLES].
-    /// @param key        A key of the text.
-    /// @param occurrence Which time the key is given, from 1.
-    /// @return The value [Pairs#occurrenceRegex(String, String, int)] reads from the text, as the XSLT reads it, or
-    /// null where it reads none.
-    public static String regexValue(final String text, final String style, final String key, final int occurrence) {
-        // Seen 2026-12-08: a key given dozens of times whose later times can't be read backtracked here for over an
-        // hour, deaf to the chat's Stop; read through the guard, the Stop and the call's time limit end it.
-        final Matcher matcher = compiled(Pairs.occurrenceRegex(style, key, occurrence))
-                .matcher(new DeadlineCharSequence(text));
-        return matcher.find()
-                ? matcher.group(1)
-                : null;
     }
 
     // --- reading ---

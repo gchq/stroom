@@ -16,9 +16,13 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.tools.JsonValues;
+
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /// Fields parsed out of one text field with a regular expression: a message string holding a time, a user, an
 /// action and a description, say. Each capture group becomes a field (names, in group order) that common, events
@@ -31,17 +35,48 @@ import java.util.Objects;
 /// @param names A field name per capture group, in order (at least one); `""` skips a group.
 /// @param flags XPath regex flags: i, m, s, x.
 /// @param scope With for_each: `record` when the text is the record's, not the item's.
+/// @param pairs A mapping's `pairs` entry this is ([KeyValuePairs]): its keys' values read in one pass, a name a
+///              key, the regex null; null for an extraction by regex.
 public record Extraction(String field,
                          String xpath,
                          String regex,
                          List<String> names,
                          String flags,
-                         String scope) {
+                         String scope,
+                         KeyValuePairs pairs) {
 
     /// Fills in the defaults for nulls.
     public Extraction {
         names = List.copyOf(Objects.requireNonNullElse(names, List.of()));
         flags = Objects.requireNonNullElse(flags, "");
+    }
+
+    /// An extraction by regex.
+    ///
+    /// @param field The input field holding the text, or null.
+    /// @param xpath Or an XPath expression giving the text.
+    /// @param regex XPath regular expression with one capture group per field.
+    /// @param names A field name per capture group.
+    /// @param flags XPath regex flags.
+    /// @param scope With for_each: `record` when the text is the record's.
+    public Extraction(final String field,
+                      final String xpath,
+                      final String regex,
+                      final List<String> names,
+                      final String flags,
+                      final String scope) {
+        this(field, xpath, regex, names, flags, scope, null);
+    }
+
+    /// @param pairs A mapping's `pairs` entry.
+    /// @return It as an extraction: its text, and a field a key.
+    public static Extraction of(final KeyValuePairs pairs) {
+        return new Extraction(pairs.field(), pairs.xpath(), null, pairs.fieldNames(), "", pairs.scope(), pairs);
+    }
+
+    /// @return Whether it is a mapping's `pairs` entry, read in one pass, not by a regex of its own.
+    public boolean isPairs() {
+        return pairs != null;
     }
 
     /// @param json An extraction as JSON-like values.
@@ -50,6 +85,57 @@ public record Extraction(String field,
     public static Extraction fromJson(final Map<String, Object> json) {
         final ModelReader reader = new ModelReader();
         return reader.orThrow("Extraction", read(reader, json, List.of()));
+    }
+
+    /// The extractions a mapping's JSON reads its records with, alone (the rest of a draft may be unfinished): its
+    /// pairs entries and its extract entries, in the order a [TranslationMapping] reads them.
+    ///
+    /// @param mapping A mapping's JSON.
+    /// @param refused Given each entry that doesn't read.
+    /// @return The extractions.
+    public static List<Extraction> allOf(final Map<String, Object> mapping, final Consumer<RuntimeException> refused) {
+        final List<KeyValuePairs> pairs = new ArrayList<>();
+        for (final Map<String, Object> entry : JsonValues.maps(mapping.get("pairs"))) {
+            try {
+                pairs.add(KeyValuePairs.fromJson(entry));
+            } catch (final RuntimeException e) {
+                refused.accept(e);
+            }
+        }
+        final List<Extraction> extract = new ArrayList<>();
+        for (final Map<String, Object> entry : JsonValues.maps(mapping.get("extract"))) {
+            try {
+                extract.add(fromJson(entry));
+            } catch (final RuntimeException e) {
+                refused.accept(e);
+            }
+        }
+        return withPairs(extract, pairs);
+    }
+
+    /// @param extract The extract entries, in order.
+    /// @param pairs   The pairs entries, in order.
+    /// @return Both, each pairs entry as an extraction ([#of(KeyValuePairs)]): after the extraction giving its text,
+    /// else before the extract entries, so a text another extraction gives is read after that one.
+    static List<Extraction> withPairs(final List<Extraction> extract, final List<KeyValuePairs> pairs) {
+        final List<Extraction> entries = new ArrayList<>(extract);
+        int front = 0;
+        for (final KeyValuePairs pair : pairs) {
+            int giving = -1;
+            for (int n = 0; n < entries.size(); n++) {
+                if (pair.field() != null && entries.get(n).names().contains(pair.field())) {
+                    giving = n;
+                }
+            }
+            final int at = giving < 0
+                    ? front
+                    : giving + 1;
+            entries.add(at, of(pair));
+            if (giving < 0) {
+                front++;
+            }
+        }
+        return entries;
     }
 
     /// Reads one from JSON-like values: lax types, defaults and the model's own checks, every error collected.
@@ -77,8 +163,11 @@ public record Extraction(String field,
     }
 
     /// @param mode How to write it.
-    /// @return It as JSON, as the mode says, keys in the model's field order.
+    /// @return It as JSON, as the mode says, keys in the model's field order: a `pairs` entry's as that entry's.
     public Map<String, Object> toJson(final DumpMode mode) {
+        if (pairs != null) {
+            return pairs.toJson(mode);
+        }
         return mode.builder()
                 .put("field", field, null)
                 .put("xpath", xpath, null)

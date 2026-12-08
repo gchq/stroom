@@ -347,13 +347,19 @@ public final class XPathChecks {
         final List<String> unchecked = new ArrayList<>();
         final Set<String> produced = new LinkedHashSet<>();
         final SourceDocuments sourceDocuments = new SourceDocuments(documents);
-        for (int n = 0; n < extractions.size(); n++) {
-            final Extraction ex = extractions.get(n);
+        int n = -1;
+        for (final Extraction ex : extractions) {
+            final List<String> names = ex.names().stream().filter(name -> name != null && !name.isEmpty()).toList();
+            if (ex.regex() == null) {
+                // A pairs entry, read in one pass (PairMap): no regex of its own to check.
+                produced.addAll(names);
+                continue;
+            }
+            n++;
             final String source = ex.field() != null && !ex.field().isEmpty()
                     ? ex.field()
                     : ex.xpath();
             final String where = "extract[" + n + "] (" + source + ")";
-            final List<String> names = ex.names().stream().filter(name -> name != null && !name.isEmpty()).toList();
             if (ex.field() != null && produced.contains(ex.field())) {
                 // It reads a field an earlier extraction makes: checked through that one.
                 produced.addAll(names);
@@ -783,7 +789,8 @@ public final class XPathChecks {
     /// @param field The field it reads (a Data Splitter's or JSON record's, or one an earlier extraction makes),
     ///              or null.
     /// @param xpath The xpath it reads, where no field is given.
-    /// @param regex The XPath regular expression.
+    /// @param regex The XPath regular expression; null for a mapping's pairs entry (its names are its keys' fields,
+    ///              read in one pass, not checked here).
     /// @param flags Its flags, or null.
     /// @param names The names of its groups, in order.
     public record Extraction(String field, String xpath, String regex, String flags, List<String> names) {

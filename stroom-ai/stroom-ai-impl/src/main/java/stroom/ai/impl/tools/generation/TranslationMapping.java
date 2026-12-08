@@ -36,8 +36,9 @@ import java.util.stream.Stream;
 /// form must stay readable: a mapping saved by any earlier save still reads.
 ///
 /// Read with [#fromJson(Map)], which validates it (with the [MappingError] wording the agent is shown and the model
-/// fixtures pin), and turns its pairs into extract entries, each rule's data list into Data entries, a meta entry into
-/// the xpath reading it, and Data Names into the style's `data_names`. Written with [#toJson(DumpMode)].
+/// fixtures pin), and turns each pairs entry into an extract entry ([Extraction#pairs()]), each rule's data list into
+/// Data entries, a meta entry into the xpath reading it, and Data Names into the style's `data_names`. Written with
+/// [#toJson(DumpMode)].
 ///
 /// @param input        What the XSLT reads: `data_splitter`, `json`, `xml` or `xml_fragments`.
 /// @param root         Root element to match, or null for the input's default.
@@ -55,9 +56,9 @@ import java.util.stream.Stream;
 /// @param columns      data_splitter input: the names of a record's unnamed data elements, by position (a
 ///                     positional Data Splitter's cells, [stroom.ai.impl.tools.sample.PositionalColumns]); "" for a
 ///                     position not read. The mapping's fields use the names; the XSLT reads `data[n]`.
-/// @param pairs        Key/value pairs in a text field; always empty once validated (they become extract
-///                     entries).
-/// @param extract      Fields parsed out of text fields with regular expressions.
+/// @param pairs        Key/value pairs in a text field; always empty once validated (each becomes an extract
+///                     entry, written back as pairs).
+/// @param extract      Fields parsed out of text fields with regular expressions, and the pairs entries.
 /// @param forEach      `for_each`: when one record holds several events, the field or XPath selecting the items.
 /// @param nilValues    `nil_values`: values the source writes for 'none', e.g. `-`.
 /// @param dropWhen     `drop_when`: records (items) to leave untranslated, tried before the event rules.
@@ -470,40 +471,15 @@ public record TranslationMapping(String input,
         return null;
     }
 
-    // Each key an extract entry, as the draft writes them: the generator, the checks and the kept mapping see
-    // extract alone. A text another extraction gives is read after that one.
+    // Each pairs entry an extract entry ([Extraction#pairs()]): the generator, the checks and the kept mapping see
+    // extract alone, and it is written back as pairs. A text another extraction gives is read after that one.
     private TranslationMapping withPairsAsExtract() {
         if (pairs.isEmpty()) {
             return this;
         }
-        final List<Extraction> entries = new ArrayList<>(extract);
-        int front = 0;
-        for (final KeyValuePairs pair : pairs) {
-            final List<Extraction> added = new ArrayList<>();
-            for (final String key : pair.keys()) {
-                final String named = pair.names().get(key);
-                added.add(new Extraction(pair.field(), null, Pairs.pairRegex(pair.style(), key),
-                        List.of(named == null || named.isEmpty()
-                                ? Pairs.keyName(key)
-                                : named), "", null));
-            }
-            int giving = -1;
-            for (int n = 0; n < entries.size(); n++) {
-                if (entries.get(n).names().contains(pair.field())) {
-                    giving = n;
-                }
-            }
-            final int at = giving < 0
-                    ? front
-                    : giving + 1;
-            entries.addAll(at, added);
-            if (giving < 0) {
-                front += added.size();
-            }
-        }
         return new TranslationMapping(input, root, record, xmlNamespace, jsonLayout, jsonFields, xmlFields,
                 wrapperFields, dataNameJoin, columns, List.of(),
-                entries, forEach, nilValues, dropWhen, common, events, unmatched,
+                Extraction.withPairs(extract, pairs), forEach, nilValues, dropWhen, common, events, unmatched,
                 ignoredFields, logUnmappedFields, style, imports, shared,
                 functions, module, seenSourceTypes);
     }
@@ -703,8 +679,11 @@ public record TranslationMapping(String input,
                 .putIfSet("columns", columns.isEmpty()
                         ? null
                         : columns)
-                .models("pairs", pairs, pair -> pair.toJson(mode))
-                .models("extract", extract, extraction -> extraction.toJson(mode))
+                .models("pairs", Stream.concat(pairs.stream(), extract.stream()
+                        .filter(Extraction::isPairs)
+                        .map(Extraction::pairs)).toList(), pair -> pair.toJson(mode))
+                .models("extract", extract.stream().filter(extraction -> !extraction.isPairs()).toList(),
+                        extraction -> extraction.toJson(mode))
                 .put("for_each", forEach, null)
                 .put("nil_values", nilValues, List.of())
                 .models("drop_when", dropWhen, rule -> rule.toJson(mode))

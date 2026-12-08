@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -1025,6 +1026,22 @@ public final class XsltReader {
                                     : ""));
                     break;
                 }
+            }
+        }
+        return out;
+    }
+
+    /// @param code An XSLT.
+    /// @return The names (with their prefix) of its functions reading a text's pairs into a map, as the generator
+    /// writes them ([PairMap#function]).
+    static Set<String> pairsFunctions(final String code) {
+        final Set<String> out = new LinkedHashSet<>();
+        final XmlElement root = XmlParser.parse(XsltVersionHistory.strip(code));
+        for (final XmlElement function : root.childElements(XSL, "function")) {
+            final String name = Objects.requireNonNullElse(function.get("name"), "");
+            if (name.startsWith("mcp:") && PairMap.FUNCTION_TYPE.equals(function.get("as"))
+                && first(function, "map") != null) {
+                out.add(name);
             }
         }
         return out;

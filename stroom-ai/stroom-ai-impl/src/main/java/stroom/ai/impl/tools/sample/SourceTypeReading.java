@@ -677,7 +677,7 @@ public final class SourceTypeReading {
             if (attribute != null && format != null && !HeldText.XML.equals(format)) {
                 return Optional.of("'" + raw + "': only XML has attributes (@name)");
             }
-            if (HeldText.KEY_VALUE.equals(format) && HeldText.keyRegex(raw) == null) {
+            if (HeldText.KEY_VALUE.equals(format) && !HeldText.isKey(raw)) {
                 return Optional.of("'" + raw + "' can't be a key of pairs (a word of letters, digits, _ . -, or up "
                                    + "to four words)");
             }

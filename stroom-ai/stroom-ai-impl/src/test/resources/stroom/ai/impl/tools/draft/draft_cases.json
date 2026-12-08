@@ -1506,32 +1506,13 @@
     "json_fields": [
      "payload"
     ],
-    "extract": [
+    "pairs": [
      {
       "field": "payload.msg",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])user=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "user"
-      ]
-     },
-     {
-      "field": "payload.msg",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])action=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "action"
-      ]
-     },
-     {
-      "field": "payload.msg",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])src=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "src"
-      ]
-     },
-     {
-      "field": "payload.msg",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])result=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
+      "keys": [
+       "user",
+       "action",
+       "src",
        "result"
       ]
      }
@@ -1673,7 +1654,7 @@
    ],
    "notes": [
     "'payload' holds JSON: its keys are fields of their own, e.g. 'payload.ts', 'payload.level', 'payload.msg' (json_fields). The text itself isn't mapped.",
-    "'payload.msg' holds key/value pairs: 4 keys are fields of their own through pairs ('user', 'action', 'src', 'result'), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'payload.msg' holds key/value pairs: 4 keys are fields of their own through pairs ('user', 'action', 'src', 'result'), read in one pass, named as the text spells them. The text itself isn't mapped. A key only one record shows is left out: add it the same way if it's wanted.",
     "Timestamp fields: 'received' (may be the event's time or something else's (a creation, a period's start or end): check, in 100% of records, yyyy-MM-dd'T'HH:mm:ssX); 'payload.ts' (event time, in 100% of records, yyyy-MM-dd'T'HH:mm:ssX). EventTime/TimeCreated reads 'payload.ts'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "One rule per value of 'action' (LOGIN, LOGOUT), each with its action element; 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes.",
@@ -2987,49 +2968,20 @@
    "mapping": {
     "input": "json",
     "json_layout": "lines",
-    "extract": [
+    "pairs": [
      {
       "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])user=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-      "names": [
-       "user"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])src=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "src"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])method=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "method"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])reason=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-      "names": [
-       "reason"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])peer=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "peer"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])name=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
+      "keys": [
+       "user",
+       "src",
+       "method",
+       "reason",
+       "peer",
        "name"
       ]
-     },
+     }
+    ],
+    "extract": [
      {
       "field": "message",
       "regex": "^(?:\\s*(?:user|peer)(?: = |=|: ).*|(.+?)\\s*(?:[\\s\\[({<,;|&]\\s*(?:user|peer)(?: = |=|: ).*)?)$",
@@ -3118,7 +3070,7 @@
    "records": 8,
    "kinds": [],
    "notes": [
-    "'message' holds key/value pairs: 6 keys are fields of their own through pairs ('user', 'src', 'method', 'reason', 'peer', 'name'), each read as an extract entry would, named as the text spells them. The text itself isn't mapped; the words before its pairs are 'message.text'. Its pairs leave text unread in 8 values (64% read), e.g. 'AUTH ok', 'AUTH fail', 'TUNNEL down', 'TUNNEL up', 'SESSION end': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'message' holds key/value pairs: 6 keys are fields of their own through pairs ('user', 'src', 'method', 'reason', 'peer', 'name'), read in one pass, named as the text spells them. The text itself isn't mapped; the words before its pairs are 'message.text'. Its pairs leave text unread in 8 values (64% read), e.g. 'AUTH ok', 'AUTH fail', 'TUNNEL down', 'TUNNEL up', 'SESSION end': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'message.text' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "No field tells the event types apart: every record is one 'other' event with Unknown/Data. If the records are all one event type (the request or the sample says what), replace Unknown with the action element that describes it (a command run is Process, a logon Authenticate, a file read View...) and move its Data entries into that element; otherwise catalogue the event types (catalogue_event_types) once you know how they are told apart.",
@@ -6824,25 +6776,12 @@
     "input": "xml_fragments",
     "record": "Event",
     "xml_namespace": "http://schemas.microsoft.com/win/2004/08/events/event",
-    "extract": [
+    "pairs": [
      {
       "field": "EventData/Data[@Name='MemberName']",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])CN=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "CN"
-      ]
-     },
-     {
-      "field": "EventData/Data[@Name='MemberName']",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])OU=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "OU"
-      ]
-     },
-     {
-      "field": "EventData/Data[@Name='MemberName']",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])DC=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
+      "keys": [
+       "CN",
+       "OU",
        "DC"
       ]
      }
@@ -7346,7 +7285,7 @@
     "5140"
    ],
    "notes": [
-    "'EventData/Data[@Name='MemberName']' holds key/value pairs: 3 keys are fields of their own through pairs ('CN', 'OU', 'DC'), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'EventData/Data[@Name='MemberName']' holds key/value pairs: 3 keys are fields of their own through pairs ('CN', 'OU', 'DC'), read in one pass, named as the text spells them. The text itself isn't mapped. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "\"EventData/Data[@Name='ProcessName']\" would be EventSource/Generator by its name, but its values don't read as names (numbers, ids, addresses, times, paths or sentences) (e.g. 'C:\\\\Windows\\\\System32\\\\cmd.exe'): not drafted there. Generator is what emitted the event (an application, a service, an OS component), and may differ per record; if no field names it, it is a constant, so ask the user what writes these events.",
     "Records hold several user fields: 'EventData/Data[@Name='TargetUserName']' (affected), 'EventData/Data[@Name='SubjectUserName']' (actor). EventSource/User is who acted (drafted as 'EventData/Data[@Name='SubjectUserName']'); for each kind, decide which field is the actor and which the user or account acted on, and map that one in the action element (e.g. Authenticate/User, or the object a Create, Update or Delete names), not as Data.",
@@ -7707,271 +7646,48 @@
     "input": "xml_fragments",
     "record": "Event",
     "xml_namespace": "http://schemas.microsoft.com/win/2004/08/events/event",
-    "extract": [
+    "pairs": [
      {
       "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "User"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Event: \\[([^\\]]*)\\]",
-      "names": [
-       "Event"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Action: \\[([^\\]]*)\\]",
-      "names": [
-       "Action"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])By User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "By_User"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Item Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Item_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Folder: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Folder"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Folder Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Folder_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Parent Folder: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Parent_Folder"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Target Folder: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Target_Folder"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Correlation Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Correlation_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Ticket: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Ticket"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Principal: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Principal"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Permission: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Permission"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Secret: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Secret"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Secret Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Secret_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Scope: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Scope"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Source IP: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Source_IP"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Checkout Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Checkout_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Reason: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Reason"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Expiration: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Expiration"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Server Node: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Server_Node"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Access Method: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Access_Method"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Template: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Template"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Target: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Target"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])RPC Account: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "RPC_Account"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Duration Ms: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Duration_Ms"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Error: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Error"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Retry Count: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Retry_Count"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Target Host: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Target_Host"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Session Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Session_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Result: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Result"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Details: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Details"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Protocol: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Protocol"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Component: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Component"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Job Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Job_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Authentication: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Authentication"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Client: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Client"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Target User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Target_User"
+      "keys": [
+       "User",
+       "Event",
+       "Action",
+       "By User",
+       "Item Id",
+       "Folder",
+       "Folder Id",
+       "Parent Folder",
+       "Target Folder",
+       "Correlation Id",
+       "Ticket",
+       "Principal",
+       "Permission",
+       "Secret",
+       "Secret Id",
+       "Scope",
+       "Source IP",
+       "Checkout Id",
+       "Reason",
+       "Expiration",
+       "Server Node",
+       "Access Method",
+       "Template",
+       "Target",
+       "RPC Account",
+       "Duration Ms",
+       "Error",
+       "Retry Count",
+       "Target Host",
+       "Session Id",
+       "Result",
+       "Details",
+       "Protocol",
+       "Component",
+       "Job Id",
+       "Authentication",
+       "Client",
+       "Target User"
       ]
      }
     ],
@@ -8087,11 +7803,6 @@
         "path": "EventDetail/Unknown/Data",
         "data_name": "Correlation Id",
         "field": "Correlation_Id"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Permission",
-        "field": "Permission"
        },
        {
         "path": "EventDetail/Unknown/Data",
@@ -8251,11 +7962,6 @@
        },
        {
         "path": "EventDetail/Authenticate/Data",
-        "data_name": "Reason",
-        "field": "Reason"
-       },
-       {
-        "path": "EventDetail/Authenticate/Data",
         "data_name": "Server Node",
         "field": "Server_Node"
        },
@@ -8412,11 +8118,6 @@
         "path": "EventDetail/Unknown/Data",
         "data_name": "Ticket",
         "field": "Ticket"
-       },
-       {
-        "path": "EventDetail/Unknown/Data",
-        "data_name": "Reason",
-        "field": "Reason"
        },
        {
         "path": "EventDetail/Unknown/Data",
@@ -9193,7 +8894,7 @@
     "Permission"
    ],
    "notes": [
-    "'EventData/Data' holds key/value pairs: 38 keys are fields of their own through pairs ('User', 'Event', 'Action', 'By_User', 'Item_Id', 'Folder' ...), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 33 values (82% read), e.g. 'Sep 28 2026 00:20:30', 'SecretServer', 'Sep 28 2026 00:22:07', 'Sep 28 2026 02:10:26', 'Inheritance: Disabled': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'EventData/Data' holds key/value pairs: 38 keys are fields of their own through pairs ('User', 'Event', 'Action', 'By_User', 'Item_Id', 'Folder' ...), read in one pass, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 33 values (82% read), e.g. 'Sep 28 2026 00:20:30', 'SecretServer', 'Sep 28 2026 00:22:07', 'Sep 28 2026 02:10:26', 'Inheritance: Disabled': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'Details' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "Records hold several user fields: 'User' (unsaid), 'By_User' (actor), 'RPC_Account' (unsaid), 'Target_User' (affected). EventSource/User is who acted (drafted as 'By_User'); for each kind, decide which field is the actor and which the user or account acted on, and map that one in the action element (e.g. Authenticate/User, or the object a Create, Update or Delete names), not as Data.",
@@ -9308,103 +9009,24 @@
     "input": "xml_fragments",
     "record": "Event",
     "xml_namespace": "http://schemas.microsoft.com/win/2004/08/events/event",
-    "extract": [
+    "pairs": [
      {
       "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "User"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Event: \\[([^\\]]*)\\]",
-      "names": [
-       "Event"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Action: \\[([^\\]]*)\\]",
-      "names": [
-       "Action"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])By User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "By_User"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Item Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Item_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Source IP: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Source_IP"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Authentication: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Authentication"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Client: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Client"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Session Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Session_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Correlation Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Correlation_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Secret: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Secret"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Secret Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Secret_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Folder: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Folder"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Access Method: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Access_Method"
+      "keys": [
+       "User",
+       "Event",
+       "Action",
+       "By User",
+       "Item Id",
+       "Source IP",
+       "Authentication",
+       "Client",
+       "Session Id",
+       "Correlation Id",
+       "Secret",
+       "Secret Id",
+       "Folder",
+       "Access Method"
       ]
      }
     ],
@@ -9790,7 +9412,7 @@
     "Secret"
    ],
    "notes": [
-    "'EventData/Data' holds key/value pairs: 14 keys are fields of their own through pairs ('User', 'Event', 'Action', 'By_User', 'Item_Id', 'Source_IP' ...), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 6 values (79% read), e.g. 'Sep 27 2026 23:48:10', 'SecretServer', 'Failure Reason: Unknown username', 'Attempt: 4', 'Sep 27 2026 23:49:47': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'EventData/Data' holds key/value pairs: 14 keys are fields of their own through pairs ('User', 'Event', 'Action', 'By_User', 'Item_Id', 'Source_IP' ...), read in one pass, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 6 values (79% read), e.g. 'Sep 27 2026 23:48:10', 'SecretServer', 'Failure Reason: Unknown username', 'Attempt: 4', 'Sep 27 2026 23:49:47': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "Records hold several user fields: 'User' (unsaid), 'By_User' (actor). EventSource/User is who acted (drafted as 'By_User'); for each kind, decide which field is the actor and which the user or account acted on, and map that one in the action element (e.g. Authenticate/User, or the object a Create, Update or Delete names), not as Data.",
     "Drafted from the sample's values (check them): User: Authenticate for Action Login Failed, Login; Authenticate for Action Logout.",
@@ -9857,145 +9479,30 @@
     "input": "xml_fragments",
     "record": "Event",
     "xml_namespace": "http://schemas.microsoft.com/win/2004/08/events/event",
-    "extract": [
+    "pairs": [
      {
       "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "User"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Event: \\[([^\\]]*)\\]",
-      "names": [
-       "Event"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Action: \\[([^\\]]*)\\]",
-      "names": [
-       "Action"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])By User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "By_User"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Item Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Item_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Source IP: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Source_IP"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Authentication: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Authentication"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Client: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Client"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Session Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Session_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Failure Reason: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Failure_Reason"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Attempt: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Attempt"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Server Node: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Server_Node"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Ticket: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Ticket"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Correlation Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Correlation_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Details: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Details"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Duration: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Duration"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Secret: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Secret"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Secret Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Secret_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Folder: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Folder"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Access Method: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Access_Method"
+      "keys": [
+       "User",
+       "Event",
+       "Action",
+       "By User",
+       "Item Id",
+       "Source IP",
+       "Authentication",
+       "Client",
+       "Session Id",
+       "Failure Reason",
+       "Attempt",
+       "Server Node",
+       "Ticket",
+       "Correlation Id",
+       "Details",
+       "Duration",
+       "Secret",
+       "Secret Id",
+       "Folder",
+       "Access Method"
       ]
      }
     ],
@@ -10435,7 +9942,7 @@
     "Secret"
    ],
    "notes": [
-    "'EventData/Data' holds key/value pairs: 20 keys are fields of their own through pairs ('User', 'Event', 'Action', 'By_User', 'Item_Id', 'Source_IP' ...), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 150 values (87% read), e.g. 'Sep 27 2026 23:48:10', 'SecretServer', 'Sep 27 2026 23:49:47', 'Sep 27 2026 23:51:24', 'Sep 27 2026 23:53:01': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'EventData/Data' holds key/value pairs: 20 keys are fields of their own through pairs ('User', 'Event', 'Action', 'By_User', 'Item_Id', 'Source_IP' ...), read in one pass, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 150 values (87% read), e.g. 'Sep 27 2026 23:48:10', 'SecretServer', 'Sep 27 2026 23:49:47', 'Sep 27 2026 23:51:24', 'Sep 27 2026 23:53:01': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'Details' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "Records hold several user fields: 'User' (unsaid), 'By_User' (actor). EventSource/User is who acted (drafted as 'By_User'); for each kind, decide which field is the actor and which the user or account acted on, and map that one in the action element (e.g. Authenticate/User, or the object a Create, Update or Delete names), not as Data.",
@@ -18525,53 +18032,16 @@
   "result": {
    "mapping": {
     "input": "data_splitter",
-    "extract": [
+    "pairs": [
      {
       "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])user=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "user"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])action=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "action"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])esult=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "esult"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])pod=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "pod"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])ail=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "ail"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])rows=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "rows"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])t=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
+      "keys": [
+       "user",
+       "action",
+       "esult",
+       "pod",
+       "ail",
+       "rows",
        "t"
       ]
      }
@@ -18700,7 +18170,7 @@
     "export"
    ],
    "notes": [
-    "'message' holds key/value pairs: 7 keys are fields of their own through pairs ('user', 'action', 'esult', 'pod', 'ail', 'rows' ...), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 2 values (46% read), e.g. 'r\\n2026-10-11T08:00:00.000001Z stderr P', 'det\\n2026-10-11T08:00:00.000002Z stderr P', '2026-10-11T08:00:00.000003Z stderr F xxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'resul\\n2026-10-11T08:00:07.000001Z stderr P': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'message' holds key/value pairs: 7 keys are fields of their own through pairs ('user', 'action', 'esult', 'pod', 'ail', 'rows' ...), read in one pass, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 2 values (46% read), e.g. 'r\\n2026-10-11T08:00:00.000001Z stderr P', 'det\\n2026-10-11T08:00:00.000002Z stderr P', '2026-10-11T08:00:00.000003Z stderr F xxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'resul\\n2026-10-11T08:00:07.000001Z stderr P': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft doesn't keep it.",
     "One rule per value of 'action' (export): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
@@ -18738,74 +18208,19 @@
   "result": {
    "mapping": {
     "input": "data_splitter",
-    "extract": [
+    "pairs": [
      {
       "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])user=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "user"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])action=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "action"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])esult=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "esult"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])pod=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "pod"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])ail=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "ail"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])rows=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "rows"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])detail=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "detail"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])result=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "result"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])sult=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "sult"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])ult=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
+      "keys": [
+       "user",
+       "action",
+       "esult",
+       "pod",
+       "ail",
+       "rows",
+       "detail",
+       "result",
+       "sult",
        "ult"
       ]
      }
@@ -19119,7 +18534,7 @@
     "exp"
    ],
    "notes": [
-    "'message' holds key/value pairs: 10 keys are fields of their own through pairs ('user', 'action', 'esult', 'pod', 'ail', 'rows' ...), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 25 values (74% read), e.g. 'r\\n2026-10-11T08:00:00.000001Z stderr P', 'det\\n2026-10-11T08:00:00.000002Z stderr P', '2026-10-11T08:00:00.000003Z stderr F xxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'resul\\n2026-10-11T08:00:07.000001Z stderr P t=failure', '2026-10-11T08:00:07.000002Z stderr P 1': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'message' holds key/value pairs: 10 keys are fields of their own through pairs ('user', 'action', 'esult', 'pod', 'ail', 'rows' ...), read in one pass, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 25 values (74% read), e.g. 'r\\n2026-10-11T08:00:00.000001Z stderr P', 'det\\n2026-10-11T08:00:00.000002Z stderr P', '2026-10-11T08:00:00.000003Z stderr F xxxxxxxxxxxxxxxxxxxxxxxxxxxx', 'resul\\n2026-10-11T08:00:07.000001Z stderr P t=failure', '2026-10-11T08:00:07.000002Z stderr P 1': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "No host field was recognised: EventSource/Device is the device where the event happened, and the schema requires it (an event without one fails validation: never offer to leave it out). Map a host's name (a server, an appliance, a gateway) to Device/HostName, its address to Device/IPAddress; Device/Name for something named rather than a network host (a door, a reader, a cloud service); or a constant; stroom:meta('RemoteAddress'), the sender's address, only when the record names none. The user's answer goes to build_translation_xslt in changes= as a common entry, e.g. {\"common\":[{\"path\":\"EventSource/Device/Name\",\"value\":\"<it>\"}]}: a redraft doesn't keep it.",
     "Drafted from the sample's values (check them): export: Alert for result failure; exp: Alert for result failure.",
@@ -20935,75 +20350,20 @@
     "input": "xml_fragments",
     "record": "Event",
     "xml_namespace": "http://schemas.microsoft.com/win/2004/08/events/event",
-    "extract": [
+    "pairs": [
      {
       "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "User"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Event: \\[([^\\]]*)\\]",
-      "names": [
-       "Event"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Action: \\[([^\\]]*)\\]",
-      "names": [
-       "Action"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])By User: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "By_User"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Item Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Item_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Source IP: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Source_IP"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Session Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Session_Id"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Client: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Client"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Secret: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Secret"
-      ]
-     },
-     {
-      "field": "EventData/Data",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])Secret Id: \\s*\"?([^;|\\[\\](){}<>\"]*?)(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\\s+-\\s+(?:\\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\\s+:\\s|\\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\\s*$)",
-      "names": [
-       "Secret_Id"
+      "keys": [
+       "User",
+       "Event",
+       "Action",
+       "By User",
+       "Item Id",
+       "Source IP",
+       "Session Id",
+       "Client",
+       "Secret",
+       "Secret Id"
       ]
      }
     ],
@@ -21229,7 +20589,7 @@
     "Secret"
    ],
    "notes": [
-    "'EventData/Data' holds key/value pairs: 10 keys are fields of their own through pairs ('User', 'Event', 'Action', 'By_User', 'Item_Id', 'Source_IP' ...), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 5 values (83% read), e.g. 'Sep 27 2026 23:48:10', 'SecretServer', 'Sep 27 2026 23:49:47', 'Sep 27 2026 23:51:24', 'Sep 27 2026 23:56:15': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'EventData/Data' holds key/value pairs: 10 keys are fields of their own through pairs ('User', 'Event', 'Action', 'By_User', 'Item_Id', 'Source_IP' ...), read in one pass, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 5 values (83% read), e.g. 'Sep 27 2026 23:48:10', 'SecretServer', 'Sep 27 2026 23:49:47', 'Sep 27 2026 23:51:24', 'Sep 27 2026 23:56:15': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
     "Records hold several user fields: 'User' (unsaid), 'By_User' (actor). EventSource/User is who acted (drafted as 'By_User'); for each kind, decide which field is the actor and which the user or account acted on, and map that one in the action element (e.g. Authenticate/User, or the object a Create, Update or Delete names), not as Data.",
     "Drafted from the sample's values (check them): User: Authenticate for Action Login, Login Failed; Authenticate for Action Logout.",
     "One rule per value of 'Event' (User, Secret): replace each EventDetail/Unknown left by the action element that describes its records (Authenticate, Network, Process, View, Create, Update, Delete, Alert, Send, Receive...), and move its Data entries into that element (e.g. EventDetail/Alert/Data); 'other' catches the rest. Work through the schema problems build_translation_xslt reports: each names what the element takes. Unknown is for records no action element describes, not a way round a schema error; build_translation_xslt refuses it where the values show an action.",
@@ -22609,53 +21969,16 @@
    "mapping": {
     "input": "json",
     "json_layout": "lines",
-    "extract": [
+    "pairs": [
      {
       "field": "body",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])logid=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-      "names": [
-       "logid"
-      ]
-     },
-     {
-      "field": "body",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])type=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-      "names": [
-       "type"
-      ]
-     },
-     {
-      "field": "body",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])action=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-      "names": [
-       "action"
-      ]
-     },
-     {
-      "field": "body",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])srcip=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "srcip"
-      ]
-     },
-     {
-      "field": "body",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])dstip=([^\\s,;\"]*?)(?:[\\s,;\"]|[\\])}>](?:[\\s,;\"\\])}>]|$)|$)",
-      "names": [
-       "dstip"
-      ]
-     },
-     {
-      "field": "body",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])msg=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-      "names": [
-       "msg"
-      ]
-     },
-     {
-      "field": "body",
-      "regex": "(?:^|[\\s,;|&'\"\\[\\](){}<>])user=\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"",
-      "names": [
+      "keys": [
+       "logid",
+       "type",
+       "action",
+       "srcip",
+       "dstip",
+       "msg",
        "user"
       ]
      }
@@ -22787,7 +22110,7 @@
     "event"
    ],
    "notes": [
-    "'body' holds key/value pairs: 7 keys are fields of their own through pairs ('logid', 'type', 'action', 'srcip', 'dstip', 'msg' ...), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'body' holds key/value pairs: 7 keys are fields of their own through pairs ('logid', 'type', 'action', 'srcip', 'dstip', 'msg' ...), read in one pass, named as the text spells them. The text itself isn't mapped. A key only one record shows is left out: add it the same way if it's wanted.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",
     "'msg' reads as each event's message, so it is EventDetail/Description, the event's own description: keep it there in every rule, rather than in an object's Description or a Data entry.",
     "Drafted from the sample's values (check them): traffic: Network/Permit for action accept; event: Network/Permit for action accept.",
@@ -27565,109 +26888,31 @@
   "result": {
    "mapping": {
     "input": "data_splitter",
-    "extract": [
+    "pairs": [
      {
       "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Context:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
-       "Context"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)SessionId:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
-       "SessionId"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)User:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
-       "User"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Client_ip:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
-       "Client_ip"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Nat_ip:?\\s+\"([^\"]*)\"",
-      "names": [
-       "Nat_ip"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Vserver:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
-       "Vserver"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Browser_type:?\\s+\"([^\"]*)\"",
-      "names": [
-       "Browser_type"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)SSLVPN_client_type:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
-       "SSLVPN_client_type"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Group\\(s\\):?\\s+\"([^\"]*)\"",
-      "names": [
-       "Group_s"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Start_time:?\\s+\"([^\"]*)\"",
-      "names": [
-       "Start_time"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)End_time:?\\s+\"([^\"]*)\"",
-      "names": [
-       "End_time"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Duration:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
-       "Duration"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Total_bytes_send:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
-       "Total_bytes_send"
-      ]
-     },
-     {
-      "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)Total_bytes_recv:?\\s+\"?(.*?)\"?(?:\\s*-\\s+|\\s*$)",
-      "names": [
+      "style": "dashed",
+      "keys": [
+       "Context",
+       "SessionId",
+       "User",
+       "Client_ip",
+       "Vserver",
+       "SSLVPN_client_type",
+       "Duration",
+       "Total_bytes_send",
        "Total_bytes_recv"
       ]
      },
      {
       "field": "message",
-      "regex": "(?:^|-\\s+|\\s:\\s+)LogoutMethod:?\\s+\"([^\"]*)\"",
-      "names": [
+      "style": "dashed_quoted",
+      "keys": [
+       "Nat_ip",
+       "Browser_type",
+       "Group(s)",
+       "Start_time",
+       "End_time",
        "LogoutMethod"
       ]
      }
@@ -27793,7 +27038,7 @@
    "records": 4,
    "kinds": [],
    "notes": [
-    "'message' holds key/value pairs: 15 keys are fields of their own through pairs ('Context', 'SessionId', 'User', 'Client_ip', 'Nat_ip', 'Vserver' ...), each read as an extract entry would, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 4 values (83% read), e.g. '09:15:02 GMT ns01 0-PPE-0 : default SSLVPN LOGIN 2639 0', '09:16:02 GMT ns01 0-PPE-0 : default SSLVPN LOGIN 2640 0', '09:40:02 GMT ns01 0-PPE-0 : default SSLVPN LOGOUT 2639 0', '09:41:02 GMT ns01 0-PPE-0 : default SSLVPN LOGOUT 2640 0': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
+    "'message' holds key/value pairs: 15 keys are fields of their own through pairs ('Context', 'SessionId', 'User', 'Client_ip', 'Nat_ip', 'Vserver' ...), read in one pass, named as the text spells them. The text itself isn't mapped. Its pairs leave text unread in 4 values (83% read), e.g. '09:15:02 GMT ns01 0-PPE-0 : default SSLVPN LOGIN 2639 0', '09:16:02 GMT ns01 0-PPE-0 : default SSLVPN LOGIN 2640 0', '09:40:02 GMT ns01 0-PPE-0 : default SSLVPN LOGOUT 2639 0', '09:41:02 GMT ns01 0-PPE-0 : default SSLVPN LOGOUT 2640 0': read what it says through extract if it's wanted. A key only one record shows is left out: add it the same way if it's wanted.",
     "'time' has no time zone or offset. The zone the source writes it in is the user's to say: draft_translation_mapping asks (timezone=), and Stroom reads it as UTC until then.",
     "Timestamp fields: 'time' (event time, in 100% of records, MMM dd HH:mm:ss); 'app' (a time its name says nothing of, in 100% of records, MM/dd/yyyy); 'Start_time' (may be the event's time or something else's (a creation, a period's start or end): check, in 50% of records, MM/dd/yyyy:HH:mm:ss z); 'End_time' (may be the event's time or something else's (a creation, a period's start or end): check, in 50% of records, MM/dd/yyyy:HH:mm:ss z). EventTime/TimeCreated reads 'time'.",
     "Ask the user for EventSource/System/Name and Environment (unless the standing instructions give them): the draft has placeholders, which saving refuses. Both are required: if the user doesn't know one, use a value they agree to (such as Unknown) and record it as an open item, rather than stopping.",

@@ -342,18 +342,13 @@ public final class DataNames {
                     }
                 }
             }
-            if (map.get("regex") instanceof final String regex) {
-                Pairs.pairOf(regex)
-                        .map(Pairs.StyleAndKey::key)
-                        .filter(key -> key.startsWith("_"))
-                        .ifPresent(key -> out.putIfAbsent(key, Pairs.keyName(key)));
-            }
             if (map.get("keys") instanceof final List<?> keys) {
                 keys.stream()
                         .filter(String.class::isInstance)
-                        .map(String.class::cast)
-                        .filter(key -> key.startsWith("_"))
-                        .forEach(key -> out.putIfAbsent(key, Pairs.keyName(key)));
+                        .map(key -> Pairs.pairKey((String) key))
+                        .filter(key -> key != null && key.key().startsWith("_"))
+                        .forEach(key -> out.putIfAbsent(key.written(), Pairs.occurrenceName(key.key(),
+                                key.occurrence())));
             }
             map.values().forEach(value -> renamed(value, out, depth + 1, naming));
         } else if (json instanceof final List<?> list) {

@@ -27,6 +27,7 @@ import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.FieldMapping;
 import stroom.ai.impl.tools.generation.ItemSource;
 import stroom.ai.impl.tools.generation.MappingFacts;
+import stroom.ai.impl.tools.generation.PairMap;
 import stroom.ai.impl.tools.generation.PairScanner;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -52,6 +53,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -755,6 +757,12 @@ public final class LocalCheck {
             final String text = values.containsKey(ex.field())
                     ? values.get(ex.field())
                     : valueOf(record, ex.field());
+            if (ex.isPairs()) {
+                pairValues(ex, matches.pairs(text == null
+                        ? ""
+                        : text, ex.pairs().style()), values);
+                continue;
+            }
             final Pattern pattern = compiled(ex.regex(), regexFlags(ex.flags()));
             if (pattern == null) {
                 return null;
@@ -772,6 +780,25 @@ public final class LocalCheck {
             }
         }
         return values;
+    }
+
+    // A pairs entry's values: each field the value its key is given its time, as the XSLT reads it ("" where not
+    // given), URL-decoded where the entry says.
+    private static void pairValues(final Extraction ex,
+                                   final Map<String, List<String>> read,
+                                   final Map<String, String> values) {
+        final List<Pairs.PairKey> keys = ex.pairs().pairKeys();
+        for (int i = 0; i < ex.names().size(); i++) {
+            final String name = ex.names().get(i);
+            final String value = PairMap.value(read, keys.get(i).key(), keys.get(i).occurrence());
+            if (name != null && !name.isEmpty()) {
+                values.put(name, value == null
+                        ? ""
+                        : ex.pairs().urlDecoded()
+                                ? Pairs.urlDecoded(value)
+                                : value);
+            }
+        }
     }
 
     private static String nonNull(final String text) {
@@ -2231,22 +2258,21 @@ public final class LocalCheck {
         }
 
         // The text a field's pairs leave unread (decided 2026-12-01, root cause B: no check said what they left, so
-        // a run-on value cut at its first space, or a trace's prose, was in no event): for each text read by a pairs
-        // regex and not written whole (the generator warns of that), what none of its extractions' matches cover,
-        // the separators and brackets between pairs aside.
+        // a run-on value cut at its first space, or a trace's prose, was in no event): for each text a pairs entry
+        // reads and not written whole (the generator warns of that), what none of its extractions read (the pairs
+        // whose keys an entry lists, and each regex's match), the separators and brackets between pairs aside.
         private void checkLeftOver() {
             final Set<String> written = new HashSet<>();
             mapping.allEntries().stream().map(FieldMapping::field).filter(LocalCheck::hasText).forEach(written::add);
             final Map<String, List<Extraction>> byText = new LinkedHashMap<>();
             for (final Extraction ex : mapping.extract()) {
-                if (hasText(ex.field()) && ex.xpath() == null && hasText(ex.regex())) {
+                if (hasText(ex.field()) && ex.xpath() == null && (ex.isPairs() || hasText(ex.regex()))) {
                     byText.computeIfAbsent(ex.field(), k -> new ArrayList<>()).add(ex);
                 }
             }
             final int sampled = Math.min(records.size(), SAME_NODE_RECORDS);
             byText.forEach((field, extractions) -> {
-                if (written.contains(field) || extractions.stream().noneMatch(ex -> Pairs.pairOf(ex.regex())
-                        .isPresent())) {
+                if (written.contains(field) || extractions.stream().noneMatch(Extraction::isPairs)) {
                     return;
                 }
                 final List<String> examples = new ArrayList<>();
@@ -2277,34 +2303,29 @@ public final class LocalCheck {
             });
         }
 
-        // The parts of a text none of its extractions' matches cover (a pairs regex's match to the end of its value).
+        // The parts of a text none of its extractions read: a pairs entry's pairs whose keys it lists (key to
+        // value's end), a regex's match.
         private static List<String> unreadParts(final String text, final List<Extraction> extractions) {
             final BitSet covered = new BitSet();
             for (final Extraction ex : extractions) {
+                if (ex.isPairs()) {
+                    final Set<Pairs.PairKey> listed = new HashSet<>(ex.pairs().pairKeys());
+                    final Map<String, Integer> times = new HashMap<>();
+                    for (final PairMap.Found pair : PairMap.found(text, ex.pairs().style())) {
+                        final int time = times.merge(pair.key(), 1, Integer::sum);
+                        if (listed.contains(new Pairs.PairKey(pair.key(), time))) {
+                            covered.set(pair.start(), pair.end());
+                        }
+                    }
+                    continue;
+                }
                 final Pattern pattern = compiled(ex.regex(), regexFlags(ex.flags()));
                 if (pattern == null) {
                     continue;
                 }
                 // Through the guard (seen 2026-12-08: regexes over sample values ran deaf to the chat's Stop).
                 final Matcher matcher = SafePattern.matcher(pattern, text);
-                if (!matcher.find()) {
-                    continue;
-                }
-                final Optional<Pairs.Occurrence> again = Pairs.occurrenceOf(ex.regex());
-                if ((again.isPresent() || Pairs.pairOf(ex.regex()).isPresent()) && matcher.groupCount() >= 1
-                    && matcher.start(1) >= 0) {
-                    int end = matcher.end(1);
-                    if (end < text.length() && "\"']".indexOf(text.charAt(end)) >= 0) {
-                        end++;
-                    }
-                    // A key given again: from that time's key, not the first time's (the text between is the
-                    // other entries' to read).
-                    final int start = again
-                            .map(found -> text.lastIndexOf(found.key(), matcher.start(1)))
-                            .filter(at -> at >= matcher.start())
-                            .orElse(matcher.start());
-                    covered.set(start, end);
-                } else {
+                if (matcher.find()) {
                     covered.set(matcher.start(), matcher.end());
                 }
             }

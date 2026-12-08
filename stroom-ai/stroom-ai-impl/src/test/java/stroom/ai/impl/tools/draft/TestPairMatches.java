@@ -183,7 +183,7 @@ class TestPairMatches {
                 PairMatches.none());
         assertThat(kept).isEqualTo(notKept);
         final Map<String, Object> mapping = JsonValues.map(kept.get("mapping"));
-        assertThat(JsonValues.maps(mapping.get("extract"))).as("the draft reads pairs").isNotEmpty();
+        assertThat(JsonValues.maps(mapping.get("pairs"))).as("the draft reads pairs").isNotEmpty();
         assertThat(shared.entries()).isPositive();
 
         final TranslationMapping reading = reading(mapping, forEach);

@@ -191,7 +191,7 @@ class TestPairMap {
     @Test
     void noKeyHoldsAHash() {
         // So `key#n` is never a key: neither the keys the tools read nor those a pass reads hold one.
-        assertThat(Pairs.pairOf(Pairs.pairRegex(Pairs.EQUALS, "a#b"))).isEmpty();
+        assertThat(Pairs.KEY.matcher("a#b").matches()).isFalse();
         for (final String style : PairMap.STYLES) {
             assertThat(PairMap.read("a#b=1 a#b: 2 a#b = 3 - a#b 4", style).keySet())
                     .as(style).allSatisfy(key -> assertThat(key).doesNotContain("#"));

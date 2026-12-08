@@ -124,8 +124,9 @@ class TestDraftWrappedSyslog extends DraftFixtures {
                 .containsEntry("names", List.of("body.app", "body.pid", "body.msgid", "body.structured",
                         "body.message")));
         // The structured data's pairs are fields of their own, read from the part holding them.
-        assertThat(extracts).anySatisfy(extract -> assertThat(extract).containsEntry("field", "body.structured")
-                .containsEntry("names", List.of("event_id")));
+        assertThat(JsonValues.maps(mapping.get("pairs"))).anySatisfy(entry -> assertThat(entry)
+                .containsEntry("field", "body.structured").extracting(e -> e.get("keys")).asList()
+                .contains("event_id"));
         // The shipper's keys are the header's start: its time is the event's.
         assertThat(common(draft).get(TIME_CREATED)).containsEntry("field", "timestamp");
         assertThat(String.valueOf(draft.get("unmapped_fields"))).doesNotContain("'body'");
@@ -174,8 +175,8 @@ class TestDraftWrappedSyslog extends DraftFixtures {
         assertThat(common(draft).get(TIME_CREATED)).containsEntry("field", "log.time");
         assertThat(common(draft).get(HOST_NAME)).containsEntry("field", "log.host");
         // The pairs in the line's message are read too.
-        assertThat(JsonValues.maps(mappingOf(draft).get("extract"))).anySatisfy(extract -> assertThat(extract)
-                .containsEntry("field", "log.message").containsEntry("names", List.of("user")));
+        assertThat(JsonValues.maps(mappingOf(draft).get("pairs"))).anySatisfy(entry -> assertThat(entry)
+                .containsEntry("field", "log.message").extracting(e -> e.get("keys")).asList().contains("user"));
     }
 
     @Test

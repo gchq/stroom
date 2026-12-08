@@ -154,8 +154,13 @@ final class ReadIdioms {
         return extracted(node);
     }
 
-    // A value an extraction gives: a key=value function's (key="..." in a text field) or an analyze-string group.
+    // A value an extraction gives: a pairs entry's (a key of a text's map of pairs, URL-decoded or not), a key=value
+    // function's (key="..." in a text field) or an analyze-string group.
     private String extracted(final XPathNode node) {
+        final String paired = pairsValue(node);
+        if (paired != null) {
+            return paired;
+        }
         final String function = "call".equals(node.symbol()) && node.valueText().startsWith("mcp:")
                 ? node.valueText().substring(4)
                 : null;
@@ -216,6 +221,80 @@ final class ReadIdioms {
             }
         }
         return null;
+    }
+
+    // The field a pairs entry gives, where the node reads it as the generator writes it ([PairMap#lookup], in
+    // Stroom's decode-url where the entry has url_decode): the entry (its text read and its style) read back, the
+    // key added to it; null where the node is no such value.
+    private String pairsValue(final XPathNode given) {
+        XPathNode node = unwrapped(given);
+        boolean decoded = false;
+        if ("for".equals(node.symbol()) && node.size() == 3 && node.get(2).toString().contains("stroom:decode-url(")) {
+            node = unwrapped(node.get(1));
+            decoded = true;
+        }
+        // The lookup with its time (`m('uid')[2]`), or without where the first value is read (`[1]` taken off).
+        int occurrence = 1;
+        if ("[".equals(node.symbol()) && node.size() == 2 && "(integer)".equals(node.get(1).symbol())) {
+            occurrence = ((BigInteger) node.get(1).value()).intValue();
+            node = unwrapped(node.get(0));
+        }
+        if (!"(".equals(node.symbol()) || node.size() != 2 || !"(string)".equals(node.get(1).symbol())) {
+            return null;
+        }
+        final XPathNode call = unwrapped(node.get(0));
+        if (!"call".equals(call.symbol()) || !reading.pairs().contains(call.valueText()) || call.size() != 2
+            || !"(string)".equals(call.get(1).symbol())) {
+            return null;
+        }
+        final String source = fieldOf(call.get(0));
+        if (!XsltReader.truthy(source)) {
+            return null;
+        }
+        final String style = call.get(1).valueText();
+        final String key = Pairs.writtenKey(node.get(1).valueText(), occurrence);
+        return pairsEntry(source, style, key, decoded);
+    }
+
+    // A node without the parentheses round it.
+    private static XPathNode unwrapped(final XPathNode node) {
+        XPathNode out = node;
+        while ("(".equals(out.symbol()) && out.size() == 1) {
+            out = out.get(0);
+        }
+        return out;
+    }
+
+    // The pairs entry reading the text in the style (the kept one, or a new one), the key added to it: the field
+    // its value is.
+    @SuppressWarnings("unchecked")
+    private String pairsEntry(final String source, final String style, final String key, final boolean decoded) {
+        Map<String, Object> found = null;
+        for (final Map<String, Object> entry : extracts) {
+            if (entry.containsKey("keys") && Objects.equals(entry.get("field"), source)
+                && Objects.equals(Objects.requireNonNullElse(entry.get("style"), PairMap.MIXED), style)
+                && Pairs.URL_DECODE.equals(entry.get("transform")) == decoded) {
+                found = entry;
+            }
+        }
+        if (found == null) {
+            found = new LinkedHashMap<>();
+            found.put("field", source);
+            if (!PairMap.MIXED.equals(style)) {
+                found.put("style", style);
+            }
+            found.put("keys", new ArrayList<>());
+            if (decoded) {
+                found.put("transform", Pairs.URL_DECODE);
+            }
+            extracts.add(found);
+        }
+        final List<Object> keys = (List<Object>) found.get("keys");
+        if (!keys.contains(key)) {
+            keys.add(key);
+        }
+        final KeyValuePairs entry = KeyValuePairs.fromJson(found);
+        return entry.fieldNames().get(entry.keys().indexOf(key));
     }
 
     // How many groups a regular expression has, counted as the generator's check counts them ([XPathRegex]).

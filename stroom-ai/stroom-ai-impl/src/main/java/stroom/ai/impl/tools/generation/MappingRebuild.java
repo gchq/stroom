@@ -91,10 +91,12 @@ final class MappingRebuild {
     RebuiltMapping run() {
         reading = XsltReader.read(code);
         reading.keyed().putAll(XsltReader.keyedShapes(code, reading.parser()));
-        // Key=value functions are read as extractions, not written into the expression.
+        // Key=value functions are read as extractions, not written into the expression; a function reading a text's
+        // pairs, as pairs entries.
         for (final String name : reading.keyed().keySet()) {
             reading.functions().remove("mcp:" + name);
         }
+        reading.pairs().addAll(XsltReader.pairsFunctions(code));
         out = new RebuiltMapping(reading.notes());
         final String records = Objects.requireNonNullElse(reading.records(), "");
         kind = kept != null
@@ -148,7 +150,9 @@ final class MappingRebuild {
         payload.put("input", kind);
         payload.put("common", common);
         payload.put("events", rulesOut);
-        payload.put("extract", idioms.extracts());
+        // The pairs entries (with keys) apart from the extract entries (with a regex).
+        payload.put("pairs", idioms.extracts().stream().filter(entry -> entry.containsKey("keys")).toList());
+        payload.put("extract", idioms.extracts().stream().filter(entry -> !entry.containsKey("keys")).toList());
         if (kept == null) {
             lostMappingFacts(payload, kind, records);
         }

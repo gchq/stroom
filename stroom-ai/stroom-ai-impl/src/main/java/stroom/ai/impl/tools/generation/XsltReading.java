@@ -18,8 +18,10 @@ package stroom.ai.impl.tools.generation;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /// A translation XSLT read the way the generator writes it, by [XsltReader#read(String)]: its rules, what it reads
 /// (input namespace, root, records), its nil values, and the stylesheet's own functions, maps and variables.
@@ -39,6 +41,7 @@ public final class XsltReading {
     private final List<String> imports;
     private final Map<String, String> prefixes;
     private final Map<String, KeyedFunction> keyed = new LinkedHashMap<>();
+    private final Set<String> pairs = new LinkedHashSet<>();
 
     /// @param namespace The stylesheet's xpath-default-namespace, or empty.
     /// @param root      What the start template matches.
@@ -148,6 +151,12 @@ public final class XsltReading {
     /// @return Its key=value functions (keyed_text), by name without `mcp:`: filled in by a rebuild.
     public Map<String, KeyedFunction> keyed() {
         return keyed;
+    }
+
+    /// @return Its functions reading a text's pairs into a map ([PairMap#function]), by name with its prefix: filled
+    /// in by a rebuild.
+    public Set<String> pairs() {
+        return pairs;
     }
 
     /// @return It as a map, keys in the order the reader fixtures pin (rules, namespace, root, records, nil_values,

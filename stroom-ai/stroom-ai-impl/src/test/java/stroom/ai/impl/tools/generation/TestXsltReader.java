@@ -74,6 +74,10 @@ class TestXsltReader extends XsltRuns {
                                         + "name=\"v\"/>\n  <xsl:sequence select=\"upper-case(string($v[1]))\"/>"
                                         + "</xsl:function>";
     private static final Map<String, Object> FIXTURES = ReadingFixtures.json("rebuild_test_cases.json");
+    private static final String PAIR_RECORDS = "<records xmlns=\"records:2\"><record><data name=\"time\" "
+                                               + "value=\"2026-09-28T10:00:00.000Z\"/><data name=\"action\" "
+                                               + "value=\"x\"/><data name=\"body\" value=\"user=alice uid=1 "
+                                               + "uid=0; Start=Nov 20 2026\"/></record></records>";
 
     @TestFactory
     Stream<DynamicTest> aLostMappingIsReadBackFromTheXsltAndWritesTheSameEvents() {
@@ -494,6 +498,42 @@ class TestXsltReader extends XsltRuns {
         assertThat(rebuilt.problems()).isEmpty();
         assertThat(rebuilt.mapping().events()).extracting(EventRule::catchAll).containsExactly(false, true, true);
         assertThat(codeOf(rebuilt.mapping())).contains("Caught by rule ''gw_rest''", "Caught by rule ''other_rest''");
+    }
+
+    @Test
+    void aPairsEntryIsReadBackFromItsMapAndLookups() {
+        // Decided by the user 2026-12-08: a text's pairs read in one pass (mcp:pairs), each field a lookup of its
+        // key's time; read back (describe in place, rebuild_mapping) as the pairs entry it was.
+        final Map<String, Object> json = baseJson();
+        json.put("pairs", json("""
+                [{"field": "body", "keys": ["user", "uid", "uid#2"]},
+                 {"field": "body", "style": "semicolons", "keys": ["Start"]},
+                 {"field": "body", "style": "ampersands", "keys": ["q"], "transform": "url_decode"}]"""));
+        json.put("events", List.of(rule("all", List.of(), json("""
+                [{"path": "EventDetail/TypeId", "value": "Pairs"},
+                 {"path": "EventDetail/Unknown/Data", "data_name": "uid", "field": "uid"},
+                 {"path": "EventDetail/Unknown/Data", "data_name": "uid_2", "field": "uid_2"},
+                 {"path": "EventDetail/Unknown/Data", "data_name": "Start", "field": "Start"},
+                 {"path": "EventDetail/Unknown/Data", "data_name": "q", "field": "q"}]"""))));
+        final TranslationMapping m = TranslationMapping.fromJson(json);
+        final String code = codeOf(m);
+
+        final RebuiltMapping lost = XsltReader.rebuild(code, null, null);
+        assertThat(lost.problems()).as("%s", lost.summary()).isEmpty();
+        assertThat(lost.raw()).as("%s", lost.summary()).isEmpty();
+        // A lost mapping's pairs entries are the kept one's: the same texts, styles, keys and transform.
+        assertThat(lost.mapping().toJson(DumpMode.COMPACT).get("pairs")).isEqualTo(json.get("pairs"));
+        // As plain Saxon runs them (no Stroom decode-url): the same events.
+        assertThat(events(codeOf(lost.mapping()).replace("stroom:decode-url(", "string("), PAIR_RECORDS))
+                .isEqualTo(events(code.replace("stroom:decode-url(", "string("), PAIR_RECORDS));
+        assertThat(normalise(codeOf(lost.mapping()))).isEqualTo(normalise(codeOf(TranslationMapping.fromJson(
+                lost.mapping().toJson(DumpMode.COMPACT)))));
+
+        final RebuiltMapping kept = XsltReader.rebuild(code, m, code);
+        assertThat(kept.added()).isEmpty();
+        assertThat(kept.removed()).isEmpty();
+        assertThat(normalise(codeOf(kept.mapping()))).isEqualTo(normalise(code));
+        assertThat(kept.mapping().toJson(DumpMode.COMPACT).get("pairs")).isEqualTo(json.get("pairs"));
     }
 
     // --- helpers ----------------------------------------------------------------------------------------------------

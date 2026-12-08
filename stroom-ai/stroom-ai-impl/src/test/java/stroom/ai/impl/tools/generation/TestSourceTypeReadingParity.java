@@ -161,10 +161,9 @@ class TestSourceTypeReadingParity extends XsltRuns {
                 .containsEntry("spaced", null).containsEntry("colon", "com.x.Colon")
                 .containsEntry("colon-bracketed", "com.x.Bracketed").containsEntry("single", "com.x.Single")
                 .containsEntry("listed", "com.x").containsEntry("markup", null);
-        // A key after white space inside an earlier quoted value is found first, by both (a known limit, the same
-        // in processing); one right after the quote isn't. Its value ends at the quote (lane 2b, 2026-12-02: read
-        // by the pair scanner's regexes; before, `fake"`).
-        assertThat(byId).containsEntry("quoted-pair", "fake");
+        // A key inside an earlier quoted value is that value's text: the pairs are read in one pass, left to right,
+        // the quoted value whole (decided by the user 2026-12-08; before, read a key at a time, `fake`).
+        assertThat(byId).containsEntry("quoted-pair", "real");
         assertThat(SourceTypeReading.of("event>payload>inner>@n").valueOf(byIdRecord(parsed, "nested-3")))
                 .isEqualTo("com.x.Deep");
         assertThat(SourceTypeReading.of("event>#format").valueOf(byIdRecord(parsed, "broken")))

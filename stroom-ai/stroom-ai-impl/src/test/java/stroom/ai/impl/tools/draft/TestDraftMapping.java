@@ -23,7 +23,9 @@ import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.generation.DataNameJoin;
 import stroom.ai.impl.tools.generation.DataNames;
+import stroom.ai.impl.tools.generation.Extraction;
 import stroom.ai.impl.tools.generation.FieldMapping;
+import stroom.ai.impl.tools.generation.KeyValuePairs;
 import stroom.ai.impl.tools.generation.MappingCompaction;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.TranslationMapping;
@@ -918,12 +920,11 @@ class TestDraftMapping extends DraftFixtures {
         final Map<String, Object> draft = DraftMapping.draft(samples("test audit"), "Secret Server",
                 "Secret Server", "Prod", null, null, null);
         final Map<String, Object> m = mappingOf(draft);
-        final Map<String, Map<String, Object>> extracted = new LinkedHashMap<>();
-        JsonValues.maps(m.get("extract")).forEach(e -> extracted.put(((List<String>) e.get("names")).getFirst(), e));
+        final List<Map<String, Object>> pairs = JsonValues.maps(m.get("pairs"));
         // Named as the text spells each key (decision 11, 2026-12-01).
-        assertThat(extracted.keySet()).containsExactly("User", "Event", "Action", "By_User", "Item_Id",
+        assertThat(fieldsOf(pairs)).containsExactly("User", "Event", "Action", "By_User", "Item_Id",
                 "Source_IP", "Session_Id", "Client", "Secret", "Secret_Id");
-        assertThat(extracted.values()).allMatch(e -> "EventData/Data".equals(e.get("field")));
+        assertThat(pairs).allMatch(e -> "EventData/Data".equals(e.get("field")));
         assertThat(notes(draft)).anyMatch(n -> n.startsWith("'EventData/Data' holds key/value pairs: 10 keys"));
         // The kinds come from the text's pairs, not from an EventID that is 1000 in every record.
         assertThat(common(draft).get("EventDetail/TypeId").get("field")).isEqualTo("Event");
@@ -941,10 +942,10 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(data).contains("User", "Client").doesNotContain("EventData/Data");
         final XsltGenerator.Generated result = generate(decided(m), SCHEMA, "4.1.0");
         assertThat(result.ok()).as("%s", result.problems()).isTrue();
-        // The keys alike are one function, called with the key as the text writes it.
+        // The text read once a record into a map of its pairs, each key looked up in it as the text writes it.
         final String xslt = result.xslt();
-        assertThat(xslt.split("<xsl:function name=\"mcp:keyed_value\"", -1)).hasSize(2);
-        assertThat(xslt).contains("mcp:keyed_value($event_data_data, 'Source IP')");
+        assertThat(xslt.split("<xsl:function name=\"mcp:pairs\"", -1)).hasSize(2);
+        assertThat(xslt).contains("_pairs('Source IP')[1]");
     }
 
     @Test
@@ -975,31 +976,30 @@ class TestDraftMapping extends DraftFixtures {
     }
 
     @Test
-    void theDraftFoldsItsKeyValueExtractsIntoPairsAndMeansTheSame() {
+    void theDraftReadsAKeyValueTextsKeysThroughPairsEntries() {
         final Map<String, Object> drafted = MappingCompaction.compactRules(mappingOf(draft(
                 samples("test fortigate"), "Fortigate")));
-        final Map<String, Object> folded = MappingCompaction.compactPairs(drafted);
-        assertThat(folded).doesNotContainKey("extract");
-        final List<Map<String, Object>> pairs = JsonValues.maps(folded.get("pairs"));
-        assertThat(pairs.stream().map(p -> p.get("style")).distinct().sorted().toList())
-                .isEqualTo(List.of("equals", "quoted"));
+        final List<Map<String, Object>> pairs = JsonValues.maps(drafted.get("pairs"));
+        assertThat(pairs).isNotEmpty();
         final List<String> keys = new ArrayList<>();
         pairs.forEach(p -> keys.addAll(strings(p.get("keys"))));
-        final List<String> extractKeys = JsonValues.maps(drafted.get("extract")).stream()
-                .map(e -> Pairs.keyName(Pairs.pairOf((String) e.get("regex")).orElseThrow().key()))
-                .sorted()
-                .toList();
-        assertThat(keys.stream().sorted().toList()).isEqualTo(extractKeys);
-        assertThat(ToolJson.dumps(folded.get("pairs")).length())
-                .isLessThan(ToolJson.dumps(drafted.get("extract")).length() / 3);
-        assertThat(TranslationMapping.fromJson(folded).extract().stream().map(e -> e.toString()).sorted().toList())
-                .isEqualTo(TranslationMapping.fromJson(drafted).extract().stream().map(e -> e.toString()).sorted()
-                        .toList());
+        assertThat(keys).containsExactly("logid", "type", "action", "srcip", "dstip", "msg", "user");
+        // Each key read in one pass: the mixed style (no style given) for a Fortigate body's quoted and plain pairs.
+        assertThat(pairs).extracting(p -> p.get("style")).containsOnlyNulls();
+        assertThat(TranslationMapping.fromJson(drafted).extract()).filteredOn(Extraction::isPairs)
+                .hasSize(pairs.size());
     }
 
     @SuppressWarnings("unchecked")
     private static List<String> strings(final Object value) {
         return (List<String>) value;
+    }
+
+    // The fields pairs entries give, in order.
+    private static List<String> fieldsOf(final List<Map<String, Object>> pairs) {
+        final List<String> out = new ArrayList<>();
+        pairs.forEach(entry -> out.addAll(KeyValuePairs.fromJson(entry).fieldNames()));
+        return out;
     }
 
     @Test
@@ -1461,16 +1461,14 @@ class TestDraftMapping extends DraftFixtures {
 
         final Map<String, Object> drafted = draft(List.of(lines), "");
 
-        final List<Map<String, Object>> extracts = JsonValues.maps(mappingOf(drafted).get("extract"));
-        assertThat(extracts).extracting(ex -> ex.get("names")).contains(List.of("uid"), List.of("uid_2"));
-        final Map<String, Object> second = extracts.stream()
-                .filter(ex -> List.of("uid_2").equals(ex.get("names")))
-                .findFirst()
-                .orElseThrow();
-        assertThat(second.get("regex")).isEqualTo(Pairs.occurrenceRegex(Pairs.EQUALS, "uid", 2));
+        final List<Map<String, Object>> pairs = JsonValues.maps(mappingOf(drafted).get("pairs"));
+        // The second time listed as uid#2 (decided by the user 2026-12-08), its field uid_2.
+        assertThat(pairs).extracting(entry -> entry.get("keys")).anySatisfy(keys -> assertThat(strings(keys))
+                .containsSubsequence("uid", "uid#2"));
+        assertThat(fieldsOf(pairs)).contains("uid", "uid_2");
         // Each time a field of the records, as the XSLT reads it, and Data named by the key and the number.
         final List<Map<String, Object>> records = DraftMapping.records(Map.of("s", lines), null).records();
-        DraftMapping.withPairs(records, extracts);
+        DraftMapping.withPairEntries(records, pairs);
         assertThat(records.getFirst()).containsEntry("uid", "1100").containsEntry("uid_2", "0");
         // The first a user's id by its name, the second Data.
         assertThat(JsonValues.maps(mappingOf(drafted).get("common")))
@@ -1487,11 +1485,10 @@ class TestDraftMapping extends DraftFixtures {
 
         final Map<String, Object> drafted = draft(List.of(lines), "");
 
-        final List<Map<String, Object>> extracts = JsonValues.maps(mappingOf(drafted).get("extract"));
-        assertThat(extracts).extracting(ex -> ex.get("names"))
-                .contains(List.of("hop"), List.of("hop_2"), List.of("hop_3"));
+        final List<Map<String, Object>> pairs = JsonValues.maps(mappingOf(drafted).get("pairs"));
+        assertThat(fieldsOf(pairs)).contains("hop", "hop_2", "hop_3");
         final List<Map<String, Object>> records = DraftMapping.records(Map.of("s", lines), null).records();
-        DraftMapping.withPairs(records, extracts);
+        DraftMapping.withPairEntries(records, pairs);
         assertThat(records.get(2)).containsEntry("hop", "a2").containsEntry("hop_2", "b2")
                 .containsEntry("hop_3", "c2");
     }
@@ -1505,9 +1502,8 @@ class TestDraftMapping extends DraftFixtures {
 
         final Map<String, Object> drafted = draft(List.of(lines), "");
 
-        assertThat(JsonValues.maps(mappingOf(drafted).get("extract"))).extracting(ex -> ex.get("names"))
-                .contains(List.of("uid"))
-                .noneMatch(names -> String.valueOf(names).contains("_2"));
+        assertThat(fieldsOf(JsonValues.maps(mappingOf(drafted).get("pairs")))).contains("uid")
+                .noneMatch(name -> name.contains("_2"));
     }
 
     @Test
@@ -1974,23 +1970,23 @@ class TestDraftMapping extends DraftFixtures {
         final Map<String, List<String>> values = new LinkedHashMap<>();
         values.put("msg", List.of("user=alice action=\"log in\" src=10.0.0.1", "user=bob action=\"log out\""));
         values.put("user", List.of("alice"));
-        final Map<String, DraftMapping.PairExtracts> found = DraftMapping.pairExtracts(values, Set.of());
+        final Map<String, DraftMapping.PairEntries> found = DraftMapping.pairEntries(values, Set.of());
         assertThat(found.keySet()).containsExactly("msg");
-        final List<Map<String, Object>> extracts = found.get("msg").extracts();
-        // The key's name is taken: user_2.
-        assertThat(extracts.stream().map(e -> e.get("names")).toList()).containsExactly(List.of("user_2"),
-                List.of("action"), List.of("src"));
-        assertThat(extracts.get(1).get("regex")).isEqualTo(Pairs.pairRegex("quoted", "action"));
+        final List<Map<String, Object>> entries = found.get("msg").entries();
+        // The key's name is taken: user_2. One pass reads them all, quoted and plain: the mixed style.
+        assertThat(found.get("msg").fields()).containsExactly("user_2", "action", "src");
+        assertThat(entries).containsExactly(map("field", "msg", "keys", List.of("user", "action", "src"), "names",
+                Map.of("user", "user_2")));
         assertThat(found.get("msg").coverage()).isEqualTo(1.0);
         final List<Map<String, Object>> records = new ArrayList<>(List.of(
                 new LinkedHashMap<>(map("msg", values.get("msg").getFirst()))));
-        DraftMapping.withPairs(records, extracts);
+        DraftMapping.withPairEntries(records, entries);
         assertThat(records.getFirst()).containsEntry("user_2", "alice").containsEntry("action", "log in")
                 .containsEntry("src", "10.0.0.1");
         // Text without pairs in most values isn't read for them.
-        assertThat(DraftMapping.pairExtracts(Map.of("msg", List.of("a=1 b=2", "plain", "text")), Set.of()))
+        assertThat(DraftMapping.pairEntries(Map.of("msg", List.of("a=1 b=2", "plain", "text")), Set.of()))
                 .isEmpty();
-        assertThat(DraftMapping.pairExtracts(Map.of("msg", values.get("msg")), Set.of("msg"))).isEmpty();
+        assertThat(DraftMapping.pairEntries(Map.of("msg", values.get("msg")), Set.of("msg"))).isEmpty();
     }
 
     @Test
@@ -2003,14 +1999,13 @@ class TestDraftMapping extends DraftFixtures {
             bodies.add("id=\"q1\"; subject=\"" + subject + "\"; sender=\"ann@example.com\"");
             bodies.add("id=\"q2\"; subject=\"" + subject + "\"; sender=\"bob@example.com\"");
         }
-        final Map<String, DraftMapping.PairExtracts> found = DraftMapping.pairExtracts(Map.of("msg", bodies),
+        final Map<String, DraftMapping.PairEntries> found = DraftMapping.pairEntries(Map.of("msg", bodies),
                 Set.of());
 
-        assertThat(found.get("msg").extracts()).extracting(extract -> extract.get("names")).containsExactly(
-                List.of("id"), List.of("subject"), List.of("sender"));
+        assertThat(found.get("msg").fields()).containsExactly("id", "subject", "sender");
         final List<Map<String, Object>> records = new ArrayList<>(List.of(
                 new LinkedHashMap<>(map("msg", bodies.get(2)))));
-        DraftMapping.withPairs(records, found.get("msg").extracts());
+        DraftMapping.withPairEntries(records, found.get("msg").entries());
         assertThat(records.getFirst()).containsEntry("subject", "ref=123 status=paid");
     }
 
@@ -2023,11 +2018,10 @@ class TestDraftMapping extends DraftFixtures {
                 "type=USER_LOGIN pid=2 msg=\"op=login acct=bob res=failed\"",
                 "type=USER_END pid=3 msg='op=logout acct=carol res=success'",
                 "type=USER_END pid=4 msg=\"session closed\"");
-        final Map<String, DraftMapping.PairExtracts> found = DraftMapping.pairExtracts(Map.of("msg", bodies),
+        final Map<String, DraftMapping.PairEntries> found = DraftMapping.pairEntries(Map.of("msg", bodies),
                 Set.of());
 
-        assertThat(found.get("msg").extracts()).extracting(extract -> extract.get("names")).contains(
-                List.of("acct"), List.of("res"));
+        assertThat(found.get("msg").fields()).contains("acct", "res");
     }
 
     @Test
@@ -2069,14 +2063,14 @@ class TestDraftMapping extends DraftFixtures {
                 + "\"IdleTimeout\" - Group(s) \"Staff\"",
                 "Context frank@203.0.113.16 - SessionId: 2642 - User frank - Client_ip 203.0.113.52 - LogoutMethod "
                 + "\"Explicit\" - Group(s) \"Staff - North\" - Duration 00:10:02"));
-        final Map<String, DraftMapping.PairExtracts> found = DraftMapping.pairExtracts(values, Set.of());
+        final Map<String, DraftMapping.PairEntries> found = DraftMapping.pairEntries(values, Set.of());
         assertThat(found.keySet()).containsExactly("body");
-        final List<Map<String, Object>> extracts = found.get("body").extracts();
+        final List<Map<String, Object>> extracts = found.get("body").entries();
         final List<Map<String, Object>> records = new ArrayList<>(List.of(
                 new LinkedHashMap<>(map("body", values.get("body").getFirst())),
                 new LinkedHashMap<>(map("body", values.get("body").get(2))),
                 new LinkedHashMap<>(map("body", values.get("body").getLast()))));
-        DraftMapping.withPairs(records, extracts);
+        DraftMapping.withPairEntries(records, extracts);
         assertThat(records.getFirst()).containsEntry("User", "grace").containsEntry("Client_ip", "203.0.113.33")
                 .containsEntry("Nat_ip", "Mapped Ip").containsEntry("Vserver", "192.0.2.10:443")
                 .containsEntry("Browser_type", "Citrix Workspace App 2409").containsEntry("SessionId", "2639");
@@ -2088,7 +2082,7 @@ class TestDraftMapping extends DraftFixtures {
         assertThat(records.getLast()).containsEntry("Group_s", "Staff - North").containsEntry("Duration", "00:10:02")
                 .containsEntry("User", "frank");
         // One spaced dash is as likely prose: not read for pairs.
-        assertThat(DraftMapping.pairExtracts(Map.of("msg", List.of("Backup done - all good", "Restore done - "
+        assertThat(DraftMapping.pairEntries(Map.of("msg", List.of("Backup done - all good", "Restore done - "
                                                                                              + "partly", "x")),
                 Set.of())).isEmpty();
     }
@@ -2205,18 +2199,18 @@ class TestDraftMapping extends DraftFixtures {
                 "from=bob@example.org recipients=c@example.org,d@example.org;e@example.org action=sent",
                 "from=carl@example.org recipients=f@example.org action=held",
                 "a=1,b=2 from=dan@example.org recipients=g@example.org"));
-        final List<Map<String, Object>> extracts = DraftMapping.pairExtracts(values, Set.of()).get("msg").extracts();
+        final List<Map<String, Object>> entries = DraftMapping.pairEntries(values, Set.of()).get("msg").entries();
         final List<Map<String, Object>> records = new ArrayList<>();
         values.get("msg").forEach(value -> records.add(new LinkedHashMap<>(map("msg", value))));
-        DraftMapping.withPairs(records, extracts);
+        DraftMapping.withPairEntries(records, entries);
 
         assertThat(records).extracting(record -> record.get("recipients")).containsExactly(
                 "a@example.org,b@example.org", "c@example.org,d@example.org;e@example.org", "f@example.org",
                 "g@example.org");
         // Pairs parted by a comma are still two pairs.
         assertThat(records.getLast()).containsEntry("a", "1").containsEntry("b", "2");
-        assertThat(extracts).anySatisfy(extract -> assertThat(extract).containsEntry("regex",
-                Pairs.pairRegex("listed", "recipients")));
+        assertThat(entries).anySatisfy(entry -> assertThat(entry).containsEntry("style", "listed")
+                .containsEntry("keys", List.of("recipients")));
     }
 
     @Test
@@ -2231,11 +2225,11 @@ class TestDraftMapping extends DraftFixtures {
                                 + "\"Edge 120\" - SSLVPN_client_type Agent - Group(s) \"Staff - North\"";
         for (final List<String> body : List.of(List.of(open, open), List.of(quotedLater, quotedLater),
                 List.of(open, balanced, quotedLater))) {
-            final Map<String, DraftMapping.PairExtracts> found = DraftMapping.pairExtracts(Map.of("body", body),
+            final Map<String, DraftMapping.PairEntries> found = DraftMapping.pairEntries(Map.of("body", body),
                     Set.of());
             final List<Map<String, Object>> records = new ArrayList<>();
             body.forEach(text -> records.add(new LinkedHashMap<>(map("body", text))));
-            DraftMapping.withPairs(records, found.get("body").extracts());
+            DraftMapping.withPairEntries(records, found.get("body").entries());
 
             assertThat(records.getFirst())
                     .containsEntry("Browser_type", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")

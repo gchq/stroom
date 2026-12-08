@@ -277,10 +277,9 @@ final class NewSurveyKinds {
 
     // How the draft reads a record (its input, held fields, nil values and extractions), its rules aside.
     private static TranslationMapping draftReading(final Map<String, Object> mapping) {
-        final List<Extraction> extractions = new ArrayList<>();
-        for (final Map<String, Object> entry : JsonValues.maps(mapping.get("extract"))) {
-            extractions.add(Extraction.fromJson(entry));
-        }
+        final List<Extraction> extractions = Extraction.allOf(mapping, e -> {
+            throw e;
+        });
         final String input = NullSafe.nonBlankStringElse(ToolText.str(mapping.getOrDefault("input", "")),
                 "data_splitter");
         return CatalogueSample.reading(input, CatalogueEventTypesTool.text(mapping.get("record")),

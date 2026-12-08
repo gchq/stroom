@@ -17,24 +17,20 @@
 package stroom.ai.impl.tools.draft;
 
 import stroom.ai.impl.tools.JsonValues;
+import stroom.ai.impl.tools.generation.KeyValuePairs;
 import stroom.ai.impl.tools.generation.XPathRegex;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.ToolJson;
-import stroom.ai.impl.workspace.ToolDeadline;
-import stroom.ai.impl.workspace.ToolTimeoutException;
-import stroom.task.api.TaskTerminatedException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,7 +38,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 /// The draft's reading of the key/value pairs and structure a text field holds, through the one pair reader
 /// (2026-12-01, root cause B; the 1201E probe of each reader's disagreements, eval cases 136 and 140): brackets and
@@ -63,15 +59,15 @@ class TestDraftPairs extends DraftFixtures {
                                                    + ".example.com,type=ica}").toList();
     }
 
-    // What the draft's extracts read from each value of a field, by name.
+    // What the draft's pairs entries read from each value of a field, by name.
     private static Map<String, Object> read(final List<String> values, final String first) {
         final Map<String, List<String>> byField = new LinkedHashMap<>();
         byField.put(BODY, values);
-        final Map<String, DraftMapping.PairExtracts> found = DraftMapping.pairExtracts(byField, Set.of());
+        final Map<String, DraftMapping.PairEntries> found = DraftMapping.pairEntries(byField, Set.of());
         assertThat(found).as("pairs found in " + values.getFirst()).containsKey(BODY);
         final List<Map<String, Object>> records = new ArrayList<>();
         records.add(new LinkedHashMap<>(Map.of(BODY, first)));
-        DraftMapping.withPairs(records, found.get(BODY).extracts());
+        DraftMapping.withPairEntries(records, found.get(BODY).entries());
         final Map<String, Object> out = new LinkedHashMap<>(records.getFirst());
         out.remove(BODY);
         return out;
@@ -140,8 +136,8 @@ class TestDraftPairs extends DraftFixtures {
         final Map<String, Object> draft = DraftMapping.draft(List.of(text), "Gateway", "Gateway", "Test", null, null,
                 null);
         final List<String> extracted = new ArrayList<>();
-        JsonValues.maps(mappingOf(draft).get("extract")).forEach(ex -> extracted.addAll(JsonValues.strings(
-                ex.get("names"))));
+        JsonValues.maps(mappingOf(draft).get("pairs")).forEach(entry -> extracted.addAll(KeyValuePairs.fromJson(
+                entry).fieldNames()));
         assertThat(extracted).contains("SHA256", "Browser_type", "SourceIP", "Remote_Port");
         final List<String> dataNames = new ArrayList<>();
         rules(draft).values().forEach(rule -> dataNames.addAll(dataNames(rule)));
@@ -163,14 +159,9 @@ class TestDraftPairs extends DraftFixtures {
         final Map<String, Object> draft = DraftMapping.draft(List.of(text), "Gateway", "Gateway", "Test", null, null,
                 null);
 
-        final Map<String, String> transforms = new LinkedHashMap<>();
-        rules(draft).values().forEach(rule -> JsonValues.maps(rule.get("fields")).forEach(entry -> {
-            if (entry.get("field") != null) {
-                transforms.put(String.valueOf(entry.get("field")), (String) entry.get("transform"));
-            }
-        }));
-        assertThat(transforms).containsEntry("name", "url_decode").containsEntry("email", "url_decode")
-                .containsEntry("comment", "url_decode");
+        // The pairs entry reading them does it, for each of its keys.
+        assertThat(JsonValues.maps(mappingOf(draft).get("pairs"))).containsExactly(Map.of("field", BODY, "style",
+                "ampersands", "keys", List.of("name", "email", "comment"), "transform", "url_decode"));
         assertThat(JsonValues.strings(draft.get("notes"))).anyMatch(note -> note.contains("joined by '&'")
                                                                              && note.contains("url_decode")
                                                                              && note.contains("transform none"));
@@ -190,6 +181,8 @@ class TestDraftPairs extends DraftFixtures {
 
         rules(draft).values().forEach(rule -> JsonValues.maps(rule.get("fields"))
                 .forEach(entry -> assertThat(entry.get("transform")).isNotEqualTo("url_decode")));
+        assertThat(JsonValues.maps(mappingOf(draft).get("pairs")))
+                .allSatisfy(entry -> assertThat(entry).doesNotContainKey("transform"));
         assertThat(JsonValues.strings(draft.get("notes"))).noneMatch(note -> note.contains("url_decode"));
     }
 
@@ -219,7 +212,7 @@ class TestDraftPairs extends DraftFixtures {
         final Map<String, List<String>> byField = new LinkedHashMap<>();
         byField.put(BODY, values(n -> "<a href=\"https://x/" + n + "\" class=\"link\">open</a> clicked <img "
                                       + "src=\"a.png\" alt=\"x\"/>"));
-        assertThat(DraftMapping.pairExtracts(byField, Set.of())).isEmpty();
+        assertThat(DraftMapping.pairEntries(byField, Set.of())).isEmpty();
     }
 
     @Test
@@ -227,13 +220,13 @@ class TestDraftPairs extends DraftFixtures {
         final List<String> values = values(n -> "user=alice" + n + " msg=Launch requested now src=10.0.0." + n);
         final Map<String, List<String>> byField = new LinkedHashMap<>();
         byField.put(BODY, values);
-        final DraftMapping.PairExtracts pairs = DraftMapping.pairExtracts(byField, Set.of()).get(BODY);
+        final DraftMapping.PairEntries pairs = DraftMapping.pairEntries(byField, Set.of()).get(BODY);
         // A run-on value is the model's to read: what's left is said.
         assertThat(pairs.leftover()).contains("requested now");
         assertThat(pairs.coverage()).isLessThan(1.0);
         final Map<String, List<String>> whole = new LinkedHashMap<>();
         whole.put(BODY, values(n -> "user=alice" + n + " src=10.0.0." + n));
-        assertThat(DraftMapping.pairExtracts(whole, Set.of()).get(BODY).coverage()).isEqualTo(1.0);
+        assertThat(DraftMapping.pairEntries(whole, Set.of()).get(BODY).coverage()).isEqualTo(1.0);
     }
 
     @Test
@@ -266,8 +259,8 @@ class TestDraftPairs extends DraftFixtures {
         final IntFunction<String> body = n -> "uid=" + n + " user=alice" + n + " was here uid=0 src=10.0.0." + n;
         final Map<String, Object> mapping = TestDraftMapping.decided(mappingOf(DraftMapping.draft(
                 List.of(lines(body)), "Gateway", "Gateway", "Test", null, null, null)));
-        assertThat(JsonValues.maps(mapping.get("extract"))).extracting(ex -> ex.get("names"))
-                .contains(List.of("uid_2"));
+        assertThat(JsonValues.maps(mapping.get("pairs"))).anySatisfy(entry -> assertThat(KeyValuePairs.fromJson(
+                entry).fieldNames()).contains("uid_2"));
         final List<Object> records = new ArrayList<>(LocalCheck.sampleRecords(mapping(mapping), lines(body), null)
                 .records());
 
@@ -277,51 +270,14 @@ class TestDraftPairs extends DraftFixtures {
     }
 
     @Test
-    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void aKeysLaterTimesThatRunOutOfTheirLimitAreSkippedAndTheKeySaidUnread() {
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aKeyGivenDozensOfTimesIsDraftedPromptly() {
         // Seen 2026-12-08: a catalogue call hung for over an hour checking the later times of a key given dozens of
-        // times, which its occurrence regex can't read: each time tried every way of choosing the times before it.
-        // Decided by the user: past the checks' limit the later times are skipped, the key said unread, and the
-        // call carries on.
+        // times, each by a regex trying every way of choosing the times before it. A text's pairs are now read in
+        // one pass (decided by the user 2026-12-08), so the draft returns promptly.
         final Map<String, List<String>> byField = new LinkedHashMap<>();
         byField.put(BODY, List.of(unreadLaterTimes(24), unreadLaterTimes(24)));
-        final long start = System.nanoTime();
-        final DraftMapping.PairExtracts pairs = DraftMapping.pairExtracts(byField, Set.of()).get(BODY);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(30));
-        assertThat(pairs.keys()).containsKey("Elapsed");
-        assertThat(pairs.keys().keySet()).noneMatch(name -> name.startsWith("Elapsed_"));
-        assertThat(pairs.unread()).contains("Elapsed");
-    }
-
-    @Test
-    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void theChatsStopStillEndsTheLaterTimesCheck() {
-        // Only the check's own limit is taken as skipping: the chat's Stop ends the call.
-        final Map<String, List<String>> byField = Map.of(BODY, List.of(unreadLaterTimes(24), unreadLaterTimes(24)));
-        final AtomicBoolean stopped = new AtomicBoolean();
-        Thread.ofVirtual().start(() -> {
-            try {
-                Thread.sleep(200);
-            } catch (final InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            stopped.set(true);
-        });
-        final long start = System.nanoTime();
-        assertThatThrownBy(() -> ToolDeadline.stoppable(stopped::get, () -> DraftMapping.pairExtracts(byField,
-                Set.of()))).isInstanceOf(TaskTerminatedException.class);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
-    }
-
-    @Test
-    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    void theCallsOwnTimeLimitStillEndsTheLaterTimesCheck() {
-        // The call's own limit, sooner than the check's, ends the call too.
-        final Map<String, List<String>> byField = Map.of(BODY, List.of(unreadLaterTimes(24), unreadLaterTimes(24)));
-        final long start = System.nanoTime();
-        assertThatThrownBy(() -> ToolDeadline.run(Duration.ofSeconds(1), () -> DraftMapping.pairExtracts(byField,
-                Set.of()))).isInstanceOf(ToolTimeoutException.class);
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+        assertThatCode(() -> DraftMapping.pairEntries(byField, Set.of())).doesNotThrowAnyException();
     }
 
     // A text giving Elapsed the given number of times, dashed in brackets a line each: the first is read by its

@@ -45,7 +45,7 @@ final class WayCheck {
 
     // The mapping keys that say how records are read, kept from the draft's mapping.
     private static final List<String> READING = List.of("input", "json_layout", "json_fields", "xml_fields",
-            "nil_values", "xml_namespace", "root", "record", "extract", "for_each");
+            "nil_values", "xml_namespace", "root", "record", "extract", "pairs", "for_each");
 
     private final TranslationMapping mapping;
     // The call's regex matches (the records' pairs the draft found, say).

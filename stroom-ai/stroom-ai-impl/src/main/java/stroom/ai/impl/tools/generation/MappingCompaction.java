@@ -25,7 +25,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,7 +33,6 @@ import java.util.regex.Pattern;
 public final class MappingCompaction {
 
     private static final Set<String> PLAIN_DATA_KEYS = Set.of("path", "field", "data_name");
-    private static final Set<String> PLAIN_EXTRACT_KEYS = Set.of("field", "regex", "names");
     private static final Pattern RULE = Pattern.compile("^\\[([^\\]]+)\\] (.*)$", Pattern.DOTALL);
     private static final Pattern LIST = Pattern.compile("\\[('[^\\]]*')\\]");
     private static final Pattern QUOTED = Pattern.compile("'([^']*)'");
@@ -79,73 +77,6 @@ public final class MappingCompaction {
                 rule.put("data", data);
             }
             events.add(rule);
-        }
-        return out;
-    }
-
-    /// The mapping with its extract entries that read a key's value as a pairs entry would ([Pairs]) folded into
-    /// pairs entries, one a text field and style: the same mapping, its extract a fraction of the size (seen in
-    /// testing: 60 such entries in a Fortigate draft). Entries reading another extraction's name, and any other,
-    /// stay as they are.
-    ///
-    /// @param mapping A mapping's JSON.
-    /// @return The mapping's JSON with pairs entries, or the mapping itself if none of its entries fold.
-    public static Map<String, Object> compactPairs(final Map<String, Object> mapping) {
-        final Set<Object> derived = new LinkedHashSet<>();
-        JsonValues.maps(mapping.get("extract")).forEach(ex -> derived.addAll(JsonValues.listOrEmpty(ex.get("names"))));
-        final Map<List<String>, Map<String, Object>> pairs = new LinkedHashMap<>();
-        final List<Object> rest = new ArrayList<>();
-        for (final Map<String, Object> ex : JsonValues.maps(mapping.get("extract"))) {
-            final String field = ex.get("field") instanceof final String text && !text.isEmpty()
-                    ? text
-                    : null;
-            final Optional<Pairs.StyleAndKey> found = PLAIN_EXTRACT_KEYS.containsAll(ex.keySet()) && field != null
-                    ? Pairs.pairOf(text(ex.get("regex")))
-                    : Optional.empty();
-            final List<Object> allNames = JsonValues.listOrEmpty(ex.get("names"));
-            final List<String> names = allNames.stream()
-                    .filter(name -> name instanceof final String text && !text.isEmpty())
-                    .map(String.class::cast)
-                    .toList();
-            if (found.isEmpty() || allNames.size() != 1 || names.isEmpty() || derived.contains(field)) {
-                rest.add(ex);
-                continue;
-            }
-            final String style = found.get().style();
-            final String key = found.get().key();
-            final Map<String, Object> entry = pairs.computeIfAbsent(List.of(field, style), ignored -> {
-                final Map<String, Object> made = new LinkedHashMap<>();
-                made.put("field", field);
-                made.put("style", style);
-                made.put("keys", new ArrayList<>());
-                return made;
-            });
-            @SuppressWarnings("unchecked") final List<Object> keys = (List<Object>) entry.get("keys");
-            if (keys.contains(key)) {        // the same key twice (two names): left as written
-                rest.add(ex);
-                continue;
-            }
-            keys.add(key);
-            if (!names.getFirst().equals(Pairs.keyName(key))) {
-                @SuppressWarnings("unchecked") final Map<String, Object> named = (Map<String, Object>) entry
-                        .computeIfAbsent("names", ignored -> new LinkedHashMap<String, Object>());
-                named.put(key, names.getFirst());
-            }
-        }
-        if (pairs.isEmpty()) {
-            return mapping;
-        }
-        final Map<String, Object> out = new LinkedHashMap<>();
-        mapping.forEach((key, value) -> {
-            if (!"extract".equals(key)) {
-                out.put(key, value);
-            }
-        });
-        final List<Object> all = new ArrayList<>(JsonValues.listOrEmpty(mapping.get("pairs")));
-        all.addAll(pairs.values());
-        out.put("pairs", all);
-        if (!rest.isEmpty()) {
-            out.put("extract", rest);
         }
         return out;
     }

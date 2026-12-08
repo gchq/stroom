@@ -16,14 +16,17 @@
 
 package stroom.ai.impl.tools.draft;
 
+import stroom.ai.impl.tools.generation.PairMap;
 import stroom.ai.impl.workspace.SafePattern;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/// The first match of each extraction regex in each text, worked out once for one tool call however many of its
+/// The first match of each extraction regex in each text, and each text's pairs as a pairs entry reads them
+/// ([PairMap]), worked out once for one tool call however many of its
 /// parts read the same records: the draft giving records their pairs ([DraftMapping#withPairs]), the catalogue's
 /// record index and the records listed with their held fields (each [LocalCheck#extractedValues]). Seen in eval
 /// case 36 on Haiku: 60 pair regexes over 1,000 records run three times a `catalogue_event_types` call, each on
@@ -49,6 +52,8 @@ public final class PairMatches {
     private final int maxEntries;
     private final long maxCharacters;
     private final Map<String, Map<Regex, String[]>> byText = new HashMap<>();
+    // Each text's pairs, by the style read in.
+    private final Map<String, Map<String, Map<String, List<String>>>> pairsByText = new HashMap<>();
     private int entries;
     private long characters;
 
@@ -101,6 +106,37 @@ public final class PairMatches {
         final String[] groups = found(pattern, text, timed);
         keep(text, known, regex, groups);
         return groups;
+    }
+
+    /// A text's pairs read in one pass, as a pairs entry reads them ([PairMap#read]).
+    ///
+    /// @param text  The text.
+    /// @param style The entry's style.
+    /// @return Each key read and its values in text order. Not to be changed.
+    public Map<String, List<String>> pairs(final String text, final String style) {
+        if (maxEntries <= 0) {
+            return PairMap.read(text, style);
+        }
+        final Map<String, Map<String, List<String>>> known = pairsByText.get(text);
+        final Map<String, List<String>> kept = known == null
+                ? null
+                : known.get(style);
+        if (kept != null) {
+            return kept;
+        }
+        final Map<String, List<String>> read = PairMap.read(text, style);
+        long cost = ENTRY_CHARACTERS + (known == null
+                ? text.length()
+                : 0);
+        for (final Map.Entry<String, List<String>> entry : read.entrySet()) {
+            cost += entry.getKey().length() + entry.getValue().stream().mapToInt(String::length).sum();
+        }
+        if (entries + 1 <= maxEntries && characters + cost <= maxCharacters) {
+            pairsByText.computeIfAbsent(text, ignored -> new HashMap<>()).put(style, read);
+            entries++;
+            characters += cost;
+        }
+        return read;
     }
 
     /// @return How many matches are kept.

@@ -56,6 +56,8 @@ public final class PairMap {
     /// follows it), then equals.
     public static final List<String> MIXED_STYLES = List.of(Pairs.QUOTED, Pairs.SINGLE_QUOTED, Pairs.BRACKETED,
             Pairs.SPACED_EQUALS, Pairs.COLON, Pairs.JOINED.get('&'), Pairs.JOINED.get('|'), Pairs.EQUALS);
+    /// The type of the XSLT's function reading a text's pairs ([#function(String, Collection)]).
+    public static final String FUNCTION_TYPE = "map(xs:string, xs:string*)";
     /// Every style a `pairs` entry may name: [#MIXED], then [Pairs#STYLES].
     public static final List<String> STYLES;
 
@@ -90,6 +92,11 @@ public final class PairMap {
     private static final String DASHED_END = "\"?(?:\\s*-\\s+|\\s*$)";
     private static final String DASHED_VALUE = "(?:[^\\s\"\\-\\u0085\\u2028\\u2029]++|(?!" + DASHED_END
                                                + ")(?:[ \\t\\u000B\\f]++|[\"\\-]))*+";
+    // The keys each kind of key group reads, whole.
+    private static final Pattern WORD_KEYS = Pattern.compile(WORD);
+    private static final Pattern SPACED_KEYS = Pattern.compile(Pairs.WORDS + "|" + WORD);
+    private static final Pattern DASHED_KEYS = Pattern.compile(Pairs.WORDS
+                                                               + "|[A-Za-z][A-Za-z0-9_()]*(?::[A-Za-z][A-Za-z0-9_]*)?");
     // Each style's rest, after its key, and the value regex reading the value from it (with DOTALL).
     private static final Map<String, Rest> RESTS;
     private static final Map<String, Pattern> PATTERNS = new LinkedHashMap<>();
@@ -112,8 +119,10 @@ public final class PairMap {
                 "=[^\\s,;\"\\])}>]*+(?:[,;][^\\s,;\"=\\])}>]++)*(?=[\\s,;\\])}>]|$)", "=(.*)"));
         rests.put(Pairs.DASHED, new Rest(DASH_START + DASHED_KEY,
                 ":?\\s+\"?" + DASHED_VALUE + "\"?", ":?\\s+\"?(.*?)\"?"));
-        rests.put(Pairs.DASHED_QUOTED, new Rest(DASH_START + DASHED_KEY, ":?\\s+\"[^\"]*+\"",
-                ":?\\s+\"(.*)\""));
+        // A quoted value its closing quote ends the part of (spaces, then a dash or the end follow it), as
+        // PairScanner tells one: a quote left open is read as a dashed value, not to the next part's quote.
+        rests.put(Pairs.DASHED_QUOTED, new Rest(DASH_START + DASHED_KEY,
+                ":?\\s+\"[^\"]*+\"(?=[ \\t]*+(?:-\\s|$))", ":?\\s+\"(.*)\""));
         for (final char separator : List.of(';', ',', '\t')) {
             final String escaped = separator == '\t'
                     ? "\\t"
@@ -206,11 +215,22 @@ public final class PairMap {
     /// @param style One of [#STYLES].
     /// @return Each key read, in the order first read, and its values in text order; empty for null.
     public static Map<String, List<String>> read(final String text, final String style) {
+        final Map<String, List<String>> out = new LinkedHashMap<>();
+        for (final Found pair : found(text, style)) {
+            out.computeIfAbsent(pair.key(), ignored -> new ArrayList<>()).add(pair.value());
+        }
+        return out;
+    }
+
+    /// @param text  A text, or null.
+    /// @param style One of [#STYLES].
+    /// @return The pairs read, in text order, each with where it is.
+    public static List<Found> found(final String text, final String style) {
         final Pattern pattern = PATTERNS.get(style);
         if (pattern == null) {
             throw new IllegalArgumentException("No pairs style " + style);
         }
-        final Map<String, List<String>> out = new LinkedHashMap<>();
+        final List<Found> out = new ArrayList<>();
         if (text == null || text.isEmpty()) {
             return out;
         }
@@ -229,9 +249,20 @@ public final class PairMap {
                 }
                 read = joined.toString();
             }
-            out.computeIfAbsent(pair.group(1), ignored -> new ArrayList<>()).add(read);
+            out.add(new Found(pair.group(1), read, pair.start(1), pair.end()));
         }
         return out;
+    }
+
+    /// @param style One of [#STYLES].
+    /// @param key   A key, as a text writes it.
+    /// @return Whether the style reads such a key: a word for `=` (dotted or dashed), up to four words before `: ` or
+    /// ` = ` (`Source IP`), a dashed part's word (`Group(s)`).
+    public static boolean readsKey(final String style, final String key) {
+        final Rest rest = MIXED.equals(style)
+                ? rest(MIXED + Pairs.COLON)
+                : rest(style);
+        return key != null && rest.keys().matcher(key).matches();
     }
 
     /// @param values     A text's pairs, as [#read(String, String)] reads them.
@@ -252,8 +283,7 @@ public final class PairMap {
     /// @param styles The styles it is called with (of [#STYLES]), at least one.
     /// @return The `xsl:function` element.
     public static XmlElement function(final String name, final Collection<String> styles) {
-        final XmlElement function = XmlElement.create(XmlTrees.XSL, "function", "name", name, "as",
-                "map(xs:string, xs:string*)");
+        final XmlElement function = XmlElement.create(XmlTrees.XSL, "function", "name", name, "as", FUNCTION_TYPE);
         function.append(new XmlComment(XsltComments.comment("A text's key/value pairs in one pass, left to right: "
                                                             + "each key to its values in text order. Its regular "
                                                             + "expressions are Java's (the ;j flag), as the tools "
@@ -275,9 +305,9 @@ public final class PairMap {
         function.addElement(XmlTrees.XSL, "variable", "name", "read", "select", map + "($style)");
         final XmlElement entries = function.addElement(XmlTrees.XSL, "map");
         final XmlElement each = entries.addElement(XmlTrees.XSL, "for-each-group", "select",
-                "analyze-string(string($text[1]), $read[1], ';j')/fn:match", "group-by", "string(fn:group[@nr = 1])");
+                "analyze-string(string($text[1]), $read[1], ';j')/*:match", "group-by", "string(*:group[@nr = 1])");
         each.addElement(XmlTrees.XSL, "map-entry", "key", "current-grouping-key()", "select",
-                "for $pair in current-group() return replace(string($pair/fn:group[@nr = 2]), $read[2], $read[3], "
+                "for $pair in current-group() return replace(string($pair/*:group[@nr = 2]), $read[2], $read[3], "
                 + "'s;j')");
         return function;
     }
@@ -316,9 +346,32 @@ public final class PairMap {
     // --------------------------------------------------------------------------------
 
 
+    /// A pair read from a text.
+    ///
+    /// @param key   Its key, as the text writes it.
+    /// @param value Its value.
+    /// @param start Where its key starts.
+    /// @param end   Where it ends: its value's end, or after its closing quote or bracket.
+    public record Found(String key, String value, int start, int end) {
+
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
     // A style's pair: where its key starts and the key (group 1), its rest after the key, and the regex reading
     // the value from the rest (group 1, or one of several groups).
     private record Rest(String start, String rest, String value) {
 
+        // The keys it reads: a word, words before `: ` or ` = `, or a dashed part's key.
+        private Pattern keys() {
+            if (start.endsWith(SPACED_KEY)) {
+                return SPACED_KEYS;
+            }
+            return start.endsWith(DASHED_KEY)
+                    ? DASHED_KEYS
+                    : WORD_KEYS;
+        }
     }
 }

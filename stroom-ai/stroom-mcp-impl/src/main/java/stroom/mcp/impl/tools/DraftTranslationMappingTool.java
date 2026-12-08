@@ -409,8 +409,8 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         if (scoped != null) {
             result.put("scope", scoped.said());
         }
-        @SuppressWarnings("unchecked") final Map<String, Object> mapping = MappingCompaction.compactPairs(
-                MappingCompaction.compactRules((Map<String, Object>) result.get("mapping")));
+        @SuppressWarnings("unchecked") final Map<String, Object> mapping = MappingCompaction.compactRules(
+                (Map<String, Object>) result.get("mapping"));
         result.put("mapping", mapping);
         if ("xml_fragments".equals(mapping.get("input"))) {
             // Read in the namespace of the wrapper the environment uses, which need not be records:2.

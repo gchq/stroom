@@ -244,6 +244,8 @@ public final class XsltGenerator {
     private final boolean fillsTemplates;
     private final boolean namesMasks;
     private final Map<Extraction, Keyed> keyed = new IdentityHashMap<>();
+    // The function reading a text's pairs into a map ([PairMap]), where a pairs entry is.
+    private final String pairsFunction;
     private final Map<Shape, String> keyedFunctions = new LinkedHashMap<>();
     private final boolean dataFunctionWanted;
     // Whether a time reads its zone from a field or the stream's meta (mcp:zone).
@@ -309,13 +311,21 @@ public final class XsltGenerator {
         this.itemMode = mapping.forEach() != null && !mapping.forEach().isEmpty();
         this.eventTrees = new EventTrees(this, mapping, schema, problems, warnings);
         final String naming = style.naming();
-        for (int n = 0; n < mapping.extract().size(); n++) {
-            final Extraction extraction = mapping.extract().get(n);
-            eventTrees.checkExtraction(n, extraction);
+        // Each regex extraction numbered as the mapping's extract list has it, the pairs entries apart.
+        int regexes = 0;
+        for (final Extraction extraction : mapping.extract()) {
+            if (extraction.isPairs()) {
+                eventTrees.checkPairs(extraction.pairs());
+            } else {
+                eventTrees.checkExtraction(regexes++, extraction);
+            }
             // Named for what it extracts (srcip_parts), not numbered after its source: seen as body_parts_3, _5,
-            // _4 and _6 for four extractions of one field, declared out of order.
+            // _4 and _6 for four extractions of one field, declared out of order. A pairs entry's map is named for
+            // its text (message_pairs).
             final String first = extraction.names().stream().filter(name -> !name.isEmpty()).findFirst().orElse(null);
-            final String base = XsltNames.styleName(or(first, or(extraction.field(), "text")) + "-parts", naming);
+            final String base = extraction.isPairs()
+                    ? XsltNames.styleName(or(extraction.field(), "text") + "-pairs", naming)
+                    : XsltNames.styleName(or(first, or(extraction.field(), "text")) + "-parts", naming);
             final String partsName = XsltNames.uniqueName(base, keep, naming);
             parts.put(extraction, partsName);
             keep.add(partsName);
@@ -367,6 +377,8 @@ public final class XsltGenerator {
         this.dataNameFunctionWanted = mapping.everyEntry().stream()
                 .anyMatch(entry -> entry.dataPerPair() || entry.dataPerChange());
         this.dataNameFunction = XsltNames.uniqueName(own(XsltNames.styleName("data-name", naming)), taken, naming);
+        taken.add(dataNameFunction);
+        this.pairsFunction = XsltNames.uniqueName(own(XsltNames.styleName("pairs", naming)), taken, naming);
         this.pairItems = own(XsltNames.styleName("data-pairs", naming));
         this.changeItems = own(XsltNames.styleName("data-changes", naming));
         this.render = new RenderXslt(base -> own(XsltNames.styleName(base, naming)));
@@ -554,7 +566,8 @@ public final class XsltGenerator {
         final Map<Shape, List<Extraction>> members = new LinkedHashMap<>();
         for (final Extraction ex : m.extract()) {
             final List<String> given = ex.names().stream().filter(name -> !name.isEmpty()).toList();
-            if (ex.names().size() != 1 || given.isEmpty() || (ex.field() != null && derived.containsKey(ex.field()))) {
+            if (ex.isPairs() || ex.names().size() != 1 || given.isEmpty()
+                || (ex.field() != null && derived.containsKey(ex.field()))) {
                 continue;
             }
             final String key = given.getFirst();
@@ -686,6 +699,11 @@ public final class XsltGenerator {
                                     + why);
     }
 
+    // Whether a pairs entry is read: the XSLT then has the function reading a text's pairs.
+    private boolean readsPairs() {
+        return m.extract().stream().anyMatch(Extraction::isPairs);
+    }
+
     private String partsName(final Extraction ex) {
         return parts.get(ex);
     }
@@ -707,7 +725,9 @@ public final class XsltGenerator {
         // string((*[@key='body'])[1]) written out for each of four.
         final String text = ref(ex.field(), ex.xpath(), "text", ex.scope());
         extractedTexts.add(text.substring(1));
-        scope.put(name, XPathText.partsText(text, ex.regex(), ex.flags()));
+        scope.put(name, ex.isPairs()
+                ? PairMap.call("mcp:" + pairsFunction, text, ex.pairs().style())
+                : XPathText.partsText(text, ex.regex(), ex.flags()));
     }
 
     // --- input addressing ---
@@ -729,6 +749,14 @@ public final class XsltGenerator {
             // Declared in the template being written, whatever reads it (a variable, any_of, a lookup or dictionary
             // key, a repeat): a named template shared between rules has its own scope.
             declareParts(ex);
+            if (ex.isPairs()) {
+                // The value its key is given that time, from the map of the text's pairs.
+                final Pairs.PairKey key = ex.pairs().pairKeys().get(found.nr() - 1);
+                final String value = PairMap.lookup("$" + partsName(ex), key.key(), key.occurrence());
+                return ex.pairs().urlDecoded()
+                        ? XPathText.transformExpression(Pairs.URL_DECODE, value)
+                        : value;
+            }
             return XPathText.groupText("$" + partsName(ex), found.nr());
         }
         // The innermost held field the name is read through, of either kind: JSON held in an element of held XML is
@@ -2489,6 +2517,7 @@ public final class XsltGenerator {
                                           entry.transform()));
         final boolean usesJson = !m.jsonFields().isEmpty() || !m.xmlFields().isEmpty() || callsJson
                                  || !ownFunctions.isEmpty() || !keyedFunctions.isEmpty() || zoneFunctionWanted
+                                 || readsPairs()
                                  || dataFunctionWanted || module != null || fillsTemplates || namesMasks
                                  || watchesSourceTypes();     // the mcp prefix: its own functions
         final Map<String, String> bound = new LinkedHashMap<>();
@@ -3568,6 +3597,12 @@ public final class XsltGenerator {
                                                                               + nil() + ")");
             present.addElement(ns, "Data", "Name", "{$name}", "Value", "{$value[1]}");
             out.add(function);
+        }
+        if (readsPairs()) {
+            out.add(PairMap.function("mcp:" + pairsFunction, m.extract().stream()
+                    .filter(Extraction::isPairs)
+                    .map(ex -> ex.pairs().style())
+                    .toList()));
         }
         for (final Map.Entry<Shape, String> entry : keyedFunctions.entrySet()) {
             final Shape shape = entry.getKey();

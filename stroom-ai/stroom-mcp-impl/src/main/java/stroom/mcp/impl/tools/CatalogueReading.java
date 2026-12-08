@@ -615,14 +615,8 @@ class CatalogueReading {
     // A mapping the conditions are evaluated by: how the draft reads a record (its input, held fields, nil values
     // and extractions), its rules aside.
     private static TranslationMapping reading(final Map<String, Object> mapping) {
-        final List<Extraction> extractions = new ArrayList<>();
-        for (final Map<String, Object> entry : JsonValues.maps(mapping.get("extract"))) {
-            try {
-                extractions.add(Extraction.fromJson(entry));
-            } catch (final RuntimeException e) {
-                LOGGER.debug(() -> LogUtil.message("An extraction of the draft can't be read: {}", e.getMessage()));
-            }
-        }
+        final List<Extraction> extractions = Extraction.allOf(mapping, e -> LOGGER.debug(() -> LogUtil.message(
+                "An extraction of the draft can't be read: {}", e.getMessage())));
         final String input = NullSafe.nonBlankStringElse(ToolText.str(mapping.getOrDefault("input", "")),
                 "data_splitter");
         return CatalogueSample.reading(input, CatalogueEventTypesTool.text(mapping.get("record")),

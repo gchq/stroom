@@ -26,6 +26,8 @@ import stroom.ai.impl.tools.generation.DataNameJoin;
 import stroom.ai.impl.tools.generation.DataNames;
 import stroom.ai.impl.tools.generation.DataNaming;
 import stroom.ai.impl.tools.generation.FieldHomes;
+import stroom.ai.impl.tools.generation.KeyValuePairs;
+import stroom.ai.impl.tools.generation.PairMap;
 import stroom.ai.impl.tools.generation.PairScanner;
 import stroom.ai.impl.tools.generation.Pairs;
 import stroom.ai.impl.tools.generation.ZoneSource;
@@ -45,13 +47,9 @@ import stroom.ai.impl.tools.sample.TimePatterns;
 import stroom.ai.impl.tools.sample.ToolJson;
 import stroom.ai.impl.tools.sample.XmlFields;
 import stroom.ai.impl.tools.sample.XmlTree;
-import stroom.ai.impl.workspace.PatternTimeoutException;
 import stroom.ai.impl.workspace.SafePattern;
-import stroom.util.logging.LambdaLogger;
-import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Comparator;
@@ -85,8 +83,6 @@ import java.util.stream.Collectors;
 /// The draft is the mapping's JSON (maps and lists, as [stroom.ai.impl.tools.generation.TranslationMapping#parse]
 /// reads it), so it can be edited before it is validated.
 public final class DraftMapping {
-
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(DraftMapping.class);
 
     /// What a draft's EventSource/System/Name says until the user names the system.
     public static final String SYSTEM_NAME_PLACEHOLDER = "TODO system name";
@@ -231,11 +227,6 @@ public final class DraftMapping {
     private static final String TEXT_SUFFIX = ".text";
     // The most keys a text's pairs are drafted for.
     private static final int MAX_PAIR_KEYS = 60;
-    // The longest the checks of the keys' later times (uid_2, uid_3...) may take in all, for one draft's fields
-    // (seen 2026-12-08: a key given dozens of times whose later times can't be read took hours, each time's regex
-    // trying every way of choosing the times before it). Past it, the later times left are skipped and their keys
-    // said unread (decided by the user 2026-12-08).
-    private static final Duration LATER_TIMES_LIMIT = SafePattern.REGEX_TIME_LIMIT;
     // The most examples of a text's unread part given.
     private static final int LEFTOVER_SHOWN = 5;
     // The most characters of a message holding parts shown as its example.
@@ -274,6 +265,7 @@ public final class DraftMapping {
     private static final String ANY_OF = "any_of";
     private static final String NAMES = "names";
     private static final String EXTRACT = "extract";
+    private static final String PAIRS = "pairs";
     private static final String DATA_NAME = "data_name";
     private static final String GENERATOR = "EventSource/Generator";
     // Where a code naming the component that wrote the record belongs (decided by the user 2026-12-06): it says
@@ -860,28 +852,27 @@ public final class DraftMapping {
         }
     }
 
-    /// Fields whose values hold key/value pairs, read by the one pair reader ([PairScanner]): two or more pairs whose
-    /// shape says they are pairs ([PairScanner.Pair#strong]) in at least half of them, each key with an extract
-    /// entry, in order of first appearance. Keys seen once in five values or more are left out: in free text they
-    /// are words before a colon, not keys. Each name is the key as the text spells it (decided by the user
-    /// 2026-12-01: `SHA256`, not `sha256`; [Pairs#keyName]), unique among the fields. A key is read by the style
-    /// whose regex reads its values as the reader does in the most of them; a key none reads is said, not drafted. A
-    /// quoted value's own pairs are read where most values giving its key hold them (the format's nesting: auditd's
+    /// Fields whose values hold key/value pairs, found by the one pair reader ([PairScanner]): two or more pairs whose
+    /// shape says they are pairs ([PairScanner.Pair#strong]) in at least half of them, their keys read in one pass
+    /// by pairs entries ([PairMap], decided by the user 2026-12-08), in order of first appearance. Keys seen once in
+    /// five values or more are left out: in free text they are words before a colon, not keys. Each name is the key
+    /// as the text spells it (decided by the user 2026-12-01: `SHA256`, not `sha256`; [Pairs#keyName]), unique among
+    /// the fields. A key is read by the [PairMap#MIXED] pass where that reads its values as the scanner does in the
+    /// most of them, else by the pass of the style that does (an entry a style); pairs joined by `&` by their own
+    /// pass, so they are URL-decoded. A key no pass reads as the scanner does is said, not drafted. A quoted value's
+    /// own pairs are read where most values giving its key hold them (the format's nesting: auditd's
     /// `msg='op=login acct=alice res=success'`), not where a value's text happens to look like pairs (a mail's
     /// subject `ref=123 status=paid`). A key's later times are checked within one limit for all the fields; those
     /// left when it runs out are skipped and their keys said unread (decided by the user 2026-12-08).
     ///
     /// @param values Each field's values.
     /// @param skip   Fields not to read (JSON or XML held in text).
-    /// @return For each such field, its extract entries and what they leave unread.
-    /// @throws stroom.task.api.TaskTerminatedException if the call is stopped (the chat's Stop).
-    /// @throws stroom.ai.impl.workspace.ToolTimeoutException if the call's own time limit runs out.
-    public static Map<String, PairExtracts> pairExtracts(final Map<String, List<String>> values,
-                                                         final Set<String> skip) {
-        final Map<String, PairExtracts> out = new LinkedHashMap<>();
+    /// @return For each such field, its pairs entries and what they leave unread.
+    public static Map<String, PairEntries> pairEntries(final Map<String, List<String>> values,
+                                                       final Set<String> skip) {
+        final Map<String, PairEntries> out = new LinkedHashMap<>();
         final Set<String> used = new HashSet<>();
         values.keySet().forEach(name -> used.add(name.toLowerCase(Locale.ROOT)));
-        final long laterTimesUntil = System.nanoTime() + LATER_TIMES_LIMIT.toNanos();
         for (final Map.Entry<String, List<String>> entry : values.entrySet()) {
             final String field = entry.getKey();
             final List<String> vals = entry.getValue();
@@ -894,7 +885,7 @@ public final class DraftMapping {
             if (scans.stream().filter(scan -> scan.strongPairs() >= 2).count() * 2 < vals.size()) {
                 continue;
             }
-            final PairExtracts found = pairExtracts(field, vals, scans, used, laterTimesUntil);
+            final PairEntries found = pairEntries(field, vals, scans, used);
             if (found != null) {
                 out.put(field, found);
             }
@@ -902,19 +893,18 @@ public final class DraftMapping {
         return out;
     }
 
-    // A field's extract entries, a key each, and what they leave unread; null where no key is read. The keys' later
-    // times are checked until laterTimesUntil (System.nanoTime()).
-    private static PairExtracts pairExtracts(final String field,
-                                             final List<String> vals,
-                                             final List<PairScanner.Scan> scans,
-                                             final Set<String> used,
-                                             final long laterTimesUntil) {
+    // A field's pairs entries, an entry a style its keys are read in, and what they leave unread; null where no key
+    // is read.
+    private static PairEntries pairEntries(final String field,
+                                           final List<String> vals,
+                                           final List<PairScanner.Scan> scans,
+                                           final Set<String> used) {
         final Set<String> nested = nestedHolders(scans);
         // Each key's styles, counted once a value, and its value in each value giving it.
         final Map<String, Map<String, Integer>> styles = new LinkedHashMap<>();
         final Map<String, Map<Integer, String>> given = new LinkedHashMap<>();
         // Each key's values given a second or later time in one value: by the time, then the value's index.
-        final Map<String, Map<Integer, Map<Integer, String>>> againByKey = new LinkedHashMap<>();
+        final Map<String, Map<Integer, Map<Integer, String>>> again = new LinkedHashMap<>();
         for (int i = 0; i < scans.size(); i++) {
             final Map<String, Integer> seen = new HashMap<>();
             for (final PairScanner.Pair pair : scans.get(i).pairs()) {
@@ -923,7 +913,7 @@ public final class DraftMapping {
                 }
                 final int time = seen.merge(pair.key(), 1, Integer::sum);
                 if (time > 1) {
-                    againByKey.computeIfAbsent(pair.key(), k -> new TreeMap<>())
+                    again.computeIfAbsent(pair.key(), k -> new TreeMap<>())
                             .computeIfAbsent(time, k -> new LinkedHashMap<>()).put(i, pair.value());
                     continue;
                 }
@@ -931,11 +921,15 @@ public final class DraftMapping {
                 given.computeIfAbsent(pair.key(), k -> new LinkedHashMap<>()).put(i, pair.value());
             }
         }
-        final List<Map<String, Object>> extracts = new ArrayList<>();
+        final StyleReadings readings = new StyleReadings(vals);
+        // Each style's keys, as the entry lists them, and the names given those not named by default.
+        final Map<String, List<String>> keysByStyle = new LinkedHashMap<>();
+        final Map<String, Map<String, String>> namesByStyle = new LinkedHashMap<>();
+        final List<String> fields = new ArrayList<>();
         final Map<String, String> keys = new LinkedHashMap<>();
         final List<String> unread = new ArrayList<>();
         for (final Map.Entry<String, Map<String, Integer>> style : styles.entrySet()) {
-            if (extracts.size() >= MAX_PAIR_KEYS) {
+            if (fields.size() >= MAX_PAIR_KEYS) {
                 break;
             }
             final String key = style.getKey();
@@ -943,70 +937,57 @@ public final class DraftMapping {
             if (counted < 2 && vals.size() >= 5) {
                 continue;
             }
-            final String chosen = readingStyle(key, style.getValue(), vals, given.get(key));
+            final String chosen = readingStyle(key, style.getValue(), given.get(key), readings);
             if (chosen == null) {
                 unread.add(key);
                 continue;
             }
             final String name = unique(Pairs.keyName(key), used);
             keys.put(name, key);
-            extracts.add(dict(FIELD, field, "regex", Pairs.pairRegex(chosen, key), NAMES,
-                    new ArrayList<>(List.of(name))));
+            fields.add(name);
+            keysByStyle.computeIfAbsent(chosen, k -> new ArrayList<>()).add(key);
+            if (!name.equals(Pairs.keyName(key))) {
+                namesByStyle.computeIfAbsent(chosen, k -> new LinkedHashMap<>()).put(key, name);
+            }
             // A key given more than once in a value: each later time a field of its own, numbered (uid, uid_2;
-            // decided by the user 2026-12-02), its Data named by the key and the number.
-            for (final Map.Entry<Integer, Map<Integer, String>> again : againByKey.getOrDefault(key, Map.of())
-                    .entrySet()) {
-                final int time = again.getKey();
-                final Map<Integer, String> values = again.getValue();
-                if (values.size() < 2 && vals.size() >= 5 || extracts.size() >= MAX_PAIR_KEYS) {
-                    continue;
+            // decided by the user 2026-12-02), `key#n` in its entry (2026-12-08), its Data named by the key and the
+            // number.
+            again.getOrDefault(key, Map.of()).forEach((time, timed) -> {
+                if (timed.size() < 2 && vals.size() >= 5 || fields.size() >= MAX_PAIR_KEYS) {
+                    return;
                 }
-                final Long read = laterTimeRead(vals, values, chosen, key, time, laterTimesUntil);
-                if (read == null) {
-                    // Out of the checks' limit: this time and the key's later ones skipped, the key said unread.
-                    if (!unread.contains(key)) {
-                        unread.add(key);
-                    }
-                    break;
-                }
-                if (read * 2 <= values.size()) {
-                    continue;
+                final long read = timed.entrySet().stream()
+                        .filter(value -> value.getValue().equals(readings.value(chosen, value.getKey(), key, time)))
+                        .count();
+                if (read * 2 <= timed.size()) {
+                    return;
                 }
                 final String later = unique(Pairs.occurrenceName(key, time), used);
+                final String written = Pairs.writtenKey(key, time);
                 keys.put(later, key + "_" + time);
-                extracts.add(dict(FIELD, field, "regex", Pairs.occurrenceRegex(chosen, key, time), NAMES,
-                        new ArrayList<>(List.of(later))));
+                fields.add(later);
+                keysByStyle.get(chosen).add(written);
+                if (!later.equals(Pairs.occurrenceName(key, time))) {
+                    namesByStyle.computeIfAbsent(chosen, k -> new LinkedHashMap<>()).put(written, later);
+                }
+            });
+        }
+        if (keysByStyle.isEmpty()) {
+            return null;
+        }
+        final List<Map<String, Object>> entries = new ArrayList<>();
+        keysByStyle.forEach((style, listed) -> {
+            final Map<String, Object> entry = dict(FIELD, field);
+            if (!PairMap.MIXED.equals(style)) {
+                entry.put("style", style);
             }
-        }
-        if (extracts.isEmpty()) {
-            return null;
-        }
-        return unreadText(extracts, keys, unread, scans);
-    }
-
-    // How many of the values giving a key a later time its occurrence regex reads as the reader did; null where the
-    // checks' time (until, System.nanoTime()) runs out. Only the checks' own limit is taken so: the chat's Stop and
-    // the call's own time limit end the call.
-    private static Long laterTimeRead(final List<String> vals,
-                                      final Map<Integer, String> values,
-                                      final String style,
-                                      final String key,
-                                      final int time,
-                                      final long until) {
-        final long left = until - System.nanoTime();
-        if (left <= 0) {
-            return null;
-        }
-        try {
-            return SafePattern.limited(Duration.ofNanos(left), Pairs.occurrenceRegex(style, key, time),
-                    () -> values.entrySet().stream()
-                            .filter(value -> value.getValue().equals(PairScanner.regexValue(vals.get(value.getKey()),
-                                    style, key, time)))
-                            .count());
-        } catch (final PatternTimeoutException e) {
-            LOGGER.debug("Time {} of key {} not checked: out of time", time, key);
-            return null;
-        }
+            entry.put("keys", new ArrayList<>(listed));
+            if (namesByStyle.containsKey(style)) {
+                entry.put("names", new LinkedHashMap<>(namesByStyle.get(style)));
+            }
+            entries.add(entry);
+        });
+        return unreadText(entries, fields, keys, unread, scans);
     }
 
     // A field's name, numbered past those used (lower case), and then used.
@@ -1048,13 +1029,14 @@ public final class DraftMapping {
         return nested;
     }
 
-    // The style whose regex reads the key's value as the reader read it in the most values giving it (in the order
-    // the reader read them, then their kin: listed beside equals, a list's separator style, dashed beside
-    // dashed_quoted); null where none reads one.
+    // The style whose one-pass reading reads the key's value as the scanner read it in the most values giving it:
+    // the mixed pass where it reads as many as any (so a text's keys are one entry), pairs joined by '&' by their own
+    // (URL-decoded, decided 2026-12-03); else the styles the scanner read the key in, most first, then their kin
+    // (listed beside equals, dashed beside dashed_quoted). Null where none reads one.
     private static String readingStyle(final String key,
                                        final Map<String, Integer> counts,
-                                       final List<String> vals,
-                                       final Map<Integer, String> given) {
+                                       final Map<Integer, String> given,
+                                       final StyleReadings readings) {
         final List<String> candidates = new ArrayList<>(JsonValues.mostCommon(counts));
         for (final String style : List.copyOf(candidates)) {
             final List<String> kin = switch (style) {
@@ -1066,12 +1048,15 @@ public final class DraftMapping {
             };
             kin.stream().filter(other -> !candidates.contains(other)).forEach(candidates::add);
         }
+        if (!Pairs.JOINED.get('&').equals(candidates.getFirst())) {
+            candidates.addFirst(PairMap.MIXED);
+        }
         String best = null;
         int bestRead = 0;
         for (final String style : candidates) {
             int read = 0;
             for (final Map.Entry<Integer, String> value : given.entrySet()) {
-                if (value.getValue().equals(PairScanner.regexValue(vals.get(value.getKey()), style, key))) {
+                if (value.getValue().equals(readings.value(style, value.getKey(), key, 1))) {
                     read++;
                 }
             }
@@ -1086,12 +1071,13 @@ public final class DraftMapping {
         return best;
     }
 
-    // What the extracts leave unread in each value: the characters of the pairs whose key is read, as the regexes
-    // read them.
-    private static PairExtracts unreadText(final List<Map<String, Object>> extracts,
-                                           final Map<String, String> keys,
-                                           final List<String> unread,
-                                           final List<PairScanner.Scan> scans) {
+    // What the entries leave unread in each value: the characters of the pairs whose key is read, as the scanner
+    // reads them.
+    private static PairEntries unreadText(final List<Map<String, Object>> entries,
+                                          final List<String> fields,
+                                          final Map<String, String> keys,
+                                          final List<String> unread,
+                                          final List<PairScanner.Scan> scans) {
         final Set<String> read = new HashSet<>(keys.values());
         final List<String> leftover = new ArrayList<>();
         final Set<String> firstKeys = new LinkedHashSet<>();
@@ -1127,12 +1113,12 @@ public final class DraftMapping {
                 }
             }
         }
-        return new PairExtracts(extracts, coverage / scans.size(), leftover, leftIn, prose, proseFirst,
+        return new PairEntries(entries, fields, coverage / scans.size(), leftover, leftIn, prose, proseFirst,
                 List.copyOf(firstKeys), keys, unread);
     }
 
     // What a text's pairs leave unread, said for the model to read if it's wanted: nothing reads it otherwise.
-    private static String leftoverNote(final PairExtracts pairs) {
+    private static String leftoverNote(final PairEntries pairs) {
         final StringBuilder said = new StringBuilder();
         if (pairs.leftIn() > 0) {
             said.append("Its pairs leave text unread in ").append(pairs.leftIn()).append(pairs.leftIn() == 1
@@ -1190,6 +1176,54 @@ public final class DraftMapping {
                     record.put(((List<String>) ex.get(NAMES)).getFirst(), found[0]);
                 }
             }
+        }
+    }
+
+    /// Each record given the values the pairs entries read in it, as the XSLT reads them ([PairMap]): each field the
+    /// value its key is given its time, where it is not blank.
+    ///
+    /// @param records The records (changed in place).
+    /// @param entries Pairs entries (`field`, `style`, `keys`, `names`).
+    public static void withPairEntries(final List<Map<String, Object>> records,
+                                       final List<Map<String, Object>> entries) {
+        withPairEntries(records, entries, PairMatches.create());
+    }
+
+    /// [#withPairEntries(List, List)] with the readings a call has already made kept for it.
+    ///
+    /// @param records The records (changed in place).
+    /// @param entries Pairs entries (`field`, `style`, `keys`, `names`).
+    /// @param matches The call's matches.
+    public static void withPairEntries(final List<Map<String, Object>> records,
+                                       final List<Map<String, Object>> entries,
+                                       final PairMatches matches) {
+        withPairEntries(records, entries, matches, List.of());
+    }
+
+    // As withPairEntries(records, entries, matches), the fields put in each record in the order given (the order
+    // the text first gives their keys), then any others.
+    private static void withPairEntries(final List<Map<String, Object>> records,
+                                        final List<Map<String, Object>> entries,
+                                        final PairMatches matches,
+                                        final List<String> order) {
+        final List<KeyValuePairs> pairs = entries.stream().map(KeyValuePairs::fromJson).toList();
+        for (final Map<String, Object> record : records) {
+            final Map<String, String> found = new LinkedHashMap<>();
+            order.forEach(field -> found.put(field, null));
+            for (final KeyValuePairs entry : pairs) {
+                final Map<String, List<String>> read = matches.pairs(JsonValues.text(record.get(entry.field())),
+                        entry.style());
+                final List<String> fields = entry.fieldNames();
+                final List<Pairs.PairKey> keys = entry.pairKeys();
+                for (int i = 0; i < keys.size(); i++) {
+                    found.put(fields.get(i), PairMap.value(read, keys.get(i).key(), keys.get(i).occurrence()));
+                }
+            }
+            found.forEach((field, value) -> {
+                if (value != null && !ToolText.isBlank(value)) {
+                    record.put(field, value);
+                }
+            });
         }
     }
 
@@ -1378,9 +1412,10 @@ public final class DraftMapping {
 
     }
 
-    /// A text field's key/value pairs, as extract entries, and what they leave unread.
+    /// A text field's key/value pairs, as pairs entries, and what they leave unread.
     ///
-    /// @param extracts   The extract entries, one a key (`field`, `regex`, `names`).
+    /// @param entries    The pairs entries (`field`, `style`, `keys`, `names`), one a style.
+    /// @param fields     The fields they give, in order.
     /// @param coverage   The share of the values' text the pairs read (separators and brackets aside), on average:
     ///                   1 when they read it all.
     /// @param leftover   Examples of the text they leave unread, each once.
@@ -1388,19 +1423,37 @@ public final class DraftMapping {
     /// @param prose      Whether some of the text left is prose ([PairScanner.Scan#isProse]).
     /// @param proseFirst Whether prose comes before a value's first pair (or is all of a value).
     /// @param firstKeys  The keys of the values' first pairs.
-    /// @param keys       Each extracted name's key, as the text writes it.
-    /// @param unread     Keys the reader found that no style's regex reads as it does, or whose later times weren't
-    ///                   checked within their limit: the model's to read.
-    public record PairExtracts(List<Map<String, Object>> extracts,
-                               double coverage,
-                               List<String> leftover,
-                               int leftIn,
-                               boolean prose,
-                               boolean proseFirst,
-                               List<String> firstKeys,
-                               Map<String, String> keys,
-                               List<String> unread) {
+    /// @param keys       Each field's key, as the text writes it.
+    /// @param unread     Keys the scanner found that no pass reads as it does: the model's to read.
+    public record PairEntries(List<Map<String, Object>> entries,
+                              List<String> fields,
+                              double coverage,
+                              List<String> leftover,
+                              int leftIn,
+                              boolean prose,
+                              boolean proseFirst,
+                              List<String> firstKeys,
+                              Map<String, String> keys,
+                              List<String> unread) {
 
+    }
+
+    // A field's values read in one pass of each style asked for, each read once.
+    private static final class StyleReadings {
+
+        private final List<String> values;
+        private final Map<String, List<Map<String, List<String>>>> byStyle = new HashMap<>();
+
+        private StyleReadings(final List<String> values) {
+            this.values = values;
+        }
+
+        // The value the key is given the time asked for in the value at index, read in the style; null for none.
+        private String value(final String style, final int index, final String key, final int occurrence) {
+            final List<Map<String, List<String>>> read = byStyle.computeIfAbsent(style,
+                    ignored -> values.stream().map(value -> PairMap.read(value, style)).toList());
+            return PairMap.value(read.get(index), key, occurrence);
+        }
     }
 
     // One draft being made: the sample's records and what has been decided so far.
@@ -2420,36 +2473,35 @@ public final class DraftMapping {
                         : "are") + " the text the splitter's body reads into fields: its key/value pairs "
                           + "are fields already, so the text isn't read again or mapped.");
             }
-            final Map<String, PairExtracts> paired = pairExtracts(values, skipped);
+            final Map<String, PairEntries> paired = pairEntries(values, skipped);
             paired.forEach((field, pairs) -> {
-                final List<Map<String, Object>> extracts = new ArrayList<>(pairs.extracts());
-                withPairs(records, extracts, matches);
+                withPairEntries(records, pairs.entries(), matches, pairs.fields());
                 pairKeys.putAll(pairs.keys());
                 // The text itself is never written whole beside its parts (decided by the user 2026-12-01): only the
                 // prose before its pairs, a field of its own.
                 out.add(field);
-                final String prose = pairs.proseFirst() && extracts.stream().noneMatch(e -> Pairs.pairOf(
-                        (String) e.get("regex")).map(k -> k.style().startsWith(Pairs.DASHED)).orElse(false))
+                final String prose = pairs.proseFirst() && pairs.entries().stream().noneMatch(e -> e.get("style")
+                        instanceof final String style && style.startsWith(Pairs.DASHED))
                         ? field + TEXT_SUFFIX
                         : null;
+                ((List<Map<String, Object>>) mapping.computeIfAbsent(PAIRS, k -> new ArrayList<>()))
+                        .addAll(pairs.entries());
                 if (prose != null) {
                     final String regex = proseRegex(pairs.firstKeys());
                     final Map<String, Object> words = dict(FIELD, field, "regex", regex, "flags", "s", NAMES,
                             new ArrayList<>(List.of(prose)));
                     withPairs(records, List.of(words), matches);
-                    extracts.add(words);
+                    ((List<Map<String, Object>>) mapping.computeIfAbsent(EXTRACT, k -> new ArrayList<>()))
+                            .add(words);
                 }
-                ((List<Map<String, Object>>) mapping.computeIfAbsent(EXTRACT, k -> new ArrayList<>()))
-                        .addAll(extracts);
-                final List<Map<String, Object>> keyed = pairs.extracts();
-                final String shown = String.join(", ", keyed.stream().limit(6)
-                        .map(e -> "'" + ((List<String>) e.get(NAMES)).getFirst() + "'")
-                        .toList()) + (keyed.size() > 6
+                final String shown = String.join(", ", pairs.fields().stream().limit(6)
+                        .map(name -> "'" + name + "'")
+                        .toList()) + (pairs.fields().size() > 6
                         ? " ..."
                         : "");
-                notes.add("'" + field + "' holds key/value pairs: " + keyed.size() + " keys are fields of their "
-                          + "own through pairs (" + shown + "), each read as an extract entry would, named as the "
-                          + "text spells them. The text itself isn't mapped" + (prose == null
+                notes.add("'" + field + "' holds key/value pairs: " + pairs.fields().size() + " keys are fields of "
+                          + "their own through pairs (" + shown + "), read in one pass, named as the text spells "
+                          + "them. The text itself isn't mapped" + (prose == null
                         ? ""
                         : "; the words before its pairs are '" + prose + "'") + ". "
                           + leftoverNote(pairs)
@@ -3724,6 +3776,7 @@ public final class DraftMapping {
             }
             recordScoped(mapping, "common", enclosing);
             recordScoped(mapping, EXTRACT, enclosing);
+            recordScoped(mapping, PAIRS, enclosing);
             for (final Map<String, Object> rule : JsonValues.maps(mapping.get(EVENTS))) {
                 recordScoped(rule, FIELDS, enclosing);
                 recordScoped(rule, "when", enclosing);
