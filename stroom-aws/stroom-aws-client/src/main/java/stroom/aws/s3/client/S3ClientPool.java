@@ -55,8 +55,6 @@ public interface S3ClientPool {
     ///
     /// @param key The settings and, optionally, the resolved AWS identity.
     /// @return The pooled client.
-    /// @throws StaleAwsIdentityException If the identity's stored credential changed after it was
-    ///                                   resolved.
     PooledClient<S3Client> getPooledS3Client(S3ClientKey key);
 
     /// Gets a pooled [S3AsyncClient] for the settings and AWS identity in the key. The pooled
@@ -65,22 +63,16 @@ public interface S3ClientPool {
     ///
     /// @param key The settings and, optionally, the resolved AWS identity.
     /// @return The pooled client.
-    /// @throws StaleAwsIdentityException If the identity's stored credential changed after it was
-    ///                                   resolved.
     PooledClient<S3AsyncClient> getPooledS3AsyncClient(S3ClientKey key);
 
-    /// Removes every pooled client built from a stored credential. A client in use is closed once
-    /// its last user is done. From then on, a key whose identity was resolved before this call is
-    /// refused with [StaleAwsIdentityException], so its caller resolves the identity again and
-    /// uses the credential as it is now.
+    /// Removes every pooled client built from a stored credential, to free them once the
+    /// credential has changed or been deleted. A client in use is closed once its last user is
+    /// done. Nothing depends on this for using the right key: a key holds the access key it was
+    /// resolved with, so a changed key never shares a client with the old one. An operation still
+    /// running with the old key may build and pool a client for it again, which then expires.
     ///
     /// @param credentialUuid The UUID of the credential.
     void evictClientsUsingCredential(String credentialUuid);
-
-    /// @param key The settings and, optionally, the resolved AWS identity.
-    /// @return False if the key's stored credential changed after it was read, so borrowing a
-    ///         client for it would throw [StaleAwsIdentityException].
-    boolean isCurrent(S3ClientKey key);
 
     /// Does some work with a pooled [S3Client] that uses the credentials in the S3 client settings,
     /// returning it to the pool afterwards.

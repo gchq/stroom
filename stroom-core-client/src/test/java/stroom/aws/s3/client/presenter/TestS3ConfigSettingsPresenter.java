@@ -61,7 +61,6 @@ class TestS3ConfigSettingsPresenter {
     private ValueChangeHandler<String> editorChangeHandler;
     private FormatHandler formatHandler;
     private int changes;
-    private int rechecks;
     private S3ConfigSettingsPresenter presenter;
 
     @BeforeEach
@@ -82,13 +81,7 @@ class TestS3ConfigSettingsPresenter {
             return Mockito.mock(HandlerRegistration.class);
         });
         presenter = new S3ConfigSettingsPresenter(
-                Mockito.mock(EventBus.class), Mockito.mock(S3ConfigSettingsView.class), identity, editor) {
-            // The real one uses a GWT timer, which only works in a browser.
-            @Override
-            void scheduleRecheck() {
-                rechecks++;
-            }
-        };
+                Mockito.mock(EventBus.class), Mockito.mock(S3ConfigSettingsView.class), identity, editor);
         presenter.setChangeHandler(() -> changes++);
     }
 
@@ -157,7 +150,7 @@ class TestS3ConfigSettingsPresenter {
         editorChangeHandler.onValueChange(null);
 
         assertThat(changes).isEqualTo(2);
-        assertThat(rechecks).isEqualTo(2);
+        Mockito.verify(identity, Mockito.times(2)).scheduleRecheck();
         Mockito.verify(identity, Mockito.never()).recheck();
     }
 
@@ -170,6 +163,6 @@ class TestS3ConfigSettingsPresenter {
         identityChangeHandler.getValue().run();
 
         assertThat(changes).isEqualTo(2);
-        assertThat(rechecks).isZero();
+        Mockito.verify(identity, Mockito.never()).scheduleRecheck();
     }
 }

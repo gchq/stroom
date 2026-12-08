@@ -115,7 +115,7 @@ class TestS3ClientPoolImpl {
 
         pool.evictClientsUsingCredential("uuid-1");
 
-        // Resolved again, as a caller does when its key is refused.
+        // As the next operation resolves it.
         assertThat(clientFor(new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE")))).isNotSameAs(oneClient);
         assertThat(clientFor(other)).isSameAs(otherClient);
         // Closed, so it refuses work.
@@ -123,47 +123,32 @@ class TestS3ClientPoolImpl {
                 .isInstanceOf(IllegalStateException.class);
     }
 
-    /// A task holding an identity resolved before its credential changed must not build a client
-    /// from the old key: the pool refuses the key, so the task resolves the identity again.
+    /// An operation keeps the key it started with, so one already running when its credential
+    /// changes finishes on it: the pool still gives it a client.
     @Test
-    void keyResolvedBeforeItsCredentialChangedIsRefused() {
+    void keyHeldAcrossAnEvictionStillGetsAClient() {
         final S3ClientKey before = new S3ClientKey(CONFIG, credential("uuid-1", "AKIAOLD"));
-        final S3ClientKey otherCredential = new S3ClientKey(CONFIG, credential("uuid-2", "AKIATWO"));
-        final S3ClientKey inline = new S3ClientKey(CONFIG, null);
+        final S3Client beforeClient = clientFor(before);
 
         pool.evictClientsUsingCredential("uuid-1");
 
-        assertThatThrownBy(() -> pool.getPooledS3Client(before))
-                .isInstanceOf(StaleAwsIdentityException.class)
-                .hasMessageContaining("s3-key");
-        assertThatThrownBy(() -> pool.getPooledS3AsyncClient(before))
-                .isInstanceOf(StaleAwsIdentityException.class);
-        final S3ClientKey after = new S3ClientKey(CONFIG, credential("uuid-1", "AKIANEW"));
-        assertThat(clientFor(after)).isNotNull();
-        assertThat(clientFor(otherCredential)).isNotNull();
-        assertThat(clientFor(inline)).isNotNull();
+        final S3Client afterEviction = clientFor(before);
+        assertThat(afterEviction).isNotNull().isNotSameAs(beforeClient);
     }
 
-    /// A credential that changes while it is being read must not be missed: the key is out of date
-    /// from when the read began, however late the key itself is made.
+    /// A credential's key changed in place, even only its secret, is never served by a client
+    /// built from the old one, whether or not the change event arrives.
     @Test
-    void keyMadeAfterItsCredentialChangedMidReadIsRefused() {
-        final long readStarted = System.nanoTime();
-        pool.evictClientsUsingCredential("uuid-1");
-        final ResolvedAwsIdentity readDuringChange = new ResolvedAwsIdentity(
-                credential("uuid-1", "AKIAOLD").identity(),
-                new AwsKeySecret("AKIAOLD", "s3cret"),
+    void changedKeyGetsAClientOfItsOwn() {
+        final S3ClientKey before = new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE"));
+        final S3ClientKey newSecret = new S3ClientKey(CONFIG, new ResolvedAwsIdentity(
+                credential("uuid-1", "AKIAONE").identity(),
+                new AwsKeySecret("AKIAONE", "n3w-s3cret"),
                 "uuid-1",
                 "stroom-node1a",
-                "node1a",
-                readStarted);
-        final S3ClientKey key = new S3ClientKey(CONFIG, readDuringChange);
+                "node1a"));
 
-        assertThat(pool.isCurrent(key)).isFalse();
-        assertThatThrownBy(() -> pool.getPooledS3Client(key))
-                .isInstanceOf(StaleAwsIdentityException.class);
-        assertThat(pool.isCurrent(new S3ClientKey(CONFIG, credential("uuid-1", "AKIANEW")))).isTrue();
-        assertThat(pool.isCurrent(new S3ClientKey(CONFIG, null))).isTrue();
+        assertThat(clientFor(newSecret)).isNotSameAs(clientFor(before));
     }
 
     @Test
@@ -207,14 +192,11 @@ class TestS3ClientPoolImpl {
                 borrowers[b] = CompletableFuture.runAsync(() -> {
                     await(start);
                     for (int i = 0; i < 200; i++) {
-                        // Resolved afresh each time, as a key made before an eviction is refused.
                         final S3ClientKey key = new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE"));
                         try (final PooledClient<S3Client> pooled = pool.getPooledS3Client(key)) {
                             // A closed client throws here.
                             pooled.getClient().serviceClientConfiguration();
                             assertThat(pooled.getClient().utilities()).isNotNull();
-                        } catch (final StaleAwsIdentityException e) {
-                            // Evicted after the key was made: refused, never given a closed client.
                         }
                     }
                 }, executor);
@@ -228,13 +210,14 @@ class TestS3ClientPoolImpl {
     }
 
     @Test
-    void keyEqualityIgnoresTheSecretButNotTheAccessKey() {
+    void keysAreEqualOnlyForTheSameStoredKey() {
         final S3ClientKey key = new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE"));
 
         assertThat(key).isEqualTo(new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE")));
         assertThat(key).hasSameHashCodeAs(new S3ClientKey(CONFIG, credential("uuid-1", "AKIAONE")));
         assertThat(key).isNotEqualTo(new S3ClientKey(CONFIG, credential("uuid-1", "AKIATWO")));
         assertThat(key).isNotEqualTo(new S3ClientKey(CONFIG, null));
+        assertThat(key.toString()).doesNotContain("s3cret");
         assertThat(key.usesCredential("uuid-1")).isTrue();
         assertThat(key.usesCredential("uuid-2")).isFalse();
         assertThat(new S3ClientKey(CONFIG, null).usesCredential("uuid-1")).isFalse();

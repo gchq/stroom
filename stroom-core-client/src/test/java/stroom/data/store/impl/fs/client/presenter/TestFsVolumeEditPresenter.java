@@ -70,7 +70,6 @@ class TestFsVolumeEditPresenter {
     private EditorPresenter editor;
     private ValueChangeHandler<String> editorChangeHandler;
     private ValueChangeHandler<FsVolumeType> volumeTypeChangeHandler;
-    private int rechecks;
     private FsVolumeEditPresenter presenter;
 
     @BeforeEach
@@ -101,13 +100,7 @@ class TestFsVolumeEditPresenter {
             return Mockito.mock(HandlerRegistration.class);
         });
         presenter = new FsVolumeEditPresenter(
-                Mockito.mock(EventBus.class), view, editor, identity, Mockito.mock(RestFactory.class)) {
-            // The real one uses a GWT timer, which only works in a browser.
-            @Override
-            void scheduleRecheck() {
-                rechecks++;
-            }
-        };
+                Mockito.mock(EventBus.class), view, editor, identity, Mockito.mock(RestFactory.class));
     }
 
     @AfterEach
@@ -208,10 +201,22 @@ class TestFsVolumeEditPresenter {
 
     @Test
     void editingTheSettingsChecksTheIdentityAgain() {
+        Mockito.when(volumeType.getValue()).thenReturn(FsVolumeType.S3_V1);
+
         editorChangeHandler.onValueChange(null);
         editorChangeHandler.onValueChange(null);
 
-        assertThat(rechecks).isEqualTo(2);
+        Mockito.verify(identity, Mockito.times(2)).scheduleRecheck();
         Mockito.verify(identity, Mockito.never()).recheck();
+    }
+
+    /// Only S3 volumes have an identity to check.
+    @Test
+    void editingTheSettingsOfAStandardVolumeChecksNothing() {
+        Mockito.when(volumeType.getValue()).thenReturn(FsVolumeType.STANDARD);
+
+        editorChangeHandler.onValueChange(null);
+
+        Mockito.verify(identity, Mockito.never()).scheduleRecheck();
     }
 }

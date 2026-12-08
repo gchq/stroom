@@ -26,7 +26,6 @@ import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.aws.common.shared.AwsProfileCredentials;
 import stroom.aws.s3.client.S3ClientKey;
-import stroom.aws.s3.client.StaleAwsIdentityException;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.credentials.shared.AwsKeySecret;
@@ -175,59 +174,33 @@ class TestS3Appender {
         Mockito.verifyNoInteractions(managerFactory, resolver);
     }
 
-    /// A credential changed while the task runs: the pool refuses the identity resolved before, so
-    /// the appender resolves it again and uploads with the credential as it is now.
+    /// The identity is resolved once, when the task starts, and every file the task writes uses
+    /// it, so a credential changed meanwhile applies from the next task.
     @Test
-    void credentialChangedDuringProcessingIsResolvedAgain() throws IOException {
-        final ResolvedAwsIdentity before = resolved("AKIA-OLD");
-        final ResolvedAwsIdentity after = resolved("AKIA-NEW");
-        Mockito.when(resolver.resolveAsCurrentUserForNode(CREDENTIAL, AwsCaller.S3)).thenReturn(before, after);
-        final S3Manager stale = manager();
-        final S3Manager current = manager();
-        Mockito.when(managerFactory.createS3Manager(CONFIG, before)).thenReturn(stale);
-        Mockito.when(managerFactory.createS3Manager(CONFIG, after)).thenReturn(current);
-        Mockito.doThrow(new RuntimeException("Upload failed",
-                        new StaleAwsIdentityException(new S3ClientKey(CONFIG, before))))
-                .when(stale)
-                .upload(any(), any(), any(), Mockito.<AttributeMap>any(), any(), any(), anyBoolean());
+    void identityIsResolvedOncePerTask() throws IOException {
+        final ResolvedAwsIdentity resolved = resolved("AKIA-ONE");
+        Mockito.when(resolver.resolveAsCurrentUserForNode(CREDENTIAL, AwsCaller.S3)).thenReturn(resolved);
+        final S3Manager manager = manager();
+        Mockito.when(managerFactory.createS3Manager(CONFIG, resolved)).thenReturn(manager);
         final S3Appender appender = startWith(new S3ClientSettings(CONFIG, CREDENTIAL));
 
         appender.createOutput().close();
+        appender.createOutput().close();
 
-        Mockito.verify(current).upload(any(), any(), any(), Mockito.<AttributeMap>any(), any(), any(), anyBoolean());
-        Mockito.verify(resolver, Mockito.times(2)).resolveAsCurrentUserForNode(CREDENTIAL, AwsCaller.S3);
-    }
-
-    /// A credential deleted, or no longer usable by the run-as user, while the task runs fails the
-    /// task rather than going on with the old key.
-    @Test
-    void credentialRemovedDuringProcessingFailsTheTask() throws IOException {
-        final ResolvedAwsIdentity before = resolved("AKIA-OLD");
-        Mockito.when(resolver.resolveAsCurrentUserForNode(CREDENTIAL, AwsCaller.S3))
-                .thenReturn(before)
-                .thenThrow(new PermissionException(null, "Unable to use credential 's3-key'."));
-        final S3Manager stale = manager();
-        Mockito.when(managerFactory.createS3Manager(CONFIG, before)).thenReturn(stale);
-        Mockito.doThrow(new StaleAwsIdentityException(new S3ClientKey(CONFIG, before)))
-                .when(stale)
+        Mockito.verify(manager, Mockito.times(2))
                 .upload(any(), any(), any(), Mockito.<AttributeMap>any(), any(), any(), anyBoolean());
-        final S3Appender appender = startWith(new S3ClientSettings(CONFIG, CREDENTIAL));
-        final Output output = appender.createOutput();
-
-        assertThatThrownBy(output::close)
-                .isInstanceOf(ProcessException.class)
-                .hasMessageContaining("Unable to use credential 's3-key'");
-        Mockito.verify(stale).upload(any(), any(), any(), Mockito.<AttributeMap>any(), any(), any(), anyBoolean());
+        Mockito.verify(resolver).resolveAsCurrentUserForNode(CREDENTIAL, AwsCaller.S3);
     }
 
-    /// Other upload failures are not retried.
+    /// An upload that fails, for example because AWS has revoked the key, fails the task, which is
+    /// then retried as any failed task is.
     @Test
-    void otherUploadFailuresAreNotRetried() throws IOException {
-        final ResolvedAwsIdentity before = resolved("AKIA-OLD");
-        Mockito.when(resolver.resolveAsCurrentUserForNode(CREDENTIAL, AwsCaller.S3)).thenReturn(before);
+    void uploadFailureFailsTheTask() throws IOException {
+        final ResolvedAwsIdentity resolved = resolved("AKIA-OLD");
+        Mockito.when(resolver.resolveAsCurrentUserForNode(CREDENTIAL, AwsCaller.S3)).thenReturn(resolved);
         final S3Manager manager = manager();
-        Mockito.when(managerFactory.createS3Manager(CONFIG, before)).thenReturn(manager);
-        Mockito.doThrow(new RuntimeException("Bucket gone"))
+        Mockito.when(managerFactory.createS3Manager(CONFIG, resolved)).thenReturn(manager);
+        Mockito.doThrow(new RuntimeException("Access denied"))
                 .when(manager)
                 .upload(any(), any(), any(), Mockito.<AttributeMap>any(), any(), any(), anyBoolean());
         final S3Appender appender = startWith(new S3ClientSettings(CONFIG, CREDENTIAL));
@@ -235,7 +208,8 @@ class TestS3Appender {
 
         assertThatThrownBy(output::close)
                 .isInstanceOf(ProcessException.class)
-                .hasMessageContaining("Bucket gone");
+                .hasMessageContaining("Access denied");
+        Mockito.verify(manager).upload(any(), any(), any(), Mockito.<AttributeMap>any(), any(), any(), anyBoolean());
         Mockito.verify(resolver).resolveAsCurrentUserForNode(CREDENTIAL, AwsCaller.S3);
     }
 

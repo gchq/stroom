@@ -16,6 +16,7 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.aws.common.CloseableAwsCredentialsProvider;
 import stroom.aws.common.ResolvedAwsIdentity;
 import stroom.aws.common.shared.AwsIdentity;
@@ -52,8 +53,8 @@ class TestAthenaClientFactoryImpl {
     void storedKeyWithASessionTokenIsUsed() {
         final AwsKeySecret key = new AwsKeySecret("ASIAEXAMPLE", "s3cret", "tok3n");
 
-        try (final CloseableAthenaClient athenaClient = new AthenaClientFactoryImpl().create(connection(
-                AwsTestIdentities.credential("athena-key"), key))) {
+        try (final AwsClientWithCredentials<AthenaClient> athenaClient = new AthenaClientFactoryImpl().create(
+                connection(AwsTestIdentities.credential("athena-key"), key))) {
 
             assertThat(athenaClient.client().serviceClientConfiguration().region().id()).isEqualTo("eu-west-2");
             final AwsSessionCredentials credentials = (AwsSessionCredentials) athenaClient.client()
@@ -82,29 +83,6 @@ class TestAthenaClientFactoryImpl {
     }
 
     @Test
-    void closingClosesTheCredentialsToo() {
-        final boolean[] closed = new boolean[1];
-        final AthenaClient client = Mockito.mock(AthenaClient.class);
-        final CloseableAthenaClient athenaClient = new CloseableAthenaClient(client, () -> closed[0] = true);
-
-        athenaClient.close();
-
-        Mockito.verify(client).close();
-        assertThat(closed[0]).isTrue();
-    }
-
-    @Test
-    void credentialsAreClosedEvenIfTheClientFailsToClose() {
-        final boolean[] closed = new boolean[1];
-        final AthenaClient client = Mockito.mock(AthenaClient.class);
-        Mockito.doThrow(new IllegalStateException("boom")).when(client).close();
-        final CloseableAthenaClient athenaClient = new CloseableAthenaClient(client, () -> closed[0] = true);
-
-        assertThatThrownBy(athenaClient::close).hasMessage("boom");
-        assertThat(closed[0]).isTrue();
-    }
-
-    @Test
     void credentialsAreClosedIfTheClientCannotBeBuilt() {
         // A region the SDK cannot parse fails after the credentials provider is made.
         final RecordingProvider provider = new RecordingProvider();
@@ -115,7 +93,7 @@ class TestAthenaClientFactoryImpl {
     }
 
     private static void assertProvider(final AwsIdentity identity, final Class<?> type) {
-        try (final CloseableAthenaClient athenaClient = new AthenaClientFactoryImpl().create(
+        try (final AwsClientWithCredentials<AthenaClient> athenaClient = new AthenaClientFactoryImpl().create(
                 connection(identity, null))) {
             assertThat(athenaClient.credentials())
                     .isInstanceOf(CloseableAwsCredentialsProvider.class);

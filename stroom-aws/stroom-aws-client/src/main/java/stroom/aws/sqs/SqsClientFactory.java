@@ -17,6 +17,7 @@
 package stroom.aws.sqs;
 
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.aws.common.AwsCredentialsProviderFactory;
 import stroom.aws.common.CloseableAwsCredentialsProvider;
 import stroom.util.http.HttpClientConfiguration;
@@ -63,12 +64,13 @@ public class SqsClientFactory {
     ///
     /// @param sqsConfig The SQS configuration.
     /// @return The client with its credentials provider, which the caller must close.
-    public CloseableSqsClient createSqsClient(final SqsConfig sqsConfig) {
+    public AwsClientWithCredentials<SqsClient> createSqsClient(final SqsConfig sqsConfig) {
         Objects.requireNonNull(sqsConfig);
 
         final CloseableAwsCredentialsProvider awsCredentialsProvider = createCredentialsProvider(sqsConfig);
         try {
-            return new CloseableSqsClient(createSqsClient(sqsConfig, awsCredentialsProvider), awsCredentialsProvider);
+            return new AwsClientWithCredentials<>(
+                    createSqsClient(sqsConfig, awsCredentialsProvider), awsCredentialsProvider);
         } catch (final RuntimeException e) {
             awsCredentialsProvider.close();
             throw e;

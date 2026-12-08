@@ -14,26 +14,26 @@
  * limitations under the License.
  */
 
-package stroom.dataconnection.impl;
+package stroom.aws.common;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
-import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.services.sqs.SqsClient;
 
 import java.io.IOException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class TestCloseableAthenaClient {
+class TestAwsClientWithCredentials {
 
-    private final AthenaClient client = Mockito.mock(AthenaClient.class);
+    private final SqsClient client = Mockito.mock(SqsClient.class);
     private final AutoCloseable credentials = Mockito.mock(AutoCloseable.class);
 
     @Test
     void closesTheClientThenItsCredentials() throws Exception {
-        new CloseableAthenaClient(client, credentials).close();
+        new AwsClientWithCredentials<>(client, credentials).close();
 
         final InOrder inOrder = Mockito.inOrder(client, credentials);
         inOrder.verify(client).close();
@@ -45,7 +45,7 @@ class TestCloseableAthenaClient {
         final IllegalStateException clientError = new IllegalStateException("client");
         Mockito.doThrow(clientError).when(client).close();
 
-        assertThatThrownBy(() -> new CloseableAthenaClient(client, credentials).close())
+        assertThatThrownBy(() -> new AwsClientWithCredentials<>(client, credentials).close())
                 .isSameAs(clientError);
 
         Mockito.verify(credentials).close();
@@ -56,7 +56,7 @@ class TestCloseableAthenaClient {
         final IOException credentialsError = new IOException("credentials");
         Mockito.doThrow(credentialsError).when(credentials).close();
 
-        assertThatThrownBy(() -> new CloseableAthenaClient(client, credentials).close())
+        assertThatThrownBy(() -> new AwsClientWithCredentials<>(client, credentials).close())
                 .isInstanceOf(RuntimeException.class)
                 .hasCause(credentialsError);
     }
@@ -68,16 +68,16 @@ class TestCloseableAthenaClient {
         Mockito.doThrow(clientError).when(client).close();
         Mockito.doThrow(credentialsError).when(credentials).close();
 
-        assertThatThrownBy(() -> new CloseableAthenaClient(client, credentials).close())
+        assertThatThrownBy(() -> new AwsClientWithCredentials<>(client, credentials).close())
                 .isSameAs(clientError);
         assertThat(clientError.getSuppressed()).containsExactly(credentialsError);
     }
 
     @Test
     void nullsAreRefused() {
-        assertThatThrownBy(() -> new CloseableAthenaClient(null, credentials))
+        assertThatThrownBy(() -> new AwsClientWithCredentials<SqsClient>(null, credentials))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> new CloseableAthenaClient(client, null))
+        assertThatThrownBy(() -> new AwsClientWithCredentials<>(client, null))
                 .isInstanceOf(NullPointerException.class);
     }
 }

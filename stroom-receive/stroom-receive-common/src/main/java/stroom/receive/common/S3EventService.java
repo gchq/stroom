@@ -17,6 +17,7 @@
 package stroom.receive.common;
 
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.aws.s3.client.S3ClientHelper;
 import stroom.aws.s3.client.S3ClientHelper.S3ObjectInfo;
 import stroom.aws.s3.client.S3ClientKey;
@@ -25,7 +26,6 @@ import stroom.aws.s3.client.S3ClientPool;
 import stroom.aws.s3.client.S3MetaKeysMapper;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3Location;
-import stroom.aws.sqs.CloseableSqsClient;
 import stroom.aws.sqs.SqsClientFactory;
 import stroom.aws.sqs.SqsConfig;
 import stroom.meta.api.AttributeMap;
@@ -680,7 +680,8 @@ public class S3EventService {
     private void createClient(final S3EventConfig newS3EventConfig) {
         try {
             lastClientCreationAttempt = Instant.now();
-            final CloseableSqsClient sqsClient = sqsClientFactory.createSqsClient(newS3EventConfig.getSqs());
+            final AwsClientWithCredentials<SqsClient> sqsClient =
+                    sqsClientFactory.createSqsClient(newS3EventConfig.getSqs());
             sqsClientState = new ClientState(sqsClient, newS3EventConfig);
             LOGGER.debug(() -> LogUtil.message("getClients() - sqsClientState: {}",
                     sqsClientState));
@@ -770,7 +771,7 @@ public class S3EventService {
     // --------------------------------------------------------------------------------
 
 
-    private record ClientState(CloseableSqsClient sqsClient, S3EventConfig config) {
+    private record ClientState(AwsClientWithCredentials<SqsClient> sqsClient, S3EventConfig config) {
 
         private ClientState {
             Objects.requireNonNull(sqsClient);

@@ -16,6 +16,7 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.aws.common.AwsIdentityErrors;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.DataConnectionDoc;
@@ -138,7 +139,7 @@ class AthenaConnector implements Connector {
     @Override
     public DataConnectionTestResponse testConnection(final DataConnectionDoc doc) throws Exception {
         final ResolvedAthenaConnection connection = connectionResolver.resolve(doc.getAthena());
-        try (final CloseableAthenaClient athenaClient = clientFactory.create(connection)) {
+        try (final AwsClientWithCredentials<AthenaClient> athenaClient = clientFactory.create(connection)) {
             final AthenaClient client = athenaClient.client();
             final WorkGroup workGroup = client.getWorkGroup(builder -> builder
                     .workGroup(connection.workGroup())).workGroup();

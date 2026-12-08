@@ -60,43 +60,35 @@ class TestS3ClientHelper {
         assertThat(keys).isEmpty();
     }
 
-    /// A stream being written keeps its helper, so a credential changed meanwhile must reach it.
+    /// A stream keeps its key to the end, so a credential changed meanwhile applies to the next one.
     @Test
-    void keyIsMadeAgainOnceWhenItsCredentialChanges() {
+    void keyIsMadeOnlyOnce() {
         final Deque<S3ClientKey> keys = new ArrayDeque<>(List.of(OLD_KEY, NEW_KEY));
         final S3ClientHelper helper = new S3ClientHelper(CONFIG, keys::pop, pool);
         givenAClientFor(OLD_KEY, 5L);
-        assertThat(helper.getFileSize("my-bucket", "a")).isEqualTo(5L);
-
-        Mockito.when(pool.getPooledS3Client(OLD_KEY)).thenThrow(new StaleAwsIdentityException(OLD_KEY));
         givenAClientFor(NEW_KEY, 7L);
 
-        assertThat(helper.getFileSize("my-bucket", "a")).isEqualTo(7L);
-        assertThat(helper.getFileSize("my-bucket", "b")).isEqualTo(7L);
-        assertThat(keys).isEmpty();
-        Mockito.verify(pool, Mockito.times(2)).getPooledS3Client(OLD_KEY);
+        assertThat(helper.getFileSize("my-bucket", "a")).isEqualTo(5L);
+        assertThat(helper.getFileSize("my-bucket", "b")).isEqualTo(5L);
+        assertThat(keys).containsExactly(NEW_KEY);
+        Mockito.verify(pool, Mockito.never()).getPooledS3Client(NEW_KEY);
     }
 
+    /// A volume refused by the rules is tried again at its next AWS call, rather than failing for
+    /// good on the first.
     @Test
-    void keyMadeAgainThatIsStillStaleIsNotRetriedForever() {
-        final Supplier<S3ClientKey> keySource = () -> OLD_KEY;
-        final S3ClientHelper helper = new S3ClientHelper(CONFIG, keySource, pool);
-        Mockito.when(pool.getPooledS3Client(OLD_KEY)).thenThrow(new StaleAwsIdentityException(OLD_KEY));
+    void keyThatCannotBeMadeIsTriedAgain() {
+        final Deque<Supplier<S3ClientKey>> attempts = new ArrayDeque<>(List.of(
+                () -> {
+                    throw new IllegalStateException("Refused");
+                },
+                () -> OLD_KEY));
+        final S3ClientHelper helper = new S3ClientHelper(CONFIG, () -> attempts.pop().get(), pool);
+        givenAClientFor(OLD_KEY, 5L);
 
         assertThatThrownBy(() -> helper.getFileSize("my-bucket", "a"))
-                .isInstanceOf(StaleAwsIdentityException.class);
-        Mockito.verify(pool, Mockito.times(2)).getPooledS3Client(OLD_KEY);
-    }
-
-    @Test
-    void fixedKeyIsNotMadeAgain() {
-        final S3ClientHelper helper = new S3ClientHelper(OLD_KEY, pool);
-        Mockito.when(pool.getPooledS3Client(OLD_KEY)).thenThrow(new StaleAwsIdentityException(OLD_KEY));
-
-        assertThatThrownBy(() -> helper.getFileSize("my-bucket", "a"))
-                .isInstanceOf(StaleAwsIdentityException.class)
-                .hasMessageContaining("old-key");
-        Mockito.verify(pool, Mockito.times(1)).getPooledS3Client(OLD_KEY);
+                .hasMessage("Refused");
+        assertThat(helper.getFileSize("my-bucket", "a")).isEqualTo(5L);
     }
 
     @SuppressWarnings("unchecked")

@@ -100,6 +100,21 @@ class TestDataConnectionSettingsPresenter {
 
         assertThat(DataConnectionSettingsPresenter.writeJdbc(view, null, null)).isNull();
         assertThat(DataConnectionSettingsPresenter.writeAthena(view, null, null)).isNull();
+        // What the identity part writes for a document with none.
+        assertThat(DataConnectionSettingsPresenter.writeAthena(view, AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .build(), null)).isNull();
+    }
+
+    /// A new Athena document saves the identity it shows, so a query is refused with the screen's
+    /// message rather than for having no identity.
+    @Test
+    void testNewAthenaDocumentSavesTheIdentityItShows() {
+        Mockito.when(view.getSourceType()).thenReturn(DataConnectionType.ATHENA);
+        showJdbcAndAthenaDefaults();
+        final AwsIdentity shown = AwsIdentity.builder().source(AwsIdentitySource.CREDENTIAL).build();
+
+        assertThat(DataConnectionSettingsPresenter.writeAthena(view, shown, null).getIdentity()).isEqualTo(shown);
     }
 
     @Test

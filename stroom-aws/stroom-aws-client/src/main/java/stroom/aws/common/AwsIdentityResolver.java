@@ -30,6 +30,10 @@ import stroom.util.shared.UserRef;
 
 import jakarta.inject.Inject;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 
 /// Turns an [AwsIdentity] into a [ResolvedAwsIdentity]: checks it against the rules, looks up its
@@ -134,12 +138,23 @@ public class AwsIdentityResolver {
         if (cleaned.equals(original) && sessionName.length() <= MAX_SESSION_NAME_LENGTH) {
             return sessionName;
         }
-        final String suffix = "-" + AwsHashes.sha256Hex(original).substring(0, HASH_LENGTH);
+        final String suffix = "-" + sha256Hex(original).substring(0, HASH_LENGTH);
         final int maxLength = MAX_SESSION_NAME_LENGTH - suffix.length();
         return (sessionName.length() > maxLength
                 ? sessionName.substring(0, maxLength)
                 : sessionName)
                + suffix;
+    }
+
+    private static String sha256Hex(final String text) {
+        try {
+            final byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (final NoSuchAlgorithmException e) {
+            // Every Java platform must have SHA-256.
+            throw new IllegalStateException(e);
+        }
     }
 
     private String nodeSessionName() {
@@ -156,13 +171,10 @@ public class AwsIdentityResolver {
         }
         final AwsIdentity cleaned = AwsIdentityRules.clean(identity);
         if (cleaned.getSource() == AwsIdentitySource.CREDENTIAL) {
-            // Taken before the read, so a change to the credential while it is read makes the
-            // identity out of date rather than being missed.
-            final long lookedUpNanos = System.nanoTime();
             final StoredSecret storedSecret = credentialLookUp.lookUp(cleaned.getCredentialName());
             final AwsKeySecret awsKey = awsKeyOf(cleaned.getCredentialName(), storedSecret);
             return new ResolvedAwsIdentity(
-                    cleaned, awsKey, storedSecret.uuid(), sessionName, nodeInfo.getThisNodeName(), lookedUpNanos);
+                    cleaned, awsKey, storedSecret.uuid(), sessionName, nodeInfo.getThisNodeName());
         }
         return new ResolvedAwsIdentity(cleaned, null, null, sessionName, nodeInfo.getThisNodeName());
     }

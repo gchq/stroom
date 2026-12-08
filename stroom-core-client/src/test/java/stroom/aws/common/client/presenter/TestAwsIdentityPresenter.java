@@ -147,20 +147,6 @@ class TestAwsIdentityPresenter {
     }
 
     @Test
-    void documentWithoutAnIdentityKeepsNoneUntilOneIsEntered() {
-        // New documents show Stored credential with none chosen; reading and writing changes nothing.
-        final AwsIdentity untouched = AwsIdentityPresenter.build(AwsIdentitySource.CREDENTIAL, null, null, null, null);
-        final AwsIdentity picked = AwsIdentityPresenter.build(
-                AwsIdentitySource.CREDENTIAL, "athena-key", null, null, null);
-
-        assertThat(AwsIdentityPresenter.toSave(null, untouched)).isNull();
-        assertThat(AwsIdentityPresenter.toSave(null, picked)).isEqualTo(picked);
-        assertThat(AwsIdentityPresenter.toSave(picked, untouched))
-                .as("a credential the user removed stays removed")
-                .isEqualTo(untouched);
-    }
-
-    @Test
     void warningJoinsTheProblems() {
         assertThat(AwsIdentityPresenter.warning(new AwsIdentityCheck(true, List.of(), List.of("One.", "Two."))))
                 .isEqualTo("One. Two.");
@@ -297,12 +283,16 @@ class TestAwsIdentityPresenter {
                     .build());
         }
 
+        /// A new Athena document saves what it shows, Stored credential with none chosen, so a
+        /// query is refused with the same message as the screen shows.
         @Test
-        void documentWithoutAnIdentityKeepsNone() {
+        void documentWithoutAnIdentitySavesWhatItShows() {
             presenter.read(null);
 
             assertThat(sourceBox.getValue()).isEqualTo(AwsIdentityChoice.CREDENTIAL);
-            assertThat(presenter.write()).isNull();
+            assertThat(presenter.write()).isEqualTo(AwsIdentity.builder()
+                    .source(AwsIdentitySource.CREDENTIAL)
+                    .build());
             assertThat(pending.getFirst().request().getIdentity()).isEqualTo(AwsIdentity.builder()
                     .source(AwsIdentitySource.CREDENTIAL)
                     .build());

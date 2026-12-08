@@ -41,9 +41,7 @@ import software.amazon.awssdk.services.s3.crt.S3CrtRetryConfiguration;
 
 import java.net.URI;
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Singleton
 public class S3ClientPoolImpl implements S3ClientPool {
@@ -61,10 +59,6 @@ public class S3ClientPoolImpl implements S3ClientPool {
 
     private final LoadingStroomCache<S3ClientKey, PooledClientImpl<S3Client>> syncCache;
     private final LoadingStroomCache<S3ClientKey, PooledClientImpl<S3AsyncClient>> asyncCache;
-    // When each stored credential was last changed or deleted, as System.nanoTime(), so a key
-    // resolved before then is refused rather than used to build a client with the old key. One
-    // entry per credential ever changed while this node runs.
-    private final Map<String, Long> credentialChangedNanos = new ConcurrentHashMap<>();
 
     @Inject
     public S3ClientPoolImpl(final CacheManager cacheManager) {
@@ -114,56 +108,19 @@ public class S3ClientPoolImpl implements S3ClientPool {
 
     @Override
     public PooledClient<S3Client> getPooledS3Client(final S3ClientKey key) {
-        return borrowCurrent(syncCache, key);
+        return borrow(syncCache, key);
     }
 
     @Override
     public PooledClient<S3AsyncClient> getPooledS3AsyncClient(final S3ClientKey key) {
-        return borrowCurrent(asyncCache, key);
+        return borrow(asyncCache, key);
     }
 
     @Override
     public void evictClientsUsingCredential(final String credentialUuid) {
         LOGGER.debug("evictClientsUsingCredential() - credentialUuid: {}", credentialUuid);
-        // Recorded first, so a borrow that starts after the clients are evicted is refused.
-        credentialChangedNanos.put(credentialUuid, System.nanoTime());
         syncCache.invalidateEntries((key, pooledClient) -> key.usesCredential(credentialUuid));
         asyncCache.invalidateEntries((key, pooledClient) -> key.usesCredential(credentialUuid));
-    }
-
-    // Borrows a client, unless the key's credential changed after the key was made. Checked again
-    // after borrowing, as the credential may change while the client is built.
-    private <T extends AutoCloseable> PooledClient<T> borrowCurrent(
-            final LoadingStroomCache<S3ClientKey, PooledClientImpl<T>> cache,
-            final S3ClientKey key) {
-        throwIfStale(key);
-        final PooledClient<T> pooledClient = borrow(cache, key);
-        try {
-            throwIfStale(key);
-        } catch (final StaleAwsIdentityException e) {
-            pooledClient.close();
-            // Built from the old key, so no current key should use it.
-            cache.invalidate(key);
-            throw e;
-        }
-        return pooledClient;
-    }
-
-    @Override
-    public boolean isCurrent(final S3ClientKey key) {
-        final String credentialUuid = key.getCredentialUuid();
-        if (credentialUuid == null) {
-            return true;
-        }
-        final Long changedNanos = credentialChangedNanos.get(credentialUuid);
-        return changedNanos == null || !key.madeAtOrBefore(changedNanos);
-    }
-
-    private void throwIfStale(final S3ClientKey key) {
-        if (!isCurrent(key)) {
-            LOGGER.debug("throwIfStale() - credential changed after it was read, key: {}", key);
-            throw new StaleAwsIdentityException(key);
-        }
     }
 
     private static <T extends AutoCloseable> PooledClient<T> borrow(

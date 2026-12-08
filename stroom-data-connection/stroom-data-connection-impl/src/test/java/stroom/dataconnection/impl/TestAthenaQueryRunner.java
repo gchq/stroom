@@ -16,6 +16,7 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.aws.common.AwsIdentityException;
 import stroom.aws.common.ResolvedAwsIdentity;
 import stroom.credentials.api.StoredSecrets;
@@ -89,7 +90,7 @@ class TestAthenaQueryRunner {
         final AthenaConnectionResolver resolver = new AthenaConnectionResolver(
                 () -> config,
                 () -> AwsTestIdentities.allowingDefault(Mockito.mock(StoredSecrets.class)));
-        runner = new AthenaQueryRunner(resolver, connection -> new CloseableAthenaClient(client, () -> {
+        runner = new AthenaQueryRunner(resolver, connection -> new AwsClientWithCredentials<>(client, () -> {
         }), () -> config, millis -> {
             sleeps.add(millis);
             if (interruptSleep) {

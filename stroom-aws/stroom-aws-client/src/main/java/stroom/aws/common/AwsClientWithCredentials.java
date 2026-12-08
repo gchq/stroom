@@ -14,22 +14,24 @@
  * limitations under the License.
  */
 
-package stroom.dataconnection.impl;
+package stroom.aws.common;
 
-import software.amazon.awssdk.services.athena.AthenaClient;
+import software.amazon.awssdk.utils.SdkAutoCloseable;
 
 import java.util.Objects;
 
-/// An Athena client with the credentials provider it was built with, which the AWS SDK client does
-/// not close itself. Closing this closes both.
+/// An AWS SDK client with the credentials provider it was built with, which the client does not
+/// close itself. Closing this closes both.
 ///
-/// @param client      The Athena client.
+/// @param client      The AWS SDK client.
 /// @param credentials The client's credentials provider, such as one holding an STS client.
-public record CloseableAthenaClient(AthenaClient client, AutoCloseable credentials) implements AutoCloseable {
+/// @param <T>         The type of the client.
+public record AwsClientWithCredentials<T extends SdkAutoCloseable>(T client, AutoCloseable credentials)
+        implements AutoCloseable {
 
-    /// @param client      The Athena client.
+    /// @param client      The AWS SDK client.
     /// @param credentials The client's credentials provider, such as one holding an STS client.
-    public CloseableAthenaClient {
+    public AwsClientWithCredentials {
         Objects.requireNonNull(client);
         Objects.requireNonNull(credentials);
     }
@@ -57,7 +59,7 @@ public record CloseableAthenaClient(AthenaClient client, AutoCloseable credentia
         } catch (final RuntimeException e) {
             throw e;
         } catch (final Exception e) {
-            throw new RuntimeException("Error closing Athena client credentials: " + e.getMessage(), e);
+            throw new RuntimeException("Error closing AWS client credentials: " + e.getMessage(), e);
         }
     }
 }

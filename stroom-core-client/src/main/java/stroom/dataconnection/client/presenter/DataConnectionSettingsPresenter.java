@@ -20,6 +20,7 @@ import stroom.alert.client.event.AlertEvent;
 import stroom.aws.common.client.presenter.AwsIdentityPresenter;
 import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.core.client.LocationManager;
 import stroom.credentials.client.presenter.CredentialChoice;
 import stroom.credentials.client.presenter.CredentialClient;
@@ -313,8 +314,12 @@ public class DataConnectionSettingsPresenter
                 // No limit stays unset, so a document without one keeps the same JSON.
                 .maxDataScannedMb(keepUnset(previous.getMaxDataScannedMb(), view.getAthenaMaxDataScannedMb(), 0))
                 .build();
+        // The identity part shows a document with none as Stored credential with none chosen.
+        final AthenaConnectionSettings nothingEntered = AthenaConnectionSettings.builder()
+                .identity(AwsIdentity.builder().source(AwsIdentitySource.CREDENTIAL).build())
+                .build();
         return stored == null
-               && written.equals(AthenaConnectionSettings.builder().build())
+               && (written.equals(nothingEntered) || written.equals(AthenaConnectionSettings.builder().build()))
                && view.getSourceType() != DataConnectionType.ATHENA
                 ? null
                 : written;

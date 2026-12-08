@@ -495,7 +495,8 @@ public class CredentialsService implements StoredSecrets {
     /// Tells every node that a credential has changed or been deleted, so anything built from its
     /// secret, such as a cached AWS client, can be dropped. Fired only once the change is stored.
     /// A delete is sent as an UPDATE too, so the explorer tree, which hears every DELETE but holds
-    /// no credentials, is not rebuilt.
+    /// no credentials, is not rebuilt. A credential's UPDATE event therefore means "changed or
+    /// deleted".
     ///
     /// @param docRef    The credential as it is now, or as it was if deleted.
     /// @param oldDocRef The credential as it was before an update to its settings, or `null`.

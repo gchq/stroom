@@ -23,7 +23,6 @@ import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.editor.client.presenter.EditorPresenter;
 import stroom.util.shared.NullSafe;
 
-import com.google.gwt.user.client.Timer;
 import com.google.inject.Inject;
 import com.google.web.bindery.event.shared.EventBus;
 import com.gwtplatform.mvp.client.MyPresenterWidget;
@@ -36,12 +35,8 @@ import java.util.Objects;
 /// the other S3 client settings.
 public class S3ConfigSettingsPresenter extends MyPresenterWidget<S3ConfigSettingsView> {
 
-    // How long typing in the editor must pause before the identity is checked again.
-    private static final int RECHECK_DELAY_MS = 500;
-
     private final AwsIdentityPresenter identityPresenter;
     private final EditorPresenter editorPresenter;
-    private final Timer recheckTimer;
     private Runnable changeHandler = () -> {
     };
 
@@ -63,32 +58,14 @@ public class S3ConfigSettingsPresenter extends MyPresenterWidget<S3ConfigSetting
         identityPresenter.setS3ClientConfigJsonSupplier(editorPresenter::getText);
         identityPresenter.setChangeHandler(() -> changeHandler.run());
         editorPresenter.setMode(AceEditorMode.PROPERTIES);
-        recheckTimer = new Timer() {
-            @Override
-            public void run() {
-                identityPresenter.recheck();
-            }
-        };
 
         view.setIdentityView(identityPresenter.getView());
         view.setEditorView(editorPresenter.getView());
         registerHandler(editorPresenter.addValueChangeHandler(event -> {
             changeHandler.run();
-            scheduleRecheck();
+            identityPresenter.scheduleRecheck();
         }));
         registerHandler(editorPresenter.addFormatHandler(event -> changeHandler.run()));
-    }
-
-    /// Checks the identity again once typing in the editor pauses, as the check covers the
-    /// settings. Each call puts the check off again.
-    void scheduleRecheck() {
-        recheckTimer.schedule(RECHECK_DELAY_MS);
-    }
-
-    @Override
-    protected void onUnbind() {
-        recheckTimer.cancel();
-        super.onUnbind();
     }
 
     /// @param changeHandler Called whenever the user changes the identity or the settings.

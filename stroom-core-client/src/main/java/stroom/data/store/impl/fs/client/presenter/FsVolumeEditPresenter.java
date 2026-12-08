@@ -38,7 +38,6 @@ import stroom.widget.popup.client.presenter.PopupSize;
 import stroom.widget.popup.client.presenter.PopupType;
 
 import com.google.gwt.core.client.GWT;
-import com.google.gwt.user.client.Timer;
 import com.google.gwt.user.client.ui.Focus;
 import com.google.gwt.user.client.ui.HasText;
 import com.google.inject.Inject;
@@ -57,13 +56,10 @@ public class FsVolumeEditPresenter
         extends MyPresenterWidget<FsVolumeEditView> {
 
     private static final FsVolumeResource FS_VOLUME_RESOURCE = GWT.create(FsVolumeResource.class);
-    // How long typing in the S3 settings must pause before the AWS identity is checked again.
-    private static final int RECHECK_DELAY_MS = 500;
 
     private final EditorPresenter editorPresenter;
     private final AwsIdentityPresenter identityPresenter;
     private final RestFactory restFactory;
-    private final Timer recheckTimer;
     // The identity the volume was read with, put in the identity part the first time it shows.
     private AwsIdentity identityToShow;
     private boolean identityShown;
@@ -86,28 +82,13 @@ public class FsVolumeEditPresenter
         // The check covers the S3 settings too, such as the older inline credentials and the endpoint.
         identityPresenter.setS3ClientConfigJsonSupplier(editorPresenter::getText);
         view.setIdentityView(identityPresenter.getView());
-        recheckTimer = new Timer() {
-            @Override
-            public void run() {
-                identityPresenter.recheck();
+        registerHandler(editorPresenter.addValueChangeHandler(event -> {
+            // The check covers the settings, but only S3 volumes have an identity to check.
+            if (isS3(getView().getVolumeType().getValue())) {
+                identityPresenter.scheduleRecheck();
             }
-        };
-        registerHandler(editorPresenter.addValueChangeHandler(event -> scheduleRecheck()));
+        }));
         registerHandler(view.getVolumeType().addValueChangeHandler(event -> showIdentity()));
-    }
-
-    /// Checks the AWS identity again once typing in the S3 settings pauses, as the check covers
-    /// the settings. Each call puts the check off again.
-    void scheduleRecheck() {
-        if (isS3(getView().getVolumeType().getValue())) {
-            recheckTimer.schedule(RECHECK_DELAY_MS);
-        }
-    }
-
-    @Override
-    protected void onUnbind() {
-        recheckTimer.cancel();
-        super.onUnbind();
     }
 
     // Only S3 volumes have an AWS identity. Showing it checks it, as the settings may have been

@@ -30,15 +30,14 @@ import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
 
-/// Closes pooled S3 clients built from a stored credential when it is changed or deleted, on every
-/// node (a delete is sent as an UPDATE, but DELETE is handled too). It also makes the pool refuse
-/// identities resolved before the change, so a running task resolves its identity again and uses
-/// the credential as it is now, or is refused.
+/// Frees pooled S3 clients built from a stored credential when it is changed or deleted, on every
+/// node. A credential's UPDATE event means "changed or deleted", as a delete is sent as an UPDATE;
+/// DELETE is handled too.
 ///
-/// A task that starts later never gets a client built from an old access key anyway, as the pool's
-/// key holds a hash of the access key. A node that misses the event, for example as it was down,
-/// frees the old clients when they expire from the pool, but a task already running there goes on
-/// with the old key until it ends.
+/// Nothing depends on this for correctness. An operation resolves its identity once and keeps it to
+/// its end, so a change applies from the next operation, which never gets a client built from an
+/// old key, as the pool's key holds the access key itself. A client still in use is closed when its
+/// last user returns it. A node that misses the event frees the old clients when they expire.
 @Singleton
 @EntityEventHandler(type = Credential.TYPE, action = {EntityAction.UPDATE, EntityAction.DELETE})
 class S3ClientCredentialEventHandler implements EntityEvent.Handler {

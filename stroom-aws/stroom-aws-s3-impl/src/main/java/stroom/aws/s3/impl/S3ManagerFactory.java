@@ -78,8 +78,8 @@ public class S3ManagerFactory {
         return new S3Manager(key.getConfig(), s3ClientHelper, templateCache, contextVariableResolver);
     }
 
-    /// Makes an S3 manager whose AWS identity is resolved at its first AWS call, and again if the
-    /// identity's stored credential changes while the manager is in use.
+    /// Makes an S3 manager whose AWS identity is resolved once, at its first AWS call, and used for
+    /// the rest of the manager's life.
     ///
     /// @param s3ClientConfig The S3 client settings.
     /// @param keySource      Makes the client key from the settings, resolving the identity.

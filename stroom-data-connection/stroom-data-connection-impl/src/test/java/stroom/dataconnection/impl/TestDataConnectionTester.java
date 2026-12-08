@@ -16,6 +16,7 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.credentials.api.StoredSecrets;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.DataColumn;
@@ -91,7 +92,7 @@ class TestDataConnectionTester {
                 () -> securityContext,
                 new Connectors(
                         new JdbcConnector(null, resolver, driverLoader, fieldCache),
-                        new AthenaConnector(null, athenaResolver, connection -> new CloseableAthenaClient(
+                        new AthenaConnector(null, athenaResolver, connection -> new AwsClientWithCredentials<>(
                                 athenaClient, () -> {
                         }), fieldCache),
                         new CsvConnector(null, () -> config),

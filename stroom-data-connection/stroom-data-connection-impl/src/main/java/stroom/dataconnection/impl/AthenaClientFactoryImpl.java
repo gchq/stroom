@@ -16,6 +16,7 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.aws.common.AwsCredentialsProviderFactory;
 
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
@@ -29,7 +30,7 @@ import software.amazon.awssdk.services.athena.AthenaClient;
 class AthenaClientFactoryImpl implements AthenaClientFactory {
 
     @Override
-    public CloseableAthenaClient create(final ResolvedAthenaConnection connection) {
+    public AwsClientWithCredentials<AthenaClient> create(final ResolvedAthenaConnection connection) {
         // Each client serves one query or test, so a role's session is not renewed in the background.
         return build(connection.region(), AwsCredentialsProviderFactory.create(
                 connection.identity(),
@@ -44,7 +45,7 @@ class AthenaClientFactoryImpl implements AthenaClientFactory {
     /// @param credentialsProvider The credentials provider, which the returned client owns.
     /// @param <P>                 The provider's type.
     /// @return A client, with its credentials provider, that the caller must close.
-    static <P extends AwsCredentialsProvider & AutoCloseable> CloseableAthenaClient build(
+    static <P extends AwsCredentialsProvider & AutoCloseable> AwsClientWithCredentials<AthenaClient> build(
             final String region,
             final P credentialsProvider) {
         try {
@@ -54,7 +55,7 @@ class AthenaClientFactoryImpl implements AthenaClientFactory {
                     // Several HTTP clients are on Stroom's class path, so name the one to use.
                     .httpClientBuilder(Apache5HttpClient.builder())
                     .build();
-            return new CloseableAthenaClient(client, credentialsProvider);
+            return new AwsClientWithCredentials<>(client, credentialsProvider);
         } catch (final RuntimeException e) {
             try {
                 credentialsProvider.close();

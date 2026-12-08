@@ -16,13 +16,13 @@
 
 package stroom.dataconnection;
 
+import stroom.aws.common.AwsClientWithCredentials;
 import stroom.aws.common.ResolvedAwsIdentity;
 import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.credentials.impl.CredentialsService;
 import stroom.credentials.shared.AwsKeySecret;
 import stroom.dataconnection.impl.AthenaClientFactory;
-import stroom.dataconnection.impl.CloseableAthenaClient;
 import stroom.dataconnection.impl.DataConnectionConfig;
 import stroom.dataconnection.impl.DataConnectionSearchProvider;
 import stroom.dataconnection.impl.DataConnectionStore;
@@ -59,6 +59,7 @@ import stroom.util.shared.Severity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.athena.AthenaClient;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -489,7 +490,7 @@ class TestDataConnectionIntegration extends AbstractCoreIntegrationTest {
                         "stroom-test",
                         "node1a"));
 
-        try (final CloseableAthenaClient athenaClient = athenaClientFactory.create(connection)) {
+        try (final AwsClientWithCredentials<AthenaClient> athenaClient = athenaClientFactory.create(connection)) {
             assertThat(athenaClient.client().serviceClientConfiguration().region().id()).isEqualTo("eu-west-2");
         }
     }

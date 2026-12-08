@@ -33,6 +33,7 @@ import stroom.item.client.SelectionBox;
 import stroom.util.shared.NullSafe;
 
 import com.google.gwt.core.client.GWT;
+import com.google.gwt.user.client.Timer;
 import com.google.inject.Inject;
 import com.google.web.bindery.event.shared.EventBus;
 import com.gwtplatform.mvp.client.HasUiHandlers;
@@ -57,12 +58,19 @@ public class AwsIdentityPresenter
         implements AwsIdentityUiHandlers {
 
     private static final AwsResource AWS_RESOURCE = GWT.create(AwsResource.class);
+    // How long typing in the S3 client settings must pause before the identity is checked again.
+    private static final int RECHECK_DELAY_MS = 500;
 
     private final RestFactory restFactory;
     private final CredentialChoice credentialChoice = new CredentialChoice();
+    private final Timer recheckTimer = new Timer() {
+        @Override
+        public void run() {
+            check();
+        }
+    };
 
     private AwsCaller caller = AwsCaller.ATHENA;
-    private AwsIdentity stored;
     private AwsIdentityCheck check;
     // Counts checks, so a reply that arrives after a later check was sent is ignored.
     private int checkCount;
@@ -132,6 +140,18 @@ public class AwsIdentityPresenter
         check();
     }
 
+    /// Checks the identity again once typing in the S3 client settings beside it pauses. Each call
+    /// puts the check off again.
+    public void scheduleRecheck() {
+        recheckTimer.schedule(RECHECK_DELAY_MS);
+    }
+
+    @Override
+    protected void onUnbind() {
+        recheckTimer.cancel();
+        super.onUnbind();
+    }
+
     /// @param changeHandler Called whenever the user changes the identity.
     public void setChangeHandler(final Runnable changeHandler) {
         this.changeHandler = Objects.requireNonNull(changeHandler);
@@ -142,7 +162,6 @@ public class AwsIdentityPresenter
     ///
     /// @param identity The document's identity, or `null` for none.
     public void read(final AwsIdentity identity) {
-        stored = identity;
         final AwsIdentitySource source = NullSafe.get(identity, AwsIdentity::getSource);
         final AwsIdentityChoice choice;
         if (source != null) {
@@ -165,19 +184,16 @@ public class AwsIdentityPresenter
         check();
     }
 
-    /// Builds the identity to save. Fields hidden for the chosen source are left out. With S3
-    /// client settings, choosing to use them saves no identity. Otherwise a document that had no
-    /// identity keeps none while the user has entered nothing, so reading a document and writing
-    /// it back changes nothing.
+    /// Builds the identity to save, as shown: fields hidden for the chosen source are left out. A
+    /// document that had no identity shows Stored credential with none chosen, and saves that, so
+    /// its queries are refused with the same message as the screen shows. With S3 client settings,
+    /// choosing to use them saves no identity.
     ///
     /// @return The identity to save, or `null` for none.
     public AwsIdentity write() {
-        if (hasS3Settings()) {
-            return getView().getSourceBox().getValue() == AwsIdentityChoice.S3_SETTINGS
-                    ? null
-                    : entered();
-        }
-        return toSave(stored, entered());
+        return hasS3Settings() && getView().getSourceBox().getValue() == AwsIdentityChoice.S3_SETTINGS
+                ? null
+                : entered();
     }
 
     /// @param readOnly Whether the fields may be changed. The warning shows either way.
@@ -422,20 +438,6 @@ public class AwsIdentityPresenter
                         ? null
                         : trimToNull(externalId))
                 .build();
-    }
-
-    /// The identity to save. A document that had none keeps none while nothing is entered.
-    ///
-    /// @param stored  The document's identity, or `null` for none.
-    /// @param entered The identity as entered.
-    /// @return The identity to save, or `null` for none.
-    static AwsIdentity toSave(final AwsIdentity stored, final AwsIdentity entered) {
-        final AwsIdentity untouched = AwsIdentity.builder()
-                .source(AwsIdentitySource.CREDENTIAL)
-                .build();
-        return stored == null && untouched.equals(entered)
-                ? null
-                : entered;
     }
 
     /// The warning for a check: its problems, or `null` if there are none.
