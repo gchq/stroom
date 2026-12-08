@@ -136,52 +136,6 @@ class TestMetaValueDaoImpl {
         assertThat(metaService.find(criteria).size()).isEqualTo(1);
     }
 
-    @Test
-    void testDeleteOld() {
-        final Meta meta = metaService.create(createProperties("FEED1"));
-
-        metaService.addAttributes(meta, createAttributes());
-
-        ExpressionOperator expression = ExpressionOperator.builder()
-                .addIdTerm(MetaFields.ID, Condition.EQUALS, meta.getId())
-                .addDateTerm(MetaFields.CREATE_TIME,
-                        Condition.EQUALS,
-                        DateUtil.createNormalDateTimeString(meta.getCreateMs()))
-                .build();
-        FindMetaCriteria criteria = new FindMetaCriteria(expression);
-        assertThat(metaService.find(criteria).size()).isEqualTo(1);
-
-        expression = ExpressionOperator.builder()
-                .addIdTerm(MetaFields.ID, Condition.EQUALS, meta.getId())
-                .addDateTerm(MetaFields.CREATE_TIME, Condition.EQUALS, DateUtil.createNormalDateTimeString(0L))
-                .build();
-        criteria = new FindMetaCriteria(expression);
-        assertThat(metaService.find(criteria).size()).isEqualTo(0);
-
-        expression = ExpressionOperator.builder()
-                .addIdTerm(MetaFields.ID, Condition.EQUALS, meta.getId())
-                .addIdTerm(MetaFields.FILE_SIZE, Condition.GREATER_THAN, 0)
-                .build();
-        criteria = new FindMetaCriteria(expression);
-        assertThat(metaService.find(criteria).size()).isEqualTo(1);
-
-        expression = ExpressionOperator.builder()
-                .addIdTerm(MetaFields.ID, Condition.EQUALS, meta.getId())
-                .addTerm(MetaFields.FILE_SIZE.getFldName(), Condition.BETWEEN, "0,1000000")
-                .build();
-        criteria = new FindMetaCriteria(expression);
-        assertThat(metaService.find(criteria).size()).isEqualTo(1);
-
-        metaValueDao.deleteOldValues();
-
-        expression = ExpressionOperator.builder()
-                .addIdTerm(MetaFields.ID, Condition.EQUALS, meta.getId())
-                .addTerm(MetaFields.FILE_SIZE.getFldName(), Condition.BETWEEN, "0,1000000")
-                .build();
-        criteria = new FindMetaCriteria(expression);
-        assertThat(metaService.find(criteria).size()).isEqualTo(0);
-    }
-
     private MetaProperties createProperties(final String feedName) {
         return MetaProperties.builder()
                 .createMs(1000L)

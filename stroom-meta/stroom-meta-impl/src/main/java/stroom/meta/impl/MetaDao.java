@@ -21,6 +21,7 @@ import stroom.data.retention.shared.DataRetentionDeleteSummary;
 import stroom.data.retention.shared.DataRetentionRules;
 import stroom.data.retention.shared.FindDataRetentionImpactCriteria;
 import stroom.entity.shared.ExpressionCriteria;
+import stroom.meta.api.AttributeMap;
 import stroom.meta.api.EffectiveMetaDataCriteria;
 import stroom.meta.api.EffectiveMetaSet;
 import stroom.meta.api.MetaProperties;
@@ -37,6 +38,7 @@ import stroom.util.time.TimePeriod;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -66,6 +68,23 @@ public interface MetaDao {
     Meta create(MetaProperties metaProperties, Status status);
 
     void search(ExpressionCriteria criteria, FieldIndex fieldIndex, ValuesConsumer consumer);
+
+    /// Sets the stream attribute columns of one meta record from the supplied attributes.
+    ///
+    /// Only the attributes in `MetaFields.getExtendedFields()` are stored. An attribute with any other name, or
+    /// with a value that is not a whole number, is ignored. Columns with no matching attribute are left as they
+    /// are.
+    ///
+    /// @param metaId     The id of the meta record to update.
+    /// @param attributes The attributes to take the values from.
+    void updateAttributes(long metaId, AttributeMap attributes);
+
+    /// Gets the stream attributes held for each of the supplied meta records.
+    ///
+    /// @param metaIds The ids of the meta records to get attributes for.
+    /// @return The attributes, keyed by meta id, then by attribute name. Attributes with no value are left out,
+    /// as are meta records with no attribute values.
+    Map<Long, Map<String, String>> getAttributes(Collection<Long> metaIds);
 
     int count(FindMetaCriteria criteria);
 

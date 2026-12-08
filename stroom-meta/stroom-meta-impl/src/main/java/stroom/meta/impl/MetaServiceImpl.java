@@ -98,7 +98,6 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
 
     private final MetaDao metaDao;
     private final MetaFeedDao metaFeedDao;
-    private final MetaValueDao metaValueDao;
     private final MetaRetentionTrackerDao metaRetentionTrackerDao;
     private final Provider<MetaServiceConfig> metaServiceConfigProvider;
     private final DocFinder docFinder;
@@ -114,7 +113,6 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
     @Inject
     MetaServiceImpl(final MetaDao metaDao,
                     final MetaFeedDao metaFeedDao,
-                    final MetaValueDao metaValueDao,
                     final MetaRetentionTrackerDao metaRetentionTrackerDao,
                     final Provider<MetaServiceConfig> metaServiceConfigProvider,
                     final DocFinder docFinder,
@@ -128,7 +126,6 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
                     final Provider<Executor> executorProvider) {
         this.metaDao = metaDao;
         this.metaFeedDao = metaFeedDao;
-        this.metaValueDao = metaValueDao;
         this.metaRetentionTrackerDao = metaRetentionTrackerDao;
         this.metaServiceConfigProvider = metaServiceConfigProvider;
         this.docFinder = docFinder;
@@ -275,7 +272,7 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
     @Override
     public AttributeMap getAttributes(final Meta meta) {
         Objects.requireNonNull(meta);
-        final Map<Long, Map<String, String>> map = metaValueDao.getAttributes(List.of(meta));
+        final Map<Long, Map<String, String>> map = metaDao.getAttributes(List.of(meta.getId()));
         return NullSafe.getOrElseGet(
                 map,
                 aMap -> aMap.get(meta.getId()),
@@ -285,7 +282,7 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
 
     @Override
     public void addAttributes(final Meta meta, final AttributeMap attributes) {
-        metaValueDao.addAttributes(meta, attributes);
+        metaDao.updateAttributes(meta.getId(), attributes);
     }
 
     @Override
@@ -605,7 +602,9 @@ public class MetaServiceImpl implements MetaService, StreamFeedProvider, Searcha
                     }
 
                     LOGGER.debug("Loading attribute map from DB");
-                    final Map<Long, Map<String, String>> attributeMap = metaValueDao.getAttributes(metaList);
+                    final Map<Long, Map<String, String>> attributeMap = metaDao.getAttributes(metaList.stream()
+                            .map(Meta::getId)
+                            .toList());
                     final List<MetaRow> metaRowList = new ArrayList<>(metaList.size());
                     for (final Meta meta : metaList) {
                         final Map<String, String> attributes = attributeMap.getOrDefault(
