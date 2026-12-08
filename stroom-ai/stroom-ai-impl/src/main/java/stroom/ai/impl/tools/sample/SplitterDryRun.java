@@ -143,6 +143,8 @@ public final class SplitterDryRun {
     private static final int FORMAT_PROBE_RECORDS = 50;
     // White space between key=value pairs: any.
     private static final String WHITE_SPACE = "\\s";
+    // Spaces and tabs, taken whole.
+    private static final String SPACES = "[ \\t]*+";
     private static final Pattern WORD_CHARACTER = Pattern.compile("\\w");
     /// The variant of a header line giving the date of the lines after it.
     public static final String HEADER_VARIANT = "header";
@@ -210,8 +212,8 @@ public final class SplitterDryRun {
             // A quoted value may hold the quote escaped (msg="said \"hi\""): kept as written.
             final String q = ToolText.escape(spec.quote());
             final String quoted = ToolText.escapedRun(spec.quote());
-            return List.of(lead(spec) + "(" + key + ")" + s + q + "?((?<=" + q + ")" + quoted + "(?=" + q + ")|(?<!"
-                           + q + ")" + unquotedValue(d, d + q, s) + ")" + q + "?");
+            return List.of(lead(spec) + "(" + key + ")" + s + padBeforeQuote(spec) + q + "?((?<=" + q + ")" + quoted
+                           + "(?=" + q + ")|(?<!" + q + ")" + unquotedValue(d, d + q, s) + ")" + q + "?");
         }
         return List.of(lead(spec) + "(" + key + ")" + s + "(" + unquotedValue(d, d, s) + ")");
     }
@@ -226,6 +228,19 @@ public final class SplitterDryRun {
         }
         return "(?:[^" + notIn + "]*+(?<=[,;])\\s++(?![^" + notIn + separator + "]*+" + separator + ")(?=[^"
                + notIn + "]))*+[^" + notIn + "]*+";
+    }
+
+    // White space a key=value pair may have between its separator and a quote (`msg = "x"`, `msg = 'x'`, decided
+    // by the user 2026-12-08): spaces and tabs, which Data Splitter trims from a value anyway, but not the
+    // delimiter's own (a tab between tab-delimited pairs, `a=<tab>b=2`, is an empty a), and none where the delimiter
+    // is white space. Taken whole: a quote or the value follows, neither a space.
+    private static String padBeforeQuote(final SplitterSpec spec) {
+        if (TAB.equals(spec.delimiter())) {
+            return " *+";
+        }
+        return ToolText.isBlank(spec.delimiter())
+                ? ""
+                : SPACES;
     }
 
     // A key_value spec's delimiter as a regex, and as a character class's content. A delimiter with white space
@@ -315,7 +330,9 @@ public final class SplitterDryRun {
             return "[^" + ToolText.escape(spec.pairSeparator()) + delimiterIn(spec) + "]+";
         }
         final String after = ToolText.escape(ToolText.strip(spec.delimiter())) + "\\s{0,9}";
-        return "(?:(?<=" + after + ")\\w[\\w .-]*|(?<!" + after + ")\\w[\\w.-]*)";
+        // A key not after the delimiter (a line's first, or after words) one word, then any spaces before the
+        // separator (`Device IP Address = x`), taken whole: the separator follows them, never a space.
+        return "(?:(?<=" + after + ")\\w[\\w .-]*|(?<!" + after + ")\\w[\\w.-]*" + SPACES + ")";
     }
 
     /// The delimiter between key=value pairs: ", ", "; " or "|" where most pairs after a record's first follow one,
@@ -380,8 +397,14 @@ public final class SplitterDryRun {
         final String s = ToolText.escape(spec.pairSeparator());
         final String key = lead(spec) + "(" + (spacedDelimiter(spec)
                 ? keyClass(spec)
-                : "[^" + s + delimiterIn(spec) + "'\"]+") + ")" + s + "'";
-        return List.of(key + "([^']*" + s + "[^']*)'", key + "([^']*)'");
+                : "[^" + s + delimiterIn(spec) + "'\"]+") + ")" + s + padBeforeQuote(spec) + "'";
+        // The value of pairs: with a one-character separator, up to its first separator, then to the quote, each
+        // taken whole (`[^']*` then the separator gave back a character at a time to each separator in turn:
+        // quadratic on an unclosed quote).
+        final String pairs = spec.pairSeparator().length() == 1
+                ? "([^'" + s + "]*+" + s + "[^']*+)'"
+                : "([^']*" + s + "[^']*)'";
+        return List.of(key + pairs, key + "([^']*+)'");
     }
 
     /// The regex for a run of words that aren't pairs (words): tokens holding neither the pair separator, the

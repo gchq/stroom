@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -45,9 +46,12 @@ class TestSplitterDryRunSpacedRuns {
         final SplitterSpec spec = kv(", ", "=", "\"", true, false);
         final Pattern words = Pattern.compile("^" + SplitterDryRun.wordsPattern(spec));
 
-        // A line's first key is one word, so `Name` before the spaces is neither a key nor words before one.
+        // A line's first key is one word, with any spaces before the separator (2026-12-08): `Name` is a key, not
+        // words; `a` words before the key `b`.
         assertThat(words.matcher(ALIGNED).find()).isFalse();
-        assertThat(words.matcher("a b" + " ".repeat(64) + "=").find()).isFalse();
+        final Matcher before = words.matcher("a b" + " ".repeat(64) + "=");
+        assertThat(before.find()).isTrue();
+        assertThat(before.group(1)).isEqualTo("a");
     }
 
     @Test
@@ -57,8 +61,9 @@ class TestSplitterDryRunSpacedRuns {
         // As SplitterXml writes an alternatives part's guard.
         final Pattern guard = Pattern.compile("^((?=" + spec.guard() + ")(?s:.*))$");
 
-        assertThat(guard.matcher(ALIGNED).find()).isFalse();
-        assertThat(guard.matcher("Logon Type" + " ".repeat(64) + "= 3, user=a").find()).isFalse();
+        // Read since 2026-12-08: a first key, or a key after words, may have spaces before the separator.
+        assertThat(guard.matcher(ALIGNED).find()).isTrue();
+        assertThat(guard.matcher("Logon Type" + " ".repeat(64) + "= 3, user=a").find()).isTrue();
     }
 
     @Test
@@ -82,10 +87,11 @@ class TestSplitterDryRunSpacedRuns {
 
         final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SplitterXml.converter(spec), text);
 
-        // Before: over the parser's 20 s limit. The second line's first key, a word then spaces, is no key: its
-        // text unmatched.
-        assertThat(stroom.errors()).singleElement().asString().contains("unmatched content: [Name");
+        // Before: over the parser's 20 s limit. The second line's first key, a word then spaces, is a key since
+        // 2026-12-08.
+        assertThat(stroom.errors()).isEmpty();
         assertThat(stroom.records().getFirst()).containsEntry("User", "alice").containsEntry("Result", "ok");
+        assertThat(stroom.records().getLast()).containsEntry("Name", "alice");
     }
 
     static Stream<Arguments> edgeCasesAreReadAsTheyShouldBe() {

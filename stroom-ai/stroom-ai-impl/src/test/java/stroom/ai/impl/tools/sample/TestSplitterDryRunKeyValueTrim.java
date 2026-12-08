@@ -19,12 +19,15 @@ package stroom.ai.impl.tools.sample;
 import stroom.ai.impl.tools.draft.SplitterXml;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,6 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TestSplitterDryRunKeyValueTrim {
 
     private static final DataSplitterSchema SCHEMA = DataSplitterSchemas.held();
+    private static final SplitterSpec SPACED = SplitterSpec.builder("key_value").delimiter(", ").pairSeparator("=")
+            .quote("\"").words(true).singleQuotes(true).build();
 
     static Stream<Arguments> theDryRunReadsKeysAndValuesAsStroomDoes() {
         return Stream.of(
@@ -58,10 +63,22 @@ class TestSplitterDryRunKeyValueTrim {
                 Arguments.of("a spaced delimiter, single-quoted values",
                         kv(", ", "=", "\"").toBuilder().words(true).singleQuotes(true).build(),
                         "msg=' op=login res=success ', user=' bob smith ', Logon Type   = 3\n"),
-                // White space before a single quote: the quotes are the value's (as the converter reads it).
-                Arguments.of("a spaced delimiter, white space before a single quote",
-                        kv(", ", "=", "\"").toBuilder().words(true).singleQuotes(true).build(),
-                        "user=alice, msg = 'said hi'\n"),
+                // White space round the separator before a quote, and after a line's first key or words (decided by
+                // the user 2026-12-08: read, where the converter left them unmatched).
+                Arguments.of("a spaced delimiter, white space before quotes", SPACED,
+                        "user=alice, msg = 'said hi', note =  \"a, b\", x=1\n"),
+                Arguments.of("a spaced delimiter, white space round a first key's separator", SPACED,
+                        "Device IP Address = 10.0.0.1, user=alice\n"),
+                Arguments.of("a spaced delimiter, a line's first key spaced", SPACED, "Name    =  \"x\"\n"),
+                Arguments.of("a single-character delimiter, white space before a quote", kv(";", "=", "\""),
+                        "a = \"x; y\";b=  \"2\"\n"),
+                Arguments.of("a tab, white space before a quote", kv("\t", "=", "\""),
+                        "a = \"x\ty\"\tb=\t\tc =  \"\"\n"),
+                Arguments.of("a spaced delimiter, a single-quoted value of pairs", SPACED,
+                        "msg = ' y=1, Logon Type   = 2', b=1\n"),
+                Arguments.of("a several-character delimiter, quoted",
+                        kv(" :: ", "=", "\"").toBuilder().words(true).build(),
+                        "start words  =  \"x :: y\" :: b = 2\n"),
                 Arguments.of("a several-character delimiter", kv(" :: ", "=", null).toBuilder().words(true).build(),
                         "start words :: a = 1 ::  b =x y :: Logon Type   = 3 ::\n"),
                 Arguments.of("values holding the delimiter", kv(" ", "=", null).toBuilder().spacedValues(true)
@@ -79,25 +96,102 @@ class TestSplitterDryRunKeyValueTrim {
                 .isEqualTo(stroom.records());
     }
 
-    // White space between the separator and an opening double quote, or round the separator after a line's first
-    // key, isn't read by the converter (left as it is): both report the line unmatched.
+    static Stream<Arguments> spacingsRoundTheSeparatorAreRead() {
+        return Stream.of(
+                Arguments.of("user=alice, msg = \"said hi\"", fields("user", "alice", "msg", "said hi")),
+                Arguments.of("user=alice, msg = 'said hi'", fields("user", "alice", "msg", "said hi")),
+                Arguments.of("msg = ' op=login res=success ', x=1",
+                        fields("op", "login res=success", "x", "1")),
+                Arguments.of("Device IP Address = 10.0.0.1, user=alice",
+                        fields(SplitterSpec.WORDS, "Device IP", "Address", "10.0.0.1", "user", "alice")),
+                Arguments.of("Name    = x", fields("Name", "x")),
+                Arguments.of("a\t=\t\"x\"", fields("a", "x")),
+                // White space where there is no quote: as before, the value trimmed.
+                Arguments.of("a =   , b = 2", fields("a", "", "b", "2")),
+                // A delimiter inside the quotes after the white space.
+                Arguments.of("a =  \"x, y\", b=1", fields("a", "x, y", "b", "1")));
+    }
+
     @ParameterizedTest
-    @MethodSource("unreadSpacings")
-    void neitherReadsWhatTheConverterDoesNotMatch(final String sample) {
-        final SplitterSpec spec = kv(", ", "=", "\"").toBuilder().words(true).singleQuotes(true).build();
+    @MethodSource
+    void spacingsRoundTheSeparatorAreRead(final String line, final Map<String, String> expected) {
+        assertThat(SplitterDryRun.dryRun(SPACED, line + "\n").records()).containsExactly(expected);
+    }
+
+    @Test
+    void aSingleQuotedValueHoldingTheSeparatorIsReadAsPairsByBoth() {
+        // As without the white space (`regex:'^(\\S+):(\\d+)$'`): a single-quoted value holding the separator is
+        // read as pairs, so one that isn't pairs is content neither reads.
+        final SplitterSpec spec = SplitterSpec.builder("key_value").delimiter(", ").pairSeparator(":").quote("\"")
+                .words(true).singleQuotes(true).build();
+        final String sample = "regex: '^([^:\\s]+):(\\d+)$'\n";
 
         final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SCHEMA, SplitterXml.converter(spec),
                 List.of(sample)).getFirst();
-        final SplitterDryRun.DryRun dryRun = SplitterDryRun.dryRun(spec, sample);
+        final SplitterSpec unspaced = spec;
+        final StroomSplitterRun.Result before = StroomSplitterRun.run(SCHEMA, SplitterXml.converter(unspaced),
+                List.of(sample.replace(": '", ":'"))).getFirst();
 
-        assertThat(stroom.errors()).isNotEmpty();
-        assertThat(dryRun.records()).isEmpty();
-        assertThat(dryRun.unmatchedLines()).isNotEmpty();
+        assertThat(stroom.records()).isEqualTo(SplitterDryRun.dryRun(spec, sample).records())
+                .isEqualTo(before.records());
+        assertThat(stroom.errors()).hasSameSizeAs(before.errors());
     }
 
-    static Stream<String> unreadSpacings() {
-        return Stream.of("user=alice, msg = \"said hi\"\n",
-                "Device IP Address = 10.0.0.1, user=alice\n");
+    @Test
+    void whiteSpaceStaysADelimiterWhereItIsOne() {
+        // With white space between pairs, `a= b=2` is an empty a, and a quote after white space is no value's.
+        final SplitterSpec spec = kv(" ", "=", "\"");
+
+        assertThat(SplitterDryRun.dryRun(spec, "a= b=2\n").records()).containsExactly(fields("a", "", "b", "2"));
+        final SplitterSpec tab = kv("\t", "=", "\"");
+        assertThat(SplitterDryRun.dryRun(tab, "a=\tb=2\n").records()).containsExactly(fields("a", "", "b", "2"));
+    }
+
+    // Hostile text for the white space the regexes now take round the separator, each run of it taken whole (as
+    // the dry run and Data Splitter, which has no time limit, run the same regexes).
+    static Stream<Arguments> hostileSpacingsAreReadQuickly() {
+        // Runs of spaces long; runs of words, pairs and list items no longer than a line of them Stroom's own
+        // regex engine can take (one stack frame or more an item, as before: a few thousand overflow it).
+        final String spaces = " ".repeat(20_000);
+        return Stream.of(
+                Arguments.of("an aligned first key", "Name" + spaces + "=" + spaces + "\"x\""),
+                Arguments.of("an aligned first key, no separator", "Name" + spaces + "x"),
+                Arguments.of("aligned words", "a" + " b".repeat(200) + spaces + "= x"),
+                Arguments.of("words and spaces, no separator", ("word" + spaces.substring(0, 100)).repeat(200)),
+                Arguments.of("near misses", "a = ".repeat(500)),
+                Arguments.of("near-miss quotes", ("a = \"" + spaces).repeat(3)),
+                Arguments.of("a long quoted value", "a = \"" + "x, ".repeat(20_000) + "\", b=1"),
+                Arguments.of("an unclosed quote", "a = \"" + "x, ".repeat(200) + spaces),
+                Arguments.of("a long single-quoted value", "a = '" + "x y=1, ".repeat(200) + "', b=1"),
+                Arguments.of("an unclosed single quote", "a = '" + "x y=1, ".repeat(200) + spaces));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void hostileSpacingsAreReadQuickly(final String name, final String line) {
+        for (final SplitterSpec spec : List.of(SPACED, kv(";", "=", "\""), kv("\t", "=", "\""),
+                kv(" :: ", "=", "\"").toBuilder().words(true).singleQuotes(true).build())) {
+            SplitterDryRun.dryRun(spec, line + "\n");
+            Pattern.compile("^((?=" + spec.guard() + ")(?s:.*))$").matcher(line).find();
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void stroomReadsHostileSpacingsQuickly() {
+        // Lines within Stroom's buffer.
+        final String spaces = " ".repeat(2_000);
+        final String text = "Name" + spaces + "=" + spaces + "\"x\", b=1\n"
+                            + "a" + " b".repeat(200) + spaces + "= x\n"
+                            + "a = \"" + "x, ".repeat(2_000) + "\", b=1\n"
+                            + "a = '" + "y=1, ".repeat(200) + "y=1', b=1\n";
+
+        final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SCHEMA, SplitterXml.converter(SPACED),
+                List.of(text)).getFirst();
+
+        assertThat(stroom.errors()).isEmpty();
+        assertThat(stroom.records()).hasSize(4).isEqualTo(SplitterDryRun.dryRun(SPACED, text).records());
     }
 
     @Test
@@ -106,6 +200,14 @@ class TestSplitterDryRunKeyValueTrim {
 
         assertThat(SplitterDryRun.dryRun(spec, "User=alice, Logon Type   = 3\n").records())
                 .containsExactly(Map.of("User", "alice", "Logon Type", "3"));
+    }
+
+    private static Map<String, String> fields(final String... namesAndValues) {
+        final Map<String, String> out = new LinkedHashMap<>();
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            out.put(namesAndValues[i], namesAndValues[i + 1]);
+        }
+        return out;
     }
 
     private static SplitterSpec kv(final String delimiter, final String separator, final String quote) {
