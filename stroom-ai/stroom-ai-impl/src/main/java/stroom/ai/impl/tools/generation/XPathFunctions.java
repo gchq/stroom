@@ -155,6 +155,9 @@ final class XPathFunctions {
                 + "year-from-dateTime 1 1;years-from-duration 1 1;zero-or-one 1 1;QName 2 2;dateTime 2 2;"
                 + "boolean 1 1;string 0 1"));
         out.put("concat", new int[]{2, ANY});
+        // XSLT's grouping functions, as the generated pairs function calls them in its xsl:for-each-group.
+        out.put("current-group", new int[]{0, 0});
+        out.put("current-grouping-key", new int[]{0, 0});
         // The constructor functions are called without a prefix too (integer(x)), with one argument; not NOTATION
         // or dateTimeStamp.
         for (final String type : CONSTRUCTORS) {

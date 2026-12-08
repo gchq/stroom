@@ -290,19 +290,16 @@ public final class PairMap {
                                                             + "read them")));
         function.addElement(XmlTrees.XSL, "param", "name", "text", "as", "item()*");
         function.addElement(XmlTrees.XSL, "param", "name", "style", "as", "xs:string");
-        // Each style's regex finding its pairs, the regex reading a value from a pair's rest, and its replacement.
-        final StringBuilder map = new StringBuilder("map{");
-        boolean first = true;
+        // Each style's regex finding its pairs, the regex reading a value from a pair's rest, and its replacement:
+        // chosen by the style with if (the tools' XPath reader reads no map constructor).
+        final StringBuilder chosen = new StringBuilder();
         for (final String style : new LinkedHashSet<>(styles)) {
-            map.append(first
-                    ? ""
-                    : ", ").append(XPathText.literal(style)).append(": (").append(XPathText.literal(regex(style)))
-                    .append(", ").append(XPathText.literal(valueRegex(style))).append(", ")
-                    .append(XPathText.literal(valueReplacement(style))).append(')');
-            first = false;
+            chosen.append("if ($style eq ").append(XPathText.literal(style)).append(") then (")
+                    .append(XPathText.literal(regex(style))).append(", ").append(XPathText.literal(valueRegex(style)))
+                    .append(", ").append(XPathText.literal(valueReplacement(style))).append(") else ");
         }
-        map.append('}');
-        function.addElement(XmlTrees.XSL, "variable", "name", "read", "select", map + "($style)");
+        chosen.append("()");
+        function.addElement(XmlTrees.XSL, "variable", "name", "read", "select", chosen.toString());
         final XmlElement entries = function.addElement(XmlTrees.XSL, "map");
         final XmlElement each = entries.addElement(XmlTrees.XSL, "for-each-group", "select",
                 "analyze-string(string($text[1]), $read[1], ';j')/*:match", "group-by", "string(*:group[@nr = 1])");
