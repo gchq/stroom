@@ -105,11 +105,11 @@ class TestSplitterDryRunSpacedRuns {
                 // Keys holding spaces after the delimiter, words before the pairs.
                 Arguments.of("CISE_Passed 0001 3 2 Device IP Address=10.0.0.1, Logon Type   = 3, User Name=alice",
                         fields(SplitterSpec.WORDS, "CISE_Passed 0001 3 2 Device IP", "Address", "10.0.0.1",
-                                "Logon Type   ", " 3", "User Name", "alice")),
+                                "Logon Type", "3", "User Name", "alice")),
                 // Runs of white space and delimiters, a delimiter with no white space round it.
-                Arguments.of("a=1 ,  , b=2,c=3 ;d=4 |  e=5", fields("a", "1 ", "b", "2", "c", "3 ;d=4 |  e=5")),
+                Arguments.of("a=1 ,  , b=2,c=3 ;d=4 |  e=5", fields("a", "1", "b", "2", "c", "3 ;d=4 |  e=5")),
                 Arguments.of("  ,  , leading words , then=pairs ,",
-                        fields(SplitterSpec.WORDS, "leading words", "then", "pairs ")),
+                        fields(SplitterSpec.WORDS, "leading words", "then", "pairs")),
                 // Single-quoted values, of pairs and not.
                 Arguments.of("msg='op=login res=success', user='bob smith', x=1",
                         fields("op", "login res=success", "user", "bob smith", "x", "1")),
@@ -118,6 +118,7 @@ class TestSplitterDryRunSpacedRuns {
                         fields(SplitterSpec.WORDS, "just some words, and more words")));
     }
 
+    // Keys and values trimmed, as Stroom writes them (decided by the user 2026-12-08, TestSplitterDryRunKeyValueTrim).
     @ParameterizedTest
     @MethodSource
     void edgeCasesAreReadAsTheyShouldBe(final String line, final Map<String, String> expected) {
@@ -131,7 +132,7 @@ class TestSplitterDryRunSpacedRuns {
         final SplitterSpec spec = kv(" :: ", "=", null, true, false);
 
         assertThat(SplitterDryRun.dryRun(spec, "start words :: a=1 ::  b=x y :: :: c=3 ::\n").records())
-                .containsExactly(fields(SplitterSpec.WORDS, "start words", "a", "1 ", "b", "x y ", "c", "3 "));
+                .containsExactly(fields(SplitterSpec.WORDS, "start words", "a", "1", "b", "x y", "c", "3"));
     }
 
     @Test
@@ -141,14 +142,14 @@ class TestSplitterDryRunSpacedRuns {
 
         assertThat(SplitterDryRun.wordsPattern(spec)).contains("(?:(?:\\s*and\\s*)|\\s+)+");
         assertThat(SplitterDryRun.dryRun(spec, "a=1 and b=2 and some words and c=3\n").records())
-                .containsExactly(fields("a", "1 ", "b", "2 ", "some words and c", "3"));
+                .containsExactly(fields("a", "1", "b", "2", "some words and c", "3"));
     }
 
     @Test
     void theConverterAndTheDryRunAgree() {
         final SplitterSpec spec = kv(", ", "=", "\"", true, true);
         final String text = "user=\"Smith, John\", action=login, msg='op=login res=success',\n"
-                            + "CISE_Passed 0001 Device IP Address=10.0.0.1, Logon Type=3, User Name=alice\n"
+                            + "CISE_Passed 0001 Device IP Address=10.0.0.1, Logon Type   = 3, User Name=alice\n"
                             + "Login failed for, user=bob, , \n";
 
         final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SplitterXml.converter(spec), text);

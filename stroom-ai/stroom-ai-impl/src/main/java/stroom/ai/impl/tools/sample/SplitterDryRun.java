@@ -806,7 +806,7 @@ public final class SplitterDryRun {
                     ? null
                     : ToolText.matchFrom(quoted.getLast(), new DeadlineCharSequence(text), at);
             if (single != null) {
-                fields.putIfAbsent(single.group(1), ToolText.strip(single.group(2)));
+                fields.putIfAbsent(asWritten(single.group(1)), asWritten(single.group(2)));
                 at = single.end();
                 continue;
             }
@@ -822,7 +822,7 @@ public final class SplitterDryRun {
                 final Matcher run = ToolText.matchFrom(words, new DeadlineCharSequence(text), at);
                 if (run != null && run.end() > at) {
                     // Text that isn't pairs, kept: the first run, as a field reads the first of several.
-                    fields.putIfAbsent(SplitterSpec.WORDS, ToolText.strip(run.group(1)));
+                    fields.putIfAbsent(SplitterSpec.WORDS, asWritten(run.group(1)));
                     at = run.end();
                     continue;
                 }
@@ -831,8 +831,9 @@ public final class SplitterDryRun {
                 break;
             }
             // A key given again (rcpt= once per recipient) is several data elements in Stroom; a field reads the
-            // first (repeat: true writes each), so the dry run keeps the first, not the last.
-            fields.putIfAbsent(found.group(1), found.group(2));
+            // first (repeat: true writes each), so the dry run keeps the first, not the last. Both trimmed, as
+            // Stroom writes them: white space round the separator (`Logon Type   = 3`) is neither's.
+            fields.putIfAbsent(asWritten(found.group(1)), asWritten(found.group(2)));
             at = found.end();
         }
         final String rest = text.substring(at);
@@ -843,6 +844,13 @@ public final class SplitterDryRun {
             return Map.of();
         }
         return fields;
+    }
+
+    // A key=value data element's name or value as Data Splitter writes it: without the characters up to the space
+    // (white space and control characters) at either end, as DS3Parser.normaliseBuffer trims every data element's
+    // name and value (CharBuffer.trim), quoted or not; String.trim takes off the same characters.
+    private static String asWritten(final String text) {
+        return text.trim();
     }
 
     // Pairs read from the end, as the converter's reversed group reads them: Stroom writes them last first, so
@@ -857,8 +865,8 @@ public final class SplitterDryRun {
             if (m == null || m.end() <= at) {
                 break;
             }
-            fields.putIfAbsent(new StringBuilder(m.group(2)).reverse().toString(),
-                    new StringBuilder(m.group(1)).reverse().toString());
+            fields.putIfAbsent(asWritten(new StringBuilder(m.group(2)).reverse().toString()),
+                    asWritten(new StringBuilder(m.group(1)).reverse().toString()));
             at = m.end();
         }
         return ToolText.isBlank(reversed.substring(at))
