@@ -486,22 +486,28 @@ public final class SplitterXml {
     // isn't pairs kept as `words`. Each anchored (^): Stroom takes a sibling's match anywhere in the text (with an
     // error), not only where it is tried.
     private static String anchoredPairsXml(final SplitterSpec spec, final String indent) {
-        final String pair = "^" + SplitterDryRun.kvPatterns(spec).getFirst();
         final StringBuilder out = new StringBuilder();
         if (spec.singleQuotes()) {
             final List<String> quoted = SplitterDryRun.singleQuotedPatterns(spec);
+            // The value of pairs read as the record is, words and a trailing delimiter too (decided by the user
+            // 2026-12-08; the pair regex alone left `x y=1` unmatched, which the dry run read).
             out.append(indent).append("<regex pattern=\"").append(attr("^" + quoted.getFirst())).append("\">\n")
                     .append(indent).append("  <group value=\"$2\">\n")
-                    .append(indent).append("    <regex pattern=\"").append(attr(pair)).append("\">\n")
-                    .append(indent).append("      <data name=\"$1\" value=\"$2\" />\n")
-                    .append(indent).append("    </regex>\n")
+                    .append(pairsXml(spec, indent + "    "))
                     .append(indent).append("  </group>\n")
                     .append(indent).append("</regex>\n")
                     .append(indent).append("<regex pattern=\"").append(attr("^" + quoted.getLast())).append("\">\n")
                     .append(indent).append("  <data name=\"$1\" value=\"$2\" />\n")
                     .append(indent).append("</regex>\n");
         }
-        out.append(indent).append("<regex pattern=\"").append(attr(pair)).append("\">\n")
+        return out.append(pairsXml(spec, indent)).toString();
+    }
+
+    // A pair; with a spaced delimiter, a trailing delimiter; with words, a run of text that isn't pairs.
+    private static String pairsXml(final SplitterSpec spec, final String indent) {
+        final StringBuilder out = new StringBuilder();
+        out.append(indent).append("<regex pattern=\"").append(attr("^" + SplitterDryRun.kvPatterns(spec).getFirst()))
+                .append("\">\n")
                 .append(indent).append("  <data name=\"$1\" value=\"$2\" />\n")
                 .append(indent).append("</regex>\n");
         if (SplitterDryRun.spacedDelimiter(spec)) {

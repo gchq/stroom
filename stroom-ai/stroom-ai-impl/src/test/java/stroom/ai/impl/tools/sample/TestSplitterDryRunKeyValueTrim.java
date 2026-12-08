@@ -137,6 +137,56 @@ class TestSplitterDryRunKeyValueTrim {
         assertThat(stroom.errors()).hasSameSizeAs(before.errors());
     }
 
+    // Decided by the user 2026-12-08: a single-quoted value of pairs is read with the record's own regexes, words
+    // and a trailing delimiter too, so Stroom reads what the dry run reads (before, the converter's group held the
+    // pair regex alone: `x y=1` was content it couldn't match).
+    static Stream<Arguments> aSingleQuotedValueOfPairsIsReadAsTheRecordIs() {
+        final SplitterSpec semicolon = SplitterSpec.builder("key_value").delimiter("; ").pairSeparator("=")
+                .quote("\"").words(true).singleQuotes(true).build();
+        final SplitterSpec colons = SplitterSpec.builder("key_value").delimiter(" :: ").pairSeparator("=")
+                .quote("\"").words(true).singleQuotes(true).build();
+        return Stream.of(
+                Arguments.of("words before a pair", SPACED, "msg='x y=1, z=2', b=1\n"),
+                Arguments.of("words between pairs", SPACED, "msg='a=1, failed for, user=bob', b=1\n"),
+                Arguments.of("a trailing delimiter", SPACED, "msg='a=1, b=2, ', c=3\n"),
+                Arguments.of("spaced keys and white space inside", SPACED,
+                        "msg=' Logon Type   = 3, Device IP Address = 10.0.0.1 ', b=1\n"),
+                Arguments.of("quoted values inside", SPACED, "msg='a=\"x, y\", words here', b=1\n"),
+                Arguments.of("a semicolon delimiter", semicolon, "msg='start up; a = 1; b=2; '; c=3\n"),
+                Arguments.of("a several-character delimiter", colons, "msg='go :: a=1 :: b = 2 ::' :: c=3\n"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void aSingleQuotedValueOfPairsIsReadAsTheRecordIs(final String name,
+                                                      final SplitterSpec spec,
+                                                      final String sample) {
+        final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SCHEMA, SplitterXml.converter(spec),
+                List.of(sample)).getFirst();
+
+        assertThat(stroom.errors()).isEmpty();
+        assertThat(SplitterDryRun.dryRun(spec, sample).records()).isEqualTo(stroom.records());
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void stroomReadsHostileSingleQuotedValuesQuickly() {
+        // Lines within Stroom's buffer; runs of words and pairs no longer than its regex engine's stack takes.
+        final String spaces = " ".repeat(2_000);
+        final String text = "msg='" + spaces + "a" + spaces + "=" + spaces + "1" + spaces + "', b=1\n"
+                            + "msg='" + "word ".repeat(200) + "a=1', b=1\n"
+                            + "msg='a=1, " + "x y=1, ".repeat(200) + "', b=1\n"
+                            + "msg='a=1, b" + spaces + "\n"
+                            + "msg='" + "x y=1, ".repeat(200) + spaces + "\n";
+
+        final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SCHEMA, SplitterXml.converter(SPACED),
+                List.of(text)).getFirst();
+
+        assertThat(stroom.errors()).noneMatch(error -> error.contains("took over") || error.contains("complex"));
+        assertThat(stroom.records().subList(0, 3)).isEqualTo(SplitterDryRun.dryRun(SPACED, text).records()
+                .subList(0, 3));
+    }
+
     @Test
     void whiteSpaceStaysADelimiterWhereItIsOne() {
         // With white space between pairs, `a= b=2` is an empty a, and a quote after white space is no value's.
@@ -163,7 +213,10 @@ class TestSplitterDryRunKeyValueTrim {
                 Arguments.of("a long quoted value", "a = \"" + "x, ".repeat(20_000) + "\", b=1"),
                 Arguments.of("an unclosed quote", "a = \"" + "x, ".repeat(200) + spaces),
                 Arguments.of("a long single-quoted value", "a = '" + "x y=1, ".repeat(200) + "', b=1"),
-                Arguments.of("an unclosed single quote", "a = '" + "x y=1, ".repeat(200) + spaces));
+                Arguments.of("an unclosed single quote", "a = '" + "x y=1, ".repeat(200) + spaces),
+                Arguments.of("aligned spacing inside single quotes",
+                        "a='" + spaces + "b" + spaces + "=" + spaces + "1" + spaces + "', c=1"),
+                Arguments.of("words inside single quotes, unclosed", "a='" + "word ".repeat(200) + spaces));
     }
 
     @ParameterizedTest(name = "{0}")
