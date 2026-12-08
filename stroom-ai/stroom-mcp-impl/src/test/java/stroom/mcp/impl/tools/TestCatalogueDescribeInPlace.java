@@ -282,6 +282,39 @@ class TestCatalogueDescribeInPlace {
                 .contains("existing or draft, not 'in_place'");
     }
 
+    @Test
+    void aPipelineStroomAiBuiltIsNotOfferedToBeDescribedInPlace() {
+        // Decided by the user 2026-12-08: describing it would replace the mapping it was generated from with one read
+        // back from its XSLT, and overwrite its confirmed source notes.
+        final Map<String, Object> described = new LinkedHashMap<>(facts.existing);
+        described.put("built_by_tools", true);
+        Mockito.when(existing.describe(Mockito.anyMap(), Mockito.any())).thenReturn(described);
+        final BuildToolCalls.FormUser user = BuildToolCalls.user(Map.of("choice",
+                CatalogueEventTypesTool.START_DRAFT));
+
+        text(Map.of("build", BUILD), user.context());
+
+        assertThat(map(map(user.schemas().getFirst().get("properties")).get("choice")).get("enum"))
+                .isEqualTo(List.of(CatalogueEventTypesTool.START_EXISTING, CatalogueEventTypesTool.START_DRAFT));
+        assertThat(user.shown().getFirst()).doesNotContain(CatalogueEventTypesTool.START_IN_PLACE);
+    }
+
+    @Test
+    void describingAPipelineStroomAiBuiltInPlaceIsRefusedSayingWhy() {
+        final Map<String, Object> described = new LinkedHashMap<>(facts.existing);
+        described.put("built_by_tools", true);
+        Mockito.when(existing.describe(Mockito.anyMap(), Mockito.any())).thenReturn(described);
+
+        final Map<String, Object> asked = call(Map.of("build", BUILD), BuildToolCalls.context());
+
+        assertThat(map(asked.get("routes"))).containsOnlyKeys(ExistingTranslations.EXISTING,
+                ExistingTranslations.DRAFT);
+        assertThat(text(Map.of("build", BUILD, "start_from", "in_place"), BuildToolCalls.context()))
+                .contains("built by Stroom AI", "existing or draft");
+        Mockito.verify(inPlace, Mockito.never()).describe(any(), any(), any(), anyList());
+        assertThat(world.records().startFrom(BUILD)).isEmpty();
+    }
+
     private Map<String, Object> call(final Map<String, Object> arguments, final ToolCallContext context) {
         final String text = text(arguments, context);
         assertThat(text).as("a JSON result").startsWith("{");

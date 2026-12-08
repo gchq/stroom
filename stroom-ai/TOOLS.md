@@ -6498,7 +6498,12 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   writes the mapping and a hidden `source notes` link into the XSLT's description (the user's text kept; the
   payload's `inducted` names the XSLT read) and the catalogue beside the pipeline. Without Edit or Create,
   `not_written` says what is lacking and who can; the catalogue stays in the build. The result: `described_in_place`
-  (`written`, `not_written`), `in_place` when confirmed; the catalogue's `checked_feeds`.
+  (`written`, `not_written`), `in_place` when confirmed; the catalogue's `checked_feeds`. Offered only for a
+  hand-written translation (2026-12-08): where `ExistingTranslations.describe` says `built_by_tools` (its XSLT keeps
+  a mapping it was generated from, or is tagged generated; a mapping whose `inducted` mark names that XSLT itself,
+  read back when it was described in place, leaves it hand-written), the choice is copy or draft only, and
+  `start_from=in_place` is refused saying why (describing it would replace the generated mapping with one read back
+  and overwrite its confirmed source notes).
 * A build that copied a pipeline without answering the start offer still reads its XSLT back and confirms the
   catalogue (never "not needed").
 * Each event type has a `timeline_role` (`timeline_role_from` `schema` or `given`): filled from the schema's

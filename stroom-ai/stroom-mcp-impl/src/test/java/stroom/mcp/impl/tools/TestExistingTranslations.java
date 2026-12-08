@@ -17,6 +17,7 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.tools.documents.DocumentAccess;
+import stroom.ai.impl.tools.documents.KeptMapping;
 import stroom.ai.impl.tools.processing.MergedPipeline;
 import stroom.ai.impl.tools.processing.XsltStages;
 import stroom.ai.impl.tools.streams.SteppingWalks;
@@ -135,6 +136,32 @@ class TestExistingTranslations {
     }
 
     @Test
+    void aMappingReadBackFromTheXsltItselfLeavesItHandWrittenAGeneratedOneIsTheTools() {
+        // Decided by the user 2026-12-08: a hand-written XSLT described in place keeps the mapping read back from it
+        // (marked inducted, naming it); only a mapping it was generated from makes it the tools'.
+        Mockito.when(pipelineShapes.merged("prod-ev")).thenReturn(MergedPipeline.of(List.of(
+                new PipelineLayer(new DocRef(PipelineDoc.TYPE, "prod-ev", "ACME-V1.0-Events"),
+                        chain(List.of("translationFilter")).addProperty(xsltOn("translationFilter", "tr"))
+                                .build()))));
+        final Map<String, Object> pipeline = Map.of("name", "ACME-V1.0-Events", "uuid", "prod-ev");
+        final Map<String, Object> inducted = Map.of("mapping", Map.of(), InPlaceInduction.INDUCTED,
+                Map.of(InPlaceInduction.XSLT, "tr"));
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, KeptMapping.withMapping(null, KeptMapping.TRANSLATION,
+                inducted));
+
+        assertThat(existing.describe(pipeline, ToolTimeZone.UTC)).containsEntry("built_by_tools", false);
+
+        // Read back from another XSLT (a copy carries the original's block): the tools'.
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, KeptMapping.withMapping(null, KeptMapping.TRANSLATION,
+                Map.of("mapping", Map.of(), InPlaceInduction.INDUCTED, Map.of(InPlaceInduction.XSLT, "other"))));
+        assertThat(existing.describe(pipeline, ToolTimeZone.UTC)).containsEntry("built_by_tools", true);
+
+        xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION, KeptMapping.withMapping(null, KeptMapping.TRANSLATION,
+                Map.of("mapping", Map.of())));
+        assertThat(existing.describe(pipeline, ToolTimeZone.UTC)).containsEntry("built_by_tools", true);
+    }
+
+    @Test
     void aTranslationInheritedFromAParentPipelineIsOfferedSayingSo() {
         xslt("tr", "ACME-V1.0-EVENTS", TRANSLATION);
         final DocRef parent = new DocRef(PipelineDoc.TYPE, "parent", "ACME translation");
@@ -234,8 +261,13 @@ class TestExistingTranslations {
     }
 
     private void xslt(final String uuid, final String name, final String code) {
+        xslt(uuid, name, code, null);
+    }
+
+    private void xslt(final String uuid, final String name, final String code, final String description) {
         Mockito.when(documentAccess.read(new DocRef(XsltDoc.TYPE, uuid), XsltDoc.class))
-                .thenReturn(Optional.of(XsltDoc.builder().uuid(uuid).name(name).data(code).build()));
+                .thenReturn(Optional.of(XsltDoc.builder().uuid(uuid).name(name).data(code).description(description)
+                        .build()));
     }
 
     private static PipelineDataBuilder chain(final List<String> xsltFilters) {

@@ -224,7 +224,11 @@ class ExistingTranslations {
                 ref.put("inherited_from", translation.get().setBy());
             }
             out.put("xslt", ref);
-            out.put("built_by_tools", KeptMapping.readMapping(doc.getDescription()).isPresent()
+            // A mapping read back from this very XSLT, written by hand, when it was described in place leaves it
+            // hand-written (decided by the user 2026-12-08); one it was generated from makes it the tools'.
+            out.put("built_by_tools", KeptMapping.readMapping(doc.getDescription())
+                                              .filter(kept -> !readBackFrom(kept, doc.getUuid()))
+                                              .isPresent()
                                       || guard.tags(new DocRef(XsltDoc.TYPE, doc.getUuid()))
                                               .contains(WriteGuard.GENERATED));
             if (doc.getUpdateTimeMs() != null) {
@@ -241,6 +245,13 @@ class ExistingTranslations {
                     e.getMessage()), e);
         }
         return out;
+    }
+
+    // Whether a kept mapping was read back from the XSLT itself, when it was described in place (its inducted mark
+    // names it): a copy carries the original's mark, naming another.
+    private static boolean readBackFrom(final KeptMapping.Kept kept, final String xsltUuid) {
+        return xsltUuid != null && xsltUuid.equals(JsonValues.mapOrEmpty(kept.payload().get(InPlaceInduction.INDUCTED))
+                .get(InPlaceInduction.XSLT));
     }
 
     /// @param described The pipeline as [#describe] gave it.

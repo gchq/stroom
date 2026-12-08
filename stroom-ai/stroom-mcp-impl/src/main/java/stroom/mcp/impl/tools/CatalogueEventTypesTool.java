@@ -644,8 +644,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> described = existingProvider.get().describe(found.get(), zone);
         final String said = ExistingTranslations.said(described);
         // Its translation described in place (decided with the user 2026-11-25), where one can be told in it: what
-        // that covers stated first, so the user can narrow the survey.
-        final Optional<InPlaceInduction.Scope> scope = inPlaceProvider == null
+        // that covers stated first, so the user can narrow the survey. Never one Stroom AI built (decided by the user
+        // 2026-12-08): its generated mapping would be replaced by one read back, and its confirmed notes overwritten.
+        final boolean builtByTools = Boolean.TRUE.equals(described.get("built_by_tools"));
+        final Optional<InPlaceInduction.Scope> scope = inPlaceProvider == null || builtByTools
                 ? Optional.empty()
                 : inPlaceProvider.get().scope(ToolText.str(described.get("uuid")));
         final String message = "An existing pipeline already translates " + (JsonValues.strings(
@@ -669,7 +671,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final String given = stringArg(call, START_FROM_ARG);
         final Optional<String> chosen;
         if (given != null && consent.takesChatAnswer(context, NAME, START_QUESTION)) {
-            chosen = Optional.of(chatChoice(given, scope.isPresent()));
+            chosen = Optional.of(chatChoice(given, scope.isPresent(), builtByTools));
         } else {
             chosen = consent.choose(call, context, NAME, message, options, START_QUESTION);
         }
@@ -746,13 +748,18 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     }
 
     // The user's answer in the chat to how the build starts, as the form's choice.
-    private static String chatChoice(final String given, final boolean inPlace) {
+    private static String chatChoice(final String given, final boolean inPlace, final boolean builtByTools) {
         final String answer = given.strip().toLowerCase(Locale.ROOT);
         if (ExistingTranslations.EXISTING.equals(answer)) {
             return START_EXISTING;
         }
         if (inPlace && InPlaceInduction.IN_PLACE.equals(answer)) {
             return START_IN_PLACE;
+        }
+        if (builtByTools && InPlaceInduction.IN_PLACE.equals(answer)) {
+            throw new ToolRefusal("Not described in place: its translation was built by Stroom AI, so describing it "
+                                  + "would replace the mapping it was generated from and its confirmed source notes. "
+                                  + START_FROM_ARG + " is existing or draft.");
         }
         if (ExistingTranslations.DRAFT.equals(answer)) {
             return START_DRAFT;
