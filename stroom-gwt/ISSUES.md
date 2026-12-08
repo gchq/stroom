@@ -306,7 +306,9 @@ run of 22 October 2026 (1,538 stories).
   full run, with 8 workers, and passes when run alone. Seen again 23 November 2026 with 3 workers under a load
   average of about 20, with `TwoLinksInACell`: `HyperlinksByKeyboard` opened the cell's first link
   rather than its second (`showData` got `1001:4`, not `1002:4`), and `TwoLinksInACell` failed its
-  `toHaveFocus()`; both passed when `App/Editors/QueryEditor` was run again on its own.
+  `toHaveFocus()`; both passed when `App/Editors/QueryEditor` was run again on its own. Seen again
+  8 December 2026 (#4047 3e, 6 workers): `TwoLinksInACell` failed `showData` with `1003:1` on its
+  first attempt and passed on its retry.
 * **Open** (found 22 October 2026, evening): 48 more stories failed with the leak check (13 open: `Embedded`, below, is fixed, and master's
   `7ad091e2e6` and later fixed the `target-size` stories, `ImpactAbort`, `PauseButtonReportsUp` and `KeyStore`; the 13
   open ones fail on master `9ddf5f0b07` too, so they don't come from the remove_gwtp branch), and fail the
@@ -1943,6 +1945,10 @@ to delete them by hand.~~
   is closed, `SplashController` keeps the terms shown (it resets the dialog rather than hide it),
   so they can still be accepted. `App/Main/AppShell` `SplashGate` rejects, closes the warning,
   accepts, and checks the acknowledgement is sent and the app shown. On master too.
+* `Tokeniser.endsInsideTripleQuotedString` is no longer used by Stroom: the StroomQL editor's help
+  reads a part-written query with the grammar's lexer (`QueryHelpTokens`, #4047 task 3e, 8 December
+  2026), which has its own `endsInsideText`. Only `TestTokeniser` calls the old one. **Open
+  decision:** remove it and its tests, which waits for the user's approval, as removals do.
 
 ## Fixed
 

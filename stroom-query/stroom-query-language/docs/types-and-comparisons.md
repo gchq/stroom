@@ -972,7 +972,7 @@ content can change its meaning, so the branch isn't run against real content unt
    It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
    2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, built 2026-12-07, 3d the new model and the
    move of what is saved, in tasks 3d1 the model, built 2026-12-07, 3d2 StroomQL writing literals and condition
-   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, built 2026-12-08, 3d4 the browser, built 2026-12-08, and 3d5 any Flyway migration, 3e completion and the editor's colouring, and 3f the checker. Until 3d a condition that
+   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, built 2026-12-08, 3d4 the browser, built 2026-12-08, 3d5 any Flyway migration, none needed (2026-12-08), 3e completion and the editor's colouring, built 2026-12-08, and 3f the checker. Until 3d a condition that
    today's model of terms can't hold, which isn't a field compared with a value, is a hidden column in `filter` and
    `having` that a term tests for `true`, and is refused in `where`, as is a name on the right, until 3d2 makes it
    a condition item; and a value of `in`
@@ -997,6 +997,10 @@ content can change its meaning, so the branch isn't run against real content unt
      `ConditionalFormattingRule` do, and the new form is written when it is next saved; imports and clients of the
      API that send the old form keep working. A Flyway migration rewrites what is saved where it can be moved with
      certainty; as old values stay untyped, that is only a change of the shape of an item, if any.
+     Stage 3 changed no shape: a term with plain text is saved as it was, with `value`, and `literal` and the
+     `condition` item are new and optional, so nothing saved needs moving and 3d5 has no migration (2026-12-08). A
+     date term's datetime in quotes isn't moved either, as the quotes may be text the author meant; it is a breaking
+     change to review.
    - **Receipt rules** are sent to proxies in the old form, as an older proxy can't read the new one, and a receipt
      rule that needs the new form is refused when it is saved or imported, until stage 5 moves receipt rules. A
      disabled item changes nothing, so isn't refused, and a disabled condition item is left out of what proxies get.
@@ -1005,6 +1009,19 @@ content can change its meaning, so the branch isn't run against real content unt
      it, as it can work out condition items, and leaving out a rule that rejects would let what it rejects through
      to the rule after it. Most of this was built with 3d1, and the rest with 3d3. The editor of 3d4 writes plain
      values for the terms of receipt rules, so that they can still be saved.
+   - **Completion and colouring, 3e**, built 2026-12-08: the help that the editor offers reads the query as far as
+     it is typed with the lexer of StroomQL, in `QueryHelpTokens`, so that a word is read as the grammar reads it,
+     and keeps its rules of which clause can come next. `sql` is a keyword only after the data source of `from` or a
+     join, `dictionary` only after `in`, and a text operator, as `!contains`, is a condition. The colouring,
+     `mode-stroom_query.js`, has its words and literals in tables that `TestStroomQueryMode` checks against the
+     lexer: each word of the lexer is coloured as a keyword, an operator or a value, unless it is the name of a
+     function, as `contains(` is, the words that mean something in one place, as `within` and `desc`, are names to
+     the lexer and coloured as keywords only in their places, and each literal is coloured as far as the lexer reads
+     it, as the type it reads it as. Keywords ignore case and units don't, as in the lexer. A literal that is refused
+     for what comes straight after it, as `07` or `1D`, is coloured as wrong. The help reads `is distinct from` as a
+     condition, `dictionary` after each spelling of `in`, offers nothing while text in quotes is typed, and doesn't
+     take an alias named `sql` as a sql clause. Changing the colouring was approved for that one file in the Ace
+     folder.
    - **The browser, 3d4**, decided 2026-12-08: a term whose value is a literal shows it as it is written, as
      `Feed in ('a, b', 'c')`, until its value is edited, when it is plain text. A condition item shows its text, and
      can be selected, moved, copied, disabled and deleted, but not edited or added, and its name says so ("…,

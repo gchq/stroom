@@ -66,7 +66,7 @@ import stroom.query.common.v2.format.FormatterFactory;
 import stroom.query.language.SearchRequestFactory;
 import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.UserTimeZoneUtil;
-import stroom.query.language.token.Tokeniser;
+import stroom.query.language.token.QueryHelpTokens;
 import stroom.query.shared.DownloadQueryResultsRequest;
 import stroom.query.shared.QueryColumnValuesRequest;
 import stroom.query.shared.QueryContext;
@@ -724,12 +724,12 @@ class QueryServiceImpl implements QueryService, QueryFieldProvider {
     ContextualQueryHelp getQueryHelpContext(final String partialQuery) {
         if (NullSafe.isBlankString(partialQuery)) {
             return EMPTY_QUERY_CONTEXT;
-        } else if (Tokeniser.endsInsideTripleQuotedString(partialQuery)) {
+        } else if (QueryHelpTokens.endsInsideText(partialQuery)) {
             return NO_QUERY_HELP;
         } else {
             final Set<QueryHelpType> types = new HashSet<>();
             final Set<String> applicableStructureItems;
-            final List<Token> tokens = Tokeniser.parse(partialQuery);
+            final List<Token> tokens = QueryHelpTokens.read(partialQuery);
             TokenType lastKeyword = null;
             // The keyword before lastKeyword, which tells whose sql clause a sql clause is.
             TokenType previousKeyword = null;

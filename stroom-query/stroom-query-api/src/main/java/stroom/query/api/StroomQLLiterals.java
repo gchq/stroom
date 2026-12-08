@@ -16,6 +16,7 @@
 
 package stroom.query.api;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,11 +32,11 @@ public final class StroomQLLiterals {
     // units of a duration or period.
     private static final List<String> DURATION_UNITS = List.of("ns", "us", "ms", "s", "m", "h");
     private static final List<String> UNITS = List.of("mon", "ns", "us", "ms", "s", "m", "h", "d", "w", "M", "y");
-    // The most digits of a number of a period or a duration that StroomQL reads, so that none overflows, and the
-    // letters that only the units of a period have.
-    private static final int MAX_PERIOD_DIGITS = 9;
-    private static final int MAX_DURATION_DIGITS = 15;
-    private static final String PERIOD_UNIT_CHARS = "dwMoy";
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
+    private static final long SECONDS_PER_MINUTE = 60L;
+    private static final long SECONDS_PER_HOUR = 3_600L;
+    private static final long DAYS_PER_WEEK = 7L;
+    private static final long MONTHS_PER_YEAR = 12L;
 
     private StroomQLLiterals() {
         // Utility class.
@@ -169,29 +170,56 @@ public final class StroomQLLiterals {
         return false;
     }
 
-    // Whether each number of a duration or period is small enough for StroomQL to read it: a period's numbers are
-    // ints, and a duration's, in hours at most, are seconds that a long holds.
+    // Whether a duration or period that is shaped as one is one that StroomQL reads, as its reader works it out: a
+    // duration's parts, each a whole number of nanoseconds and fitting a long in its unit, add up to at most a long
+    // of seconds, and a period's months, with a year as 12, and days, with a week as 7, each fit an int.
     private static boolean isDurationInRange(final String value, final int start) {
-        boolean period = false;
-        for (int i = 0; i < PERIOD_UNIT_CHARS.length(); i++) {
-            period |= value.indexOf(PERIOD_UNIT_CHARS.charAt(i)) >= 0;
-        }
-        final int maxDigits = period
-                ? MAX_PERIOD_DIGITS
-                : MAX_DURATION_DIGITS;
-        int digits = 0;
-        for (int i = start; i < value.length(); i++) {
-            final char c = value.charAt(i);
-            if (c >= '0' && c <= '9') {
-                digits++;
-                if (digits > maxDigits) {
-                    return false;
+        BigInteger totalNanos = BigInteger.ZERO;
+        BigInteger months = BigInteger.ZERO;
+        BigInteger days = BigInteger.ZERO;
+        int i = start;
+        while (i < value.length()) {
+            final int numberStart = i;
+            while (i < value.length()
+                   && (isDigit(value, i, false) || value.charAt(i) == '_' || value.charAt(i) == '.')) {
+                i++;
+            }
+            final BigDecimal amount = new BigDecimal(value.substring(numberStart, i).replace("_", ""));
+            final String unit = unit(value, i);
+            i += unit.length();
+            if (!fitsLong(amount.toBigInteger())) {
+                return false;
+            }
+            switch (unit) {
+                case "d" -> days = days.add(amount.toBigInteger());
+                case "w" -> days = days.add(amount.toBigInteger().multiply(BigInteger.valueOf(DAYS_PER_WEEK)));
+                case "M", "mon" -> months = months.add(amount.toBigInteger());
+                case "y" -> months = months.add(amount.toBigInteger().multiply(BigInteger.valueOf(MONTHS_PER_YEAR)));
+                default -> {
+                    final BigDecimal nanos = amount.multiply(BigDecimal.valueOf(unitNanos(unit)));
+                    if (nanos.stripTrailingZeros().scale() > 0) {
+                        // A fraction of a nanosecond.
+                        return false;
+                    }
+                    totalNanos = totalNanos.add(nanos.toBigInteger());
                 }
-            } else if (c != '_') {
-                digits = 0;
             }
         }
-        return true;
+        final BigInteger maxInt = BigInteger.valueOf(Integer.MAX_VALUE);
+        return fitsLong(totalNanos.divide(BigInteger.valueOf(NANOS_PER_SECOND)))
+               && months.compareTo(maxInt) <= 0
+               && days.compareTo(maxInt) <= 0;
+    }
+
+    private static long unitNanos(final String unit) {
+        return switch (unit) {
+            case "ns" -> 1L;
+            case "us" -> 1_000L;
+            case "ms" -> 1_000_000L;
+            case "s" -> NANOS_PER_SECOND;
+            case "m" -> SECONDS_PER_MINUTE * NANOS_PER_SECOND;
+            default -> SECONDS_PER_HOUR * NANOS_PER_SECOND;
+        };
     }
 
     // Whether a date or datetime that is shaped as one is a day and time that there are: a month of the year, a
