@@ -16,13 +16,15 @@ import org.jooq.PlainSQL;
 import org.jooq.QueryPart;
 import org.jooq.SQL;
 import org.jooq.Schema;
-import org.jooq.Select;
 import org.jooq.Stringly;
 import org.jooq.Table;
 import org.jooq.TableField;
+import org.jooq.TableLike;
 import org.jooq.TableOptions;
 import org.jooq.UniqueKey;
 import org.jooq.impl.DSL;
+import org.jooq.impl.Internal;
+import org.jooq.impl.LazySchema;
 import org.jooq.impl.SQLDataType;
 import org.jooq.impl.TableImpl;
 
@@ -55,7 +57,7 @@ public class MetaType extends TableImpl<MetaTypeRecord> {
     /**
      * The column <code>stroom.meta_type.id</code>.
      */
-    public final TableField<MetaTypeRecord, Integer> ID = createField(DSL.name("id"), SQLDataType.INTEGER.nullable(false).identity(true), this, "");
+    public final TableField<MetaTypeRecord, Integer> ID = createField(DSL.name("id"), SQLDataType.INTEGER.nullable(false).generatedByDefaultAsIdentity(), this, "");
 
     /**
      * The column <code>stroom.meta_type.name</code>.
@@ -67,7 +69,7 @@ public class MetaType extends TableImpl<MetaTypeRecord> {
     }
 
     private MetaType(Name alias, Table<MetaTypeRecord> aliased, Field<?>[] parameters, Condition where) {
-        super(alias, null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
+        super(alias, aliased == null ? new LazySchema(DSL.name("stroom"), DSL.comment(""), () -> Stroom.STROOM) : null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
     }
 
     /**
@@ -123,7 +125,7 @@ public class MetaType extends TableImpl<MetaTypeRecord> {
 
     @Override
     public MetaType as(Table<?> alias) {
-        return new MetaType(alias.getQualifiedName(), this);
+        return new MetaType(alias.getUnqualifiedName(), this);
     }
 
     /**
@@ -155,7 +157,7 @@ public class MetaType extends TableImpl<MetaTypeRecord> {
      */
     @Override
     public MetaType where(Condition condition) {
-        return new MetaType(getQualifiedName(), aliased() ? this : null, null, condition);
+        return new MetaType(getQualifiedName(), aliased() ? this : null, null, Internal.condition(this, condition));
     }
 
     /**
@@ -222,7 +224,7 @@ public class MetaType extends TableImpl<MetaTypeRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaType whereExists(Select<?> select) {
+    public MetaType whereExists(TableLike<?> select) {
         return where(DSL.exists(select));
     }
 
@@ -230,7 +232,7 @@ public class MetaType extends TableImpl<MetaTypeRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaType whereNotExists(Select<?> select) {
+    public MetaType whereNotExists(TableLike<?> select) {
         return where(DSL.notExists(select));
     }
 }

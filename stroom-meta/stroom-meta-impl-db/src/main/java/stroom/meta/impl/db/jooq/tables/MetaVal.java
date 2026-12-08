@@ -17,13 +17,15 @@ import org.jooq.PlainSQL;
 import org.jooq.QueryPart;
 import org.jooq.SQL;
 import org.jooq.Schema;
-import org.jooq.Select;
 import org.jooq.Stringly;
 import org.jooq.Table;
 import org.jooq.TableField;
+import org.jooq.TableLike;
 import org.jooq.TableOptions;
 import org.jooq.UniqueKey;
 import org.jooq.impl.DSL;
+import org.jooq.impl.Internal;
+import org.jooq.impl.LazySchema;
 import org.jooq.impl.SQLDataType;
 import org.jooq.impl.TableImpl;
 
@@ -57,7 +59,7 @@ public class MetaVal extends TableImpl<MetaValRecord> {
     /**
      * The column <code>stroom.meta_val.id</code>.
      */
-    public final TableField<MetaValRecord, Long> ID = createField(DSL.name("id"), SQLDataType.BIGINT.nullable(false).identity(true), this, "");
+    public final TableField<MetaValRecord, Long> ID = createField(DSL.name("id"), SQLDataType.BIGINT.nullable(false).generatedByDefaultAsIdentity(), this, "");
 
     /**
      * The column <code>stroom.meta_val.create_time</code>.
@@ -84,7 +86,7 @@ public class MetaVal extends TableImpl<MetaValRecord> {
     }
 
     private MetaVal(Name alias, Table<MetaValRecord> aliased, Field<?>[] parameters, Condition where) {
-        super(alias, null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
+        super(alias, aliased == null ? new LazySchema(DSL.name("stroom"), DSL.comment(""), () -> Stroom.STROOM) : null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
     }
 
     /**
@@ -145,7 +147,7 @@ public class MetaVal extends TableImpl<MetaValRecord> {
 
     @Override
     public MetaVal as(Table<?> alias) {
-        return new MetaVal(alias.getQualifiedName(), this);
+        return new MetaVal(alias.getUnqualifiedName(), this);
     }
 
     /**
@@ -177,7 +179,7 @@ public class MetaVal extends TableImpl<MetaValRecord> {
      */
     @Override
     public MetaVal where(Condition condition) {
-        return new MetaVal(getQualifiedName(), aliased() ? this : null, null, condition);
+        return new MetaVal(getQualifiedName(), aliased() ? this : null, null, Internal.condition(this, condition));
     }
 
     /**
@@ -244,7 +246,7 @@ public class MetaVal extends TableImpl<MetaValRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaVal whereExists(Select<?> select) {
+    public MetaVal whereExists(TableLike<?> select) {
         return where(DSL.exists(select));
     }
 
@@ -252,7 +254,7 @@ public class MetaVal extends TableImpl<MetaValRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaVal whereNotExists(Select<?> select) {
+    public MetaVal whereNotExists(TableLike<?> select) {
         return where(DSL.notExists(select));
     }
 }

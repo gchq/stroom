@@ -16,13 +16,15 @@ import org.jooq.PlainSQL;
 import org.jooq.QueryPart;
 import org.jooq.SQL;
 import org.jooq.Schema;
-import org.jooq.Select;
 import org.jooq.Stringly;
 import org.jooq.Table;
 import org.jooq.TableField;
+import org.jooq.TableLike;
 import org.jooq.TableOptions;
 import org.jooq.UniqueKey;
 import org.jooq.impl.DSL;
+import org.jooq.impl.Internal;
+import org.jooq.impl.LazySchema;
 import org.jooq.impl.SQLDataType;
 import org.jooq.impl.TableImpl;
 
@@ -55,7 +57,7 @@ public class MetaKey extends TableImpl<MetaKeyRecord> {
     /**
      * The column <code>stroom.meta_key.id</code>.
      */
-    public final TableField<MetaKeyRecord, Integer> ID = createField(DSL.name("id"), SQLDataType.INTEGER.nullable(false).identity(true), this, "");
+    public final TableField<MetaKeyRecord, Integer> ID = createField(DSL.name("id"), SQLDataType.INTEGER.nullable(false).generatedByDefaultAsIdentity(), this, "");
 
     /**
      * The column <code>stroom.meta_key.name</code>.
@@ -72,7 +74,7 @@ public class MetaKey extends TableImpl<MetaKeyRecord> {
     }
 
     private MetaKey(Name alias, Table<MetaKeyRecord> aliased, Field<?>[] parameters, Condition where) {
-        super(alias, null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
+        super(alias, aliased == null ? new LazySchema(DSL.name("stroom"), DSL.comment(""), () -> Stroom.STROOM) : null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
     }
 
     /**
@@ -128,7 +130,7 @@ public class MetaKey extends TableImpl<MetaKeyRecord> {
 
     @Override
     public MetaKey as(Table<?> alias) {
-        return new MetaKey(alias.getQualifiedName(), this);
+        return new MetaKey(alias.getUnqualifiedName(), this);
     }
 
     /**
@@ -160,7 +162,7 @@ public class MetaKey extends TableImpl<MetaKeyRecord> {
      */
     @Override
     public MetaKey where(Condition condition) {
-        return new MetaKey(getQualifiedName(), aliased() ? this : null, null, condition);
+        return new MetaKey(getQualifiedName(), aliased() ? this : null, null, Internal.condition(this, condition));
     }
 
     /**
@@ -227,7 +229,7 @@ public class MetaKey extends TableImpl<MetaKeyRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaKey whereExists(Select<?> select) {
+    public MetaKey whereExists(TableLike<?> select) {
         return where(DSL.exists(select));
     }
 
@@ -235,7 +237,7 @@ public class MetaKey extends TableImpl<MetaKeyRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaKey whereNotExists(Select<?> select) {
+    public MetaKey whereNotExists(TableLike<?> select) {
         return where(DSL.notExists(select));
     }
 }

@@ -186,6 +186,132 @@ public class MetaRecord extends UpdatableRecordImpl<MetaRecord> {
         return (Boolean) get(11);
     }
 
+    /**
+     * Setter for <code>stroom.meta.rec_read</code>.
+     */
+    public void setRecRead(Long value) {
+        set(12, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.rec_read</code>.
+     */
+    public Long getRecRead() {
+        return (Long) get(12);
+    }
+
+    /**
+     * Setter for <code>stroom.meta.rec_write</code>.
+     */
+    public void setRecWrite(Long value) {
+        set(13, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.rec_write</code>.
+     */
+    public Long getRecWrite() {
+        return (Long) get(13);
+    }
+
+    /**
+     * Setter for <code>stroom.meta.rec_info</code>.
+     */
+    public void setRecInfo(Long value) {
+        set(14, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.rec_info</code>.
+     */
+    public Long getRecInfo() {
+        return (Long) get(14);
+    }
+
+    /**
+     * Setter for <code>stroom.meta.rec_warn</code>.
+     */
+    public void setRecWarn(Long value) {
+        set(15, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.rec_warn</code>.
+     */
+    public Long getRecWarn() {
+        return (Long) get(15);
+    }
+
+    /**
+     * Setter for <code>stroom.meta.rec_error</code>.
+     */
+    public void setRecError(Long value) {
+        set(16, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.rec_error</code>.
+     */
+    public Long getRecError() {
+        return (Long) get(16);
+    }
+
+    /**
+     * Setter for <code>stroom.meta.rec_fatal</code>.
+     */
+    public void setRecFatal(Long value) {
+        set(17, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.rec_fatal</code>.
+     */
+    public Long getRecFatal() {
+        return (Long) get(17);
+    }
+
+    /**
+     * Setter for <code>stroom.meta.duration</code>.
+     */
+    public void setDuration(Long value) {
+        set(18, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.duration</code>.
+     */
+    public Long getDuration() {
+        return (Long) get(18);
+    }
+
+    /**
+     * Setter for <code>stroom.meta.file_size</code>.
+     */
+    public void setFileSize(Long value) {
+        set(19, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.file_size</code>.
+     */
+    public Long getFileSize() {
+        return (Long) get(19);
+    }
+
+    /**
+     * Setter for <code>stroom.meta.raw_size</code>.
+     */
+    public void setRawSize(Long value) {
+        set(20, value);
+    }
+
+    /**
+     * Getter for <code>stroom.meta.raw_size</code>.
+     */
+    public Long getRawSize() {
+        return (Long) get(20);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -209,7 +335,7 @@ public class MetaRecord extends UpdatableRecordImpl<MetaRecord> {
     /**
      * Create a detached, initialised MetaRecord
      */
-    public MetaRecord(Long id, Long createTime, Long effectiveTime, Long parentId, Byte status, Long statusTime, Integer feedId, Integer typeId, Integer processorId, Integer processorFilterId, Long processorTaskId, Boolean isReadOnly) {
+    public MetaRecord(Long id, Long createTime, Long effectiveTime, Long parentId, Byte status, Long statusTime, Integer feedId, Integer typeId, Integer processorId, Integer processorFilterId, Long processorTaskId, Boolean isReadOnly, Long recRead, Long recWrite, Long recInfo, Long recWarn, Long recError, Long recFatal, Long duration, Long fileSize, Long rawSize) {
         super(Meta.META);
 
         setId(id);
@@ -224,6 +350,15 @@ public class MetaRecord extends UpdatableRecordImpl<MetaRecord> {
         setProcessorFilterId(processorFilterId);
         setProcessorTaskId(processorTaskId);
         setIsReadOnly(isReadOnly);
+        setRecRead(recRead);
+        setRecWrite(recWrite);
+        setRecInfo(recInfo);
+        setRecWarn(recWarn);
+        setRecError(recError);
+        setRecFatal(recFatal);
+        setDuration(duration);
+        setFileSize(fileSize);
+        setRawSize(rawSize);
         resetTouchedOnNotNull();
     }
 }

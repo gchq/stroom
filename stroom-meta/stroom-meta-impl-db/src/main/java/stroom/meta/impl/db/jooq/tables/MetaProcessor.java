@@ -16,13 +16,15 @@ import org.jooq.PlainSQL;
 import org.jooq.QueryPart;
 import org.jooq.SQL;
 import org.jooq.Schema;
-import org.jooq.Select;
 import org.jooq.Stringly;
 import org.jooq.Table;
 import org.jooq.TableField;
+import org.jooq.TableLike;
 import org.jooq.TableOptions;
 import org.jooq.UniqueKey;
 import org.jooq.impl.DSL;
+import org.jooq.impl.Internal;
+import org.jooq.impl.LazySchema;
 import org.jooq.impl.SQLDataType;
 import org.jooq.impl.TableImpl;
 
@@ -55,7 +57,7 @@ public class MetaProcessor extends TableImpl<MetaProcessorRecord> {
     /**
      * The column <code>stroom.meta_processor.id</code>.
      */
-    public final TableField<MetaProcessorRecord, Integer> ID = createField(DSL.name("id"), SQLDataType.INTEGER.nullable(false).identity(true), this, "");
+    public final TableField<MetaProcessorRecord, Integer> ID = createField(DSL.name("id"), SQLDataType.INTEGER.nullable(false).generatedByDefaultAsIdentity(), this, "");
 
     /**
      * The column <code>stroom.meta_processor.processor_uuid</code>.
@@ -72,7 +74,7 @@ public class MetaProcessor extends TableImpl<MetaProcessorRecord> {
     }
 
     private MetaProcessor(Name alias, Table<MetaProcessorRecord> aliased, Field<?>[] parameters, Condition where) {
-        super(alias, null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
+        super(alias, aliased == null ? new LazySchema(DSL.name("stroom"), DSL.comment(""), () -> Stroom.STROOM) : null, aliased, parameters, DSL.comment(""), TableOptions.table(), where);
     }
 
     /**
@@ -128,7 +130,7 @@ public class MetaProcessor extends TableImpl<MetaProcessorRecord> {
 
     @Override
     public MetaProcessor as(Table<?> alias) {
-        return new MetaProcessor(alias.getQualifiedName(), this);
+        return new MetaProcessor(alias.getUnqualifiedName(), this);
     }
 
     /**
@@ -160,7 +162,7 @@ public class MetaProcessor extends TableImpl<MetaProcessorRecord> {
      */
     @Override
     public MetaProcessor where(Condition condition) {
-        return new MetaProcessor(getQualifiedName(), aliased() ? this : null, null, condition);
+        return new MetaProcessor(getQualifiedName(), aliased() ? this : null, null, Internal.condition(this, condition));
     }
 
     /**
@@ -227,7 +229,7 @@ public class MetaProcessor extends TableImpl<MetaProcessorRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaProcessor whereExists(Select<?> select) {
+    public MetaProcessor whereExists(TableLike<?> select) {
         return where(DSL.exists(select));
     }
 
@@ -235,7 +237,7 @@ public class MetaProcessor extends TableImpl<MetaProcessorRecord> {
      * Create an inline derived table from this table
      */
     @Override
-    public MetaProcessor whereNotExists(Select<?> select) {
+    public MetaProcessor whereNotExists(TableLike<?> select) {
         return where(DSL.notExists(select));
     }
 }
