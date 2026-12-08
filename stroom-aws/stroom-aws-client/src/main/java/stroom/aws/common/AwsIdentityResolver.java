@@ -35,6 +35,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 
 /// Turns an [AwsIdentity] into a [ResolvedAwsIdentity]: checks it against the rules, looks up its
 /// stored credential and names its role session.
@@ -122,6 +123,26 @@ public class AwsIdentityResolver {
             && cleaned.getSource() == AwsIdentitySource.CREDENTIAL
             && cleaned.getCredentialName() != null) {
             awsKeyOf(cleaned.getCredentialName(), lookUp(cleaned.getCredentialName()));
+        }
+    }
+
+    /// Checks, when settings are saved, that the user may use the stored credential they name, if
+    /// they changed where it is sent: the identity, or the settings beside it, such as the bucket,
+    /// endpoint or Athena output location. Otherwise a user with only Edit on the settings could
+    /// send the key, or the work of others who may use it, wherever they chose. Saving with both
+    /// unchanged, e.g. to change a volume's status, needs no Use.
+    ///
+    /// @param identity         The identity being saved, or `null` for none.
+    /// @param storedIdentity   The identity as stored, or `null` for none or a new item.
+    /// @param settingsChanged  Whether the settings beside the identity changed, or the item is new.
+    /// @throws PermissionException  If the credential does not exist or the user may not use it.
+    /// @throws AwsIdentityException If the credential does not hold an AWS access key.
+    public void checkCurrentUserCanUseIfChanged(final AwsIdentity identity,
+                                                final AwsIdentity storedIdentity,
+                                                final boolean settingsChanged) {
+        if (settingsChanged
+            || !Objects.equals(AwsIdentityRules.clean(identity), AwsIdentityRules.clean(storedIdentity))) {
+            checkCurrentUserCanUse(identity);
         }
     }
 

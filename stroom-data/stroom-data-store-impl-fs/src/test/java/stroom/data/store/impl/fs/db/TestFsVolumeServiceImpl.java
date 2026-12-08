@@ -121,6 +121,11 @@ class TestFsVolumeServiceImpl extends StroomUnitTest {
 
     @BeforeEach
     void init() {
+        // Only checkCurrentUserCanUse is stubbed, so the rule for when it is called is the real one.
+        Mockito.lenient()
+                .doCallRealMethod()
+                .when(mockAwsIdentityResolver)
+                .checkCurrentUserCanUseIfChanged(Mockito.any(), Mockito.any(), Mockito.anyBoolean());
 //        deleteDefaultVolumesDir();
 
 //        final List<FileVolume> volumeList = new ArrayList<>();
@@ -264,7 +269,7 @@ class TestFsVolumeServiceImpl extends StroomUnitTest {
         volumeService.update(volumeService.fetch(created.getId()).copy()
                 .status(VolumeUseStatus.INACTIVE)
                 .build());
-        Mockito.verifyNoInteractions(mockAwsIdentityResolver);
+        Mockito.verify(mockAwsIdentityResolver, Mockito.never()).checkCurrentUserCanUse(Mockito.any());
 
         final FsVolume otherEndpoint = volumeService.fetch(created.getId()).copy()
                 .s3ClientConfigData("""
@@ -329,7 +334,8 @@ class TestFsVolumeServiceImpl extends StroomUnitTest {
 
         assertThat(created.getAwsIdentity()).isNull();
         assertThat(volumeService.fetch(created.getId()).getAwsIdentity()).isNull();
-        Mockito.verifyNoInteractions(mockAwsIdentityResolver);
+        // No identity, so no credential to check.
+        Mockito.verify(mockAwsIdentityResolver, Mockito.never()).checkCurrentUserCanUse(Mockito.notNull());
     }
 
     private FsVolume s3Volume(final AwsIdentity identity) {

@@ -16,6 +16,9 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsIdentityResolver;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.CsvSettings;
 import stroom.dataconnection.shared.DataColumn;
@@ -32,6 +35,7 @@ import stroom.importexport.api.ImportExportDocument;
 import stroom.security.mock.MockSecurityContext;
 import stroom.util.io.ByteSize;
 import stroom.util.shared.EntityServiceException;
+import stroom.util.shared.PermissionException;
 import stroom.util.shared.ResourceKey;
 
 import org.junit.jupiter.api.Test;
@@ -54,6 +58,12 @@ class TestDataConnectionStoreImpl {
 
     private static DataConnectionStoreImpl store(final ByteSize maxStoredDataSize,
                                                      final ExcelUploads excelUploads) {
+        return store(maxStoredDataSize, excelUploads, Mockito.mock(AwsIdentityResolver.class));
+    }
+
+    private static DataConnectionStoreImpl store(final ByteSize maxStoredDataSize,
+                                                 final ExcelUploads excelUploads,
+                                                 final AwsIdentityResolver resolver) {
         final MockSecurityContext securityContext = new MockSecurityContext();
         final DataConnectionConfig config = new DataConnectionConfig(
                 List.of("^jdbc:mysql://reporting-db:3306/.*$"), null, null, null, null, null, null, null,
@@ -63,7 +73,8 @@ class TestDataConnectionStoreImpl {
                 securityContext,
                 new DataConnectionSerialiser(new Serialiser2FactoryImpl()),
                 () -> config,
-                excelUploads);
+                excelUploads,
+                () -> resolver);
     }
 
     private static DataConnectionDoc withUrl(final DataConnectionDoc doc, final String url) {
@@ -166,6 +177,42 @@ class TestDataConnectionStoreImpl {
                 .build()))
                 .isInstanceOf(EntityServiceException.class)
                 .hasMessageContaining("allowedAthenaWorkGroups");
+    }
+
+    /// Queries run by others send the credential where the Athena settings say, so whoever changes
+    /// them must be able to use it.
+    @Test
+    void changingAthenaSettingsNeedsUseOnTheCredential() {
+        final AwsIdentityResolver resolver = Mockito.mock(AwsIdentityResolver.class);
+        final DataConnectionStoreImpl store = store(null, Mockito.mock(ExcelUploads.class), resolver);
+        final DataConnectionDoc doc = store.readDocument(store.createDocument("Events"));
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.CREDENTIAL)
+                .credentialName("athena-key")
+                .build();
+        final AthenaConnectionSettings athena = AthenaConnectionSettings.builder()
+                .region("eu-west-2")
+                .workGroup("stroom-reports")
+                .identity(identity)
+                .build();
+        final DataConnectionDoc withAthena = doc.copy()
+                .sourceType(DataConnectionType.ATHENA)
+                .athena(athena)
+                .build();
+
+        final DataConnectionDoc saved = store.writeDocument(withAthena);
+        Mockito.verify(resolver).checkCurrentUserCanUseIfChanged(identity, null, true);
+        store.writeDocument(saved.copy().name("Renamed").build());
+        Mockito.verify(resolver).checkCurrentUserCanUseIfChanged(identity, identity, false);
+
+        Mockito.doThrow(new PermissionException(null, "Unable to use credential 'athena-key'."))
+                .when(resolver)
+                .checkCurrentUserCanUseIfChanged(identity, identity, true);
+        assertThatThrownBy(() -> store.writeDocument(saved.copy()
+                .athena(athena.copy().workGroup("stroom-other").build())
+                .build()))
+                .isInstanceOf(PermissionException.class);
+        assertThat(store.readDocument(doc.asDocRef()).getAthena().getWorkGroup()).isEqualTo("stroom-reports");
     }
 
     @Test

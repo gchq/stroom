@@ -242,21 +242,11 @@ public class FsVolumeServiceImpl implements FsVolumeService {
     // Saving a volume with its identity and settings unchanged, e.g. to change its status,
     // needs no Use.
     private void checkCanUseCredential(final FsVolume fsVolume, final FsVolume existingFsVolume) {
-        final AwsIdentity identity = fsVolume.getAwsIdentity();
-        if (credentialName(identity) != null
-            && (existingFsVolume == null
-                || !Objects.equals(AwsIdentityRules.clean(identity),
-                    AwsIdentityRules.clean(existingFsVolume.getAwsIdentity()))
-                || !Objects.equals(fsVolume.getS3ClientConfigData(), existingFsVolume.getS3ClientConfigData()))) {
-            awsIdentityResolver.checkCurrentUserCanUse(identity);
-        }
-    }
-
-    private static String credentialName(final AwsIdentity identity) {
-        final AwsIdentity cleaned = AwsIdentityRules.clean(identity);
-        return cleaned != null && cleaned.getSource() == AwsIdentitySource.CREDENTIAL
-                ? cleaned.getCredentialName()
-                : null;
+        awsIdentityResolver.checkCurrentUserCanUseIfChanged(
+                fsVolume.getAwsIdentity(),
+                NullSafe.get(existingFsVolume, FsVolume::getAwsIdentity),
+                existingFsVolume == null
+                || !Objects.equals(fsVolume.getS3ClientConfigData(), existingFsVolume.getS3ClientConfigData()));
     }
 
     private void validateVolume(final FsVolume fsVolume) {

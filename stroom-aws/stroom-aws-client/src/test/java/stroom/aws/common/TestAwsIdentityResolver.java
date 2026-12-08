@@ -161,6 +161,26 @@ class TestAwsIdentityResolver {
         Mockito.verify(securityContext, Mockito.never()).asProcessingUserResult(Mockito.any());
     }
 
+    /// Use is needed only when the identity, or the settings beside it, change, so a user who may
+    /// not use the credential can still save other changes.
+    @Test
+    void useIsCheckedOnSaveOnlyWhenWhereTheKeyIsSentChanges() {
+        final AwsIdentity other = credential().copy().credentialName("other-key").build();
+
+        resolver.checkCurrentUserCanUseIfChanged(other, other, false);
+        // Whitespace the screen trims is no change.
+        resolver.checkCurrentUserCanUseIfChanged(other, other.copy().roleArn(" ").build(), false);
+        Mockito.verifyNoInteractions(storedSecrets);
+
+        assertThatThrownBy(() -> resolver.checkCurrentUserCanUseIfChanged(other, other, true))
+                .isInstanceOf(PermissionException.class)
+                .hasMessageContaining("Unable to use credential 'other-key'");
+        assertThatThrownBy(() -> resolver.checkCurrentUserCanUseIfChanged(other, credential(), false))
+                .isInstanceOf(PermissionException.class);
+        assertThatThrownBy(() -> resolver.checkCurrentUserCanUseIfChanged(other, null, false))
+                .isInstanceOf(PermissionException.class);
+    }
+
     @Test
     void identitiesWithoutAStoredCredentialNeedNoUse() {
         resolver.checkCurrentUserCanUse(null);

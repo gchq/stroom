@@ -16,6 +16,7 @@
 
 package stroom.dataconnection.impl;
 
+import stroom.aws.common.AwsIdentityResolver;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
 import stroom.dataconnection.shared.CsvSettings;
 import stroom.dataconnection.shared.DataConnectionDoc;
@@ -37,6 +38,7 @@ import jakarta.inject.Singleton;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /// Stores [DataConnectionDoc] documents.
 ///
@@ -54,6 +56,7 @@ public class DataConnectionStoreImpl
 
     private final Provider<DataConnectionConfig> configProvider;
     private final ExcelUploads excelUploads;
+    private final Provider<AwsIdentityResolver> awsIdentityResolverProvider;
 
     /// Creates the instance. Guice supplies every argument.
     @Inject
@@ -61,7 +64,8 @@ public class DataConnectionStoreImpl
                                 final SecurityContext securityContext,
                                 final DataConnectionSerialiser serialiser,
                                 final Provider<DataConnectionConfig> configProvider,
-                                final ExcelUploads excelUploads) {
+                                final ExcelUploads excelUploads,
+                                final Provider<AwsIdentityResolver> awsIdentityResolverProvider) {
         super(storeFactory,
                 securityContext,
                 serialiser,
@@ -70,6 +74,7 @@ public class DataConnectionStoreImpl
                 DataConnectionDoc::copy);
         this.configProvider = configProvider;
         this.excelUploads = excelUploads;
+        this.awsIdentityResolverProvider = awsIdentityResolverProvider;
     }
 
     /// Saves a document, refusing settings the administrator has not allowed: a JDBC URL or driver
@@ -79,6 +84,9 @@ public class DataConnectionStoreImpl
     /// A document with no URL or region yet may be saved, so it can be built up over several saves.
     /// Only the connection settings of the document's type are checked, but held data is checked
     /// whatever the type, as it stays in the document.
+    ///
+    /// A user who changes the Athena settings of a document whose identity names a stored credential
+    /// must be able to use it, as queries run by others send it where the settings say.
     ///
     /// The editor never has an Excel document's workbook. If it sends the key of a new upload, that
     /// workbook is stored. If it is saving a copy, the workbook is copied from the document it names,
@@ -94,6 +102,7 @@ public class DataConnectionStoreImpl
         if (!problems.isEmpty()) {
             throw new EntityServiceException(String.join("\n", problems));
         }
+        checkCanUseAthenaCredential(withWorkbook);
         final DataConnectionDoc saved = super.writeDocument(withWorkbook);
         final ResourceKey uploadKey = NullSafe.get(document.getExcel(), ExcelSettings::getUploadKey);
         if (uploadKey != null) {
@@ -134,6 +143,18 @@ public class DataConnectionStoreImpl
                         .data(data)
                         .build())
                 .build();
+    }
+
+    private void checkCanUseAthenaCredential(final DataConnectionDoc document) {
+        final AthenaConnectionSettings athena = document.getAthena();
+        if (athena != null) {
+            final AthenaConnectionSettings stored = NullSafe.get(
+                    readDocument(document.asDocRef()), DataConnectionDoc::getAthena);
+            awsIdentityResolverProvider.get().checkCurrentUserCanUseIfChanged(
+                    athena.getIdentity(),
+                    NullSafe.get(stored, AthenaConnectionSettings::getIdentity),
+                    !Objects.equals(athena, stored));
+        }
     }
 
     // Reading the document checks the user may read it.

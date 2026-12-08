@@ -81,6 +81,9 @@ public class AwsIdentityRules {
     static final String TOKEN_FILE_REFUSED = "An S3 configuration may not name a file on the Stroom server, " +
                                              "so webIdentityTokenFile is refused. Remove it to use the " +
                                              "server's own web identity token.";
+    static final String WEB_SESSION_NAME_REFUSED = "An S3 configuration may not set roleSessionName, as IAM " +
+                                                   "policies can grant access on it and it could copy a " +
+                                                   "user's. Remove it: Stroom names the session itself.";
     static final String STS_ENDPOINT_REFUSED = "An S3 configuration may not set " +
                                                "assumeRole.clientConfig.endpointOverride when the STS client " +
                                                "uses the server's own AWS identity. Remove it, or give the " +
@@ -328,6 +331,9 @@ public class AwsIdentityRules {
                 if (NullSafe.isNonBlankString(web.getWebIdentityTokenFile())) {
                     found.add(TOKEN_FILE_REFUSED);
                 }
+                if (NullSafe.isNonBlankString(web.getRoleSessionName())) {
+                    found.add(WEB_SESSION_NAME_REFUSED);
+                }
             }
             case final AwsProfileCredentials profile -> {
                 if (NullSafe.isNonBlankString(profile.getProfileFilePath())) {
@@ -417,6 +423,10 @@ public class AwsIdentityRules {
     // Policies and policy ARNs can only narrow a session, so they stay allowed.
     private static void checkWideningRequestFields(final AwsAssumeRoleRequest request,
                                                    final Collection<String> problems) {
+        // The session name too, as a chosen one could copy a user's Athena session name.
+        if (NullSafe.isNonBlankString(request.getRoleSessionName())) {
+            problems.add(wideningField("roleSessionName"));
+        }
         if (NullSafe.hasItems(request.getTags())) {
             problems.add(wideningField("tags"));
         }

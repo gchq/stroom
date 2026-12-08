@@ -335,6 +335,14 @@ class TestAwsIdentityRules {
                 .containsExactly(AwsIdentityRules.TOKEN_FILE_REFUSED);
     }
 
+    /// A chosen session name could copy a user's Athena session name, and IAM can grant on it.
+    @Test
+    void inlineWebIdentitySessionNameIsRefused() {
+        assertThat(everythingAllowed().findProblems(
+                new AwsWebCredentials(ROLE, "stroom-jbloggs", null, null, null, null, null), null))
+                .containsExactly(AwsIdentityRules.WEB_SESSION_NAME_REFUSED);
+    }
+
     @Test
     void inlineWebIdentityIsTheDefaultIdentityAndItsRoleIsChecked() {
         assertThat(nothingAllowed().findProblems(webCredentials(ROLE, null), null))
@@ -424,6 +432,7 @@ class TestAwsIdentityRules {
         assertThat(everythingAllowed().findProblems(new AwsBasicCredentials("AKIA", "secret"),
                 new AwsAssumeRole(null, request)))
                 .containsExactly(
+                        AwsIdentityRules.wideningField("roleSessionName"),
                         AwsIdentityRules.wideningField("tags"),
                         AwsIdentityRules.wideningField("transitiveTagKeys"),
                         AwsIdentityRules.wideningField("sourceIdentity"),
@@ -434,7 +443,7 @@ class TestAwsIdentityRules {
     void inlineRequestFieldsThatOnlyNarrowARoleAreAllowed() {
         final AwsAssumeRoleRequest request = new AwsAssumeRoleRequest(
                 ROLE,
-                "session",
+                " ",
                 List.of(new AwsPolicyDescriptorType("arn:aws:iam::aws:policy/ReadOnlyAccess")),
                 "{}",
                 900,

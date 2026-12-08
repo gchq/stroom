@@ -16,6 +16,7 @@
 
 package stroom.aws.s3.impl;
 
+import stroom.aws.common.AwsIdentityResolver;
 import stroom.aws.common.AwsIdentityRules;
 import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
@@ -23,6 +24,7 @@ import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.docstore.api.Store;
 import stroom.docstore.api.StoreFactory;
 import stroom.security.api.SecurityContext;
+import stroom.util.shared.PermissionException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,6 +44,7 @@ class TestS3ConfigStoreImpl {
 
     @SuppressWarnings("unchecked")
     private final Store<S3ConfigDoc> store = Mockito.mock(Store.class);
+    private final AwsIdentityResolver resolver = Mockito.mock(AwsIdentityResolver.class);
     private S3ConfigStoreImpl configStore;
 
     @BeforeEach
@@ -59,7 +62,8 @@ class TestS3ConfigStoreImpl {
                 storeFactory,
                 securityContext,
                 S3Config::new,
-                Mockito.mock(S3ConfigSerialiser.class));
+                Mockito.mock(S3ConfigSerialiser.class),
+                () -> resolver);
     }
 
     @ParameterizedTest
@@ -84,6 +88,37 @@ class TestS3ConfigStoreImpl {
 
         assertThat(configStore.writeDocument(withIdentity)).isEqualTo(withIdentity);
         assertThat(configStore.writeDocument(inline)).isEqualTo(inline);
+    }
+
+    /// Pipelines run by others send the credential where the settings say, so whoever changes
+    /// them must be able to use it.
+    @Test
+    void changingTheSettingsNeedsUseOnTheCredential() {
+        final S3ConfigDoc stored = document(IDENTITY, """
+                {"region": "eu-west-2"}""");
+        final S3ConfigDoc moved = document(IDENTITY, """
+                {"region": "eu-west-2", "endpointOverride": "https://elsewhere.example.com"}""");
+        Mockito.when(store.readDocument(stored.asDocRef())).thenReturn(stored);
+
+        configStore.writeDocument(stored);
+        Mockito.verify(resolver).checkCurrentUserCanUseIfChanged(IDENTITY, IDENTITY, false);
+
+        Mockito.doThrow(new PermissionException(null, "Unable to use credential 's3-key'."))
+                .when(resolver)
+                .checkCurrentUserCanUseIfChanged(IDENTITY, IDENTITY, true);
+        assertThatThrownBy(() -> configStore.writeDocument(moved))
+                .isInstanceOf(PermissionException.class);
+        Mockito.verify(store, Mockito.times(1)).writeDocument(Mockito.any());
+    }
+
+    @Test
+    void newDocumentCountsAsChanged() {
+        final S3ConfigDoc doc = document(IDENTITY, """
+                {"region": "eu-west-2"}""");
+
+        configStore.writeDocument(doc);
+
+        Mockito.verify(resolver).checkCurrentUserCanUseIfChanged(IDENTITY, null, true);
     }
 
     private static S3ConfigDoc document(final AwsIdentity identity, final String data) {
