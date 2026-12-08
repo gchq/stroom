@@ -28,6 +28,7 @@ import stroom.util.shared.Range;
 import stroom.util.shared.string.CIKey;
 
 import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.http.Abortable;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -374,28 +375,39 @@ public class S3ClientHelper {
         }
     }
 
-    /// Wraps a stream so that closing it returns the client it is read from to the pool, once.
+    /// Wraps a stream so that closing or aborting it returns the client it is read from to the
+    /// pool, once.
     ///
     /// @param pooledClient The borrowed client the stream is read from.
     /// @param stream       The stream.
-    /// @return The stream, returning the client when closed.
+    /// @return The stream, returning the client when closed or aborted.
     static ResponseInputStream<GetObjectResponse> keepBorrowedUntilClosed(
             final PooledClient<S3Client> pooledClient,
             final ResponseInputStream<GetObjectResponse> stream) {
         final AtomicBoolean returned = new AtomicBoolean();
+        final Runnable returnClient = () -> {
+            if (returned.compareAndSet(false, true)) {
+                pooledClient.close();
+            }
+        };
         final InputStream returnsClient = new FilterInputStream(stream) {
             @Override
             public void close() throws IOException {
                 try {
                     super.close();
                 } finally {
-                    if (returned.compareAndSet(false, true)) {
-                        pooledClient.close();
-                    }
+                    returnClient.run();
                 }
             }
         };
-        return new ResponseInputStream<>(stream.response(), AbortableInputStream.create(returnsClient, stream::abort));
+        final Abortable abort = () -> {
+            try {
+                stream.abort();
+            } finally {
+                returnClient.run();
+            }
+        };
+        return new ResponseInputStream<>(stream.response(), AbortableInputStream.create(returnsClient, abort));
     }
 
     public long getFileSize(final String bucketName,

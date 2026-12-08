@@ -48,7 +48,10 @@ public class AwsIdentityResolver {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(AwsIdentityResolver.class);
 
-    static final String SESSION_NAME_PREFIX = "stroom-";
+    // A user and a node may have the same name, so each has its own prefix, and a trust policy
+    // can tell them apart.
+    static final String USER_SESSION_PREFIX = "stroom-user-";
+    static final String NODE_SESSION_PREFIX = "stroom-node-";
     // STS's limit on a role session name.
     static final int MAX_SESSION_NAME_LENGTH = 64;
     // The hex characters of hash added to a name that had to be changed.
@@ -85,7 +88,7 @@ public class AwsIdentityResolver {
     /// @throws PermissionException  If the credential does not exist or the user may not use it.
     public ResolvedAwsIdentity resolveAsCurrentUser(final AwsIdentity identity, final AwsCaller caller) {
         final String subjectId = NullSafe.get(securityContext.getUserRef(), UserRef::getSubjectId);
-        return resolve(identity, caller, sessionName(subjectId), this::lookUp);
+        return resolve(identity, caller, sessionName(USER_SESSION_PREFIX, subjectId), this::lookUp);
     }
 
     /// Resolves an identity for work this node does for the current user, such as `S3Appender`
@@ -185,16 +188,17 @@ public class AwsIdentityResolver {
                + "you cannot use it or it does not exist. Choose its credential once it exists.";
     }
 
-    /// Makes a role session name STS accepts from a name: `stroom-` and the name, with any
+    /// Makes a role session name STS accepts from a name: the prefix and the name, with any
     /// character STS refuses replaced by `-`, within 64 characters. If the name had to be changed
     /// or cut, a short hash of it is added, so different names stay different.
     ///
-    /// @param name The user's subject ID or the node name, which may be `null`.
+    /// @param prefix [#USER_SESSION_PREFIX] or [#NODE_SESSION_PREFIX].
+    /// @param name   The user's subject ID or the node name, which may be `null`.
     /// @return The session name.
-    static String sessionName(final String name) {
+    static String sessionName(final String prefix, final String name) {
         final String original = NullSafe.string(name);
         final String cleaned = original.replaceAll("[^\\w+=,.@-]", "-");
-        final String sessionName = SESSION_NAME_PREFIX + cleaned;
+        final String sessionName = prefix + cleaned;
         if (cleaned.equals(original) && sessionName.length() <= MAX_SESSION_NAME_LENGTH) {
             return sessionName;
         }
@@ -218,7 +222,7 @@ public class AwsIdentityResolver {
     }
 
     private String nodeSessionName() {
-        return sessionName(nodeInfo.getThisNodeName());
+        return sessionName(NODE_SESSION_PREFIX, nodeInfo.getThisNodeName());
     }
 
     private ResolvedAwsIdentity resolve(final AwsIdentity identity,

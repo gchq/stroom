@@ -26,6 +26,7 @@ import stroom.util.shared.Range;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.http.Abortable;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
@@ -120,6 +121,25 @@ class TestS3ClientHelper {
 
         stream.close();
         stream.close();
+        Mockito.verify(pooledClient, Mockito.times(1)).close();
+    }
+
+    /// A reader that gives up part way aborts the stream rather than closing it.
+    @Test
+    @SuppressWarnings("unchecked")
+    void abortedStreamReturnsItsClientOnce() throws IOException {
+        final PooledClient<S3Client> pooledClient = Mockito.mock(PooledClient.class);
+        final Abortable inner = Mockito.mock(Abortable.class);
+        final ResponseInputStream<GetObjectResponse> stream = S3ClientHelper.keepBorrowedUntilClosed(
+                pooledClient,
+                new ResponseInputStream<>(
+                        GetObjectResponse.builder().build(),
+                        AbortableInputStream.create(new ByteArrayInputStream(new byte[]{1, 2}), inner)));
+
+        stream.abort();
+        stream.close();
+
+        Mockito.verify(inner).abort();
         Mockito.verify(pooledClient, Mockito.times(1)).close();
     }
 

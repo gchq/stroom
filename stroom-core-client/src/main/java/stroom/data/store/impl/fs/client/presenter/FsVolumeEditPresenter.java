@@ -78,7 +78,7 @@ public class FsVolumeEditPresenter
         editorPresenter.setMode(AceEditorMode.JSON);
         view.setConfigView(editorPresenter.getView());
 
-        identityPresenter.setCaller(AwsCaller.S3);
+        identityPresenter.setCaller(AwsCaller.S3_VOLUME);
         // The check covers the S3 settings too, such as the older inline credentials and the endpoint.
         identityPresenter.setS3ClientConfigJsonSupplier(editorPresenter::getText);
         view.setIdentityView(identityPresenter.getView());

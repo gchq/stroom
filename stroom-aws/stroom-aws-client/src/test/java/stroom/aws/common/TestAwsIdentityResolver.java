@@ -76,7 +76,7 @@ class TestAwsIdentityResolver {
 
         assertThat(resolved.awsKey()).isEqualTo(AWS_KEY);
         assertThat(resolved.credentialUuid()).isEqualTo("cred-uuid");
-        assertThat(resolved.roleSessionName()).isEqualTo("stroom-jbloggs");
+        assertThat(resolved.roleSessionName()).isEqualTo("stroom-user-jbloggs");
         Mockito.verify(securityContext, Mockito.never()).asProcessingUserResult(Mockito.any());
     }
 
@@ -217,7 +217,7 @@ class TestAwsIdentityResolver {
 
         final ResolvedAwsIdentity resolved = resolver.resolveAsCurrentUserForNode(credential(), AwsCaller.S3);
 
-        assertThat(resolved.roleSessionName()).isEqualTo("stroom-node1a");
+        assertThat(resolved.roleSessionName()).isEqualTo("stroom-node-node1a");
         Mockito.verify(securityContext, Mockito.never()).asProcessingUserResult(Mockito.any());
     }
 
@@ -231,42 +231,53 @@ class TestAwsIdentityResolver {
         final ResolvedAwsIdentity resolved = resolver.resolveForBackground(credential(), AwsCaller.S3);
 
         assertThat(resolved.awsKey()).isEqualTo(AWS_KEY);
-        assertThat(resolved.roleSessionName()).isEqualTo("stroom-node1a");
+        assertThat(resolved.roleSessionName()).isEqualTo("stroom-node-node1a");
         Mockito.verify(securityContext).asProcessingUserResult(Mockito.any());
     }
 
     @Test
     void sessionNamesThatFitAreKept() {
-        assertThat(AwsIdentityResolver.sessionName("jbloggs@example.org"))
-                .isEqualTo("stroom-jbloggs@example.org");
-        final String longest = "x".repeat(AwsIdentityResolver.MAX_SESSION_NAME_LENGTH - 7);
-        assertThat(AwsIdentityResolver.sessionName(longest)).isEqualTo("stroom-" + longest);
-        assertThat(AwsIdentityResolver.sessionName(null)).isEqualTo("stroom-");
+        final String user = AwsIdentityResolver.USER_SESSION_PREFIX;
+        assertThat(AwsIdentityResolver.sessionName(user, "jbloggs@example.org"))
+                .isEqualTo("stroom-user-jbloggs@example.org");
+        final String longest = "x".repeat(AwsIdentityResolver.MAX_SESSION_NAME_LENGTH - user.length());
+        assertThat(AwsIdentityResolver.sessionName(user, longest)).isEqualTo(user + longest);
+        assertThat(AwsIdentityResolver.sessionName(user, null)).isEqualTo("stroom-user-");
+    }
+
+    /// A user named after a node must not get the node's session name.
+    @Test
+    void userAndNodeWithTheSameNameGetDifferentSessionNames() {
+        assertThat(AwsIdentityResolver.sessionName(AwsIdentityResolver.USER_SESSION_PREFIX, "node1a"))
+                .isEqualTo("stroom-user-node1a");
+        assertThat(AwsIdentityResolver.sessionName(AwsIdentityResolver.NODE_SESSION_PREFIX, "node1a"))
+                .isEqualTo("stroom-node-node1a");
     }
 
     @Test
     void sessionNamesThatAreChangedGetAHash() {
-        final String cleaned = AwsIdentityResolver.sessionName("CN=Joe Bloggs/O=Org");
+        final String user = AwsIdentityResolver.USER_SESSION_PREFIX;
+        final String cleaned = AwsIdentityResolver.sessionName(user, "CN=Joe Bloggs/O=Org");
 
         assertThat(cleaned)
-                .startsWith("stroom-CN=Joe-Bloggs-O=Org-")
-                .hasSize("stroom-CN=Joe-Bloggs-O=Org-".length() + AwsIdentityResolver.HASH_LENGTH)
+                .startsWith("stroom-user-CN=Joe-Bloggs-O=Org-")
+                .hasSize("stroom-user-CN=Joe-Bloggs-O=Org-".length() + AwsIdentityResolver.HASH_LENGTH)
                 .matches("[\\w+=,.@-]+");
         // Two names that clean to the same text stay apart.
-        assertThat(AwsIdentityResolver.sessionName("alice smith"))
-                .isNotEqualTo(AwsIdentityResolver.sessionName("alice/smith"))
-                .isNotEqualTo(AwsIdentityResolver.sessionName("alice-smith"));
+        assertThat(AwsIdentityResolver.sessionName(user, "alice smith"))
+                .isNotEqualTo(AwsIdentityResolver.sessionName(user, "alice/smith"))
+                .isNotEqualTo(AwsIdentityResolver.sessionName(user, "alice-smith"));
     }
 
     @Test
     void sessionNamesThatAreCutGetAHash() {
         final String common = "x".repeat(100);
-        final String first = AwsIdentityResolver.sessionName(common + "1");
-        final String second = AwsIdentityResolver.sessionName(common + "2");
+        final String first = AwsIdentityResolver.sessionName(AwsIdentityResolver.USER_SESSION_PREFIX, common + "1");
+        final String second = AwsIdentityResolver.sessionName(AwsIdentityResolver.USER_SESSION_PREFIX, common + "2");
 
         assertThat(first)
                 .hasSize(AwsIdentityResolver.MAX_SESSION_NAME_LENGTH)
-                .startsWith("stroom-xxx");
+                .startsWith("stroom-user-xxx");
         assertThat(first).isNotEqualTo(second);
     }
 
@@ -295,7 +306,7 @@ class TestAwsIdentityResolver {
                         ResolvedAwsIdentity.PoolKey::credentialUuid,
                         ResolvedAwsIdentity.PoolKey::roleArn,
                         ResolvedAwsIdentity.PoolKey::roleSessionName)
-                .containsExactly(AwsIdentitySource.CREDENTIAL, "cred-uuid", ROLE, "stroom-jbloggs");
+                .containsExactly(AwsIdentitySource.CREDENTIAL, "cred-uuid", ROLE, "stroom-user-jbloggs");
         assertThat(resolved.poolKey().awsKey()).isEqualTo(AWS_KEY);
         assertThat(resolved.poolKey().toString()).doesNotContain(AWS_KEY.getSecretAccessKey());
     }

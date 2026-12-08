@@ -40,6 +40,7 @@ import stroom.aws.s3.shared.S3ClientConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
@@ -361,6 +362,16 @@ class TestAwsIdentityRules {
         assertThat(everythingAllowed().findProblems(keys, assumeRole)).isEmpty();
     }
 
+    /// Without a role ARN the SDK would fail at the first AWS call, so it is said before then.
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"  "})
+    void inlineAssumeRoleNeedsARoleArn(final String roleArn) {
+        assertThat(everythingAllowed().findProblems(new AwsBasicCredentials("AKIA", "secret"),
+                assumeRole(roleArn, null)))
+                .containsExactly(AwsIdentityRules.NO_INLINE_ROLE_ARN);
+    }
+
     @Test
     void inlineStsClientCredentialsAreChecked() {
         final AwsAssumeRole assumeRole = assumeRole(ROLE, new AwsProfileCredentials("other", null));
@@ -485,12 +496,13 @@ class TestAwsIdentityRules {
                 .build();
 
         assertThat(nothingAllowed().findS3Problems(S3ClientConfig.builder().build(),
-                identity(AwsIdentitySource.DEFAULT)))
+                identity(AwsIdentitySource.DEFAULT), AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF);
-        assertThat(nothingAllowed().findS3Problems(null, identity(AwsIdentitySource.ANONYMOUS))).isEmpty();
+        assertThat(nothingAllowed().findS3Problems(null, identity(AwsIdentitySource.ANONYMOUS), AwsCaller.S3))
+                .isEmpty();
         // The inline default chain is not checked, as the identity is used instead, but the two
         // together are refused.
-        assertThat(nothingAllowed().findS3Problems(withInlineKey, identity(AwsIdentitySource.CREDENTIAL)))
+        assertThat(nothingAllowed().findS3Problems(withInlineKey, identity(AwsIdentitySource.CREDENTIAL), AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.BOTH_FORMS);
     }
 
@@ -500,19 +512,19 @@ class TestAwsIdentityRules {
                 .assumeRole(assumeRole(ROLE, null))
                 .build();
 
-        assertThat(everythingAllowed().findS3Problems(config, identity(AwsIdentitySource.CREDENTIAL)))
+        assertThat(everythingAllowed().findS3Problems(config, identity(AwsIdentitySource.CREDENTIAL), AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.BOTH_FORMS);
     }
 
     @Test
     void s3WithoutIdentityChecksTheInlineSettings() {
-        assertThat(nothingAllowed().findS3Problems(S3ClientConfig.builder().build(), null))
+        assertThat(nothingAllowed().findS3Problems(S3ClientConfig.builder().build(), null, AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF);
-        assertThat(nothingAllowed().findS3Problems(null, null))
+        assertThat(nothingAllowed().findS3Problems(null, null, AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.DEFAULT_TURNED_OFF);
         assertThat(nothingAllowed().findS3Problems(S3ClientConfig.builder()
                 .credentials(new AwsBasicCredentials("AKIA", "secret"))
-                .build(), null)).isEmpty();
+                .build(), null, AwsCaller.S3)).isEmpty();
     }
 
     /// A request signed with the server's identity, sent to another host, could be replayed to AWS.
@@ -524,33 +536,33 @@ class TestAwsIdentityRules {
                 .endpointOverride(endpoint)
                 .build();
 
-        assertThat(rules.findS3Problems(withEndpoint, identity(AwsIdentitySource.DEFAULT)))
+        assertThat(rules.findS3Problems(withEndpoint, identity(AwsIdentitySource.DEFAULT), AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_ENDPOINT_REFUSED);
-        assertThat(rules.findS3Problems(withEndpoint, identity(AwsIdentitySource.PROFILE)))
+        assertThat(rules.findS3Problems(withEndpoint, identity(AwsIdentitySource.PROFILE), AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_ENDPOINT_REFUSED);
-        assertThat(rules.findS3Problems(withEndpoint, identity(AwsIdentitySource.CREDENTIAL))).isEmpty();
-        assertThat(rules.findS3Problems(withEndpoint, identity(AwsIdentitySource.ANONYMOUS))).isEmpty();
+        assertThat(rules.findS3Problems(withEndpoint, identity(AwsIdentitySource.CREDENTIAL), AwsCaller.S3)).isEmpty();
+        assertThat(rules.findS3Problems(withEndpoint, identity(AwsIdentitySource.ANONYMOUS), AwsCaller.S3)).isEmpty();
         // Inline: the default chain, a profile, and a role assumed with them, are the server's.
-        assertThat(rules.findS3Problems(withEndpoint, null))
+        assertThat(rules.findS3Problems(withEndpoint, null, AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_ENDPOINT_REFUSED);
         assertThat(rules.findS3Problems(withEndpoint.copy()
                 .credentials(new AwsProfileCredentials("athena-readonly", null))
-                .build(), null))
+                .build(), null, AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_ENDPOINT_REFUSED);
         assertThat(rules.findS3Problems(withEndpoint.copy()
                 .assumeRole(assumeRole(ROLE, null))
-                .build(), null))
+                .build(), null, AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_ENDPOINT_REFUSED);
         // A key in the document, or a role assumed with one, is not the server's.
         assertThat(rules.findS3Problems(withEndpoint.copy()
                 .credentials(new AwsBasicCredentials("AKIA", "secret"))
-                .build(), null)).isEmpty();
+                .build(), null, AwsCaller.S3)).isEmpty();
         assertThat(rules.findS3Problems(withEndpoint.copy()
                 .assumeRole(assumeRole(ROLE, new AwsBasicCredentials("AKIA", "secret")))
-                .build(), null)).isEmpty();
+                .build(), null, AwsCaller.S3)).isEmpty();
         assertThat(rules.findS3Problems(withEndpoint.copy()
                 .credentials(new AwsAnonymousCredentials())
-                .build(), null)).isEmpty();
+                .build(), null, AwsCaller.S3)).isEmpty();
     }
 
     @Test
@@ -564,7 +576,7 @@ class TestAwsIdentityRules {
                 .endpointOverride(endpoint)
                 .credentials(new AwsBasicCredentials("AKIA", "secret"))
                 .assumeRole(assumeRole(ROLE, new AwsDefaultCredentials()))
-                .build(), null))
+                .build(), null, AwsCaller.S3))
                 .contains(AwsIdentityRules.S3_ENDPOINT_REFUSED);
         // A stored credential assuming a role is not the server's identity.
         assertThat(rules.findS3Problems(S3ClientConfig.builder()
@@ -573,7 +585,7 @@ class TestAwsIdentityRules {
                 .source(AwsIdentitySource.CREDENTIAL)
                 .credentialName("athena-key")
                 .roleArn(ROLE)
-                .build())).isEmpty();
+                .build(), AwsCaller.S3)).isEmpty();
     }
 
     /// Trusting all certificates lets anyone on the way read, and replay, signed requests.
@@ -587,21 +599,21 @@ class TestAwsIdentityRules {
                 .build();
         final AwsIdentityRules rules = everythingAllowed();
 
-        assertThat(rules.findS3Problems(trustAll, identity(AwsIdentitySource.DEFAULT)))
+        assertThat(rules.findS3Problems(trustAll, identity(AwsIdentitySource.DEFAULT), AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_TRUST_ALL_REFUSED);
-        assertThat(rules.findS3Problems(trustAll, identity(AwsIdentitySource.PROFILE)))
+        assertThat(rules.findS3Problems(trustAll, identity(AwsIdentitySource.PROFILE), AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_TRUST_ALL_REFUSED);
-        assertThat(rules.findS3Problems(trustAll, null))
+        assertThat(rules.findS3Problems(trustAll, null, AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_TRUST_ALL_REFUSED);
-        assertThat(rules.findS3Problems(trustAll, identity(AwsIdentitySource.CREDENTIAL))).isEmpty();
-        assertThat(rules.findS3Problems(checked, identity(AwsIdentitySource.DEFAULT))).isEmpty();
+        assertThat(rules.findS3Problems(trustAll, identity(AwsIdentitySource.CREDENTIAL), AwsCaller.S3)).isEmpty();
+        assertThat(rules.findS3Problems(checked, identity(AwsIdentitySource.DEFAULT), AwsCaller.S3)).isEmpty();
     }
 
     @Test
     void s3BlankEndpointOverrideIsUnset() {
         assertThat(everythingAllowed().findS3Problems(S3ClientConfig.builder()
                 .endpointOverride(" ")
-                .build(), identity(AwsIdentitySource.DEFAULT))).isEmpty();
+                .build(), identity(AwsIdentitySource.DEFAULT), AwsCaller.S3)).isEmpty();
     }
 
     @Test
@@ -610,10 +622,11 @@ class TestAwsIdentityRules {
                 .credentials(new AwsBasicCredentials("AKIA", "secret"))
                 .build();
 
-        assertThat(nothingAllowed().findS3Warnings(withKey, null))
+        assertThat(nothingAllowed().findS3Warnings(withKey, null, AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.INLINE_SECRET_KEY);
-        assertThat(nothingAllowed().findS3Warnings(withKey, identity(AwsIdentitySource.CREDENTIAL))).isEmpty();
-        assertThat(nothingAllowed().findS3Warnings(null, null)).isEmpty();
+        assertThat(nothingAllowed().findS3Warnings(withKey, identity(AwsIdentitySource.CREDENTIAL), AwsCaller.S3))
+                .isEmpty();
+        assertThat(nothingAllowed().findS3Warnings(null, null, AwsCaller.S3)).isEmpty();
     }
 
     /// Settings with no key of their own sign with the server's identity, which nothing in them
@@ -631,14 +644,56 @@ class TestAwsIdentityRules {
                 .credentials(new AwsAnonymousCredentials())
                 .build();
 
-        assertThat(everythingAllowed().findS3Warnings(noKey, null))
+        assertThat(everythingAllowed().findS3Warnings(noKey, null, AwsCaller.S3))
                 .containsExactly(AwsIdentityRules.S3_SETTINGS_USE_SERVER_IDENTITY);
-        assertThat(everythingAllowed().findS3Warnings(roleAssumedWithTheServersIdentity, null))
+        assertThat(everythingAllowed().findS3Warnings(roleAssumedWithTheServersIdentity, null, AwsCaller.S3))
                 .contains(AwsIdentityRules.S3_SETTINGS_USE_SERVER_IDENTITY);
-        assertThat(everythingAllowed().findS3Warnings(anonymous, null)).isEmpty();
-        assertThat(everythingAllowed().findS3Warnings(noKey, identity(AwsIdentitySource.DEFAULT))).isEmpty();
-        assertThat(nothingAllowed().findS3Warnings(noKey, null)).isEmpty();
-        assertThat(nothingAllowed().findS3Problems(noKey, null)).isNotEmpty();
+        assertThat(everythingAllowed().findS3Warnings(anonymous, null, AwsCaller.S3)).isEmpty();
+        assertThat(everythingAllowed().findS3Warnings(noKey, identity(AwsIdentitySource.DEFAULT), AwsCaller.S3))
+                .isEmpty();
+        assertThat(nothingAllowed().findS3Warnings(noKey, null, AwsCaller.S3)).isEmpty();
+        assertThat(nothingAllowed().findS3Problems(noKey, null, AwsCaller.S3)).isNotEmpty();
+    }
+
+    /// Only a user who may manage volumes can change one, so the allow lists do not apply to
+    /// volumes, but every other rule does.
+    @Test
+    void s3VolumeIsNotLimitedByTheAllowLists() {
+        final S3ClientConfig noKey = S3ClientConfig.builder().region("eu-west-2").build();
+        final AwsIdentity profileWithRole = identity(AwsIdentitySource.PROFILE).copy()
+                .profileName("anything")
+                .roleArn("arn:aws:iam::123456789012:role/Anything")
+                .build();
+
+        assertThat(nothingAllowed().findS3Problems(noKey, null, AwsCaller.S3_VOLUME)).isEmpty();
+        assertThat(nothingAllowed().findS3Problems(noKey, identity(AwsIdentitySource.DEFAULT),
+                AwsCaller.S3_VOLUME)).isEmpty();
+        assertThat(nothingAllowed().findS3Problems(noKey, profileWithRole, AwsCaller.S3_VOLUME)).isEmpty();
+        assertThat(nothingAllowed().findS3Problems(noKey.copy()
+                .assumeRole(assumeRole(ROLE, new AwsProfileCredentials("other", null)))
+                .build(), null, AwsCaller.S3_VOLUME)).isEmpty();
+        // As for documents, the settings' own warning still says the server's identity is used.
+        assertThat(nothingAllowed().findS3Warnings(noKey, null, AwsCaller.S3_VOLUME))
+                .containsExactly(AwsIdentityRules.S3_SETTINGS_USE_SERVER_IDENTITY);
+        assertThat(nothingAllowed().isDefaultAllowed(AwsCaller.S3_VOLUME)).isTrue();
+        assertThat(nothingAllowed().isDefaultAllowed(AwsCaller.S3)).isFalse();
+    }
+
+    @Test
+    void s3VolumeStillRefusesFilesEndpointsAndTrustAll() {
+        final S3ClientConfig noKey = S3ClientConfig.builder().region("eu-west-2").build();
+
+        assertThat(nothingAllowed().findS3Problems(noKey.copy()
+                .endpointOverride("https://elsewhere.example.com")
+                .build(), identity(AwsIdentitySource.DEFAULT), AwsCaller.S3_VOLUME))
+                .containsExactly(AwsIdentityRules.S3_ENDPOINT_REFUSED);
+        assertThat(nothingAllowed().findS3Problems(noKey.copy()
+                .credentials(new AwsProfileCredentials("p", "/etc/aws/credentials"))
+                .build(), null, AwsCaller.S3_VOLUME))
+                .containsExactly(AwsIdentityRules.PROFILE_FILE_REFUSED);
+        assertThat(nothingAllowed().findProblems(AwsIdentity.builder().source(AwsIdentitySource.CREDENTIAL).build(),
+                AwsCaller.S3_VOLUME))
+                .containsExactly(AwsIdentityRules.NO_CREDENTIAL);
     }
 
     private static AwsWebCredentials webCredentials(final String roleArn, final String tokenFile) {

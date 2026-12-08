@@ -39,10 +39,10 @@ import java.util.List;
 import java.util.Objects;
 
 /// Makes the S3 client key of an S3 volume: checks its settings and AWS identity against the
-/// `aws` configuration and resolves the identity for background work, as volumes are used by no
-/// real user. Each stream read, written or deleted makes its key once, at its first AWS call, and
-/// keeps it to the end, so a change to the configuration, the volume or its credential applies
-/// from the next stream.
+/// rules for volumes, which the `aws` allow lists do not limit, and resolves the identity for
+/// background work, as volumes are used by no real user. Each stream read, written or deleted
+/// makes its key once, at its first AWS call, and keeps it to the end, so a change to the
+/// configuration, the volume or its credential applies from the next stream.
 public class S3VolumeClientKeys {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(S3VolumeClientKeys.class);
@@ -51,7 +51,7 @@ public class S3VolumeClientKeys {
     private final AwsIdentityResolver awsIdentityResolver;
     private final S3ManagerFactory s3ManagerFactory;
 
-    /// @param awsIdentityRules    The rules from the `aws` configuration.
+    /// @param awsIdentityRules    The AWS identity rules.
     /// @param awsIdentityResolver Resolves the volume's identity.
     /// @param s3ManagerFactory    Makes the volume's S3 managers.
     @Inject
@@ -85,13 +85,13 @@ public class S3VolumeClientKeys {
         final S3ClientConfig config = Objects.requireNonNull(volume.getS3ClientConfig(),
                 () -> "S3 volume " + volume.getId() + " has no S3 client settings");
         final AwsIdentity identity = volume.getAwsIdentity();
-        final List<String> problems = awsIdentityRules.findS3Problems(config, identity);
+        final List<String> problems = awsIdentityRules.findS3Problems(config, identity, AwsCaller.S3_VOLUME);
         if (!problems.isEmpty()) {
             throw refused(volume, String.join(" ", problems), null);
         }
         final ResolvedAwsIdentity resolved;
         try {
-            resolved = NullSafe.get(identity, id -> awsIdentityResolver.resolveForBackground(id, AwsCaller.S3));
+            resolved = NullSafe.get(identity, id -> awsIdentityResolver.resolveForBackground(id, AwsCaller.S3_VOLUME));
         } catch (final AwsIdentityException | PermissionException e) {
             throw refused(volume, e.getMessage(), e);
         }

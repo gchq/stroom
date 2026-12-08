@@ -17,6 +17,7 @@
 package stroom.data.store.impl.fs;
 
 import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.data.store.impl.fs.shared.FsVolume;
 import stroom.data.store.impl.fs.shared.FsVolume.VolumeUseStatus;
@@ -31,10 +32,11 @@ import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Optional;
 
-/// Logs, at startup, each S3 volume that the `aws` configuration refuses, so an administrator
-/// learns of it before the volume's reads and writes fail. For example, a volume relying on
-/// Stroom's default AWS identity is refused unless `aws.allowDefaultCredentials` is true. Nothing
-/// is changed or stopped. Closed volumes are not used, so they are not checked.
+/// Logs, at startup, each S3 volume that the AWS identity rules refuse, so an administrator learns
+/// of it before the volume's reads and writes fail. For example, a volume that sends requests
+/// signed with Stroom's own AWS identity to an `endpointOverride` is refused. The `aws` allow lists
+/// do not apply to volumes. Nothing is changed or stopped. Closed volumes are not used, so they are
+/// not checked.
 public class S3VolumeStartupCheck implements Runnable {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(S3VolumeStartupCheck.class);
@@ -44,7 +46,7 @@ public class S3VolumeStartupCheck implements Runnable {
     private final SecurityContext securityContext;
 
     /// @param fsVolumeDao      Lists the volumes, without the service creating default volumes.
-    /// @param awsIdentityRules The rules from the `aws` configuration.
+    /// @param awsIdentityRules The AWS identity rules.
     /// @param securityContext  Runs the check as the processing user.
     @Inject
     public S3VolumeStartupCheck(final FsVolumeDao fsVolumeDao,
@@ -85,7 +87,7 @@ public class S3VolumeStartupCheck implements Runnable {
         final S3ClientConfig config = volume.getS3ClientConfig();
         final List<String> problems = config == null
                 ? List.of("Its S3 client settings are missing or cannot be read.")
-                : awsIdentityRules.findS3Problems(config, volume.getAwsIdentity());
+                : awsIdentityRules.findS3Problems(config, volume.getAwsIdentity(), AwsCaller.S3_VOLUME);
         return problems.isEmpty()
                 ? Optional.empty()
                 : Optional.of(LogUtil.message(

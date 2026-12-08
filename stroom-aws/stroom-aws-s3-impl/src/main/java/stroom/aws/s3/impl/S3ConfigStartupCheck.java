@@ -17,6 +17,7 @@
 package stroom.aws.s3.impl;
 
 import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.aws.s3.shared.S3ConfigDoc;
 import stroom.docref.DocRef;
@@ -111,6 +112,6 @@ public class S3ConfigStartupCheck implements Runnable {
             LOGGER.debug(() -> LogUtil.message("findProblems() - unable to read the settings of {}", docRef), e);
             return List.of("Its S3 client settings cannot be read: " + LogUtil.exceptionMessage(e));
         }
-        return awsIdentityRules.findS3Problems(config, doc.getIdentity());
+        return awsIdentityRules.findS3Problems(config, doc.getIdentity(), AwsCaller.S3);
     }
 }

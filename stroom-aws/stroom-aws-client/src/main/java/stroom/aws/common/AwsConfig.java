@@ -33,8 +33,9 @@ import java.util.Objects;
 /// Server configuration for the AWS identities that Stroom features may use.
 ///
 /// Profiles and the default identity belong to the Stroom server, and a role can reach whatever
-/// the role can, so an administrator decides which of them Athena Data Connections, S3 Config
-/// documents and S3 volumes may use. Everything is off by default.
+/// the role can, so an administrator decides which of them Athena Data Connections and S3 Config
+/// documents may use. Everything is off by default. S3 volumes are not limited by these, as only a
+/// user who may manage volumes can change one.
 @JsonPropertyOrder(alphabetic = true)
 public class AwsConfig extends AbstractConfig implements IsStroomConfig {
 
@@ -63,12 +64,12 @@ public class AwsConfig extends AbstractConfig implements IsStroomConfig {
     }
 
     /// @return True if features may use Stroom's own AWS identity.
-    @JsonPropertyDescription("Whether Athena Data Connections, S3 Config documents and S3 volumes may use " +
+    @JsonPropertyDescription("Whether Athena Data Connections and S3 Config documents may use " +
             "Stroom's own AWS identity from the AWS SDK's default credentials chain: environment variables, " +
             "system properties, web identity, the default profile, or the container or instance role. " +
             "Any user who can create a document could then reach whatever that identity can, so it is off " +
-            "by default. S3 volumes and S3 Config documents that name no credentials use this identity, so " +
-            "turn this on before upgrading if they rely on it.")
+            "by default. S3 Config documents that name no credentials use this identity, so turn this on " +
+            "before upgrading if they rely on it. S3 volumes may always use it.")
     @JsonProperty("allowDefaultCredentials")
     public boolean isAllowDefaultCredentials() {
         return allowDefaultCredentials;
@@ -76,10 +77,10 @@ public class AwsConfig extends AbstractConfig implements IsStroomConfig {
 
     /// @return The names of the AWS profiles features may use.
     @NotNull
-    @JsonPropertyDescription("The names of the AWS profiles that Athena Data Connections, S3 Config " +
-            "documents and S3 volumes may use, from the AWS config and credentials files of the Stroom " +
-            "nodes, e.g. 'athena-readonly'. Names are matched exactly. Each profile must be defined on " +
-            "every node that may make the AWS call. With none, no profile may be used.")
+    @JsonPropertyDescription("The names of the AWS profiles that Athena Data Connections and S3 Config " +
+            "documents may use, from the AWS config and credentials files of the Stroom nodes, e.g. " +
+            "'athena-readonly'. Names are matched exactly. Each profile must be defined on every node that " +
+            "may make the AWS call. With none, no profile may be used. S3 volumes may use any profile.")
     @JsonProperty("allowedProfiles")
     public List<String> getAllowedProfiles() {
         return allowedProfiles;
@@ -88,8 +89,9 @@ public class AwsConfig extends AbstractConfig implements IsStroomConfig {
     /// @return The regular expressions a role ARN must match one of.
     @NotNull
     @JsonPropertyDescription("Regular expressions that the ARN of an IAM role must match one of before " +
-            "an Athena Data Connection, S3 Config document or S3 volume may assume it, e.g. " +
-            "'^arn:aws:iam::123456789012:role/StroomAthena.*$'. With none, no role may be assumed.")
+            "an Athena Data Connection or S3 Config document may assume it, e.g. " +
+            "'^arn:aws:iam::123456789012:role/StroomAthena.*$'. With none, no role may be assumed. S3 " +
+            "volumes may assume any role.")
     @JsonProperty("allowedRoleArns")
     public List<@ValidRegex String> getAllowedRoleArns() {
         return allowedRoleArns;

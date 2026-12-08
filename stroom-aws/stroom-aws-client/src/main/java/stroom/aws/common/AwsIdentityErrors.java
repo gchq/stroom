@@ -20,7 +20,9 @@ import stroom.aws.common.shared.AwsIdentity;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
 
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.sts.model.StsException;
@@ -54,13 +56,18 @@ public final class AwsIdentityErrors {
         final AwsIdentity identity = resolved.identity();
         final StsException stsException = findCause(e, StsException.class);
         if (stsException != null && identity.getRoleArn() != null) {
+            // AWS's text names the principal that asked, which can be the node's own identity, so
+            // it is only logged.
+            LOGGER.warn(() -> LogUtil.message("Unable to assume the role '{}' as {}: {}",
+                    identity.getRoleArn(), describeBase(identity), awsMessage(stsException)));
             // Only a refusal is the trust policy's doing; an expired key or throttling is not.
             final String advice = isAccessDenied(stsException)
-                    ? " The role's trust policy must allow it."
-                    : "";
+                    ? "The role's trust policy must allow it, and the base identity's policies must allow "
+                      + "sts:AssumeRole on it."
+                    : "AWS gave the error code '" + errorCode(stsException) + "'. The Stroom log has the "
+                      + "details.";
             return failure("Stroom could not assume the role '" + identity.getRoleArn() + "' as "
-                           + describeBase(identity) + ": " + withFullStop(awsMessage(stsException))
-                           + advice, e);
+                           + describeBase(identity) + ". " + advice, e);
         }
         final SdkClientException clientException = findCause(e, SdkClientException.class);
         final String message = clientException == null
@@ -118,13 +125,15 @@ public final class AwsIdentityErrors {
     }
 
     private static boolean isAccessDenied(final AwsServiceException e) {
-        return e.awsErrorDetails() != null && ACCESS_DENIED.equals(e.awsErrorDetails().errorCode());
+        return ACCESS_DENIED.equals(errorCode(e));
     }
 
-    private static String withFullStop(final String text) {
-        return text.endsWith(".")
-                ? text
-                : text + ".";
+    // The AWS error code, or the HTTP status code if there is none.
+    private static String errorCode(final AwsServiceException e) {
+        final String code = NullSafe.get(e.awsErrorDetails(), AwsErrorDetails::errorCode);
+        return code != null
+                ? code
+                : String.valueOf(e.statusCode());
     }
 
     private static AwsIdentityException failure(final String message, final Throwable cause) {

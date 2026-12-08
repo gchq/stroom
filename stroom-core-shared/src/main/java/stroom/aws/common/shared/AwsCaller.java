@@ -21,6 +21,9 @@ public enum AwsCaller {
 
     /// An Athena Data Connection.
     ATHENA,
-    /// An S3 Config document or an S3 volume.
-    S3
+    /// An S3 Config document.
+    S3,
+    /// An S3 volume. Only a user who may manage volumes can change one, so the `aws` properties
+    /// that keep the server's identities from document authors do not apply to it.
+    S3_VOLUME
 }

@@ -160,7 +160,8 @@ public class S3Appender extends AbstractAppender {
     // identity, resolves it as the task's run-as user, who must be able to use any stored
     // credential. Fails the task if refused.
     private ResolvedAwsIdentity resolveIdentity(final S3ClientSettings settings) {
-        final List<String> problems = awsIdentityRules.findS3Problems(settings.config(), settings.identity());
+        final List<String> problems = awsIdentityRules.findS3Problems(
+                settings.config(), settings.identity(), AwsCaller.S3);
         if (!problems.isEmpty()) {
             fatal("The S3 config " + s3ConfigRef + " cannot be used: " + String.join(" ", problems));
         }

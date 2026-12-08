@@ -16,18 +16,21 @@
 
 package stroom.aws.s3.impl;
 
-import stroom.aws.common.AwsConfig;
 import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.shared.AwsCaller;
 import stroom.aws.common.shared.AwsIdentityCheck;
 import stroom.aws.common.shared.AwsIdentityCheckRequest;
 import stroom.aws.common.shared.AwsResource;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.event.logging.rs.api.AutoLogged;
 import stroom.event.logging.rs.api.AutoLogged.OperationType;
+import stroom.security.api.SecurityContext;
+import stroom.security.shared.AppPermission;
 import stroom.util.json.JsonUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
+import stroom.util.shared.PermissionException;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -37,8 +40,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /// Checks AWS identities for the screens that edit them, with the same rules every AWS call uses,
-/// so a screen and a call never disagree. Any signed-in user may call it: it returns the allowed
-/// profile names but no secret, and never the role ARN patterns.
+/// so a screen and a call never disagree.
+///
+/// Any signed-in user may check a document's identity. The answer holds no secret, but it does
+/// give the allowed profile names, and whether a role ARN matches an allowed pattern, so the
+/// patterns can be found by trying ARNs. Only a user who may manage volumes can check an S3
+/// volume's identity, as the answer then names every profile on the node.
 @AutoLogged(OperationType.UNLOGGED)
 public class AwsResourceImpl implements AwsResource {
 
@@ -46,16 +53,18 @@ public class AwsResourceImpl implements AwsResource {
 
     static final String INVALID_SETTINGS = "The S3 client settings below are not valid, so the AWS " +
                                            "identity they would use cannot be checked.";
+    // Far more than any real S3 client settings, to bound the work an unchecked caller can cause.
+    static final int MAX_SETTINGS_LENGTH = 64 * 1024;
 
     private final Provider<AwsIdentityRules> rulesProvider;
-    private final Provider<AwsConfig> awsConfigProvider;
+    private final Provider<SecurityContext> securityContextProvider;
 
     /// Creates the resource. Guice supplies every argument.
     @Inject
     AwsResourceImpl(final Provider<AwsIdentityRules> rulesProvider,
-                    final Provider<AwsConfig> awsConfigProvider) {
+                    final Provider<SecurityContext> securityContextProvider) {
         this.rulesProvider = rulesProvider;
-        this.awsConfigProvider = awsConfigProvider;
+        this.securityContextProvider = securityContextProvider;
     }
 
     @Override
@@ -63,10 +72,18 @@ public class AwsResourceImpl implements AwsResource {
         if (request == null || request.getCaller() == null) {
             throw new BadRequestException("A request with a caller is required");
         }
-        final AwsConfig config = awsConfigProvider.get();
+        if (NullSafe.string(request.getS3ClientConfigJson()).length() > MAX_SETTINGS_LENGTH) {
+            throw new BadRequestException("The S3 client settings are too long to check");
+        }
+        if (request.getCaller() == AwsCaller.S3_VOLUME
+            && !securityContextProvider.get().hasAppPermission(AppPermission.MANAGE_VOLUMES_PERMISSION)) {
+            throw new PermissionException(securityContextProvider.get().getUserRef(),
+                    "Only a user who may manage volumes can check an S3 volume's AWS identity");
+        }
+        final AwsIdentityRules rules = rulesProvider.get();
         return new AwsIdentityCheck(
-                config.isAllowDefaultCredentials(),
-                config.getAllowedProfiles(),
+                rules.isDefaultAllowed(request.getCaller()),
+                rules.profilesFor(request.getCaller()),
                 findProblems(request));
     }
 
@@ -87,8 +104,9 @@ public class AwsResourceImpl implements AwsResource {
             LOGGER.debug("findProblems() - unreadable S3 client settings", e);
             return List.of(INVALID_SETTINGS);
         }
-        final List<String> problems = new ArrayList<>(rules.findS3Problems(s3ClientConfig, request.getIdentity()));
-        problems.addAll(rules.findS3Warnings(s3ClientConfig, request.getIdentity()));
+        final List<String> problems = new ArrayList<>(
+                rules.findS3Problems(s3ClientConfig, request.getIdentity(), request.getCaller()));
+        problems.addAll(rules.findS3Warnings(s3ClientConfig, request.getIdentity(), request.getCaller()));
         return List.copyOf(problems);
     }
 }

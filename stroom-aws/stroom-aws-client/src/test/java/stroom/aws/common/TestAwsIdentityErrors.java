@@ -56,13 +56,16 @@ class TestAwsIdentityErrors {
                 .hasCause(cause);
     }
 
+    /// AWS's text names the principal that asked, which can be the node's own identity, so only
+    /// the role, the base identity and advice are shown.
     @Test
     void refusedRoleNamesTheRoleAndBaseIdentity() {
         final StsException cause = (StsException) StsException.builder()
                 .message("full SDK text")
                 .awsErrorDetails(AwsErrorDetails.builder()
                         .errorCode("AccessDenied")
-                        .errorMessage("User is not authorized to perform: sts:AssumeRole")
+                        .errorMessage("User: arn:aws:sts::123456789012:assumed-role/StroomNode/i-0abc is not "
+                                      + "authorized to perform: sts:AssumeRole")
                         .build())
                 .build();
         // The SDK wraps the STS failure when it is met fetching credentials.
@@ -74,8 +77,10 @@ class TestAwsIdentityErrors {
         assertThat(result)
                 .isInstanceOf(AwsIdentityException.class)
                 .hasMessage("Stroom could not assume the role '" + ROLE + "' as the AWS profile "
-                            + "'athena-readonly': User is not authorized to perform: sts:AssumeRole. The role's "
-                            + "trust policy must allow it.");
+                            + "'athena-readonly'. The role's trust policy must allow it, and the base "
+                            + "identity's policies must allow sts:AssumeRole on it.")
+                .message()
+                .doesNotContain("StroomNode");
     }
 
     @Test
@@ -99,17 +104,18 @@ class TestAwsIdentityErrors {
         assertThat(AwsIdentityErrors.translate(resolved, cause))
                 .isInstanceOf(AwsIdentityException.class)
                 .hasMessage("Stroom could not assume the role '" + ROLE + "' as the stored credential "
-                            + "'athena-key': The security token included in the request is expired.");
+                            + "'athena-key'. AWS gave the error code 'ExpiredToken'. The Stroom log has the "
+                            + "details.");
     }
 
     @Test
     void stsFailureWithNoMessageIsStillExplained() {
-        final StsException cause = (StsException) StsException.builder().build();
+        final StsException cause = (StsException) StsException.builder().statusCode(503).build();
 
         assertThat(AwsIdentityErrors.translate(resolved(PROFILE.copy().roleArn(ROLE).build()), cause))
                 .isInstanceOf(AwsIdentityException.class)
-                .hasMessageStartingWith("Stroom could not assume the role '" + ROLE + "' as the AWS profile "
-                                        + "'athena-readonly': ")
+                .hasMessage("Stroom could not assume the role '" + ROLE + "' as the AWS profile "
+                            + "'athena-readonly'. AWS gave the error code '503'. The Stroom log has the details.")
                 .hasCause(cause);
     }
 

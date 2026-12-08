@@ -111,7 +111,7 @@ class TestFsVolumeEditPresenter {
     @Test
     @SuppressWarnings("unchecked")
     void identityIsCheckedForS3WithTheSettingsAsEntered() {
-        Mockito.verify(identity).setCaller(AwsCaller.S3);
+        Mockito.verify(identity).setCaller(AwsCaller.S3_VOLUME);
         Mockito.verify(view).setIdentityView(identityView);
         final ArgumentCaptor<Supplier<String>> supplier = ArgumentCaptor.forClass(Supplier.class);
         Mockito.verify(identity).setS3ClientConfigJsonSupplier(supplier.capture());

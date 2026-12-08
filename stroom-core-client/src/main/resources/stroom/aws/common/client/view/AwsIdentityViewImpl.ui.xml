@@ -20,13 +20,13 @@
         <form:FormGroup ui:field="profileGroup"
                         identity="awsIdentityProfile"
                         label="AWS Profile"
-                        helpText="A profile from the Stroom nodes' AWS config files, from those an administrator has allowed in the aws.allowedProfiles property.">
+                        helpText="A profile from the Stroom nodes' AWS config files, from those an administrator has allowed in the aws.allowedProfiles property (any, for an S3 volume).">
             <l:SelectionBox ui:field="profile" width="400px"/>
         </form:FormGroup>
         <form:FormGroup ui:field="roleArnGroup"
                         identity="awsIdentityRoleArn"
                         label="Role ARN (optional)"
-                        helpText="An IAM role to assume, e.g. arn:aws:iam::123456789012:role/StroomReadOnly. It must match one of the patterns an administrator has allowed in the aws.allowedRoleArns property. Leave empty to use the identity itself.">
+                        helpText="An IAM role to assume, e.g. arn:aws:iam::123456789012:role/StroomReadOnly. It must match one of the patterns an administrator has allowed in the aws.allowedRoleArns property, except for an S3 volume. Leave empty to use the identity itself.">
             <g:TextBox ui:field="roleArn" width="400px"/>
         </form:FormGroup>
         <form:FormGroup ui:field="externalIdGroup"

@@ -130,7 +130,7 @@ class TestAthenaConnectionResolver {
                 settings(AwsTestIdentities.credential(CREDENTIAL_NAME).copy().roleArn(ROLE).build()).build());
 
         assertThat(connection.identity().awsKey()).isEqualTo(new AwsKeySecret("AKIAEXAMPLE", "s3cret"));
-        assertThat(connection.identity().roleSessionName()).isEqualTo("stroom-" + AwsTestIdentities.SUBJECT_ID);
+        assertThat(connection.identity().roleSessionName()).isEqualTo("stroom-user-" + AwsTestIdentities.SUBJECT_ID);
         assertThat(connection.toString())
                 .contains(CREDENTIAL_NAME)
                 .doesNotContain("s3cret");

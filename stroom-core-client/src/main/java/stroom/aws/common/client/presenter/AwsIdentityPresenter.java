@@ -352,7 +352,7 @@ public class AwsIdentityPresenter
         sources.add(AwsIdentityChoice.CREDENTIAL);
         sources.add(AwsIdentityChoice.PROFILE);
         sources.add(AwsIdentityChoice.DEFAULT);
-        if (caller == AwsCaller.S3) {
+        if (caller != AwsCaller.ATHENA) {
             sources.add(AwsIdentityChoice.ANONYMOUS);
         }
         return sources;

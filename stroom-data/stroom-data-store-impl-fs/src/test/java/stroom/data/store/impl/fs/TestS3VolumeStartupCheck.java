@@ -42,6 +42,10 @@ class TestS3VolumeStartupCheck {
             .region("eu-west-2")
             .bucketName("my-bucket")
             .build();
+    // No credentials of their own, so signed with the server's identity, and sent elsewhere.
+    private static final S3ClientConfig REFUSED_SETTINGS = SETTINGS.copy()
+            .endpointOverride("https://elsewhere.example.com")
+            .build();
     private static final AwsIdentity PROFILE = AwsIdentity.builder()
             .source(AwsIdentitySource.PROFILE)
             .profileName("s3-writer")
@@ -50,22 +54,21 @@ class TestS3VolumeStartupCheck {
     private final FsVolumeDao fsVolumeDao = Mockito.mock(FsVolumeDao.class);
     private final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
 
-    /// With nothing allowed, a volume relying on the default identity or a profile is refused.
+    /// The aws properties do not limit volumes, so with nothing allowed only a volume the other
+    /// rules refuse is named.
     @Test
-    void refusedVolumesAreNamedWithThePropertyToSet() {
+    void refusedVolumesAreNamed() {
         givenVolumes(
-                volume(1, SETTINGS, null),
+                volume(1, REFUSED_SETTINGS, null),
                 volume(2, SETTINGS, PROFILE),
-                volume(3, SETTINGS, AwsIdentity.builder().source(AwsIdentitySource.ANONYMOUS).build()));
+                volume(3, SETTINGS, null),
+                volume(4, SETTINGS, AwsIdentity.builder().source(AwsIdentitySource.ANONYMOUS).build()));
 
         assertThat(check(new AwsConfig()).findRefusals())
-                .satisfiesExactly(
-                        refusal -> assertThat(refusal)
-                                .startsWith("S3 volume 1 (bucket 'my-bucket') cannot be used until this is fixed: ")
-                                .contains("aws.allowDefaultCredentials"),
-                        refusal -> assertThat(refusal)
-                                .startsWith("S3 volume 2 (bucket 'my-bucket') cannot be used")
-                                .contains("aws.allowedProfiles"));
+                .singleElement()
+                .asString()
+                .startsWith("S3 volume 1 (bucket 'my-bucket') cannot be used until this is fixed: ")
+                .contains("endpointOverride");
     }
 
     @Test
@@ -78,7 +81,7 @@ class TestS3VolumeStartupCheck {
     /// Inactive volumes are still read, so they are checked.
     @Test
     void inactiveVolumesAreChecked() {
-        givenVolumes(volume(5, SETTINGS, null).copy().status(VolumeUseStatus.INACTIVE).build());
+        givenVolumes(volume(5, REFUSED_SETTINGS, null).copy().status(VolumeUseStatus.INACTIVE).build());
 
         assertThat(check(new AwsConfig()).findRefusals())
                 .singleElement()

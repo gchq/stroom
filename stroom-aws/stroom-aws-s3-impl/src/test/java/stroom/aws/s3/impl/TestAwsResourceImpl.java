@@ -23,10 +23,14 @@ import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentityCheck;
 import stroom.aws.common.shared.AwsIdentityCheckRequest;
 import stroom.aws.common.shared.AwsIdentitySource;
+import stroom.security.api.SecurityContext;
+import stroom.security.shared.AppPermission;
 import stroom.util.json.JsonUtil;
+import stroom.util.shared.PermissionException;
 
 import jakarta.ws.rs.BadRequestException;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import java.util.List;
 
@@ -37,8 +41,51 @@ class TestAwsResourceImpl {
 
     private static final String SECRET_PATTERN = "^arn:aws:iam::123456789012:role/StroomSecret.*$";
 
-    private static AwsResourceImpl resource(final AwsConfig config) {
-        return new AwsResourceImpl(() -> new AwsIdentityRules(() -> config), () -> config);
+    private final SecurityContext securityContext = Mockito.mock(SecurityContext.class);
+
+    private AwsResourceImpl resource(final AwsConfig config) {
+        return new AwsResourceImpl(() -> new AwsIdentityRules(() -> config), () -> securityContext);
+    }
+
+    /// Only a user who may manage volumes can change one, so the allow lists that keep the
+    /// server's identities from document authors do not apply; the endpoint rules still do.
+    @Test
+    void s3VolumeIsNotLimitedByTheAllowLists() {
+        Mockito.when(securityContext.hasAppPermission(AppPermission.MANAGE_VOLUMES_PERMISSION)).thenReturn(true);
+        final AwsIdentity identity = AwsIdentity.builder()
+                .source(AwsIdentitySource.DEFAULT)
+                .roleArn("arn:aws:iam::123456789012:role/Admin")
+                .build();
+
+        final AwsIdentityCheck check = resource(new AwsConfig()).checkIdentity(
+                new AwsIdentityCheckRequest(identity, AwsCaller.S3_VOLUME, "{\"region\": \"eu-west-2\"}"));
+        final AwsIdentityCheck withEndpoint = resource(new AwsConfig()).checkIdentity(new AwsIdentityCheckRequest(
+                identity, AwsCaller.S3_VOLUME, "{\"endpointOverride\": \"https://elsewhere.example.com\"}"));
+
+        assertThat(check.isDefaultAllowed()).isTrue();
+        assertThat(check.getProblems()).isEmpty();
+        assertThat(withEndpoint.getProblems()).singleElement().asString().contains("endpointOverride");
+    }
+
+    /// The answer for a volume names every profile on the node.
+    @Test
+    void s3VolumeCheckNeedsManageVolumes() {
+        final AwsIdentityCheckRequest request = new AwsIdentityCheckRequest(
+                AwsIdentity.builder().source(AwsIdentitySource.DEFAULT).build(), AwsCaller.S3_VOLUME);
+
+        assertThatThrownBy(() -> resource(new AwsConfig()).checkIdentity(request))
+                .isInstanceOf(PermissionException.class);
+    }
+
+    @Test
+    void overlongSettingsAreRefused() {
+        final AwsIdentityCheckRequest request = new AwsIdentityCheckRequest(
+                AwsIdentity.builder().source(AwsIdentitySource.DEFAULT).build(),
+                AwsCaller.S3,
+                " ".repeat(AwsResourceImpl.MAX_SETTINGS_LENGTH + 1));
+
+        assertThatThrownBy(() -> resource(new AwsConfig()).checkIdentity(request))
+                .isInstanceOf(BadRequestException.class);
     }
 
     @Test

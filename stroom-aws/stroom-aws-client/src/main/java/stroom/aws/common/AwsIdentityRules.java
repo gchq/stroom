@@ -41,6 +41,7 @@ import stroom.util.shared.NullSafe;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import jakarta.inject.Singleton;
+import software.amazon.awssdk.profiles.ProfileFile;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -68,6 +69,8 @@ public class AwsIdentityRules {
                                            "pattern to aws.allowedRoleArns.";
     static final String BAD_EXTERNAL_ID = "The external ID may only hold letters, digits and +=,.@:/- and be " +
                                           "2 to 1,224 characters long.";
+    static final String NO_INLINE_ROLE_ARN = "The S3 client settings have an assumeRole request with no " +
+                                             "roleArn. Set assumeRole.request.roleArn, or remove assumeRole.";
     static final String EXTERNAL_ID_WITHOUT_ROLE = "An external ID is only used when assuming a role. Enter a " +
                                                    "role ARN or clear the external ID.";
     static final String NO_CREDENTIAL = "Choose a credential holding an AWS access key.";
@@ -121,14 +124,16 @@ public class AwsIdentityRules {
 
     /// Finds what stops an identity being used by a feature.
     ///
-    /// Fields that do not belong to the identity's source are ignored, as [#clean] drops them.
+    /// Fields that do not belong to the identity's source are ignored, as [#clean] drops them. The
+    /// `aws` properties that allow the default identity, profiles and roles do not apply to S3
+    /// volumes; see [AwsCaller#S3_VOLUME].
     ///
     /// @param identity The identity, which may be `null`.
     /// @param caller   The kind of feature that will use it.
     /// @return The problems, in the words the screens show, or an empty list if it may be used.
     public List<String> findProblems(final AwsIdentity identity, final AwsCaller caller) {
         final AwsIdentity cleaned = clean(identity);
-        final AwsConfig config = awsConfigProvider.get();
+        final AwsConfig config = allowListsFor(caller);
         final List<String> problems = new ArrayList<>();
         final AwsIdentitySource source = NullSafe.get(cleaned, AwsIdentity::getSource);
         switch (source) {
@@ -173,7 +178,13 @@ public class AwsIdentityRules {
     /// @param assumeRole  The inline role settings, or `null`.
     /// @return The problems, each once, or an empty list if they may be used.
     public List<String> findProblems(final AwsCredentials credentials, final AwsAssumeRole assumeRole) {
-        final AwsConfig config = awsConfigProvider.get();
+        return findInlineProblems(credentials, assumeRole, awsConfigProvider.get());
+    }
+
+    // As findProblems, with the allow lists to check against, or null for none.
+    private List<String> findInlineProblems(final AwsCredentials credentials,
+                                            final AwsAssumeRole assumeRole,
+                                            final AwsConfig config) {
         final Set<String> problems = new LinkedHashSet<>();
         final AwsAssumeRoleRequest request = NullSafe.get(assumeRole, AwsAssumeRole::getRequest);
         if (request == null) {
@@ -189,6 +200,8 @@ public class AwsIdentityRules {
             checkInlineCredentials(stsCredentials, config, problems);
             if (NullSafe.isNonBlankString(request.getRoleArn())) {
                 checkRole(request.getRoleArn().trim(), config, problems);
+            } else {
+                problems.add(NO_INLINE_ROLE_ARN);
             }
             checkWideningRequestFields(request, problems);
             final String endpointOverride = NullSafe.get(
@@ -207,12 +220,16 @@ public class AwsIdentityRules {
     /// A document may not have both an identity and inline `credentials` or `assumeRole`. The S3
     /// endpoint override, and trusting all certificates, are refused when requests would be signed
     /// with the server's own identity or a profile, directly or through a role assumed with it, as
-    /// a signed request sent to another host, or read on the way, could be replayed to AWS.
+    /// a signed request sent to another host, or read on the way, could be replayed to AWS. This
+    /// applies to S3 volumes too, though the allow lists do not.
     ///
     /// @param config   The S3 client settings, or `null` for none.
     /// @param identity The AWS identity, or `null` to use the inline settings.
+    /// @param caller   [AwsCaller#S3] or [AwsCaller#S3_VOLUME].
     /// @return The problems, each once, or an empty list if it may be used.
-    public List<String> findS3Problems(final S3ClientConfig config, final AwsIdentity identity) {
+    public List<String> findS3Problems(final S3ClientConfig config,
+                                       final AwsIdentity identity,
+                                       final AwsCaller caller) {
         final Set<String> problems = new LinkedHashSet<>();
         final AwsCredentials credentials = NullSafe.get(config, S3ClientConfig::getCredentials);
         final AwsAssumeRole assumeRole = NullSafe.get(config, S3ClientConfig::getAssumeRole);
@@ -221,11 +238,11 @@ public class AwsIdentityRules {
             if (credentials != null || assumeRole != null) {
                 problems.add(BOTH_FORMS);
             }
-            problems.addAll(findProblems(identity, AwsCaller.S3));
+            problems.addAll(findProblems(identity, caller));
             final AwsIdentitySource source = identity.getSource();
             signsAsServer = source == AwsIdentitySource.PROFILE || source == AwsIdentitySource.DEFAULT;
         } else {
-            problems.addAll(findProblems(credentials, assumeRole));
+            problems.addAll(findInlineProblems(credentials, assumeRole, allowListsFor(caller)));
             signsAsServer = reachesServerIdentity(signingCredentials(credentials, assumeRole));
         }
         if (signsAsServer) {
@@ -249,8 +266,11 @@ public class AwsIdentityRules {
     ///
     /// @param config   The S3 client settings, or `null` for none.
     /// @param identity The AWS identity, or `null` to use the inline settings.
+    /// @param caller   [AwsCaller#S3] or [AwsCaller#S3_VOLUME].
     /// @return The warnings, or an empty list.
-    public List<String> findS3Warnings(final S3ClientConfig config, final AwsIdentity identity) {
+    public List<String> findS3Warnings(final S3ClientConfig config,
+                                       final AwsIdentity identity,
+                                       final AwsCaller caller) {
         if (identity != null || config == null) {
             return List.of();
         }
@@ -260,7 +280,7 @@ public class AwsIdentityRules {
         // Allowed, but easily missed, as nothing in the settings names the server's identity.
         // When not allowed, a problem says so instead.
         if (reachesServerIdentity(signingCredentials(credentials, assumeRole))
-            && findProblems(credentials, assumeRole).isEmpty()) {
+            && findInlineProblems(credentials, assumeRole, allowListsFor(caller)).isEmpty()) {
             warnings.add(S3_SETTINGS_USE_SERVER_IDENTITY);
         }
         return List.copyOf(warnings);
@@ -358,8 +378,49 @@ public class AwsIdentityRules {
         problems.addAll(found);
     }
 
+    /// Whether a feature may use the server's own identity from the SDK's default chain.
+    ///
+    /// @param caller The kind of feature.
+    /// @return True if it may.
+    public boolean isDefaultAllowed(final AwsCaller caller) {
+        final AwsConfig config = allowListsFor(caller);
+        return config == null || config.isAllowDefaultCredentials();
+    }
+
+    /// The AWS profiles a feature may use: those in `aws.allowedProfiles`, or for an S3 volume
+    /// every profile in the node's own AWS config and credentials files.
+    ///
+    /// @param caller The kind of feature.
+    /// @return The profile names.
+    public List<String> profilesFor(final AwsCaller caller) {
+        final AwsConfig config = allowListsFor(caller);
+        if (config != null) {
+            return config.getAllowedProfiles();
+        }
+        try {
+            return ProfileFile.defaultProfileFile()
+                    .profiles()
+                    .keySet()
+                    .stream()
+                    .sorted()
+                    .toList();
+        } catch (final RuntimeException e) {
+            LOGGER.debug(() -> LogUtil.message("profilesFor() - unable to read the AWS profile files: {}",
+                    e.getMessage()), e);
+            return List.of();
+        }
+    }
+
+    // The aws properties that allow the server's identities, or null for none, as for an S3
+    // volume, which only a user who may manage volumes can change.
+    private AwsConfig allowListsFor(final AwsCaller caller) {
+        return caller == AwsCaller.S3_VOLUME
+                ? null
+                : awsConfigProvider.get();
+    }
+
     private static void checkDefault(final AwsConfig config, final Collection<String> problems) {
-        if (!config.isAllowDefaultCredentials()) {
+        if (config != null && !config.isAllowDefaultCredentials()) {
             problems.add(DEFAULT_TURNED_OFF);
         }
     }
@@ -369,6 +430,9 @@ public class AwsIdentityRules {
                                      final Collection<String> problems) {
         if (profileName == null) {
             problems.add(NO_PROFILE_NAME);
+        } else if (config == null) {
+            // Any profile, as for an S3 volume.
+            return;
         } else if (config.getAllowedProfiles().isEmpty()) {
             problems.add(NO_PROFILES_ALLOWED);
         } else if (!config.getAllowedProfiles().contains(profileName)) {
@@ -380,6 +444,10 @@ public class AwsIdentityRules {
     private static void checkRole(final String roleArn,
                                   final AwsConfig config,
                                   final Collection<String> problems) {
+        if (config == null) {
+            // Any role, as for an S3 volume.
+            return;
+        }
         final List<String> patterns = NullSafe.list(config.getAllowedRoleArns())
                 .stream()
                 .filter(NullSafe::isNonBlankString)

@@ -51,6 +51,10 @@ class TestS3VolumeClientKeys {
             .region("eu-west-2")
             .bucketName("my-bucket")
             .build();
+    // No credentials of their own, so signed with the server's identity, and sent elsewhere.
+    private static final S3ClientConfig REFUSED_SETTINGS = SETTINGS.copy()
+            .endpointOverride("https://elsewhere.example.com")
+            .build();
     private static final AwsIdentity PROFILE = AwsIdentity.builder()
             .source(AwsIdentitySource.PROFILE)
             .profileName("s3-writer")
@@ -68,7 +72,7 @@ class TestS3VolumeClientKeys {
                 .build();
         final ResolvedAwsIdentity resolved = new ResolvedAwsIdentity(
                 credential, new AwsKeySecret("AKIA", "s3cret"), "uuid-1", "stroom-node1a", "node1a");
-        Mockito.when(resolver.resolveForBackground(credential, AwsCaller.S3))
+        Mockito.when(resolver.resolveForBackground(credential, AwsCaller.S3_VOLUME))
                 .thenReturn(resolved)
                 .thenThrow(new PermissionException(null, "Unable to use credential 's3-key'."));
         final S3VolumeClientKeys keys = keys(allowed());
@@ -85,7 +89,7 @@ class TestS3VolumeClientKeys {
     void managerResolvesTheIdentityOnlyWhenItCallsAws() {
         final ResolvedAwsIdentity resolved = new ResolvedAwsIdentity(
                 PROFILE, null, null, "stroom-node1a", "node1a");
-        Mockito.when(resolver.resolveForBackground(PROFILE, AwsCaller.S3)).thenReturn(resolved);
+        Mockito.when(resolver.resolveForBackground(PROFILE, AwsCaller.S3_VOLUME)).thenReturn(resolved);
         final S3Manager s3Manager = Mockito.mock(S3Manager.class);
         final ArgumentCaptor<Supplier<S3ClientKey>> keySource = ArgumentCaptor.forClass(Supplier.class);
         Mockito.when(s3ManagerFactory.createS3ManagerWithKeySource(Mockito.eq(SETTINGS), keySource.capture()))
@@ -102,14 +106,15 @@ class TestS3VolumeClientKeys {
     @SuppressWarnings("unchecked")
     void refusedVolumeIsRefusedWhenItCallsAws() {
         final ArgumentCaptor<Supplier<S3ClientKey>> keySource = ArgumentCaptor.forClass(Supplier.class);
-        Mockito.when(s3ManagerFactory.createS3ManagerWithKeySource(Mockito.eq(SETTINGS), keySource.capture()))
+        Mockito.when(s3ManagerFactory.createS3ManagerWithKeySource(
+                        Mockito.eq(REFUSED_SETTINGS), keySource.capture()))
                 .thenReturn(Mockito.mock(S3Manager.class));
 
-        keys(refused()).managerFor(volume(SETTINGS, null));
+        keys(allowed()).managerFor(volume(REFUSED_SETTINGS, null));
 
         assertThatThrownBy(() -> keySource.getValue().get())
                 .isInstanceOf(AwsIdentityException.class)
-                .hasMessageContaining("aws.allowDefaultCredentials");
+                .hasMessageContaining("endpointOverride");
     }
 
     @Test
@@ -125,7 +130,7 @@ class TestS3VolumeClientKeys {
     void identityIsResolvedForBackgroundWork() {
         final ResolvedAwsIdentity resolved = new ResolvedAwsIdentity(
                 PROFILE, null, null, "stroom-node1a", "node1a");
-        Mockito.when(resolver.resolveForBackground(PROFILE, AwsCaller.S3)).thenReturn(resolved);
+        Mockito.when(resolver.resolveForBackground(PROFILE, AwsCaller.S3_VOLUME)).thenReturn(resolved);
 
         final S3ClientKey key = keys(allowed()).keyFor(volume(SETTINGS, PROFILE));
 
@@ -144,16 +149,25 @@ class TestS3VolumeClientKeys {
         Mockito.verifyNoInteractions(resolver);
     }
 
-    /// Without credentials of their own, the settings would use the server's identity.
+    /// Only a user who may manage volumes can change one, so the aws properties that keep the
+    /// server's identities from document authors do not apply.
+    @Test
+    void volumeIsNotLimitedByTheAllowLists() {
+        final ResolvedAwsIdentity resolved = new ResolvedAwsIdentity(
+                PROFILE, null, null, "stroom-node1a", "node1a");
+        Mockito.when(resolver.resolveForBackground(PROFILE, AwsCaller.S3_VOLUME)).thenReturn(resolved);
+
+        assertThat(keys(refused()).keyFor(volume(SETTINGS, null))).isEqualTo(new S3ClientKey(SETTINGS, null));
+        assertThat(keys(refused()).keyFor(volume(SETTINGS, PROFILE))).isEqualTo(new S3ClientKey(SETTINGS, resolved));
+    }
+
+    /// A request signed with the server's identity and sent elsewhere could be replayed to AWS.
     @Test
     void volumeTheRulesRefuseIsNotUsed() {
-        assertThatThrownBy(() -> keys(refused()).keyFor(volume(SETTINGS, null)))
+        assertThatThrownBy(() -> keys(allowed()).keyFor(volume(REFUSED_SETTINGS, null)))
                 .isInstanceOf(AwsIdentityException.class)
                 .hasMessageStartingWith("S3 volume 7 (bucket 'my-bucket') cannot be used: ")
-                .hasMessageContaining("aws.allowDefaultCredentials");
-        assertThatThrownBy(() -> keys(refused()).keyFor(volume(SETTINGS, PROFILE)))
-                .isInstanceOf(AwsIdentityException.class)
-                .hasMessageContaining("aws.allowedProfiles");
+                .hasMessageContaining("endpointOverride");
         Mockito.verifyNoInteractions(resolver);
     }
 
@@ -174,7 +188,7 @@ class TestS3VolumeClientKeys {
                 .source(AwsIdentitySource.CREDENTIAL)
                 .credentialName("s3-key")
                 .build();
-        Mockito.when(resolver.resolveForBackground(credential, AwsCaller.S3))
+        Mockito.when(resolver.resolveForBackground(credential, AwsCaller.S3_VOLUME))
                 .thenThrow(new PermissionException(null, "Unable to use credential 's3-key'."));
 
         assertThatThrownBy(() -> keys(allowed()).keyFor(volume(SETTINGS, credential)))
