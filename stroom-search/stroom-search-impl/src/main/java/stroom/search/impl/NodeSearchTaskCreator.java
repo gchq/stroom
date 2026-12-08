@@ -179,7 +179,8 @@ public class NodeSearchTaskCreator implements NodeTaskCreator {
     // The running nodes that a shard on a shared volume can be given to, which are those in the node group
     // set for searching, or all of them if none is set. Empty if it is not known which nodes are running.
     private Set<String> getSearchNodes(final Set<String> runningNodes) {
-        final String nodeGroupName = indexShardSearchConfigProvider.get().getNodeGroup();
+        // Spaces around the name in the property are not part of it.
+        final String nodeGroupName = NullSafe.trim(indexShardSearchConfigProvider.get().getNodeGroup());
         if (NullSafe.isBlankString(nodeGroupName) || runningNodes.isEmpty()) {
             return runningNodes;
         }

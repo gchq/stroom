@@ -311,6 +311,15 @@ class TestNodeSearchTaskCreator {
     }
 
     @Test
+    void testCreateNodeSearchTasks_spacesAroundTheNodeGroupNameAreIgnored() throws Exception {
+        final Fixture fixture = new Fixture(Set.of("ui1", "node1"), "  search\t");
+        fixture.addNodeGroup("search", true, false, Set.of("node1"));
+        fixture.addShard(1, "node9", VolumeType.SHARED, IndexShardStatus.CLOSED);
+
+        assertThat(fixture.createTasks()).containsOnlyKeys("node1");
+    }
+
+    @Test
     void testCreateNodeSearchTasks_invertedNodeGroupLeavesOutItsNodes() throws Exception {
         final Fixture fixture = new Fixture(Set.of("ui1", "node1", "node2"), "notUi");
         fixture.addNodeGroup("notUi", true, true, Set.of("ui1"));

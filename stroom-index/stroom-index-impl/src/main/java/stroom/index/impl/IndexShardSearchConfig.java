@@ -80,7 +80,6 @@ public class IndexShardSearchConfig extends AbstractConfig implements IsStroomCo
                              "and a shard that is still open for writing is read by its writer while it is " +
                              "running. A search fails if no node group has this name, if the group is " +
                              "disabled, or if none of its nodes is enabled and active.")
-    @JsonProperty("nodeGroup")
     public String getNodeGroup() {
         return nodeGroup;
     }
