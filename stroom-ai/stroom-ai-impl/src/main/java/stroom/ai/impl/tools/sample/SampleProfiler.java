@@ -1922,7 +1922,8 @@ public final class SampleProfiler {
 
     /// A line's pairs as the profile reads them (lane 2b, 2026-12-02: one pair reader): those [PairScanner] reads that
     /// a Data Splitter splits, `key=value` quoted or not, a key's first value kept, a single-quoted value's pairs
-    /// (auditd's `msg='op=login res=success'`) in its place, a double-quoted one whole. `key = value`, `key: value`,
+    /// (auditd's `msg='op=login res=success'`) in its place, a double-quoted one whole; each key and value trimmed as
+    /// Data Splitter writes it ([SplitterDryRun#asWritten(String)]). `key = value`, `key: value`,
     /// `[key = value]` and markup's attributes are no fields of the line's record (no Data Splitter splits them).
     ///
     /// @param line A line.
@@ -1941,7 +1942,8 @@ public final class SampleProfiler {
             final boolean splitInside = holder != null && Pairs.SINGLE_QUOTED.equals(holder.style());
             final boolean splitHere = Pairs.SINGLE_QUOTED.equals(pair.style()) && holds(pair, read);
             if ((pair.nested() == null && !splitHere) || splitInside) {
-                pairs.putIfAbsent(pair.key(), pair.value());
+                // Trimmed, as Data Splitter writes a key and a value (a quoted value's padding too).
+                pairs.putIfAbsent(SplitterDryRun.asWritten(pair.key()), SplitterDryRun.asWritten(pair.value()));
             }
         }
         return pairs;

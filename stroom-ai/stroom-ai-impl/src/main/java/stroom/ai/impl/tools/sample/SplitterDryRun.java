@@ -846,10 +846,13 @@ public final class SplitterDryRun {
         return fields;
     }
 
-    // A key=value data element's name or value as Data Splitter writes it: without the characters up to the space
-    // (white space and control characters) at either end, as DS3Parser.normaliseBuffer trims every data element's
-    // name and value (CharBuffer.trim), quoted or not; String.trim takes off the same characters.
-    private static String asWritten(final String text) {
+    /// A key=value data element's name or value as Data Splitter writes it: without the characters up to the space
+    /// (white space and control characters) at either end, as `DS3Parser.normaliseBuffer` trims every data
+    /// element's name and value (`CharBuffer.trim`), quoted or not; [String#trim()] takes off the same characters.
+    ///
+    /// @param text A key or a value as its regex group took it.
+    /// @return It as Stroom writes it.
+    public static String asWritten(final String text) {
         return text.trim();
     }
 

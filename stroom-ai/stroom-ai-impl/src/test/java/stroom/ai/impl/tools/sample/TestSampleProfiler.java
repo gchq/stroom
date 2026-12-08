@@ -108,6 +108,17 @@ class TestSampleProfiler {
     }
 
     @Test
+    void aQuotedValuesPaddingIsTrimmedAsTheDryRunAndStroomTrimIt() {
+        // Decided by the user 2026-12-08: Data Splitter trims a value, quoted or not; the profile kept the padding.
+        final String line = "user=alice msg=\"  padded  \" action=login";
+        final String text = line + "\n" + line + "\n";
+        final SplitterSpec spec = SplitterDryRun.inferSpec(text).spec();
+
+        assertThat(SampleProfiler.keyValues(line)).containsEntry("msg", "padded")
+                .isEqualTo(new LinkedHashMap<>(SplitterDryRun.dryRun(spec, text).records().getFirst()));
+    }
+
+    @Test
     void aLinesSpacedColonAndBracketedPairsAreNoFieldsOfItsRecord() {
         // A Data Splitter splits a line's key=value pairs; `key = value`, `key: value` and `[key = value]` it can't,
         // so they aren't its record's fields (a body field holding them is read by the translation's pairs).
