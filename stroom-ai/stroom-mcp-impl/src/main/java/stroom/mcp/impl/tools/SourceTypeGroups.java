@@ -75,6 +75,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /// An aggregated feed's source type groups, as `build_translation_xslt group=` builds them: each group the XSLT of a
 /// pipeline of its own, translating its source types' records and passing over the rest. The group's mapping is
@@ -2139,7 +2140,16 @@ class SourceTypeGroups {
             if (theirs.stream().anyMatch(SourceTypeGroups::nameReadPerRecord)
                 || commons.stream().anyMatch(SourceTypeGroups::nameReadPerRecord)) {
                 // Names read per record are a group's own: its System is written by itself, the common module's
-                // part (a name passed to it, or one written before) not called for it.
+                // part (a name passed to it, or one written before) not called for it. The module's other entries of
+                // the part (its Environment) are written by the group too (seen in chat 219: a group's one name
+                // changed to one per source type lost the module's Environment, and was refused for it).
+                final Set<String> givenPaths = theirs.stream()
+                        .map(FieldMapping::strippedPath)
+                        .collect(Collectors.toSet());
+                commons.stream()
+                        .filter(entry -> !SYSTEM_NAME.equals(entry.strippedPath()))
+                        .filter(entry -> !givenPaths.contains(entry.strippedPath()))
+                        .forEach(own::add);
                 notes.add(part.at() + ": this group writes its own, its System/Name read record by record (each "
                           + "source type's own), so the common module's part isn't called for it");
                 continue;

@@ -449,6 +449,32 @@ class TestSourceTypeGroups {
     }
 
     @Test
+    void aGroupsSystemNameChangedToOnePerSourceTypeKeepsTheCommonModulesEnvironment() {
+        // Seen in chat 219: a group saved with one System Name, its System left to the feed's common module, then
+        // changed to a name per source type: the group wrote its own System with the name alone, the module's
+        // Environment lost, and the save was refused for a missing System/Environment.
+        world.call(tool, args(security(), "PEGA app", List.of("PegaSecurityEvent", "PegaDB")));
+        final Map<String, String> docs = xsltsInBuild();
+        final String commonCode = world.xslt(docs.get("PEGA - Common")).getData();
+        assertThat(keptMapping(world.xslt(docs.get("PEGA PEGA app V1.0"))).common()).noneSatisfy(entry ->
+                assertThat(entry.strippedPath()).startsWith("EventSource/System"));
+        final Map<String, Object> names = new LinkedHashMap<>();
+        names.put("PegaSecurityEvent", "PEGA Security");
+        names.put("PegaDB", "PEGA DB");
+
+        final Map<String, Object> changed = world.call(tool, Map.of("uuid", docs.get("PEGA PEGA app V1.0"),
+                "schema_version", TranslationWorld.VERSION, "feeds", List.of("PEGA"),
+                "changes", Map.of("common", List.of(Map.of("path", "EventSource/System/Name", "field", "sourcetype",
+                        "map", names)))));
+
+        assertThat(changed.get("problems")).as("%s", changed).isEqualTo(List.of());
+        final XsltDoc group = world.xslt(xsltsInBuild().get("PEGA PEGA app V1.0"));
+        assertThat(commonCode).contains("<Environment>Prod</Environment>");
+        assertThat(group.getData()).contains("'PEGA Security'", "'PEGA DB'", "<Environment>Prod</Environment>");
+        assertThat(world.xslt(xsltsInBuild().get("PEGA - Common")).getData()).isEqualTo(commonCode);
+    }
+
+    @Test
     void aLaterGroupNamedPerSourceTypeDoesntLeaveItsSystemToTheCommonModule() {
         world.call(tool, args(security(), "PEGA security", List.of("PegaSecurityEvent")));
         final String commonCode = world.xslt(xsltsInBuild().get("PEGA - Common")).getData();
