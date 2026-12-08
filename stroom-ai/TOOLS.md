@@ -8502,12 +8502,10 @@ records hold no object of is left out.
     hold them (auditd's `msg='op=.. res=..'`, not a subject's `ref=1 status=paid`). Keys keep their spelling as field
     names (`SHA256`, `Source_IP`; decision 11) and as Data Names (`Remote.Port`, `Remote ip`). A key given more than
     once in one value (decided by the user 2026-12-02, eval case 136: `user u(uid=1106) by (uid=0)`) is read each
-    time, numbered: `uid`, then `uid_2`, `uid_3` (Data Names the key's spelling and the number), each later time an
-    extract whose regex is the key where it starts a pair that many times before, any text after each, then the
-    style's own regex (`Pairs.occurrenceRegex`, checked in Java and XPath); the sample check's unread text counts
-    only that time's pair. Checking the later times has 10 s in all per draft (`DraftMapping.LATER_TIMES_LIMIT`;
-    2026-12-08, a key given dozens of times whose later times can't be read took hours); past it the later times left
-    are skipped, no field written, and their keys said unread. A key given once in each value is not numbered. `pairExtracts` gives
+    time, numbered: `uid`, then `uid_2`, `uid_3` (Data Names the key's spelling and the number), each later time
+    `key#n` in the text's `pairs` entry, read by the same one pass as the first (its n-th value; decided by the user
+    2026-12-08 after a key given dozens of times took hours by a regex a time); the sample check's unread text counts
+    only that time's pair. A key given once in each value is not numbered. `pairEntries` gives
     the coverage (the share of the text read) and examples of what is left; the note says them, and keys no style
     reads as written. Left to the model, said as left over: a run-on unquoted value (`msg=a b c`), `=>`/`->`, `k:v`
     with no space, JSON in the middle of words, deeper nesting. A text whose pairs are all its record's fields
@@ -11285,8 +11283,8 @@ pipeline would, in `stroom-ai-impl`:
 * **`DraftMapping`**: `draft(samples, sourceName, systemName, environment, sourceNotes, detailCheck, splitter)`
   returns `mapping` (JSON maps and lists, for `TranslationMapping.parse`), `source_notes`, `splitter`, `format`,
   `records`, `kinds`, `notes`, `unmapped_fields` and `fields_seen`. `records` refuses an empty sample
-  (`IllegalArgumentException`); `pairExtracts` and `withPairs` turn a text field's key/value pairs (found by the
-  values' shape, never by names) into one extract entry a key, named as the key is spelt (`Pairs.keyName`; decision
+  (`IllegalArgumentException`); `pairEntries` and `withPairs` turn a text field's key/value pairs (found by the
+  values' shape, never by names) into `pairs` entries (one a reading style, each key listed), named as the key is spelt (`Pairs.keyName`; decision
 11). A text the splitter reads further itself is not read for pairs again, and isn't mapped: a key_value body's
   text whose keys are the record's fields with the same values (`pairsAlreadyRead`), and a body's text whose pair
   values the body's own named parts hold, whatever they are named (`pairsReadByBody`; the parts from a spec's regex
