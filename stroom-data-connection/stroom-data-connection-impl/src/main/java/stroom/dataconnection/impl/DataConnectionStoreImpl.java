@@ -197,9 +197,8 @@ public class DataConnectionStoreImpl
                             NullSafe.get(stored, AthenaConnectionSettings::getIdentity),
                             !Objects.equals(athena, stored));
                     if (!Objects.equals(imported, incoming)) {
-                        importState.addMessage(Severity.WARNING, "The credential '" + incoming.getCredentialName() + "' of '" + docRef.getName() + "'"
-                                    + " was not imported, as you cannot use it or it does not exist. "
-                                    + "Choose its credential once it exists.");
+                        importState.addMessage(Severity.WARNING, AwsIdentityResolver.credentialLeftOut(
+                                incoming.getCredentialName(), docRef.getName()));
                         toImport = serialiser.write(doc.copy()
                                 .athena(athena.copy().identity(imported).build())
                                 .build());

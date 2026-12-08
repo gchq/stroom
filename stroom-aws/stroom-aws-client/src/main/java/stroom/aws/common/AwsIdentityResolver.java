@@ -175,6 +175,16 @@ public class AwsIdentityResolver {
         }
     }
 
+    /// Words the warning given when [#identityToImport] leaves a credential out.
+    ///
+    /// @param credentialName The credential left out.
+    /// @param documentName   The document imported.
+    /// @return The warning.
+    public static String credentialLeftOut(final String credentialName, final String documentName) {
+        return "The credential '" + credentialName + "' of '" + documentName + "' was not imported, as "
+               + "you cannot use it or it does not exist. Choose its credential once it exists.";
+    }
+
     /// Makes a role session name STS accepts from a name: `stroom-` and the name, with any
     /// character STS refuses replaced by `-`, within 64 characters. If the name had to be changed
     /// or cut, a short hash of it is added, so different names stay different.
