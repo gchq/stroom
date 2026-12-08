@@ -17,6 +17,7 @@
 package stroom.data.store.impl.fs;
 
 
+import stroom.aws.common.AwsIdentityRules;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.cache.api.TemplateCache;
 import stroom.data.store.impl.fs.shared.FsVolume;
@@ -81,6 +82,8 @@ public abstract class AbstractS3StreamStore implements StreamStore {
 
             if (s3ClientConfig != null) {
                 final S3ClientConfig finalS3ClientConfig = s3ClientConfig;
+                validationResult = validationResult.validate(() ->
+                        validateOneFormOfCredentials(volume, finalS3ClientConfig));
                 // Check for other vols in the group with the same S3 config
                 validationResult = validationResult.validate(() ->
                         validateForDupS3Config(finalS3ClientConfig, allOtherVolumes));
@@ -97,6 +100,15 @@ public abstract class AbstractS3StreamStore implements StreamStore {
         return validationResult;
     }
 
+
+    // A volume with an AWS identity may not also have the older inline credentials or role.
+    private static ValidationResult validateOneFormOfCredentials(final FsVolume volume,
+                                                                 final S3ClientConfig s3ClientConfig) {
+        return volume.getAwsIdentity() != null
+               && (s3ClientConfig.getCredentials() != null || s3ClientConfig.getAssumeRole() != null)
+                ? ValidationResult.error(AwsIdentityRules.BOTH_FORMS)
+                : ValidationResult.ok();
+    }
 
     private ValidationResult validateForDupS3Config(final S3ClientConfig s3ClientConfig,
                                                     final List<FsVolume> allOtherVolumes) {

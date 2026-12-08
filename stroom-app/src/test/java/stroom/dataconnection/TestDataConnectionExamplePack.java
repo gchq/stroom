@@ -296,7 +296,6 @@ class TestDataConnectionExamplePack extends AbstractCoreIntegrationTest {
                 jdbcAllowed.getFieldCache(),
                 jdbcAllowed.getAllowedAthenaWorkGroups(),
                 jdbcAllowed.getAllowedAthenaOutputLocations(),
-                jdbcAllowed.isAllowDefaultAwsCredentials(),
                 jdbcAllowed.getMaxStoredDataSize(),
                 jdbcAllowed.getTableCache(),
                 List.of("^ldap://localhost:\\d+$"),

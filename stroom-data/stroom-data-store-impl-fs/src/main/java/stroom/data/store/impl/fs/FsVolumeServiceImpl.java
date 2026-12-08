@@ -16,6 +16,11 @@
 
 package stroom.data.store.impl.fs;
 
+import stroom.aws.common.AwsIdentityResolver;
+import stroom.aws.common.AwsIdentityRules;
+import stroom.aws.common.shared.AwsIdentity;
+import stroom.aws.common.shared.AwsIdentitySource;
+import stroom.aws.s3.client.S3ClientKey;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.cache.api.CacheManager;
 import stroom.cache.api.LoadingStroomCache;
@@ -116,6 +121,8 @@ public class FsVolumeServiceImpl implements FsVolumeService {
     private final NodeInfo nodeInfo;
     private final TaskContextFactory taskContextFactory;
     private final HasCapacitySelectorFactory hasCapacitySelectorFactory;
+    private final S3VolumeClientKeys s3VolumeClientKeys;
+    private final AwsIdentityResolver awsIdentityResolver;
     private final LoadingStroomCache<S3CacheKey, Optional<FsVolume>> s3VolumeCache;
 
     private volatile boolean createdDefaultVolumes = false;
@@ -134,7 +141,9 @@ public class FsVolumeServiceImpl implements FsVolumeService {
                                final NodeInfo nodeInfo,
                                final TaskContextFactory taskContextFactory,
                                final HasCapacitySelectorFactory hasCapacitySelectorFactory,
-                               final CacheManager cacheManager) {
+                               final CacheManager cacheManager,
+                               final S3VolumeClientKeys s3VolumeClientKeys,
+                               final AwsIdentityResolver awsIdentityResolver) {
         this.fsVolumeDao = fsVolumeDao;
         this.fsVolumeGroupService = fsVolumeGroupService;
         this.fileSystemVolumeStateDao = fileSystemVolumeStateDao;
@@ -148,6 +157,8 @@ public class FsVolumeServiceImpl implements FsVolumeService {
         this.nodeInfo = nodeInfo;
         this.taskContextFactory = taskContextFactory;
         this.hasCapacitySelectorFactory = hasCapacitySelectorFactory;
+        this.s3VolumeClientKeys = s3VolumeClientKeys;
+        this.awsIdentityResolver = awsIdentityResolver;
 
         this.s3VolumeCache = cacheManager.createLoadingCache(
                 S3_VOLUME_CACHE_NAME,
@@ -158,14 +169,16 @@ public class FsVolumeServiceImpl implements FsVolumeService {
     @Override
     public FsVolume create(final FsVolume fsVolume) {
         return securityContext.secureResult(AppPermission.MANAGE_VOLUMES_PERMISSION, () -> {
-            FsVolume.Builder builder = fsVolume.copy();
-            final Path volPath = getAbsVolumePath(fsVolume);
-            validateVolume(fsVolume);
-            final FsVolumeType volumeType = fsVolume.getVolumeType();
+            final FsVolume withIdentity = withAwsIdentityIfS3(fsVolume);
+            FsVolume.Builder builder = withIdentity.copy();
+            final Path volPath = getAbsVolumePath(withIdentity);
+            validateVolume(withIdentity);
+            checkCanUseCredential(withIdentity, null);
+            final FsVolumeType volumeType = withIdentity.getVolumeType();
             try {
                 if (!volumeType.isS3VolumeType()
-                    && fsVolume.getPath() != null
-                    && fsVolume.getByteLimit() == null) {
+                    && withIdentity.getPath() != null
+                    && withIdentity.getByteLimit() == null) {
                     //set an arbitrary default limit size of 250MB on each volume to prevent the
                     //filesystem from running out of space, assuming they have 500MB free of course.
                     getDefaultVolumeLimit(volPath)
@@ -201,6 +214,41 @@ public class FsVolumeServiceImpl implements FsVolumeService {
         });
     }
 
+    // Only S3 volumes have an AWS identity.
+    private static FsVolume withAwsIdentityIfS3(final FsVolume fsVolume) {
+        return fsVolume.getVolumeType().isS3VolumeType() || fsVolume.getAwsIdentity() == null
+                ? fsVolume
+                : fsVolume.copy().awsIdentity(null).build();
+    }
+
+    // An identity that could not be read is stored as one with no source, so the volume is refused
+    // rather than falling back to its settings' credentials or the server's own identity. The
+    // dialog shows it as no identity, so saving it unchanged would drop it and lift the refusal.
+    private static void checkKeepsUnreadableIdentity(final FsVolume fsVolume, final FsVolume existingFsVolume) {
+        final AwsIdentity existing = existingFsVolume.getAwsIdentity();
+        final AwsIdentity identity = fsVolume.getAwsIdentity();
+        if (existing != null
+            && existing.getSource() == null
+            && fsVolume.getVolumeType().isS3VolumeType()
+            && (identity == null || identity.getSource() == null)) {
+            throw new IllegalArgumentException("The AWS identity of volume " + existingFsVolume.getId()
+                                               + " could not be read. Choose its AWS identity again "
+                                               + "before saving it.");
+        }
+    }
+
+    // The volume is used as the processing user, so whoever chooses where its credential is sent
+    // (the credential, role, bucket, endpoint and so on) must be able to use the credential.
+    // Saving a volume with its identity and settings unchanged, e.g. to change its status,
+    // needs no Use.
+    private void checkCanUseCredential(final FsVolume fsVolume, final FsVolume existingFsVolume) {
+        awsIdentityResolver.checkCurrentUserCanUseIfChanged(
+                fsVolume.getAwsIdentity(),
+                NullSafe.get(existingFsVolume, FsVolume::getAwsIdentity),
+                existingFsVolume == null
+                || !Objects.equals(fsVolume.getS3ClientConfigData(), existingFsVolume.getS3ClientConfigData()));
+    }
+
     private void validateVolume(final FsVolume fsVolume) {
         final ValidationResult validationResult = validate(fsVolume);
         LOGGER.debug("validateVolume() - validationResult: {}", validationResult);
@@ -212,15 +260,18 @@ public class FsVolumeServiceImpl implements FsVolumeService {
     @Override
     public FsVolume update(final FsVolume fileVolume) {
         return securityContext.secureResult(AppPermission.MANAGE_VOLUMES_PERMISSION, () -> {
-            validateVolume(fileVolume);
-            final FsVolume existingFsVolume = fsVolumeDao.fetch(fileVolume.getId());
-            Objects.requireNonNull(existingFsVolume, "Volume does not exist with id " + fileVolume.getId());
+            final FsVolume withIdentity = withAwsIdentityIfS3(fileVolume);
+            validateVolume(withIdentity);
+            final FsVolume existingFsVolume = fsVolumeDao.fetch(withIdentity.getId());
+            Objects.requireNonNull(existingFsVolume, "Volume does not exist with id " + withIdentity.getId());
 
-            if (!Objects.equals(existingFsVolume.getVolumeGroupId(), fileVolume.getVolumeGroupId())) {
+            if (!Objects.equals(existingFsVolume.getVolumeGroupId(), withIdentity.getVolumeGroupId())) {
                 throw new IllegalStateException("Volume group id cannot be changed");
             }
+            checkKeepsUnreadableIdentity(withIdentity, existingFsVolume);
+            checkCanUseCredential(withIdentity, existingFsVolume);
 
-            final FsVolume result = fsVolumeDao.update(fileVolume.copy()
+            final FsVolume result = fsVolumeDao.update(withIdentity.copy()
                     .stampAudit(securityContext)
                     .build());
             fireChange(result.getId(), EntityAction.UPDATE);
@@ -913,9 +964,9 @@ public class FsVolumeServiceImpl implements FsVolumeService {
     }
 
     @Override
-    public Optional<S3ClientConfig> getS3ClientConfig(final String regionName, final String bucketName) {
+    public Optional<S3ClientKey> getS3ClientKey(final String regionName, final String bucketName) {
         return getS3Volume(regionName, bucketName)
-                .map(FsVolume::getS3ClientConfig);
+                .map(s3VolumeClientKeys::keyFor);
     }
 
 

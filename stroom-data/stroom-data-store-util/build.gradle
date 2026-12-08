@@ -24,6 +24,7 @@ dependencies {
     implementation project(':stroom-cache:stroom-cache-impl')
     implementation project(':stroom-cluster:stroom-cluster-lock-mock')
     implementation project(':stroom-core-shared')
+    implementation project(':stroom-credentials:stroom-credentials-api')
     implementation project(':stroom-docstore:stroom-docstore-impl')
     implementation project(':stroom-docstore:stroom-docstore-impl-db')
     implementation project(':stroom-data:stroom-data-retention-api')

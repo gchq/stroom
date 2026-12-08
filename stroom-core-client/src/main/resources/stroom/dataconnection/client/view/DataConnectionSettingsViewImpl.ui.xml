@@ -74,12 +74,7 @@
                             helpText="The S3 URI query results are written to, e.g. s3://my-bucket/athena/. Leave empty to use the workgroup's. It must match one of the patterns an administrator has allowed in the dataConnection.allowedAthenaOutputLocations property.">
                 <g:TextBox ui:field="outputLocation" width="400px"/>
             </form:FormGroup>
-            <form:FormGroup identity="dataConnectionAthenaCredential"
-                            label="Credential"
-                            helpText="The AWS access key credential to query with. You need Use permission on it, as does anyone who queries this data source. With none, Stroom's own AWS identity is used, if an administrator has turned on dataConnection.allowDefaultAwsCredentials. Use an identity that can only read the tables Stroom should query.">
-                <form:DescriptionHTML ui:field="athenaCredentialNote"/>
-                <l:SelectionBox ui:field="athenaCredential" width="400px"/>
-            </form:FormGroup>
+            <g:SimplePanel ui:field="athenaIdentity"/>
             <form:FormGroup identity="dataConnectionResultReuseMinutes"
                             label="Result Reuse (minutes)"
                             helpText="How old a result of the same query may be and still be reused instead of running the query again. Athena bills every run, so this saves cost when a dashboard is refreshed. 0 never reuses a result. Default: 0">

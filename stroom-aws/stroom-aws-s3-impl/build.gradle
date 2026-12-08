@@ -25,6 +25,7 @@ dependencies {
     implementation project(':stroom-event-logging-rs:stroom-event-logging-rs-api')
     implementation project(':stroom-explorer:stroom-explorer-api')
     implementation project(':stroom-importexport:stroom-importexport-api')
+    implementation project(':stroom-lifecycle:stroom-lifecycle-api')
     implementation project(':stroom-meta:stroom-meta-api')
     implementation project(':stroom-pipeline')
     implementation project(':stroom-query:stroom-query-api')
@@ -39,6 +40,7 @@ dependencies {
     implementation libs.guice
     implementation libs.jackson.annotations
     implementation libs.restygwt
+    implementation libs.ws.rs.api
 
     testImplementation project(':stroom-bytebuffer')
     testImplementation project(':stroom-cache:stroom-cache-impl')

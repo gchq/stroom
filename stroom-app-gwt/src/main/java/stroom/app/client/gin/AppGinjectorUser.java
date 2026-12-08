@@ -29,6 +29,7 @@ import stroom.analytics.client.gin.ReportGinjector;
 import stroom.analytics.client.gin.ReportModule;
 import stroom.annotation.client.gin.AnnotationGinjector;
 import stroom.annotation.client.gin.AnnotationModule;
+import stroom.aws.common.client.gin.AwsModule;
 import stroom.aws.s3.client.gin.S3ConfigGinjector;
 import stroom.aws.s3.client.gin.S3ConfigModule;
 import stroom.cache.client.gin.CacheGinjector;
@@ -144,6 +145,7 @@ import com.gwtplatform.mvp.client.proxy.PlaceManager;
         AnnotationModule.class,
         AppModule.class,
         AskStroomAIModule.class,
+        AwsModule.class,
         ContentStoreModule.class,
         CacheModule.class,
         ContentTemplateModule.class,
