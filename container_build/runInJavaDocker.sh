@@ -219,7 +219,6 @@ echo -e "${GREEN}Host repo root dir ${BLUE}${host_abs_repo_dir}${NC}"
 echo -e "${GREEN}Docker group id ${BLUE}${docker_group_id}${NC}"
 echo -e "${GREEN}DOCKER_BUILDX_CACHE_DIR ${BLUE}${DOCKER_BUILDX_CACHE_DIR}${NC}"
 
-
 cache_args=()
 # Release builds won't use caching for a pure build
 if [[ -n "${DOCKER_BUILDX_CACHE_DIR:-}" ]]; then
@@ -285,7 +284,7 @@ echo "Using docker build_args: " "${build_args[@]}"
 
 echo -e "${GREEN}Building image ${BLUE}${image_tag}${NC}"
 start_secs=$SECONDS
-time docker buildx build \
+docker buildx build \
   --tag "${image_tag}" \
   "${build_args[@]}" \
   "${cache_args[@]}" \
@@ -361,6 +360,7 @@ end_log_group
 echo -e "${GREEN}Running image ${BLUE}${image_tag}${GREEN} with command${BLUE}" \
   "${run_cmd[@]}" "${NC}"
 
+start_secs=${SECONDS}
 docker run \
   "${tty_args[@]+"${tty_args[@]}"}" \
   --rm \
@@ -383,4 +383,5 @@ docker run \
   "${image_tag}" \
   "${run_cmd[@]}"
 
-echo -e "${GREEN}Finished running image ${BLUE}${image_tag}${NC}"
+echo -e "${GREEN}Finished running image ${BLUE}${image_tag}${GREEN}" \
+  "in ${BLUE}$((SECONDS - start_secs))s${NC}"

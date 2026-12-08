@@ -219,6 +219,7 @@ end_log_group
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Run Java compile${NC}"
+  start_secs=${SECONDS}
   ./gradlew \
     "${GRADLE_ARGS[@]}" \
     --scan \
@@ -229,6 +230,7 @@ end_log_group
     testClasses \
     :stroom-proxy:stroom-proxy-app:test --tests '*TestProxyYamlUtil' \
     :stroom-config:stroom-config-app:test --tests '*TestStroomYamlUtil'
+  echo -e "${GREEN}Java compile took ${BLUE}$((SECONDS - start_secs))s${NC}"
   end_log_group
 
   # Run just the checkstyle and the two config test as these often fail
@@ -240,6 +242,7 @@ end_log_group
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Run checkstyle${NC}"
+  start_secs=${SECONDS}
   ./gradlew \
     "${GRADLE_ARGS[@]}" \
     --quiet \
@@ -248,6 +251,7 @@ end_log_group
     -Pversion="${BUILD_VERSION:-SNAPSHOT}" \
     checkstyleMain \
     checkstyleTest
+  echo -e "${GREEN}Checkstyle took ${BLUE}$((SECONDS - start_secs))s${NC}"
   end_log_group
 
   # Do the gradle build
@@ -264,10 +268,11 @@ end_log_group
     show_services_start_output
   fi
 
-  echo "${GRP_START}Basic Java build"
+  echo "${GRP_START}Core Java build"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
-  echo -e "${GREEN}Do the basic java build (compilation & tests)${NC}"
+  echo -e "${GREEN}Do the core basic java build (compilation & tests)${NC}"
+  start_secs=${SECONDS}
   ./gradlew \
     "${GRADLE_ARGS[@]}" \
     --scan \
@@ -285,18 +290,21 @@ end_log_group
     -x copyFilesForStroomDockerBuild \
     -x copyFilesForProxyDockerBuild \
     -x buildDistribution
+  echo -e "${GREEN}Core java build took ${BLUE}$((SECONDS - start_secs))s${NC}"
   end_log_group
 
   echo "${GRP_START}GWT UI build"
   echo -e "${GREEN}RAM Stats:${NC}"
   free -mh
   echo -e "${GREEN}Do the GWT UI build${NC}"
+  start_secs=${SECONDS}
   ./gradlew \
     "${GRADLE_ARGS[@]}" \
     --scan \
     --stacktrace \
     "${GWT_ARGS[@]}" \
     stroom-app-gwt:gwtCompile
+  echo -e "${GREEN}GWT UI build took ${BLUE}$((SECONDS - start_secs))s${NC}"
   end_log_group
 
   # Make the distribution.
@@ -306,6 +314,7 @@ end_log_group
   free -mh
   echo -e "${GREEN}Build the distribution with version" \
     "${BLUE}${BUILD_VERSION:-SNAPSHOT}${NC}"
+  start_secs=${SECONDS}
   ./gradlew \
     "${GRADLE_ARGS[@]}" \
     --scan \
@@ -320,7 +329,7 @@ end_log_group
     -x checkstyleTest \
     -x test \
     -x stroom-app-gwt:gwtCompile
-  echo -e "${GREEN}Distribution built successfully${NC}"
+  echo -e "${GREEN}Distribution build took ${BLUE}$((SECONDS - start_secs))s${NC}"
   end_log_group
 }
 
