@@ -263,6 +263,23 @@ class TestCredentialsService {
         });
     }
 
+    /// The event goes as soon as the credential is deleted, so a failure clearing up its
+    /// permissions afterwards still tells every node to drop what was built from it.
+    @Test
+    void testDeletingACredentialFiresItsEventBeforeClearingUp() {
+        when(securityContext.hasDocumentPermission(any(DocRef.class), eq(DocumentPermission.DELETE)))
+                .thenReturn(true);
+        when(credentialsDao.getCredentialByUuid(UUID)).thenReturn(createStoredCredential());
+        doThrow(new RuntimeException("database down"))
+                .when(documentPermissionService).removeAllDocumentPermissions(any(DocRef.class));
+
+        assertThatThrownBy(() -> credentialsService.deleteCredentialsAndSecret(UUID))
+                .hasMessage("database down");
+
+        assertThat(events).singleElement()
+                .satisfies(event -> assertThat(event.getAction()).isEqualTo(EntityAction.UPDATE));
+    }
+
     @Test
     void testDeletingAMissingCredentialFiresNoEvent() {
         when(securityContext.hasDocumentPermission(any(DocRef.class), eq(DocumentPermission.DELETE)))

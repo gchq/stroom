@@ -3,6 +3,8 @@
 <module>
   <!-- Inherit the core Web Toolkit stuff. -->
   <inherits name='com.google.gwt.user.User' />
+  <!-- An Athena connection has an AWS identity, and its editor shows it. -->
+  <inherits name='stroom.aws.common.AwsCommon' />
 
   <source path="client" />
   <source path="shared" />

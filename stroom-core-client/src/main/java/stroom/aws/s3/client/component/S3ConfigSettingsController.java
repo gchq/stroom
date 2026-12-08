@@ -57,7 +57,7 @@ public class S3ConfigSettingsController extends Controller {
         this.editor = own(editor).attach(view.getEditor());
         this.identity = own(identity).attach(view.getIdentity());
 
-        editor.setMode(AceEditorMode.PROPERTIES);
+        editor.setMode(AceEditorMode.JSON);
         identity.setCaller(AwsCaller.S3);
         // The check covers the settings too, such as the older inline credentials and the endpoint
         identity.setS3ClientConfigJsonSupplier(editor::getText);

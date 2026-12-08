@@ -439,7 +439,8 @@ public class DataConnectionSettingsController extends Controller implements HasS
                 : written;
     }
 
-    // No Athena settings for a document that has never had any, unless something is set
+    // No Athena settings for a document that has never had any, unless something is set or
+    // Athena is the chosen type
     private AthenaConnectionSettings writeAthena(final AthenaConnectionSettings stored) {
         final AthenaSection section = view.getAthena();
         final AthenaConnectionSettings previous = Objects.requireNonNullElse(
@@ -467,9 +468,23 @@ public class DataConnectionSettingsController extends Controller implements HasS
                 // No limit stays unset
                 .maxDataScannedMb(unsetIfDefault(previous.getMaxDataScannedMb(), section.getMaxDataScannedMb(), 0))
                 .build();
-        return stored == null && isNothingEntered(written)
+        return isLeftUnset(stored, written, view.getType())
                 ? null
                 : written;
+    }
+
+    /// Whether a document is saved with no Athena settings: it never had any, nothing was entered,
+    /// and Athena isn't the chosen type. A new Athena document is saved with the identity it shows,
+    /// so its queries are refused with the message the identity form gives.
+    ///
+    /// @param stored  The Athena settings as stored, or `null` for none.
+    /// @param written The Athena settings as written.
+    /// @param type    The type chosen.
+    /// @return True if the document is saved with no Athena settings.
+    static boolean isLeftUnset(final AthenaConnectionSettings stored,
+                               final AthenaConnectionSettings written,
+                               final DataConnectionType type) {
+        return stored == null && isNothingEntered(written) && type != DataConnectionType.ATHENA;
     }
 
     /// Whether Athena settings written for a document that never had any hold nothing the user

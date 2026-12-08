@@ -87,7 +87,7 @@ public class AwsIdentityResolver {
     /// @param identity The identity.
     /// @param caller   The kind of feature making the call.
     /// @return The resolved identity.
-    /// @throws AwsIdentityException If the rules refuse the identity.
+    /// @throws AwsIdentityException If the rules refuse the identity, or its credential has expired.
     /// @throws PermissionException  If the credential does not exist or the user may not use it.
     public ResolvedAwsIdentity resolveAsCurrentUser(final AwsIdentity identity, final AwsCaller caller) {
         final String subjectId = NullSafe.get(securityContext.getUserRef(), UserRef::getSubjectId);
@@ -101,7 +101,7 @@ public class AwsIdentityResolver {
     /// @param identity The identity.
     /// @param caller   The kind of feature making the call.
     /// @return The resolved identity.
-    /// @throws AwsIdentityException If the rules refuse the identity.
+    /// @throws AwsIdentityException If the rules refuse the identity, or its credential has expired.
     /// @throws PermissionException  If the credential does not exist or the user may not use it.
     public ResolvedAwsIdentity resolveAsCurrentUserForNode(final AwsIdentity identity, final AwsCaller caller) {
         return resolve(identity, caller, nodeSessionName(), this::lookUp);
@@ -114,7 +114,7 @@ public class AwsIdentityResolver {
     /// @param identity The identity.
     /// @param caller   The kind of feature making the call.
     /// @return The resolved identity.
-    /// @throws AwsIdentityException If the rules refuse the identity.
+    /// @throws AwsIdentityException If the rules refuse the identity, or its credential has expired.
     /// @throws PermissionException  If the credential does not exist.
     public ResolvedAwsIdentity resolveForBackground(final AwsIdentity identity, final AwsCaller caller) {
         return resolve(identity, caller, nodeSessionName(), name ->
@@ -127,7 +127,7 @@ public class AwsIdentityResolver {
     ///
     /// @param identity The identity, or `null` for none.
     /// @throws PermissionException  If the credential does not exist or the user may not use it.
-    /// @throws AwsIdentityException If the credential does not hold an AWS access key.
+    /// @throws AwsIdentityException If the credential does not hold an AWS access key, or has expired.
     public void checkCurrentUserCanUse(final AwsIdentity identity) {
         final AwsIdentity cleaned = AwsIdentityRules.clean(identity);
         if (cleaned != null
@@ -147,7 +147,7 @@ public class AwsIdentityResolver {
     /// @param storedIdentity   The identity as stored, or `null` for none or a new item.
     /// @param settingsChanged  Whether the settings beside the identity changed, or the item is new.
     /// @throws PermissionException  If the credential does not exist or the user may not use it.
-    /// @throws AwsIdentityException If the credential does not hold an AWS access key.
+    /// @throws AwsIdentityException If the credential does not hold an AWS access key, or has expired.
     public void checkCurrentUserCanUseIfChanged(final AwsIdentity identity,
                                                 final AwsIdentity storedIdentity,
                                                 final boolean settingsChanged) {
@@ -262,13 +262,19 @@ public class AwsIdentityResolver {
     }
 
     // Throws if the current user does not have Use permission on the credential. A credential
-    // that does not exist gives the same error, so names cannot be probed.
+    // that does not exist gives the same error, so names cannot be probed. A credential that has
+    // expired, when stroom.credentials.refuseExpiredCredentials is set, is refused as the identity
+    // is (AwsIdentityException, with the expiry message), so an import keeps the identity without
+    // it rather than failing.
     private StoredSecret lookUp(final String credentialName) {
         final StoredSecret storedSecret;
         try {
             storedSecret = storedSecrets.get(credentialName);
         } catch (final PermissionException e) {
             throw cannotUse(credentialName);
+        } catch (final IllegalStateException e) {
+            // StoredSecrets.get() refuses an expired credential with an IllegalStateException
+            throw new AwsIdentityException(List.of(e.getMessage()), e);
         }
         if (storedSecret == null) {
             throw cannotUse(credentialName);

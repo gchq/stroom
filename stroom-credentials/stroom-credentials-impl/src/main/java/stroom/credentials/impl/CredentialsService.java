@@ -515,17 +515,18 @@ public class CredentialsService implements StoredSecrets {
         // Looked up first so the event can carry the name, which documents use to refer to it.
         final Credential existing = credentialsDao.getCredentialByUuid(uuid);
         credentialsDao.deleteCredentialsAndSecret(uuid);
+        if (existing != null) {
+            // Sent as an UPDATE, as the explorer tree, which hears every DELETE, would be rebuilt on
+            // every node for nothing. Anything built from the secret is dropped the same way. Sent
+            // straight after the delete, so a failure clearing up below still tells every node.
+            fireEvent(existing.asDocRef(), null, EntityAction.UPDATE);
+        }
         certificateExpiryReader.forget(uuid);
         credentialExpiryChecker.forget(uuid);
         // Creating a credential made its creator the owner (storeCredentials), so the permissions
         // go with it, as the explorer's delete does for a document. Done after the delete so that a
         // failed delete leaves the credential still usable by its owner.
         permissionServiceProvider.get().removeAllDocumentPermissions(new DocRef(Credential.TYPE, uuid));
-        if (existing != null) {
-            // Sent as an UPDATE, as the explorer tree, which hears every DELETE, would be rebuilt on
-            // every node for nothing. Anything built from the secret is dropped the same way.
-            fireEvent(existing.asDocRef(), null, EntityAction.UPDATE);
-        }
     }
 
     /// Tells every node that a credential has changed or been deleted, so anything built from its

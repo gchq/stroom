@@ -138,6 +138,22 @@ class TestAwsIdentityResolver {
                 .hasMessage("Credential 'athena-key' does not hold an AWS access key.");
     }
 
+    /// An expired credential (with stroom.credentials.refuseExpiredCredentials set) is refused as
+    /// the identity is, with the expiry message, and an import keeps the identity without it.
+    @Test
+    void expiredCredentialRefusedAndLeftOutOfAnImport() {
+        Mockito.when(storedSecrets.get("athena-key")).thenThrow(new IllegalStateException(
+                "Credential 'athena-key' expired at 2026-01-01T00:00:00Z so it can't be used."));
+
+        assertThatThrownBy(() -> resolver.resolveAsCurrentUser(credential(), AwsCaller.ATHENA))
+                .isInstanceOf(AwsIdentityException.class)
+                .hasMessage("Credential 'athena-key' expired at 2026-01-01T00:00:00Z so it can't be used.");
+        assertThatThrownBy(() -> resolver.checkCurrentUserCanUse(credential()))
+                .isInstanceOf(AwsIdentityException.class);
+        assertThat(resolver.identityToImport(credential(), null, true))
+                .isEqualTo(credential().copy().credentialName(null).build());
+    }
+
     /// Saving settings that background work uses later checks the saving user may use the
     /// credential, but not the rules, which only warn on save.
     @Test

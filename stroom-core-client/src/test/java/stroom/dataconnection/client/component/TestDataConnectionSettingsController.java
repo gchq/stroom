@@ -19,6 +19,7 @@ package stroom.dataconnection.client.component;
 import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.dataconnection.shared.AthenaConnectionSettings;
+import stroom.dataconnection.shared.DataConnectionType;
 
 import com.google.gwt.junit.GWTMockUtilities;
 import org.junit.jupiter.api.AfterAll;
@@ -77,6 +78,23 @@ class TestDataConnectionSettingsController {
                 .identity(AwsIdentity.builder().source(AwsIdentitySource.CREDENTIAL).build())
                 .region("eu-west-2")
                 .build()))
+                .isFalse();
+    }
+
+    /// A new Athena document saved as shown keeps the identity the form shows, so its queries are
+    /// refused with the identity form's message rather than for having no Athena settings.
+    @Test
+    void newAthenaDocumentSavesTheIdentityItShows() {
+        final AthenaConnectionSettings shown = AthenaConnectionSettings.builder()
+                .identity(AwsIdentity.builder().source(AwsIdentitySource.CREDENTIAL).build())
+                .build();
+        assertThat(DataConnectionSettingsController.isLeftUnset(null, shown, DataConnectionType.ATHENA))
+                .isFalse();
+        assertThat(DataConnectionSettingsController.isLeftUnset(null, shown, DataConnectionType.JDBC))
+                .as("another type keeps no Athena settings")
+                .isTrue();
+        assertThat(DataConnectionSettingsController.isLeftUnset(shown, shown, DataConnectionType.JDBC))
+                .as("settings once stored are kept")
                 .isFalse();
     }
 }

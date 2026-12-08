@@ -207,7 +207,11 @@ public class FsVolumeEditorController extends Controller {
                 .exec();
     }
 
-    private void read(final FsVolume volume) {
+    /// Shows a volume's settings, and its AWS identity if it is an S3 volume. Package private for
+    /// its tests, as [#show] needs a browser.
+    ///
+    /// @param volume The volume.
+    void read(final FsVolume volume) {
         view.setVolumeType(volume.getVolumeType());
         view.setPath(volume.getPath());
         view.setStatus(volume.getStatus());
@@ -224,7 +228,11 @@ public class FsVolumeEditorController extends Controller {
                 : "");
     }
 
-    private FsVolume write(final FsVolume volume) {
+    /// Package private for its tests, as [#show] needs a browser.
+    ///
+    /// @param volume The volume as it was read.
+    /// @return The volume as entered, with an AWS identity only if it is an S3 volume.
+    FsVolume write(final FsVolume volume) {
         Long bytesLimit = null;
         final String limit = view.getByteLimit().trim();
         if (NullSafe.isNonEmptyString(limit)) {

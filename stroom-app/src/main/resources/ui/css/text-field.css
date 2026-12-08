@@ -207,8 +207,9 @@ input.text-field:where(:-webkit-autofill, :-webkit-autofill:hover, :-webkit-auto
     width: calc(80px * var(--text-scale));
 }
 
-/* A wide field, e.g. for a name, path or URI */
-.text-field.text-field--wide {
+/* A wide field, e.g. for a name, path or URI; a selection box too, whose choices may be as long */
+.text-field.text-field--wide,
+.selection-box.text-field--wide {
     width: calc(400px * var(--text-scale));
 }
 
