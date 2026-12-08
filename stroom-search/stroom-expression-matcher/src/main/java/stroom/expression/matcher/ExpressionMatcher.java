@@ -29,18 +29,26 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.common.v2.ConditionEvaluator;
 import stroom.query.common.v2.DateExpressionParser;
+import stroom.query.common.v2.TypedFieldKeys;
+import stroom.query.common.v2.TypedFieldKeys.TermKeys;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.types.FieldValueReader;
 import stroom.query.language.types.TextReader;
 import stroom.util.shared.NullSafe;
 
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -182,6 +190,9 @@ public class ExpressionMatcher {
             case null -> ValNull.INSTANCE;
             case final Boolean bool -> ValBoolean.create(bool);
             case final Long number when FieldType.DATE.equals(type) -> ValDateTime.create(number);
+            // A store of data holds a duration as its milliseconds.
+            case final Long number when FieldType.DURATION.equals(type) -> ValDuration.create(number);
+            case final BigDecimal number -> ValDecimal.create(number);
             case final Long number -> ValLong.create(number);
             case final Integer number -> ValInteger.create(number);
             case final Double number -> ValDouble.create(number);
@@ -200,8 +211,9 @@ public class ExpressionMatcher {
                         ? ValLong.create(number)
                         : NullSafe.getOrElse(TextReader.readDouble(text), ValDouble::create, ValNull.INSTANCE);
             }
-            // An address is read as its text, as the type of its field counts it as a number.
-            case final String text when FieldType.IPV4_ADDRESS.equals(type) -> ValString.create(text);
+            // The types that fields were given in stage 4 are read by the one reader of each.
+            case final String text when FieldValueReader.reads(type) -> Objects.requireNonNullElse(
+                    FieldValueReader.read(type, text), ValNull.INSTANCE);
             case final String text when type != null && type.isNumeric() -> NullSafe.getOrElse(
                     TextReader.readDouble(text), ValDouble::create, ValNull.INSTANCE);
             case final String text when FieldType.BOOLEAN.equals(type) -> NullSafe.getOrElse(
@@ -262,8 +274,14 @@ public class ExpressionMatcher {
             throw new MatchException("Attribute '" + term.getField() + "' not found");
         }
 
-        // Create a query based on the field type and condition.
-        if (field.isNumeric()) {
+        // An IP address is matched by its bytes, as every other source finds it, IPv4 or IPv6.
+        if (FieldType.IPV4_ADDRESS.equals(field.getFldType()) && TypedFieldKeys.findsByKeys(condition)) {
+            return isIpMatch(field, condition, termValue, docRef, attribute);
+        }
+
+        // Create a query based on the field type and condition. A field of durations is matched by its milliseconds,
+        // as a number of them or a duration in a term is read.
+        if (field.isNumeric() || FieldType.DURATION.equals(field.getFldType())) {
             switch (condition) {
                 case EQUALS, CONTAINS: {
                     final long num1 = getNumber(fieldName, attribute);
@@ -493,7 +511,7 @@ public class ExpressionMatcher {
         final String[] lines = loadWords(docRef);
         if (lines != null) {
             for (final String line : lines) {
-                if (field.isNumeric()) {
+                if (field.isNumeric() || FieldType.DURATION.equals(field.getFldType())) {
                     if (isNumericIn(fieldName, line, attribute)) {
                         return true;
                     }
@@ -551,6 +569,40 @@ public class ExpressionMatcher {
         }
 
         return false;
+    }
+
+    private boolean isIpMatch(final QueryField field,
+                              final Condition condition,
+                              final String termValue,
+                              final DocRef docRef,
+                              final Object attribute) {
+        final String fieldName = field.getFldName();
+        final List<String> values;
+        if (Condition.IN_DICTIONARY.equals(condition)) {
+            final String[] words = loadWords(docRef);
+            if (words == null) {
+                throw new MatchException("Dictionary not found for field \"" + fieldName + "\"");
+            }
+            values = List.of(words);
+        } else {
+            values = TypedFieldKeys.termValues(FieldType.IPV4_ADDRESS, condition, termValue);
+        }
+        final TermKeys<byte[]> termKeys;
+        try {
+            termKeys = TypedFieldKeys.termKeys(TypedFieldKeys.IP_ADDRESS, condition, values);
+        } catch (final IllegalArgumentException e) {
+            throw new MatchException("Field \"" + fieldName + "\": " + e.getMessage());
+        }
+        final byte[] key = TypedFieldKeys.ipKey(toVal(field, attribute));
+        if (key == null) {
+            // An attribute that isn't an IP address meets no condition of one.
+            return false;
+        }
+        final boolean inRanges = termKeys.ranges()
+                .stream()
+                .anyMatch(range -> (range.lower() == null || Arrays.compareUnsigned(key, range.lower()) >= 0)
+                                   && (range.upper() == null || Arrays.compareUnsigned(key, range.upper()) <= 0));
+        return inRanges != termKeys.negated();
     }
 
     private String[] loadWords(final DocRef docRef) {
@@ -622,8 +674,26 @@ public class ExpressionMatcher {
             if (value instanceof Long) {
                 return (Long) value;
             }
-            return Long.parseLong(value.toString());
-        } catch (final NumberFormatException e) {
+            final String text = value.toString();
+            final Long number = TextReader.readLong(text);
+            if (number != null) {
+                return number;
+            }
+            // Only a field of durations reads a duration, as its milliseconds, and one with part of a millisecond
+            // is refused, as a field held in milliseconds can't compare it exactly.
+            final QueryField field = fieldMap.get(fieldName);
+            if (field != null && FieldType.DURATION.equals(field.getFldType())) {
+                final Duration duration = TextReader.readDuration(text);
+                if (duration != null) {
+                    if (duration.getNano() % 1_000_000 != 0) {
+                        throw new MatchException("The duration '" + text.trim() + "' has part of a millisecond, "
+                                                 + "but field \"" + fieldName + "\" is held to the millisecond");
+                    }
+                    return duration.toMillis();
+                }
+            }
+            return Long.parseLong(text);
+        } catch (final NumberFormatException | ArithmeticException e) {
             throw new MatchException(
                     "Expected a numeric value for field \"" + fieldName + "\" but was given string \"" + value + "\"");
         }

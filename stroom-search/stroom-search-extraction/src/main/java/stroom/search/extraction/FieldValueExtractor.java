@@ -27,6 +27,7 @@ import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.types.FieldValueReader;
 import stroom.util.date.DateUtil;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -94,8 +95,14 @@ public class FieldValueExtractor {
                     final long val = DateUtil.parseUnknownString(value);
                     return ValDateTime.ofStored(val);
                 }
-                case TEXT, KEYWORD, IPV4_ADDRESS -> {
+                case TEXT, KEYWORD -> {
                     return ValString.create(value);
+                }
+                case IPV4_ADDRESS, DURATION, DECIMAL, DAY -> {
+                    return FieldValueReader.read(indexField.getFldType(), value);
+                }
+                default -> {
+                    // A type that holds no value that can be extracted.
                 }
             }
         } catch (final RuntimeException e) {

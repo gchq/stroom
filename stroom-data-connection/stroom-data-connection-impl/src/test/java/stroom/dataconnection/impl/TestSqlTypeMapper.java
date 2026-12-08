@@ -19,8 +19,12 @@ package stroom.dataconnection.impl;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
+import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
 import stroom.query.language.functions.ValDouble;
+import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValErr;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -38,6 +42,7 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -64,15 +69,15 @@ class TestSqlTypeMapper {
                 Arguments.of(Types.REAL, FieldType.FLOAT),
                 Arguments.of(Types.FLOAT, FieldType.FLOAT),
                 Arguments.of(Types.DOUBLE, FieldType.DOUBLE),
-                Arguments.of(Types.DECIMAL, FieldType.DOUBLE),
-                Arguments.of(Types.NUMERIC, FieldType.DOUBLE),
+                Arguments.of(Types.DECIMAL, FieldType.DECIMAL),
+                Arguments.of(Types.NUMERIC, FieldType.DECIMAL),
                 Arguments.of(Types.BOOLEAN, FieldType.BOOLEAN),
                 Arguments.of(Types.BIT, FieldType.BOOLEAN),
-                Arguments.of(Types.DATE, FieldType.DATE),
+                Arguments.of(Types.DATE, FieldType.DAY),
                 Arguments.of(Types.TIMESTAMP, FieldType.DATE),
                 Arguments.of(Types.TIMESTAMP_WITH_TIMEZONE, FieldType.DATE),
                 Arguments.of(Types.BLOB, FieldType.TEXT),
-                Arguments.of(Types.TIME, FieldType.TEXT),
+                Arguments.of(Types.TIME, FieldType.DURATION),
                 Arguments.of(Types.VARBINARY, FieldType.TEXT),
                 Arguments.of(Types.ARRAY, FieldType.TEXT),
                 Arguments.of(Types.OTHER, FieldType.TEXT));
@@ -109,7 +114,7 @@ class TestSqlTypeMapper {
 
         assertThat(read(1, Types.INTEGER)).isEqualTo(ValInteger.create(7));
         assertThat(read(2, Types.BIGINT)).isEqualTo(ValLong.create(8_000_000_000L));
-        assertThat(read(3, Types.DECIMAL)).isEqualTo(ValDouble.create(1.5));
+        assertThat(read(3, Types.DOUBLE)).isEqualTo(ValDouble.create(1.5));
         assertThat(read(4, Types.BOOLEAN)).isEqualTo(ValBoolean.create(true));
     }
 
@@ -117,10 +122,10 @@ class TestSqlTypeMapper {
         return Stream.of(
                 Arguments.of(Types.DECIMAL, 18, 0, FieldType.LONG),
                 Arguments.of(Types.NUMERIC, 10, 0, FieldType.LONG),
-                Arguments.of(Types.DECIMAL, 19, 0, FieldType.DOUBLE),
-                Arguments.of(Types.DECIMAL, 10, 2, FieldType.DOUBLE),
+                Arguments.of(Types.DECIMAL, 19, 0, FieldType.DECIMAL),
+                Arguments.of(Types.DECIMAL, 10, 2, FieldType.DECIMAL),
                 // PostgreSQL's NUMERIC with no precision reports 0, and may hold fractions.
-                Arguments.of(Types.NUMERIC, 0, 0, FieldType.DOUBLE),
+                Arguments.of(Types.NUMERIC, 0, 0, FieldType.DECIMAL),
                 Arguments.of(Types.VARCHAR, 10, 0, FieldType.TEXT));
     }
 
@@ -186,10 +191,72 @@ class TestSqlTypeMapper {
     }
 
     @Test
-    void dateIsMidnightUtc() throws SQLException {
+    void dateIsADay() throws SQLException {
         Mockito.when(resultSet.getObject(1, LocalDate.class)).thenReturn(LocalDate.of(2026, 11, 10));
 
-        assertThat(read(1, Types.DATE)).isEqualTo(ValDateTime.create(Instant.parse("2026-11-10T00:00:00Z")));
+        assertThat(read(1, Types.DATE)).isEqualTo(ValDate.create(LocalDate.of(2026, 11, 10)));
+    }
+
+    // A date outside the years 1 to 9999 is an error for that value, and doesn't stop the query.
+    @Test
+    void dayOutsideTheRangeIsAnError() throws SQLException {
+        Mockito.when(resultSet.getObject(1, LocalDate.class)).thenReturn(LocalDate.of(10_000, 1, 1));
+
+        assertThat(read(1, Types.DATE)).isInstanceOf(ValErr.class);
+    }
+
+    @Test
+    void timeIsTheDurationSinceMidnight() throws SQLException {
+        Mockito.when(resultSet.getString(1)).thenReturn("09:30:00.0005");
+
+        assertThat(read(1, Types.TIME))
+                .isEqualTo(ValDuration.create(Duration.ofHours(9).plusMinutes(30).plusNanos(500_000)));
+    }
+
+    // MySQL's TIME is an elapsed time, from -838:59:59 to 838:59:59.
+    @Test
+    void elapsedTimeIsADuration() {
+        assertThat(SqlTypeMapper.readTime("838:59:59"))
+                .isEqualTo(ValDuration.create(Duration.ofHours(838).plusMinutes(59).plusSeconds(59)));
+        assertThat(SqlTypeMapper.readTime("-01:00:00"))
+                .isEqualTo(ValDuration.create(Duration.ofHours(-1)));
+        assertThat(SqlTypeMapper.readTime("25:30:00.1234567891"))
+                .isEqualTo(ValDuration.create(Duration.ofHours(25).plusMinutes(30).plusNanos(123_456_789)));
+    }
+
+    // A time that can't be read is an error for that value, and doesn't stop the query.
+    @Test
+    void timeThatCantBeReadIsAnError() {
+        assertThat(SqlTypeMapper.readTime("09:61:00")).isInstanceOf(ValErr.class);
+        assertThat(SqlTypeMapper.readTime("noon")).isInstanceOf(ValErr.class);
+    }
+
+    @Test
+    void decimalIsExact() throws SQLException {
+        Mockito.when(resultSet.getBigDecimal(1)).thenReturn(new BigDecimal("12345678901234567890.123456789"));
+
+        assertThat(read(1, Types.DECIMAL))
+                .isEqualTo(ValDecimal.create(new BigDecimal("12345678901234567890.123456789")));
+    }
+
+    // More than the 38 digits that a decimal holds is the nearest double.
+    @Test
+    void decimalTooBigIsADouble() throws SQLException {
+        final BigDecimal big = new BigDecimal("1" + "0".repeat(40));
+        Mockito.when(resultSet.getBigDecimal(1)).thenReturn(big);
+
+        assertThat(read(1, Types.NUMERIC)).isEqualTo(ValDouble.create(1e40));
+    }
+
+    @Test
+    void nullDecimalDayAndTimeAreNull() throws SQLException {
+        Mockito.when(resultSet.getBigDecimal(1)).thenReturn(null);
+        Mockito.when(resultSet.getObject(2, LocalDate.class)).thenReturn(null);
+        Mockito.when(resultSet.getString(3)).thenReturn(null);
+
+        assertThat(read(1, Types.DECIMAL)).isEqualTo(ValNull.INSTANCE);
+        assertThat(read(2, Types.DATE)).isEqualTo(ValNull.INSTANCE);
+        assertThat(read(3, Types.TIME)).isEqualTo(ValNull.INSTANCE);
     }
 
     @Test

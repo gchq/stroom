@@ -23,6 +23,7 @@ import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
 import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDurationUtil;
 import stroom.util.date.DateUtil;
 import stroom.util.shared.NullSafe;
@@ -31,6 +32,8 @@ import java.util.Optional;
 import java.util.function.Function;
 
 public class ValFunctionFactory implements ValueFunctionFactory<Val> {
+
+    private static final long MILLIS_PER_DAY = 86_400_000L;
 
     private final Column column;
 
@@ -53,6 +56,9 @@ public class ValFunctionFactory implements ValueFunctionFactory<Val> {
         return values -> {
             if (Type.LONG.equals(values.type()) || Type.DATETIME.equals(values.type())) {
                 return Millis.cutOff(values);
+            } else if (values instanceof final ValDate day) {
+                // A day is its midnight in UTC.
+                return day.getEpochDay() * MILLIS_PER_DAY;
             } else {
                 final String string = values.toString();
                 if (string != null) {

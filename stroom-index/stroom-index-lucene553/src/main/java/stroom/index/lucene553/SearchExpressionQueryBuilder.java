@@ -30,8 +30,12 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.TypedFieldKeys;
+import stroom.query.common.v2.TypedFieldKeys.KeyRange;
+import stroom.query.common.v2.TypedFieldKeys.TermKeys;
 import stroom.query.language.token.InTermsUtil;
 import stroom.search.impl.SearchException;
+import stroom.util.shared.NullSafe;
 
 import org.apache.lucene553.analysis.Analyzer;
 import org.apache.lucene553.index.Term;
@@ -46,6 +50,7 @@ import org.apache.lucene553.search.MatchNoDocsQuery;
 import org.apache.lucene553.search.NumericRangeQuery;
 import org.apache.lucene553.search.Query;
 import org.apache.lucene553.search.TermQuery;
+import org.apache.lucene553.search.TermRangeQuery;
 import org.apache.lucene553.search.WildcardQuery;
 
 import java.util.ArrayList;
@@ -53,6 +58,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -274,6 +280,11 @@ class SearchExpressionQueryBuilder {
             }
         }
 
+
+        // The types that fields were given in stage 4 are found by their keys.
+        if (TypedFieldKeys.handles(indexField.getFldType())) {
+            return getTypedQuery(fieldName, indexField.getFldType(), condition, value, docRef);
+        }
 
         // Create a query based on the field type and condition.
         if (FieldType.INTEGER.equals(indexField.getFldType())) {
@@ -608,6 +619,56 @@ class SearchExpressionQueryBuilder {
                                                      + indexField.getFldType().getDisplayValue() + " field type");
             };
         }
+    }
+
+    private Query getTypedQuery(final String fieldName,
+                                final FieldType fieldType,
+                                final Condition condition,
+                                final String value,
+                                final DocRef docRef) {
+        // Split as Stroom splits it in memory, so the same term finds the same rows.
+        final List<String> values = Condition.IN_DICTIONARY.equals(condition)
+                ? List.of(loadWords(docRef))
+                : TypedFieldKeys.termValues(fieldType, condition, value);
+        try {
+            return switch (fieldType) {
+                case DURATION -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, condition, values),
+                        range -> NumericRangeQuery.newLongRange(fieldName, range.lower(), range.upper(), true, true));
+                case DAY -> toQuery(TypedFieldKeys.dayRanges(TypedFieldKeys.termKeys(
+                                TypedFieldKeys.days(text -> DateExpressionParser.getMs(
+                                        fieldName, text, dateTimeSettings)), condition, values)),
+                        range -> NumericRangeQuery.newIntRange(fieldName, range.lower(), range.upper(), true, true));
+                case DECIMAL -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.DECIMAL, condition, values),
+                        range -> NumericRangeQuery.newDoubleRange(fieldName, range.lower(), range.upper(), true,
+                                true));
+                // An address is one term of hexadecimal digits, which sort as the addresses do.
+                case IPV4_ADDRESS -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.IP_ADDRESS, condition, values),
+                        range -> TermRangeQuery.newStringRange(fieldName,
+                                NullSafe.get(range.lower(), TypedFieldKeys::toHex),
+                                NullSafe.get(range.upper(), TypedFieldKeys::toHex),
+                                true,
+                                true));
+                default -> throw new SearchException("Unexpected field type " + fieldType);
+            };
+        } catch (final IllegalArgumentException e) {
+            throw new SearchException("Field \"" + fieldName + "\": " + e.getMessage(), e);
+        }
+    }
+
+    private <K> Query toQuery(final TermKeys<K> termKeys, final Function<KeyRange<K>, Query> rangeQuery) {
+        final Query query;
+        if (termKeys.ranges().isEmpty()) {
+            query = new MatchNoDocsQuery();
+        } else if (termKeys.ranges().size() == 1) {
+            query = rangeQuery.apply(termKeys.ranges().getFirst());
+        } else {
+            final Builder builder = new Builder();
+            termKeys.ranges().forEach(range -> builder.add(rangeQuery.apply(range), Occur.SHOULD));
+            query = builder.build();
+        }
+        return termKeys.negated()
+                ? negate(query)
+                : query;
     }
 
     private Query negate(final Query query) {

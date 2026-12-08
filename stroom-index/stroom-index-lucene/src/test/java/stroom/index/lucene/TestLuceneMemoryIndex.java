@@ -23,6 +23,7 @@ import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Query;
 import stroom.query.api.QueryKey;
 import stroom.query.api.SearchRequest;
@@ -34,6 +35,7 @@ import stroom.query.language.cases.SourceCases.SourceCase;
 import stroom.query.language.cases.SourceCases.SourceRow;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.types.FieldValueReader;
 import stroom.search.extraction.FieldValue;
 import stroom.search.impl.SearchConfig;
 
@@ -89,6 +91,103 @@ class TestLuceneMemoryIndex {
         assertThat(index.match(rule, event("A", "BOB"))).isTrue();
         assertThat(index.match(rule, event("B", "jo"))).isTrue();
         assertThat(index.match(rule, event("B", "BOB"))).isFalse();
+    }
+
+    // Each row's values of the fields of the types that stage 4 gave fields, and the rows each term finds. A decimal
+    // is found by its nearest double, so a term of one finds every row that might meet it.
+    @TestFactory
+    Stream<DynamicTest> typedFields() {
+        return Stream.of(
+                        typed("Duration = 1h", "Duration", Condition.EQUALS, "1h", 1),
+                        typed("Duration = 3600000", "Duration", Condition.EQUALS, "3600000", 1),
+                        typed("Duration != 1h", "Duration", Condition.NOT_EQUALS, "1h", 2, 3, 4),
+                        typed("Duration > 1h", "Duration", Condition.GREATER_THAN, "1h", 2),
+                        typed("Duration >= 1h", "Duration", Condition.GREATER_THAN_OR_EQUAL_TO, "1h", 1, 2),
+                        typed("Duration < 1500ms", "Duration", Condition.LESS_THAN, "1500ms", 4),
+                        typed("Duration <= 1500ms", "Duration", Condition.LESS_THAN_OR_EQUAL_TO, "1500ms", 3, 4),
+                        typed("Duration between", "Duration", Condition.BETWEEN, "1s,1h", 1, 3),
+                        typed("Duration in", "Duration", Condition.IN, "1h, 90m", 1, 2),
+                        typed("Duration in one with a space", "Duration", Condition.IN, "1h 30m", 2),
+                        typed("Day = 2026-01-01", "Day", Condition.EQUALS, "2026-01-01", 1),
+                        typed("Day < 2026-01-01", "Day", Condition.LESS_THAN, "2026-01-01", 3),
+                        typed("Day > 1970-01-01", "Day", Condition.GREATER_THAN, "1970-01-01", 1, 2),
+                        typed("Day between", "Day", Condition.BETWEEN, "2026-01-01,2026-06-30", 1, 2),
+                        typed("Day between with an expression", "Day", Condition.BETWEEN,
+                                "2026-01-01, 2026-06-29T00:00:00Z + 1d", 1, 2),
+                        typed("Ip = 10.0.0.1", "Ip", Condition.EQUALS, "10.0.0.1", 2),
+                        typed("Ip = ::ffff:10.0.0.1", "Ip", Condition.EQUALS, "::ffff:10.0.0.1", 2),
+                        typed("Ip = 2001:DB8::1", "Ip", Condition.EQUALS, "2001:DB8::1", 3),
+                        typed("Ip != 10.0.0.1", "Ip", Condition.NOT_EQUALS, "10.0.0.1", 1, 3, 4),
+                        typed("Ip > 10.0.0.1", "Ip", Condition.GREATER_THAN, "10.0.0.1", 1, 3, 4),
+                        typed("Ip < 10.0.0.2", "Ip", Condition.LESS_THAN, "10.0.0.2", 2),
+                        typed("Ip between", "Ip", Condition.BETWEEN, "10.0.0.0,10.255.255.255", 2, 4),
+                        typed("Ip = 10.0.0.0/8", "Ip", Condition.EQUALS, "10.0.0.0/8", 2, 4),
+                        typed("Ip != 10.0.0.0/8", "Ip", Condition.NOT_EQUALS, "10.0.0.0/8", 1, 3),
+                        // A day began before a datetime later on it.
+                        typed("Day < a datetime", "Day", Condition.LESS_THAN, "2026-01-01T00:00:01Z", 1, 3),
+                        typed("Day >= a datetime", "Day", Condition.GREATER_THAN_OR_EQUAL_TO,
+                                "2026-01-01T00:00:01Z", 2),
+                        typed("Decimal = 0.1", "Decimal", Condition.EQUALS, "0.1", 1),
+                        typed("Decimal = 0.3 finds the nearest", "Decimal", Condition.EQUALS, "0.3", 2),
+                        typed("Decimal > 0", "Decimal", Condition.GREATER_THAN, "0", 1, 2),
+                        typed("Decimal > 0.1 finds 0.1", "Decimal", Condition.GREATER_THAN, "0.1", 1, 2),
+                        typed("Decimal < 0", "Decimal", Condition.LESS_THAN, "0", 3),
+                        // Every row with a value, as an event with no value of the term's field indexes nothing.
+                        typed("Decimal != 0.1 finds every row", "Decimal", Condition.NOT_EQUALS, "0.1", 1, 2, 3))
+                .map(typedCase -> DynamicTest.dynamicTest(typedCase.name(), () -> {
+                    final SearchRequest rule = rule(ExpressionOperator.builder()
+                            .addTerm(ExpressionTerm.builder()
+                                    .field(typedCase.field())
+                                    .condition(typedCase.condition())
+                                    .value(typedCase.value())
+                                    .build())
+                            .build());
+                    final LuceneMemoryIndex index = index();
+                    final List<Integer> found = Stream.of(1, 2, 3, 4)
+                            .filter(row -> index.match(rule, typedRow(row)))
+                            .toList();
+                    assertThat(found).containsExactlyElementsOf(typedCase.rows());
+                }));
+    }
+
+    // A rule that can't be read is warned of and matches nothing, as a rule of another type of field is.
+    @Test
+    void typedValueThatCantBeReadMatchesNothing() {
+        final SearchRequest rule = rule(ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.equals("Duration", "an hour"))
+                .build());
+
+        assertThat(index().match(rule, typedRow(1))).isFalse();
+    }
+
+    private static TypedCase typed(final String name,
+                                   final String field,
+                                   final Condition condition,
+                                   final String value,
+                                   final Integer... rows) {
+        return new TypedCase(name, field, condition, value, List.of(rows));
+    }
+
+    private static List<FieldValue> typedRow(final int row) {
+        final List<String> values = switch (row) {
+            case 1 -> List.of("1h", "2026-01-01", "192.168.0.1", "0.1");
+            case 2 -> List.of("90m", "2026-06-30", "10.0.0.1", "0.30000000000000000001");
+            case 3 -> List.of("1500ms", "1969-12-31", "2001:db8::1", "-5");
+            default -> List.of("-2s", "", "::ffff:10.0.0.2", "");
+        };
+        final List<FieldType> types = List.of(FieldType.DURATION, FieldType.DAY, FieldType.IPV4_ADDRESS,
+                FieldType.DECIMAL);
+        final List<String> names = List.of("Duration", "Day", "Ip", "Decimal");
+        return Stream.of(0, 1, 2, 3)
+                .map(i -> new FieldValue(
+                        LuceneIndexField.builder()
+                                .fldName(names.get(i))
+                                .fldType(types.get(i))
+                                .indexed(true)
+                                .stored(true)
+                                .build(),
+                        FieldValueReader.read(types.get(i), values.get(i))))
+                .toList();
     }
 
     private static LuceneMemoryIndex index() {
@@ -291,5 +390,13 @@ class TestLuceneMemoryIndex {
         return text.getAnalyzerType().getDisplayValue() + (text.isCaseSensitive()
                 ? ", with case"
                 : "");
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    private record TypedCase(String name, String field, Condition condition, String value, List<Integer> rows) {
+
     }
 }

@@ -335,12 +335,12 @@ public final class ElasticIndexEditorStories {
                 .withPlay(play -> {
                     openFields(play);
                     play.click(play.getByRole("button", TextMatch.startingWith("Field types")));
-                    play.click(play.screen().findByRole("option", "Date"));
+                    play.click(play.screen().findByRole("option", "Datetime"));
                     play.waitFor(() -> play.expect(play.queryByText("UserId", StroomDom.GRID_CELL_TEXT)).toBeNull());
                     play.expect(play.getByText("EventTime", StroomDom.GRID_CELL_TEXT)).toBeInTheDocument();
                     play.keyboard("{Escape}");
                     play.waitFor(() -> play.expect(play.getByRole("button", TextMatch.startingWith("Field types")))
-                            .toHaveTextContent(TextMatch.containing("Date")));
+                            .toHaveTextContent(TextMatch.containing("Datetime")));
                     DocEditors.expectNoProblems(play);
                 })
                 // Fields that can't be used as normal are faded, with why in Status

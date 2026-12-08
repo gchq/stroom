@@ -449,6 +449,15 @@ public enum ConditionSet {
             case IPV4_ADDRESS: {
                 return ConditionSet.DEFAULT_NUMERIC;
             }
+            case DURATION: {
+                return ConditionSet.DEFAULT_NUMERIC;
+            }
+            case DECIMAL: {
+                return ConditionSet.DEFAULT_NUMERIC;
+            }
+            case DAY: {
+                return ConditionSet.DEFAULT_DATE;
+            }
             case DENSE_VECTOR: {
                 return ConditionSet.DEFAULT_DENSE_VECTOR;
             }
@@ -491,6 +500,15 @@ public enum ConditionSet {
             case IPV4_ADDRESS: {
                 return ConditionSet.SOLR_NUMERIC;
             }
+            case DURATION: {
+                return ConditionSet.SOLR_NUMERIC;
+            }
+            case DECIMAL: {
+                return ConditionSet.SOLR_NUMERIC;
+            }
+            case DAY: {
+                return ConditionSet.SOLR_DATE;
+            }
             case DOC_REF: {
                 return ConditionSet.DOC_REF_ALL;
             }
@@ -500,6 +518,9 @@ public enum ConditionSet {
 
     public static ConditionSet getElastic(final FieldType elasticIndexFieldType) {
         if (FieldType.DATE.equals(elasticIndexFieldType) ||
+            FieldType.DAY.equals(elasticIndexFieldType) ||
+            FieldType.DURATION.equals(elasticIndexFieldType) ||
+            FieldType.DECIMAL.equals(elasticIndexFieldType) ||
             FieldType.IPV4_ADDRESS.equals(elasticIndexFieldType) ||
             FieldType.ID.equals(elasticIndexFieldType) ||
             FieldType.LONG.equals(elasticIndexFieldType) ||
@@ -520,10 +541,12 @@ public enum ConditionSet {
         if (fieldType != null) {
             if (FieldType.DOC_REF.equals(fieldType)) {
                 return UI_DOC_REF;
-            } else if (fieldType.isNumeric()) {
+            } else if (fieldType.isNumeric()
+                       || FieldType.DURATION.equals(fieldType)
+                       || FieldType.DECIMAL.equals(fieldType)) {
                 return UI_NUMERIC;
 
-            } else if (FieldType.DATE.equals(fieldType)) {
+            } else if (FieldType.DATE.equals(fieldType) || FieldType.DAY.equals(fieldType)) {
                 return UI_DATE;
             }
         }

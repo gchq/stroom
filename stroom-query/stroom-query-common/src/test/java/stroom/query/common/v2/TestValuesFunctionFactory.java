@@ -19,10 +19,13 @@ package stroom.query.common.v2;
 import stroom.query.api.Column;
 import stroom.query.api.Format;
 import stroom.query.api.datasource.FieldType;
+import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.Values;
 
 import org.junit.jupiter.api.Test;
+
+import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -50,6 +53,19 @@ class TestValuesFunctionFactory {
         for (final String text : new String[]{"2024-02-30T10:00:00Z", "N/A", "", "1.2", "2024-02-29T10:00:00"}) {
             assertThat(readDate(text)).as(text).isNull();
         }
+    }
+
+    // A day is matched by a term of a date as its midnight in UTC.
+    @Test
+    void dayIsItsMidnightInUtc() {
+        final Column column = Column.builder().format(Format.DATE_TIME).build();
+
+        assertThat(new ValuesFunctionFactory(column, 0).createDateExtractor()
+                .apply(Values.of(ValDate.create(LocalDate.of(2024, 2, 29)))))
+                .isEqualTo(1_709_164_800_000L);
+        assertThat(new ValFunctionFactory(column).createDateExtractor()
+                .apply(ValDate.create(LocalDate.of(1969, 12, 31))))
+                .isEqualTo(-86_400_000L);
     }
 
     private static Long readDate(final String text) {

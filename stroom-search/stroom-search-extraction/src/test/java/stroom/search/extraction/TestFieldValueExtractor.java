@@ -22,12 +22,19 @@ import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.StringFieldValue;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDecimal;
+import stroom.query.language.functions.ValDuration;
+import stroom.query.language.functions.ValIp;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValString;
 
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,14 +52,41 @@ class TestFieldValueExtractor {
     @Test
     void testIpv4Address() {
         assertThat(convert(FieldType.IPV4_ADDRESS, "192.168.1.2"))
-                .isEqualTo(ValString.create("192.168.1.2"));
+                .isInstanceOf(ValIp.class)
+                .hasToString("192.168.1.2");
     }
 
     @Test
     void testIpv6Address() {
-        // Elasticsearch 'ip' fields map to IPV4_ADDRESS but can also hold IPv6 addresses
-        assertThat(convert(FieldType.IPV4_ADDRESS, "2001:db8::1"))
-                .isEqualTo(ValString.create("2001:db8::1"));
+        // A field of IP addresses holds IPv6 addresses too
+        assertThat(convert(FieldType.IPV4_ADDRESS, "2001:DB8::1"))
+                .isInstanceOf(ValIp.class)
+                .hasToString("2001:db8::1");
+    }
+
+    @Test
+    void testIpAddress_notAnAddress() {
+        // Text that can't be read as the type of its field is no value
+        assertThat(convert(FieldType.IPV4_ADDRESS, "not an address"))
+                .isNull();
+    }
+
+    @Test
+    void testDuration() {
+        assertThat(convert(FieldType.DURATION, "1h30m"))
+                .isEqualTo(ValDuration.create(Duration.ofMinutes(90)));
+    }
+
+    @Test
+    void testDecimal() {
+        assertThat(convert(FieldType.DECIMAL, "0.30000000000000000001"))
+                .isEqualTo(ValDecimal.create(new BigDecimal("0.30000000000000000001")));
+    }
+
+    @Test
+    void testDay() {
+        assertThat(convert(FieldType.DAY, "2026-12-08"))
+                .isEqualTo(ValDate.create(LocalDate.of(2026, 12, 8)));
     }
 
     @Test

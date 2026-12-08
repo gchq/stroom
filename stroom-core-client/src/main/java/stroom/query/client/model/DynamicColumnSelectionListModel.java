@@ -332,15 +332,21 @@ public class DynamicColumnSelectionListModel
             final FieldType fieldType = queryField.getFldType();
             if (fieldType != null) {
                 switch (fieldType) {
+                    // A day is shown as its date by the date time format, and filtered as a date.
                     case DATE:
+                    case DAY:
                         columnBuilder.format(Format.DATE_TIME);
                         break;
                     case INTEGER:
                     case LONG:
                     case FLOAT:
                     case DOUBLE:
+                    case DECIMAL:
                     case ID:
                         columnBuilder.format(Format.NUMBER);
+                        break;
+                    case DURATION:
+                        columnBuilder.format(Format.DURATION);
                         break;
                     default:
                         columnBuilder.format(Format.GENERAL);

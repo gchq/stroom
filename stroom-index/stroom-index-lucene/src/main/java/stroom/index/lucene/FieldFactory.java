@@ -17,7 +17,9 @@
 package stroom.index.lucene;
 
 import stroom.index.shared.LuceneIndexField;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.common.v2.TypedFieldKeys;
 import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
@@ -26,22 +28,33 @@ import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.types.FieldValueReader;
 import stroom.search.extraction.FieldValue;
+import stroom.util.shared.NullSafe;
 
 import org.apache.lucene.document.DoubleField;
 import org.apache.lucene.document.Field;
 import org.apache.lucene.document.Field.Store;
 import org.apache.lucene.document.FloatField;
+import org.apache.lucene.document.InetAddressPoint;
 import org.apache.lucene.document.IntField;
 import org.apache.lucene.document.LongField;
+import org.apache.lucene.document.StoredField;
 import org.apache.lucene.index.IndexableField;
+import org.apache.lucene.util.BytesRef;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class FieldFactory {
@@ -91,6 +104,32 @@ public class FieldFactory {
                         : Store.NO));
     }
 
+    // An address is found by its point, and stored as its bytes.
+    private Collection<Field> createIp(final LuceneIndexField indexField, final byte[] key) {
+        final InetAddressPoint point = new InetAddressPoint(indexField.getFldName(), toAddress(key));
+        return indexField.isStored()
+                ? List.of(point, new StoredField(indexField.getFldName(), key))
+                : List.of(point);
+    }
+
+    // A decimal is found by its nearest double, and stored as its exact text.
+    private Collection<Field> createDecimal(final LuceneIndexField indexField,
+                                            final double key,
+                                            final String text) {
+        final DoubleField point = new DoubleField(indexField.getFldName(), key, Store.NO);
+        return indexField.isStored()
+                ? List.of(point, new StoredField(indexField.getFldName(), text))
+                : List.of(point);
+    }
+
+    private static InetAddress toAddress(final byte[] key) {
+        try {
+            return InetAddress.getByAddress(key);
+        } catch (final UnknownHostException e) {
+            throw new IllegalArgumentException(e.getMessage(), e);
+        }
+    }
+
     private Collection<Field> create(final LuceneIndexField indexField, final String value) {
         return Collections.singleton(new Field(indexField.getFldName(), value, FieldTypeFactory.create(indexField)));
     }
@@ -137,6 +176,18 @@ public class FieldFactory {
                 }
             }
             case TEXT -> fields = create(luceneIndexField, value.toString());
+            case DURATION -> fields = NullSafe.getOrElse(TypedFieldKeys.durationKey(value),
+                    nanos -> createLong(luceneIndexField, nanos),
+                    Collections.emptyList());
+            case DAY -> fields = NullSafe.getOrElse(TypedFieldKeys.dayKey(value),
+                    epochDay -> createInt(luceneIndexField, epochDay),
+                    Collections.emptyList());
+            case IPV4_ADDRESS -> fields = NullSafe.getOrElse(TypedFieldKeys.ipKey(value),
+                    key -> createIp(luceneIndexField, key),
+                    Collections.emptyList());
+            case DECIMAL -> fields = NullSafe.getOrElse(TypedFieldKeys.decimalKey(value),
+                    key -> createDecimal(luceneIndexField, key, value.toString()),
+                    Collections.emptyList());
             case DENSE_VECTOR -> {
                 if (denseVectorFieldCreatorFactory != null) {
                     final DenseVectorFieldCreator denseVectorFieldCreator =
@@ -179,6 +230,21 @@ public class FieldFactory {
             }
             case TEXT -> {
                 return ValString.create(indexableField.stringValue());
+            }
+            case DURATION -> {
+                return TypedFieldKeys.durationOf(indexableField.numericValue().longValue());
+            }
+            case DAY -> {
+                return TypedFieldKeys.dayOf(indexableField.numericValue().intValue());
+            }
+            case IPV4_ADDRESS -> {
+                final BytesRef bytes = indexableField.binaryValue();
+                return TypedFieldKeys.ipOf(Arrays.copyOfRange(bytes.bytes, bytes.offset, bytes.offset + bytes.length));
+            }
+            case DECIMAL -> {
+                return Objects.requireNonNullElse(
+                        FieldValueReader.read(FieldType.DECIMAL, indexableField.stringValue()),
+                        ValNull.INSTANCE);
             }
         }
         return ValString.create(indexableField.stringValue());

@@ -33,6 +33,9 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.TypedFieldKeys;
+import stroom.query.common.v2.TypedFieldKeys.KeyRange;
+import stroom.query.common.v2.TypedFieldKeys.TermKeys;
 import stroom.query.language.token.InTermsUtil;
 import stroom.search.impl.SearchException;
 
@@ -40,6 +43,7 @@ import dev.langchain4j.model.embedding.EmbeddingModel;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.document.DoubleField;
 import org.apache.lucene.document.FloatField;
+import org.apache.lucene.document.InetAddressPoint;
 import org.apache.lucene.document.IntField;
 import org.apache.lucene.document.KnnFloatVectorField;
 import org.apache.lucene.document.LongField;
@@ -56,11 +60,16 @@ import org.apache.lucene.search.Query;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.WildcardQuery;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -69,6 +78,8 @@ import java.util.regex.Pattern;
 class SearchExpressionQueryBuilder {
 
     private static final String DELIMITER = ",";
+    private static final byte[] FIRST_IP_KEY = new byte[16];
+    private static final byte[] LAST_IP_KEY = lastIpKey();
     private static final Pattern NON_WORD_OR_WILDCARD = Pattern.compile("[^a-zA-Z0-9+*?]");
     private static final Pattern NON_WORD = Pattern.compile("[^a-zA-Z0-9]");
     private static final Pattern MULTIPLE_WILDCARD = Pattern.compile("[+]+");
@@ -280,6 +291,11 @@ class SearchExpressionQueryBuilder {
             }
         }
 
+
+        // The types that fields were given in stage 4 are found by their keys.
+        if (TypedFieldKeys.handles(indexField.getFldType())) {
+            return getTypedQuery(fieldName, indexField.getFldType(), condition, value, docRef);
+        }
 
         // Create a query based on the field type and condition.
         if (FieldType.INTEGER.equals(indexField.getFldType())) {
@@ -594,6 +610,71 @@ class SearchExpressionQueryBuilder {
                 default -> throw new SearchException("Unexpected condition '" + condition.getDisplayValue() + "' for "
                                                      + indexField.getFldType().getDisplayValue() + " field type");
             };
+        }
+    }
+
+    private Query getTypedQuery(final String fieldName,
+                                final FieldType fieldType,
+                                final Condition condition,
+                                final String value,
+                                final DocRef docRef) {
+        // Split as Stroom splits it in memory, so the same term finds the same rows.
+        final List<String> values = Condition.IN_DICTIONARY.equals(condition)
+                ? List.of(loadWords(docRef))
+                : TypedFieldKeys.termValues(fieldType, condition, value);
+        try {
+            return switch (fieldType) {
+                case DURATION -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.DURATION, condition, values),
+                        range -> LongField.newRangeQuery(fieldName,
+                                Objects.requireNonNullElse(range.lower(), Long.MIN_VALUE),
+                                Objects.requireNonNullElse(range.upper(), Long.MAX_VALUE)));
+                case DAY -> toQuery(TypedFieldKeys.dayRanges(TypedFieldKeys.termKeys(
+                                TypedFieldKeys.days(text -> getDate(fieldName, text)), condition, values)),
+                        range -> IntField.newRangeQuery(fieldName,
+                                Objects.requireNonNullElse(range.lower(), Integer.MIN_VALUE),
+                                Objects.requireNonNullElse(range.upper(), Integer.MAX_VALUE)));
+                case DECIMAL -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.DECIMAL, condition, values),
+                        range -> DoubleField.newRangeQuery(fieldName,
+                                Objects.requireNonNullElse(range.lower(), Double.NEGATIVE_INFINITY),
+                                Objects.requireNonNullElse(range.upper(), Double.POSITIVE_INFINITY)));
+                case IPV4_ADDRESS -> toQuery(TypedFieldKeys.termKeys(TypedFieldKeys.IP_ADDRESS, condition, values),
+                        range -> InetAddressPoint.newRangeQuery(fieldName,
+                                toAddress(Objects.requireNonNullElse(range.lower(), FIRST_IP_KEY)),
+                                toAddress(Objects.requireNonNullElse(range.upper(), LAST_IP_KEY))));
+                default -> throw new SearchException("Unexpected field type " + fieldType);
+            };
+        } catch (final IllegalArgumentException e) {
+            throw new SearchException("Field \"" + fieldName + "\": " + e.getMessage(), e);
+        }
+    }
+
+    private <K> Query toQuery(final TermKeys<K> termKeys, final Function<KeyRange<K>, Query> rangeQuery) {
+        final Query query;
+        if (termKeys.ranges().isEmpty()) {
+            query = new MatchNoDocsQuery();
+        } else if (termKeys.ranges().size() == 1) {
+            query = rangeQuery.apply(termKeys.ranges().getFirst());
+        } else {
+            final Builder builder = new Builder();
+            termKeys.ranges().forEach(range -> builder.add(rangeQuery.apply(range), Occur.SHOULD));
+            query = builder.build();
+        }
+        return termKeys.negated()
+                ? negate(query)
+                : query;
+    }
+
+    private static byte[] lastIpKey() {
+        final byte[] key = new byte[16];
+        Arrays.fill(key, (byte) 0xff);
+        return key;
+    }
+
+    private static InetAddress toAddress(final byte[] key) {
+        try {
+            return InetAddress.getByAddress(key);
+        } catch (final UnknownHostException e) {
+            throw new SearchException(e.getMessage(), e);
         }
     }
 

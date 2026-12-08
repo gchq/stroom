@@ -37,4 +37,13 @@ class TestRowValueFunctionFactory {
         assertThat(factory.createValExtractor().apply(new Val[]{ValNull.INSTANCE, date})).isSameAs(date);
         assertThat(factory.createValExtractor().apply(new Val[]{ValNull.INSTANCE})).isEqualTo(ValNull.INSTANCE);
     }
+
+    // A day is matched by a term of a date as its midnight in UTC, as a date column was before it was a day.
+    @Test
+    void dayIsItsMidnightInUtc() {
+        final RowValueFunctionFactory factory = new RowValueFunctionFactory(0, FieldType.DAY);
+
+        assertThat(factory.createDateExtractor().apply(new Val[]{ValDate.create(LocalDate.of(2024, 2, 29))}))
+                .isEqualTo(1_709_164_800_000L);
+    }
 }

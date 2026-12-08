@@ -27,6 +27,8 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
+import stroom.query.common.v2.TypedFieldKeys.KeyType;
+import stroom.query.common.v2.TypedFieldKeys.TermKeys;
 import stroom.query.language.filter.SimpleStringExpressionParser;
 import stroom.query.language.filter.SimpleStringExpressionParser.FieldProvider;
 import stroom.query.language.filter.SingleFieldProvider;
@@ -39,6 +41,7 @@ import stroom.query.language.functions.ValDurationUtil;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.types.FieldValueReader;
 import stroom.query.language.types.TextReader;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
@@ -447,13 +450,45 @@ public class ExpressionPredicateFactory {
 
         // Create a query based on the field type and condition.
         final FieldType fieldType = valueFunctionFactory.getFieldType();
-        if (FieldType.DATE.equals(fieldType)) {
+        if (FieldType.DURATION.equals(fieldType)) {
+            // A duration is found by its nanoseconds, exactly, as a Lucene index finds it, and a whole number in a
+            // term is milliseconds, as an untyped value of a term is read by the type of its field as before.
+            return createKeyTermPredicate(
+                    term,
+                    fieldType,
+                    valueFunctionFactory,
+                    TypedFieldKeys.DURATION,
+                    TypedFieldKeys::durationKey,
+                    wordListProvider);
+        } else if (FieldType.DAY.equals(fieldType)) {
+            // A day is found by its midnight in UTC, as a Lucene index finds it, and a term's value that isn't a
+            // date is a date term whose instant is compared with that midnight, as before the field had days.
+            return createKeyTermPredicate(
+                    term,
+                    fieldType,
+                    valueFunctionFactory,
+                    TypedFieldKeys.days(text -> DateExpressionParser.parse(text, dateTimeSettings)
+                            .map(dateTime -> dateTime.toInstant().toEpochMilli())
+                            .orElseThrow(() -> new IllegalArgumentException(
+                                    "'" + text + "' can't be read as a day"))),
+                    TypedFieldKeys::dayMillisKey,
+                    wordListProvider);
+        } else if (FieldType.IPV4_ADDRESS.equals(fieldType)) {
+            // An address is found by its bytes, as a Lucene index finds it, IPv4 or IPv6.
+            return createKeyTermPredicate(
+                    term,
+                    fieldType,
+                    valueFunctionFactory,
+                    TypedFieldKeys.IP_ADDRESS,
+                    TypedFieldKeys::ipKey,
+                    wordListProvider);
+        } else if (FieldType.DATE.equals(fieldType)) {
             return createDateTermPredicate(
                     term,
                     valueFunctionFactory,
                     dateTimeSettings,
                     wordListProvider);
-        } else if (fieldType.isNumeric()) {
+        } else if (fieldType.isNumeric() || FieldType.DECIMAL.equals(fieldType)) {
             return createNumericTermPredicate(
                     term,
                     valueFunctionFactory,
@@ -571,6 +606,46 @@ public class ExpressionPredicateFactory {
                             : loadDictionary(wordListProvider, term.getValue()));
             default -> createTextTermPredicate(term, valueFunctionFactory, wordListProvider);
         };
+    }
+
+    // A term of a field whose values are found by their keys, which are ordered as the values are.
+    // A condition that doesn't find by keys, as contains, matches the text of a value, as before the field had its
+    // type.
+    private <T, K> Optional<ScoringPredicate<T>> createKeyTermPredicate(
+            final ExpressionTerm term,
+            final FieldType fieldType,
+            final ValueFunctionFactory<T> valueFunctionFactory,
+            final KeyType<K> keyType,
+            final Function<Val, K> keyOf,
+            final WordListProvider wordListProvider) {
+
+        final Condition condition = term.getCondition();
+        if (!TypedFieldKeys.findsByKeys(condition)) {
+            return createTextTermPredicate(term, valueFunctionFactory, wordListProvider);
+        }
+        final List<String> values;
+        if (Condition.IN_DICTIONARY.equals(condition)) {
+            values = List.of(term.getDocRef() != null
+                    ? wordListProvider.getWords(term.getDocRef())
+                    : loadDictionary(wordListProvider, term.getValue()));
+        } else if (term.getValue() == null) {
+            return Optional.empty();
+        } else {
+            values = TypedFieldKeys.termValues(fieldType, condition, term.getValue());
+        }
+
+        final TermKeys<K> termKeys;
+        try {
+            termKeys = TypedFieldKeys.termKeys(keyType, condition, values);
+        } catch (final IllegalArgumentException e) {
+            throw new MatchException("Field \"" + term.getField() + "\": " + e.getMessage());
+        }
+        final Function<T, Val> valExtractor = valueFunctionFactory.createValExtractor();
+        return Optional.of(new KeyTermPredicate<>(
+                term,
+                termKeys,
+                keyType.comparator(),
+                t -> keyOf.apply(valExtractor.apply(t))));
     }
 
     @SuppressWarnings("checkstyle:LineLength")
@@ -923,11 +998,11 @@ public class ExpressionPredicateFactory {
                         return NullSafe.getOrElse(numbers.apply(t), ValDouble::create, ValNull.INSTANCE);
                     }
                 };
-            } else if (FieldType.IPV4_ADDRESS.equals(fieldType)) {
-                // An address is read as its text, as the type of the field counts it as a number, until stage 4
-                // gives fields of addresses their own values.
+            } else if (FieldValueReader.reads(fieldType)) {
+                // The types that fields were given in stage 4 are read by the one reader of each.
                 final Function<T, String> strings = createStringExtractor();
-                extractor = t -> NullSafe.getOrElse(strings.apply(t), ValString::create, ValNull.INSTANCE);
+                extractor = t -> Objects.requireNonNullElse(FieldValueReader.read(fieldType, strings.apply(t)),
+                        ValNull.INSTANCE);
             } else if (fieldType != null && fieldType.isNumeric()) {
                 final Function<T, Double> numbers = createNumberExtractor();
                 extractor = t -> NullSafe.getOrElse(numbers.apply(t), ValDouble::create, ValNull.INSTANCE);
@@ -1540,6 +1615,39 @@ public class ExpressionPredicateFactory {
         public boolean test(final T values) {
             final Double val = extractionFunction.apply(values);
             return in.contains(val);
+        }
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    // Finds a row whose key is in any of the ranges of a term, or, if the term is negated, in none of them, as a row
+    // with no value is.
+    private static class KeyTermPredicate<T, K> extends ExpressionTermPredicate<T> {
+
+        private final TermKeys<K> termKeys;
+        private final Comparator<K> comparator;
+        private final Function<T, K> keyExtractor;
+
+        private KeyTermPredicate(final ExpressionTerm term,
+                                 final TermKeys<K> termKeys,
+                                 final Comparator<K> comparator,
+                                 final Function<T, K> keyExtractor) {
+            super(term);
+            this.termKeys = termKeys;
+            this.comparator = comparator;
+            this.keyExtractor = keyExtractor;
+        }
+
+        @Override
+        public boolean test(final T values) {
+            final K key = keyExtractor.apply(values);
+            final boolean inRanges = key != null && termKeys.ranges()
+                    .stream()
+                    .anyMatch(range -> (range.lower() == null || comparator.compare(key, range.lower()) >= 0)
+                                       && (range.upper() == null || comparator.compare(key, range.upper()) <= 0));
+            return termKeys.negated() != inRanges;
         }
     }
 

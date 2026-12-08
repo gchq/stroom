@@ -18,6 +18,7 @@ package stroom.index.lucene553;
 
 import stroom.index.shared.LuceneIndexField;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.common.v2.TypedFieldKeys;
 import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
@@ -26,17 +27,24 @@ import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValFloat;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
+import stroom.query.language.types.FieldValueReader;
 import stroom.search.extraction.FieldValue;
+import stroom.util.shared.NullSafe;
 
 import org.apache.lucene553.document.DoubleField;
 import org.apache.lucene553.document.Field;
 import org.apache.lucene553.document.FloatField;
 import org.apache.lucene553.document.IntField;
 import org.apache.lucene553.document.LongField;
+import org.apache.lucene553.document.StoredField;
 import org.apache.lucene553.index.IndexableField;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.List;
+import java.util.Objects;
 
 class FieldFactory {
 
@@ -62,7 +70,11 @@ class FieldFactory {
         return new Field(indexField.getFldName(), initialValue, FieldTypeFactory.create(indexField));
     }
 
-    public static Field create(final FieldValue fieldValue) {
+    /// Creates the fields that index and store a value.
+    ///
+    /// @param fieldValue The value, of its field.
+    /// @return The fields, which are none if the value can't be held as the type of its field.
+    public static List<Field> create(final FieldValue fieldValue) {
         final IndexField indexField = fieldValue.field();
         final LuceneIndexField luceneIndexField = LuceneIndexField
                 .fromIndexField(indexField);
@@ -113,9 +125,26 @@ class FieldFactory {
             case TEXT -> {
                 field = FieldFactory.create(luceneIndexField, value.toString());
             }
+            case DURATION -> field = NullSafe.get(TypedFieldKeys.durationKey(value),
+                    nanos -> FieldFactory.createLong(luceneIndexField, nanos));
+            case DAY -> field = NullSafe.get(TypedFieldKeys.dayKey(value),
+                    epochDay -> FieldFactory.createInt(luceneIndexField, epochDay));
+            case IPV4_ADDRESS -> field = NullSafe.get(TypedFieldKeys.ipKey(value),
+                    key -> FieldFactory.create(luceneIndexField, TypedFieldKeys.toHex(key)));
+            case DECIMAL -> {
+                final Double key = TypedFieldKeys.decimalKey(value);
+                if (key != null) {
+                    final Field point = FieldFactory.createDouble(luceneIndexField, key);
+                    return luceneIndexField.isStored()
+                            ? List.of(point, new StoredField(luceneIndexField.getFldName(), value.toString()))
+                            : List.of(point);
+                }
+            }
         }
 
-        return field;
+        return field == null
+                ? List.of()
+                : List.of(field);
     }
 
     public static Val convertValue(final IndexField indexField, final IndexableField indexableField) {
@@ -147,6 +176,21 @@ class FieldFactory {
             }
             case TEXT -> {
                 return ValString.create(indexableField.stringValue());
+            }
+            case DURATION -> {
+                return TypedFieldKeys.durationOf(indexableField.numericValue().longValue());
+            }
+            case DAY -> {
+                return TypedFieldKeys.dayOf(indexableField.numericValue().intValue());
+            }
+            case IPV4_ADDRESS -> {
+                return TypedFieldKeys.ipOf(TypedFieldKeys.fromHex(indexableField.stringValue()));
+            }
+            case DECIMAL -> {
+                return Objects.requireNonNullElse(
+                        FieldValueReader.read(stroom.query.api.datasource.FieldType.DECIMAL,
+                                indexableField.stringValue()),
+                        ValNull.INSTANCE);
             }
         }
         return ValString.create(indexableField.stringValue());

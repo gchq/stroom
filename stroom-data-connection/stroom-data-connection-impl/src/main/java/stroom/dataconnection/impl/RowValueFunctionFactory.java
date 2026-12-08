@@ -21,6 +21,7 @@ import stroom.query.common.v2.ExpressionPredicateFactory.ValueFunctionFactory;
 import stroom.query.language.functions.Millis;
 import stroom.query.language.functions.Type;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValDate;
 import stroom.query.language.functions.ValNull;
 import stroom.util.date.DateUtil;
 
@@ -31,6 +32,8 @@ import java.util.function.Function;
 /// The field type is the type of the column the field comes from, so dates and numbers are compared
 /// as dates and numbers rather than as text.
 class RowValueFunctionFactory implements ValueFunctionFactory<Val[]> {
+
+    private static final long MILLIS_PER_DAY = 86_400_000L;
 
     private final int index;
     private final FieldType fieldType;
@@ -66,6 +69,10 @@ class RowValueFunctionFactory implements ValueFunctionFactory<Val[]> {
             final Val val = row[index];
             if (Type.DATETIME.equals(val.type()) || Type.LONG.equals(val.type())) {
                 return Millis.cutOff(val);
+            }
+            // A day is its midnight in UTC, as a date column was before it was a day.
+            if (val instanceof final ValDate day) {
+                return day.getEpochDay() * MILLIS_PER_DAY;
             }
             final String text = val.toString();
             if (text == null) {

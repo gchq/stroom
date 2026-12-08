@@ -1132,6 +1132,59 @@ content can change its meaning, so the branch isn't run against real content unt
      checked when it is compiled; 4d nulls, errors and exact `=` in expressions; 4e expression trees in memory and
      Stroom's check of the rows of a `where`; 4f Lucene and streaming rules; 4g Solr and Elasticsearch; 4h SQL and
      SQL Statistics; 4i the help, `BREAKING_CHANGES.md` and the case tables.
+   - **The field types of 4b**, decided 2026-12-08: the field type `DATE` stays the name of a datetime, so that
+     nothing saved, sent to a proxy or read by an older Stroom changes, as the browser reads and writes a type only
+     by its name, but is shown as "Datetime", and is still found by the name "Date" in configuration and pipelines. A
+     new `DAY` is a date. `IPV4_ADDRESS` keeps its name and is widened to any IP address, shown as "IP address". New
+     `DURATION` and `DECIMAL` are as named. Every reader of the values of fields reads the new types, Data
+     Connections declare SQL's `DECIMAL` with a fraction as a decimal, `TIME` as a duration and `DATE` as a date,
+     Elasticsearch's `ip` is an IP address, and Stroom's own fields of durations, as the Meta Store's `Duration`,
+     are durations. A Lucene index can have fields of all four, reconsidered the same day: a duration is held as a
+     long of nanoseconds, a day as an int of days since 1970, and an IP address by Lucene's own `InetAddressPoint`,
+     IPv4 or IPv6, each exactly; a decimal is indexed as the nearest double, which narrows, and its exact text is
+     stored for Stroom's check, as for floats. Lucene had no fields of IP addresses before.
+   - **How 4b was built**, 2026-12-08:
+     - **One reader of each type.** `FieldValueReader` reads the text of a value of each new type by `TextReader`,
+       as a cast reads it, and text that can't be read is null. Search extraction, the indexing filter and
+       `ExpressionMatcher` use it, so a value is read the same wherever it comes from. The indexing filter reports
+       text that can't be read as an error, as it does for the other types.
+     - **Keys.** `TypedFieldKeys`, in `stroom-query-common`, gives each new type an ordered key and each condition of a
+       term the ranges of keys it finds: `=` and `in` one key each, `>` the keys after one, `between` one range, `!=`
+       every key but one. A decimal's key, the nearest double, can only narrow, so its `>` takes in the key itself and
+       its `!=` finds every row; Stroom's check of those rows comes in 4f. Both Lucene modules that write shards use
+       it, as Lucene 5.5.3 shards are written until they are full: there a duration is a long, a day an int, a
+       decimal a double with its text stored on its own, and an IP address one term of 32 hexadecimal digits, which
+       sort as the addresses do, searched by ranges of terms, as 5.5.3 has no `InetAddressPoint`. In memory, a field
+       of durations, days or IP addresses is matched by the same keys, so a duration is compared exactly, a day is the
+       same day whatever the zone of the query, and each finds the rows Lucene finds. `ExpressionMatcher` matches IP
+       addresses by the same keys too. A network in CIDR notation, as `192.168.1.0/24`, is the range of its addresses
+       for `=`, `!=` and `in`, and refused for the others. A term's values are split the
+       same way everywhere: a day's `between` and `in` as date terms are, keeping an expression such as
+       `day() - 1d` together, a duration's only at commas, as `1h 30m` is one duration, and the others' at commas and,
+       for `in`, spaces. A condition of text, as `contains`, matches the text of a value in memory, as it did before
+       the field had its type, and is refused by Lucene, whose fields of these types hold no text.
+     - **Untyped values keep their meaning.** A whole number in a term of a field of durations is milliseconds, as it
+       was when the Meta Store's `Duration` was a long, in the Meta Store's SQL, `ExpressionMatcher`, memory and
+       Lucene alike, in any form `TextReader` reads a whole number, as `1e3`; a duration, as `1h`, is read as one,
+       and only for a field of durations, so `10m` on a field of sizes is refused and not ten minutes. Where a
+       duration is held to the millisecond, in the Meta Store's SQL and `ExpressionMatcher`, a duration in a term
+       with part of a millisecond, as `1500us`, is refused, as it can't be compared exactly there. A term's value of
+       a field of days that isn't a date is a date term, as `day()` or `now()`, whose instant is compared with each
+       day's midnight in UTC, as a column of datetimes held a day before it had days, so a time range that ends at
+       `now()` takes in today: a day's key for a term is the milliseconds of its midnight, and Lucene's ranges of
+       days are the days whose midnights are in the range.
+     - **Sources.** Data Connections read `DECIMAL` and `NUMERIC` exactly, as a double only if they have more than 38
+       digits, `DATE` as a day, which is an error for that value outside the years 1 to 9999, and `TIME` as a
+       duration, read from its text, as MySQL's is an elapsed time from `-838:59:59` to `838:59:59`; a whole
+       `DECIMAL` that fits a long is still a long. Athena's `time with time zone` stays text, as a time with an
+       offset isn't a duration. Elasticsearch's `ip` values are read as IP addresses, and text that isn't one is no
+       value, as search extraction gives it. The Meta Store gives its `Duration` as a duration. A day in a column of
+       datetimes is its midnight in UTC to a term of a datetime. A dashboard column added from a field of durations
+       has the Duration format, from decimals the Number format, and from days the Date Time format, which shows a
+       day as its date.
+     - **What waits.** Solr's editor of fields offers none of the new types until 4g. The term editor gives a field of
+       days a text box, which reads a date as typed. The memory index of streaming rules, as before, matches nothing
+       for an event with no value of a term's field, so `!=` on a decimal finds only the rows with a value there.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of

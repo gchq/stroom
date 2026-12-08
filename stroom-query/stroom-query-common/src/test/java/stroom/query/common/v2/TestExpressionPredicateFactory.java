@@ -27,6 +27,7 @@ import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.Format;
 import stroom.query.api.UserTimeZone;
+import stroom.query.api.UserTimeZone.Use;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.api.token.TokenException;
@@ -58,6 +59,7 @@ import org.mockito.Mockito;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -718,6 +720,133 @@ class TestExpressionPredicateFactory {
         testWildcardReplacement("th\\?is", "th?is");
         testWildcardReplacement("th\\is", "th\\is");
         testWildcardReplacement("*user1 (xxx) yyy*", ".*user1\\Q \\E\\Q(\\Exxx\\Q)\\E\\Q \\Eyyy.*");
+    }
+
+    // A field of days is matched by its days, as a Lucene index matches it, so a day is the same day whatever the
+    // zone of the query, and a term's value that isn't a date is a date term whose day in that zone is taken.
+    @Test
+    void dayFieldIsMatchedByItsDays() {
+        final QueryField day = QueryField.createDay("Day");
+        final DateTimeSettings plusFive = DateTimeSettings.builder()
+                .timeZone(UserTimeZone.builder().use(Use.OFFSET).offsetHours(5).build())
+                .referenceTime(Instant.parse("2024-02-29T20:00:00Z").toEpochMilli())
+                .build();
+
+        assertThat(matches(day, Condition.EQUALS, "2024-02-29", plusFive, "2024-02-29")).isTrue();
+        assertThat(matches(day, Condition.EQUALS, "2024-02-29", plusFive, "2024-03-01")).isFalse();
+        assertThat(matches(day, Condition.GREATER_THAN, "2024-02-29", plusFive, "2024-03-01")).isTrue();
+        assertThat(matches(day, Condition.LESS_THAN, "2024-02-29", plusFive, "2024-02-28")).isTrue();
+        assertThat(matches(day, Condition.BETWEEN, "2024-02-01,2024-02-29", plusFive, "2024-02-29")).isTrue();
+        assertThat(matches(day, Condition.IN, "2024-02-01, 2024-02-29", plusFive, "2024-02-29")).isTrue();
+        // A datetime is compared with each day's midnight in UTC, as a column of datetimes held a day before it
+        // had days. day() is midnight on the 1st of March at +5, 19:00 on the 29th of February in UTC.
+        assertThat(matches(day, Condition.GREATER_THAN, "day()", plusFive, "2024-03-01")).isTrue();
+        assertThat(matches(day, Condition.LESS_THAN, "day()", plusFive, "2024-02-29")).isTrue();
+        assertThat(matches(day, Condition.EQUALS, "day()", plusFive, "2024-03-01")).isFalse();
+        // So a time range that ends at now takes in today.
+        assertThat(matches(day, Condition.LESS_THAN, "now()", plusFive, "2024-02-29")).isTrue();
+        assertThat(matches(day, Condition.GREATER_THAN_OR_EQUAL_TO, "now() - 1d", plusFive, "2024-02-29")).isTrue();
+        assertThat(matches(day, Condition.GREATER_THAN_OR_EQUAL_TO, "now() - 1d", plusFive, "2024-02-28"))
+                .isFalse();
+        // A row whose value isn't a day has none.
+        assertThat(matches(day, Condition.EQUALS, "2024-02-29", plusFive, "soon")).isFalse();
+        assertThat(matches(day, Condition.NOT_EQUALS, "2024-02-29", plusFive, "soon")).isTrue();
+    }
+
+    @Test
+    void ipAddressFieldIsMatchedByItsAddress() {
+        final QueryField ip = QueryField.createIpV4Address("Ip");
+        final DateTimeSettings utc = DateTimeSettings.builder().build();
+
+        assertThat(matches(ip, Condition.EQUALS, "10.0.0.1", utc, "10.0.0.1")).isTrue();
+        assertThat(matches(ip, Condition.EQUALS, "::ffff:10.0.0.1", utc, "10.0.0.1")).isTrue();
+        assertThat(matches(ip, Condition.EQUALS, "2001:DB8::1", utc, "2001:db8:0::1")).isTrue();
+        assertThat(matches(ip, Condition.NOT_EQUALS, "10.0.0.1", utc, "10.0.0.2")).isTrue();
+        assertThat(matches(ip, Condition.GREATER_THAN, "10.0.0.9", utc, "10.0.0.10")).isTrue();
+        assertThat(matches(ip, Condition.LESS_THAN, "10.0.0.9", utc, "10.0.0.10")).isFalse();
+        assertThat(matches(ip, Condition.BETWEEN, "10.0.0.0,10.255.255.255", utc, "10.1.2.3")).isTrue();
+        assertThat(matches(ip, Condition.BETWEEN, "10.0.0.0,10.255.255.255", utc, "11.0.0.0")).isFalse();
+        assertThat(matches(ip, Condition.IN, "10.0.0.1, 10.0.0.2", utc, "10.0.0.2")).isTrue();
+        // A network in CIDR notation is the range of its addresses.
+        assertThat(matches(ip, Condition.EQUALS, "192.168.1.0/24", utc, "192.168.1.77")).isTrue();
+        assertThat(matches(ip, Condition.EQUALS, "192.168.1.0/24", utc, "192.168.2.1")).isFalse();
+        assertThat(matches(ip, Condition.NOT_EQUALS, "192.168.1.0/24", utc, "192.168.2.1")).isTrue();
+        assertThat(matches(ip, Condition.IN, "10.0.0.0/8, 192.168.1.1", utc, "10.9.9.9")).isTrue();
+        assertThat(matches(ip, Condition.EQUALS, "2001:db8::/32", utc, "2001:db8:1::5")).isTrue();
+    }
+
+    @Test
+    void typedValueThatCantBeReadIsRefused() {
+        assertThatThrownBy(() -> matches(QueryField.createIpV4Address("Ip"), Condition.EQUALS, "10.0.0.256",
+                DateTimeSettings.builder().build(), "10.0.0.1"))
+                .hasMessageContaining("'10.0.0.256' can't be read as an IP address");
+    }
+
+    // A field of durations is matched by its milliseconds, as a column shown as durations is.
+    @Test
+    void durationFieldIsMatchedByItsMilliseconds() {
+        final QueryField duration = QueryField.createDuration("Duration");
+        final DateTimeSettings utc = DateTimeSettings.builder().build();
+
+        assertThat(matches(duration, Condition.EQUALS, "1h", utc, "60m")).isTrue();
+        assertThat(matches(duration, Condition.GREATER_THAN, "30m", utc, "1h")).isTrue();
+        assertThat(matches(duration, Condition.GREATER_THAN, "30m", utc, "10m")).isFalse();
+        assertThat(matches(duration, Condition.GREATER_THAN, "30m", utc, "later")).isFalse();
+        // A whole number is milliseconds, as before the field had durations.
+        assertThat(matches(duration, Condition.EQUALS, "3600000", utc, "1h")).isTrue();
+        // Exactly, as a Lucene index finds it, so a part of a millisecond counts.
+        assertThat(matches(duration, Condition.EQUALS, "1ms", utc, "1500us")).isFalse();
+        assertThat(matches(duration, Condition.GREATER_THAN, "1ms", utc, "1500us")).isTrue();
+        // A duration can have spaces, so in splits only at commas.
+        assertThat(matches(duration, Condition.IN, "1h 30m, 2h", utc, "90m")).isTrue();
+        assertThat(matches(duration, Condition.IN, "1h 30m, 2h", utc, "30m")).isFalse();
+    }
+
+    // A condition of text, as contains, matches the text of a value, as before the field had its type.
+    @Test
+    void conditionOfTextMatchesTheText() {
+        final DateTimeSettings utc = DateTimeSettings.builder().build();
+
+        assertThat(matches(QueryField.createIpV4Address("Ip"), Condition.CONTAINS, "10.1.", utc, "10.1.2.3"))
+                .isTrue();
+        assertThat(matches(QueryField.createIpV4Address("Ip"), Condition.CONTAINS, "10.1.", utc, "10.2.2.3"))
+                .isFalse();
+        assertThat(matches(QueryField.createDay("Day"), Condition.CONTAINS, "-02-", utc, "2024-02-29"))
+                .isTrue();
+    }
+
+    // The values of a day's between are split as date terms are, keeping an expression together.
+    @Test
+    void dayBetweenWithAnExpression() {
+        final DateTimeSettings utc = DateTimeSettings.builder().build();
+
+        assertThat(matches(QueryField.createDay("Day"), Condition.BETWEEN,
+                "2024-02-01, 2024-02-28T00:00:00Z + 1d", utc, "2024-02-29")).isTrue();
+        assertThat(matches(QueryField.createDay("Day"), Condition.BETWEEN,
+                "2024-02-01, 2024-02-28T00:00:00Z + 1d", utc, "2024-03-01")).isFalse();
+    }
+
+    @Test
+    void dayExpressionThatCantBeReadIsRefused() {
+        assertThatThrownBy(() -> matches(QueryField.createDay("Day"), Condition.EQUALS, "day() +",
+                DateTimeSettings.builder().build(), "2024-02-29"))
+                .hasMessageContaining("Field \"Day\"")
+                .hasMessageContaining("'day() +' can't be read as a day");
+    }
+
+    private static boolean matches(final QueryField field,
+                                   final Condition condition,
+                                   final String value,
+                                   final DateTimeSettings dateTimeSettings,
+                                   final String row) {
+        return new ExpressionPredicateFactory(null).createOptional(
+                        ExpressionOperator.builder()
+                                .addTerm(field.getFldName(), condition, value)
+                                .build(),
+                        StringValueFunctionFactory.create(field),
+                        dateTimeSettings)
+                .orElseThrow()
+                .test(row);
     }
 
     @Test

@@ -60,6 +60,7 @@ import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
+import stroom.query.language.functions.ValDuration;
 import stroom.query.language.functions.ValInteger;
 import stroom.query.language.functions.ValLong;
 import stroom.query.language.functions.ValNull;
@@ -1322,12 +1323,14 @@ public class MetaDaoImpl implements MetaDao {
 
         // Deal with extended fields.
         final int[] extendedFieldKeys = new int[fieldNames.length];
+        final boolean[] durationFields = new boolean[fieldNames.length];
         final List<Integer> extendedFieldKeyIdList = new ArrayList<>();
         final Map<Long, Map<Integer, Long>> extendedFieldValueMap = new HashMap<>();
         for (int i = 0; i < fieldNames.length; i++) {
             final int index = i;
             final String fieldName = fieldNames[i];
             extendedFieldKeys[i] = -1;
+            durationFields[i] = MetaFields.DURATION.getFldName().equals(fieldName);
 
             if (extendedFieldNames.contains(fieldName)) {
                 final Optional<Integer> keyId = metaKeyDao.getIdForName(fieldName);
@@ -1403,7 +1406,10 @@ public class MetaDaoImpl implements MetaDao {
                             } else if (extendedValues != null && extendedFieldKeys[i] != -1) {
                                 final Long o = extendedValues.get(extendedFieldKeys[i]);
                                 if (o != null) {
-                                    val = ValLong.create(o);
+                                    // A duration is held as its milliseconds.
+                                    val = durationFields[i]
+                                            ? ValDuration.create(o)
+                                            : ValLong.create(o);
                                 }
                             }
                             arr[i] = val;

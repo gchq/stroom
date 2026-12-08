@@ -27,9 +27,12 @@ import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValIp;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.types.TextReader;
 import stroom.search.elastic.ElasticClientCache;
 import stroom.search.elastic.ElasticClusterStore;
 import stroom.search.elastic.shared.ElasticClusterDoc;
@@ -354,6 +357,7 @@ public class ElasticSearchTaskHandler {
             // Dates are asked for as milliseconds since the epoch, whatever the format of the mapping, so that
             // they can be given as datetimes.
             final Set<String> dateFieldNames = getDateFieldNames(elasticIndex);
+            final Set<String> ipFieldNames = getIpFieldNames(elasticIndex);
             searchRequestBuilder.fields(fieldNames.stream().toList().stream()
                     .map(fieldName -> dateFieldNames.contains(fieldName)
                             ? FieldAndFormat.of(f -> f.field(fieldName).format(EPOCH_MILLIS))
@@ -374,7 +378,7 @@ public class ElasticSearchTaskHandler {
                 // Continue requesting results until we have all results
                 while (!taskContext.isTerminated() && !searchHits.isEmpty()) {
                     totalHitCount += searchHits.size();
-                    processResultBatch(fieldIndex, dateFieldNames, rerankTargets, queryParams,
+                    processResultBatch(fieldIndex, dateFieldNames, ipFieldNames, rerankTargets, queryParams,
                             resultStore, valuesConsumer, errorConsumer, hitCount, searchHits);
 
                     final long totalHits = totalHitCount;
@@ -457,6 +461,7 @@ public class ElasticSearchTaskHandler {
      */
     void processResultBatch(final FieldIndex fieldIndex,
                             final Set<String> dateFieldNames,
+                            final Set<String> ipFieldNames,
                             final List<RerankTarget> rerankTargets,
                             final ElasticQueryParams queryParams,
                             final ResultStore resultStore,
@@ -524,6 +529,8 @@ public class ElasticSearchTaskHandler {
                                     .collect(Collectors.joining(", ")));
                         } else if (date) {
                             values[insertAt] = toDateTime(fieldName, fieldValue);
+                        } else if (ipFieldNames.contains(fieldName)) {
+                            values[insertAt] = toIp(fieldValue);
                         } else {
                             values[insertAt] = Val.create(fieldValue);
                         }
@@ -551,6 +558,27 @@ public class ElasticSearchTaskHandler {
                 .filter(field -> FieldType.DATE.equals(field.getFldType()))
                 .map(ElasticIndexField::getFldName)
                 .collect(Collectors.toSet());
+    }
+
+    /// Gives the names of the fields of the index that hold IP addresses.
+    ///
+    /// @param elasticIndex the index doc, holding the fields in the index mapping
+    /// @return the names of the IP address fields
+    static Set<String> getIpFieldNames(final ElasticIndexDoc elasticIndex) {
+        return NullSafe.list(elasticIndex.getFields())
+                .stream()
+                .filter(field -> FieldType.IPV4_ADDRESS.equals(field.getFldType()))
+                .map(ElasticIndexField::getFldName)
+                .collect(Collectors.toSet());
+    }
+
+    /// Makes an IP address of the text that Elasticsearch gives for one, IPv4 or IPv6.
+    ///
+    /// @param value the value that Elasticsearch gives
+    /// @return the address, or null if it can't be read as one, as search extraction gives it
+    static Val toIp(final Object value) {
+        final String text = value.toString();
+        return NullSafe.getOrElse(TextReader.readIp(text), ValIp::create, ValNull.INSTANCE);
     }
 
     /// Makes a datetime of a date that Elasticsearch gives in milliseconds since the epoch. A `date_nanos` field

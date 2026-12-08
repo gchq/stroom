@@ -28,7 +28,9 @@ import stroom.query.language.functions.ValBoolean;
 import stroom.query.language.functions.ValDateTime;
 import stroom.query.language.functions.ValDouble;
 import stroom.query.language.functions.ValErr;
+import stroom.query.language.functions.ValIp;
 import stroom.query.language.functions.ValLong;
+import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
@@ -709,7 +711,7 @@ class TestElasticSearchTaskHandler {
                         {"a": ["x"]}"""))
                 .highlight("a", List.of("<em>x</em>", "<em>x</em>")));
 
-        handler.processResultBatch(fieldIndex("a"), Set.of(), List.of(), new ElasticQueryParams(),
+        handler.processResultBatch(fieldIndex("a"), Set.of(), Set.of(), List.of(), new ElasticQueryParams(),
                 resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit));
 
         verify(resultStore).addHighlights(Set.of("<em>x</em>"));
@@ -723,7 +725,7 @@ class TestElasticSearchTaskHandler {
             throw exception;
         };
 
-        handler(false).processResultBatch(fieldIndex("a"), Set.of(), List.of(), new ElasticQueryParams(),
+        handler(false).processResultBatch(fieldIndex("a"), Set.of(), Set.of(), List.of(), new ElasticQueryParams(),
                 resultStore, failingConsumer, errorConsumer, new AtomicLong(),
                 List.of(hit("1", """
                         {"a": ["x"]}""")));
@@ -779,8 +781,16 @@ class TestElasticSearchTaskHandler {
                                     final Set<String> dateFieldNames,
                                     final List<Hit<ObjectNode>> hits,
                                     final AtomicLong hitCount) {
-        handler(false).processResultBatch(fieldIndex, dateFieldNames, List.of(), new ElasticQueryParams(),
-                resultStore, valuesConsumer, errorConsumer, hitCount, hits);
+        processResultBatch(fieldIndex, dateFieldNames, Set.of(), hits, hitCount);
+    }
+
+    private void processResultBatch(final FieldIndex fieldIndex,
+                                    final Set<String> dateFieldNames,
+                                    final Set<String> ipFieldNames,
+                                    final List<Hit<ObjectNode>> hits,
+                                    final AtomicLong hitCount) {
+        handler(false).processResultBatch(fieldIndex, dateFieldNames, ipFieldNames, List.of(),
+                new ElasticQueryParams(), resultStore, valuesConsumer, errorConsumer, hitCount, hits);
     }
 
     @Test
@@ -813,6 +823,53 @@ class TestElasticSearchTaskHandler {
         // Not a date field, so still a number
         assertThat(row[4])
                 .isEqualTo(ValLong.create(1704067200000L));
+    }
+
+    @Test
+    void testProcessResultBatch_ipAddressesAreAddresses() {
+        final FieldIndex fieldIndex = fieldIndex("v4", "v6", "mapped", "bad", "host");
+        final List<Hit<ObjectNode>> hits = List.of(
+                hit("1", """
+                        {
+                          "v4": ["192.168.0.1"],
+                          "v6": ["2001:DB8::1"],
+                          "mapped": ["::ffff:10.0.0.1"],
+                          "bad": ["not an address"],
+                          "host": ["10.0.0.2"]
+                        }"""));
+
+        processResultBatch(fieldIndex, Set.of(), Set.of("v4", "v6", "mapped", "bad"), hits, new AtomicLong());
+
+        final Val[] row = captureRows(1).getFirst();
+        assertThat(row[0])
+                .isInstanceOf(ValIp.class)
+                .hasToString("192.168.0.1");
+        assertThat(row[1])
+                .isInstanceOf(ValIp.class)
+                .hasToString("2001:db8::1");
+        // An IPv4 address mapped into IPv6 is the IPv4 address
+        assertThat(row[2])
+                .isInstanceOf(ValIp.class)
+                .hasToString("10.0.0.1");
+        // Text that isn't an address is no value, as search extraction gives it
+        assertThat(row[3])
+                .isEqualTo(ValNull.INSTANCE);
+        // Not an address field, so still text
+        assertThat(row[4])
+                .isEqualTo(ValString.create("10.0.0.2"));
+    }
+
+    @Test
+    void testGetIpFieldNames() {
+        final ElasticIndexDoc index = ElasticIndexDoc.builder()
+                .uuid("uuid")
+                .name("index")
+                .fields(List.of(field("source", FieldType.IPV4_ADDRESS, null),
+                        field("host", FieldType.TEXT, null)))
+                .build();
+
+        assertThat(ElasticSearchTaskHandler.getIpFieldNames(index))
+                .containsExactly("source");
     }
 
     @Test

@@ -299,6 +299,89 @@ class TestExpressionMatcher {
         return attributeMap;
     }
 
+    // A field of durations is matched by its milliseconds, as a store of data holds them, and a term's value can be
+    // a duration or a number of milliseconds, as it was when the field was a long.
+    @Test
+    void durationTermIsMatchedByItsMilliseconds() {
+        final QueryField duration = QueryField.createDuration("Duration");
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of("Duration", duration));
+
+        assertThat(matcher.match(Map.of("Duration", 3_600_000L), ExpressionOperator.builder()
+                .addTerm("Duration", Condition.EQUALS, "1h")
+                .build())).isTrue();
+        assertThat(matcher.match(Map.of("Duration", 3_600_000L), ExpressionOperator.builder()
+                .addTerm("Duration", Condition.EQUALS, "3600000")
+                .build())).isTrue();
+        assertThat(matcher.match(Map.of("Duration", 3_600_000L), ExpressionOperator.builder()
+                .addTerm("Duration", Condition.GREATER_THAN, "30m")
+                .build())).isTrue();
+        assertThat(matcher.match(Map.of("Duration", 3_600_000L), ExpressionOperator.builder()
+                .addTerm("Duration", Condition.LESS_THAN, "PT30M")
+                .build())).isFalse();
+        assertThat(matcher.match(Map.of("Duration", 3_600_000L), ExpressionOperator.builder()
+                .addTerm("Duration", Condition.BETWEEN, "30m,2h")
+                .build())).isTrue();
+        assertThat(matcher.match(Map.of("Duration", 1_000L), ExpressionOperator.builder()
+                .addTerm("Duration", Condition.EQUALS, "1e3")
+                .build())).isTrue();
+    }
+
+    // A field held in milliseconds can't compare part of one, so a duration with part of one is refused.
+    @Test
+    void durationWithPartOfAMillisecondIsRefused() {
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of("Duration", QueryField.createDuration(
+                "Duration")));
+
+        assertThatThrownBy(() -> matcher.match(Map.of("Duration", 1L), ExpressionOperator.builder()
+                .addTerm("Duration", Condition.GREATER_THAN_OR_EQUAL_TO, "1500us")
+                .build()))
+                .hasMessageContaining("The duration '1500us' has part of a millisecond");
+        assertThat(matcher.match(Map.of("Duration", 2L), ExpressionOperator.builder()
+                .addTerm("Duration", Condition.GREATER_THAN_OR_EQUAL_TO, "2000us")
+                .build())).isTrue();
+    }
+
+    // An IP address is matched by its bytes, as every other source finds it.
+    @Test
+    void ipAddressIsMatchedByItsAddress() {
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of("Ip", QueryField.createIpV4Address("Ip")));
+
+        assertThat(matchesIp(matcher, "10.0.0.1", Condition.EQUALS, "10.0.0.1")).isTrue();
+        assertThat(matchesIp(matcher, "10.0.0.1", Condition.EQUALS, "::ffff:10.0.0.1")).isTrue();
+        assertThat(matchesIp(matcher, "10.0.0.10", Condition.GREATER_THAN, "10.0.0.9")).isTrue();
+        assertThat(matchesIp(matcher, "10.0.0.2", Condition.NOT_EQUALS, "10.0.0.1")).isTrue();
+        assertThat(matchesIp(matcher, "10.0.0.2", Condition.IN, "10.0.0.1, 10.0.0.2")).isTrue();
+        assertThat(matchesIp(matcher, "192.168.1.77", Condition.EQUALS, "192.168.1.0/24")).isTrue();
+        assertThat(matchesIp(matcher, "192.168.2.1", Condition.EQUALS, "192.168.1.0/24")).isFalse();
+        // An attribute that isn't an address meets no condition of one.
+        assertThat(matchesIp(matcher, "unknown", Condition.EQUALS, "10.0.0.1")).isFalse();
+        assertThatThrownBy(() -> matchesIp(matcher, "10.0.0.1", Condition.EQUALS, "10.0.0.256"))
+                .hasMessageContaining("'10.0.0.256' can't be read as an IP address");
+    }
+
+    private static boolean matchesIp(final ExpressionMatcher matcher,
+                                     final String attribute,
+                                     final Condition condition,
+                                     final String value) {
+        return matcher.match(Map.of("Ip", attribute), ExpressionOperator.builder()
+                .addTerm("Ip", condition, value)
+                .build());
+    }
+
+    // Only a field of durations reads a duration, so 10m on a long field isn't 10 minutes.
+    @Test
+    void longFieldDoesNotReadADuration() {
+        final ExpressionMatcher matcher = new ExpressionMatcher(Map.of("Size", QueryField.createLong("Size")));
+
+        assertThatThrownBy(() -> matcher.match(Map.of("Size", 700_000L), ExpressionOperator.builder()
+                .addTerm("Size", Condition.GREATER_THAN, "10m")
+                .build()))
+                .hasMessageContaining("Expected a numeric value");
+        assertThat(matcher.match(Map.of("Size", 700_000L), ExpressionOperator.builder()
+                .addTerm("Size", Condition.GREATER_THAN, "6e5")
+                .build())).isTrue();
+    }
+
     @Test
     void conditionIsWorkedOutFromTheValuesOfItsFields() {
         final Map<String, QueryField> fieldMap = Map.of(

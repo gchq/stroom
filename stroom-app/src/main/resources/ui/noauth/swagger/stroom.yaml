@@ -14508,6 +14508,9 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
         fldName:
           type: string
         fldType:
@@ -14527,6 +14530,9 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
         indexed:
           type: boolean
         mappingParameters:
@@ -17171,6 +17177,9 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
         indexed:
           type: boolean
         stored:
@@ -17925,6 +17934,9 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
         indexed:
           type: boolean
         stored:
@@ -19826,6 +19838,9 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
         name:
           type: string
         queryOptionSet:
@@ -22135,6 +22150,9 @@ components:
           - USER_REF
           - DENSE_VECTOR
           - NESTED
+          - DURATION
+          - DECIMAL
+          - DAY
         indexed:
           type: boolean
         multiValued:

@@ -115,6 +115,12 @@ public class QueryField implements Field, HasDisplayValue {
                         return FieldType.KEYWORD;
                     case "IpV4Address":
                         return FieldType.IPV4_ADDRESS;
+                    case "Duration":
+                        return FieldType.DURATION;
+                    case "Decimal":
+                        return FieldType.DECIMAL;
+                    case "Day":
+                        return FieldType.DAY;
                     case "DocRef":
                         return FieldType.DOC_REF;
                 }
@@ -218,6 +224,75 @@ public class QueryField implements Field, HasDisplayValue {
                 .fldName(name)
                 .fldType(FieldType.IPV4_ADDRESS)
                 .conditionSet(ConditionSet.DEFAULT_NUMERIC)
+                .queryable(queryable)
+                .build();
+    }
+
+    /// Creates a field of durations, exact lengths of time.
+    ///
+    /// @param name The name of the field.
+    /// @return The field, which can be queried.
+    public static QueryField createDuration(final String name) {
+        return createDuration(name, true);
+    }
+
+    /// Creates a field of durations, exact lengths of time.
+    ///
+    /// @param name      The name of the field.
+    /// @param queryable Whether it can be queried.
+    /// @return The field.
+    public static QueryField createDuration(final String name,
+                                            final Boolean queryable) {
+        return builder()
+                .fldName(name)
+                .fldType(FieldType.DURATION)
+                .conditionSet(ConditionSet.DEFAULT_NUMERIC)
+                .queryable(queryable)
+                .build();
+    }
+
+    /// Creates a field of exact decimals.
+    ///
+    /// @param name The name of the field.
+    /// @return The field, which can be queried.
+    public static QueryField createDecimal(final String name) {
+        return createDecimal(name, true);
+    }
+
+    /// Creates a field of exact decimals.
+    ///
+    /// @param name      The name of the field.
+    /// @param queryable Whether it can be queried.
+    /// @return The field.
+    public static QueryField createDecimal(final String name,
+                                           final Boolean queryable) {
+        return builder()
+                .fldName(name)
+                .fldType(FieldType.DECIMAL)
+                .conditionSet(ConditionSet.DEFAULT_NUMERIC)
+                .queryable(queryable)
+                .build();
+    }
+
+    /// Creates a field of days, dates in no time zone.
+    ///
+    /// @param name The name of the field.
+    /// @return The field, which can be queried.
+    public static QueryField createDay(final String name) {
+        return createDay(name, true);
+    }
+
+    /// Creates a field of days, dates in no time zone.
+    ///
+    /// @param name      The name of the field.
+    /// @param queryable Whether it can be queried.
+    /// @return The field.
+    public static QueryField createDay(final String name,
+                                       final Boolean queryable) {
+        return builder()
+                .fldName(name)
+                .fldType(FieldType.DAY)
+                .conditionSet(ConditionSet.DEFAULT_DATE)
                 .queryable(queryable)
                 .build();
     }

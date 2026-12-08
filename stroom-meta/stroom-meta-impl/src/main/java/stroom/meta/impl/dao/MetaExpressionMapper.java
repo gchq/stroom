@@ -22,7 +22,9 @@ import stroom.db.util.TermHandlerFactory;
 import stroom.meta.impl.MetaKeyDao;
 import stroom.meta.impl.db.jooq.tables.MetaVal;
 import stroom.query.api.ExpressionItem;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
+import stroom.query.language.types.TextReader;
 import stroom.util.shared.NullSafe;
 
 import org.jooq.Condition;
@@ -30,12 +32,15 @@ import org.jooq.Field;
 import org.jooq.SelectJoinStep;
 import org.jooq.Table;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 class MetaExpressionMapper implements Function<ExpressionItem, Condition> {
+
+    private static final int NANOS_PER_MILLI = 1_000_000;
 
     private static final String META_ALIAS_PREFIX = "mv_";
 
@@ -64,7 +69,7 @@ class MetaExpressionMapper implements Function<ExpressionItem, Condition> {
                         try {
                             return values.stream()
                                     .filter(str -> !NullSafe.isBlankString(str))
-                                    .map(Long::valueOf)
+                                    .map(str -> toLong(dataSourceField, str))
                                     .collect(Collectors.toList());
                         } catch (final NumberFormatException e) {
                             throw new NumberFormatException("Error parsing value \"" +
@@ -77,6 +82,33 @@ class MetaExpressionMapper implements Function<ExpressionItem, Condition> {
 
             expressionMapper.addHandler(dataSourceField, termHandler);
         }
+    }
+
+    /// Reads the number that a term's value is held as. A value of a field of durations is held as its milliseconds,
+    /// and can be written as a duration, as `1h`, or as a number of them. A duration with part of a millisecond is
+    /// refused, as a field held in milliseconds can't compare it exactly.
+    ///
+    /// @param dataSourceField The field of the term.
+    /// @param value           The term's value.
+    /// @return The number.
+    /// @throws NumberFormatException If the value can't be read.
+    static long toLong(final QueryField dataSourceField, final String value) {
+        final Long number = TextReader.readLong(value);
+        if (number != null) {
+            return number;
+        }
+        if (FieldType.DURATION.equals(dataSourceField.getFldType())) {
+            final Duration duration = TextReader.readDuration(value);
+            if (duration != null) {
+                if (duration.getNano() % NANOS_PER_MILLI != 0) {
+                    throw new NumberFormatException("The duration '" + value.trim() + "' has part of a millisecond, "
+                                                    + "but " + dataSourceField.getFldName()
+                                                    + " is held to the millisecond");
+                }
+                return duration.toMillis();
+            }
+        }
+        return Long.parseLong(value.trim());
     }
 
     /**

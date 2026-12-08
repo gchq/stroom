@@ -81,6 +81,10 @@ public final class AthenaTypeMapper {
         if (type.startsWith("timestamp") && type.contains("with time zone")) {
             return Types.TIMESTAMP_WITH_TIMEZONE;
         }
+        if (type.startsWith("time") && type.contains("with time zone")) {
+            // A time of day with an offset isn't a duration, so it stays text.
+            return Types.TIME_WITH_TIMEZONE;
+        }
         final String baseType = baseType(type);
         return switch (baseType) {
             case "boolean" -> Types.BOOLEAN;
@@ -93,6 +97,7 @@ public final class AthenaTypeMapper {
             case "decimal" -> Types.DECIMAL;
             case "varchar", "char", "string" -> Types.VARCHAR;
             case "date" -> Types.DATE;
+            case "time" -> Types.TIME;
             case "timestamp" -> Types.TIMESTAMP;
             default -> Types.OTHER;
         };
@@ -115,6 +120,10 @@ public final class AthenaTypeMapper {
                 case DOUBLE -> ValDouble.create(Double.parseDouble(text.trim()));
                 case BOOLEAN -> ValBoolean.create(Boolean.parseBoolean(text.trim()));
                 case DATE -> readDate(text.trim(), column.sqlType());
+                case DECIMAL -> SqlTypeMapper.readDecimal(new BigDecimal(text.trim()));
+                case DAY -> SqlTypeMapper.readDay(LocalDate.parse(text.trim()));
+                // A time of day is the duration since midnight.
+                case DURATION -> SqlTypeMapper.readTime(text);
                 default -> ValString.create(text);
             };
         } catch (final NumberFormatException | DateTimeParseException e) {
