@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.sample;
 
 import stroom.ai.impl.tools.generation.XPathRegex;
+import stroom.ai.impl.workspace.StopSignals;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -332,6 +333,20 @@ class TestHeldText {
         final Map<String, Object> record = new LinkedHashMap<>();
         record.put("t", text);
         assertThat(HeldText.expand(record).values()).containsEntry("t>b", "2");
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theChatsStopEndsReadingAHeldTextPartWay() {
+        // Seen 2026-12-08: regexes over sample values ran deaf to the chat's Stop. Held pairs are read through the
+        // guard now: each read below is stopped at its first check after the Stop.
+        final String text = "user=alice src=10.0.0.1 action=login ".repeat(2_000);
+        final HeldText.Parsed parsed = HeldText.parse(text);
+        StopSignals.assertStopsOnRunStop(1, () -> HeldText.pairs(text));
+        StopSignals.assertStopsOnRunStop(1, () -> HeldText.read(parsed, SourceTypeReading.Step.of("missing")));
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("t", text);
+        StopSignals.assertStopsOnRunStop(1, () -> HeldText.expand(record));
     }
 
     private static String read(final String text, final String step) {

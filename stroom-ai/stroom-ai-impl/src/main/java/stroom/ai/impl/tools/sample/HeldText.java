@@ -18,6 +18,7 @@ package stroom.ai.impl.tools.sample;
 
 import stroom.ai.impl.tools.generation.PairScanner;
 import stroom.ai.impl.tools.generation.Pairs;
+import stroom.ai.impl.workspace.DeadlineCharSequence;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -180,7 +181,8 @@ public final class HeldText {
                 // Not XML: read on.
             }
         }
-        if (SYSLOG_5424_PATTERN.matcher(stripped).find() || SYSLOG_3164_PATTERN.matcher(stripped).find()) {
+        if (SYSLOG_5424_PATTERN.matcher(guarded(stripped)).find()
+            || SYSLOG_3164_PATTERN.matcher(guarded(stripped)).find()) {
             return new Parsed(SYSLOG, stripped, null);
         }
         return pairs(stripped) >= MIN_PAIRS
@@ -191,7 +193,7 @@ public final class HeldText {
     /// @param text A held text, stripped.
     /// @return How many pairs start in it, as [#PAIR] finds them, one after another.
     public static int pairs(final String text) {
-        final Matcher found = PAIR_PATTERN.matcher(text);
+        final Matcher found = PAIR_PATTERN.matcher(guarded(text));
         int count = 0;
         while (found.find()) {
             count++;
@@ -499,11 +501,11 @@ public final class HeldText {
         if (groups == null) {
             return null;
         }
-        final Matcher m5424 = SYSLOG_5424_PATTERN.matcher(text);
+        final Matcher m5424 = SYSLOG_5424_PATTERN.matcher(guarded(text));
         if (m5424.find()) {
             return orEmpty(m5424.group(groups.get(0)));
         }
-        final Matcher m3164 = SYSLOG_3164_PATTERN.matcher(text);
+        final Matcher m3164 = SYSLOG_3164_PATTERN.matcher(guarded(text));
         return m3164.find()
                 ? orEmpty(m3164.group(groups.get(1)))
                 : null;
@@ -519,7 +521,7 @@ public final class HeldText {
             KEY_PATTERNS.clear();
         }
         final Matcher found = KEY_PATTERNS.computeIfAbsent(regex, each -> Pattern.compile(each, Pattern.DOTALL))
-                .matcher(text);
+                .matcher(guarded(text));
         if (!found.matches()) {
             return null;
         }
@@ -528,6 +530,12 @@ public final class HeldText {
             value.append(orEmpty(found.group(group)));
         }
         return value.toString();
+    }
+
+    // A held text as the regexes read it: through the guard, so the chat's Stop and the call's time limit are seen
+    // as they read (seen 2026-12-08: regexes over sample values ran deaf to the Stop).
+    private static CharSequence guarded(final String text) {
+        return new DeadlineCharSequence(text);
     }
 
     private static String orEmpty(final String text) {

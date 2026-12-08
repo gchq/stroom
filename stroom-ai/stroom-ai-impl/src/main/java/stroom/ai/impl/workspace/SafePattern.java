@@ -119,12 +119,29 @@ public final class SafePattern {
     /// @throws ToolTimeoutException    if the time limit already in force, being sooner, runs out, or the thread is
     ///                                 interrupted.
     public static <T> T limited(final String pattern, final Supplier<T> work) {
+        return limited(REGEX_TIME_LIMIT, pattern, work);
+    }
+
+    /// [#limited(String, Supplier)] within a limit of its own, for work that shares one limit across several
+    /// pieces (each given what is left).
+    ///
+    /// @param limit   The longest the work may take.
+    /// @param pattern The pattern (or patterns) matched, for the message if it takes too long, or null.
+    /// @param work    The work, which matches through [#matcher(Pattern, CharSequence)] or a
+    ///                [DeadlineCharSequence].
+    /// @param <T>     What it gives.
+    /// @return What it gives.
+    /// @throws PatternTimeoutException if it runs past the limit.
+    /// @throws ToolTimeoutException    if the time limit already in force, being sooner, runs out, or the thread is
+    ///                                 interrupted.
+    /// @throws stroom.task.api.TaskTerminatedException if the call is stopped (the chat's Stop).
+    public static <T> T limited(final Duration limit, final String pattern, final Supplier<T> work) {
         // Whether this limit is the one that would stop the work, rather than the call's own, sooner.
         final boolean ownLimit = ToolDeadline.remaining()
-                .map(left -> left.compareTo(REGEX_TIME_LIMIT) >= 0)
+                .map(left -> left.compareTo(limit) >= 0)
                 .orElse(true);
         try {
-            return ToolDeadline.run(REGEX_TIME_LIMIT, work);
+            return ToolDeadline.run(limit, work);
         } catch (final ToolTimeoutException e) {
             if (!ownLimit || Thread.currentThread().isInterrupted()) {
                 throw e;

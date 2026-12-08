@@ -2393,7 +2393,8 @@ unnamed, as the timeline's do.
   one of the plans' pipelines, the plan field the document holds); `fields`, `fields_by_pipeline` per source.
 * One scan per source (`scans` in the result), filtered by user and period only; roles told in memory
   (`RoleConditions`: EQUALS with wildcards, IN, NOT, regex, comparisons, BETWEEN; values compared exactly unless
-  case-insensitive, where Elasticsearch would analyse a text field).
+  case-insensitive, where Elasticsearch would analyse a text field). A role's regex or wildcard that takes over 10 s
+  on a value refuses the call, naming the role and source with the `SafePattern` message (2026-12-08).
 * Roles once per event type (`TypeRoleLookup`): the call's or skill's `typeRoles` / Event chains; the catalogue of the
   stream's translation (`StreamProvenance.timelineRoles`, every source type group's in its notes); AGENTS `## Event types`; the type's own (the schema table,
   else codes classified once); codes the model classified come back as `event_types_lines_to_offer` for
@@ -8477,7 +8478,9 @@ records hold no object of is left out.
     time, numbered: `uid`, then `uid_2`, `uid_3` (Data Names the key's spelling and the number), each later time an
     extract whose regex is the key where it starts a pair that many times before, any text after each, then the
     style's own regex (`Pairs.occurrenceRegex`, checked in Java and XPath); the sample check's unread text counts
-    only that time's pair. A key given once in each value is not numbered. `pairExtracts` gives
+    only that time's pair. Checking the later times has 10 s in all per draft (`DraftMapping.LATER_TIMES_LIMIT`;
+    2026-12-08, a key given dozens of times whose later times can't be read took hours); past it the later times left
+    are skipped, no field written, and their keys said unread. A key given once in each value is not numbered. `pairExtracts` gives
     the coverage (the share of the text read) and examples of what is left; the note says them, and keys no style
     reads as written. Left to the model, said as left over: a run-on unquoted value (`msg=a b c`), `=>`/`->`, `k:v`
     with no space, JSON in the middle of words, deeper nesting. A text whose pairs are all its record's fields
@@ -11228,6 +11231,11 @@ whatever tool is calling.
   a million (`REGEX_BACKTRACKING_LIMIT`, Saxon's default being ten million) for what Java can't read and for
   `matches()` in an agent's xpath. Search patterns (literal unless a regex is asked for) are at most 200 characters
   (`MAX_PATTERN_LENGTH`).
+* **Regexes over sample and event values hear the Stop** (2026-12-08): the pair reader (`PairScanner`), held text
+  (`HeldText`), the draft's pair and tail extracts and timeline role conditions read through a
+  `DeadlineCharSequence`, so the chat's Stop and the call's time limit end them. Why: built-in tools run on the
+  chat's thread and stop only at such checks; a catalogue call's occurrence regex ran for over an hour, deaf to
+  Stop.
 * **Reading a stream's text needs View Data**, checked by `StreamReader` itself (raw text, its cache, and Error
   streams), whatever the caller checked. Why: Stroom's stream store checks only the feed. Without it,
   `create_processor_filter` and `reprocess_streams` don't read why Elasticsearch refused earlier runs, the build

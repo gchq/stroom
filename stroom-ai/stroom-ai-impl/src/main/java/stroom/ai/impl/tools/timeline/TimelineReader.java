@@ -32,6 +32,7 @@ import stroom.ai.impl.tools.sequence.KeyStreamSequence;
 import stroom.ai.impl.tools.sequence.StreamFilters;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Event;
 import stroom.ai.impl.tools.timeline.TimelineSessions.Role;
+import stroom.ai.impl.workspace.PatternTimeoutException;
 import stroom.ai.impl.workspace.WorkspaceException;
 import stroom.docref.DocRef;
 import stroom.query.api.ExpressionOperator;
@@ -116,7 +117,7 @@ final class TimelineReader {
                                 continue;
                             }
                             for (final RoleRead role : source.roles()) {
-                                if (!RoleConditions.holds(role.filter(), row.fields())) {
+                                if (!holds(source, role, row)) {
                                     continue;
                                 }
                                 final Event event = event(s, source, role, row);
@@ -366,6 +367,18 @@ final class TimelineReader {
         return text.isBlank()
                 ? null
                 : text;
+    }
+
+    // Whether a document holds a role's conditions; a role whose pattern backtracks too much is refused, naming the
+    // role, so the model rewrites that role's pattern (seen 2026-12-08: a regex over event values ran deaf to the
+    // chat's Stop).
+    private static boolean holds(final Source source, final RoleRead role, final Row row) {
+        try {
+            return RoleConditions.holds(role.filter(), row.fields());
+        } catch (final PatternTimeoutException e) {
+            throw new WorkspaceException("The " + role.tag() + " role of source '" + source.name() + "': "
+                                         + e.getMessage());
+        }
     }
 
     private static <T> T refused(final Supplier<T> read) {

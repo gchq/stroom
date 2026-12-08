@@ -17,17 +17,22 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.sequence.StreamFilters;
+import stroom.ai.impl.workspace.PatternTimeoutException;
+import stroom.ai.impl.workspace.StopSignals;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// A role's conditions held against an event's values in memory, as [StreamFilters] writes them.
 class TestRoleConditions {
@@ -109,6 +114,28 @@ class TestRoleConditions {
                 List.of("C:\\a.docx")))).isFalse();
         assertThat(RoleConditions.holds(conditions, Map.of("Target", List.of("E:\\a.docx")))).isFalse();
         assertThat(RoleConditions.fields(conditions)).containsExactly("Action", "Target", "Device");
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aModelsRegexThatBacktracksTooMuchIsRefusedSayingSo() {
+        // Seen 2026-12-08: a regex over event values ran deaf to the chat's Stop. A role's regex is the model's, so
+        // one that backtracks too much is stopped at its limit and refused, for the model to make it simpler.
+        final Map<String, List<Object>> event = Map.of("Process", List.of("a".repeat(60) + "!"));
+        final long start = System.nanoTime();
+        assertThatThrownBy(() -> RoleConditions.holds(term("Process", Condition.MATCHES_REGEX, "(.*a){20}"), event))
+                .isInstanceOf(PatternTimeoutException.class)
+                .hasMessageContaining("(.*a){20}")
+                .hasMessageContaining("backtracks too much");
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(30));
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theChatsStopEndsARolesRegexPartWay() {
+        final Map<String, List<Object>> event = Map.of("Process", List.of("a".repeat(60) + "!"));
+        StopSignals.assertStopsOnRunStop(1, () -> RoleConditions.holds(term("Process", Condition.MATCHES_REGEX,
+                "(.*a){20}"), event));
     }
 
     // ------------------------------------------------------------------------------------------------

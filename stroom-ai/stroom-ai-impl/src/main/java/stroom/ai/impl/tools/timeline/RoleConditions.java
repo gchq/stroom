@@ -17,6 +17,8 @@
 package stroom.ai.impl.tools.timeline;
 
 import stroom.ai.impl.tools.sequence.StreamFilters;
+import stroom.ai.impl.workspace.PatternTimeoutException;
+import stroom.ai.impl.workspace.SafePattern;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionTerm;
@@ -52,6 +54,8 @@ final class RoleConditions {
     /// @param filter A role's conditions, or null for every event.
     /// @param fields An event's fetched values, by field.
     /// @return True if the event holds them.
+    /// @throws PatternTimeoutException if a condition's pattern takes too long to match a value: the model's to
+    ///                                 make simpler.
     static boolean holds(final ExpressionItem filter, final Map<String, List<Object>> fields) {
         if (filter == null) {
             return true;
@@ -155,15 +159,24 @@ final class RoleConditions {
         final String regex = String.join(".*", List.of(pattern.split("\\*", -1)).stream()
                 .map(Pattern::quote)
                 .toList());
-        return Pattern.compile(regex, flags(insensitive)).matcher(value).matches();
+        return matches(Pattern.compile(regex, flags(insensitive)), value, pattern);
     }
 
     private static boolean regex(final String value, final String pattern, final boolean insensitive) {
+        final Pattern compiled;
         try {
-            return Pattern.compile(pattern, flags(insensitive)).matcher(value).matches();
+            compiled = Pattern.compile(pattern, flags(insensitive));
         } catch (final PatternSyntaxException e) {
             return false;
         }
+        return matches(compiled, value, pattern);
+    }
+
+    // Whether the pattern matches the whole value, within the limit on the model's regexes: a role's pattern is the
+    // model's (seen 2026-12-08: a regex over event values ran deaf to the chat's Stop), so one that backtracks too
+    // much is refused, said with the pattern as the model wrote it, rather than left to run.
+    private static boolean matches(final Pattern compiled, final String value, final String written) {
+        return SafePattern.limited(written, () -> SafePattern.matcher(compiled, value).matches());
     }
 
     private static int flags(final boolean insensitive) {

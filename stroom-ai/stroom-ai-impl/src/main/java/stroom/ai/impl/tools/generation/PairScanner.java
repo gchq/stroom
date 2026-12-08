@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools.generation;
 
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.workspace.DeadlineCharSequence;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -82,12 +83,16 @@ public final class PairScanner {
     private static final int MAX_PAIRS = 500;
 
     private final String text;
+    // The text as the regexes read it: through the guard, so the chat's Stop and the call's time limit are seen as
+    // they read (seen 2026-12-08: regexes over sample values ran deaf to the Stop).
+    private final DeadlineCharSequence guarded;
     private final List<Pair> pairs = new ArrayList<>();
     private final BitSet covered = new BitSet();
     private final BitSet structure = new BitSet();
 
     private PairScanner(final String text) {
         this.text = text;
+        this.guarded = new DeadlineCharSequence(text);
     }
 
     /// @param text A text, or null.
@@ -106,7 +111,7 @@ public final class PairScanner {
     /// @return The value the style's regex reads from the text (its first match anywhere, as the XSLT reads it),
     /// or null where it reads none.
     public static String regexValue(final String text, final String style, final String key) {
-        final Matcher matcher = compiled(Pairs.pairRegex(style, key)).matcher(text);
+        final Matcher matcher = compiled(Pairs.pairRegex(style, key)).matcher(new DeadlineCharSequence(text));
         return matcher.find()
                 ? matcher.group(1)
                 : null;
@@ -119,7 +124,10 @@ public final class PairScanner {
     /// @return The value [Pairs#occurrenceRegex(String, String, int)] reads from the text, as the XSLT reads it, or
     /// null where it reads none.
     public static String regexValue(final String text, final String style, final String key, final int occurrence) {
-        final Matcher matcher = compiled(Pairs.occurrenceRegex(style, key, occurrence)).matcher(text);
+        // Seen 2026-12-08: a key given dozens of times whose later times can't be read backtracked here for over an
+        // hour, deaf to the chat's Stop; read through the guard, the Stop and the call's time limit end it.
+        final Matcher matcher = compiled(Pairs.occurrenceRegex(style, key, occurrence))
+                .matcher(new DeadlineCharSequence(text));
         return matcher.find()
                 ? matcher.group(1)
                 : null;
@@ -189,7 +197,7 @@ public final class PairScanner {
     private int skipped(final int p, final int to) {
         final char c = text.charAt(p);
         if (c == '<') {
-            final Matcher tag = MARKUP.matcher(text).region(p, to);
+            final Matcher tag = MARKUP.matcher(guarded).region(p, to);
             if (tag.lookingAt()) {
                 return tag.end();
             }
@@ -211,11 +219,11 @@ public final class PairScanner {
     // p where none start there.
     private int joined(final int p, final int to) {
         for (final Map.Entry<Character, Pattern> joining : JOINED.entrySet()) {
-            final Matcher run = joining.getValue().matcher(text).region(p, to);
+            final Matcher run = joining.getValue().matcher(guarded).region(p, to);
             if (run.lookingAt()) {
                 int q = p;
                 while (q < run.end()) {
-                    final Matcher word = WORD.matcher(text).region(q, run.end());
+                    final Matcher word = WORD.matcher(guarded).region(q, run.end());
                     if (word.lookingAt()) {
                         final Pair pair = read(q, to, word.group(), Pairs.JOINED.get(joining.getKey()), true);
                         if (pair != null) {
@@ -239,7 +247,7 @@ public final class PairScanner {
     // The pair whose key starts at p, or null.
     private Pair pairAt(final int p, final int to, final boolean strong, final char separator,
                         final boolean enclosed) {
-        final Matcher word = WORD.matcher(text).region(p, to);
+        final Matcher word = WORD.matcher(guarded).region(p, to);
         if (!word.lookingAt()) {
             return null;
         }
@@ -257,7 +265,7 @@ public final class PairScanner {
             return read(p, to, key, Pairs.SPACED_EQUALS, strong || enclosed);
         }
         if (strong) {
-            final Matcher words = WORDS.matcher(text).region(p, to);
+            final Matcher words = WORDS.matcher(guarded).region(p, to);
             if (words.lookingAt() && words.group(1).indexOf(' ') > 0) {
                 final String multi = words.group(1);
                 return text.startsWith(": ", words.end())
@@ -321,7 +329,7 @@ public final class PairScanner {
 
     // The pair the style's regex reads where its key starts at p, or null where it reads none.
     private Pair read(final int p, final int to, final String key, final String style, final boolean strong) {
-        final Matcher body = compiled(Pairs.bodyRegex(style, key)).matcher(text).region(p, to);
+        final Matcher body = compiled(Pairs.bodyRegex(style, key)).matcher(guarded).region(p, to);
         if (!body.lookingAt()) {
             return null;
         }
@@ -371,7 +379,7 @@ public final class PairScanner {
     // text and that separator parts more of its pairs than white space alone: ' ' otherwise, each value then read
     // to white space.
     private char separator(final int from, final int to) {
-        final Matcher key = EQUALS_KEY.matcher(text).region(from, to);
+        final Matcher key = EQUALS_KEY.matcher(guarded).region(from, to);
         if (!key.find() || !text.substring(from, key.start(1)).isBlank()) {
             return ' ';
         }
@@ -419,8 +427,8 @@ public final class PairScanner {
             while (start < part[1] && text.charAt(start) == ' ') {
                 start++;
             }
-            final Matcher key = DASHED_KEY.matcher(text).region(start, part[1]);
-            if (WORDS.matcher(text).region(start, part[1]).lookingAt()) {
+            final Matcher key = DASHED_KEY.matcher(guarded).region(start, part[1]);
+            if (WORDS.matcher(guarded).region(start, part[1]).lookingAt()) {
                 // A colon key's first word is no `Key value` part ("Source IP: 10.0.0.1").
                 colon++;
             } else if (key.lookingAt()) {
@@ -433,7 +441,7 @@ public final class PairScanner {
         }
         // Every `key: ` of the text counts, not only those starting a part (Secret Server's "...; Secret: Firewall -
         // Edge Admin; Secret Id: 10005" is colon pairs, a dash in a value).
-        final Matcher colons = COLON_AFTER_WORD.matcher(text).region(from, to);
+        final Matcher colons = COLON_AFTER_WORD.matcher(guarded).region(from, to);
         int allColons = 0;
         while (colons.find()) {
             allColons++;
@@ -490,7 +498,7 @@ public final class PairScanner {
         while (q < to && text.charAt(q) == ' ') {
             q++;
         }
-        final Matcher key = DASHED_KEY.matcher(text).region(q, to);
+        final Matcher key = DASHED_KEY.matcher(guarded).region(q, to);
         return key.lookingAt() && (text.startsWith(" ", key.end()) || text.startsWith(": ", key.end()));
     }
 
@@ -513,8 +521,8 @@ public final class PairScanner {
             while (start < end && text.charAt(start) == ' ') {
                 start++;
             }
-            final Matcher words = WORDS.matcher(text).region(start, end);
-            final Matcher key = DASHED_KEY.matcher(text).region(start, end);
+            final Matcher words = WORDS.matcher(guarded).region(start, end);
+            final Matcher key = DASHED_KEY.matcher(guarded).region(start, end);
             final String named;
             final int keyEnd;
             if (words.lookingAt() && text.startsWith(": ", words.end())) {

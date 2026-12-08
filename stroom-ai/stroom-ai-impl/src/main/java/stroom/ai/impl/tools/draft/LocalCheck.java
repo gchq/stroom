@@ -2285,7 +2285,8 @@ public final class LocalCheck {
                 if (pattern == null) {
                     continue;
                 }
-                final Matcher matcher = pattern.matcher(text);
+                // Through the guard (seen 2026-12-08: regexes over sample values ran deaf to the chat's Stop).
+                final Matcher matcher = SafePattern.matcher(pattern, text);
                 if (!matcher.find()) {
                     continue;
                 }

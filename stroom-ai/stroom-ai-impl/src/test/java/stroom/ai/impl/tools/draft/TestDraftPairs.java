@@ -21,14 +21,20 @@ import stroom.ai.impl.tools.generation.XPathRegex;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 import stroom.ai.impl.tools.sample.SampleProfiler;
 import stroom.ai.impl.tools.sample.ToolJson;
+import stroom.ai.impl.workspace.ToolDeadline;
+import stroom.ai.impl.workspace.ToolTimeoutException;
+import stroom.task.api.TaskTerminatedException;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -36,6 +42,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// The draft's reading of the key/value pairs and structure a text field holds, through the one pair reader
 /// (2026-12-01, root cause B; the 1201E probe of each reader's disagreements, eval cases 136 and 140): brackets and
@@ -267,6 +274,66 @@ class TestDraftPairs extends DraftFixtures {
         assertThat(JsonValues.strings(LocalCheck.checkMapping(mapping(mapping), records).get("warnings")))
                 .anySatisfy(warning -> assertThat(warning).contains("leave text unread in 6 of 6 sample records",
                         "was here"));
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aKeysLaterTimesThatRunOutOfTheirLimitAreSkippedAndTheKeySaidUnread() {
+        // Seen 2026-12-08: a catalogue call hung for over an hour checking the later times of a key given dozens of
+        // times, which its occurrence regex can't read: each time tried every way of choosing the times before it.
+        // Decided by the user: past the checks' limit the later times are skipped, the key said unread, and the
+        // call carries on.
+        final Map<String, List<String>> byField = new LinkedHashMap<>();
+        byField.put(BODY, List.of(unreadLaterTimes(24), unreadLaterTimes(24)));
+        final long start = System.nanoTime();
+        final DraftMapping.PairExtracts pairs = DraftMapping.pairExtracts(byField, Set.of()).get(BODY);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(30));
+        assertThat(pairs.keys()).containsKey("Elapsed");
+        assertThat(pairs.keys().keySet()).noneMatch(name -> name.startsWith("Elapsed_"));
+        assertThat(pairs.unread()).contains("Elapsed");
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theChatsStopStillEndsTheLaterTimesCheck() {
+        // Only the check's own limit is taken as skipping: the chat's Stop ends the call.
+        final Map<String, List<String>> byField = Map.of(BODY, List.of(unreadLaterTimes(24), unreadLaterTimes(24)));
+        final AtomicBoolean stopped = new AtomicBoolean();
+        Thread.ofVirtual().start(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            stopped.set(true);
+        });
+        final long start = System.nanoTime();
+        assertThatThrownBy(() -> ToolDeadline.stoppable(stopped::get, () -> DraftMapping.pairExtracts(byField,
+                Set.of()))).isInstanceOf(TaskTerminatedException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theCallsOwnTimeLimitStillEndsTheLaterTimesCheck() {
+        // The call's own limit, sooner than the check's, ends the call too.
+        final Map<String, List<String>> byField = Map.of(BODY, List.of(unreadLaterTimes(24), unreadLaterTimes(24)));
+        final long start = System.nanoTime();
+        assertThatThrownBy(() -> ToolDeadline.run(Duration.ofSeconds(1), () -> DraftMapping.pairExtracts(byField,
+                Set.of()))).isInstanceOf(ToolTimeoutException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+    }
+
+    // A text giving Elapsed the given number of times, dashed in brackets a line each: the first is read by its
+    // regex, the later ones only by the scanner (each ends at its bracket, where the regex reads on to the line's
+    // end), so a later time's regex tries every way of choosing the earlier times before it gives up.
+    private static String unreadLaterTimes(final int times) {
+        final StringBuilder text = new StringBuilder("[x 1 - Elapsed 1ms - z 1] Note: a, Seen: b\n");
+        for (int i = 2; i <= times; i++) {
+            text.append("[x ").append(i).append(" - y ").append(i).append(" - Elapsed ").append(i)
+                    .append("ms] Note: ").append(i).append(", Seen: ").append(i).append('\n');
+        }
+        return text.append("end of alert").toString();
     }
 
     @Test

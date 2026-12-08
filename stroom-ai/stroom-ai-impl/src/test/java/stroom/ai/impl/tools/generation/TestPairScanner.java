@@ -16,6 +16,11 @@
 
 package stroom.ai.impl.tools.generation;
 
+import stroom.ai.impl.workspace.StopSignals;
+import stroom.ai.impl.workspace.ToolDeadline;
+import stroom.ai.impl.workspace.ToolTimeoutException;
+import stroom.task.api.TaskTerminatedException;
+
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.QName;
 import net.sf.saxon.s9api.SaxonApiException;
@@ -28,12 +33,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /// The one pair reader (2026-12-01, root cause B): every way a text writes its pairs that it reads, what it leaves
 /// to the model (said as left over), and the regexes it reads them by reading the same in Java and in the XSLT.
@@ -289,6 +297,70 @@ class TestPairScanner {
         read.clear();
         PairScanner.scan("a=1;url=" + run + ";b=2").pairs().forEach(pair -> read.put(pair.key(), pair.value()));
         assertThat(read).containsEntry("url", run).containsEntry("b", "2");
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theChatsStopEndsAKeysLaterTimeStuckBacktracking() {
+        // Seen 2026-12-08: a catalogue call hung for over an hour in the occurrence regex of a key given dozens of
+        // times whose later times it can't read, deaf to the chat's Stop. The Stop is now seen as the regex reads.
+        final AtomicBoolean stopped = new AtomicBoolean();
+        Thread.ofVirtual().start(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            stopped.set(true);
+        });
+        final long start = System.nanoTime();
+        assertThatThrownBy(() -> ToolDeadline.stoppable(stopped::get, () -> PairScanner.regexValue(
+                unreadLaterTimes(30), Pairs.DASHED, "Elapsed", 15)))
+                .isInstanceOf(TaskTerminatedException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theCallsTimeLimitEndsAKeysLaterTimeStuckBacktracking() {
+        final long start = System.nanoTime();
+        assertThatThrownBy(() -> ToolDeadline.run(Duration.ofMillis(200), () -> PairScanner.regexValue(
+                unreadLaterTimes(30), Pairs.DASHED, "Elapsed", 15)))
+                .isInstanceOf(ToolTimeoutException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theChatsStopEndsAScanPartWay() {
+        // A long text's scan reads through the guard too: stopped at the first check after the Stop.
+        final String text = "user=alice src=10.0.0.1 action=login ".repeat(2_000);
+        StopSignals.assertStopsOnRunStop(1, () -> PairScanner.scan(text));
+    }
+
+    @Test
+    void aKeyGivenAgainIsStillReadEachTime() {
+        // The guard changes nothing on a text that reads promptly.
+        final String text = unreadLaterTimes(3).replace("ms]", "ms - z 1]");
+        assertThat(PairScanner.regexValue(text, Pairs.DASHED, "Elapsed")).isEqualTo("1ms");
+        assertThat(PairScanner.regexValue(text, Pairs.DASHED, "Elapsed", 2)).isEqualTo("2ms");
+        assertThat(PairScanner.regexValue(text, Pairs.DASHED, "Elapsed", 3)).isEqualTo("3ms");
+        assertThat(PairScanner.regexValue(text, Pairs.DASHED, "Elapsed", 4)).isNull();
+    }
+
+    /// A text giving `Elapsed` the given number of times, dashed in brackets a line each: the first is read by its
+    /// regex, the later ones only by the scanner (each ends at its bracket, and the regex reads on to the line's
+    /// end), so a later time's regex tries every way of choosing the earlier times before it gives up.
+    ///
+    /// @param times How many times `Elapsed` is given.
+    /// @return The text.
+    static String unreadLaterTimes(final int times) {
+        final StringBuilder text = new StringBuilder("[x 1 - Elapsed 1ms - z 1] Note: a, Seen: b\n");
+        for (int i = 2; i <= times; i++) {
+            text.append("[x ").append(i).append(" - y ").append(i).append(" - Elapsed ").append(i)
+                    .append("ms] Note: ").append(i).append(", Seen: ").append(i).append('\n');
+        }
+        return text.append("end of alert").toString();
     }
 
     private static Map<String, String> pairs(final String... keysAndValues) {
