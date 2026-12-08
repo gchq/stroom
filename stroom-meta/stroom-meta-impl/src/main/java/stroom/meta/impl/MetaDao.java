@@ -71,9 +71,9 @@ public interface MetaDao {
 
     /// Sets the stream attribute columns of one meta record from the supplied attributes.
     ///
-    /// Only the attributes in `MetaFields.getExtendedFields()` are stored. An attribute with any other name, or
-    /// with a value that is not a whole number, is ignored. Columns with no matching attribute are left as they
-    /// are.
+    /// Only the numeric attributes in `MetaFields.getExtendedFields()` are stored, each in its own column. An
+    /// attribute with any other name, or with a value that is not a whole number, is ignored. Columns with no
+    /// matching attribute are left as they are.
     ///
     /// @param metaId     The id of the meta record to update.
     /// @param attributes The attributes to take the values from.

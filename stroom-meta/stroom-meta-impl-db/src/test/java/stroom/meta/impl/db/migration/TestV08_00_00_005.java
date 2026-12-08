@@ -45,6 +45,7 @@ class TestV08_00_00_005 extends AbstractMetaMigrationTest {
     private static final long SOME_KEYS_ID = 2;
     private static final long NO_KEYS_ID = 3;
     private static final long MISSING_META_ID = 999_999;
+    private static final long MISSING_META_VALUE = 31;
 
     @Override
     protected String getTestDataScript() {
@@ -83,8 +84,8 @@ class TestV08_00_00_005 extends AbstractMetaMigrationTest {
                             (1, %1$s, 9, 19),
                             (1, %2$s, 5, 25),
                             (1, %2$s, 10, 210),
-                            (1, %3$s, 1, 31);
-                        """.formatted(ALL_KEYS_ID, SOME_KEYS_ID, MISSING_META_ID))
+                            (1, %3$s, 1, %4$s);
+                        """.formatted(ALL_KEYS_ID, SOME_KEYS_ID, MISSING_META_ID, MISSING_META_VALUE))
                 .append("""
                         insert into meta (id, create_time, status, feed_id, type_id)
                         with digit as (
@@ -130,8 +131,9 @@ class TestV08_00_00_005 extends AbstractMetaMigrationTest {
     }
 
     @Test
-    void testValuesForMissingStreamIgnored() {
-        assertThat(getSingleValue("select count(*) from meta where id = " + MISSING_META_ID, int.class))
+    void testValuesForMissingStreamNotCopied() {
+        // The value is only held for a stream that is not in meta, so must not turn up on any stream that is.
+        assertThat(getSingleValue("select count(*) from meta where rec_read = " + MISSING_META_VALUE, int.class))
                 .isZero();
     }
 

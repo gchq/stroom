@@ -51,6 +51,7 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.QueryField;
 import stroom.query.language.functions.FieldIndex;
 import stroom.security.mock.MockSecurityContextModule;
@@ -1131,6 +1132,18 @@ class TestMetaDaoImpl {
             });
             assertThat(count.get()).isEqualTo(40);
         }
+    }
+
+    @Test
+    void testAttributeColumnsCoverNumericExtendedFields() {
+        // The text extended fields are held with the stream data, not in the database.
+        assertThat(MetaDaoImpl.ATTRIBUTE_COLUMNS.keySet())
+                .extracting(QueryField::getFldName)
+                .containsExactlyInAnyOrderElementsOf(MetaFields.getExtendedFields()
+                        .stream()
+                        .filter(field -> FieldType.LONG.equals(field.getFldType()))
+                        .map(QueryField::getFldName)
+                        .toList());
     }
 
     @Test

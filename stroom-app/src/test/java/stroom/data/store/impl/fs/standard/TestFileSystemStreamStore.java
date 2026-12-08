@@ -114,7 +114,6 @@ class TestFileSystemStreamStore extends AbstractCoreIntegrationTest {
         feed2 = setupFeed("FEED2");
         feed3 = setupFeed("FEED3");
 
-
         final ExplorerNode system = explorerNodeService.getRoot();
         final DocRef root = system.getDocRef();
         final DocRef folder1 = new DocRef("Folder", UUID.randomUUID().toString(), "Folder 1");

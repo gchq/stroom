@@ -161,7 +161,7 @@ public class MetaDaoImpl implements MetaDao {
     static final MetaProcessor META_PROCESSOR_P = META_PROCESSOR.as("p");
 
     // The stream attribute fields, each held in its own column of meta.
-    private static final Map<QueryField, Field<Long>> ATTRIBUTE_COLUMNS = Map.of(
+    static final Map<QueryField, Field<Long>> ATTRIBUTE_COLUMNS = Map.of(
             MetaFields.REC_READ, META_M.REC_READ,
             MetaFields.REC_WRITE, META_M.REC_WRITE,
             MetaFields.REC_INFO, META_M.REC_INFO,
@@ -1202,16 +1202,15 @@ public class MetaDaoImpl implements MetaDao {
 
         final Collection<Condition> conditions = createCondition(criteria);
 
-        final Object result = JooqUtil.contextResult(metaDbConnProvider, context ->
-                                                                context
-                                                .selectCount()
-                                                .from(META_M)
-                                                .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
-                                                .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
-                                                .leftOuterJoin(META_PROCESSOR_P)
-                                                .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
-                                .where(conditions)
-                                .fetchOne())
+        final Object result = JooqUtil.contextResult(metaDbConnProvider, context -> context
+                        .selectCount()
+                        .from(META_M)
+                        .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                        .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                        .leftOuterJoin(META_PROCESSOR_P)
+                        .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
+                        .where(conditions)
+                        .fetchOne())
                 .get(0);
 
         return (Integer) result;
@@ -1385,27 +1384,27 @@ public class MetaDaoImpl implements MetaDao {
                             // Each meta joins to at most one row of every other table,
                             // so the results are unique.
                             //noinspection VariableTypeCanBeExplicit // 13 generic types justifies var
-                            final var select =                                             context
-                                                    .select(
-                                                            META_M.ID,
-                                                            META_FEED_F.NAME,
-                                                            META_TYPE_T.NAME,
-                                                            META_PROCESSOR_P.PROCESSOR_UUID,
-                                                            META_PROCESSOR_P.PIPELINE_UUID,
-                                                            META_M.PARENT_ID,
-                                                            META_M.STATUS,
-                                                            META_M.STATUS_TIME,
-                                                            META_M.CREATE_TIME,
-                                                            META_M.EFFECTIVE_TIME,
-                                                            META_M.PROCESSOR_FILTER_ID,
-                                                            META_M.PROCESSOR_TASK_ID,
-                                                            META_M.IS_READ_ONLY
-                                                    )
-                                                    .from(META_M)
-                                                    .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
-                                                    .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
-                                                    .leftOuterJoin(META_PROCESSOR_P)
-                                                    .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
+                            final var select = context
+                                    .select(
+                                            META_M.ID,
+                                            META_FEED_F.NAME,
+                                            META_TYPE_T.NAME,
+                                            META_PROCESSOR_P.PROCESSOR_UUID,
+                                            META_PROCESSOR_P.PIPELINE_UUID,
+                                            META_M.PARENT_ID,
+                                            META_M.STATUS,
+                                            META_M.STATUS_TIME,
+                                            META_M.CREATE_TIME,
+                                            META_M.EFFECTIVE_TIME,
+                                            META_M.PROCESSOR_FILTER_ID,
+                                            META_M.PROCESSOR_TASK_ID,
+                                            META_M.IS_READ_ONLY
+                                    )
+                                    .from(META_M)
+                                    .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                                    .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                                    .leftOuterJoin(META_PROCESSOR_P)
+                                    .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
                                     .where(conditions)
                                     .orderBy(orderFields)
                                     .limit(offset, numberOfRows);
@@ -1417,7 +1416,6 @@ public class MetaDaoImpl implements MetaDao {
                 .map(RECORD_TO_META_MAPPER::apply);
     }
 
-
     @Override
     public ResultPage<Meta> findReprocess(final FindMetaCriteria criteria) {
         final PageRequest pageRequest = criteria.getPageRequest();
@@ -1425,7 +1423,6 @@ public class MetaDaoImpl implements MetaDao {
 
         final int offset = JooqUtil.getOffset(pageRequest);
         final int numberOfRows = JooqUtil.getLimit(pageRequest, true, FIND_RECORD_LIMIT);
-
 
         final List<Meta> list = findReprocess(conditions, offset, numberOfRows);
         if (list.size() >= FIND_RECORD_LIMIT) {
@@ -1438,40 +1435,39 @@ public class MetaDaoImpl implements MetaDao {
     private List<Meta> findReprocess(final Collection<Condition> conditions,
                                      final int offset,
                                      final int numberOfRows) {
-        return JooqUtil.contextResult(metaDbConnProvider, context ->
-                                                                (context
-                                                // The `group by parent.id` below gives one row per parent.
-                                                .select(
-                                                        parent.ID,
-                                                        PARENT_FEED.NAME,
-                                                        PARENT_TYPE.NAME,
-                                                        PARENT_PROCESSOR.PROCESSOR_UUID,
-                                                        PARENT_PROCESSOR.PIPELINE_UUID,
-                                                        parent.PARENT_ID,
-                                                        parent.STATUS,
-                                                        parent.STATUS_TIME,
-                                                        parent.CREATE_TIME,
-                                                        parent.EFFECTIVE_TIME,
-                                                        parent.PROCESSOR_FILTER_ID,
-                                                        parent.PROCESSOR_TASK_ID,
-                                                        parent.IS_READ_ONLY
-                                                )
-                                                .from(META_M)
-                                                .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
-                                                .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
-                                                .leftOuterJoin(META_PROCESSOR_P).on(META_M.PROCESSOR_ID.eq(
-                                                        META_PROCESSOR_P.ID))
-                                                .leftOuterJoin(parent).on(META_M.PARENT_ID.eq(parent.ID))
-                                                .leftOuterJoin(PARENT_FEED).on(parent.FEED_ID.eq(PARENT_FEED.ID))
-                                                .leftOuterJoin(PARENT_TYPE).on(parent.TYPE_ID.eq(PARENT_TYPE.ID))
-                                                .leftOuterJoin(PARENT_PROCESSOR).on(parent.PROCESSOR_ID
-                                                        .eq(PARENT_PROCESSOR.ID)))
-                                .where(conditions)
-                                .and(parent.ID.isNotNull())
-                                .groupBy(parent.ID)
-                                .orderBy(parent.ID)
-                                .limit(offset, numberOfRows)
-                                .fetch())
+        return JooqUtil.contextResult(metaDbConnProvider, context -> context
+                        // The `group by parent.id` below gives one row per parent.
+                        .select(
+                                parent.ID,
+                                PARENT_FEED.NAME,
+                                PARENT_TYPE.NAME,
+                                PARENT_PROCESSOR.PROCESSOR_UUID,
+                                PARENT_PROCESSOR.PIPELINE_UUID,
+                                parent.PARENT_ID,
+                                parent.STATUS,
+                                parent.STATUS_TIME,
+                                parent.CREATE_TIME,
+                                parent.EFFECTIVE_TIME,
+                                parent.PROCESSOR_FILTER_ID,
+                                parent.PROCESSOR_TASK_ID,
+                                parent.IS_READ_ONLY
+                        )
+                        .from(META_M)
+                        .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                        .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                        .leftOuterJoin(META_PROCESSOR_P).on(META_M.PROCESSOR_ID.eq(
+                                META_PROCESSOR_P.ID))
+                        .leftOuterJoin(parent).on(META_M.PARENT_ID.eq(parent.ID))
+                        .leftOuterJoin(PARENT_FEED).on(parent.FEED_ID.eq(PARENT_FEED.ID))
+                        .leftOuterJoin(PARENT_TYPE).on(parent.TYPE_ID.eq(PARENT_TYPE.ID))
+                        .leftOuterJoin(PARENT_PROCESSOR).on(parent.PROCESSOR_ID
+                                .eq(PARENT_PROCESSOR.ID))
+                        .where(conditions)
+                        .and(parent.ID.isNotNull())
+                        .groupBy(parent.ID)
+                        .orderBy(parent.ID)
+                        .limit(offset, numberOfRows)
+                        .fetch())
                 .map(RECORD_TO_PARENT_META_MAPPER::apply);
     }
 
@@ -1489,39 +1485,38 @@ public class MetaDaoImpl implements MetaDao {
     private SelectionSummary getSelectionSummary(final Collection<Condition> conditions,
                                                  final int offset,
                                                  final int numberOfRows) {
-        return JooqUtil.contextResult(metaDbConnProvider, context ->
-                                                                context
-                                                .select(
-                                                        // The counts below need to be distinct as many
-                                                        // metas share a feed, type, processor and status,
-                                                        // but each meta appears once.
-                                                        DSL.count(),
-                                                        DSL.countDistinct(META_FEED_F.NAME),
-                                                        DSL.groupConcatDistinct(META_FEED_F.NAME)
-                                                                .separator(GROUP_CONCAT_DELIMITER),
-                                                        DSL.countDistinct(META_TYPE_T.NAME),
-                                                        DSL.groupConcatDistinct(META_TYPE_T.NAME)
-                                                                .separator(GROUP_CONCAT_DELIMITER),
-                                                        DSL.countDistinct(META_PROCESSOR_P.PROCESSOR_UUID),
-                                                        DSL.countDistinct(META_PROCESSOR_P.PIPELINE_UUID),
-                                                        DSL.countDistinct(META_M.STATUS),
-                                                        DSL.groupConcatDistinct(META_M.STATUS)
-                                                                .separator(GROUP_CONCAT_DELIMITER),
-                                                        DSL.min(META_M.CREATE_TIME),
-                                                        DSL.max(META_M.CREATE_TIME),
-                                                        DSL.sum(DSL.if_(
-                                                                META_M.IS_READ_ONLY.eq(true),
-                                                                1,
-                                                                0))
-                                                )
-                                                .from(META_M)
-                                                .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
-                                                .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
-                                                .leftOuterJoin(META_PROCESSOR_P)
-                                                .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
-                                .where(conditions)
-                                .limit(offset, numberOfRows)
-                                .fetchOptional())
+        return JooqUtil.contextResult(metaDbConnProvider, context -> context
+                        .select(
+                                // The counts below need to be distinct as many
+                                // metas share a feed, type, processor and status,
+                                // but each meta appears once.
+                                DSL.count(),
+                                DSL.countDistinct(META_FEED_F.NAME),
+                                DSL.groupConcatDistinct(META_FEED_F.NAME)
+                                        .separator(GROUP_CONCAT_DELIMITER),
+                                DSL.countDistinct(META_TYPE_T.NAME),
+                                DSL.groupConcatDistinct(META_TYPE_T.NAME)
+                                        .separator(GROUP_CONCAT_DELIMITER),
+                                DSL.countDistinct(META_PROCESSOR_P.PROCESSOR_UUID),
+                                DSL.countDistinct(META_PROCESSOR_P.PIPELINE_UUID),
+                                DSL.countDistinct(META_M.STATUS),
+                                DSL.groupConcatDistinct(META_M.STATUS)
+                                        .separator(GROUP_CONCAT_DELIMITER),
+                                DSL.min(META_M.CREATE_TIME),
+                                DSL.max(META_M.CREATE_TIME),
+                                DSL.sum(DSL.if_(
+                                        META_M.IS_READ_ONLY.eq(true),
+                                        1,
+                                        0))
+                        )
+                        .from(META_M)
+                        .straightJoin(META_FEED_F).on(META_M.FEED_ID.eq(META_FEED_F.ID))
+                        .straightJoin(META_TYPE_T).on(META_M.TYPE_ID.eq(META_TYPE_T.ID))
+                        .leftOuterJoin(META_PROCESSOR_P)
+                        .on(META_M.PROCESSOR_ID.eq(META_PROCESSOR_P.ID))
+                        .where(conditions)
+                        .limit(offset, numberOfRows)
+                        .fetchOptional())
                 .map(record -> {
                     final Set<String> distinctFeeds = splitGroupConcat(record.get(2, String.class));
                     final Set<String> distinctTypes = splitGroupConcat(record.get(4, String.class));
@@ -1572,7 +1567,6 @@ public class MetaDaoImpl implements MetaDao {
     public SelectionSummary getReprocessSelectionSummary(final FindMetaCriteria criteria) {
         final PageRequest pageRequest = criteria.getPageRequest();
         final Collection<Condition> conditions = createCondition(criteria);
-
 
         final int offset = JooqUtil.getOffset(pageRequest);
         final int numberOfRows = JooqUtil.getLimit(pageRequest, false);
@@ -1637,7 +1631,7 @@ public class MetaDaoImpl implements MetaDao {
                                     Integer,
                                     String,
                                     Long,
-                                    Long>> sql =                                             baseQuery
+                                    Long>> sql = baseQuery
                                     .where(conditions)
                                     .and(parent.ID.isNotNull())
                                     .and(parent.STATUS.notEqual(STATUS_ID_DELETED))
