@@ -25,20 +25,15 @@ import java.util.Collection;
 class PhysicalDeleteImpl implements PhysicalDelete {
 
     private final MetaDao metaDao;
-    private final MetaValueDao metaValueDao;
 
     @Inject
-    PhysicalDeleteImpl(final MetaDao metaDao, final MetaValueDao metaValueDao) {
+    PhysicalDeleteImpl(final MetaDao metaDao) {
         this.metaDao = metaDao;
-        this.metaValueDao = metaValueDao;
     }
 
     @Override
     public void cleanup(final Collection<Long> metaIds) {
-        // Delete meta attributes.
-        metaValueDao.delete(metaIds);
-
-        // Delete meta data.
+        // The stream attributes are columns of meta, so go with it.
         metaDao.delete(metaIds);
     }
 }

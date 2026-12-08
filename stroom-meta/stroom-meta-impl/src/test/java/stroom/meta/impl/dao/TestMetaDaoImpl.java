@@ -1217,6 +1217,24 @@ class TestMetaDaoImpl {
     }
 
     @Test
+    void testFind_attributeBetween() {
+        final FindMetaCriteria criteria = new FindMetaCriteria(ExpressionOperator.builder()
+                .addTerm(MetaFields.REC_READ.getFldName(), Condition.BETWEEN, "2000,4000")
+                .build());
+
+        final List<Long> ids = metaDao.find(criteria)
+                .getValues()
+                .stream()
+                .map(Meta::getId)
+                .toList();
+        final Map<Long, Map<String, String>> attributes = metaDao.getAttributes(ids);
+
+        assertThat(ids)
+                .extracting(id -> attributes.get(id).get(MetaFields.REC_READ.getFldName()))
+                .containsExactlyInAnyOrder("2000", "3000", "4000");
+    }
+
+    @Test
     void testFind_sortedByAttribute() {
         final FindMetaCriteria criteria = new FindMetaCriteria(ExpressionOperator.builder()
                 .addTextTerm(MetaFields.FEED, Condition.EQUALS, TEST2_FEED_NAME)

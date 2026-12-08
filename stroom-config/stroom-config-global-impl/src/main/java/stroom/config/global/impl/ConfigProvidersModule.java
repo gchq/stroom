@@ -477,15 +477,6 @@ public class ConfigProvidersModule extends AbstractModule {
     @Generated("stroom.config.global.impl.GenerateConfigProvidersModule")
     @Provides
     @SuppressWarnings("unused")
-    stroom.meta.impl.MetaValueConfig getMetaValueConfig(
-            final ConfigMapper configMapper) {
-        return configMapper.getConfigObject(
-                stroom.meta.impl.MetaValueConfig.class);
-    }
-
-    @Generated("stroom.config.global.impl.GenerateConfigProvidersModule")
-    @Provides
-    @SuppressWarnings("unused")
     stroom.node.impl.HeapHistogramConfig getHeapHistogramConfig(
             final ConfigMapper configMapper) {
         return configMapper.getConfigObject(

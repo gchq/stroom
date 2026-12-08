@@ -22,8 +22,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/// Tests `V08_00_00_005__meta_attribute_cols.sql`, which adds the stream attribute columns to `meta` and copies the
-/// values held in `meta_val` into them.
+/// Tests `V08_00_00_005__meta_attribute_cols.sql`, which adds the stream attribute columns to `meta`, copies the
+/// values held in `meta_val` into them, then drops `meta_val` and `meta_key`.
 class TestV08_00_00_005 extends AbstractMetaMigrationTest {
 
     private static final List<String> ATTRIBUTE_COLUMNS = List.of(
@@ -162,6 +162,16 @@ class TestV08_00_00_005 extends AbstractMetaMigrationTest {
                 .containsExactlyElementsOf(ATTRIBUTE_COLUMNS.stream()
                         .map(column -> column + " bigint YES")
                         .toList());
+    }
+
+    @Test
+    void testOldTablesAreDropped() {
+        assertThat(getSingleValue("""
+                        select count(*)
+                        from information_schema.tables
+                        where table_schema = database()
+                        and table_name in ('meta_val', 'meta_key')""",
+                int.class)).isZero();
     }
 
     @Test

@@ -75,7 +75,6 @@ public class TestAppConfigValidator extends AbstractCoreIntegrationTest {
                 null,
                 null,
                 null,
-                null,
                 types,
                 rawTypes,
                 dataFormats,

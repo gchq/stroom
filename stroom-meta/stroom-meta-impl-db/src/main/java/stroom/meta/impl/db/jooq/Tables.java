@@ -6,11 +6,9 @@ package stroom.meta.impl.db.jooq;
 
 import stroom.meta.impl.db.jooq.tables.Meta;
 import stroom.meta.impl.db.jooq.tables.MetaFeed;
-import stroom.meta.impl.db.jooq.tables.MetaKey;
 import stroom.meta.impl.db.jooq.tables.MetaProcessor;
 import stroom.meta.impl.db.jooq.tables.MetaRetentionTracker;
 import stroom.meta.impl.db.jooq.tables.MetaType;
-import stroom.meta.impl.db.jooq.tables.MetaVal;
 
 
 /**
@@ -30,11 +28,6 @@ public class Tables {
     public static final MetaFeed META_FEED = MetaFeed.META_FEED;
 
     /**
-     * The table <code>stroom.meta_key</code>.
-     */
-    public static final MetaKey META_KEY = MetaKey.META_KEY;
-
-    /**
      * The table <code>stroom.meta_processor</code>.
      */
     public static final MetaProcessor META_PROCESSOR = MetaProcessor.META_PROCESSOR;
@@ -48,9 +41,4 @@ public class Tables {
      * The table <code>stroom.meta_type</code>.
      */
     public static final MetaType META_TYPE = MetaType.META_TYPE;
-
-    /**
-     * The table <code>stroom.meta_val</code>.
-     */
-    public static final MetaVal META_VAL = MetaVal.META_VAL;
 }

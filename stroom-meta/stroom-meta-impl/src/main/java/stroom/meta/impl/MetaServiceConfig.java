@@ -55,7 +55,6 @@ public class MetaServiceConfig extends AbstractConfig implements IsStroomConfig,
     private static final int DEFAULT_META_STATUS_UPDATE_BATCH_SIZE = 0;
 
     private final MetaServiceDbConfig dbConfig;
-    private final MetaValueConfig metaValueConfig;
     private final CacheConfig metaFeedCache;
     private final CacheConfig metaProcessorCache;
     private final CacheConfig metaTypeCache;
@@ -66,7 +65,6 @@ public class MetaServiceConfig extends AbstractConfig implements IsStroomConfig,
 
     public MetaServiceConfig() {
         dbConfig = new MetaServiceDbConfig();
-        metaValueConfig = new MetaValueConfig();
         metaFeedCache = CacheConfig.builder()
                 .maximumSize(1000L)
                 .expireAfterAccess(StroomDuration.ofMinutes(10))
@@ -90,7 +88,6 @@ public class MetaServiceConfig extends AbstractConfig implements IsStroomConfig,
     @SuppressWarnings("unused")
     @JsonCreator
     public MetaServiceConfig(@JsonProperty("db") final MetaServiceDbConfig dbConfig,
-                             @JsonProperty("metaValue") final MetaValueConfig metaValueConfig,
                              @JsonProperty("metaFeedCache") final CacheConfig metaFeedCache,
                              @JsonProperty("metaProcessorCache") final CacheConfig metaProcessorCache,
                              @JsonProperty("metaTypeCache") final CacheConfig metaTypeCache,
@@ -99,7 +96,6 @@ public class MetaServiceConfig extends AbstractConfig implements IsStroomConfig,
                              @JsonProperty("dataFormats") final Set<String> dataFormats,
                              @JsonProperty("metaStatusUpdateBatchSize") final Integer metaStatusUpdateBatchSize) {
         this.dbConfig = dbConfig;
-        this.metaValueConfig = metaValueConfig;
         this.metaFeedCache = metaFeedCache;
         this.metaProcessorCache = metaProcessorCache;
         this.metaTypeCache = metaTypeCache;
@@ -114,11 +110,6 @@ public class MetaServiceConfig extends AbstractConfig implements IsStroomConfig,
     @JsonProperty("db")
     public MetaServiceDbConfig getDbConfig() {
         return dbConfig;
-    }
-
-    @JsonProperty("metaValue")
-    public MetaValueConfig getMetaValueConfig() {
-        return metaValueConfig;
     }
 
     public CacheConfig getMetaFeedCache() {
@@ -210,25 +201,11 @@ public class MetaServiceConfig extends AbstractConfig implements IsStroomConfig,
         return metaStatusUpdateBatchSize;
     }
 
-    public MetaServiceConfig withMetaValueConfig(final MetaValueConfig metaValueConfig) {
-        return new MetaServiceConfig(
-                dbConfig,
-                metaValueConfig,
-                metaFeedCache,
-                metaProcessorCache,
-                metaTypeCache,
-                metaTypes,
-                rawMetaTypes,
-                dataFormats,
-                metaStatusUpdateBatchSize);
-    }
-
     public MetaServiceConfig withMetaStatusUpdateBatchSize(
             final int metaStatusUpdateBatchSize) {
 
         return new MetaServiceConfig(
                 dbConfig,
-                metaValueConfig,
                 metaFeedCache,
                 metaProcessorCache,
                 metaTypeCache,
@@ -242,7 +219,6 @@ public class MetaServiceConfig extends AbstractConfig implements IsStroomConfig,
     public String toString() {
         return "MetaServiceConfig{" +
                "dbConfig=" + dbConfig +
-               ", metaValueConfig=" + metaValueConfig +
                ", metaFeedCache=" + metaFeedCache +
                ", metaProcessorCache=" + metaProcessorCache +
                ", metaTypeCache=" + metaTypeCache +

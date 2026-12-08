@@ -18,8 +18,8 @@
 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0;
 
 --
--- The stream attributes held as one meta_val row per stream and meta_key become columns on meta. Each step can be
--- run again, so an upgrade that fails part way through can be restarted.
+-- The stream attributes held as one meta_val row per stream and meta_key become columns on meta, then meta_val and
+-- meta_key are dropped. Each step can be run again, so an upgrade that fails part way through can be restarted.
 --
 
 DROP PROCEDURE IF EXISTS meta_attribute_cols_add_columns;
@@ -146,6 +146,10 @@ DELIMITER ;
 CALL meta_attribute_cols_add_columns();
 
 CALL meta_attribute_cols_copy_values(10000);
+
+-- Nothing uses these now that the values are on meta. Neither has foreign keys.
+DROP TABLE IF EXISTS meta_val;
+DROP TABLE IF EXISTS meta_key;
 
 DROP PROCEDURE IF EXISTS meta_attribute_cols_add_columns;
 DROP PROCEDURE IF EXISTS meta_attribute_cols_copy_values;
