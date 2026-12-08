@@ -98,8 +98,10 @@ import java.util.regex.Pattern;
 ///   worth a look row by row ([CatalogueSummary]: every medium and low one is, as far as the rows listed go, and
 ///   every one amended since the set was shown); every row in the source notes' "Event types" table, which the
 ///   summary and the form refer to. A confirmation, given only in its form (decided 2026-11-18): amendments come
-///   back for the agent to propose (`op: change`), and the set is put to the user again. A client that can't show
-///   forms confirms through `needs_review` and its `review_id`.
+///   back for the agent to propose (`op: change`), and the set is put to the user again. A set with timeline roles
+///   the agent proposed is confirmed only once those are answered too, in a form of their own after the set's,
+///   their table shown first (decided by the user 2026-12-08). A client that can't show forms confirms through
+///   `needs_review` and its `review_id`.
 /// * **explain**: what the user asked about while confirming (decided by the user 2026-11-20: they may ask for
 ///   examples or clarification on any item presented): an event type by TypeId, or a group of the summary by its
 ///   action element, each its meaning, how it is recognised, how it is translated, its records and a few of them as
