@@ -72,6 +72,8 @@ public final class Pairs {
     /// The styles of key=value pairs joined by `&` or `|` with no white space (a query string, `q=a+b&page=2`),
     /// each value read to the next of them or white space, by the separator.
     public static final Map<Character, String> JOINED = Map.of('&', "ampersands", '|', "pipes");
+    /// The mark between a key and the time it is given, in a `pairs` entry's keys: `uid#2`.
+    public static final char OCCURRENCE = '#';
     /// The transform reading a value of pairs joined by `&` as a form or query string encodes it: `%XX` as its byte,
     /// `+` as a space (decided by the user 2026-12-03: the draft gives each such pair's entries it by default).
     public static final String URL_DECODE = "url_decode";
@@ -88,9 +90,9 @@ public final class Pairs {
     /// `listed`, `spaced_equals`, `semicolons`, `commas`, `tabs`, `ampersands`, `pipes`.
     public static final List<String> STYLES;
 
-    // A value's end where it is written with spaces: a separator, a bracket, a quote, a spaced dash or colon before
-    // a key, a comma before a key, or the next key.
-    private static final String SPACED_END = "(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*" + WORDS + "(?: = |=|: )|\\s+-\\s+"
+    /// A value's end where it is written with spaces: a separator, a bracket, a quote, a spaced dash or colon before
+    /// a key, a comma before a key, or the next key.
+    public static final String SPACED_END = "(?:\\s*[;|\\[\\](){}<>\"]|\\s*,\\s*" + WORDS + "(?: = |=|: )|\\s+-\\s+"
                                              + "(?:\\[|" + WORDS + "(?: = |: ))|\\s+:\\s|\\s+" + NEXT_KEY + "|\\s*$)";
     // An unquoted value's characters and its end: white space, a separator, a quote, or a closing bracket followed
     // by one of those, another closing bracket or the end.
@@ -105,6 +107,8 @@ public final class Pairs {
     private static final Pattern SPECIAL = Pattern.compile("([\\\\^$.|?*+()\\[\\]{}])");
     private static final Pattern ESCAPED = Pattern.compile("\\\\([\\\\^$.|?*+()\\[\\]{}])");
     private static final Pattern NOT_URL_ENCODED_PATTERN = Pattern.compile(NOT_URL_ENCODED);
+    // A time a key is given, after its #: 1 or more.
+    private static final Pattern TIME = Pattern.compile("[1-9][0-9]{0,5}");
 
     static {
         final Map<String, String> starts = new LinkedHashMap<>();
@@ -201,6 +205,34 @@ public final class Pairs {
         }
         final String earlier = beforeCapture(pair);
         return (earlier + BETWEEN).repeat(occurrence - 1) + pair;
+    }
+
+    /// @param written A key as a `pairs` entry lists it: the key as the text writes it, or `key#n` for the value it
+    ///                is given the nth time (decided by the user 2026-12-08: `uid#2`).
+    /// @return The key and the time; null where it isn't one: blank, or holding a `#` that isn't before a time of
+    /// 1 or more (no key holds a `#`: [#KEY] can't read one, nor can [PairMap]).
+    public static PairKey pairKey(final String written) {
+        if (written == null || written.isBlank()) {
+            return null;
+        }
+        final int mark = written.indexOf(OCCURRENCE);
+        if (mark < 0) {
+            return new PairKey(written, 1);
+        }
+        final String time = written.substring(mark + 1);
+        if (mark == 0 || !TIME.matcher(time).matches()) {
+            return null;
+        }
+        return new PairKey(written.substring(0, mark), Integer.parseInt(time));
+    }
+
+    /// @param key        A key, as the text writes it.
+    /// @param occurrence Which time it is given, from 1.
+    /// @return It as a `pairs` entry lists it: the key, or `key#n` for a later time.
+    public static String writtenKey(final String key, final int occurrence) {
+        return occurrence <= 1
+                ? key
+                : key + OCCURRENCE + occurrence;
     }
 
     /// @param key        A key, as the text writes it.
@@ -357,6 +389,22 @@ public final class Pairs {
     /// @param occurrence Which time, 2 or more.
     public record Occurrence(String style, String key, int occurrence) {
 
+    }
+
+
+    // --------------------------------------------------------------------------------
+
+
+    /// A key of a `pairs` entry and the time it is read.
+    ///
+    /// @param key        The key, as the text writes it.
+    /// @param occurrence Which time it is given, from 1.
+    public record PairKey(String key, int occurrence) {
+
+        /// @return It as a `pairs` entry lists it ([Pairs#writtenKey(String, int)]).
+        public String written() {
+            return writtenKey(key, occurrence);
+        }
     }
 
 
