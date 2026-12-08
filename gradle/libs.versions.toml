@@ -190,7 +190,7 @@ poi = { module = "org.apache.poi:poi", version.ref = "poi" }
 poi-ooxml = { module = "org.apache.poi:poi-ooxml", version.ref = "poi" }
 quartz = { module = "org.quartz-scheduler:quartz", version = "2.5.2" }
 restygwt = { module = "org.fusesource.restygwt:restygwt", version = "2.2.7" }
-saxon-he = { module = "net.sf.saxon:Saxon-HE", version = "9.9.1-8" }
+saxon-he = { module = "net.sf.saxon:Saxon-HE", version = "13.1" }
 simple-java-mail = { module = "org.simplejavamail:simple-java-mail", version.ref = "simple-java-mail" }
 simple-java-mail-batch-module = { module = "org.simplejavamail:batch-module", version.ref = "simple-java-mail" }
 slf4j-api = { module = "org.slf4j:slf4j-api" } # version controlled by dropwizard-dependencies
