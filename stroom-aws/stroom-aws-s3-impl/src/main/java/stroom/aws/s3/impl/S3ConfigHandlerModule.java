@@ -30,6 +30,7 @@ public class S3ConfigHandlerModule extends AbstractModule {
                 .bindHandlers(S3ConfigDoc.TYPE, S3ConfigStoreImpl.class);
 
         RestResourcesBinder.create(binder())
-                .bind(S3ConfigResourceImpl.class);
+                .bind(S3ConfigResourceImpl.class)
+                .bind(AwsResourceImpl.class);
     }
 }

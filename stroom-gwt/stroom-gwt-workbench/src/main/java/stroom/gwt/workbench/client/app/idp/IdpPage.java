@@ -18,7 +18,6 @@ package stroom.gwt.workbench.client.app.idp;
 
 import stroom.gwt.workbench.client.app.screen.ScreenHarness;
 import stroom.gwt.workbench.framework.client.play.Play;
-import stroom.security.identity.client.component.LoginController;
 import stroom.widget.text.client.Html;
 
 import com.google.gwt.core.client.JavaScriptObject;
@@ -78,18 +77,8 @@ public final class IdpPage {
         });
     }
 
-    /// Stroom's check of a post sign in redirect, `LoginController.isSameOrigin` (private).
-    ///
-    /// @param page A sign in page.
-    /// @param uri       The `redirect_uri`, or null.
-    /// @return Whether Stroom would navigate to it after signing in.
-    public static native boolean isSameOrigin(LoginController page, String uri) /*-{
-        var p = page;
-        return p.@stroom.security.identity.client.component.LoginController::isSameOrigin(Ljava/lang/String;)(uri);
-    }-*/;
-
-    /// @return The story page's origin, e.g. `http://localhost:6008`, as `LoginController.isSameOrigin`
-    /// builds it (`Window.Location.getProtocol() + "//" + Window.Location.getHost()`).
+    /// @return The story page's origin, e.g. `http://localhost:6008`, as `RedirectUrlUtil.isSameOrigin`
+    /// reads it (`$wnd.location.origin`).
     public static native String origin() /*-{
         return $wnd.location.protocol + "//" + $wnd.location.host;
     }-*/;

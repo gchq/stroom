@@ -30,6 +30,7 @@ import stroom.security.api.UserGroupsService;
 import stroom.security.api.UserService;
 import stroom.security.mock.MockSecurityContext;
 import stroom.test.common.util.db.DbTestModule;
+import stroom.util.entityevent.EntityEventBus;
 import stroom.util.io.HomeDirProvider;
 import stroom.util.io.TempDirProvider;
 
@@ -62,6 +63,7 @@ public class TestModule extends AbstractModule {
         bind(UserGroupsService.class).to(MockUserGroupsService.class);
         // Only needed by KeyStoreFileCredentialsBootstrap, which these tests don't run
         bind(UserService.class).toInstance(Mockito.mock(UserService.class));
+        bind(EntityEventBus.class).toInstance(EntityEventBus.NO_OP_EVENT_BUS);
 
         try {
             final Path path = Files.createTempDirectory("stroom");

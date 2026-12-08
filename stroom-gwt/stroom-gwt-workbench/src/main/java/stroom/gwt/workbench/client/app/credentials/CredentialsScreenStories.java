@@ -16,6 +16,7 @@
 
 package stroom.gwt.workbench.client.app.credentials;
 
+import stroom.gwt.workbench.client.app.editors.AwsIdentityPlays;
 import stroom.gwt.workbench.client.app.gin.security.SecurityScreenGinjector;
 import stroom.gwt.workbench.client.app.rest.JsonValues;
 import stroom.gwt.workbench.client.app.rest.RequestMatcher;
@@ -375,6 +376,29 @@ public final class CredentialsScreenStories {
                                             {"credential": {"name": "Athena Key"},
                                              "secret": {"type": "awsKey", "accessKeyId": "AKIAEXAMPLE",
                                                "secretAccessKey": "secret123"}}""")
+                                    // A long-term key has no session token
+                                    .withBody("no session token",
+                                            body -> !AwsIdentityPlays.hasValue(body, "sessionToken"))
+                                    .toSpyMatcher()));
+                    SecurityPlays.expectNoProblems(play);
+                })
+                // Temporary AWS credentials: the session token is stored with the key
+                .story("AwsKeySessionToken", CredentialsScreenStories::render)
+                .withPlay(play -> {
+                    play.findByText("My Creds");
+                    final Play dialog = openNewCredentials(play);
+                    play.type(dialog.getByLabelText("Name"), "Athena Session");
+                    chooseType(play, dialog, "AWS Access Key");
+                    play.type(dialog.findByLabelText("Access Key ID"), "ASIAEXAMPLE");
+                    play.type(dialog.getByLabelText("Secret Access Key"), "secret123");
+                    play.type(dialog.getByLabelText("Session Token"), " token456 ");
+                    play.click(dialog.getByRole("button", StroomDom.button("OK")));
+                    play.waitFor(() -> play.expect(play.spy(ScreenHarness.REQUEST_SPY)).toHaveBeenCalledWith(
+                            RequestMatcher.post("/credentials/store")
+                                    .withJsonBodyContaining("""
+                                            {"credential": {"name": "Athena Session"},
+                                             "secret": {"type": "awsKey", "accessKeyId": "ASIAEXAMPLE",
+                                               "secretAccessKey": "secret123", "sessionToken": "token456"}}""")
                                     .toSpyMatcher()));
                     SecurityPlays.expectNoProblems(play);
                 })

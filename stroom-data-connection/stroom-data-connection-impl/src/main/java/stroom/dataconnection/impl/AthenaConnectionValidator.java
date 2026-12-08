@@ -32,10 +32,10 @@ import java.util.regex.Pattern;
 ///   `allowedAthenaWorkGroups` patterns, as the workgroup carries the data scan limit.
 /// - An output location, which every query writes its full result to, must match one of the
 ///   `allowedAthenaOutputLocations` patterns. With none, documents may not set one.
-/// - A document must name a credential unless `allowDefaultAwsCredentials` lets it use Stroom's
-///   own AWS identity, which any document creator could otherwise use.
 ///
-/// It is used when a document is saved, when its connection is tested and before each query.
+/// It is used when a document is saved, when its connection is tested and before each query. The
+/// AWS identity is not checked here, as identity problems never stop a document being saved. The
+/// `aws` configuration is checked when a query or connection test resolves the identity.
 public final class AthenaConnectionValidator {
 
     // Such as 'eu-west-2', 'us-gov-west-1' or 'cn-north-1'.
@@ -81,11 +81,6 @@ public final class AthenaConnectionValidator {
                              + "dataConnection.allowedAthenaOutputLocations property. Leave it empty to use the "
                              + "workgroup's, or ask an administrator to allow it.");
             }
-        }
-
-        if (NullSafe.isBlankString(settings.getCredentialName()) && !config.isAllowDefaultAwsCredentials()) {
-            problems.add("Choose a credential holding an AWS access key. Stroom's own AWS identity can only be "
-                         + "used if an administrator turns on dataConnection.allowDefaultAwsCredentials.");
         }
         return problems;
     }

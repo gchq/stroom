@@ -1,9 +1,9 @@
 <!DOCTYPE ui:UiBinder SYSTEM "http://dl.google.com/gwt/DTD/xhtml.ent">
 <ui:UiBinder xmlns:ui="urn:ui:com.google.gwt.uibinder"
              xmlns:g="urn:import:com.google.gwt.user.client.ui"
-             xmlns:l="urn:import:stroom.widget.selection.client"
              xmlns:v="urn:import:stroom.widget.valuespinner.client"
-             xmlns:form="urn:import:stroom.widget.form.client">
+             xmlns:form="urn:import:stroom.widget.form.client"
+             xmlns:aws="urn:import:stroom.aws.common.client.component">
     <!-- An Amazon Athena Data Connection's settings, a section of its Settings tab -->
     <g:FlowPanel styleName="data-connection-settings__section">
         <form:FormGroup identity="dataConnectionRegion"
@@ -31,12 +31,7 @@
                         helpText="The S3 URI query results are written to, e.g. s3://my-bucket/athena/. Leave empty to use the workgroup's. It must match one of the patterns an administrator has allowed in the dataConnection.allowedAthenaOutputLocations property.">
             <form:TextBox ui:field="outputLocation" addStyleNames="text-field--wide"/>
         </form:FormGroup>
-        <form:FormGroup identity="dataConnectionAthenaCredential"
-                        label="Credential"
-                        helpText="The AWS access key credential to query with. You need Use permission on it, as does anyone who queries this data source. With none, Stroom's own AWS identity is used, if an administrator has turned on dataConnection.allowDefaultAwsCredentials. Use an identity that can only read the tables Stroom should query.">
-            <form:DescriptionHTML ui:field="credentialNote"/>
-            <l:SelectionBox ui:field="credential" addStyleNames="text-field--wide"/>
-        </form:FormGroup>
+        <aws:AwsIdentityForm ui:field="identity"/>
         <form:FormGroup identity="dataConnectionResultReuseMinutes"
                         label="Result Reuse (minutes)"
                         helpText="How old a result of the same query may be and still be reused instead of running the query again. Athena bills every run, so this saves cost when a dashboard is refreshed. 0 never reuses a result. Default: 0">

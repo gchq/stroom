@@ -21,6 +21,7 @@ import stroom.ai.impl.AiConfig;
 import stroom.ai.shared.AskStroomAiConfig;
 import stroom.analytics.impl.AnalyticsConfig;
 import stroom.annotation.impl.AnnotationConfig;
+import stroom.aws.common.AwsConfig;
 import stroom.aws.s3.impl.S3Config;
 import stroom.bytebuffer.ByteBufferPoolConfig;
 import stroom.cluster.api.ClusterConfig;
@@ -97,6 +98,7 @@ public class AppConfig extends AbstractConfig implements IsStroomConfig {
     public static final String PROP_NAME_CONTENT_INDEX = "contentIndex";
     public static final String PROP_NAME_CONTENT_STORE = "contentStore";
     public static final String PROP_NAME_AUTHENTICATION = "authentication";
+    public static final String PROP_NAME_AWS = "aws";
     public static final String PROP_NAME_AUTO_CONTENT_CREATION = "autoContentCreation";
     public static final String PROP_NAME_BENCHMARK = "benchmark";
     public static final String PROP_NAME_BYTE_BUFFER_POOL = "byteBufferPool";
@@ -169,6 +171,7 @@ public class AppConfig extends AbstractConfig implements IsStroomConfig {
     private final AnalyticsConfig analyticsConfig;
     private final AnnotationConfig annotationConfig;
     private final AskStroomAiConfig askStroomAIConfig;
+    private final AwsConfig awsConfig;
     private final ContentStoreConfig contentStoreConfig;
     private final ContentIndexConfig contentIndexConfig;
     private final AutoContentCreationConfig autoContentCreationConfig;
@@ -230,6 +233,7 @@ public class AppConfig extends AbstractConfig implements IsStroomConfig {
                 new AnalyticsConfig(),
                 new AnnotationConfig(),
                 new AskStroomAiConfig(),
+                new AwsConfig(),
                 new AutoContentCreationConfig(),
                 new ByteBufferPoolConfig(),
                 new ClusterConfig(),
@@ -290,6 +294,7 @@ public class AppConfig extends AbstractConfig implements IsStroomConfig {
                      @JsonProperty(PROP_NAME_ANALYTICS) final AnalyticsConfig analyticsConfig,
                      @JsonProperty(PROP_NAME_ANNOTATION) final AnnotationConfig annotationConfig,
                      @JsonProperty(PROP_NAME_ASK_STROOM_AI) final AskStroomAiConfig askStroomAIConfig,
+                     @JsonProperty(PROP_NAME_AWS) final AwsConfig awsConfig,
                      @JsonProperty(PROP_NAME_AUTO_CONTENT_CREATION) final AutoContentCreationConfig autoContentCreationConfig,
                      @JsonProperty(PROP_NAME_BYTE_BUFFER_POOL) final ByteBufferPoolConfig byteBufferPoolConfig,
                      @JsonProperty(PROP_NAME_CLUSTER) final ClusterConfig clusterConfig,
@@ -347,6 +352,7 @@ public class AppConfig extends AbstractConfig implements IsStroomConfig {
         this.analyticsConfig = analyticsConfig;
         this.annotationConfig = annotationConfig;
         this.askStroomAIConfig = askStroomAIConfig;
+        this.awsConfig = awsConfig;
         this.contentIndexConfig = contentIndexConfig;
         this.contentStoreConfig = contentStoreConfig;
         this.autoContentCreationConfig = autoContentCreationConfig;
@@ -438,6 +444,11 @@ public class AppConfig extends AbstractConfig implements IsStroomConfig {
     @JsonProperty(PROP_NAME_ASK_STROOM_AI)
     public AskStroomAiConfig getAskStroomAIConfig() {
         return askStroomAIConfig;
+    }
+
+    @JsonProperty(PROP_NAME_AWS)
+    public AwsConfig getAwsConfig() {
+        return awsConfig;
     }
 
     @JsonProperty(PROP_NAME_CONTENT_INDEX)

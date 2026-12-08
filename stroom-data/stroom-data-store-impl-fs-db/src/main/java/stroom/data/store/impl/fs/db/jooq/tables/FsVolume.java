@@ -119,6 +119,11 @@ public class FsVolume extends TableImpl<FsVolumeRecord> {
      */
     public final TableField<FsVolumeRecord, Integer> FK_FS_VOLUME_GROUP_ID = createField(DSL.name("fk_fs_volume_group_id"), SQLDataType.INTEGER.nullable(false), this, "");
 
+    /**
+     * The column <code>stroom.fs_volume.aws_identity</code>.
+     */
+    public final TableField<FsVolumeRecord, String> AWS_IDENTITY = createField(DSL.name("aws_identity"), SQLDataType.CLOB, this, "");
+
     private FsVolume(Name alias, Table<FsVolumeRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
