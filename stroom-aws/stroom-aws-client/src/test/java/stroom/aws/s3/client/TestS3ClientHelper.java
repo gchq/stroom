@@ -21,13 +21,21 @@ import stroom.aws.common.shared.AwsIdentity;
 import stroom.aws.common.shared.AwsIdentitySource;
 import stroom.aws.s3.shared.S3ClientConfig;
 import stroom.credentials.shared.AwsKeySecret;
+import stroom.util.shared.Range;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
@@ -89,6 +97,46 @@ class TestS3ClientHelper {
         assertThatThrownBy(() -> helper.getFileSize("my-bucket", "a"))
                 .hasMessage("Refused");
         assertThat(helper.getFileSize("my-bucket", "a")).isEqualTo(5L);
+    }
+
+    /// A stream is read after it is returned, so its client stays borrowed until the stream is
+    /// closed, and then is returned once however often the stream is closed.
+    @Test
+    @SuppressWarnings("unchecked")
+    void streamKeepsItsClientUntilClosed() throws IOException {
+        final S3Client s3Client = Mockito.mock(S3Client.class);
+        final PooledClient<S3Client> pooledClient = Mockito.mock(PooledClient.class);
+        Mockito.when(pooledClient.getClient()).thenReturn(s3Client);
+        Mockito.when(pool.getPooledS3Client(OLD_KEY)).thenReturn(pooledClient);
+        Mockito.when(s3Client.getObject(Mockito.any(GetObjectRequest.class)))
+                .thenReturn(new ResponseInputStream<>(
+                        GetObjectResponse.builder().build(),
+                        AbortableInputStream.create(new ByteArrayInputStream(new byte[]{1, 2}))));
+        final S3ClientHelper helper = new S3ClientHelper(OLD_KEY, pool);
+
+        final ResponseInputStream<GetObjectResponse> stream = helper.getObject("my-bucket", "a");
+        Mockito.verify(pooledClient, Mockito.never()).close();
+        assertThat(stream.readAllBytes()).containsExactly(1, 2);
+
+        stream.close();
+        stream.close();
+        Mockito.verify(pooledClient, Mockito.times(1)).close();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void failedGetReturnsItsClient() {
+        final S3Client s3Client = Mockito.mock(S3Client.class);
+        final PooledClient<S3Client> pooledClient = Mockito.mock(PooledClient.class);
+        Mockito.when(pooledClient.getClient()).thenReturn(s3Client);
+        Mockito.when(pool.getPooledS3Client(OLD_KEY)).thenReturn(pooledClient);
+        Mockito.when(s3Client.getObject(Mockito.any(GetObjectRequest.class)))
+                .thenThrow(NoSuchKeyException.builder().message("Gone").build());
+        final S3ClientHelper helper = new S3ClientHelper(OLD_KEY, pool);
+
+        assertThatThrownBy(() -> helper.getObjectByteRange("my-bucket", "a", new Range<>(0L, 10L)))
+                .isInstanceOf(NoSuchKeyException.class);
+        Mockito.verify(pooledClient).close();
     }
 
     @SuppressWarnings("unchecked")

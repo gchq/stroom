@@ -28,6 +28,7 @@ import stroom.util.shared.Range;
 import stroom.util.shared.string.CIKey;
 
 import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3AsyncClient;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
@@ -64,6 +65,9 @@ import software.amazon.awssdk.transfer.s3.model.FileUpload;
 import software.amazon.awssdk.transfer.s3.model.UploadFileRequest;
 import software.amazon.awssdk.transfer.s3.progress.LoggingTransferListener;
 
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -72,6 +76,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -318,8 +323,8 @@ public class S3ClientHelper {
 
         logRequest("GET: ", bucketName, key, request);
 
-        try (final PooledClient<S3Client> pooledClient = getSyncClient()) {
-            return pooledClient.getClient().getObject(request);
+        try {
+            return getObject(request);
         } catch (final RuntimeException e) {
             error("Error getting: ", bucketName, key, e);
             throw e;
@@ -346,15 +351,51 @@ public class S3ClientHelper {
 
         logRequest("GET (range) : ", bucketName, key, byteRange, request);
 
-        try (final PooledClient<S3Client> pooledClient = getSyncClient()) {
+        try {
             return LOGGER.logDurationIfDebugEnabled(
-                    () -> pooledClient.getClient().getObject(request),
+                    () -> getObject(request),
                     () -> LogUtil.message("getByteRange() - bucket: '{}', key: '{}', byteRange: '{}'",
                             bucketName, key, byteRange));
         } catch (final RuntimeException e) {
             error("Error getting: ", bucketName, key, byteRange, e);
             throw e;
         }
+    }
+
+    // The returned stream is read after this returns, so it keeps the client borrowed until it is
+    // closed. Otherwise the client could be closed under it, for example when its credential changes.
+    private ResponseInputStream<GetObjectResponse> getObject(final GetObjectRequest request) {
+        final PooledClient<S3Client> pooledClient = getSyncClient();
+        try {
+            return keepBorrowedUntilClosed(pooledClient, pooledClient.getClient().getObject(request));
+        } catch (final RuntimeException e) {
+            pooledClient.close();
+            throw e;
+        }
+    }
+
+    /// Wraps a stream so that closing it returns the client it is read from to the pool, once.
+    ///
+    /// @param pooledClient The borrowed client the stream is read from.
+    /// @param stream       The stream.
+    /// @return The stream, returning the client when closed.
+    static ResponseInputStream<GetObjectResponse> keepBorrowedUntilClosed(
+            final PooledClient<S3Client> pooledClient,
+            final ResponseInputStream<GetObjectResponse> stream) {
+        final AtomicBoolean returned = new AtomicBoolean();
+        final InputStream returnsClient = new FilterInputStream(stream) {
+            @Override
+            public void close() throws IOException {
+                try {
+                    super.close();
+                } finally {
+                    if (returned.compareAndSet(false, true)) {
+                        pooledClient.close();
+                    }
+                }
+            }
+        };
+        return new ResponseInputStream<>(stream.response(), AbortableInputStream.create(returnsClient, stream::abort));
     }
 
     public long getFileSize(final String bucketName,

@@ -13,7 +13,7 @@
         <form:FormGroup ui:field="credentialGroup"
                         identity="awsIdentityCredential"
                         label="Credential"
-                        helpText="The AWS access key credential to use. You need Use permission on it, as does anyone whose use of this document calls AWS. Use an identity that can only do what Stroom needs here.">
+                        helpText="The AWS access key credential to use. You need Use permission on it, as does anyone whose queries or tasks use it to call AWS. Use an identity that can only do what Stroom needs here.">
             <form:DescriptionHTML ui:field="credentialNote"/>
             <l:SelectionBox ui:field="credential" width="400px"/>
         </form:FormGroup>
@@ -26,7 +26,7 @@
         <form:FormGroup ui:field="roleArnGroup"
                         identity="awsIdentityRoleArn"
                         label="Role ARN (optional)"
-                        helpText="An IAM role to assume, e.g. arn:aws:iam::123456789012:role/StroomAthenaReadOnly. It must match one of the patterns an administrator has allowed in the aws.allowedRoleArns property. Leave empty to use the identity itself.">
+                        helpText="An IAM role to assume, e.g. arn:aws:iam::123456789012:role/StroomReadOnly. It must match one of the patterns an administrator has allowed in the aws.allowedRoleArns property. Leave empty to use the identity itself.">
             <g:TextBox ui:field="roleArn" width="400px"/>
         </form:FormGroup>
         <form:FormGroup ui:field="externalIdGroup"

@@ -71,7 +71,7 @@ public class AwsIdentityRules {
     static final String EXTERNAL_ID_WITHOUT_ROLE = "An external ID is only used when assuming a role. Enter a " +
                                                    "role ARN or clear the external ID.";
     static final String NO_CREDENTIAL = "Choose a credential holding an AWS access key.";
-    static final String NO_PROFILE_NAME = "Enter the name of an AWS profile.";
+    static final String NO_PROFILE_NAME = "Choose an AWS profile.";
     static final String NO_SOURCE = "Choose an AWS identity.";
     static final String ANONYMOUS_FOR_ATHENA = "Athena cannot be used without credentials. Choose another " +
                                                "AWS identity.";

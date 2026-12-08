@@ -89,9 +89,10 @@ class S3ZstdDictionaryStoreImpl implements ZstdDictionaryStore {
             LOGGER.debug("fetchByUuid() - dictionaryUuid: {}, bucketName: {}, key: {}",
                     dictionaryUuid, bucket, key);
 
-            final ResponseInputStream<GetObjectResponse> responseInputStream = s3Manager.getObject(bucket, key);
-
-            final byte[] dictionaryBytes = responseInputStream.readAllBytes();
+            final byte[] dictionaryBytes;
+            try (final ResponseInputStream<GetObjectResponse> responseInputStream = s3Manager.getObject(bucket, key)) {
+                dictionaryBytes = responseInputStream.readAllBytes();
+            }
             final int len = NullSafe.getOrElse(dictionaryBytes, arr -> arr.length, 0);
             if (len == 0) {
                 throw new RuntimeException("Zstandard Dictionary response is empty");
