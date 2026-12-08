@@ -117,6 +117,26 @@ class TestExistingTranslations {
     }
 
     @Test
+    void anotherBuildsUnpromotedPipelineIsNeverOfferedAndIsOnceOutOfItsWorkspace() {
+        // Decided by the user 2026-12-08: the start question offers only a promoted (or non-tools) pipeline, never a
+        // working copy in any build's workspace.
+        Mockito.when(registries.registry(BUILD, "ACME")).thenReturn(Optional.empty());
+        final Map<String, Object> working = Map.of("name", "ACME-V1.1-Events", "uuid", "other-work");
+        final Map<String, Object> promoted = Map.of("name", "ACME-V1.0-Events", "uuid", "prod-ev");
+        Mockito.when(guard.buildOf(new DocRef(PipelineDoc.TYPE, "other-work"))).thenReturn(Optional.of("other"));
+        Mockito.when(guard.buildOf(new DocRef(PipelineDoc.TYPE, "prod-ev"))).thenReturn(Optional.empty());
+
+        assertThat(existing.find(BUILD, List.of("ACME"), feeds -> List.of(working))).isEmpty();
+        // With a promoted one translating the feed too, the promoted one, though the working copy is newer.
+        assertThat(existing.find(BUILD, List.of("ACME"), feeds -> List.of(working, promoted)))
+                .contains(promoted);
+
+        // Promoted, out of the other build's workspace: offered.
+        Mockito.when(guard.buildOf(new DocRef(PipelineDoc.TYPE, "other-work"))).thenReturn(Optional.empty());
+        assertThat(existing.find(BUILD, List.of("ACME"), feeds -> List.of(working))).contains(working);
+    }
+
+    @Test
     void theXsltOfferedIsTheTranslationNotAPreProcessorBeforeIt() {
         // The pipeline's own XSLTs: a JSON unpacker first, then the translation.
         xslt("pre", "Unpack nested JSON", PRE_PROCESS);
