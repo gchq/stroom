@@ -16,10 +16,18 @@
 
 package stroom.receive.rules.impl;
 
+import stroom.docref.DocRef;
 import stroom.docstore.api.DocumentStore;
 import stroom.receive.rules.shared.ReceiveDataRules;
+
+import java.util.List;
 
 public interface ReceiveDataRuleSetStore extends DocumentStore<ReceiveDataRules> {
 
     ReceiveDataRules getOrCreate();
+
+    /// Lists the receipt rules documents, of which there is one once any is asked for, without making one.
+    ///
+    /// @return The documents, which may be none.
+    List<DocRef> list();
 }

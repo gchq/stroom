@@ -48,6 +48,7 @@ public final class QueryHelpTokens {
     /// @return The tokens, each with the index of its first and last characters.
     public static List<Token> read(final String partialQuery) {
         final char[] chars = partialQuery.toCharArray();
+        final int[] charIndexes = charIndexes(partialQuery);
         final List<? extends org.antlr.v4.runtime.Token> lexed = lex(partialQuery);
         final List<Token> tokens = new ArrayList<>(lexed.size());
         TokenType lastKeyword = null;
@@ -110,7 +111,9 @@ public final class QueryHelpTokens {
             } else if (type != TokenType.WHITESPACE && type != TokenType.COMMENT && type != TokenType.BLOCK_COMMENT) {
                 valueSinceKeyword = true;
             }
-            tokens.add(new Token(type, chars, start, end));
+            // The lexer counts code points, and the tokens are counted in chars.
+            tokens.add(new Token(type, chars, charIndex(charIndexes, start),
+                    charIndex(charIndexes, end + 1) - 1));
             i++;
         }
         return tokens;
@@ -124,13 +127,14 @@ public final class QueryHelpTokens {
     /// @return Whether it ends in text.
     public static boolean endsInsideText(final String partialQuery) {
         final List<? extends org.antlr.v4.runtime.Token> lexed = lex(partialQuery);
+        final int[] charIndexes = charIndexes(partialQuery);
         for (int i = 0; i < lexed.size(); i++) {
             // A quote that the lexer couldn't make text of has no closing quote on its line.
             final org.antlr.v4.runtime.Token token = lexed.get(i);
             if (token.getType() == StroomQLLexer.UNKNOWN
                 && (token.getText().equals("'") || token.getText().equals("\""))
-                && partialQuery.indexOf('\n', token.getStartIndex()) == -1
-                && partialQuery.indexOf('\r', token.getStartIndex()) == -1) {
+                && partialQuery.indexOf('\n', charIndex(charIndexes, token.getStartIndex())) == -1
+                && partialQuery.indexOf('\r', charIndex(charIndexes, token.getStartIndex())) == -1) {
                 return true;
             }
         }
@@ -150,6 +154,32 @@ public final class QueryHelpTokens {
             }
         }
         return false;
+    }
+
+    // The index in chars of each index in code points, which the lexer counts in, up to the end of the text, as a
+    // character outside the Basic Multilingual Plane, as an emoji, is two chars; or null if each character is one
+    // char, as is most often so. Made once for a text, as the help reads the query at each key that is pressed.
+    private static int[] charIndexes(final String text) {
+        final int codePoints = text.codePointCount(0, text.length());
+        if (codePoints == text.length()) {
+            return null;
+        }
+        final int[] indexes = new int[codePoints + 1];
+        int charIndex = 0;
+        for (int i = 0; i < codePoints; i++) {
+            indexes[i] = charIndex;
+            charIndex += Character.charCount(text.codePointAt(charIndex));
+        }
+        indexes[codePoints] = text.length();
+        return indexes;
+    }
+
+    // The index in chars of an index in code points, by the indexes that charIndexes made.
+    private static int charIndex(final int[] charIndexes, final int codePointIndex) {
+        if (charIndexes == null) {
+            return codePointIndex;
+        }
+        return charIndexes[Math.max(0, Math.min(codePointIndex, charIndexes.length - 1))];
     }
 
     private static List<? extends org.antlr.v4.runtime.Token> lex(final String text) {

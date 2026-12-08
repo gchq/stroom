@@ -139,6 +139,23 @@ class TestQueryHelpTokens {
                 .noneMatch(QueryHelpTokens::endsInsideText);
     }
 
+    /// A character outside the Basic Multilingual Plane, as an emoji, is two chars but one code point to the lexer,
+    /// so the tokens after it are still at their places in the query.
+    @Test
+    void charactersOutsideTheBasicPlane() {
+        final List<Token> tokens = QueryHelpTokens.read("where x = '😀' and y is not null");
+
+        assertThat(tokens).filteredOn(token -> token.getTokenType() == TokenType.SINGLE_QUOTED_STRING)
+                .singleElement()
+                .extracting(Token::getText)
+                .isEqualTo("'😀'");
+        assertThat(tokens.getLast().getText()).isEqualTo("is not null");
+        assertThat(QueryHelpTokens.endsInsideText("where x = '😀' and y = '")).isTrue();
+        // Counted in code points, the unclosed quote would seem to be before the newline, so not on the last line.
+        assertThat(QueryHelpTokens.endsInsideText("where a = '😀😀😀😀😀' or\nb = '")).isTrue();
+        assertThat(QueryHelpTokens.endsInsideText("where a = '😀😀😀😀😀\nor b = 1")).isFalse();
+    }
+
     // The kinds of the tokens that aren't white space or comments.
     private static List<TokenType> words(final String query) {
         return QueryHelpTokens.read(query)

@@ -31,6 +31,7 @@ import stroom.processor.shared.ProcessorProfile;
 import stroom.processor.shared.ProcessorResource;
 import stroom.processor.shared.ProcessorTaskResource;
 import stroom.query.api.datasource.DataSourceProvider;
+import stroom.query.check.SavedQueryContentProvider;
 import stroom.searchable.api.Searchable;
 import stroom.util.RunnableWrapper;
 import stroom.util.entityevent.EntityEvent;
@@ -93,6 +94,9 @@ public class ProcessorModule extends AbstractModule {
 
         DocumentActionHandlerBinder.create(binder())
                 .bind(ProcessorFilterDoc.TYPE, ProcessorFilterImportExportHandlerImpl.class);
+
+        GuiceUtil.buildMultiBinder(binder(), SavedQueryContentProvider.class)
+                .addBinding(ProcessorFilterContentProvider.class);
 
         HasSystemInfoBinder.create(binder())
                 .bind(ProcessorTaskQueueManagerImpl.class)

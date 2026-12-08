@@ -1,0 +1,446 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.query.impl;
+
+import stroom.docref.DocRef;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionItem;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.Query;
+import stroom.query.api.SearchRequest;
+import stroom.query.api.TimeRange;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.api.datasource.FindFieldCriteria;
+import stroom.query.api.datasource.QueryField;
+import stroom.query.api.datasource.QueryFieldProvider;
+import stroom.query.check.SavedQueryContent;
+import stroom.query.check.SavedQueryContentProvider;
+import stroom.query.common.v2.DateExpressionParser;
+import stroom.query.common.v2.ExpressionContextFactory;
+import stroom.query.language.SearchRequestFactory;
+import stroom.query.language.functions.ExpressionContext;
+import stroom.query.language.functions.ExpressionParser;
+import stroom.query.language.functions.FieldIndex;
+import stroom.query.language.functions.ParamFactory;
+import stroom.security.api.SecurityContext;
+import stroom.util.logging.LambdaLogger;
+import stroom.util.logging.LambdaLoggerFactory;
+import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
+import stroom.util.shared.PageRequest;
+import stroom.util.shared.ResultPage;
+
+import jakarta.inject.Inject;
+import jakarta.inject.Provider;
+
+import java.text.ParseException;
+import java.time.DateTimeException;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/// Reads every query, expression, expression tree and time range that is saved by the grammar of StroomQL, as they
+/// are read when they are used, and lists each that doesn't read, with why, and each that reads but may mean
+/// something other than what its author meant. It changes nothing.
+public class StroomQLChecker {
+
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(StroomQLChecker.class);
+
+    private static final int NANOS_PER_MILLI = 1_000_000;
+
+    // The conditions of a term of a date field whose value is read as dates.
+    private static final Set<Condition> DATE_CONDITIONS = EnumSet.of(
+            Condition.EQUALS,
+            Condition.NOT_EQUALS,
+            Condition.GREATER_THAN,
+            Condition.GREATER_THAN_OR_EQUAL_TO,
+            Condition.LESS_THAN,
+            Condition.LESS_THAN_OR_EQUAL_TO,
+            Condition.BETWEEN,
+            Condition.IN);
+
+    private final Set<SavedQueryContentProvider> providers;
+    private final SearchRequestFactory searchRequestFactory;
+    private final ExpressionContextFactory expressionContextFactory;
+    private final Provider<QueryFieldProvider> queryFieldProviderProvider;
+    private final QueryStore queryStore;
+    private final SecurityContext securityContext;
+
+    /// @param providers                  The providers of what is saved.
+    /// @param searchRequestFactory       Reads queries, as a search does.
+    /// @param expressionContextFactory   Makes the context that a query is read in.
+    /// @param queryFieldProviderProvider Gives the fields of data sources, to tell which terms are of dates.
+    /// @param queryStore                 Gives the query of a query document that a dashboard refers to.
+    /// @param securityContext            Lets everything be read.
+    @Inject
+    public StroomQLChecker(final Set<SavedQueryContentProvider> providers,
+                           final SearchRequestFactory searchRequestFactory,
+                           final ExpressionContextFactory expressionContextFactory,
+                           final Provider<QueryFieldProvider> queryFieldProviderProvider,
+                           final QueryStore queryStore,
+                           final SecurityContext securityContext) {
+        this.providers = providers;
+        this.searchRequestFactory = searchRequestFactory;
+        this.expressionContextFactory = expressionContextFactory;
+        this.queryFieldProviderProvider = queryFieldProviderProvider;
+        this.queryStore = queryStore;
+        this.securityContext = securityContext;
+    }
+
+    /// Checks everything that is saved.
+    ///
+    /// @return What doesn't read and what may mean something else, sorted by what it is saved in.
+    public List<Finding> check() {
+        return securityContext.asProcessingUserResult(() -> {
+            final List<Finding> findings = new ArrayList<>();
+            final Map<DocRef, DataSourceFields> fieldsOfDataSources = new HashMap<>();
+            for (final SavedQueryContentProvider provider : providers) {
+                try {
+                    provider.forEach(content -> check(content, fieldsOfDataSources, findings));
+                } catch (final RuntimeException e) {
+                    LOGGER.error(() -> LogUtil.message("Unable to check what {} gives: {}",
+                            provider.getClass().getSimpleName(), e.getMessage()), e);
+                    findings.add(new Finding(null, provider.getClass().getSimpleName(), Severity.ERROR,
+                            "What it saves couldn't all be read to check it: " + e.getMessage()));
+                }
+            }
+            findings.sort(Comparator.comparing((Finding finding) -> NullSafe.get(finding.doc(), DocRef::getType),
+                            Comparator.nullsFirst(Comparator.naturalOrder()))
+                    .thenComparing(finding -> NullSafe.get(finding.doc(), DocRef::getName),
+                            Comparator.nullsFirst(Comparator.naturalOrder())));
+            return findings;
+        });
+    }
+
+    /// Checks one part of something saved.
+    ///
+    /// @param content             The part.
+    /// @param fieldsOfDataSources The types of the fields of each data source that have been looked up.
+    /// @param findings            Takes what is found.
+    void check(final SavedQueryContent content,
+               final Map<DocRef, DataSourceFields> fieldsOfDataSources,
+               final List<Finding> findings) {
+        try {
+            switch (content.kind()) {
+                case QUERY -> checkQuery(content, findings);
+                case EXPRESSION -> checkExpression(content, findings);
+                case EXPRESSION_TREE -> checkTree(content, fieldsOfDataSources, findings);
+                case TIME_RANGE -> checkTimeRange(content, findings);
+                case UNREADABLE -> findings.add(Finding.error(content,
+                        "It couldn't be read to check it: " + content.text()));
+            }
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+            findings.add(Finding.error(content, "It couldn't be checked: " + e.getMessage()));
+        }
+    }
+
+    private void checkQuery(final SavedQueryContent content, final List<Finding> findings) {
+        final String query = content.text();
+        if (NullSafe.isBlankString(query)) {
+            return;
+        }
+        try {
+            if (AndOrWithoutBrackets.usesParam(query)) {
+                // It reads by the grammar, as usesParam says, and the rest can only be read with the values of its
+                // parameters, which a dashboard or a query document gives when it is run.
+                LOGGER.debug("Only the grammar of a query that uses param() is checked");
+            } else {
+                read(query);
+            }
+        } catch (final RuntimeException e) {
+            findings.add(Finding.error(content, e.getMessage()));
+            return;
+        }
+        AndOrWithoutBrackets.inQuery(query).forEach(warning -> findings.add(Finding.warning(content, warning)));
+    }
+
+    // Reads a query as a search does, with no parameters, so throws why it doesn't read.
+    private SearchRequest read(final String query) {
+        final SearchRequest sampleRequest = new SearchRequest(
+                null, null, Query.builder().build(), null, null, false, null);
+        final ExpressionContext expressionContext = expressionContextFactory.createContext(sampleRequest);
+        return searchRequestFactory.create(query, sampleRequest, expressionContext);
+    }
+
+    // The data source of the query that a tree's terms are of, or null if it can't be worked out, as the query uses
+    // param() or doesn't read, which the check of the query itself says.
+    private DocRef dataSourceOfQuery(final SavedQueryContent content) {
+        try {
+            final String query = content.text() != null
+                    ? content.text()
+                    : queryStore.readDocument(content.queryRef()).getQuery();
+            if (NullSafe.isBlankString(query) || AndOrWithoutBrackets.usesParam(query)) {
+                return null;
+            }
+            return NullSafe.get(read(query), SearchRequest::getQuery, Query::getDataSource);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+            return null;
+        }
+    }
+
+    private void checkExpression(final SavedQueryContent content, final List<Finding> findings) {
+        final String expression = content.text();
+        if (NullSafe.isBlankString(expression)) {
+            return;
+        }
+        try {
+            new ExpressionParser(new ParamFactory(new HashMap<>()))
+                    .parse(new ExpressionContext(), new FieldIndex(), expression);
+        } catch (final ParseException | RuntimeException e) {
+            findings.add(Finding.error(content, e.getMessage()));
+            return;
+        }
+        AndOrWithoutBrackets.inExpression(expression)
+                .forEach(warning -> findings.add(Finding.warning(content, warning)));
+    }
+
+    private void checkTree(final SavedQueryContent content,
+                           final Map<DocRef, DataSourceFields> fieldsOfDataSources,
+                           final List<Finding> findings) {
+        if (content.tree() == null) {
+            return;
+        }
+        final DocRef dataSource = content.dataSource() != null
+                ? content.dataSource()
+                : (content.text() != null || content.queryRef() != null
+                        ? dataSourceOfQuery(content)
+                        : null);
+        final Map<String, FieldType> types;
+        if (content.fields() != null) {
+            types = typesOf(content.fields());
+        } else if (dataSource != null) {
+            // A data source whose fields can't be read is tried once, as the lookup may be slow, as of a remote
+            // index.
+            final DataSourceFields fields = fieldsOfDataSources.computeIfAbsent(dataSource, this::fieldsOf);
+            if (fields.error() != null) {
+                findings.add(Finding.warning(content, "Its date terms weren't checked, as the fields of "
+                                                      + describe(dataSource) + " couldn't be read: "
+                                                      + fields.error()));
+                return;
+            }
+            types = fields.types();
+        } else {
+            // No term can be told to be a date term.
+            return;
+        }
+        checkItem(content, content.tree(), types, findings);
+    }
+
+    private void checkItem(final SavedQueryContent content,
+                           final ExpressionItem item,
+                           final Map<String, FieldType> types,
+                           final List<Finding> findings) {
+        if (item == null || !item.enabled()) {
+            return;
+        }
+        if (item instanceof final ExpressionOperator operator) {
+            for (final ExpressionItem child : NullSafe.list(operator.getChildren())) {
+                checkItem(content, child, types, findings);
+            }
+        } else if (item instanceof final ExpressionTerm term
+                   && !term.hasLiteral()
+                   && FieldType.DATE.equals(types.get(term.getField()))) {
+            // A literal was written by StroomQL, so reads, and a condition item is read when it is saved.
+            checkDateTerm(content, term, findings);
+        }
+    }
+
+    private void checkDateTerm(final SavedQueryContent content,
+                               final ExpressionTerm term,
+                               final List<Finding> findings) {
+        final Condition condition = term.getCondition();
+        final String value = term.getValue();
+        // Only these read their value as dates, as in ExpressionPredicateFactory.createDateTermPredicate; the others,
+        // as contains and matches regex, read it as text.
+        if (!DATE_CONDITIONS.contains(condition) || NullSafe.isBlankString(value)) {
+            return;
+        }
+        if (hasParam(value)) {
+            // Its value is only known when it is used.
+            return;
+        }
+        final String[] values = Condition.BETWEEN.equals(condition) || Condition.IN.equals(condition)
+                ? DateExpressionParser.splitValues(value)
+                : new String[]{value};
+        final List<Long> dates = new ArrayList<>();
+        for (final String one : values) {
+            try {
+                // A term of a tree is compared in milliseconds, as in ExpressionPredicateFactory.getTermDate.
+                dates.add(readDate(one, true));
+            } catch (final RuntimeException e) {
+                findings.add(Finding.error(content, "The date term '" + one.trim() + "' of '" + term.getField()
+                                                    + "': " + e.getMessage()));
+            }
+        }
+        // As ExpressionPredicateFactory's DateBetween refuses them.
+        if (Condition.BETWEEN.equals(condition)) {
+            if (values.length != 2) {
+                findings.add(Finding.error(content, "The between term of '" + term.getField() + "' needs two dates, "
+                                                    + "from and to, but has " + values.length + ": " + value));
+            } else if (dates.size() == 2 && dates.getFirst() >= dates.getLast()) {
+                findings.add(Finding.error(content, "The between term of '" + term.getField() + "' has a first "
+                                                    + "date that isn't before its second: " + value));
+            }
+        }
+    }
+
+    private void checkTimeRange(final SavedQueryContent content, final List<Finding> findings) {
+        final TimeRange timeRange = content.timeRange();
+        if (timeRange == null) {
+            return;
+        }
+        for (final String end : new String[]{timeRange.getFrom(), timeRange.getTo()}) {
+            if (!NullSafe.isBlankString(end) && !hasParam(end)) {
+                try {
+                    readDate(end, false);
+                } catch (final RuntimeException e) {
+                    findings.add(Finding.error(content, "The end '" + end.trim() + "' of the time range: "
+                                                        + e.getMessage()));
+                }
+            }
+        }
+    }
+
+    // Whether a value has a parameter, as `${from}`, whose value is only known when it is used.
+    private static boolean hasParam(final String value) {
+        return value.contains("${");
+    }
+
+    // Reads a date term to its milliseconds, or throws why it doesn't read, in words for its author.
+    private static long readDate(final String value, final boolean wholeMillis) {
+        final String trimmed = value.trim();
+        try {
+            final ZonedDateTime dateTime = DateExpressionParser.parse(trimmed, DateTimeSettings.builder().build())
+                    .orElseThrow(() -> new DateTimeException("There is no date"));
+            if (wholeMillis && dateTime.getNano() % NANOS_PER_MILLI != 0) {
+                throw new DateTimeException("It has a part of a millisecond, which can't be compared");
+            }
+            return dateTime.toInstant().toEpochMilli();
+        } catch (final RuntimeException e) {
+            final String unquoted = unquote(trimmed);
+            if (!NullSafe.isBlankString(unquoted) && reads(unquoted, wholeMillis)) {
+                throw new DateTimeException("A date term isn't quoted, so take the quotes off, as " + unquoted, e);
+            }
+            throw e;
+        }
+    }
+
+    private static boolean reads(final String value, final boolean wholeMillis) {
+        try {
+            readDate(value, wholeMillis);
+            return true;
+        } catch (final RuntimeException e) {
+            return false;
+        }
+    }
+
+    // The text inside the quotes, if it is all in one pair of single or double quotes, or else null.
+    private static String unquote(final String text) {
+        if (text.length() >= 2) {
+            final char first = text.charAt(0);
+            if ((first == '\'' || first == '"')
+                && text.charAt(text.length() - 1) == first
+                && text.indexOf(first, 1) == text.length() - 1) {
+                return text.substring(1, text.length() - 1);
+            }
+        }
+        return null;
+    }
+
+    private DataSourceFields fieldsOf(final DocRef dataSource) {
+        try {
+            final FindFieldCriteria criteria = new FindFieldCriteria(
+                    PageRequest.unlimited(),
+                    FindFieldCriteria.DEFAULT_SORT_LIST,
+                    dataSource);
+            final ResultPage<QueryField> page = queryFieldProviderProvider.get().findFields(criteria);
+            return new DataSourceFields(typesOf(NullSafe.list(NullSafe.get(page, ResultPage::getValues))), null);
+        } catch (final RuntimeException e) {
+            LOGGER.debug(e::getMessage, e);
+            return new DataSourceFields(Map.of(), Objects.requireNonNullElse(e.getMessage(),
+                    e.getClass().getSimpleName()));
+        }
+    }
+
+    private static Map<String, FieldType> typesOf(final List<QueryField> fields) {
+        final Map<String, FieldType> types = new HashMap<>();
+        for (final QueryField field : fields) {
+            if (field != null && field.getFldName() != null && field.getFldType() != null) {
+                types.put(field.getFldName(), field.getFldType());
+            }
+        }
+        return types;
+    }
+
+    private static String describe(final DocRef docRef) {
+        return NullSafe.getOrElse(docRef, DocRef::getName, "?") + " (" + NullSafe.get(docRef, DocRef::getType)
+               + ")";
+    }
+
+    /// Something found by the checker.
+    ///
+    /// @param doc      What it is saved in, or null if it is about a whole provider.
+    /// @param part     Where it is in what it is saved in, or null if it is the whole of it.
+    /// @param severity Whether it doesn't read or may mean something else.
+    /// @param message  What is wrong, in words for the author.
+    public record Finding(DocRef doc, String part, Severity severity, String message) {
+
+        /// Makes a finding of a part that doesn't read.
+        ///
+        /// @param content The part.
+        /// @param message Why it doesn't read.
+        /// @return The finding.
+        static Finding error(final SavedQueryContent content, final String message) {
+            return new Finding(content.doc(), content.part(), Severity.ERROR, message);
+        }
+
+        /// Makes a finding of a part that reads but may mean something else.
+        ///
+        /// @param content The part.
+        /// @param message What it may mean.
+        /// @return The finding.
+        static Finding warning(final SavedQueryContent content, final String message) {
+            return new Finding(content.doc(), content.part(), Severity.WARNING, message);
+        }
+    }
+
+    /// The types of the fields of a data source, by name, or why they couldn't be read.
+    ///
+    /// @param types The types, or none if they couldn't be read.
+    /// @param error Why they couldn't be read, or null if they could.
+    record DataSourceFields(Map<String, FieldType> types, String error) {
+
+    }
+
+    /// How bad something found is.
+    public enum Severity {
+        /// It doesn't read, so it fails when it is used.
+        ERROR,
+        /// It reads, but may mean something other than what its author meant.
+        WARNING
+    }
+}

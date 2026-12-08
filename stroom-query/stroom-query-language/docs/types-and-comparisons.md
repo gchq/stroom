@@ -972,7 +972,7 @@ content can change its meaning, so the branch isn't run against real content unt
    It is in the Ace folder, which needs approval to change. Built in six tasks: 3a the grammar of expressions, built
    2026-11-28, 3b date terms, built 2026-11-29, 3c queries on today's model, built 2026-12-07, 3d the new model and the
    move of what is saved, in tasks 3d1 the model, built 2026-12-07, 3d2 StroomQL writing literals and condition
-   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, built 2026-12-08, 3d4 the browser, built 2026-12-08, 3d5 any Flyway migration, none needed (2026-12-08), 3e completion and the editor's colouring, built 2026-12-08, and 3f the checker. Until 3d a condition that
+   items, with their working out for each row, built 2026-12-07, 3d3 receipt rules, built 2026-12-08, 3d4 the browser, built 2026-12-08, 3d5 any Flyway migration, none needed (2026-12-08), 3e completion and the editor's colouring, built 2026-12-08, and 3f the checker, built 2026-12-08. Until 3d a condition that
    today's model of terms can't hold, which isn't a field compared with a value, is a hidden column in `filter` and
    `having` that a term tests for `true`, and is refused in `where`, as is a name on the right, until 3d2 makes it
    a condition item; and a value of `in`
@@ -1009,6 +1009,31 @@ content can change its meaning, so the branch isn't run against real content unt
      it, as it can work out condition items, and leaving out a rule that rejects would let what it rejects through
      to the rule after it. Most of this was built with 3d1, and the rest with 3d3. The editor of 3d4 writes plain
      values for the terms of receipt rules, so that they can still be saved.
+   - **The checker, 3f**, built 2026-12-08: an administrator runs it from System Info, as `stroomql-checker` with
+     the parameter `check=true`, so that asking for all system info doesn't run it, and it changes nothing. It reads, as the processing user, the query, time range, conditional formatting rules and
+     selection filter of each query document, analytic rule and report (not a rule written in Sigma); each dashboard's
+     time range, the expression and selection handlers of each query pane, each table's column expressions,
+     formatting rules and selection filter, each table filter's rules, and each embedded query; the filter of each
+     view; each data retention and receipt rule; and the expression and time range of each processor filter that
+     isn't deleted. Queries are read as a search reads them, but one that uses `param()` only by the grammar, as
+     its parameters have values only when it is run; column expressions are read as a table reads them, and each
+     date term and end of a time range by `DateExpressionParser`, in UTC. A term is a date term if its field is a
+     date: of the data source, as its fields are looked up once each, failed or not, or of the columns, where a Date
+     Time column is a date, or of the receipt rules' own fields; and if its condition reads its value as dates, as
+     `=`, `>`, between and in do, and contains and matches regex don't. A literal, a condition item, a term that is
+     disabled or under a disabled operator, or in a disabled selection handler or formatting rule, and a value with
+     a parameter, as `${from}`, aren't read, as each is read when it is used or saved. As a search refuses them, a
+     between term needs two dates, the first before the second, and a date term of a tree can't have a part of a
+     millisecond, as it is compared in milliseconds; an end of a time range can. The query selection handlers of an
+     embedded query are of the data source of its query, or of the query document it refers to, and a table filter
+     can filter the table of an embedded query. A document that can't be read, or whose parts can't be given, is an
+     error of its own, and the rest are still read.
+     Each finding has the document's type, name and UUID, where in it the part is, as `Pane 'Events', column
+     'Count'`, and the reader's message. It is an error if it doesn't read, and a warning if it has `and` and `or`
+     with no brackets between them, which says the brackets that it reads with. A quoted date term is refused by
+     the reader, and the checker says to take the quotes off if it reads without them. Content templates have only
+     text fields, so have no date terms to read. Each module gives what it saves through a
+     `SavedQueryContentProvider`, so stage 9 can fix what is found in the same places.
    - **Completion and colouring, 3e**, built 2026-12-08: the help that the editor offers reads the query as far as
      it is typed with the lexer of StroomQL, in `QueryHelpTokens`, so that a word is read as the grammar reads it,
      and keeps its rules of which clause can come next. `sql` is a keyword only after the data source of `from` or a

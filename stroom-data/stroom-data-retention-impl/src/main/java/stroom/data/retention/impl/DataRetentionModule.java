@@ -19,7 +19,9 @@ package stroom.data.retention.impl;
 import stroom.data.retention.api.DataRetentionRulesProvider;
 import stroom.docstore.api.DocDependencyProviderBinder;
 import stroom.job.api.ScheduledJobsBinder;
+import stroom.query.check.SavedQueryContentProvider;
 import stroom.util.RunnableWrapper;
+import stroom.util.guice.GuiceUtil;
 import stroom.util.guice.RestResourcesBinder;
 import stroom.util.shared.scheduler.CronExpressions;
 
@@ -34,6 +36,8 @@ public class DataRetentionModule extends AbstractModule {
         bind(DataRetentionRulesProvider.class).to(DataRetentionRulesServiceImpl.class);
         DocDependencyProviderBinder.create(binder())
                 .bind(DataRetentionRulesServiceImpl.class);
+        GuiceUtil.buildMultiBinder(binder(), SavedQueryContentProvider.class)
+                .addBinding(DataRetentionContentProvider.class);
 
         RestResourcesBinder.create(binder())
                 .bind(DataRetentionRulesResourceImpl.class);

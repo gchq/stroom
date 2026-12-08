@@ -19,7 +19,10 @@ package stroom.query.impl;
 import stroom.docstore.api.DocumentStoreBinder;
 import stroom.event.logging.api.ObjectInfoProviderBinder;
 import stroom.query.api.datasource.QueryFieldProvider;
+import stroom.query.check.SavedQueryContentProvider;
 import stroom.query.shared.QueryDoc;
+import stroom.util.guice.GuiceUtil;
+import stroom.util.guice.HasSystemInfoBinder;
 import stroom.util.guice.RestResourcesBinder;
 
 import com.google.inject.AbstractModule;
@@ -37,6 +40,13 @@ public class QueryModule extends AbstractModule {
         // Provide object info to the logging service.
         ObjectInfoProviderBinder.create(binder())
                 .bind(QueryDoc.class, QueryDocObjectInfoProvider.class);
+
+        // The checker of StroomQL, which every module that saves queries, expressions, expression trees or time
+        // ranges gives them to.
+        GuiceUtil.buildMultiBinder(binder(), SavedQueryContentProvider.class)
+                .addBinding(QueryDocContentProvider.class);
+        HasSystemInfoBinder.create(binder())
+                .bind(StroomQLCheckerSystemInfo.class);
 
         RestResourcesBinder.create(binder())
                 .bind(QueryResourceImpl.class)
