@@ -143,6 +143,7 @@ public final class SplitterDryRun {
     private static final int FORMAT_PROBE_RECORDS = 50;
     // White space between key=value pairs: any.
     private static final String WHITE_SPACE = "\\s";
+    private static final Pattern WORD_CHARACTER = Pattern.compile("\\w");
     /// The variant of a header line giving the date of the lines after it.
     public static final String HEADER_VARIANT = "header";
     /// The field its date is written in.
@@ -262,15 +263,44 @@ public final class SplitterDryRun {
     // What may come before a pair or a run of words: delimiters, and with a spaced delimiter white space too (after
     // a run of words, which ends at white space).
     private static String lead(final SplitterSpec spec) {
-        return spacedDelimiter(spec)
-                ? "(?:" + delimiter(spec) + "|\\s)*"
-                : delimiter(spec) + "*";
+        if (!spacedDelimiter(spec)) {
+            return delimiter(spec) + "*";
+        }
+        return possessiveRuns(spec)
+                ? spacedRun(spec, "*+")
+                : "(?:" + delimiter(spec) + "|\\s)*";
+    }
+
+    // With a spaced delimiter: one or more of white space and the delimiter, between the words of a run of words or
+    // before a key.
+    private static String between(final SplitterSpec spec) {
+        return possessiveRuns(spec)
+                ? "(?:\\s++(?:" + delimiterIn(spec) + "\\s*+)*+|(?:" + delimiterIn(spec) + "\\s*+)++)"
+                : "(?:" + delimiter(spec) + "|\\s+)+";
+    }
+
+    // With a spaced delimiter, a run of white space and delimiters (the repeat given of the delimiters, `*+` or
+    // `++`), taken whole (possessive): written as a repeat of "white space or the delimiter", a run of white space
+    // was split in every possible way, exponential in its length (the regex audit of 2026-12-08: an aligned
+    // `Name      = x` took 5.9 s a line in Data Splitter, which has no time limit). Taken whole, a run gives
+    // nothing back, which nothing after it wants: a key, a word or the end, none starting with white space or the
+    // delimiter.
+    private static String spacedRun(final SplitterSpec spec, final String repeat) {
+        return "\\s*+(?:" + delimiterIn(spec) + "\\s*+)" + repeat;
+    }
+
+    // Whether a spaced delimiter's runs are taken whole: unless the delimiter holds a word character (` and `),
+    // which could start the key after a run, a run then having to give it back.
+    private static boolean possessiveRuns(final SplitterSpec spec) {
+        return !WORD_CHARACTER.matcher(ToolText.strip(spec.delimiter())).find();
     }
 
     /// @param spec A key_value spec.
     /// @return A trailing delimiter, as a record of spaced-delimited pairs may end (`..., UserName=alice,`).
     public static String trailingDelimiter(final SplitterSpec spec) {
-        return delimiter(spec) + "+\\s*$";
+        return spacedDelimiter(spec) && possessiveRuns(spec)
+                ? spacedRun(spec, "++") + "$"
+                : delimiter(spec) + "+\\s*$";
     }
 
     // A key: with a spaced delimiter, words, dots and dashes, holding spaces only straight after the delimiter
@@ -364,10 +394,15 @@ public final class SplitterDryRun {
                 : ToolText.escape(spec.quote());
         if (spacedDelimiter(spec)) {
             // Words hold no white space; the run ends before a delimiter or a space and a key.
+            if (possessiveRuns(spec)) {
+                // A word taken whole too: it holds neither white space nor the delimiter's characters.
+                final String token = "[^" + s + d + q + "\\s]++";
+                return lead(spec) + "(" + token + "(?:" + between(spec) + token + ")*?)(?=" + between(spec)
+                       + keyClass(spec) + s + "|" + lead(spec) + "$)";
+            }
             final String token = "[^" + s + d + q + "\\s]+";
-            final String between = "(?:" + delimiter(spec) + "|\\s+)+";
-            return lead(spec) + "(" + token + "(?:" + between + token + ")*?)(?=" + between + keyClass(spec)
-                   + s + "|" + delimiter(spec) + "*\\s*$)";
+            return lead(spec) + "(" + token + "(?:" + between(spec) + token + ")*?)(?=" + between(spec)
+                   + keyClass(spec) + s + "|" + delimiter(spec) + "*\\s*$)";
         }
         final String token = "[^" + s + d + q + "]+";
         final String between = delimiter(spec) + "+";
