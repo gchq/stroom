@@ -194,6 +194,37 @@ class TestSplitterDryRunKeyValueTrim {
         assertThat(stroom.records()).hasSize(4).isEqualTo(SplitterDryRun.dryRun(SPACED, text).records());
     }
 
+    // Decided by the user 2026-12-08: a key of white space alone is no name once trimmed, so Stroom writes the data
+    // element unnamed, kept by its place among the record's data elements (PositionalColumns), as the dry run now
+    // keeps it.
+    static Stream<Arguments> aWhiteSpaceKeyIsKeptByItsPlace() {
+        final SplitterSpec bar = kv("|", "=", "\"").toBuilder().singleQuotes(true).build();
+        return Stream.of(
+                Arguments.of("a pair", kv("|", "=", null), "a=1| =2|b=3\n"),
+                Arguments.of("after a key given again", kv("|", "=", null), "a=1|a=5|  =2|b=3\n"),
+                Arguments.of("a tab-delimited pair", kv("\t", "=", null), "a=1\t =2\n"),
+                Arguments.of("in a single-quoted value of pairs", bar, "a=1|m='x=1| =2'| =3\n"),
+                Arguments.of("an alternatives part", SplitterSpec.builder(SplitterSpec.ALTERNATIVES).parts(List.of(
+                        SplitterSpec.builder("key_value").variant("pairs").delimiter("|").pairSeparator("=")
+                                .build(),
+                        SplitterSpec.builder("regex").variant("text").pattern("^(.*)$").names(List.of("message"))
+                                .build())).build(), "a=1| =2\n"),
+                Arguments.of("a body after a header", SplitterSpec.builder("regex").pattern("^(\\S+) (.*)$")
+                        .names(List.of("host", "message")).bodyField("message")
+                        .body(kv("|", "=", null)).build(), "h1 a=1| =2\n"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void aWhiteSpaceKeyIsKeptByItsPlace(final String name, final SplitterSpec spec, final String sample) {
+        final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SCHEMA, SplitterXml.converter(spec),
+                List.of(sample)).getFirst();
+
+        assertThat(stroom.errors()).isEmpty();
+        assertThat(stroom.records().getFirst().keySet()).anyMatch(key -> key.startsWith("#"));
+        assertThat(SplitterDryRun.dryRun(spec, sample).records()).isEqualTo(stroom.records());
+    }
+
     @Test
     void aSpacedKeyAndValueAreReadTrimmed() {
         final SplitterSpec spec = kv(", ", "=", "\"").toBuilder().words(true).build();

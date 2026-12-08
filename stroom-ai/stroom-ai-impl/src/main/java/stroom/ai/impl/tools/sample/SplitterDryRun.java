@@ -607,6 +607,15 @@ public final class SplitterDryRun {
     /// @return The fields, or null when the record doesn't match (no data elements would be written).
     public static Map<String, String> applyRecord(final SplitterSpec spec, final String text,
                                                   final List<String> heading) {
+        return applyRecord(spec, text, heading, 0);
+    }
+
+    // A record's fields, after so many data elements written before them in the record (a header's before its
+    // body's, an alternatives part's variant): a data element with no name is kept by its place among them all.
+    private static Map<String, String> applyRecord(final SplitterSpec spec,
+                                                   final String text,
+                                                   final List<String> heading,
+                                                   final int before) {
         if (spec.recordKey() != null) {
             return KeyedRecords.apply(spec, text);
         }
@@ -614,7 +623,7 @@ public final class SplitterDryRun {
             return withContinuation(spec, text, heading);
         }
         if (SplitterSpec.ALTERNATIVES.equals(spec.kind())) {
-            return applyAlternatives(spec, text);
+            return applyAlternatives(spec, text, before);
         }
         SplitterSpec applied = spec;
         if ("syslog".equals(spec.kind())) {
@@ -629,7 +638,7 @@ public final class SplitterDryRun {
                     .build();
         }
         if ("cef".equals(applied.kind())) {
-            return applyCef(applied, text);
+            return applyCef(applied, text, before);
         }
         if ("fields".equals(applied.kind())) {
             return applyFields(applied, text);
@@ -651,7 +660,7 @@ public final class SplitterDryRun {
                 }
             }
         } else if ("key_value".equals(applied.kind())) {
-            fields = applyKeyValue(applied, text);
+            fields = applyKeyValue(applied, text, new int[]{before});
             if (fields.isEmpty()) {
                 return null;
             }
@@ -694,7 +703,7 @@ public final class SplitterDryRun {
         }
         if (applied.body() != null && fields.containsKey(applied.bodyField())) {
             final String bodyText = fields.get(applied.bodyField());
-            final Map<String, String> inner = applyRecord(applied.body(), bodyText, null);
+            final Map<String, String> inner = applyRecord(applied.body(), bodyText, null, before + fields.size());
             if ((inner == null || inner.isEmpty()) && bodyText != null && !ToolText.isBlank(bodyText)) {
                 // Stroom reports a body its expressions don't match ("Expressions failed to match all of the
                 // content"): so does the dry run, rather than keeping the record without the body's fields (seen: a
@@ -758,10 +767,13 @@ public final class SplitterDryRun {
 
     // The first part whose match fits the record's start reads it, its variant written first; a record that part
     // can't read is not given to the next (Stroom reports it), and one no part's match fits is unmatched.
-    private static Map<String, String> applyAlternatives(final SplitterSpec spec, final String text) {
+    private static Map<String, String> applyAlternatives(final SplitterSpec spec,
+                                                         final String text,
+                                                         final int before) {
         for (final SplitterSpec part : spec.parts()) {
             if (SafePattern.matcher(SafePattern.compile(part.guard(), 0), text).lookingAt()) {
-                final Map<String, String> read = applyRecord(part, text, null);
+                // After the variant, written first.
+                final Map<String, String> read = applyRecord(part, text, null, before + 1);
                 if (read == null) {
                     return null;
                 }
@@ -774,7 +786,7 @@ public final class SplitterDryRun {
         return null;
     }
 
-    private static Map<String, String> applyCef(final SplitterSpec spec, final String text) {
+    private static Map<String, String> applyCef(final SplitterSpec spec, final String text, final int before) {
         final Matcher m = SafePattern.matcher(CEF, text);
         if (!m.lookingAt()) {
             return null;
@@ -789,7 +801,7 @@ public final class SplitterDryRun {
         }
         if (spec.body() != null && !ToolText.isBlank(m.group(1))) {
             final Map<String, String> prefixed = new LinkedHashMap<>();
-            final Map<String, String> prefix = applyRecord(spec.body(), m.group(1), null);
+            final Map<String, String> prefix = applyRecord(spec.body(), m.group(1), null, before);
             if (prefix != null) {
                 prefixed.putAll(prefix);
             }
@@ -802,8 +814,15 @@ public final class SplitterDryRun {
     // The regexes the converter runs, matched along the text as Data Splitter does: at each place the first that
     // matches.
     private static Map<String, String> applyKeyValue(final SplitterSpec spec, final String text) {
+        return applyKeyValue(spec, text, new int[]{0});
+    }
+
+    // As applyKeyValue(spec, text), counting in written the record's data elements written so far.
+    private static Map<String, String> applyKeyValue(final SplitterSpec spec,
+                                                     final String text,
+                                                     final int[] written) {
         if (spec.spacedValues()) {
-            return applySpacedPairs(spec, text);
+            return applySpacedPairs(spec, text, written);
         }
         final List<Pattern> patterns = new ArrayList<>();
         kvPatterns(spec).forEach(p -> patterns.add(Pattern.compile(p)));
@@ -821,7 +840,7 @@ public final class SplitterDryRun {
                     : ToolText.matchFrom(quoted.getFirst(), new DeadlineCharSequence(text), at);
             if (pairs != null) {
                 // A single-quoted value of pairs: the record's own pairs, after those before it.
-                applyKeyValue(spec, pairs.group(2)).forEach(fields::putIfAbsent);
+                applyKeyValue(spec, pairs.group(2), written).forEach(fields::putIfAbsent);
                 at = pairs.end();
                 continue;
             }
@@ -829,7 +848,7 @@ public final class SplitterDryRun {
                     ? null
                     : ToolText.matchFrom(quoted.getLast(), new DeadlineCharSequence(text), at);
             if (single != null) {
-                fields.putIfAbsent(asWritten(single.group(1)), asWritten(single.group(2)));
+                putWritten(fields, written, single.group(1), single.group(2));
                 at = single.end();
                 continue;
             }
@@ -845,7 +864,7 @@ public final class SplitterDryRun {
                 final Matcher run = ToolText.matchFrom(words, new DeadlineCharSequence(text), at);
                 if (run != null && run.end() > at) {
                     // Text that isn't pairs, kept: the first run, as a field reads the first of several.
-                    fields.putIfAbsent(SplitterSpec.WORDS, asWritten(run.group(1)));
+                    putWritten(fields, written, SplitterSpec.WORDS, run.group(1));
                     at = run.end();
                     continue;
                 }
@@ -856,7 +875,7 @@ public final class SplitterDryRun {
             // A key given again (rcpt= once per recipient) is several data elements in Stroom; a field reads the
             // first (repeat: true writes each), so the dry run keeps the first, not the last. Both trimmed, as
             // Stroom writes them: white space round the separator (`Logon Type   = 3`) is neither's.
-            fields.putIfAbsent(asWritten(found.group(1)), asWritten(found.group(2)));
+            putWritten(fields, written, found.group(1), found.group(2));
             at = found.end();
         }
         final String rest = text.substring(at);
@@ -883,9 +902,25 @@ public final class SplitterDryRun {
                 : text.trim();
     }
 
+    // A key=value data element written, the record's written-th: its name and value as Stroom writes them, the
+    // first of a name kept; a name of white space alone is none, so the data element is kept by its place, as Stroom
+    // writes a data element with no name (decided by the user 2026-12-08).
+    private static void putWritten(final Map<String, String> fields,
+                                   final int[] written,
+                                   final String name,
+                                   final String value) {
+        written[0]++;
+        final String key = asWritten(name);
+        fields.putIfAbsent(key.isEmpty()
+                ? PositionalColumns.key(written[0])
+                : key, asWritten(value));
+    }
+
     // Pairs read from the end, as the converter's reversed group reads them: Stroom writes them last first, so
     // the first a key is given in that order is the one kept.
-    private static Map<String, String> applySpacedPairs(final SplitterSpec spec, final String text) {
+    private static Map<String, String> applySpacedPairs(final SplitterSpec spec,
+                                                        final String text,
+                                                        final int[] written) {
         final String reversed = new StringBuilder(text).reverse().toString();
         final Pattern pair = SafePattern.compile(spacedPairPattern(spec), 0);
         final Map<String, String> fields = new LinkedHashMap<>();
@@ -895,8 +930,8 @@ public final class SplitterDryRun {
             if (m == null || m.end() <= at) {
                 break;
             }
-            fields.putIfAbsent(asWritten(new StringBuilder(m.group(2)).reverse().toString()),
-                    asWritten(new StringBuilder(m.group(1)).reverse().toString()));
+            putWritten(fields, written, new StringBuilder(m.group(2)).reverse().toString(),
+                    new StringBuilder(m.group(1)).reverse().toString());
             at = m.end();
         }
         return ToolText.isBlank(reversed.substring(at))
