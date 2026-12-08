@@ -173,7 +173,7 @@ reading keys: `input`, `json_fields`, `xml_fields`, `extract`, `pairs`, `for_eac
 | `json_layout` | `array` or `lines` (JSON input) |
 | `root`, `record`, `xml_namespace` | XML input: the record element and its namespace |
 | `extract` | Regexes over a field: `{"field": "message", "regex": "^(\\S+) (.*)$", "names": ["user", "rest"]}`; the names are fields |
-| `pairs` | Key/value text, as drafted: `{"field": "body", "style": "equals", "keys": [...]}` |
+| `pairs` | Key/value text, read in one pass: `{"field": "body", "keys": ["user", "uid#2"]}` (`style` mixed when not given; `key#n` its nth time) |
 | `for_each` | The field or XPath of a batch's items, each an Event |
 | `nil_values` | Values that mean none, e.g. `["-"]`: an element whose input is one is left out |
 | `drop_when` | Records left untranslated on purpose, each with a `reason` |

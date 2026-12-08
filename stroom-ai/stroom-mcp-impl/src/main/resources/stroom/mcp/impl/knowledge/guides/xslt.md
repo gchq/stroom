@@ -186,13 +186,15 @@ any input field. An extraction can read a field an earlier one produced. Not `su
 ```
 
 Text of key/value pairs (`Event: [User] Action: [Login] By User: alice (Item Id: 219); Source IP: 10.0.0.1`, or
-`user=alice src="10.0.0.1"`) is drafted by `draft_translation_mapping` as `pairs` entries, one a text field and the
-way it writes its pairs: `{"field": "body", "style": "quoted", "keys": ["user", "src"]}` (styles `equals` key=value,
-`quoted` key="value", `colon` Key: value, `bracketed` Key: [value]; `names` for a key named otherwise, `{"Source IP":
-"src_ip"}`). Each key is a field named for it in snake case (`source_ip` from `Source IP`), read like any field:
-homed, ruled on (a key naming the kind, `Event`, gives the rules) and carried as Data. Each key is read as an extract
-entry would be, and the XSLT writes them as one function called with the key (`mcp:keyed_value($text, 'Source IP')`).
-The draft keeps the keys its sample shows more than once; add any it lacks to the entry's keys.
+`user=alice src="10.0.0.1"`) is read by `pairs` entries, as `draft_translation_mapping` drafts them: one a text and the
+way it writes its pairs, e.g. `{"field": "body", "keys": ["user", "src", "uid#2"]}`. The style is mixed when not
+given (the common styles as alternatives); a text written one way only may name it (`semicolons` reads each value to
+the `;`, spaces and all); a text needing two styles takes two entries over the same field. `key#n` is the value the key
+is given the nth time; `names` renames a key (`{"Source IP": "src_ip"}`). Each key is a field named as the text spells
+it (`Source_IP`, `uid_2`), read like any field: homed, ruled on (a key naming the kind, `Event`, gives the rules) and
+carried as Data. The XSLT reads each text once a record into a map (`mcp:pairs($body, 'mixed')`, a function written
+once, its regular expressions Java's, as the tools read them) and each field from it (`$body-pairs('uid')[2]`). The
+draft keeps the keys its sample shows more than once; add any it lacks to the entry's keys.
 
 The generated XSLT holds `analyze-string(message, regex)` in a variable per template, named for the first field it
 extracts (`ts_parts`), and reads each group from it; text two or more extractions read is the field's own variable

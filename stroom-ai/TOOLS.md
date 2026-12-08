@@ -8010,7 +8010,8 @@ in the sample records of every catalogued event type, else the constant stands a
 without it: chat 194's `app`, the focus events' window, drafted as the Generator of 11 event types and filled in 2;
 a catalogue's code field read as Generator gets no Data copy), its own rules (before the
 source is catalogued, one per value of the naming field: the catalogue's seed), a text field's key/value pairs read
-as one extract entry a key, every other field carried as Data, and notes on what is left to decide (the action element
+in one pass by a `pairs` entry (`{"field": "body", "keys": ["user", "uid#2"]}`: the style mixed unless one is
+given, `key#n` a key's nth time; the XSLT reads the text once a record into a map), every other field carried as Data, and notes on what is left to decide (the action element
 per rule, System Name and Environment, a time zone). A quoted value's escapes that Stroom's Data Splitter keeps are
 undone by the field's transform: a CSV's doubled quote by `unescape_quotes`, a key=value quote or backslash escaped
 with a backslash by `unescape_backslashes` (`EscapedQuotes`; found testing awkward values, 2026-11-18, the events
@@ -9002,7 +9003,7 @@ Rebuilds the mapping kept with a translation XSLT from the XSLT itself: when it 
 cleared; build_status says so) or no longer matches the XSLT (edited by hand in Stroom). The XSLT is read back as
 the generator writes it (`XsltReader.rebuild`). With the kept mapping, every element that still reads as it
 generates keeps its entry exactly and what differs becomes new or removed entries; without one, the mapping is read
-from the XSLT whole: fields, key=value extractions, maps, time formats, defaults, `max_length` caps, reference-data
+from the XSLT whole: fields, key=value extractions and pairs entries, maps, time formats, defaults, `max_length` caps, reference-data
 lookups, dictionaries, and the shared templates and functions of the XSLTs it imports (fetched by name as Stroom
 resolves the import, only when exactly one such XSLT is visible to the user); anything else is kept as an xpath
 entry.

@@ -41,7 +41,7 @@
    "model": null
   },
   "pairs": {
-   "description": "Key/value pairs in a text field (srcip=10.0.0.1 type=\"traffic\", or 'Source IP: 192.0.2.45; User: [x]'), each key a field of its own: one entry for many keys, read as extract reads one (each key becomes an extract entry). e.g. {\"field\": \"body\", \"style\": \"quoted\", \"keys\": [\"type\", \"subtype\"]}.",
+   "description": "Key/value pairs in a text (srcip=10.0.0.1 type=\"traffic\", or 'Source IP: 192.0.2.45; User: [x]'), each key a field of its own, read in one pass left to right: one entry a text and the way it writes its pairs. e.g. {\"field\": \"body\", \"keys\": [\"type\", \"srcip\", \"uid#2\"]}. Use it for key=value text rather than an extract regex a key.",
    "model": "KeyValuePairs"
   },
   "extract": {
@@ -420,16 +420,28 @@
    "description": "The input field holding the text (a Data Splitter name, JSON key, XML path, or a name from an extract entry).",
    "model": null
   },
+  "xpath": {
+   "description": "Or an XPath expression giving the text.",
+   "model": null
+  },
+  "scope": {
+   "description": "With for_each: 'record' when the text is the record's, not the item's.",
+   "model": null
+  },
   "style": {
-   "description": "How the text writes each pair: equals key=value (to the next space, comma or semicolon), quoted key=\"value\", colon 'Key Words: value' (to the next ; | ( or ), or ' - ' before the next key), bracketed 'Key: [value]'. Keys written two ways go in two entries.",
+   "description": "How the text writes its pairs. Omitted: mixed (key=\"v\", key='v', 'Key: [v]', 'key = v', 'Key: v', pairs joined by & or |, key=v, as alternatives in one pass). Or one: equals, quoted, single_quoted, colon, bracketed, spaced_equals, listed (a value that is a list, a@x,b@y), semicolons/commas/tabs (each value read to the separator, spaces and all), ampersands/pipes (joined with no spaces), dashed/dashed_quoted ('Key value - Key value'). One style a pass: a text needing two takes two entries.",
    "model": null
   },
   "keys": {
-   "description": "The keys, as the text writes them: each value is a field named after its key in snake case ('Source IP' -> source_ip).",
+   "description": "The keys, as the text writes them; 'key#n' for the value the key is given the nth time ('uid#2'). Each value is a field named after its key as the text spells it ('Source IP' -> Source_IP, 'uid#2' -> uid_2). No key holds '#'.",
    "model": null
   },
   "names": {
-   "description": "Field names for keys named otherwise: {key: name}, for a name an input field already has, say.",
+   "description": "Field names for keys named otherwise: {key: name} ('uid#2' too), for a name an input field already has, say.",
+   "model": null
+  },
+  "transform": {
+   "description": "url_decode reads each value URL-decoded (%XX, + as a space: pairs joined by &, as the draft gives them); none keeps them as written.",
    "model": null
   }
  },
