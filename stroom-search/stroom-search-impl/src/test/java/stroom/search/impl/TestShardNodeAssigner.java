@@ -49,9 +49,9 @@ class TestShardNodeAssigner {
         // Only the owner can see a local volume, so nothing else can be chosen even when the owner is down.
         for (long id = 1; id <= 50; id++) {
             final IndexShard shard = shard(id, VolumeType.LOCAL, status);
-            assertThat(ShardNodeAssigner.chooseNode(shard, ALL_NODES)).contains(OWNER);
-            assertThat(ShardNodeAssigner.chooseNode(shard, OWNER_DOWN)).contains(OWNER);
-            assertThat(ShardNodeAssigner.chooseNode(shard, Set.of())).contains(OWNER);
+            assertThat(ShardNodeAssigner.chooseNode(shard, ALL_NODES, ALL_NODES)).contains(OWNER);
+            assertThat(ShardNodeAssigner.chooseNode(shard, OWNER_DOWN, OWNER_DOWN)).contains(OWNER);
+            assertThat(ShardNodeAssigner.chooseNode(shard, Set.of(), Set.of())).contains(OWNER);
         }
     }
 
@@ -63,7 +63,7 @@ class TestShardNodeAssigner {
                 .status(IndexShardStatus.CLOSED)
                 .build();
 
-        assertThat(ShardNodeAssigner.chooseNode(shard, OWNER_DOWN)).contains(OWNER);
+        assertThat(ShardNodeAssigner.chooseNode(shard, OWNER_DOWN, OWNER_DOWN)).contains(OWNER);
     }
 
     @Test
@@ -71,7 +71,7 @@ class TestShardNodeAssigner {
         final Map<String, Integer> counts = new HashMap<>();
         for (long id = 1; id <= 3000; id++) {
             final String node = ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, IndexShardStatus.CLOSED),
-                    ALL_NODES).orElseThrow();
+                    ALL_NODES, ALL_NODES).orElseThrow();
             counts.merge(node, 1, Integer::sum);
         }
 
@@ -84,7 +84,7 @@ class TestShardNodeAssigner {
     void testSharedVolume_closedShardNeverGoesToANodeThatIsDown() {
         for (long id = 1; id <= 500; id++) {
             assertThat(ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, IndexShardStatus.CLOSED),
-                    OWNER_DOWN).orElseThrow())
+                    OWNER_DOWN, OWNER_DOWN).orElseThrow())
                     .isIn(OWNER_DOWN);
         }
     }
@@ -119,7 +119,7 @@ class TestShardNodeAssigner {
     void testSharedVolume_openShardGoesToItsOwnerWhileRunning(final IndexShardStatus status) {
         // Only the writer sees documents that are not yet committed.
         for (long id = 1; id <= 50; id++) {
-            assertThat(ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, status), ALL_NODES))
+            assertThat(ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, status), ALL_NODES, ALL_NODES))
                     .contains(OWNER);
         }
     }
@@ -128,7 +128,8 @@ class TestShardNodeAssigner {
     @EnumSource(value = IndexShardStatus.class, names = {"OPEN", "OPENING", "CLOSING"})
     void testSharedVolume_openShardGoesToAnotherNodeWhenOwnerIsDown(final IndexShardStatus status) {
         for (long id = 1; id <= 50; id++) {
-            assertThat(ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, status), OWNER_DOWN).orElseThrow())
+            assertThat(ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, status), OWNER_DOWN, OWNER_DOWN)
+                    .orElseThrow())
                     .isIn(OWNER_DOWN);
         }
     }
@@ -139,14 +140,58 @@ class TestShardNodeAssigner {
         // Everything in it was in its writer's memory, and another node would find no index to open.
         final IndexShard uncommitted = uncommittedShard(1, status);
 
-        assertThat(ShardNodeAssigner.chooseNode(uncommitted, OWNER_DOWN)).isEmpty();
+        assertThat(ShardNodeAssigner.chooseNode(uncommitted, OWNER_DOWN, OWNER_DOWN)).isEmpty();
         // While its owner is running the owner searches it through its writer.
-        assertThat(ShardNodeAssigner.chooseNode(uncommitted, ALL_NODES)).contains(OWNER);
+        assertThat(ShardNodeAssigner.chooseNode(uncommitted, ALL_NODES, ALL_NODES)).contains(OWNER);
+    }
+
+    @Test
+    void testSharedVolume_closedShardsOnlyGoToSearchNodes() {
+        final Set<String> searchNodes = Set.of("node2", "node3");
+        for (long id = 1; id <= 500; id++) {
+            assertThat(ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, IndexShardStatus.CLOSED),
+                    ALL_NODES,
+                    searchNodes).orElseThrow())
+                    .isIn(searchNodes);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = IndexShardStatus.class, names = {"NEW", "OPEN", "OPENING", "CLOSING"})
+    void testSharedVolume_openShardGoesToItsRunningOwnerEvenIfNotASearchNode(final IndexShardStatus status) {
+        // The owner is the only node that sees documents that are not yet committed.
+        for (long id = 1; id <= 50; id++) {
+            assertThat(ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, status),
+                    ALL_NODES,
+                    Set.of("node2", "node3")))
+                    .contains(OWNER);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = IndexShardStatus.class, names = {"OPEN", "OPENING", "CLOSING"})
+    void testSharedVolume_openShardGoesToASearchNodeWhenOwnerIsDown(final IndexShardStatus status) {
+        for (long id = 1; id <= 50; id++) {
+            assertThat(ShardNodeAssigner.chooseNode(shard(id, VolumeType.SHARED, status),
+                    OWNER_DOWN,
+                    Set.of("node3")))
+                    .contains("node3");
+        }
+    }
+
+    @Test
+    void testLocalVolume_ownerEvenIfNotASearchNode() {
+        assertThat(ShardNodeAssigner.chooseNode(shard(1, VolumeType.LOCAL, IndexShardStatus.CLOSED),
+                ALL_NODES,
+                Set.of("node2")))
+                .contains(OWNER);
     }
 
     @Test
     void testSharedVolume_noRunningNodesKnown_staysWithOwner() {
-        assertThat(ShardNodeAssigner.chooseNode(shard(1, VolumeType.SHARED, IndexShardStatus.CLOSED), Set.of()))
+        assertThat(ShardNodeAssigner.chooseNode(shard(1, VolumeType.SHARED, IndexShardStatus.CLOSED),
+                Set.of(),
+                Set.of()))
                 .contains(OWNER);
     }
 
