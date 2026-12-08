@@ -64,6 +64,30 @@ class TestConsent {
     private final Consent consent = new Consent(() -> auditLog);
 
     @Test
+    void aTypedAnswerAcceptsAProposalWhenItSaysYesOrAsksForItAsProposed() {
+        // Eval case 109 on Haiku (2026-12-09): a client showing no buttons, the user typed their acceptance of the
+        // proposed timeline roles three ways, each taken for role changes, and the roles were asked again and again.
+        assertThat(Consent.acceptsAsProposed("As proposed in the table above.")).isTrue();
+        assertThat(Consent.acceptsAsProposed("Use the timeline roles proposed in the table above.")).isTrue();
+        assertThat(Consent.acceptsAsProposed("as proposed")).isTrue();
+        assertThat(Consent.acceptsAsProposed("Keep them as they are")).isTrue();
+        assertThat(Consent.acceptsAsProposed("Go with the suggested roles")).isTrue();
+        assertThat(Consent.acceptsAsProposed("Accept the proposed roles, please")).isTrue();
+        assertThat(Consent.acceptsAsProposed("yes")).isTrue();
+        assertThat(Consent.acceptsAsProposed("As proposed, but the switch is a focus")).isFalse();
+        assertThat(Consent.acceptsAsProposed("Use the proposed roles except the switch")).isFalse();
+        assertThat(Consent.acceptsAsProposed("Not as proposed")).isFalse();
+        assertThat(Consent.acceptsAsProposed("Why is the switch proposed as active?")).isFalse();
+        assertThat(Consent.acceptsAsProposed("The switch starts a remote session")).isFalse();
+        assertThat(Consent.acceptsAsProposed("The switch is a focus, the rest as proposed")).isFalse();
+        assertThat(Consent.acceptsAsProposed("Use focus for the switch, the rest as proposed")).isFalse();
+        assertThat(Consent.acceptsAsProposed("Keep the switch as focus")).isFalse();
+        assertThat(Consent.acceptsAsProposed("As focus for the switch, as proposed for the rest")).isFalse();
+        assertThat(Consent.acceptsAsProposed(null)).isFalse();
+        assertThat(Consent.acceptsAsProposed("")).isFalse();
+    }
+
+    @Test
     void aTypedAnswerAcceptsAsItIsOnlyWhenItSaysYesAndAsksForNothingElse() {
         // Eval case 150 on Haiku (2026-12-05): an acceptance typed in a form was taken for amendments.
         assertThat(Consent.acceptsAsIs("Accept all 2 event types as they are. Timeline roles are left for the "

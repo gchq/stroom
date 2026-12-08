@@ -6539,9 +6539,11 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   set and that table. Since 2026-12-08 (a drop-down before) the field suggests its answers, buttons with a box under
   them in Stroom AI's chat (`Consent.Request.withSuggested(key, title, answers)`: a string field with `examples`,
   no proposal, required): "Accept the proposed roles" (made `given`) / "Leave them for the timeline to decide"
-  (cleared) / "Change them" (amendments, the agent told to ask how; marks `roles_change`); words typed in the box
-  (none of the three, case aside) are the user's role changes, as Change them with their words the amendments; an
-  empty answer accepts nothing ("They didn't answer the timeline roles question: ask them"). Only the answer
+  (cleared) / "Change them" (amendments, the agent told to ask how; marks `roles_change`); an acceptance typed in
+  the box (`Consent.acceptsAsProposed`: says yes, or starts "as proposed", or use/keep/take/go with and, with
+  only naming words between, proposed, suggested, as is or as they are; no change or question asked, e.g. "As proposed in the table above.")
+  is Accept (2026-12-09, eval case 109: clients showing no buttons); other words typed in the box are the user's
+  role changes, as Change them with their words the amendments; an empty answer accepts nothing ("They didn't answer the timeline roles question: ask them"). Only the answer
   confirms the set, roles and all, in one write. The table not shown lately is shown again first.
 * A roles-only change keeps the acceptance (2026-12-08): while `set_accepted` matches the set's event types whole
   but their timeline role, period and where the role came from (`acceptedDigest`), proposals changing only roles

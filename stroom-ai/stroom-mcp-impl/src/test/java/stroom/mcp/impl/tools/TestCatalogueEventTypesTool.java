@@ -46,6 +46,8 @@ import stroom.util.json.JsonUtil;
 import io.modelcontextprotocol.spec.McpSchema.ElicitResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 import java.io.IOException;
@@ -1011,6 +1013,28 @@ class TestCatalogueEventTypesTool {
         final Map<String, Object> asked = propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Logon",
                 "timeline_role", "period_start", "timeline_period", "remote_session", "role_said_by_user", true)));
         assertThat(asked).containsEntry("recorded", true);
+    }
+
+    // Eval case 109 on Haiku (2026-12-09): a client that shows the roles form's answers as no buttons, the user typed
+    // their acceptance; taken for role changes, the roles were asked three times and never confirmed. Decided by the
+    // user 2026-12-09: a typed acceptance is read as accepting the proposed roles, as the set's form reads one.
+    @ParameterizedTest
+    @ValueSource(strings = {"As proposed in the table above.", "Use the timeline roles proposed in the table above.",
+            "accept the proposed roles please"})
+    void anAcceptanceTypedInTheRolesBoxAcceptsTheProposedRoles(final String typed) {
+        proposeSwitchWithFocus();
+        final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", typed));
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        final Map<String, Object> confirmedNow = call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(confirmedNow).as("typed: %s", typed).doesNotContainEntry("status", "needs_confirmation")
+                .containsEntry("confirmed_now", List.of("Authenticate-Logon", "Authenticate-Other"));
+        final Catalogue confirmed = SourceNotes.catalogue(notes());
+        assertThat(confirmed.eventType("Authenticate-Other").timelineRole()).isEqualTo("focus");
+        assertThat(confirmed.eventType("Authenticate-Other").timelineRoleFrom()).isEqualTo("given");
+        assertThat(confirmed.eventType("Authenticate-Other").confirmed()).isTrue();
     }
 
     // Decided by the user 2026-12-08: once the set is accepted, a change of its timeline roles alone asks only the

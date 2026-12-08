@@ -2083,6 +2083,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final String roles = ROLES_ANSWERS.stream()
                 .filter(answer -> answer.equalsIgnoreCase(said))
                 .findFirst()
+                // Their acceptance in their own words (eval case 109 on Haiku, 2026-12-09: a client showing no
+                // buttons, "As proposed in the table above." was taken for role changes and the roles asked again
+                // and again), read as the set's form reads one (decided by the user 2026-12-09).
+                .or(() -> Consent.acceptsAsProposed(said)
+                        ? Optional.of(ACCEPT_ROLES)
+                        : Optional.empty())
                 .orElse(null);
         if (roles == null) {
             // Their own words, typed in the box: their changes to the roles, as "Change them" with how said

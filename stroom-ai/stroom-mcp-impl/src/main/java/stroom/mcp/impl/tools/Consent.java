@@ -90,6 +90,15 @@ public class Consent {
                                                                  + "drop|split|merge|instead|however|rather|not|"
                                                                  + "don't|dont|should)\\b|\\?");
 
+    // The start of a typed answer taking what was proposed, as it is ([#acceptsAsProposed]): "as proposed", or a word
+    // taking it with only words naming it between, e.g. "Use the timeline roles proposed", "Keep them as they are";
+    // never one with other words first, e.g. "Use focus for the switch, the rest as proposed".
+    private static final Pattern TAKES_AS_PROPOSED = Pattern.compile("(?i)(?:as (?:proposed|suggested)|(?:use|keep"
+                                                                     + "|take|go with)(?:\\s+(?:the|them|these|those"
+                                                                     + "|all|every|timeline|roles?))*\\s+(?:as "
+                                                                     + "proposed|as suggested|proposed|suggested|as "
+                                                                     + "they are|as is))\\b");
+
     /// The most characters a form's message holds.
     public static final int FORM_MESSAGE_LIMIT = 600;
     /// The key [#review] gives the free text under.
@@ -270,6 +279,23 @@ public class Consent {
     /// @return True if it accepts with nothing asked of the agent.
     public static boolean acceptsAsIs(final String said) {
         return saysYes(said) && !ASKS_FOR_MORE.matcher(NullSafe.string(said)).find();
+    }
+
+    /// Whether what the user wrote accepts a proposal as it stands: it accepts as it is ([#acceptsAsIs]), or it starts
+    /// with `as proposed`, or with a word taking something (`use`, `keep`, `take`, `go with`) and, with only words
+    /// naming it between (`the`, `them`, `timeline roles`, ...), `proposed`, `suggested`, `as is` or `as they are`;
+    /// either asking for no change and no question. Seen in eval case 109 on Haiku (2026-12-09): a
+    /// client showing the timeline roles form's answers as no buttons, the user typed "As proposed in the table
+    /// above.", taken for role changes, and the roles were asked again and again.
+    ///
+    /// @param said What the user wrote, or null.
+    /// @return True if it accepts the proposal with nothing asked of the agent.
+    public static boolean acceptsAsProposed(final String said) {
+        final String text = NullSafe.string(said).strip();
+        if (ASKS_FOR_MORE.matcher(text).find()) {
+            return false;
+        }
+        return saysYes(text) || TAKES_AS_PROPOSED.matcher(text).lookingAt();
     }
 
     /// What the agent is told when the user wrote in a form, whose answer must be one of its options (or a field's
