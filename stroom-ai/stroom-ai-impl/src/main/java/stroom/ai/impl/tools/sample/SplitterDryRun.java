@@ -181,9 +181,12 @@ public final class SplitterDryRun {
         }
         final String cell;
         if (spec.quote() != null) {
+            // A quoted cell's text: runs of other characters between doubled quotes, each run taken whole. Read as a
+            // repeat of "a character or a doubled quote", each character took a level of Java's stack, which
+            // overflowed at a cell of 2 KB (the regex audit of 2026-12-08), failing the stream in processing.
             final String q = ToolText.escape(spec.quote());
-            cell = q + "?((?<=" + q + ")(?:[^" + q + "]|" + q + q + ")*(?=" + q + ")|(?<!" + q + ")[^" + d + q + "]*)"
-                   + q + "?";
+            cell = q + "?((?<=" + q + ")[^" + q + "]*+(?:" + q + q + "[^" + q + "]*+)*+(?=" + q + ")|(?<!" + q + ")[^"
+                   + d + q + "]*)" + q + "?";
         } else {
             cell = "([^" + d + "]*)";
         }
