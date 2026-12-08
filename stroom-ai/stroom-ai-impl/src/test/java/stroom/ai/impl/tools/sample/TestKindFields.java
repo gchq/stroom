@@ -75,7 +75,8 @@ class TestKindFields {
 
         final KindFields.Choice choice = KindFields.choose(records);
 
-        assertThat(choice.fields()).first().isEqualTo("pxEventType");
+        // The kind key, which parts the records, then the logger named like a kind field beside it.
+        assertThat(choice.fields()).containsExactly("pxEventType", "message.logger");
         assertThat(choice.certain()).isTrue();
         assertThat(choice.recordFields()).contains("message.logger", "pxEventType", "case");
         assertThat(KindFields.valueIn(records.get(1), "pxEventType")).isEqualTo("assign");
