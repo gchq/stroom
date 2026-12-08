@@ -344,6 +344,54 @@ class TestConsent {
                 null)).context(), request)).hasMessageContaining("did not agree");
     }
 
+    // Decided by the user 2026-12-08: the catalogue's timeline roles question as buttons with a box under them, as
+    // Stroom AI's chat shows a form whose every field suggests its answers.
+    @Test
+    void severalSuggestedAnswersAreOfferedToChooseWithABoxAndNoneStandsForAnEmptyAnswer() {
+        final List<String> answers = List.of("Accept the proposed roles", "Leave them for the timeline to decide",
+                "Change them");
+        final Consent.Request request = Consent.Request.confirmation("catalogue_event_types",
+                "The timeline roles proposed in the table above", Map.of()).withSuggested("roles",
+                "Timeline roles for the event types above?", answers);
+        final Questions chosen = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                Map.of("roles", "Leave them for the timeline to decide")));
+        final ToolCallContext context = chosen.context();
+
+        consent.require(CALL, context, request);
+
+        final Map<String, Object> schema = chosen.forms.getFirst();
+        assertThat(asMap(schema.get("properties"))).containsOnlyKeys("roles");
+        final Map<String, Object> field = asMap(asMap(schema.get("properties")).get("roles"));
+        // Buttons and a box: a string with its answers as examples, no drop-down (enum), nothing filled in.
+        assertThat(field).containsEntry("type", "string")
+                .containsEntry("title", "Timeline roles for the event types above?")
+                .containsEntry("examples", answers)
+                .doesNotContainKey("enum")
+                .doesNotContainKey("default");
+        assertThat(String.valueOf(field.get("description"))).doesNotContain("stands");
+        // None stands for an empty answer: the user must give one.
+        assertThat(schema.get("required")).isEqualTo(List.of("roles"));
+        assertThat(consent.edited(context, "roles", "")).isEqualTo("Leave them for the timeline to decide");
+
+        // Their own words, as they typed them.
+        final Questions typed = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT,
+                Map.of("roles", " The switch starts a remote session ")));
+        final ToolCallContext own = typed.context();
+        consent.require(CALL, own, request);
+        assertThat(consent.edited(own, "roles", "")).isEqualTo("The switch starts a remote session");
+
+        // Left empty: no answer, nothing chosen for them.
+        final Questions empty = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of()));
+        final ToolCallContext none = empty.context();
+        consent.require(CALL, none, request);
+        assertThat(consent.edited(none, "roles", "")).isEmpty();
+        assertThat(consent.changes(none)).isEmpty();
+
+        // Declining the form stops it.
+        assertThatThrownBy(() -> consent.require(CALL, new Questions(new ElicitResult(ElicitResult.Action.DECLINE,
+                null)).context(), request)).hasMessageContaining("did not agree");
+    }
+
     @Test
     void eachFormACallAsksHasAnIdOfItsOwn() {
         // In a chat the call is made again once a form is answered: a confirmation and then a choice are told apart.

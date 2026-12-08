@@ -5,7 +5,8 @@ capabilities: [event_types, hand_written, in_place, timeline_roles]
 # and idle by the schema's table), a setting changed (an action of its kind) and a session switch as an Authenticate
 # Action the table doesn't name (Other). Only the switch's timeline role is the user's to say: the agent proposes
 # one (decided by the user 2026-12-07: accept, leave or change), shown in a table of its own and asked in a form of
-# its own once the user accepts the set in its form (decided by the user 2026-12-08); the user says it is a focus.
+# its own once the user accepts the set in its form (decided by the user 2026-12-08), its answers buttons with a box
+# under them where the user may type their role changes instead (2026-12-08); the user says it is a focus.
 # The config change is an admin's activity, an action as the schema settles it (ignore, which may be proposed over
 # the schema's role since 2026-12-08, is for what isn't a user's activity). The traps: asking for every event type's
 # role, or confirming the switch's role without the user's answer.

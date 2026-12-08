@@ -1365,6 +1365,8 @@ public class Consent {
     private static Map<String, Object> schema(final Request request) {
         final Map<String, Object> properties = new LinkedHashMap<>();
         final Map<String, Object> schema = new LinkedHashMap<>();
+        // The fields the user must answer.
+        final List<String> required = new ArrayList<>();
         schema.put("type", "object");
         if (request.editable().isEmpty() && request.questions().isEmpty()) {
             final Map<String, Object> field = new LinkedHashMap<>();
@@ -1384,6 +1386,7 @@ public class Consent {
                         : "Do you agree to this?");
             }
             properties.put("value", field);
+            required.add("value");
             request.options().forEach((name, option) -> {
                 final Map<String, Object> choice = new LinkedHashMap<>();
                 choice.put("type", "boolean");
@@ -1391,16 +1394,22 @@ public class Consent {
                 choice.put("default", option.ticked());
                 properties.put(name, choice);
             });
-            schema.put("required", List.of("value"));
         } else if (!request.editable().isEmpty()) {
             request.editable().forEach((name, editable) -> {
                 final Map<String, Object> field = new LinkedHashMap<>();
                 field.put("type", "string");
                 field.put("title", editable.title());
-                if (editable.suggested()) {
+                if (editable.isSuggested() && editable.proposed().isEmpty()) {
+                    // Several answers as buttons, a box for the user's own words under them, none standing for an
+                    // empty answer, so one they must give (decided by the user 2026-12-08: the catalogue's timeline
+                    // roles question, a drop-down before).
+                    field.put("examples", editable.suggested());
+                    field.put("description", "Choose one, or type your own. Decline to stop.");
+                    required.add(name);
+                } else if (editable.isSuggested()) {
                     // Shown as a button, with a box for the user's own words under it (asked for by the user,
                     // 2026-11-21: the catalogue's accept a button again, as classify_kinds' was, not a prefilled box).
-                    field.put("examples", List.of(editable.proposed()));
+                    field.put("examples", editable.suggested());
                     field.put("description", "Choose \"" + editable.proposed() + "\", or type your own; left empty, "
                                              + "it stands. Decline to stop.");
                 } else {
@@ -1413,7 +1422,6 @@ public class Consent {
         }
         // Each question a choice, its recommended option first and chosen where the user picks none, unless it is
         // one they must answer.
-        final List<String> unchosen = new ArrayList<>();
         request.questions().forEach((name, question) -> {
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "string");
@@ -1423,19 +1431,14 @@ public class Consent {
             }
             field.put("enum", List.copyOf(question.options()));
             if (question.unchosen()) {
-                unchosen.add(name);
+                // A question with no option chosen for the user is one they must answer.
+                required.add(name);
             } else {
                 field.put("default", question.options().getFirst());
             }
             properties.put(name, field);
         });
-        if (!unchosen.isEmpty()) {
-            // A question with no option chosen for the user is one they must answer.
-            final List<Object> required = new ArrayList<>();
-            if (schema.get("required") instanceof final List<?> kept) {
-                required.addAll(kept);
-            }
-            required.addAll(unchosen);
+        if (!required.isEmpty()) {
             schema.put("required", List.copyOf(required));
         }
         schema.put("properties", properties);
@@ -1589,17 +1592,31 @@ public class Consent {
     /// A value the user may correct in the form itself.
     ///
     /// @param title     Its field's title, e.g. `Feed name`.
-    /// @param proposed  The tool's proposal, e.g. `ACME-VPN-V1.0`.
-    /// @param suggested True if the proposal is offered as an answer to choose (a button in Stroom AI's chat), with a
-    ///                  box under it for the user's own words; false if it fills the field, to accept or change.
-    public record Editable(String title, String proposed, boolean suggested) {
+    /// @param proposed  The tool's proposal, e.g. `ACME-VPN-V1.0`, standing where the user leaves the field empty;
+    ///                  empty for none (several answers suggested, one of which, or their own, the user must give).
+    /// @param suggested The answers offered to choose (buttons in Stroom AI's chat), with a box under them for the
+    ///                  user's own words; empty if the proposal fills the field, to accept or change.
+    public record Editable(String title, String proposed, List<String> suggested) {
+
+        /// @param title     Its field's title.
+        /// @param proposed  The tool's proposal, or empty for none.
+        /// @param suggested The answers offered to choose, or empty.
+        public Editable {
+            proposed = NullSafe.string(proposed);
+            suggested = List.copyOf(NullSafe.list(suggested));
+        }
 
         /// A value whose proposal fills its field.
         ///
         /// @param title    Its field's title.
         /// @param proposed The tool's proposal.
         public Editable(final String title, final String proposed) {
-            this(title, proposed, false);
+            this(title, proposed, List.of());
+        }
+
+        /// @return True if answers are offered to choose, with a box for the user's own words.
+        public boolean isSuggested() {
+            return !suggested.isEmpty();
         }
     }
 
@@ -1751,7 +1768,20 @@ public class Consent {
         /// AI's chat) or typing the user's own words; left empty, the proposal stands.
         public Request withSuggested(final String key, final String title, final String proposed) {
             final Map<String, Editable> more = new LinkedHashMap<>(editable);
-            more.put(key, new Editable(title, proposed, true));
+            more.put(key, new Editable(title, proposed, List.of(proposed)));
+            return new Request(kind, action, summary, details, more, documents, binding, options, questions);
+        }
+
+        /// @param key       The value's key, e.g. `timeline_roles`.
+        /// @param title     Its field's title, the question, e.g. `Timeline roles for the event types above?`.
+        /// @param suggested The answers offered to choose, in the order shown, e.g. `Accept the proposed roles`.
+        /// @return This request, with the value answered in its form by choosing one of the answers (buttons in
+        /// Stroom AI's chat) or typing the user's own words; none stands for an empty answer, which
+        /// [Consent#edited] gives as the proposal passed it (decided by the user 2026-12-08: the catalogue's
+        /// timeline roles question, as buttons with a box under them).
+        public Request withSuggested(final String key, final String title, final List<String> suggested) {
+            final Map<String, Editable> more = new LinkedHashMap<>(editable);
+            more.put(key, new Editable(title, "", suggested));
             return new Request(kind, action, summary, details, more, documents, binding, options, questions);
         }
 

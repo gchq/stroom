@@ -6529,13 +6529,22 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   plain form, "Accept all N event types" a bare text box). The set's table holds no roles, and its form only the
   suggested acceptance with the amendments box (a button again). Amendments typed there go back as before, no roles
   form. Accepted (the button, or words accepting it as it is), a set with proposed roles is not confirmed yet: the
-  call returns `needs_showing` with the roles table (marked `roles_shown` in the confirmation: the set's digest, the
-  table's, when, the call asking its form), and the next `confirm=true` asks a form whose only field is "Timeline
-  roles for the event types above?" (no default, required; `Consent.Request` with a question and no value asks no
-  yes or no), bound to the accepted set and that table: "Accept the proposed roles" (made `given`) / "Leave them for
-  the timeline to decide" (cleared) / "Change them" (amendments, the agent told to ask how; marks
-  `roles_change`). Only that answer confirms the set, roles and all, in one write. The table not shown lately is
-  shown again first; any change to the set after its acceptance puts it to the user again from its own table.
+  call returns `needs_showing` with the roles table (marked `roles_shown` in the confirmation: the table's digest,
+  when, the call asking its form; and `set_accepted`, the set's digest without its roles), and the next
+  `confirm=true` asks a form whose only field is "Timeline roles for the event types above?", bound to the accepted
+  set and that table. Since 2026-12-08 (a drop-down before) the field suggests its answers, buttons with a box under
+  them in Stroom AI's chat (`Consent.Request.withSuggested(key, title, answers)`: a string field with `examples`,
+  no proposal, required): "Accept the proposed roles" (made `given`) / "Leave them for the timeline to decide"
+  (cleared) / "Change them" (amendments, the agent told to ask how; marks `roles_change`); words typed in the box
+  (none of the three, case aside) are the user's role changes, as Change them with their words the amendments; an
+  empty answer accepts nothing ("They didn't answer the timeline roles question: ask them"). Only the answer
+  confirms the set, roles and all, in one write. The table not shown lately is shown again first.
+* A roles-only change keeps the acceptance (2026-12-08): while `set_accepted` matches the set's event types whole
+  but their timeline role, period and where the role came from (`acceptedDigest`), proposals changing only roles
+  show the roles table again and ask only the roles form (none left proposed, the set is confirmed); any other
+  change (an event type's recognition, placements, title, one added to or taken from the set) puts the set to the
+  user again from its own table and form, which clears `set_accepted`. The user's amendments are bound to the set
+  with its roles (`amendedAgainst`), so roles sent after them count as sent, not as the same set called again.
   No forms: the review table holds the set and its roles table, the review hint asks both, and confirm takes
   `timeline_roles=accept|leave` with `reviewed`.
 
