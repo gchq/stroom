@@ -384,9 +384,41 @@ class TestCatalogueProposals {
         final Map<String, Object> added = new LinkedHashMap<>(logon);
         added.put("type_id", "Logoff-Vpn");
         added.put("action", "Logoff");
-        added.put("timeline_role", "ignore");
+        added.put("timeline_role", "focus");
         assertThat(CatalogueProposals.apply(catalogue, List.of(added)).refused()).singleElement()
                 .satisfies(one -> assertThat(one.why()).contains("Authenticate Logoff: user idle from here"));
+    }
+
+    @Test
+    void ignoreIsProposedOverARoleTheSchemaSettlesWithoutTheUsersMark() {
+        // Decided by the user 2026-12-08: operational noise and alerts the schema settles as an action were left on
+        // the timeline, the agent's ignore refused.
+        final Catalogue empty = Catalogue.fromJson(Map.of("event_types", List.of()));
+        final Map<String, Object> health = new LinkedHashMap<>();
+        health.put("op", "add");
+        health.put("type_id", "Alert-Health");
+        health.put("title", "Health check");
+        health.put("description", "The gateway reported its health.");
+        health.put("event_detail", "Alert");
+        health.put("recognised_by", List.of(way("health")));
+        health.put("basis", "agent_knowledge");
+        health.put("confidence", "high");
+        health.put("timeline_role", "ignore");
+
+        final CatalogueProposals.Applied applied = CatalogueProposals.apply(empty, List.of(health));
+
+        assertThat(applied.refused()).isEmpty();
+        final EventType kept = applied.catalogue().eventType("Alert-Health");
+        assertThat(kept.timelineRole()).isEqualTo("ignore");
+        assertThat(kept.timelineRoleFrom()).isEqualTo("proposed");
+
+        // Another role over the schema's is still refused, the refusal naming ignore as the one allowed.
+        final Map<String, Object> asFocus = new LinkedHashMap<>(Map.of("op", "change", "type_id", "Alert-Health",
+                "timeline_role", "focus"));
+        assertThat(CatalogueProposals.apply(applied.catalogue(), List.of(asFocus)).refused()).singleElement()
+                .satisfies(one -> assertThat(one.why()).contains("the schema settles its timeline role (Alert: "
+                                                                 + "something the user does (alert))")
+                        .contains("ignore"));
     }
 
     // A catalogue of one Send-Email event type with the placements and kept_as_data given.

@@ -517,9 +517,9 @@ final class CatalogueProposals {
 
     // A timeline role a proposal gives is the agent's proposal (decided by the user 2026-12-07): kept as proposed,
     // never filled in again from the schema, until the user accepts it (or leaves it) in the set's form. One for an
-    // event type whose element and Action the schema's table settles is refused, unless the user asked for it
-    // (decided by the user 2026-12-08, eval case 109: the agent's proposals displaced vpn-login's and vpn-logout's
-    // roles); why, or null. The user's marker is taken out either way.
+    // event type whose element and Action the schema's table settles is refused, unless it is ignore or the user
+    // asked for it (decided by the user 2026-12-08, eval case 109: the agent's proposals displaced vpn-login's and
+    // vpn-logout's roles); why, or null. The user's marker is taken out either way.
     private static String rolesAsProposed(final Map<String, Object> json) {
         final boolean saidByUser = roleSaidByUser(json);
         json.remove(ROLE_SAID_BY_USER);
@@ -530,7 +530,12 @@ final class CatalogueProposals {
         final String detail = text(json.get(EVENT_DETAIL));
         final String action = text(json.get(ACTION));
         final Optional<TimelineRole> schema = TimelineRoles.bySchema(detail, action);
-        if (schema.isPresent() && !saidByUser) {
+        // Ignore is the agent's to propose over the schema's role (decided by the user 2026-12-08: alerts and
+        // operational noise were left on the timeline as actions); asked as any proposed role.
+        final boolean ignored = TimelineRole.of(text(json.get(EventType.TIMELINE_ROLE)))
+                .filter(TimelineRole.IGNORE::equals)
+                .isPresent();
+        if (schema.isPresent() && !saidByUser && !ignored) {
             final EventType bySchema = TimelineRoles.settled(EventType.builder()
                     .typeId("T-T")
                     .eventDetail(detail)
@@ -539,8 +544,9 @@ final class CatalogueProposals {
             return "the schema settles its timeline role (" + detail + (action == null
                     ? ""
                     : " " + action) + ": " + TimelineRoles.plain(bySchema) + "), filled in for it: propose no "
-                   + EventType.TIMELINE_ROLE + " for it. Only where the user asked for another role for it, send "
-                   + "it again with " + ROLE_SAID_BY_USER + ": true";
+                   + EventType.TIMELINE_ROLE + " for it but " + TimelineRole.IGNORE.label() + " (for one that isn't "
+                   + "a user's activity). Only where the user asked for another role for it, send it again with "
+                   + ROLE_SAID_BY_USER + ": true";
         }
         json.put(EventType.TIMELINE_ROLE_FROM, TimelineRoles.FROM_PROPOSED);
         return null;

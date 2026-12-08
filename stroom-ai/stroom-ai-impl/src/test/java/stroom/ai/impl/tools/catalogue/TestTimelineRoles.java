@@ -275,10 +275,15 @@ class TestTimelineRoles {
         final String hint = TimelineRoles.agentHint();
 
         assertThat(hint).isEqualTo("Before confirm=true, propose a timeline_role for each (op: change), for the user "
-                                   + "to accept, change or leave in the set's form: focus, active, idle, open, close, "
-                                   + "action, ignore, or period_start/period_end with a kind (remote_session, "
-                                   + "on_site, elevated, device_attached, call, or another), e.g. 'period_start "
-                                   + "call'.");
+                                   + "to accept, change or leave once they accept the set: focus, active, idle, "
+                                   + "open, close, action, ignore, or period_start/period_end with a kind "
+                                   + "(remote_session, on_site, elevated, device_attached, call, or another), e.g. "
+                                   + "'period_start call'. " + TimelineRoles.NOT_A_USERS_ACTIVITY);
+        // Decided by the user 2026-12-08: what isn't a user's activity takes ignore, over the schema's role too.
+        assertThat(TimelineRoles.NOT_A_USERS_ACTIVITY).isEqualTo("An event type that isn't a user's activity "
+                                                                 + "(operational noise, alerts, system health) "
+                                                                 + "takes ignore, even where the schema settles its "
+                                                                 + "role.");
         TimelineRole.NAMES.forEach(name -> assertThat(hint).contains(name));
         TimelinePeriod.KINDS.forEach(kind -> assertThat(hint).contains(kind));
     }

@@ -76,6 +76,13 @@ public final class TimelineRoles {
                     : name)
             .toList();
 
+    /// What the agent is told of event types that aren't a user's activity (decided by the user 2026-12-08: alerts
+    /// and operational noise the schema settles as actions were left on the timeline): they take `ignore`, which a
+    /// proposal may give over the schema's role.
+    public static final String NOT_A_USERS_ACTIVITY = "An event type that isn't a user's activity (operational "
+                                                      + "noise, alerts, system health) takes ignore, even where the "
+                                                      + "schema settles its role.";
+
     /// The most event types a row of a set's roles table names ([#table]); the rest are counted.
     static final int MOST_A_ROLE = 3;
     /// What a set's roles table says of the event types with no role proposed.
@@ -180,8 +187,9 @@ public final class TimelineRoles {
     }
 
     /// @param types Event types.
-    /// @return Those whose role the schema doesn't settle and the user hasn't given, in order, settled ([#settled]):
-    /// the user is asked for theirs, with the agent's proposal where it has one. Dropped event types write no events,
+    /// @return Those whose role the schema doesn't settle and the user hasn't given, and those whose role is proposed
+    /// over the schema's (an `ignore`, or one the user asked for), in order, settled ([#settled]): the user is asked
+    /// for theirs, with the agent's proposal where it has one. Dropped event types write no events,
     /// so need none.
     public static List<EventType> unsettled(final List<EventType> types) {
         final List<EventType> out = new ArrayList<>();
@@ -317,12 +325,14 @@ public final class TimelineRoles {
     }
 
     /// What the agent is told, beside the event types whose role the schema doesn't settle and none is proposed
-    /// for (decided by the user 2026-12-07: role names and period kinds for the agent only).
+    /// for (decided by the user 2026-12-07: role names and period kinds for the agent only), with what takes
+    /// `ignore` ([#NOT_A_USERS_ACTIVITY]).
     ///
-    /// @return One sentence: propose a role for each before the set is put to the user, and the roles ([#roleNames]).
+    /// @return Propose a role for each before the set is put to the user (the user answers them once they accept
+    /// the set, decided by the user 2026-12-08), the roles ([#roleNames]), and what takes `ignore`.
     public static String agentHint() {
         return "Before confirm=true, propose a " + EventType.TIMELINE_ROLE + " for each (op: change), for the user "
-               + "to accept, change or leave in the set's form: " + roleNames();
+               + "to accept, change or leave once they accept the set: " + roleNames() + " " + NOT_A_USERS_ACTIVITY;
     }
 
     /// @return The roles a proposal gives, by name, with the well-known period kinds, e.g. for the agent turning the

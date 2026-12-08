@@ -35,6 +35,7 @@ import stroom.pipeline.shared.data.PipelinePropertyValue;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -391,12 +392,23 @@ class TestE2eDescribeInPlace extends AbstractE2eTest {
         assertThat(list(compact, "event_types")).filteredOn(type -> "vpn-logout".equals(type.get("type_id")))
                 .singleElement().satisfies(type -> assertThat(type).containsEntry("timeline_role", "idle"));
         assertThat((List<String>) compact.get("timeline_roles_to_ask")).containsExactly("vpn-session-switch");
+        assertThat((List<String>) compact.get("timeline_roles_to_propose")).containsExactly("vpn-session-switch");
+        // The set's table holds no roles (decided by the user 2026-12-08): they are shown before their own form.
         final Map<String, Object> shown = json(CATALOGUE, args("build", build, "confirm", true));
-        assertThat(String.valueOf(shown.get("table"))).contains("| vpn-session-switch | none proposed |");
+        assertThat(String.valueOf(shown.get("table"))).doesNotContain("Proposed timeline role");
 
         // The user says it is a focus: proposed, then confirmed; written back beside the pipeline with the rest.
         json(CATALOGUE, args("build", build, "proposals", List.of(Map.of("op", "change", "type_id",
                 "vpn-session-switch", "timeline_role", "focus"))));
+        // Its set accepted in its form (the acceptance alone), its proposed role is shown for its own form.
+        final List<String> tables = new ArrayList<>();
+        for (int call = 0; call < 6 && tables.stream().noneMatch(table -> table.contains("Proposed timeline role"));
+             call++) {
+            tables.add(String.valueOf(json(CATALOGUE, args("build", build, "confirm", true)).get("table")));
+        }
+        assertThat(tables).anySatisfy(table -> assertThat(table).isEqualTo("| Event type | Proposed timeline role |\n"
+                                                                          + "| --- | --- |\n| vpn-session-switch | "
+                                                                          + "window gaining focus |"));
         confirmedCatalogue(build);
         final List<Map<String, Object>> beside = list(catalogueNear("System/Feeds/RoleVpn"), "event_types");
         assertThat(beside).filteredOn(type -> "vpn-session-switch".equals(type.get("type_id"))).singleElement()

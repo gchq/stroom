@@ -165,6 +165,29 @@ class TestConsent {
                 .hasMessageMatching("No answer yet to: Create feed X\\..*call create_feed again.*");
     }
 
+    // Decided by the user 2026-12-08: the catalogue's timeline roles asked in a form of their own, the choice its only
+    // field, with no yes or no beside it.
+    @Test
+    void aConfirmationAskingOnlyAQuestionHasNoYesOrNoField() {
+        final Consent.Request request = Consent.Request.confirmation("catalogue_event_types",
+                        "The proposed timeline roles, in the table above", Map.of())
+                .withQuestion("roles", Consent.Question.unchosen("Timeline roles?", List.of("Accept", "Leave")));
+        final Questions chose = new Questions(new ElicitResult(ElicitResult.Action.ACCEPT, Map.of("roles",
+                "Leave")));
+
+        final ToolCallContext context = chose.context();
+
+        consent.require(CALL, context, request);
+
+        assertThat(asMap(chose.forms.getFirst().get("properties"))).containsOnlyKeys("roles");
+        assertThat(chose.forms.getFirst().get("required")).isEqualTo(List.of("roles"));
+        assertThat(consent.chosen(context, "roles")).contains("Leave");
+
+        final Questions decline = new Questions(new ElicitResult(ElicitResult.Action.DECLINE, null));
+        assertThatThrownBy(() -> consent.require(CALL, decline.context(), request))
+                .hasMessageContaining("did not agree");
+    }
+
     // Decided by the user 2026-12-07: a summary too long for a heading is said whole in the message, its field a short
     // prompt, not the summary cut off.
     @Test

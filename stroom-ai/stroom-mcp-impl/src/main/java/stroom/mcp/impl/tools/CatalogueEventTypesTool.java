@@ -165,8 +165,10 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     static final String EXPLAIN_ARG = "explain";
     private static final String ANSWERED_ARG = "answered";
     private static final String ROLES_ARG = "timeline_roles";
-    // The set's timeline roles question (decided by the user 2026-12-07), its answers, and the no-forms argument's.
+    // The set's timeline roles question (decided by the user 2026-12-07; in a form of its own, after the set's, since
+    // 2026-12-08), its form's message, its answers, and the no-forms argument's.
     private static final String ROLES_QUESTION = "Timeline roles for the event types above?";
+    private static final String ROLES_SUMMARY = "The timeline roles proposed in the table above";
     private static final String ACCEPT_ROLES = "Accept the proposed roles";
     private static final String LEAVE_ROLES = "Leave them for the timeline to decide";
     private static final String CHANGE_ROLES = "Change them";
@@ -208,6 +210,11 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // The confirmation in progress, in the notes block: the set last shown (its digest, when, and the call that
     // asked its form), a set the user amended (its digest and their words), and the streams the catalogue is of.
     private static final String SHOWN = "shown";
+    // A set the user accepted whose proposed timeline roles are still to answer (decided by the user 2026-12-08):
+    // the set's digest, and the roles table's as SHOWN's (when, and the call that asked its form). Nothing of the set
+    // is confirmed until the roles are answered.
+    private static final String ROLES_SHOWN = "roles_shown";
+    private static final String SET = "set";
     private static final String AT = "at";
     private static final String ASKED_BY = "asked_by";
     private static final String DIGEST = "digest";
@@ -1901,8 +1908,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             if (!catchAll && Consent.acceptsAsIs(amendments)) {
                 // Recorded before an accepting answer was taken as one (eval case 150, 2026-12-05): the user's own
                 // acceptance, typed in the set's form.
-                return afterConfirming(calling, catalogue.confirmedByUser(typeIds(set)), check,
-                        typeIds(set).stream().toList(), withoutMarks(confirming));
+                return accepted(calling, catalogue, check, set, digest, confirming);
             }
             if (!isTrue(argsMap(calling.call()).get(ANSWERED_ARG))) {
                 if (!catchAll) {
@@ -1925,16 +1931,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (!calling.context().userQuestions().canAsk()) {
             return withoutForms(calling, catalogue, check, set, shown, confirming);
         }
-        if (!freshlyShown(confirming, digest, calling)) {
+        if (!catchAll && rolesProposed(set) && digest.equals(rolesSetDigest(confirming))) {
+            // The set accepted, unchanged since: its proposed timeline roles are asked in their own form.
+            return rolesAnswered(calling, catalogue, check, set, digest, confirming);
+        }
+        if (!freshlyShown(JsonValues.map(confirming.get(SHOWN)), digest, calling)) {
             // Shown long ago, or another set: shown again, right before its form (seen in chat 169: a set shown, the
             // agent drafting for some forty calls, then the form asking about a table far up the chat).
             final String confirm = NAME + " build=" + calling.build() + " confirm=true";
-            final String why = shownAgo(confirming, digest, calling)
+            final String why = shownAgo(JsonValues.map(confirming.get(SHOWN)), digest, calling)
                     .map(elapsed -> ShownAgain.why(elapsed, SHOWN_FRESH_MS, confirm, shownByChat(calling)))
                     .orElse("");
             return presented(calling, catalogue, check, set, shown, confirming, why);
         }
-        asked(calling, catalogue, confirming, digest);
+        asked(calling, catalogue, confirming, SHOWN, digest);
         final Catalogue now;
         if (catchAll) {
             final Consent.Request request = CatalogueCatchAll.catchAllRequest(check, catalogue,
@@ -1964,20 +1974,15 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
             details.put("event types", "the " + CatalogueSummary.counted(set) + " in the chat, as they are");
             final DocRef notesDoc = notes.notesDoc(calling.build());
             details.put("every row", notesDoc.getName());
-            final boolean rolesAsked = rolesProposed(set);
-            Consent.Request request = Consent.Request.confirmation(NAME, formText(accept), details)
+            // The acceptance alone (decided by the user 2026-12-08: a question beside it made Stroom AI's chat show
+            // a plain form, the acceptance a bare text box); proposed timeline roles are asked in their own form once
+            // the set is accepted.
+            final Consent.Request request = Consent.Request.confirmation(NAME, formText(accept), details)
                     // The acceptance a button, the user's amendments or question typed under it (asked for by the
                     // user 2026-11-21: a prefilled box, as chat 182 showed, isn't a way to accept). The field's title
                     // short, as the form's message, shown above it, asks the question.
                     .withSuggested(AMENDMENTS, "Your answer", accept)
                     .boundTo(binding(shown, set, check));
-            if (rolesAsked) {
-                // The roles the schema leaves, proposed by the agent and shown in the set's table, asked in the set's
-                // own form (decided by the user 2026-12-07; seen in eval case 109 on Sonnet: asked only in the
-                // table, which the agent didn't show).
-                request = request.withQuestion(ROLES_ARG, Consent.Question.unchosen(ROLES_QUESTION,
-                        List.of(ACCEPT_ROLES, LEAVE_ROLES, CHANGE_ROLES)));
-            }
             // The form links the source notes, where every row is, once the doc is there.
             try {
                 consent.require(calling.call(), calling.context(), notesDoc.getUuid() == null
@@ -1987,35 +1992,129 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                 throw new ToolRefusal(sentInstead(calling.build(), formText(accept), e.sent()));
             }
             final Consent.Change amended = consent.changes(calling.context()).get(AMENDMENTS);
-            final String roles = rolesAsked
-                    ? consent.chosen(calling.context(), ROLES_ARG).orElse(null)
-                    : null;
             // Their own words accepting the set as it is (with nothing asked of the agent) accept it, as the button
             // does (eval case 150, 2026-12-05).
             if (amended != null && NullSafe.isNonBlankString(amended.theirs())
                 && !amended.theirs().strip().equalsIgnoreCase(accept) && !Consent.acceptsAsIs(amended.theirs())) {
-                return amendedSet(calling, catalogue, set, digest, confirming, amended.theirs().strip()
-                                                                               + rolesSaid(roles),
-                        CHANGE_ROLES.equals(roles));
+                return amendedSet(calling, catalogue, set, digest, confirming, amended.theirs().strip(), false);
             }
-            if (rolesAsked && roles == null) {
-                // No default (decided by the user 2026-12-07): a form answered without the roles question (a client
-                // not keeping to its required fields) accepts nothing for them.
-                return amendedSet(calling, catalogue, set, digest, confirming, "They didn't answer the timeline roles "
-                                                                               + "question: ask them", false);
-            }
-            if (CHANGE_ROLES.equals(roles)) {
-                // Their changes to the roles, as amendments: in their words where they wrote any, else to ask.
-                return amendedSet(calling, catalogue, set, digest, confirming, "Change the proposed timeline roles"
-                                                                               + " (they didn't say how: ask them)",
-                        true);
-            }
-            now = TimelineRoles.answered(catalogue, typeIds(set), !LEAVE_ROLES.equals(roles))
-                    .confirmedByUser(typeIds(set));
+            return accepted(calling, catalogue, check, set, digest, confirming);
         }
         return afterConfirming(calling, now, check, catchAll
                 ? List.of()
                 : typeIds(set).stream().toList(), withoutMarks(confirming));
+    }
+
+    // The set accepted by the user (its form, or their words accepting it as it is): confirmed where it has no
+    // proposed timeline roles; else nothing confirmed yet, its roles table shown for their own form (decided by the
+    // user 2026-12-08), the set confirmed with their answer, so nothing is recorded half-asked.
+    private Map<String, Object> accepted(final Calling calling,
+                                         final Catalogue catalogue,
+                                         final CatalogueCheckResult check,
+                                         final List<EventType> set,
+                                         final String digest,
+                                         final Map<String, Object> confirming) {
+        if (!rolesProposed(set)) {
+            return afterConfirming(calling, catalogue.confirmedByUser(typeIds(set)), check,
+                    typeIds(set).stream().toList(), withoutMarks(confirming));
+        }
+        final Map<String, Object> marks = new LinkedHashMap<>(confirming);
+        marks.remove(SHOWN);
+        marks.remove(AMENDED);
+        return rolesPresented(calling, catalogue, check, set, digest, marks, "");
+    }
+
+    // The proposed timeline roles of a set the user accepted, asked in their own form, right after their table was
+    // shown (else shown again first); the set confirmed with the answer (decided by the user 2026-12-08).
+    private Map<String, Object> rolesAnswered(final Calling calling,
+                                              final Catalogue catalogue,
+                                              final CatalogueCheckResult check,
+                                              final List<EventType> set,
+                                              final String digest,
+                                              final Map<String, Object> confirming) {
+        final String rolesDigest = Consent.reviewId(rolesBinding(digest, set));
+        final Map<String, Object> mark = JsonValues.map(confirming.get(ROLES_SHOWN));
+        if (!freshlyShown(mark, rolesDigest, calling)) {
+            final String confirm = NAME + " build=" + calling.build() + " confirm=true";
+            final String why = shownAgo(mark, rolesDigest, calling)
+                    .map(elapsed -> ShownAgain.why(elapsed, SHOWN_FRESH_MS, confirm, shownByChat(calling)))
+                    .orElse("");
+            return rolesPresented(calling, catalogue, check, set, digest, confirming, why);
+        }
+        asked(calling, catalogue, confirming, ROLES_SHOWN, rolesDigest);
+        final Consent.Request request = Consent.Request.confirmation(NAME, ROLES_SUMMARY, Map.of())
+                .withQuestion(ROLES_ARG, Consent.Question.unchosen(ROLES_QUESTION, List.of(ACCEPT_ROLES,
+                        LEAVE_ROLES, CHANGE_ROLES)))
+                .boundTo(rolesBinding(digest, set));
+        try {
+            consent.require(calling.call(), calling.context(), request);
+        } catch (final Consent.SentInstead e) {
+            throw new ToolRefusal(sentInstead(calling.build(), ROLES_SUMMARY, e.sent()));
+        }
+        final String roles = consent.chosen(calling.context(), ROLES_ARG).orElse(null);
+        if (roles == null) {
+            // No default (decided by the user 2026-12-07): a form answered without the roles question (a client
+            // not keeping to its required fields) accepts nothing for them.
+            return amendedSet(calling, catalogue, set, digest, confirming, "They didn't answer the timeline roles "
+                                                                           + "question: ask them", false);
+        }
+        if (CHANGE_ROLES.equals(roles)) {
+            // Their changes to the roles, as amendments: the agent asks them how.
+            return amendedSet(calling, catalogue, set, digest, confirming, "Change the proposed timeline roles"
+                                                                           + " (they didn't say how: ask them)",
+                    true);
+        }
+        final Catalogue now = TimelineRoles.answered(catalogue, typeIds(set), !LEAVE_ROLES.equals(roles))
+                .confirmedByUser(typeIds(set));
+        return afterConfirming(calling, now, check, typeIds(set).stream().toList(), withoutMarks(confirming));
+    }
+
+    // The roles table of a set the user accepted, for the chat to show, as it is, marked as shown now: the roles
+    // form follows on the next call.
+    private Map<String, Object> rolesPresented(final Calling calling,
+                                               final Catalogue catalogue,
+                                               final CatalogueCheckResult check,
+                                               final List<EventType> set,
+                                               final String digest,
+                                               final Map<String, Object> confirming,
+                                               final String why) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        result.put(STATUS, NEEDS_SHOWING);
+        result.put(TABLE, TimelineRoles.table(set));
+        result.put("catalogue", compact(catalogue));
+        final String form = NAME + " build=" + calling.build() + " confirm=true: a short form asks them to accept "
+                            + "the proposed timeline roles, leave them for the timeline to decide, or change them.";
+        result.put(HINT, why + "The user accepted the " + set.size() + " event type(s); they are confirmed with "
+                         + "their answer to the proposed timeline roles. " + (shownByChat(calling)
+                ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. Now "
+                  + "call " + form
+                : "Show the table to the user in your reply, as it is, whole, then, in the same turn and without "
+                  + "waiting for a reply (the form is what asks the user), call " + form));
+        result.put("next", next(calling.build(), Map.of(CONFIRM_ARG, true), "asks the user in a short form"));
+        // Marked as shown as late as can be, as the set's table is.
+        final Map<String, Object> marks = new LinkedHashMap<>(confirming);
+        final Map<String, Object> mark = new LinkedHashMap<>();
+        mark.put(SET, digest);
+        mark.put(DIGEST, Consent.reviewId(rolesBinding(digest, set)));
+        mark.put(AT, clock.getAsLong());
+        marks.put(ROLES_SHOWN, mark);
+        marks.put(RecordSourceNotesTool.RECORDS, CatalogueTables.recordsOf(check));
+        notes.recordCatalogue(calling.context(), calling.build(), calling.source(), catalogue, marks);
+        return result;
+    }
+
+    // What the roles form's answer is bound to: the accepted set (its digest, every row with its role) and the
+    // roles table shown.
+    private static String rolesBinding(final String digest, final List<EventType> set) {
+        return digest + "\n\n" + TimelineRoles.table(set);
+    }
+
+    // The digest of the set the user accepted whose roles are still to answer; else null.
+    private static String rolesSetDigest(final Map<String, Object> confirming) {
+        final Map<String, Object> mark = JsonValues.map(confirming.get(ROLES_SHOWN));
+        return mark == null
+                ? null
+                : text(mark.get(SET));
     }
 
     // The set confirmed recorded, and the next one presented; or, every one confirmed, the catalogue done.
@@ -2278,7 +2377,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             + "form or the chat): answer a question in the chat (" + EXPLAIN_ARG + "=<TypeIds or "
                             + "action elements> gives each one's meaning, recognition and example records), then "
                             + "confirm=true puts the set to them again; propose only a change they ask for; only "
-                            + "the form accepts.";
+                            + "the form accepts." + (rolesProposed(set)
+                ? " Once they accept, the proposed timeline roles are shown and asked."
+                : "");
         result.put(HINT, why + (shownByChat(calling)
                 ? "The chat shows the user this table itself, as it is: don't repeat, restyle or describe it. Now "
                   + "call " + form
@@ -2312,7 +2413,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                                                                              + "to the user"));
         }
         final Object reviewed = argsMap(calling.call()).get(REVIEWED_ARG);
-        if (!Consent.wasReviewed(reviewed, binding(shown, set, check))) {
+        if (!Consent.wasReviewed(reviewed, binding(withRoles(shown, set), set, check))) {
             final Map<String, Object> result = review(calling, catalogue, check, set, shown);
             result.put(HINT, result.get(HINT) + Consent.reviewNote(reviewed));
             return result;
@@ -2323,7 +2424,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         if (rolesAsked && !ROLES_ACCEPT.equals(roles) && !ROLES_LEAVE.equals(roles)) {
             throw new ToolRefusal("Nothing was confirmed: the table's timeline roles need the user's answer. Call "
                                   + NAME + " build=" + calling.build() + " confirm=true reviewed='"
-                                  + Consent.reviewId(binding(shown, set, check)) + "' " + ROLES_ARG + "="
+                                  + Consent.reviewId(binding(withRoles(shown, set), set, check)) + "' " + ROLES_ARG
+                                  + "="
                                   + ROLES_ACCEPT + " (they accept the proposed roles) or " + ROLES_LEAVE + " (left "
                                   + "for the timeline to decide). If they want them changed, propose their roles "
                                   + "(op: change) instead: the set is shown again.");
@@ -2343,10 +2445,12 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                                        final CatalogueCheckResult check,
                                        final List<EventType> set,
                                        final String shown) {
-        final String reviewId = Consent.reviewId(binding(shown, set, check));
+        // Shown with its roles table: without forms, the set and its roles are answered together.
+        final String reviewed = withRoles(shown, set);
+        final String reviewId = Consent.reviewId(binding(reviewed, set, check));
         final Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATUS, NEEDS_REVIEW);
-        result.put(TABLE, shown);
+        result.put(TABLE, reviewed);
         result.put("review_id", reviewId);
         result.put("catalogue", compact(catalogue));
         result.put(HINT, "Show the user this table in your reply, as it is, whole, and ask them to accept "
@@ -2380,6 +2484,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         // The set put to them again once the amendments are proposed (shown again then), what changed so far kept.
         final Map<String, Object> marks = new LinkedHashMap<>(confirming);
         marks.remove(SHOWN);
+        marks.remove(ROLES_SHOWN);
         final Map<String, Object> amended = new LinkedHashMap<>();
         amended.put(DIGEST, digest);
         amended.put(AMENDMENTS, amendments);
@@ -2416,9 +2521,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     // takes: seen in an external /mcp onboarding, 2026-12-07, every confirm shown the table again as its sample read
     // took minutes), or one this call asked already (the chat making the call again with the answer, however long
     // the user took).
-    private boolean freshlyShown(final Map<String, Object> confirming, final String digest, final Calling calling) {
+    private boolean freshlyShown(final Map<String, Object> mark, final String digest, final Calling calling) {
         final String callId = calling.call().id();
-        final Map<String, Object> mark = JsonValues.map(confirming.get(SHOWN));
         if (mark == null || !digest.equals(mark.get(DIGEST))) {
             return false;
         }
@@ -2431,10 +2535,9 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
 
     // How long before this call's start the same set was shown, where that was longer ago than its form may follow
     // it (said in the result, decided with the user 2026-12-07); else empty (another set, or shown lately).
-    private Optional<Long> shownAgo(final Map<String, Object> confirming,
+    private Optional<Long> shownAgo(final Map<String, Object> mark,
                                     final String digest,
                                     final Calling calling) {
-        final Map<String, Object> mark = JsonValues.map(confirming.get(SHOWN));
         if (mark == null || !digest.equals(mark.get(DIGEST)) || !(mark.get(AT) instanceof final Number when)) {
             return Optional.empty();
         }
@@ -2446,19 +2549,20 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return calling.context().session() != null && calling.context().session().isChat();
     }
 
-    // The shown set's mark with the call asking its form.
+    // The shown table's mark (the set's, or its roles') with the call asking its form.
     private void asked(final Calling calling,
                        final Catalogue catalogue,
                        final Map<String, Object> confirming,
+                       final String key,
                        final String digest) {
-        final Map<String, Object> mark = new LinkedHashMap<>(NullSafe.map(JsonValues.map(confirming.get(SHOWN))));
+        final Map<String, Object> mark = new LinkedHashMap<>(NullSafe.map(JsonValues.map(confirming.get(key))));
         if (calling.call().id() == null || calling.call().id().equals(mark.get(ASKED_BY))) {
             return;
         }
         mark.put(DIGEST, digest);
         mark.put(ASKED_BY, calling.call().id());
         final Map<String, Object> marks = new LinkedHashMap<>(confirming);
-        marks.put(SHOWN, mark);
+        marks.put(key, mark);
         notes.recordCatalogue(calling.context(), calling.build(), calling.source(), catalogue, marks);
     }
 
@@ -2563,17 +2667,23 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                             final CatalogueCheckResult check,
                             final Map<String, Object> confirming) {
         final String notesDoc = notesLink(calling);
+        // No roles (decided by the user 2026-12-08): the proposed timeline roles are shown before their own form,
+        // once the set is accepted.
         final String summary = CatalogueSummary.summary(set, check, notesDoc, CatalogueSummary.Amendments.fromJson(
                 JsonValues.map(confirming.get(CHANGES))));
-        // The event types whose timeline role the schema doesn't settle, with the agent's proposals in plain words,
-        // and only where there are some (decided by the user 2026-12-07); asked in the set's own form.
-        final String roles = TimelineRoles.table(set);
-        final String shown = roles.isEmpty()
-                ? summary
-                : summary + "\n\n" + roles;
         return origin(calling)
-                .map(said -> said + "\n\n" + shown)
-                .orElse(shown);
+                .map(said -> said + "\n\n" + summary)
+                .orElse(summary);
+    }
+
+    // A set as shown for a client without forms: with the event types whose timeline role the schema doesn't
+    // settle or the agent proposed, in plain words (decided by the user 2026-12-07), where there are some; the set and
+    // its roles answered together.
+    private static String withRoles(final String shown, final List<EventType> set) {
+        final String roles = TimelineRoles.table(set);
+        return roles.isEmpty()
+                ? shown
+                : shown + "\n\n" + roles;
     }
 
     // The source notes doc, where every row is: linked as the caller opens documents (Stroom AI's chat, or Stroom's
@@ -2590,7 +2700,8 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
     private static Map<String, Object> withChanges(final Map<String, Object> confirming,
                                                    final Catalogue before,
                                                    final Catalogue after) {
-        if (!confirming.containsKey(SHOWN) && !confirming.containsKey(AMENDED)) {
+        if (!confirming.containsKey(SHOWN) && !confirming.containsKey(AMENDED)
+            && !confirming.containsKey(ROLES_SHOWN)) {
             return confirming;
         }
         final CatalogueSummary.Amendments changes = CatalogueSummary.Amendments.fromJson(
@@ -2732,14 +2843,6 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         return TimelineRoles.unsettled(set).stream().anyMatch(type -> type.timelineRole() != null);
     }
 
-    // The user's answer to the set's timeline roles question, said after their amendments: nothing for none or for
-    // accepting the proposed roles.
-    private static String rolesSaid(final String roles) {
-        return roles == null || ACCEPT_ROLES.equals(roles)
-                ? ""
-                : " (Timeline roles: " + roles + ".)";
-    }
-
     // The catalogue as every result carries it: compact, each event type's TypeId, title and status, and the
     // catch-all's status.
     private static Map<String, Object> compact(final Catalogue catalogue) {
@@ -2762,17 +2865,24 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final List<String> asked = TimelineRoles.unsettled(catalogue.eventTypes()).stream()
                 .map(EventType::typeId)
                 .toList();
+        final List<String> unproposed = TimelineRoles.unproposed(catalogue.eventTypes()).stream()
+                .map(EventType::typeId)
+                .toList();
         if (!asked.isEmpty()) {
-            // The user is asked for these in their set's form (the schema doesn't settle them), the agent's proposals
-            // shown in plain words; the role names are for the agent only (decided by the user 2026-12-07).
+            // The user is asked for these once they accept their set (the schema doesn't settle them, or the agent
+            // proposed over it), the agent's proposals shown in plain words; the role names are for the agent only
+            // (decided by the user 2026-12-07).
             out.put("timeline_roles_to_ask", asked);
-            final List<String> unproposed = TimelineRoles.unproposed(catalogue.eventTypes()).stream()
-                    .map(EventType::typeId)
-                    .toList();
             if (!unproposed.isEmpty()) {
                 out.put("timeline_roles_to_propose", unproposed);
-                out.put("timeline_roles_hint", TimelineRoles.agentHint());
             }
+        }
+        if (!unproposed.isEmpty()) {
+            out.put("timeline_roles_hint", TimelineRoles.agentHint());
+        } else if (catalogue.eventTypes().stream().anyMatch(type -> !type.confirmed() && !type.drop())) {
+            // What takes ignore, while some are to be confirmed, where the schema settles them too (decided by the
+            // user 2026-12-08: alerts and operational noise were left on the timeline as actions).
+            out.put("timeline_roles_hint", TimelineRoles.NOT_A_USERS_ACTIVITY);
         }
         if (!catalogue.checkedFeeds().isEmpty()) {
             out.put(Catalogue.CHECKED_FEEDS, catalogue.checkedFeeds());
@@ -2827,6 +2937,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
         final Map<String, Object> out = new LinkedHashMap<>(confirming);
         out.remove(SHOWN);
         out.remove(AMENDED);
+        out.remove(ROLES_SHOWN);
         out.remove(CHANGES);
         return out;
     }

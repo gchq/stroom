@@ -755,7 +755,7 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void timelineRolesAreFilledFromTheSchemaAndTheRestAskedInTheSetsForm() {
+    void timelineRolesAreFilledFromTheSchemaAndTheRestProposedByTheAgent() {
         // Logon and Export are settled by the schema's table; an Authenticate Action it doesn't name isn't.
         propose(List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"),
                 withKeys(type("Authenticate-Other", "Authenticate", "high", "logout"), "action", "Other"),
@@ -774,12 +774,10 @@ class TestCatalogueEventTypesTool {
         // (decided by the user 2026-12-07).
         assertThat(map(shown.get("catalogue"))).containsEntry("timeline_roles_to_propose",
                 List.of("Authenticate-Other")).containsEntry("timeline_roles_hint", TimelineRoles.agentHint());
-        // The user is shown a small table of those the schema leaves, in plain words, no settled roles.
-        assertThat(String.valueOf(shown.get("table")))
-                .contains("| Event type | Proposed timeline role |\n| --- | --- |\n| Authenticate-Other | none "
-                          + "proposed |")
-                .doesNotContain("Timeline roles from the schema")
-                .doesNotContain("Authenticate-Logon active");
+        // The set's table holds no roles (decided by the user 2026-12-08: shown before their own form, once the
+        // set is accepted, and only where some are proposed).
+        assertThat(String.valueOf(shown.get("table"))).doesNotContain("Proposed timeline role")
+                .doesNotContain("Timeline roles from the schema");
 
         // The agent's proposal: kept as proposed, the schema's never put back over it, until the user answers.
         propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Other", "timeline_role", "focus"),
@@ -792,35 +790,107 @@ class TestCatalogueEventTypesTool {
         // An element and Action changed: its schema role follows them.
         assertThat(answered.eventType("Export-Report").timelineRole()).isEqualTo("idle");
         final Map<String, Object> again = call(Map.of("build", BUILD, "confirm", true), user.context());
+        // Every role proposed: the agent is told only what takes ignore, over the schema's role too.
         assertThat(map(again.get("catalogue"))).containsEntry("timeline_roles_to_ask", List.of("Authenticate-Other"))
                 .doesNotContainKey("timeline_roles_to_propose")
-                .doesNotContainKey("timeline_roles_hint");
-        assertThat(String.valueOf(again.get("table"))).contains("| Authenticate-Other | window gaining focus |")
-                .doesNotContain("focus |\n| Export");
+                .containsEntry("timeline_roles_hint", TimelineRoles.NOT_A_USERS_ACTIVITY);
+        assertThat(String.valueOf(again.get("table"))).doesNotContain("window gaining focus");
     }
 
     @Test
-    void theRolesTheSchemaDoesntSettleAreAskedInTheSetsFormItself() {
-        // Seen in eval case 109 on Sonnet: the role was asked only in the table the agent was to show first; it
-        // didn't, and the user accepted the set in its form never asked.
+    void theAgentIsToldWhatTakesIgnoreWhereTheSchemaSettlesEveryRole() {
+        // Decided by the user 2026-12-08: alerts and operational noise were all left as actions.
+        final Map<String, Object> checked = propose(List.of(type("Export-Report", "Export", "high", "export")));
+
+        assertThat(map(checked.get("catalogue"))).doesNotContainKey("timeline_roles_to_ask")
+                .containsEntry("timeline_roles_hint", TimelineRoles.NOT_A_USERS_ACTIVITY);
+    }
+
+    @Test
+    void ignoreProposedOverTheSchemasRoleIsShownAndAskedAsAnyProposedRole() {
+        propose(List.of(withKeys(type("Authenticate-Logon", "Authenticate", "high", "login"), "action", "Logon"),
+                type("Export-Report", "Export", "high", "export")));
+        final Map<String, Object> ignored = propose(List.of(Map.of("op", "change", "type_id", "Export-Report",
+                "timeline_role", "ignore")));
+        assertThat(ignored).containsEntry("recorded", true);
+        assertThat(SourceNotes.catalogue(notes()).eventType("Export-Report").timelineRoleFrom())
+                .isEqualTo("proposed");
+        final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Accept the proposed roles"));
+
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        final Map<String, Object> roles = call(Map.of("build", BUILD, "confirm", true), user.context());
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(String.valueOf(roles.get("table"))).contains("| Export-Report | not shown on the timeline |");
+        final Catalogue confirmed = SourceNotes.catalogue(notes());
+        assertThat(confirmed.eventType("Export-Report").timelineRole()).isEqualTo("ignore");
+        assertThat(confirmed.eventType("Export-Report").timelineRoleFrom()).isEqualTo("given");
+        assertThat(confirmed.eventType("Authenticate-Logon").timelineRoleFrom()).isEqualTo("schema");
+        assertThat(TimelineRoles.byTypeId(confirmed)).containsKey("Export-Report");
+    }
+
+    @Test
+    void theSetsFormAsksOnlyItsAcceptanceAndTheProposedRolesFollowInTheirOwnForm() {
+        // Decided by the user 2026-12-08: the roles question in the set's form made Stroom AI's chat show a plain
+        // form, "Accept all N event types" a bare text box; the roles are now shown and asked once the set is
+        // accepted.
         proposeSwitchWithFocus();
         final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Accept the proposed roles"));
-        call(Map.of("build", BUILD, "confirm", true), user.context());
+        final Map<String, Object> shown = call(Map.of("build", BUILD, "confirm", true), user.context());
+        assertThat(String.valueOf(shown.get("table"))).doesNotContain("Proposed timeline role");
 
-        call(Map.of("build", BUILD, "confirm", true), user.context());
+        final Map<String, Object> roles = call(Map.of("build", BUILD, "confirm", true), user.context());
 
-        final Map<String, Object> schema = user.schemas().getFirst();
+        // The set's form: the suggested acceptance alone, a button in Stroom AI's chat.
+        assertThat(map(user.schemas().getFirst().get("properties"))).containsOnlyKeys("amendments");
+        // Accepted, the set waits for the roles' answer: the roles table to show, nothing confirmed yet.
+        assertThat(roles).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(roles.get("table"))).isEqualTo("| Event type | Proposed timeline role |\n"
+                                                                 + "| --- | --- |\n"
+                                                                 + "| Authenticate-Other | window gaining focus |");
+        assertThat(String.valueOf(roles.get("hint"))).contains("accepted", "confirm=true");
+        assertThat(map(roles.get("next"))).containsEntry("step", "catalogue");
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Other").confirmed()).isFalse();
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").confirmed()).isFalse();
+
+        final Map<String, Object> confirmedNow = call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(user.schemas()).hasSize(2);
+        final Map<String, Object> schema = user.schemas().get(1);
+        assertThat(map(schema.get("properties"))).containsOnlyKeys("timeline_roles");
         final Map<String, Object> question = map(map(schema.get("properties")).get("timeline_roles"));
         assertThat(question).containsEntry("title", "Timeline roles for the event types above?")
                 .containsEntry("enum", List.of("Accept the proposed roles", "Leave them for the timeline to decide",
                         "Change them"))
                 .doesNotContainKey("default");
         // No default (decided by the user 2026-12-07): the user must pick.
-        assertThat(JsonValues.strings(schema.get("required"))).contains("timeline_roles");
-        // Accepted: the proposed role is the user's.
+        assertThat(JsonValues.strings(schema.get("required"))).containsExactly("timeline_roles");
+        // Short plain text, the table in the chat.
+        assertThat(user.shown().get(1)).doesNotContain("|", "**");
+        // Accepted: the set confirmed with its proposed role the user's.
+        assertThat(confirmedNow).containsEntry("confirmed_now", List.of("Authenticate-Logon", "Authenticate-Other"));
         final Catalogue confirmed = SourceNotes.catalogue(notes());
         assertThat(confirmed.eventType("Authenticate-Other").timelineRoleFrom()).isEqualTo("given");
         assertThat(confirmed.eventType("Authenticate-Other").confirmed()).isTrue();
+        assertThat(confirmed.eventType("Authenticate-Logon").confirmed()).isTrue();
+    }
+
+    @Test
+    void theRolesTableIsShownAgainBeforeItsFormOnceTheSetChanges() {
+        proposeSwitchWithFocus();
+        final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Accept the proposed roles"));
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+        call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        // A change after the set was accepted: the set is put to the user again, from its table.
+        propose(List.of(Map.of("op", "change", "type_id", "Authenticate-Other", "title", "Session switch")));
+        final Map<String, Object> again = call(Map.of("build", BUILD, "confirm", true), user.context());
+
+        assertThat(again).containsEntry("status", "needs_showing");
+        assertThat(String.valueOf(again.get("table"))).contains("Session switch")
+                .doesNotContain("Proposed timeline role");
+        assertThat(user.schemas()).hasSize(1);
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Other").confirmed()).isFalse();
     }
 
     @Test
@@ -828,10 +898,12 @@ class TestCatalogueEventTypesTool {
         proposeSwitchWithFocus();
         final BuildToolCalls.FormUser user = user(McpAnswers.ACCEPT);
         call(Map.of("build", BUILD, "confirm", true), user.context());
-
         call(Map.of("build", BUILD, "confirm", true), user.context());
 
+        final Map<String, Object> unanswered = call(Map.of("build", BUILD, "confirm", true), user.context());
+
         // No default (decided by the user 2026-12-07): a client not keeping to the required question accepts nothing.
+        assertThat(unanswered).containsEntry("status", "needs_confirmation");
         final Catalogue confirmed = SourceNotes.catalogue(notes());
         assertThat(confirmed.eventType("Authenticate-Other").timelineRoleFrom()).isNotEqualTo("given");
         assertThat(confirmed.eventType("Authenticate-Other").confirmed()).isFalse();
@@ -842,6 +914,7 @@ class TestCatalogueEventTypesTool {
         proposeSwitchWithFocus();
         final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Leave them for the timeline to decide"));
         call(Map.of("build", BUILD, "confirm", true), user.context());
+        call(Map.of("build", BUILD, "confirm", true), user.context());
 
         call(Map.of("build", BUILD, "confirm", true), user.context());
 
@@ -851,16 +924,17 @@ class TestCatalogueEventTypesTool {
     }
 
     @Test
-    void changingTheProposedRolesTakesTheUsersWordsAsAmendments() {
+    void amendmentsTypedInTheSetsFormGoBackBeforeAnyRolesForm() {
         proposeSwitchWithFocus();
-        final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Change them", "amendments",
-                "The switch is not shown on the timeline"));
+        final BuildToolCalls.FormUser user = user(Map.of("amendments", "The switch is not shown on the timeline"));
         call(Map.of("build", BUILD, "confirm", true), user.context());
 
         final Map<String, Object> amended = call(Map.of("build", BUILD, "confirm", true), user.context());
 
         assertThat(amended).containsEntry("status", "needs_confirmation")
-                .containsEntry("amendments", "The switch is not shown on the timeline (Timeline roles: Change them.)");
+                .containsEntry("amendments", "The switch is not shown on the timeline");
+        assertThat(user.schemas()).singleElement().satisfies(schema -> assertThat(map(schema.get("properties")))
+                .containsOnlyKeys("amendments"));
         // The agent turns their words into roles: told the names here.
         assertThat(String.valueOf(amended.get("hint"))).contains(TimelineRoles.roleNames());
         final Catalogue kept = SourceNotes.catalogue(notes());
@@ -884,9 +958,10 @@ class TestCatalogueEventTypesTool {
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").timelineRoleFrom())
                 .isEqualTo("schema");
 
-        // They choose to change the roles, saying the logon starts a remote session: the agent's mark is taken.
-        final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Change them", "amendments",
-                "The logon starts a remote session"));
+        // They choose to change the roles (saying in the chat the logon starts a remote session): the agent's mark
+        // is taken.
+        final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Change them"));
+        call(Map.of("build", BUILD, "confirm", true), user.context());
         call(Map.of("build", BUILD, "confirm", true), user.context());
         call(Map.of("build", BUILD, "confirm", true), user.context());
         final Map<String, Object> asked = propose(List.of(logonAsSession));
@@ -902,11 +977,13 @@ class TestCatalogueEventTypesTool {
         proposeSwitchWithFocus();
         final BuildToolCalls.FormUser user = user(Map.of("timeline_roles", "Change them"));
         call(Map.of("build", BUILD, "confirm", true), user.context());
+        call(Map.of("build", BUILD, "confirm", true), user.context());
 
         final Map<String, Object> amended = call(Map.of("build", BUILD, "confirm", true), user.context());
 
         assertThat(amended).containsEntry("status", "needs_confirmation")
                 .containsEntry("amendments", "Change the proposed timeline roles (they didn't say how: ask them)");
+        assertThat(String.valueOf(amended.get("hint"))).contains(TimelineRoles.roleNames());
         assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Other").confirmed()).isFalse();
     }
 
@@ -919,7 +996,9 @@ class TestCatalogueEventTypesTool {
         call(Map.of("build", BUILD, "confirm", true), user.context());
 
         assertThat(String.valueOf(shown.get("table"))).doesNotContain("timeline role");
-        assertThat(map(user.schemas().getFirst().get("properties"))).doesNotContainKey("timeline_roles");
+        assertThat(user.schemas()).singleElement().satisfies(schema -> assertThat(map(schema.get("properties")))
+                .containsOnlyKeys("amendments"));
+        assertThat(SourceNotes.catalogue(notes()).eventType("Authenticate-Logon").confirmed()).isTrue();
     }
 
     @Test

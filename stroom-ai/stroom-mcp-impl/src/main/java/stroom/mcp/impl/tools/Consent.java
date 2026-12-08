@@ -1203,8 +1203,10 @@ public class Consent {
         }
         final Map<String, Object> content = NullSafe.map(answer.content());
         final boolean accepted = answer.action() == ElicitResult.Action.ACCEPT;
-        // With a value to edit, accepting the form is the confirmation; otherwise its yes or no is.
-        final boolean agreed = accepted && (!request.editable().isEmpty() || isTrue(content.get("value")));
+        // With a value to edit or a question asked (and no yes or no), accepting the form is the confirmation;
+        // otherwise its yes or no is.
+        final boolean agreed = accepted && (!request.editable().isEmpty() || !request.questions().isEmpty()
+                                            || isTrue(content.get("value")));
         final boolean unanswered = answer.action() == ElicitResult.Action.CANCEL;
         final Map<String, String> edits = settled(request.editable(), content);
         final Map<String, String> changed = new LinkedHashMap<>();
@@ -1364,7 +1366,7 @@ public class Consent {
         final Map<String, Object> properties = new LinkedHashMap<>();
         final Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");
-        if (request.editable().isEmpty()) {
+        if (request.editable().isEmpty() && request.questions().isEmpty()) {
             final Map<String, Object> field = new LinkedHashMap<>();
             field.put("type", "boolean");
             final String summary = NullSafe.string(request.summary()).strip();
@@ -1390,7 +1392,7 @@ public class Consent {
                 properties.put(name, choice);
             });
             schema.put("required", List.of("value"));
-        } else {
+        } else if (!request.editable().isEmpty()) {
             request.editable().forEach((name, editable) -> {
                 final Map<String, Object> field = new LinkedHashMap<>();
                 field.put("type", "string");
@@ -1787,9 +1789,10 @@ public class Consent {
 
         /// @param key      The question's key, as [Consent#chosen] reads its answer.
         /// @param question The question, its options the recommended one first.
-        /// @return This request, its form asking the question beside agreeing (decided by the user 2026-12-07: the
-        /// catalogue set's timeline roles asked in the set's own form); answered by its first option where the
-        /// client sends none.
+        /// @return This request, its form asking the question beside agreeing; with no value to edit, the question
+        /// is the form's only field, no yes or no beside it, accepting the form agreeing (decided by the user
+        /// 2026-12-08: the catalogue set's timeline roles asked in a form of their own). Answered by its first option
+        /// where the client sends none, unless it is [Question#unchosen].
         public Request withQuestion(final String key, final Question question) {
             final Map<String, Question> more = new LinkedHashMap<>(questions);
             more.put(key, question);

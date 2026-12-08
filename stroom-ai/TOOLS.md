@@ -6508,22 +6508,34 @@ count (counts of 10 or more; `1,444` read as 1444): proposals bringing it are re
   Authenticate or Process Action) and any focus; `timeline_roles_to_ask` in the compact catalogue.
 * Roles the schema doesn't settle (2026-12-07): the agent proposes each (`timeline_role` in its proposals), kept as
   `timeline_role_from: proposed`, not read by a timeline; the compact catalogue's `timeline_roles_to_ask` lists
-  those not settled by the schema or given, and, while some have none proposed, `timeline_roles_to_propose` with
-  `timeline_roles_hint` (the role names and period kinds, for the agent only). The set's table shows nothing of
-  roles where all are settled; else a small table in plain words (`TimelineRoles.table`, `plain`):
-  `| Event type | Proposed timeline role |`, e.g. "start of a call", "window gaining focus", "none proposed", a row a
-  role (2026-12-08) naming at most 3 event types alphabetically then "and N more" (each type's role is in the last
-  column of its source notes row, "(proposed)" after the agent's), `none proposed` last. A proposal giving
-  `timeline_role` to a type the schema settles is refused, naming the schema's role, unless sent with
-  `role_said_by_user: true` (the user asked for that role; not kept), taken only while the user's latest answer on
-  the set is "Change them" (`amended.roles_change` in the confirmation's marks; else withheld, 2026-12-08). Where
-  some are proposed, the set's form asks too (`Consent.Request.withQuestion`): "Timeline roles for the event types
-  above?" with "Accept the proposed roles" (made `given`; the default) / "Leave them for the timeline to decide"
-  (cleared) / "Change them" (the user's words in the amendments box go back as amendments; with none, the agent is
-  told to ask). No forms: the review hint asks, and confirm takes `timeline_roles=accept|leave` with `reviewed`.
+  those not settled by the schema or given (and those proposed over the schema's), and, while some have none
+  proposed, `timeline_roles_to_propose` with `timeline_roles_hint` (the role names and period kinds, for the agent
+  only, and `TimelineRoles.NOT_A_USERS_ACTIVITY`); with none to propose and some event types unconfirmed, the hint
+  is that sentence alone: "An event type that isn't a user's activity (operational noise, alerts, system health)
+  takes ignore, even where the schema settles its role." (2026-12-08). The roles table in plain words
+  (`TimelineRoles.table`, `plain`): `| Event type | Proposed timeline role |`, e.g. "start of a call", "window
+  gaining focus", "none proposed", a row a role (2026-12-08) naming at most 3 event types alphabetically then "and N
+  more" (each type's role is in the last column of its source notes row, "(proposed)" after the agent's), `none
+  proposed` last. A proposal giving `timeline_role` to a type the schema settles is refused, naming the schema's
+  role, unless it is `ignore` (accepted as any proposed role, 2026-12-08) or sent with `role_said_by_user: true`
+  (the user asked for that role; not kept), taken only while the user's latest answer on the set is "Change them"
+  (`amended.roles_change` in the confirmation's marks; else withheld, 2026-12-08).
+* Roles asked in their own form (2026-12-08; was a question in the set's form, which made Stroom AI's chat show a
+  plain form, "Accept all N event types" a bare text box). The set's table holds no roles, and its form only the
+  suggested acceptance with the amendments box (a button again). Amendments typed there go back as before, no roles
+  form. Accepted (the button, or words accepting it as it is), a set with proposed roles is not confirmed yet: the
+  call returns `needs_showing` with the roles table (marked `roles_shown` in the confirmation: the set's digest, the
+  table's, when, the call asking its form), and the next `confirm=true` asks a form whose only field is "Timeline
+  roles for the event types above?" (no default, required; `Consent.Request` with a question and no value asks no
+  yes or no), bound to the accepted set and that table: "Accept the proposed roles" (made `given`) / "Leave them for
+  the timeline to decide" (cleared) / "Change them" (amendments, the agent told to ask how; marks
+  `roles_change`). Only that answer confirms the set, roles and all, in one write. The table not shown lately is
+  shown again first; any change to the set after its acceptance puts it to the user again from its own table.
+  No forms: the review table holds the set and its roles table, the review hint asks both, and confirm takes
+  `timeline_roles=accept|leave` with `reviewed`.
 
 **Evening fixes (2026-11-25).** A set's form asks for the timeline roles the schema doesn't settle itself ("timeline
-roles"; the given ones no longer listed since 2026-12-07). `draft_translation_mapping` is refused in a build started from an existing
+roles"; the given ones no longer listed since 2026-12-07; in a form of their own after the set's since 2026-12-08). `draft_translation_mapping` is refused in a build started from an existing
 pipeline (copy or in place), except after a failed read-back.
 
 ### `record_source_notes`
