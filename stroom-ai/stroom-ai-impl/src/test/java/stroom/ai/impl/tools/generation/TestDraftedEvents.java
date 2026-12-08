@@ -146,14 +146,71 @@ class TestDraftedEvents extends XsltRuns {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void aSyslogLinesPairsHeldTwoLevelsDownComeOutFromItsMessage() {
         // A probe's records (2026-12-08): JSON whose message holds JSON whose msg is mostly a syslog line with pairs,
         // a quarter plain text. The XSLT reads the pairs from the line's message, as the draft did, not the header's
         // `CaseAudit: ` as a pair swallowing user; a plain value is read as it was, its words the description.
+        final List<XmlElement> all = heldSyslogLineEvents(4);
+
+        assertThat(all).hasSize(12);
+        final XmlElement first = all.get(0);
+        assertThat(text(first, "EventSource/User/Id")).isEqualTo("alice");
+        assertThat(text(first, "EventSource/Device/HostName")).isEqualTo("app00");
+        assertThat(text(first, "EventDetail/TypeId")).isEqualTo("assign");
+        final Map<String, String> values = new LinkedHashMap<>();
+        first.iterElements(EVT, "Data").forEach(d -> values.put(d.get("Name"), d.get("Value")));
+        assertThat(values).containsEntry("case", "C-0").doesNotContainKey("CaseAudit");
+        assertThat(text(all.get(1), "EventSource/User/Id")).isEqualTo("bob");
+        assertThat(text(all.get(1), "EventDetail/TypeId")).isEqualTo("close");
+        // The plain value: its words the event's description, and the wrapper's host its host.
+        final XmlElement plain = all.get(3);
+        assertThat(text(plain, "EventDetail/Description")).isEqualTo("Heartbeat ok, 3 ms since last check");
+        assertThat(text(plain, "EventSource/Device/HostName")).isEqualTo("relay");
+        assertThat(find(plain, "EventSource/User")).isNull();
+    }
+
+    @Test
+    void aFieldMostlyOfSyslogLinesKeepsItsPlainValuesWhole() {
+        // Five in six values syslog lines (at least four in five, so read as a syslog line's field): the header is
+        // optional all the same, so a plain value is its message whole and its words are in the event, not lost
+        // (lane H's probe, 2026-12-08).
+        final List<XmlElement> all = heldSyslogLineEvents(6);
+
+        assertThat(all).hasSize(12);
+        final XmlElement first = all.get(0);
+        assertThat(text(first, "EventSource/User/Id")).isEqualTo("alice");
+        assertThat(text(first, "EventSource/Device/HostName")).isEqualTo("app00");
+        assertThat(text(first, "EventDetail/TypeId")).isEqualTo("assign");
+        final XmlElement plain = all.get(3);
+        assertThat(text(plain, "EventDetail/Description")).isEqualTo("Heartbeat ok, 3 ms since last check");
+        assertThat(text(plain, "EventSource/Device/HostName")).isEqualTo("relay");
+        assertThat(find(plain, "EventSource/User")).isNull();
+        assertThat(text(all.get(9), "EventDetail/Description")).isEqualTo("Heartbeat ok, 9 ms since last check");
+    }
+
+    @Test
+    void aFieldWhollyOfSyslogLinesIsReadAsBefore() {
+        // Every value a syslog line: each line's header and pairs are read as they always were.
+        final List<XmlElement> all = heldSyslogLineEvents(0);
+
+        assertThat(all).hasSize(12);
+        for (int i = 0; i < 12; i++) {
+            final XmlElement event = all.get(i);
+            assertThat(text(event, "EventSource/User/Id")).isEqualTo(List.of("alice", "bob").get(i % 2));
+            assertThat(text(event, "EventSource/Device/HostName")).isEqualTo("app0" + (i % 3));
+            assertThat(text(event, "EventDetail/TypeId")).isEqualTo(List.of("assign", "close").get(i % 2));
+            final Map<String, String> values = new LinkedHashMap<>();
+            event.iterElements(EVT, "Data").forEach(d -> values.put(d.get("Name"), d.get("Value")));
+            assertThat(values).containsEntry("case", "C-" + i).doesNotContainKey("CaseAudit");
+        }
+    }
+
+    // The events the XSLT drafted from twelve JSON records writes, each record's message JSON whose msg is a syslog
+    // line with pairs, but for one in every given (at the fourth) that is plain text (none if 0).
+    private List<XmlElement> heldSyslogLineEvents(final int every) {
         final List<String> msgs = new ArrayList<>();
         for (int i = 0; i < 12; i++) {
-            msgs.add(i % 4 == 3
+            msgs.add(every > 0 && i % every == 3
                     ? "Heartbeat ok, " + i + " ms since last check"
                     : "<13>Dec  8 10:00:0" + i % 10 + " app0" + (i % 3) + " CaseAudit: user="
                       + List.of("alice", "bob").get(i % 2) + " case=C-" + i + " action="
@@ -175,22 +232,6 @@ class TestDraftedEvents extends XsltRuns {
         final XsltGenerator.Generated result = XsltGenerator.generate(TranslationMapping.fromJson(mapping), SCHEMA,
                 "4.1.0");
         assertThat(result.problems()).as(String.valueOf(mapping)).isEmpty();
-        final List<XmlElement> all = children(transform(result.xslt(), xml.toString()), "Event");
-
-        assertThat(all).hasSize(12);
-        final XmlElement first = all.get(0);
-        assertThat(text(first, "EventSource/User/Id")).isEqualTo("alice");
-        assertThat(text(first, "EventSource/Device/HostName")).isEqualTo("app00");
-        assertThat(text(first, "EventDetail/TypeId")).isEqualTo("assign");
-        final Map<String, String> values = new LinkedHashMap<>();
-        first.iterElements(EVT, "Data").forEach(d -> values.put(d.get("Name"), d.get("Value")));
-        assertThat(values).containsEntry("case", "C-0").doesNotContainKey("CaseAudit");
-        assertThat(text(all.get(1), "EventSource/User/Id")).isEqualTo("bob");
-        assertThat(text(all.get(1), "EventDetail/TypeId")).isEqualTo("close");
-        // The plain value: its words the event's description, and the wrapper's host its host.
-        final XmlElement plain = all.get(3);
-        assertThat(text(plain, "EventDetail/Description")).isEqualTo("Heartbeat ok, 3 ms since last check");
-        assertThat(text(plain, "EventSource/Device/HostName")).isEqualTo("relay");
-        assertThat(find(plain, "EventSource/User")).isNull();
+        return children(transform(result.xslt(), xml.toString()), "Event");
     }
 }

@@ -1398,8 +1398,9 @@ public final class DraftMapping {
     }
 
     // How a text field's syslog lines are read, by the format most of its lines are in, when at least the share of
-    // its values given are lines in that format (and one is); else null. Some lines among other text: the header
-    // optional, a value that is no syslog line read whole as the message.
+    // its values given are lines in that format (and one is); else null. The header is optional however many of the
+    // values are lines (decided by the user 2026-12-08): a value that is no syslog line is read whole as the message,
+    // not matched by nothing and lost. Some lines among other text: so described.
     private static HeldHeader syslogLines(final List<String> held, final double share, final boolean some) {
         final List<String> texts = held.stream().map(value -> ToolText.strip(value.replace(BYTE_ORDER_MARK, "")))
                 .filter(value -> !value.isEmpty())
@@ -1421,14 +1422,19 @@ public final class DraftMapping {
         final String rfc = rfc5424
                 ? "RFC 5424"
                 : "RFC 3164";
-        return new HeldHeader(some
-                ? optionalHeader(regex)
-                : regex, "", rfc5424
+        final String whole = "a value that is no syslog line is its message whole";
+        final String what;
+        if (some) {
+            what = "syslog lines (" + rfc + ") among other text, the lines' messages holding key/value pairs ("
+                   + whole + ")";
+        } else if (most.getValue() < texts.size()) {
+            what = "a syslog line (" + rfc + ") in most values (" + whole + ")";
+        } else {
+            what = "a syslog line (" + rfc + ")";
+        }
+        return new HeldHeader(optionalHeader(regex), "", rfc5424
                 ? SplitterDryRun.SYSLOG_5424_NAMES
-                : SplitterDryRun.SYSLOG_3164_NAMES, some
-                ? "syslog lines (" + rfc + ") among other text, the lines' messages holding key/value pairs (a value "
-                  + "that is no syslog line is its message whole)"
-                : "a syslog line (" + rfc + ")", true);
+                : SplitterDryRun.SYSLOG_3164_NAMES, what, true);
     }
 
     // A syslog line's regex (^, the header, then the rest of the line) with its header optional: a text that is no

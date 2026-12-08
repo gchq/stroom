@@ -294,9 +294,7 @@ class TestDraftWrappedSyslog extends DraftFixtures {
         // reads what the draft found.
         assertThat(JsonValues.maps(mapping.get("extract"))).anySatisfy(extract -> assertThat(extract)
                 .containsEntry("field", "message.msg")
-                .containsEntry("regex", "^(?:" + SplitterDryRun.SYSLOG_3164.substring(1,
-                        SplitterDryRun.SYSLOG_3164.length() - SplitterDryRun.REST_OF_LINE.length()) + ")?"
-                                        + "([^\\n]+)$")
+                .containsEntry("regex", headerOptional(SplitterDryRun.SYSLOG_3164))
                 .containsEntry("names", List.of("message.msg.pri", "message.msg.time", "message.msg.host",
                         "message.msg.app", "message.msg.pid", "message.msg.message")));
         assertThat(JsonValues.maps(mapping.get("pairs"))).singleElement().satisfies(entry -> assertThat(entry)
@@ -307,19 +305,39 @@ class TestDraftWrappedSyslog extends DraftFixtures {
     }
 
     @Test
-    void aFieldMostlyOfSyslogLinesIsReadAsBefore() {
-        // Five in six values syslog lines: the header read as it always was, not optional.
+    void aFieldMostlyOfSyslogLinesHasItsHeaderOptional() {
+        // Five in six values syslog lines: read as a syslog line's field, its header optional as it is when fewer
+        // values are lines (decided by the user 2026-12-08), so a value that is no syslog line is its message whole
+        // rather than matching nothing and being lost.
         final Map<String, Object> draft = DraftMapping.draft(List.of(heldSyslogLines(6)), "Held syslog", null, null,
                 null, null, null);
         final Map<String, Object> mapping = mappingOf(draft);
 
-        assertThat(JsonValues.maps(mapping.get("extract"))).singleElement().satisfies(extract -> assertThat(extract)
+        // (The plain values are then text before the pairs in the message, read by an extract of their own, as when
+        // fewer values are lines.)
+        assertThat(JsonValues.maps(mapping.get("extract"))).anySatisfy(extract -> assertThat(extract)
                 .containsEntry("field", "message.msg")
-                .containsEntry("regex", SplitterDryRun.SYSLOG_3164));
+                .containsEntry("regex", headerOptional(SplitterDryRun.SYSLOG_3164)));
         assertThat(JsonValues.maps(mapping.get("pairs"))).singleElement().satisfies(entry -> assertThat(entry)
                 .containsEntry("field", "message.msg.message"));
         assertThat(notes(draft)).anySatisfy(note -> assertThat(note).startsWith("'message.msg' holds a syslog line "
                                                                                 + "(RFC 3164)"));
+    }
+
+    @Test
+    void aFieldWhollyOfSyslogLinesHasItsHeaderOptionalToo() {
+        // Every value a syslog line: the same regex, each line matching with its header.
+        final String lines = SOURCE.stream()
+                .map(line -> "{\"log\": \"" + line + "\", \"stream\": \"stdout\"}")
+                .collect(Collectors.joining("\n"));
+        final Map<String, Object> draft = DraftMapping.draft(List.of(lines), "Shipped lines", null, null, null, null,
+                null);
+
+        assertThat(JsonValues.maps(mappingOf(draft).get("extract"))).anySatisfy(extract -> assertThat(extract)
+                .containsEntry("field", "log")
+                .containsEntry("regex", headerOptional(SplitterDryRun.SYSLOG_3164)));
+        assertThat(notes(draft)).anySatisfy(note -> assertThat(note).startsWith("'log' holds a syslog line (RFC "
+                                                                                + "3164)"));
     }
 
     @Test
@@ -332,6 +350,12 @@ class TestDraftWrappedSyslog extends DraftFixtures {
                 null);
 
         assertThat(String.valueOf(mappingOf(draft).get("extract"))).doesNotContain("msg.app");
+    }
+
+    // A syslog line's regex with its header optional and the rest of the line one character or more, as the draft
+    // writes it.
+    private static String headerOptional(final String regex) {
+        return "^(?:" + regex.substring(1, regex.length() - SplitterDryRun.REST_OF_LINE.length()) + ")?([^\\n]+)$";
     }
 
     // JSON records whose message holds JSON whose msg is a syslog line with pairs, but for one in every (at the
