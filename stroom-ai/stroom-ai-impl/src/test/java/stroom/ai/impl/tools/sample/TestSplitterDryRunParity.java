@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /// input as) against Stroom's own Data Splitter parser running the converter the tools write, on edge-case samples.
 class TestSplitterDryRunParity {
 
+    private static final String NBSP = String.valueOf((char) 0xA0);
     private static final DataSplitterSchema SCHEMA = DataSplitterSchemas.held();
     private static final SplitterSpec CSV = SplitterSpec.builder("delimited").delimiter(",").header(true)
             .quote("\"").build();
@@ -57,6 +59,38 @@ class TestSplitterDryRunParity {
                 Arguments.of("key=value, CRLF", KV, "a=1 b=2\r\na=3 b=4\r\n"),
                 Arguments.of("key=value, value holding =", KV, "a=x=y b=2\n"),
                 Arguments.of("key=value, tab between pairs", KV, "a=1\tb=2\n"));
+    }
+
+    // Decided by the user 2026-12-08: every data element trimmed as Stroom trims it (`DS3Parser.normaliseBuffer`,
+    // characters up to the space), so a no-break space, which Stroom keeps, is kept; the dry run took off any
+    // Unicode white space, or none at all.
+    static Stream<Arguments> everyDataElementIsTrimmedAsStroomTrimsIt() {
+        final SplitterSpec regex = SplitterSpec.builder("regex").pattern("^(\\S+) (.*)$").names(List.of("a", "b"))
+                .build();
+        return Stream.of(
+                Arguments.of("regex", regex, "x " + NBSP + "padded" + NBSP + "  \n"),
+                Arguments.of("regex, catch-all", regex.toBuilder().pattern("^(\\d+) (.*)$").catchAll(true).build(),
+                        "1 a\n " + NBSP + "unparsed" + NBSP + " \n"),
+                Arguments.of("CSV, a header line", CSV, "a,b\n " + NBSP + "1" + NBSP + " ,2\n"),
+                Arguments.of("named columns", SplitterSpec.builder("delimited").delimiter(",")
+                        .header(List.of("a", "b")).build(), " x , " + NBSP + "y" + NBSP + " \n"),
+                Arguments.of("positional", SplitterSpec.builder("delimited").delimiter(",").positional(true).build(),
+                        " x ," + NBSP + "y" + NBSP + "\n"),
+                Arguments.of("fields", SplitterSpec.builder("fields").fields(Map.of("msg", "msg:(.*)")).catchAll(true)
+                        .build(), "user " + NBSP + " msg:  hello" + NBSP + " \n"),
+                Arguments.of("CEF", SplitterSpec.builder("cef").build(),
+                        "CEF:0| Vendor |Product" + NBSP + "|1|100| Name |5| act=" + NBSP + "x" + NBSP + " \n"),
+                Arguments.of("key=value", KV, "a=" + NBSP + "1" + NBSP + " b=\" 2" + NBSP + " \"\n"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void everyDataElementIsTrimmedAsStroomTrimsIt(final String name, final SplitterSpec spec, final String sample) {
+        final StroomSplitterRun.Result stroom = StroomSplitterRun.run(SCHEMA, SplitterXml.converter(spec),
+                List.of(sample)).getFirst();
+
+        assertThat(stroom.errors()).isEmpty();
+        assertThat(SplitterDryRun.dryRun(spec, sample).records()).isEqualTo(stroom.records());
     }
 
     @ParameterizedTest(name = "{0}")

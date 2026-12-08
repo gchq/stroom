@@ -198,7 +198,7 @@ public final class KeyedRecords {
         final Map<String, String> fields = new LinkedHashMap<>();
         final String key = keyOf(SafePattern.compile(spec.recordKey(), 0), lines.getFirst());
         if (key != null) {
-            fields.put(spec.keyField(), ToolText.strip(key));
+            fields.put(spec.keyField(), SplitterDryRun.asWritten(key));
         }
         final Pattern named = spec.lineName() == null
                 ? null
@@ -217,7 +217,7 @@ public final class KeyedRecords {
                 parts.set(parts.size() - 1, parts.getLast() + "\n" + line);
             } else if (!ToolText.isBlank(line)) {
                 names.add(isNamed
-                        ? ToolText.strip(name.group(1))
+                        ? SplitterDryRun.asWritten(name.group(1))
                         : null);
                 parts.add(line);
             }
@@ -229,7 +229,7 @@ public final class KeyedRecords {
             final String part = parts.get(n);
             final Map<String, String> read = SplitterDryRun.applyRecord(lineSpec, part, null);
             final Map<String, String> partFields = read == null && lineSpec.catchAll()
-                    ? Map.of(SplitterSpec.UNPARSED, ToolText.strip(part))
+                    ? Map.of(SplitterSpec.UNPARSED, SplitterDryRun.asWritten(part))
                     : read;
             if (partFields == null) {
                 return null;

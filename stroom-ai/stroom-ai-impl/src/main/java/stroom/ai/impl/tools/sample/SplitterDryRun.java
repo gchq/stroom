@@ -647,7 +647,7 @@ public final class SplitterDryRun {
                     // Trimmed, as Stroom trims a data element's value (seen: a message's trailing spaces).
                     fields.put(name, m.group(n) == null
                             ? ""
-                            : ToolText.strip(m.group(n)));
+                            : asWritten(m.group(n)));
                 }
             }
         } else if ("key_value".equals(applied.kind())) {
@@ -663,11 +663,11 @@ public final class SplitterDryRun {
             fields = new LinkedHashMap<>();
             for (int n = 0; n < cells.size(); n++) {
                 if (applied.positional()) {
-                    fields.put(PositionalColumns.key(n + 1), ToolText.strip(cells.get(n)));
+                    fields.put(PositionalColumns.key(n + 1), asWritten(cells.get(n)));
                 } else if (heading != null) {
                     fields.putIfAbsent(n < heading.size()
                             ? heading.get(n)
-                            : PositionalColumns.key(n + 1), ToolText.strip(cells.get(n)));
+                            : PositionalColumns.key(n + 1), asWritten(cells.get(n)));
                 }
             }
         } else if (applied.escape() != null) {
@@ -675,7 +675,7 @@ public final class SplitterDryRun {
             final List<String> cells = splitQuoted(text, applied.delimiter(), applied.quote(), applied.escape());
             fields = new LinkedHashMap<>();
             for (int n = 0; n < Math.min(applied.columns().size(), cells.size()); n++) {
-                fields.put(applied.columns().get(n), ToolText.strip(cells.get(n)));
+                fields.put(applied.columns().get(n), asWritten(cells.get(n)));
             }
             if (cells.size() > applied.columns().size()) {
                 // Stroom reports the cells past the last column as content no expression matched.
@@ -689,7 +689,7 @@ public final class SplitterDryRun {
             }
             fields = new LinkedHashMap<>();
             for (int n = 0; n < Math.min(applied.columns().size(), m.groupCount()); n++) {
-                fields.put(applied.columns().get(n), m.group(n + 1));
+                fields.put(applied.columns().get(n), asWritten(m.group(n + 1)));
             }
         }
         if (applied.body() != null && fields.containsKey(applied.bodyField())) {
@@ -725,7 +725,7 @@ public final class SplitterDryRun {
         if (fields == null && spec.catchAll() && !claimed(firstLine, first) && !ToolText.isBlank(first)) {
             // The converter's catch-all, inside the first line's group: the first line kept whole (trimmed, as
             // Stroom trims a data element's value).
-            fields = Map.of(SplitterSpec.UNPARSED, ToolText.strip(first));
+            fields = Map.of(SplitterSpec.UNPARSED, asWritten(first));
         }
         if (fields == null) {
             return null;
@@ -735,7 +735,7 @@ public final class SplitterDryRun {
         // record of one line has an empty one, as the converter's optional group writes it.
         out.put(SplitterSpec.CONTINUATION, newline < 0
                 ? ""
-                : ToolText.strip(text.substring(newline + 1)));
+                : asWritten(text.substring(newline + 1)));
         return out;
     }
 
@@ -781,11 +781,11 @@ public final class SplitterDryRun {
         }
         final Map<String, String> fields = new LinkedHashMap<>();
         for (int n = 0; n < CEF_NAMES.size(); n++) {
-            fields.put(CEF_NAMES.get(n), m.group(n + 2));
+            fields.put(CEF_NAMES.get(n), asWritten(m.group(n + 2)));
         }
         final Matcher pair = SafePattern.matcher(CEF_PAIR_PATTERN, m.group(9));
         while (pair.find()) {
-            fields.put(pair.group(1), pair.group(2));
+            fields.put(asWritten(pair.group(1)), asWritten(pair.group(2)));
         }
         if (spec.body() != null && !ToolText.isBlank(m.group(1))) {
             final Map<String, String> prefixed = new LinkedHashMap<>();
@@ -869,14 +869,18 @@ public final class SplitterDryRun {
         return fields;
     }
 
-    /// A key=value data element's name or value as Data Splitter writes it: without the characters up to the space
-    /// (white space and control characters) at either end, as `DS3Parser.normaliseBuffer` trims every data
-    /// element's name and value (`CharBuffer.trim`), quoted or not; [String#trim()] takes off the same characters.
+    /// A data element's name or value as Data Splitter writes it: without the characters up to the space (white
+    /// space and control characters) at either end, as `DS3Parser.normaliseBuffer` trims every data element's name
+    /// and value (`CharBuffer.trim`), quoted or not; [String#trim()] takes off the same characters, and keeps a
+    /// no-break space, as Stroom does.
     ///
-    /// @param text A key or a value as its regex group took it.
-    /// @return It as Stroom writes it.
+    /// @param text A name or a value as its regex group, split or catch-all took it; or null (a group that took no
+    ///             part).
+    /// @return It as Stroom writes it; null for null.
     public static String asWritten(final String text) {
-        return text.trim();
+        return text == null
+                ? null
+                : text.trim();
     }
 
     // Pairs read from the end, as the converter's reversed group reads them: Stroom writes them last first, so
@@ -910,15 +914,15 @@ public final class SplitterDryRun {
             final Pattern pattern = SafePattern.compile(field.getValue(), 0);
             Matcher m = SafePattern.matcher(pattern, rest);
             while (m.find() && m.end() > m.start()) {
-                fields.putIfAbsent(field.getKey(), m.groupCount() > 0
+                fields.putIfAbsent(field.getKey(), asWritten(m.groupCount() > 0
                         ? NullSafe.string(m.group(1))
-                        : m.group());
+                        : m.group()));
                 rest = rest.substring(0, m.start()) + rest.substring(m.end());
                 m = SafePattern.matcher(pattern, rest);
             }
         }
-        if (spec.catchAll() && !ToolText.isBlank(rest)) {
-            fields.put(SplitterSpec.UNPARSED, ToolText.strip(rest));
+        if (spec.catchAll() && !asWritten(rest).isEmpty()) {
+            fields.put(SplitterSpec.UNPARSED, asWritten(rest));
         }
         return fields.isEmpty()
                 ? null
@@ -1861,7 +1865,7 @@ public final class SplitterDryRun {
         if (delimited && spec.headerLine() && !lines.isEmpty()) {
             heading = new ArrayList<>();
             for (final String cell : splitQuoted(lines.getFirst(), spec.delimiter(), spec.quote())) {
-                heading.add(ToolText.strip(cell));
+                heading.add(asWritten(cell));
             }
             lines = lines.subList(1, lines.size());
         }
@@ -1889,7 +1893,7 @@ public final class SplitterDryRun {
                         : repeatedCells(spec, line, heading, repeatedHeadings));
             } else if (spec.catchAll() && !spec.continuation() && !claimed(spec, line)) {
                 // Kept whole, as the converter's catch-all writes it.
-                records.add(Map.of(SplitterSpec.UNPARSED, ToolText.rstrip(line, "\n")));
+                records.add(Map.of(SplitterSpec.UNPARSED, asWritten(line)));
                 repeats.add(Map.of());
             } else {
                 unmatched.add(ToolText.head(line, 200));
@@ -1922,7 +1926,7 @@ public final class SplitterDryRun {
         final Map<String, List<String>> out = new LinkedHashMap<>();
         for (int n = 0; n < Math.min(cells.size(), heading.size()); n++) {
             if (repeated.contains(heading.get(n))) {
-                out.computeIfAbsent(heading.get(n), name -> new ArrayList<>()).add(ToolText.strip(cells.get(n)));
+                out.computeIfAbsent(heading.get(n), name -> new ArrayList<>()).add(asWritten(cells.get(n)));
             }
         }
         out.values().removeIf(values -> values.size() < 2);
@@ -1951,7 +1955,7 @@ public final class SplitterDryRun {
                     : byVariant.get(fields.get(spec.variantField()));
             if (part != null && part.carry() != null) {
                 part.names().stream().filter(name -> !name.isEmpty()).findFirst()
-                        .ifPresent(name -> carried.put(part.carry(), ToolText.strip(fields.getOrDefault(name, ""))));
+                        .ifPresent(name -> carried.put(part.carry(), asWritten(fields.getOrDefault(name, ""))));
                 out.add(null);
             } else {
                 out.add(fields != null && !carried.isEmpty()
@@ -2135,13 +2139,13 @@ public final class SplitterDryRun {
                 heading = new ArrayList<>();
                 for (final String cell : splitQuoted(ToolText.strip(line.substring(spec.headerDirective().length())),
                         spec.delimiter(), spec.quote())) {
-                    heading.add(ToolText.strip(cell));
+                    heading.add(asWritten(cell));
                 }
                 continue;
             }
             final String directive = spec.directives().stream().filter(line::startsWith).findFirst().orElse(null);
             if (directive != null) {
-                held.put(directiveField(directive), ToolText.strip(line.substring(directive.length())));
+                held.put(directiveField(directive), asWritten(line.substring(directive.length())));
                 continue;
             }
             if (line.startsWith(spec.commentPrefix())) {
