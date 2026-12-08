@@ -19,7 +19,8 @@ capabilities: [format_recognition, pairs, mixed_lines]
 # bracket, read no pairs after & and no JSON after words, and keep a body whole beside its parts.
 # The reference reads each format by its own regex where the tools' pair styles can't read it correctly (recorded on
 # each): SessionId/User, ip:port pairs (split into typed IPs and ports), the TECHSUPPORT brackets, the url's escaped
-# quotes, the ASA lists, the AUDIT list, nginx's query string, the ENRICHED names; and decodes cmd= by an xpath (no
+# quotes, the ASA lists, the AUDIT list, nginx's query string (its owner and page by an ampersands pairs entry), the
+# ENRICHED names (after a control character no key starts at); and decodes cmd= by an xpath (no
 # transform decodes hex) and the query's + and %20 by replace (no transform decodes a URL: other escapes would need
 # one). One pipeline: the feed's lines are told apart by their headers, as one Data Splitter reads them.
 request: >
@@ -137,8 +138,6 @@ reference:
       - {field: message, regex: "^Failed password for (?:(invalid) user )?(\\S+) from (\\S+) port (\\d+) ssh2$", names: [sf_invalid, sf_user, sf_source_ip, sf_source_port]}
       - {field: message, regex: "^pam_unix\\(sshd:session\\): session opened for user ([^(\\s]+)\\(uid=(\\d+)\\) by \\(uid=(\\d+)\\)$", names: [ss_user, ss_uid, ss_by_uid]}
       - {field: message, regex: "^(\\S+) - (\\S+) \\[([^\\]]+)\\] \"(\\S+) ([^?\" ]+)(?:\\?(\\S*))? (\\S+)\" (\\d+) (\\d+) \"([^\"]*)\" \"([^\"]*)\"$", names: [ng_remote_addr, ng_remote_user, ng_time_local, ng_method, ng_path, ng_query, ng_protocol, ng_status, ng_body_bytes_sent, ng_http_referer, ng_http_user_agent]}
-      - {field: ng_query, regex: "(?:^|&)owner=([^&]*)", names: [ng_owner]}
-      - {field: ng_query, regex: "(?:^|&)page=([^&]*)", names: [ng_page]}
     pairs:
       - {field: ns_body, style: dashed, keys: [Context, User, Vserver, Client_ip, Nat_ip, Start_time, End_time, Duration, Total_bytes_send, Total_bytes_recv, Total_compressedbytes_send, Total_compressedbytes_recv, Compression_ratio_send, Compression_ratio_recv, Access, Group(s), HTTP_resource_accessed, Browser_type, SSLVPN_client_type, Http_resources_accessed, NonHttp_services_accessed, Total_TCP_connections, Total_UDP_flows, Total_policies_allowed, Total_policies_denied, LogoutMethod, customername, applicationName, startTime, endTime, connectionId, Failure_reason, Browser], names: {Context: ns_context, User: ns_user, Vserver: ns_vserver, Client_ip: ns_client_ip, Nat_ip: ns_nat_ip, Start_time: ns_start_time, End_time: ns_end_time, Duration: ns_duration, Total_bytes_send: ns_total_bytes_send, Total_bytes_recv: ns_total_bytes_recv, Total_compressedbytes_send: ns_total_compressedbytes_send, Total_compressedbytes_recv: ns_total_compressedbytes_recv, Compression_ratio_send: ns_compression_ratio_send, Compression_ratio_recv: ns_compression_ratio_recv, Access: ns_access, Group(s): ns_group_s, HTTP_resource_accessed: ns_http_resource_accessed, Browser_type: ns_browser_type, SSLVPN_client_type: ns_sslvpn_client_type, Http_resources_accessed: ns_http_resources_accessed, NonHttp_services_accessed: ns_nonhttp_services_accessed, Total_TCP_connections: ns_total_tcp_connections, Total_UDP_flows: ns_total_udp_flows, Total_policies_allowed: ns_total_policies_allowed, Total_policies_denied: ns_total_policies_denied, LogoutMethod: ns_logoutmethod, customername: ns_customername, applicationName: ns_applicationname, startTime: ns_starttime, endTime: ns_endtime, connectionId: ns_connectionid, Failure_reason: ns_failure_reason, Browser: ns_browser}}
       - {field: ns_trace_details, style: equals, keys: [session-id, vserver, sta-server, type, backend, method], names: {session-id: tsd_session_id, vserver: tsd_vserver, sta-server: tsd_sta_server, type: tsd_type, backend: tsd_backend, method: tsd_method}}
@@ -147,6 +146,7 @@ reference:
       - {field: ad_fields, style: equals, keys: [pid, uid, auid, ses, subj], names: {pid: ad_pid, uid: ad_uid, auid: ad_auid, ses: ad_ses, subj: ad_subj}}
       - {field: ad_inner, style: equals, keys: [op, grantors, hostname, addr, terminal, res, id, cmd], names: {op: ad_op, grantors: ad_grantors, hostname: ad_hostname, addr: ad_addr, terminal: ad_terminal, res: ad_res, id: ad_id, cmd: ad_cmd}}
       - {field: ad_inner, style: quoted, keys: [acct, exe, cwd], names: {acct: ad_acct, exe: ad_exe, cwd: ad_cwd}}
+      - {field: ng_query, style: ampersands, keys: [owner, page], names: {owner: ng_owner, page: ng_page}}
     common:
       - {path: EventSource/System/Name, value: Corporate syslog}
       - {path: EventSource/System/Environment, value: Eval}

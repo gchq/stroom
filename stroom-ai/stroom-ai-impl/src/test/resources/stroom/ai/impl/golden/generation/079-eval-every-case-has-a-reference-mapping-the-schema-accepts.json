@@ -5,11 +5,10 @@
  "mark_rules": false,
  "mapping": {
   "input": "data_splitter",
-  "extract": [
+  "pairs": [
    {
     "xpath": "replace(data[@name='message']/@value, '\\n\\S+ (stdout|stderr) [PF] ', '')",
-    "regex": "^user=(\\S+) action=(\\S+) result=(\\S+) pod=(\\S+)(?: detail=(\\S+) rows=(\\d+))?$",
-    "names": [
+    "keys": [
      "user",
      "action",
      "result",

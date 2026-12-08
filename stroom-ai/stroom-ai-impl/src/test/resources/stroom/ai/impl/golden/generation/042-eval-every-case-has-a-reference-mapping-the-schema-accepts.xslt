@@ -24,8 +24,8 @@
     <xsl:sequence select="$record-no[string(.) = '#']"/>
     <!-- Fields of the record no rule reads are logged (mcp_unread_fields) -->
     <xsl:call-template name="mcp_unread_fields"/>
-    <xsl:variable name="user_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[1]), '^user=(\S+) action=(\S+) src=(\S+) result=(\S+)$')"/>
-    <xsl:variable name="action" select="$user_parts/fn:match//fn:group[@nr=2][normalize-space(.)]"/>
+    <xsl:variable name="text_pairs" select="mcp:pairs((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[normalize-space(.)], 'mixed')"/>
+    <xsl:variable name="action" select="$text_pairs('action')[1][normalize-space(.)]"/>
     <xsl:choose>
       <xsl:when test="$action = 'LOGIN'">
         <xsl:apply-templates select="." mode="event_type_logon"/>
@@ -75,9 +75,9 @@
           <Action>Logon</Action>
           <xsl:apply-templates select="." mode="user"/>
           <xsl:apply-templates select="." mode="outcome"/>
-          <xsl:variable name="user_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[1]), '^user=(\S+) action=(\S+) src=(\S+) result=(\S+)$')"/>
-          <xsl:sequence select="mcp:data('result', $user_parts/fn:match//fn:group[@nr=4])"/>
-          <xsl:sequence select="mcp:data('action', $user_parts/fn:match//fn:group[@nr=2])"/>
+          <xsl:variable name="text_pairs" select="mcp:pairs((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[normalize-space(.)], 'mixed')"/>
+          <xsl:sequence select="mcp:data('result', $text_pairs('result')[1])"/>
+          <xsl:sequence select="mcp:data('action', $text_pairs('action')[1])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -94,9 +94,9 @@
           <Action>Logoff</Action>
           <xsl:apply-templates select="." mode="user"/>
           <xsl:apply-templates select="." mode="outcome"/>
-          <xsl:variable name="user_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[1]), '^user=(\S+) action=(\S+) src=(\S+) result=(\S+)$')"/>
-          <xsl:sequence select="mcp:data('result', $user_parts/fn:match//fn:group[@nr=4])"/>
-          <xsl:sequence select="mcp:data('action', $user_parts/fn:match//fn:group[@nr=2])"/>
+          <xsl:variable name="text_pairs" select="mcp:pairs((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[normalize-space(.)], 'mixed')"/>
+          <xsl:sequence select="mcp:data('result', $text_pairs('result')[1])"/>
+          <xsl:sequence select="mcp:data('action', $text_pairs('action')[1])"/>
         </Authenticate>
       </EventDetail>
     </Event>
@@ -130,18 +130,18 @@
           </HostName>
         </Device>
       </xsl:if>
-      <xsl:variable name="user_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[1]), '^user=(\S+) action=(\S+) src=(\S+) result=(\S+)$')"/>
-      <xsl:if test="$user_parts/fn:match//fn:group[@nr=3][normalize-space(.)]">
+      <xsl:variable name="text_pairs" select="mcp:pairs((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[normalize-space(.)], 'mixed')"/>
+      <xsl:if test="$text_pairs('src')[1][normalize-space(.)]">
         <Client>
           <IPAddress>
-            <xsl:value-of select="($user_parts/fn:match//fn:group[@nr=3])[1]"/>
+            <xsl:value-of select="($text_pairs('src')[1])[1]"/>
           </IPAddress>
         </Client>
       </xsl:if>
-      <xsl:if test="$user_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
+      <xsl:if test="$text_pairs('user')[1][normalize-space(.)]">
         <User>
           <Id>
-            <xsl:value-of select="($user_parts/fn:match//fn:group[@nr=1])[1]"/>
+            <xsl:value-of select="($text_pairs('user')[1])[1]"/>
           </Id>
         </User>
       </xsl:if>
@@ -149,22 +149,22 @@
   </xsl:template>
   <!-- user: shared by the rules 'logon', 'logoff' -->
   <xsl:template match="node()" mode="user">
-    <xsl:variable name="user_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[1]), '^user=(\S+) action=(\S+) src=(\S+) result=(\S+)$')"/>
-    <xsl:if test="$user_parts/fn:match//fn:group[@nr=1][normalize-space(.)]">
+    <xsl:variable name="text_pairs" select="mcp:pairs((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[normalize-space(.)], 'mixed')"/>
+    <xsl:if test="$text_pairs('user')[1][normalize-space(.)]">
       <User>
         <Id>
-          <xsl:value-of select="($user_parts/fn:match//fn:group[@nr=1])[1]"/>
+          <xsl:value-of select="($text_pairs('user')[1])[1]"/>
         </Id>
       </User>
     </xsl:if>
   </xsl:template>
   <!-- outcome: shared by the rules 'logon', 'logoff' -->
   <xsl:template match="node()" mode="outcome">
-    <xsl:variable name="user_parts" select="analyze-string(string((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[1]), '^user=(\S+) action=(\S+) src=(\S+) result=(\S+)$')"/>
-    <xsl:if test="($user_parts/fn:match//fn:group[@nr=4])[1] = ('success', 'failure')">
+    <xsl:variable name="text_pairs" select="mcp:pairs((mcp:json-to-xml(*[@key='payload'])/*/*[@key='msg'])[normalize-space(.)], 'mixed')"/>
+    <xsl:if test="($text_pairs('result')[1])[1] = ('success', 'failure')">
       <Outcome>
         <Success>
-          <xsl:value-of select="if (($user_parts/fn:match//fn:group[@nr=4])[1] = 'success') then 'true' else 'false'"/>
+          <xsl:value-of select="if (($text_pairs('result')[1])[1] = 'success') then 'true' else 'false'"/>
         </Success>
       </Outcome>
     </xsl:if>
@@ -176,5 +176,17 @@
     <xsl:if test="exists($value[normalize-space(.)])">
       <Data Name="{$name}" Value="{$value[1]}"/>
     </xsl:if>
+  </xsl:function>
+  <xsl:function name="mcp:pairs" as="map(xs:string, xs:string*)">
+    <!-- A text's key/value pairs in one pass, left to right: each key to its values in text order. Its regular
+       expressions are Java's (the ;j flag), as the tools read them -->
+    <xsl:param name="text" as="item()*"/>
+    <xsl:param name="style" as="xs:string"/>
+    <xsl:variable name="read" select="map{'mixed': ('(?:^|[\s,;|&amp;''&quot;\[\](){}&lt;&gt;])((?=[A-Za-z])(?&lt;=^|[,;|&amp;\t?''&quot;\[\](){}&lt;&gt;]|[,;|&amp;\t?''&quot;\[\](){}&lt;&gt;][ \t]{1,20}|^[ \t]{1,20}|[ \t][-:][ \t]{1,20})[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?=: | = )|[A-Za-z_][A-Za-z0-9_.-]*)(=&quot;[^&quot;\\]*+(?:\\.[^&quot;\\]*+)*+&quot;|=''[^''\\]*+(?:\\.[^''\\]*+)*+''|: \[[^\[\]]*+\]| = \s*+&quot;?(?:[^;|\[\](){}&lt;&gt;&quot;\s,]++|(?!(?:\s*[;|\[\](){}&lt;&gt;&quot;]|\s*,\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\s+-\s+(?:\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\s+:\s|\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\s*$))(?:\s++|,))*+&quot;?|: \s*+&quot;?(?:[^;|\[\](){}&lt;&gt;&quot;\s,]++|(?!(?:\s*[;|\[\](){}&lt;&gt;&quot;]|\s*,\s*[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |=|: )|\s+-\s+(?:\[|[A-Za-z][A-Za-z0-9_-]*(?: [A-Za-z][A-Za-z0-9_-]*){0,3}(?: = |: ))|\s+:\s|\s+[A-Za-z_][A-Za-z0-9_.-]*(?: = |=|: )|\s*$))(?:\s++|,))*+&quot;?|=[^&amp;=\s]*+(?=&amp;[A-Za-z_][A-Za-z0-9_.-]*=)|=[^\|=\s]*+(?=\|[A-Za-z_][A-Za-z0-9_.-]*=)|=[^\s,;&quot;]*?(?=[\s,;&quot;]|[\])}&gt;](?:[\s,;&quot;\])}&gt;]|$)|$))', '^(?:=&quot;(.*)&quot;|=''(.*)''|: \[(.*)\]| = \s*&quot;?(.*?)&quot;?|: \s*&quot;?(.*?)&quot;?|=(.*))\z', '$1$2$3$4$5$6')}($style)"/>
+    <xsl:map>
+      <xsl:for-each-group select="analyze-string(string($text[1]), $read[1], ';j')/*:match" group-by="string(*:group[@nr = 1])">
+        <xsl:map-entry key="current-grouping-key()" select="for $pair in current-group() return replace(string($pair/*:group[@nr = 2]), $read[2], $read[3], 's;j')"/>
+      </xsl:for-each-group>
+    </xsl:map>
   </xsl:function>
 </xsl:stylesheet>

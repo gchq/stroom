@@ -26,10 +26,9 @@ reference:
   mapping:
     input: data_splitter
     # The message's parts joined: each continuation line's prefix (and its new line) taken out.
-    extract:
+    pairs:
       - xpath: "replace(data[@name='message']/@value, '\\n\\S+ (stdout|stderr) [PF] ', '')"
-        regex: '^user=(\S+) action=(\S+) result=(\S+) pod=(\S+)(?: detail=(\S+) rows=(\d+))?$'
-        names: [user, action, result, pod, detail, rows]
+        keys: [user, action, result, pod, detail, rows]
     common:
       - {path: EventTime/TimeCreated, field: time, time_format: "yyyy-MM-dd'T'HH:mm:ss.SSSSSSX"}
       - {path: EventSource/System/Name, value: API}

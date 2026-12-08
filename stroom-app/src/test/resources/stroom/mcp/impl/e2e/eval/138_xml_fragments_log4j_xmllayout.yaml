@@ -84,9 +84,8 @@ reference:
     extract:
       - {field: message, regex: '^request completed (\{.*\})$', names: [request]}
       - {field: message, regex: '^Scheduled sync of (\d+) accounts finished in (\d+)s$', names: [accounts, duration_seconds]}
-      - {field: message, regex: '^AUDIT .* reason=(?:"([^"]*)"|(\S+))$', names: [reason_quoted, reason_plain]}
     pairs:
-      - {field: message, style: equals, keys: [action, result, account]}
+      - {field: message, keys: [action, result, account, reason]}
     json_fields: [request]
     common:
       - {path: EventTime/TimeCreated, field: '@timestamp', time_format: epoch_ms}
@@ -165,7 +164,7 @@ reference:
           - {path: EventDetail/Authenticate/User/Id, field: account}
           - {path: EventDetail/Authenticate/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
           - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
-          - {path: EventDetail/Authenticate/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Authenticate/Data, data_name: reason, field: reason}
           - {path: EventDetail/Authenticate/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Authenticate/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Authenticate/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
@@ -178,7 +177,7 @@ reference:
           - {path: EventDetail/Authenticate/User/Id, field: account}
           - {path: EventDetail/Authenticate/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
           - {path: EventDetail/Authenticate/Data, data_name: action, field: action}
-          - {path: EventDetail/Authenticate/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Authenticate/Data, data_name: reason, field: reason}
           - {path: EventDetail/Authenticate/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Authenticate/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Authenticate/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}
@@ -189,7 +188,7 @@ reference:
           - {path: EventDetail/Description, value: A user exported data}
           - {path: EventDetail/Export/Outcome/Success, field: result, map: {success: 'true', failure: 'false'}}
           - {path: EventDetail/Export/Data, data_name: action, field: action}
-          - {path: EventDetail/Export/Data, data_name: reason, any_of: [reason_quoted, reason_plain]}
+          - {path: EventDetail/Export/Data, data_name: reason, field: reason}
           - {path: EventDetail/Export/Data, data_name: level, field: '@level'}
           - {path: EventDetail/Export/Data, data_name: thread, field: '@thread'}
           - {path: EventDetail/Export/Data, data_name: requestId, field: "properties/data[@name='requestId']/@value"}

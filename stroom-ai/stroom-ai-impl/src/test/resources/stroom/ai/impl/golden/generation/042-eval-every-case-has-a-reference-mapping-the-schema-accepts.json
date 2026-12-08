@@ -5,11 +5,10 @@
  "mark_rules": false,
  "mapping": {
   "input": "json",
-  "extract": [
+  "pairs": [
    {
     "xpath": "json-to-xml(*[@key='payload'])/*/*[@key='msg']",
-    "regex": "^user=(\\S+) action=(\\S+) src=(\\S+) result=(\\S+)$",
-    "names": [
+    "keys": [
      "user",
      "action",
      "src",
