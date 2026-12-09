@@ -1196,16 +1196,27 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         }
     }
 
-    /**
-     * Checks if any updates are available in the Git Repo.
-     *
-     * @param messages   List of messages; used to return the diff. Can be null.
-     * @param gitRepoDoc The thing we want to check for updates. Must not be null.
-     * @return true if updates are available, false if not.
-     * @throws IOException if something goes wrong.
-     */
     @Override
-    public boolean areUpdatesAvailable(final List<String> messages, final GitRepoDoc gitRepoDoc) throws IOException {
+    public boolean areUpdatesAvailable(final List<String> messages,
+                                       final GitRepoDoc gitRepoDoc,
+                                       final boolean calledFromUi) throws IOException {
+        try {
+            final boolean updatesAvailable = checkForUpdates(messages, gitRepoDoc);
+            gitRepoEventLog.checkForUpdates(gitRepoDoc, calledFromUi, updatesAvailable, null);
+            return updatesAvailable;
+        } catch (final IOException | RuntimeException e) {
+            gitRepoEventLog.checkForUpdates(gitRepoDoc, calledFromUi, null, e);
+            throw e;
+        }
+    }
+
+    /// Does the work of areUpdatesAvailable().
+    ///
+    /// @param messages   List of messages; used to return the diff. Can be null.
+    /// @param gitRepoDoc The thing we want to check for updates. Must not be null.
+    /// @return true if updates are available, false if not.
+    /// @throws IOException if something goes wrong.
+    private boolean checkForUpdates(final List<String> messages, final GitRepoDoc gitRepoDoc) throws IOException {
         LOGGER.debug(() -> LogUtil.message("Checking if updates are available for '{}'",
                 GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl())));
 
@@ -1217,9 +1228,13 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                     return this.gitUpdatesAvailable(messages, gitRepoDoc, gitWorkDir.getDirectory());
 
                 } catch (final GitAPIException e) {
-                    LOGGER.error("Error checking for updates for GitRepo '{}': {}",
-                            gitRepoDoc.getName(), e.getMessage(), e);
-                    throw new IOException("Error checking for updates: " + walkExceptions(e), e);
+                    // The message may quote the URL, so the stack trace, which
+                    // can't be cleaned, is only logged at debug
+                    final String cause = GitRepoEventLog.removeCredentials(walkExceptions(e), gitRepoDoc.getUrl());
+                    LOGGER.error(() -> LogUtil.message("Error checking for updates for GitRepo '{}': {}",
+                            gitRepoDoc.getName(), cause));
+                    LOGGER.debug(() -> "Stack trace of the error checking for updates", e);
+                    throw new IOException("Error checking for updates: " + cause, e);
                 }
             }
         } else {

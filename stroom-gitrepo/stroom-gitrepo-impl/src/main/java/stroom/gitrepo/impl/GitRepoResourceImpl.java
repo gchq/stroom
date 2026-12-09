@@ -141,9 +141,15 @@ class GitRepoResourceImpl implements GitRepoResource {
         } catch (final Exception e) {
             // The message may quote the URL, so the stack trace, which can't be
             // cleaned, is only logged at debug
-            LOGGER.error(() -> LogUtil.message("Error pushing to Git URL '{}': {}",
+            final String message = LogUtil.message("Error pushing to Git URL '{}': {}",
                     GitRepoEventLog.removeUserInfo(gitRepoDoc.getUrl()),
-                    GitRepoEventLog.removeCredentials(String.valueOf(e.getMessage()), gitRepoDoc.getUrl())));
+                    GitRepoEventLog.removeCredentials(String.valueOf(e.getMessage()), gitRepoDoc.getUrl()));
+            if (isRefusal(e)) {
+                // Expected when a user lacks a permission, so not an error
+                LOGGER.warn(message);
+            } else {
+                LOGGER.error(message);
+            }
             LOGGER.debug(() -> "Stack trace of the error pushing to Git", e);
             response = failureResponse(e);
         }
@@ -196,16 +202,23 @@ class GitRepoResourceImpl implements GitRepoResource {
      * @return A response with a message in it saying whether updates
      * could be applied, plus diffs.
      */
+    // GitRepoStorageService logs the check, and this logs a request that fails
+    // before reaching it, as the response hides any failure from automatic logging
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public GitRepoResponse areUpdatesAvailable(final GitRepoDoc gitRepoDoc) {
-        // Thrown, not returned in the response, so automatic logging audits a
-        // refused or unknown Git repo as a failure
-        final GitRepoDoc storedDoc = readStoredDoc(gitRepoDoc, DocumentPermission.VIEW);
+        final GitRepoDoc storedDoc;
+        try {
+            storedDoc = readStoredDoc(gitRepoDoc, DocumentPermission.VIEW);
+        } catch (final RuntimeException e) {
+            gitRepoEventLogProvider.get().checkForUpdates(uuidOnly(gitRepoDoc), true, null, e);
+            return failureResponse(e);
+        }
 
         GitRepoResponse response;
         try {
             final List<String> messages = new ArrayList<>();
-            if (gitRepoStorageServiceProvider.get().areUpdatesAvailable(messages, storedDoc)) {
+            if (gitRepoStorageServiceProvider.get().areUpdatesAvailable(messages, storedDoc, true)) {
                 response = this.createResponseForUpdates("Updates are available:\n", messages);
             } else {
                 response = new GitRepoResponse(true, "No updates available");
@@ -257,6 +270,16 @@ class GitRepoResourceImpl implements GitRepoResource {
         return GitRepoDoc.builder()
                 .uuid(NullSafe.getOrElse(requestedDoc, GitRepoDoc::getUuid, ""))
                 .build();
+    }
+
+    /// Whether a push failed because it was refused, e.g. the user can't see
+    /// everything it would replace, rather than because something went wrong.
+    ///
+    /// @param e Why the push failed.
+    /// @return true if it was refused.
+    static boolean isRefusal(final Exception e) {
+        return e instanceof PermissionException
+               || e instanceof GitRepoStorageServiceImpl.PushRefusedException;
     }
 
     private static GitRepoResponse failureResponse(final Exception e) {

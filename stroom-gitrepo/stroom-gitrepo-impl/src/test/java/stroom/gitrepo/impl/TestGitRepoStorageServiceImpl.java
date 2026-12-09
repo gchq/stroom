@@ -359,6 +359,29 @@ class TestGitRepoStorageServiceImpl {
         verify(gitRepoEventLog).pull(eq(missingRemote), eq(true), isNull(), any(IOException.class));
     }
 
+    /// A check for updates logs one success event, saying what it found.
+    ///
+    /// @throws IOException if the check fails.
+    @Test
+    void testCheckForUpdatesLogsSuccess() throws IOException {
+        final boolean updatesAvailable = createService().areUpdatesAvailable(null, gitRepoDoc, false);
+
+        verify(gitRepoEventLog).checkForUpdates(gitRepoDoc, false, updatesAvailable, null);
+    }
+
+    /// A check for updates against a remote that doesn't exist logs one
+    /// failure event.
+    @Test
+    void testFailedCheckForUpdatesLogsFailure() {
+        final GitRepoDoc missingRemote = createGitRepoDoc(tempDir.resolve("missing.git").toUri().toString());
+        final GitRepoStorageServiceImpl service = createService();
+
+        assertThatThrownBy(() -> service.areUpdatesAvailable(null, missingRemote, true))
+                .isInstanceOf(IOException.class);
+
+        verify(gitRepoEventLog).checkForUpdates(eq(missingRemote), eq(true), isNull(), any(IOException.class));
+    }
+
     /// A failure after the commit is pushed, here storing its ID, doesn't make
     /// the pushed commit look like a failed push.
     @Test

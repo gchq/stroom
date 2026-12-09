@@ -64,14 +64,18 @@ public interface GitRepoStorageService {
                             boolean calledFromUi) throws IOException;
 
     /**
-     * Checks if any updates are available in the Git Repo.
+     * Checks if any updates are available in the Git Repo, and logs an audit
+     * event for the check.
      * @param messages List to add messages to. Can be null if extra
      *                 info isn't needed.
      * @param gitRepoDoc The thing we want to check for updates. Must not be null.
+     * @param calledFromUi True if a user is checking from the Git repo settings,
+     *                     false if the content store is checking a content pack.
      * @return true if updates are available, false if not.
      * @throws IOException if something goes wrong.
      */
     boolean areUpdatesAvailable(List<String> messages,
-                                GitRepoDoc gitRepoDoc) throws IOException;
+                                GitRepoDoc gitRepoDoc,
+                                boolean calledFromUi) throws IOException;
 
 }

@@ -124,12 +124,12 @@ class TestGitRepoResourceImpl {
     @Test
     void testCheckForUpdatesUsesStoredDoc() throws IOException {
         givenStoredDoc();
-        when(gitRepoStorageService.areUpdatesAvailable(any(), eq(STORED_DOC))).thenReturn(false);
+        when(gitRepoStorageService.areUpdatesAvailable(any(), eq(STORED_DOC), eq(true))).thenReturn(false);
 
         final GitRepoResponse response = createResource().areUpdatesAvailable(REQUESTED_DOC);
 
         assertThat(response.isOk()).isTrue();
-        verify(gitRepoStorageService).areUpdatesAvailable(any(), eq(STORED_DOC));
+        verify(gitRepoStorageService).areUpdatesAvailable(any(), eq(STORED_DOC), eq(true));
     }
 
     /// A push uses the stored document, not the settings the client sent, and
@@ -214,26 +214,53 @@ class TestGitRepoResourceImpl {
         verifyNoInteractions(gitRepoStorageService);
     }
 
-    /// A refused check for updates is thrown, so automatic logging audits it
-    /// as a failure rather than a success.
+    /// A refused check for updates is audited as a failure and returned in the
+    /// response.
     @Test
-    void testRefusedCheckForUpdatesIsThrown() {
+    void testRefusedCheckForUpdatesLogsFailure() {
         final PermissionException exception = new PermissionException(null, "No permission to use");
         when(documentResourceHelper.read(gitRepoStore, STORED_DOC.asDocRef())).thenThrow(exception);
-        final GitRepoResourceImpl resource = createResource();
 
-        assertThatThrownBy(() -> resource.areUpdatesAvailable(REQUESTED_DOC))
-                .isSameAs(exception);
+        final GitRepoResponse response = createResource().areUpdatesAvailable(REQUESTED_DOC);
+
+        assertThat(response.isOk()).isFalse();
+        verify(gitRepoEventLog).checkForUpdates(any(GitRepoDoc.class), eq(true), isNull(), eq(exception));
         verifyNoInteractions(gitRepoStorageService);
     }
 
+    /// A failed check for updates is returned in the response; the service
+    /// audits it, so the resource doesn't log it again.
+    ///
+    /// @throws IOException never, as the check is mocked.
+    @Test
+    void testFailedCheckForUpdatesIsNotOk() throws IOException {
+        givenStoredDoc();
+        when(gitRepoStorageService.areUpdatesAvailable(any(), eq(STORED_DOC), eq(true)))
+                .thenThrow(new IOException("Remote not found"));
+
+        final GitRepoResponse response = createResource().areUpdatesAvailable(REQUESTED_DOC);
+
+        assertThat(response.isOk()).isFalse();
+        assertThat(response.getMessage()).isEqualTo("Remote not found");
+        verifyNoInteractions(gitRepoEventLog);
+    }
+
+    /// A refused push is logged at WARN, not ERROR, as it is expected.
+    @Test
+    void testRefusalsAreRecognised() {
+        assertThat(GitRepoResourceImpl.isRefusal(new PermissionException(null, "No"))).isTrue();
+        assertThat(GitRepoResourceImpl.isRefusal(
+                new GitRepoStorageServiceImpl.PushRefusedException("Can't view"))).isTrue();
+        assertThat(GitRepoResourceImpl.isRefusal(new IOException("Remote not found"))).isFalse();
+    }
+
     /// Automatic logging, which would audit a failure as a success, is off for
-    /// push and pull.
+    /// push, pull and check for updates.
     ///
     /// @param methodName The name of the resource method.
     /// @throws NoSuchMethodException if the method is renamed.
     @ParameterizedTest
-    @ValueSource(strings = {"pushToGit", "pullFromGit"})
+    @ValueSource(strings = {"pushToGit", "pullFromGit", "areUpdatesAvailable"})
     void testPushAndPullAreLoggedManually(final String methodName) throws NoSuchMethodException {
         final Class<?> paramType = "pushToGit".equals(methodName)
                 ? GitRepoPushDto.class

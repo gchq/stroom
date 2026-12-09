@@ -26,6 +26,7 @@ import event.logging.ImportEventAction;
 import event.logging.OtherObject;
 import event.logging.Outcome;
 import event.logging.Resource;
+import event.logging.ViewEventAction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -160,6 +161,44 @@ class TestGitRepoEventLog {
         new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, false, null, null);
 
         capturePullAction("Content store pull of Git repo \"My repo\" from https://git.example.com/content.git");
+    }
+
+    /// A check for updates gives a view event of the repo and its URL, without
+    /// its password, saying whether updates were found.
+    @Test
+    void testSuccessfulCheckForUpdates() {
+        new GitRepoEventLog(eventLoggingService).checkForUpdates(GIT_REPO_DOC, true, true, null);
+
+        final ViewEventAction action = captureCheckAction(
+                "Check for updates of Git repo \"My repo\" from https://git.example.com/content.git");
+
+        assertThat(action.getObjects())
+                .anySatisfy(object -> assertThat(object).isInstanceOfSatisfying(OtherObject.class, other ->
+                        assertThat(other.getId()).isEqualTo("repo-uuid")))
+                .anySatisfy(object -> assertThat(object).isInstanceOfSatisfying(Resource.class, resource ->
+                        assertThat(resource.getURL()).isEqualTo("https://git.example.com/content.git")));
+        assertThat(action.getData())
+                .extracting(Data::getName, Data::getValue)
+                .contains(tuple("UpdatesAvailable", "true"));
+        assertThat(action.getOutcome()).isNull();
+    }
+
+    /// A failed check for updates by the content store gives a failure event,
+    /// without credentials in the error, and doesn't say whether updates exist.
+    @Test
+    void testFailedContentStoreCheckForUpdates() {
+        new GitRepoEventLog(eventLoggingService).checkForUpdates(GIT_REPO_DOC, false, null, new RuntimeException(
+                "https://someone:secret@git.example.com/content.git: not authorized"));
+
+        final ViewEventAction action = captureCheckAction("Content store check for updates of Git repo "
+                                                          + "\"My repo\" from https://git.example.com/content.git");
+
+        assertThat(action.getOutcome().isSuccess()).isFalse();
+        assertThat(action.getOutcome().getDescription())
+                .isEqualTo("https://git.example.com/content.git: not authorized");
+        assertThat(action.getData())
+                .extracting(Data::getName)
+                .doesNotContain("UpdatesAvailable");
     }
 
     /// A push from the UI with nothing to push is a success with no commit.
@@ -302,6 +341,16 @@ class TestGitRepoEventLog {
                 actionCaptor.capture());
         assertThat(actionCaptor.getValue()).isInstanceOf(ImportEventAction.class);
         return (ImportEventAction) actionCaptor.getValue();
+    }
+
+    private ViewEventAction captureCheckAction(final String expectedDescription) {
+        final ArgumentCaptor<EventAction> actionCaptor = ArgumentCaptor.forClass(EventAction.class);
+        verify(eventLoggingService).log(
+                eq(GitRepoEventLog.CHECK_FOR_UPDATES_TYPE_ID),
+                eq(expectedDescription),
+                actionCaptor.capture());
+        assertThat(actionCaptor.getValue()).isInstanceOf(ViewEventAction.class);
+        return (ViewEventAction) actionCaptor.getValue();
     }
 
     private static Map<String, String> dataByName(final ExportEventAction action) {

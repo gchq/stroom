@@ -28,6 +28,7 @@ import event.logging.MultiObject;
 import event.logging.OtherObject;
 import event.logging.Outcome;
 import event.logging.Resource;
+import event.logging.ViewEventAction;
 import event.logging.util.EventLoggingUtil;
 import jakarta.inject.Inject;
 import org.eclipse.jgit.transport.URIish;
@@ -38,7 +39,8 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /// Logs audit events for pushes of a Git repository, from the UI or from the
-/// scheduled job, and for pulls, from the UI or the content store.
+/// scheduled job, and for pulls and checks for updates, from the UI or the
+/// content store.
 public class GitRepoEventLog {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(GitRepoEventLog.class);
@@ -46,6 +48,8 @@ public class GitRepoEventLog {
     static final String TYPE_ID = "GitRepoPush";
 
     static final String PULL_TYPE_ID = "GitRepoPull";
+
+    static final String CHECK_FOR_UPDATES_TYPE_ID = "GitRepoCheckForUpdates";
 
     // Ends the description of a push from the UI that found nothing to push
     static final String NOTHING_TO_PUSH = ": nothing to push";
@@ -145,6 +149,47 @@ public class GitRepoEventLog {
             eventLoggingService.log(
                     PULL_TYPE_ID,
                     (calledFromUi ? "Pull" : "Content store pull")
+                    + " of Git repo " + describe(gitRepoDoc, "from", url),
+                    action.build());
+
+        } catch (final RuntimeException ex) {
+            LOGGER.error("Unable to create event!", ex);
+        }
+    }
+
+    /// Logs a check for updates of a Git repository, which fetches from the
+    /// remote and compares it with the commit last pulled.
+    ///
+    /// @param gitRepoDoc       The Git repository that was checked. When a
+    ///                         request fails before the stored document is
+    ///                         found, only its UUID may be known.
+    /// @param calledFromUi     True if a user checked from the Git repo settings,
+    ///                         false if the content store checked an installed
+    ///                         content pack.
+    /// @param updatesAvailable Whether updates were found, or null if the
+    ///                         check failed.
+    /// @param e                Why the check failed, or null if it succeeded.
+    public void checkForUpdates(final GitRepoDoc gitRepoDoc,
+                                final boolean calledFromUi,
+                                @Nullable final Boolean updatesAvailable,
+                                @Nullable final Exception e) {
+        try {
+            final String url = removeUserInfo(gitRepoDoc.getUrl());
+            final ViewEventAction.Builder<Void> action = ViewEventAction.builder()
+                    .addObject(toOtherObject(gitRepoDoc))
+                    .addResource(Resource.builder()
+                            .withURL(url)
+                            .build())
+                    .addData(EventLoggingUtil.createData("Branch", gitRepoDoc.getBranch()))
+                    .addData(EventLoggingUtil.createData("Path", gitRepoDoc.getPath()))
+                    .withOutcome(createOutcome(gitRepoDoc.getUrl(), e));
+            if (updatesAvailable != null) {
+                action.addData(EventLoggingUtil.createData("UpdatesAvailable", updatesAvailable.toString()));
+            }
+
+            eventLoggingService.log(
+                    CHECK_FOR_UPDATES_TYPE_ID,
+                    (calledFromUi ? "Check for updates" : "Content store check for updates")
                     + " of Git repo " + describe(gitRepoDoc, "from", url),
                     action.build());
 
