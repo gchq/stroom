@@ -417,6 +417,7 @@ class TestAskStroomAIService {
         // Asked with one tab, then the user switched to the one they meant and edited the question.
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 new AiChatMessage(1, 1, 0L, AiMessageType.USER_MESSAGE, 42, "q1", 1, null)));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());
         runStraightAway();
         final AiTabSnapshot tab = new AiTabSnapshot(new DocRef("Pipeline", "p1", "Twitter-Events"),
@@ -435,6 +436,7 @@ class TestAskStroomAIService {
     void testEditMessage_aQuestionAskedAgainWithNoTabSharedHasNone() {
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 new AiChatMessage(1, 1, 0L, AiMessageType.USER_MESSAGE, 42, "q1", 1, null)));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());
         runStraightAway();
 
@@ -658,6 +660,7 @@ class TestAskStroomAIService {
                         2, null),
                 new AiChatMessage(5, 1, 0L, AiMessageType.USER_MESSAGE, null, asked, 2, null),
                 new AiChatMessage(6, 1, 0L, AiMessageType.AI_RESPONSE, null, "b", 2, null)));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());
         runStraightAway();
         final String edited = "count events for:\n" + hosts(220);
@@ -777,6 +780,7 @@ class TestAskStroomAIService {
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 message(1, AiMessageType.USER_MESSAGE, "q"),
                 message(2, AiMessageType.AI_RESPONSE, "a")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
 
         assertThatThrownBy(() -> service().editMessage(new EditAiMessageRequest(chat, null, 2, "x", null)))
                 .hasMessageContaining("Only your own questions");
@@ -790,6 +794,7 @@ class TestAskStroomAIService {
                 message(2, AiMessageType.AI_RESPONSE, "a1"),
                 message(3, AiMessageType.USER_MESSAGE, "q2"),
                 message(4, AiMessageType.AI_RESPONSE, "a2")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         final AiChatRun running = new AiChatRun(5, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
         // Active until it has been asked to stop.
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.of(running), Optional.of(running), Optional.empty());
@@ -825,6 +830,7 @@ class TestAskStroomAIService {
                 message(5, AiMessageType.AI_RESPONSE, "a2"),
                 // Attached while the user was editing, so not sent yet.
                 new AiChatMessage(6, 1, 0L, AiMessageType.ATTACHMENT, 60, "attached since", 0, null)));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());
         Mockito.when(runManager.start(Mockito.eq(1), Mockito.any())).thenAnswer(invocation -> {
             final java.util.function.Consumer<AiChatRun> work = invocation.getArgument(1);
@@ -849,6 +855,7 @@ class TestAskStroomAIService {
     @Test
     void testEditMessage_retryKeepsTheText() {
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(message(1, AiMessageType.USER_MESSAGE, "q1")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.empty());
         Mockito.when(runManager.start(Mockito.eq(1), Mockito.any())).thenAnswer(invocation -> {
             final java.util.function.Consumer<AiChatRun> work = invocation.getArgument(1);
@@ -871,6 +878,7 @@ class TestAskStroomAIService {
     @Test
     void testEditMessage_runThatWillNotStop() {
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(message(1, AiMessageType.USER_MESSAGE, "q1")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         final AiChatRun running = new AiChatRun(5, 1, AiChatRunStatus.RUNNING, null, 0L, null, false, null);
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.of(running));
         final AskStroomAIService service = service();
@@ -940,6 +948,7 @@ class TestAskStroomAIService {
                 message(2, AiMessageType.TOOL_CALL, "{\"tool\":\"sample_profile\"}"),
                 message(3, AiMessageType.TOOL_RESULT, "{\"lines\":10}"),
                 message(4, AiMessageType.ERROR, "boom")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.storeMessage(Mockito.eq(1), Mockito.eq(AiMessageType.ERROR), Mockito.any()))
                 .thenReturn(message(5, AiMessageType.ERROR, "No model"));
         @SuppressWarnings("unchecked") final ArgumentCaptor<Consumer<AiChatRun>> work =
@@ -1028,6 +1037,7 @@ class TestAskStroomAIService {
                 message(2, AiMessageType.COMPACTION_SUMMARY, "{\"digestsUpToTurnId\":1}"),
                 message(3, AiMessageType.COMPACTION_SUMMARY, "{\"digestsUpToTurnId\":2}"),
                 message(4, AiMessageType.COMPACTION_SUMMARY, "{\"digestsUpToTurnId\":3,\"stale\":true}")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
 
         assertThatThrownBy(() -> service().undoCompaction(new UndoAiCompactionRequest(chat, 2)))
                 .hasMessageContaining("Only the latest compaction");
@@ -1119,6 +1129,7 @@ class TestAskStroomAIService {
         final AiChatMessage request = toolApprovalMessage(20);
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 message(10, AiMessageType.USER_MESSAGE, "make the feed"), request));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.getChat(1)).thenReturn(chat);
         Mockito.when(aiDao.getUsage(1)).thenReturn(new AiDao.ChatUsage(null, null, null, 0, 0));
         final AnswerAiApprovalRequest answer = new AnswerAiApprovalRequest(chat, 20, true);
@@ -1133,6 +1144,7 @@ class TestAskStroomAIService {
     void testAnsweringQuestionsTheRunStoppedForCarriesItOn() {
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 message(10, AiMessageType.USER_MESSAGE, "find the failed logons")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.getChat(1)).thenReturn(chat);
         Mockito.when(aiDao.getUsage(1)).thenReturn(new AiDao.ChatUsage(null, null, null, 0, 0));
         Mockito.when(mcpElicitations.answer(1, 20, "ACCEPT", Map.of("q1", "Production"))).thenReturn(true);
@@ -1162,6 +1174,7 @@ class TestAskStroomAIService {
         Mockito.when(runDao.getActive(1)).thenReturn(Optional.of(waiting));
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 message(10, AiMessageType.USER_MESSAGE, "find the failed logons")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.getChat(1)).thenReturn(chat);
         Mockito.when(aiDao.getUsage(1)).thenReturn(new AiDao.ChatUsage(null, null, null, 0, 0));
 
@@ -1178,6 +1191,7 @@ class TestAskStroomAIService {
     void testPartlyAnsweredToolCallsKeepWaiting() {
         final AiChatMessage request = toolApprovalMessage(20);
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(request));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         final AnswerAiApprovalRequest answer = new AnswerAiApprovalRequest(chat, 20, true, null, null,
                 List.of("a"));
         Mockito.when(toolApprovalService.answer(1, request, answer)).thenReturn(ToolApprovalRequest.Status.PENDING);
@@ -1196,6 +1210,7 @@ class TestAskStroomAIService {
         Mockito.when(toolApprovalService.pending(1)).thenReturn(Optional.of(request));
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 message(10, AiMessageType.USER_MESSAGE, "make the feed"), request));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.getChat(1)).thenReturn(chat);
         Mockito.when(aiDao.getUsage(1)).thenReturn(new AiDao.ChatUsage(null, null, null, 0, 0));
 
@@ -1224,6 +1239,7 @@ class TestAskStroomAIService {
                 message(10, AiMessageType.USER_MESSAGE, "survey the feed"),
                 message(20, AiMessageType.ELICITATION, "{}"),
                 sent));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.changeMessageType(1, 21, AiChatRunManager.QUEUED_STEERS,
                 AiMessageType.STEER_MESSAGE)).thenReturn(true);
         Mockito.when(aiService.getChat(1)).thenReturn(chat);
@@ -1250,6 +1266,7 @@ class TestAskStroomAIService {
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 message(10, AiMessageType.USER_MESSAGE, "make the feed"), request,
                 message(21, AiMessageType.SEND_NOW_STEER_MESSAGE, "no, use the other name")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.changeMessageType(1, 21, AiChatRunManager.QUEUED_STEERS,
                 AiMessageType.STEER_MESSAGE)).thenReturn(true);
         Mockito.when(aiService.getChat(1)).thenReturn(chat);
@@ -1272,6 +1289,7 @@ class TestAskStroomAIService {
                 message(10, AiMessageType.USER_MESSAGE, "survey the feed"),
                 message(15, AiMessageType.QUEUED_STEER_MESSAGE, "also check yesterday"),
                 message(20, AiMessageType.ELICITATION, "{}")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.changeMessageType(1, 15, AiChatRunManager.QUEUED_STEERS,
                 AiMessageType.STEER_MESSAGE)).thenReturn(true);
 
@@ -1292,6 +1310,7 @@ class TestAskStroomAIService {
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(
                 message(20, AiMessageType.ELICITATION, "{}"),
                 message(21, AiMessageType.QUEUED_STEER_MESSAGE, "what is source?")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.changeMessageType(1, 21, AiChatRunManager.QUEUED_STEERS,
                 AiMessageType.STEER_MESSAGE)).thenReturn(false);
 
@@ -1312,6 +1331,7 @@ class TestAskStroomAIService {
                 message(10, AiMessageType.USER_MESSAGE, "survey the feed"),
                 message(20, AiMessageType.ELICITATION, "{}"),
                 message(21, AiMessageType.QUEUED_STEER_MESSAGE, "what is source?")));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         Mockito.when(aiService.changeMessageType(1, 21, AiChatRunManager.QUEUED_STEERS,
                 AiMessageType.STEER_MESSAGE)).thenReturn(true);
         Mockito.when(aiService.getChat(1)).thenReturn(chat);
@@ -1450,15 +1470,19 @@ class TestAskStroomAIService {
         // neither.
         final AiChatMessage cancelled = message(4, AiMessageType.ELICITATION, "{\"status\":\"CANCELLED\"}");
         final AiChatMessage sent = message(5, AiMessageType.STEER_MESSAGE, "also fw2");
-        Mockito.when(aiDao.getMessagesSince(1, 3)).thenReturn(List.of(
+        // A message after them all (a large tool result) isn't read.
+        StoredChats.stub(aiDao, 1, List.of(
                 cancelled,
                 sent,
-                message(6, AiMessageType.TOOL_RESULT, "secret")));
+                message(6, AiMessageType.TOOL_RESULT, "secret"),
+                message(7, AiMessageType.TOOL_RESULT, "x".repeat(10_000))));
 
         final AiChatPollResponse response = service().pollMessages(1,
                 new AiChatPollRequest(9, false, List.of(4, 5, 6)));
 
         assertThat(response.getWatchedMessages()).containsExactly(cancelled, sent);
+        Mockito.verify(aiDao).getMessagesById(1, Set.of(4, 5, 6));
+        Mockito.verify(aiDao, Mockito.never()).getMessagesSince(Mockito.anyInt(), Mockito.anyInt());
         // Nothing watched, nothing looked up.
         assertThat(service().pollMessages(1, new AiChatPollRequest(9, false, List.of())).getWatchedMessages())
                 .isNull();
@@ -1785,12 +1809,14 @@ class TestAskStroomAIService {
 
         // Unchanged since it was found: compacted.
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(message(10), message(11)));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         works.getFirst().accept(null);
         Mockito.verify(compactor).compactWhileIdle(Mockito.eq(1), Mockito.eq(model), Mockito.any(), Mockito.any());
 
         // A message since (e.g. compacted by another node's run): left alone.
         Mockito.clearInvocations(compactor);
         Mockito.when(aiService.getMessages(1)).thenReturn(List.of(message(10), message(11), message(12)));
+        StoredChats.stub(aiDao, 1, () -> aiService.getMessages(1));
         works.getFirst().accept(null);
         Mockito.verify(compactor, Mockito.never()).compactWhileIdle(Mockito.anyInt(), Mockito.any(), Mockito.any(),
                 Mockito.any());

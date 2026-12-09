@@ -895,10 +895,7 @@ public class AskStroomAIService {
         final Optional<AiChatRun> run = runManager.startIdleCompaction(chatId, started -> {
             // The chat may have changed since it was found idle, e.g. a question asked, or compacted by a run on
             // another node that found it too.
-            final int lastMessageId = aiService.getMessages(chatId).stream()
-                    .mapToInt(AiChatMessage::getId)
-                    .max()
-                    .orElse(0);
+            final int lastMessageId = aiDao.getLatestMessageId(chatId);
             if (lastMessageId != idleChat.lastMessageId()) {
                 LOGGER.debug(() -> "Idle chat " + chatId + " has changed since it was found, so is not compacted");
                 return;
@@ -1654,10 +1651,7 @@ public class AskStroomAIService {
                 // and messages they send after this are for the run to pick up. Worked out for each attempt, so a
                 // message the turn already holds isn't picked up again.
                 aiService.changeMessageTypes(chatId, AiChatRunManager.QUEUED_STEERS, AiMessageType.STEER_MESSAGE);
-                final int steerAfterMessageId = aiService.getMessages(chatId).stream()
-                        .mapToInt(AiChatMessage::getId)
-                        .max()
-                        .orElse(0);
+                final int steerAfterMessageId = aiDao.getLatestMessageId(chatId);
                 final List<ChatMessage> messages = new ArrayList<>(chatCompactor.assemble(
                         request, chatId, attachmentMap, modelDoc, chatModel,
                         attempt == 1
@@ -2539,10 +2533,10 @@ public class AskStroomAIService {
                 .filter(Objects::nonNull)
                 .limit(MAX_WATCHED_MESSAGES)
                 .collect(Collectors.toSet());
-        final int first = wanted.stream().mapToInt(Integer::intValue).min().orElse(0);
-        return aiDao.getMessagesSince(chatId, first - 1).stream()
-                .filter(message -> wanted.contains(message.getId())
-                                   && WATCHABLE_MESSAGE_TYPES.contains(message.getMessageType()))
+        // Only the messages watched are read: those stored since the first of them may be most of a long run's
+        // tool results, read again on every poll.
+        return aiDao.getMessagesById(chatId, wanted).stream()
+                .filter(message -> WATCHABLE_MESSAGE_TYPES.contains(message.getMessageType()))
                 .toList();
     }
 

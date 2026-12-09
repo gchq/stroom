@@ -1093,6 +1093,7 @@ public final class BuiltInToolWorld implements AutoCloseable {
     private void stubChat() {
         final List<AiChatMessage> messages = new ArrayList<>();
         Mockito.when(aiService.getMessages(Mockito.anyInt())).thenAnswer(invocation -> List.copyOf(messages));
+        StoredChats.stubAnyChat(aiDao, () -> List.copyOf(messages));
         Mockito.when(aiService.storeMessage(Mockito.anyInt(), Mockito.any(), Mockito.anyString()))
                 .thenAnswer(invocation -> {
                     final AiChatMessage message = new AiChatMessage(1000 + messages.size(), CHAT_ID, 0L,

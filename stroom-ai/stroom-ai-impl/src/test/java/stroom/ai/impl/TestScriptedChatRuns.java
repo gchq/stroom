@@ -809,7 +809,7 @@ class TestScriptedChatRuns {
             final AiDao aiDao = Mockito.mock(AiDao.class);
             Mockito.when(aiDao.storeMessage(Mockito.eq(CHAT_ID), Mockito.any(), Mockito.anyString()))
                     .thenAnswer(invocation -> store(invocation.getArgument(1), invocation.getArgument(2)));
-            Mockito.when(aiDao.getMessages(CHAT_ID)).thenAnswer(invocation -> messages());
+            StoredChats.stub(aiDao, CHAT_ID, this::messages);
             Mockito.when(aiDao.getMessagesSince(Mockito.eq(CHAT_ID), Mockito.anyInt()))
                     .thenAnswer(invocation -> since(invocation.getArgument(1)));
             Mockito.when(aiDao.compareAndSetMessageText(Mockito.anyInt(), Mockito.anyString(), Mockito.anyString()))

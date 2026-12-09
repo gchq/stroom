@@ -42,6 +42,28 @@ class TestUntrustedChatContent {
     private final List<AiChatMessage> history = new ArrayList<>();
 
     @Test
+    void resultsAreReadAFewAtATimeUntilOneCounts() {
+        // A chat's results can be too many to hold at once (2026-12-09).
+        for (int i = 0; i < 45; i++) {
+            addCallAndResult("call-" + i, "get_current_time");
+        }
+        final List<List<Integer>> reads = new ArrayList<>();
+        assertThat(isInReadingResults(reads)).isFalse();
+        assertThat(reads).extracting(List::size).containsExactly(20, 20, 5);
+
+        // The first that counts ends the reading.
+        history.clear();
+        for (int i = 0; i < 45; i++) {
+            addCallAndResult("call-" + i, i == 3
+                    ? "fetch_events"
+                    : "get_current_time");
+        }
+        reads.clear();
+        assertThat(isInReadingResults(reads)).isTrue();
+        assertThat(reads).hasSize(1);
+    }
+
+    @Test
     void aChatOfQuestionsAndAnswersHoldsNoUntrustedContent() {
         add(AiMessageType.USER_MESSAGE, "What time is it?");
         add(AiMessageType.AI_RESPONSE, "It is noon.");
@@ -168,8 +190,23 @@ class TestUntrustedChatContent {
         assertThat(isIn()).isTrue();
     }
 
+    // As told from the stored messages in full, and the same as told from their heads, reading text only as asked.
     private boolean isIn() {
-        return UntrustedChatContent.isIn(history, READS_UNTRUSTED, id -> id == PREVIEWED_TAB);
+        final boolean inFull = UntrustedChatContent.isIn(history, READS_UNTRUSTED, id -> id == PREVIEWED_TAB);
+        assertThat(isInReadingResults(new ArrayList<>())).isEqualTo(inFull);
+        return inFull;
+    }
+
+    private boolean isInReadingResults(final List<List<Integer>> reads) {
+        final List<AiChatMessage> calls = history.stream()
+                .filter(message -> message.getMessageType() == AiMessageType.TOOL_CALL)
+                .toList();
+        return UntrustedChatContent.isIn(StoredChats.heads(history), calls, ids -> {
+            reads.add(List.copyOf(ids));
+            return history.stream()
+                    .filter(message -> ids.contains(message.getId()))
+                    .toList();
+        }, READS_UNTRUSTED, id -> id == PREVIEWED_TAB);
     }
 
     private void addQuestion(final Integer tabSnapshotId) {

@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /// Whether a stored chat already holds content that could hold instructions planted by someone other than the
@@ -51,6 +52,9 @@ final class UntrustedChatContent {
         // Static methods only.
     }
 
+    /// The tool results are read at most [#RESULTS_READ_AT_ONCE] at a time.
+    static final int RESULTS_READ_AT_ONCE = 20;
+
     /// @param history        The chat's stored messages.
     /// @param readsUntrusted Whether a tool, by name, reads untrusted content: true for any tool that isn't one of
     ///                       Stroom's own (e.g. an MCP server's), or that Stroom no longer has.
@@ -60,12 +64,39 @@ final class UntrustedChatContent {
     static boolean isIn(final List<AiChatMessage> history,
                         final Predicate<String> readsUntrusted,
                         final Predicate<Integer> tabPreviewed) {
-        if (history.stream().anyMatch(message -> UNTRUSTED_DATA_TYPES.contains(message.getMessageType()))) {
+        final List<AiChatMessage> calls = history.stream()
+                .filter(message -> message.getMessageType() == AiMessageType.TOOL_CALL)
+                .toList();
+        return isIn(history, calls, ids -> {
+            final Set<Integer> wanted = Set.copyOf(ids);
+            return history.stream()
+                    .filter(message -> wanted.contains(message.getId()))
+                    .toList();
+        }, readsUntrusted, tabPreviewed);
+    }
+
+    /// As [#isIn(List, Predicate, Predicate)], reading the text of the chat's tool results a few at a time, as a
+    /// chat's results can be too many to hold at once (2026-12-09: a chat's results ran a node out of memory).
+    ///
+    /// @param heads          The chat's stored messages, in order: their text isn't needed
+    ///                       ([AiDao#getMessageHeads(int)]).
+    /// @param calls          The chat's TOOL_CALL messages, with their text.
+    /// @param readMessages   Reads the messages of some ids, with their text.
+    /// @param readsUntrusted Whether a tool, by name, reads untrusted content.
+    /// @param tabPreviewed   Whether the tab snapshot, by the id recorded on a question, is shown in part in the
+    ///                       note the model is given with it.
+    /// @return True if the chat holds content that could hold planted instructions.
+    static boolean isIn(final List<AiChatMessage> heads,
+                        final List<AiChatMessage> calls,
+                        final Function<List<Integer>, List<AiChatMessage>> readMessages,
+                        final Predicate<String> readsUntrusted,
+                        final Predicate<Integer> tabPreviewed) {
+        if (heads.stream().anyMatch(message -> UNTRUSTED_DATA_TYPES.contains(message.getMessageType()))) {
             return true;
         }
         // Seen in review: a tab's note previews its small parts (a stream's data, an XSLT), yet the chat wasn't
         // tainted unless a tool read the tab.
-        for (final AiChatMessage message : history) {
+        for (final AiChatMessage message : heads) {
             if (message.getMessageType() == AiMessageType.USER_MESSAGE
                 && message.getAttachmentId() != null
                 && tabPreviewed.test(message.getAttachmentId())) {
@@ -74,13 +105,21 @@ final class UntrustedChatContent {
                 return true;
             }
         }
-        final Map<String, String> callTools = callTools(history);
-        for (final AiChatMessage message : history) {
-            if (message.getMessageType() == AiMessageType.TOOL_RESULT
-                && isUntrustedResult(read(message, ToolResultRecord.class), callTools, readsUntrusted)) {
-                LOGGER.debug(() -> "Message " + message.getId() + " of chatId=" + message.getChatId()
-                                   + " is the result of a tool that reads untrusted content, or of an unknown tool");
-                return true;
+        final Map<String, String> callTools = callTools(calls);
+        final List<Integer> resultIds = heads.stream()
+                .filter(message -> message.getMessageType() == AiMessageType.TOOL_RESULT)
+                .map(AiChatMessage::getId)
+                .toList();
+        for (int from = 0; from < resultIds.size(); from += RESULTS_READ_AT_ONCE) {
+            final List<Integer> batch = resultIds.subList(from,
+                    Math.min(from + RESULTS_READ_AT_ONCE, resultIds.size()));
+            for (final AiChatMessage message : readMessages.apply(batch)) {
+                if (isUntrustedResult(read(message, ToolResultRecord.class), callTools, readsUntrusted)) {
+                    LOGGER.debug(() -> "Message " + message.getId() + " of chatId=" + message.getChatId()
+                                       + " is the result of a tool that reads untrusted content, or of an unknown "
+                                       + "tool");
+                    return true;
+                }
             }
         }
         // A call with no result (e.g. waiting for the user's approval, or for the answer to a form it asked) has

@@ -331,7 +331,7 @@ class McpAgentChat {
         // From the question's list so far, as one kept before the run stopped for the user's approval is still to be
         // kept up to date.
         final TaskListReminder taskListReminder = TaskListReminder.continuing(
-                latestTaskList(aiService.getMessages(chatId)));
+                latestTaskList(aiDao.getLatestQuestionOnwards(chatId)));
         ChatResponse response = null;
         for (int iteration = 1; iteration <= maxIterations; iteration++) {
             checkNotStopped(run);
@@ -367,14 +367,17 @@ class McpAgentChat {
         // Attachments, Stroom data, previews of attached tabs and the results of tools that read untrusted content
         // earlier in the chat could hold planted instructions. Results of tools that read only trusted content
         // don't count.
-        if (UntrustedChatContent.isIn(aiService.getMessages(chatId), builtInTools::readsUntrustedContent,
+        // The chat's messages are read without their text, but for its tool calls and, a few at a time, its
+        // results: a chat's results can be too many to hold at once.
+        final List<AiChatMessage> calls = aiDao.getMessagesOfTypes(chatId, Set.of(AiMessageType.TOOL_CALL));
+        if (UntrustedChatContent.isIn(aiDao.getMessageHeads(chatId), calls,
+                ids -> aiDao.getMessagesById(chatId, ids), builtInTools::readsUntrustedContent,
                 this::tabPreviewed)) {
             runManager.markTainted(chatId);
         }
         // A call to an untrusted MCP server's tool earlier in the chat means its output may hold planted
         // instructions.
-        if (aiService.getMessages(chatId).stream()
-                .filter(m -> m.getMessageType() == AiMessageType.TOOL_CALL)
+        if (calls.stream()
                 .map(m -> read(m, ToolCallRecord.class))
                 .filter(Objects::nonNull)
                 .anyMatch(call -> isUntrustedServerTool(toolset, call.tool()))) {
@@ -904,7 +907,8 @@ class McpAgentChat {
                                final int workingMessageId,
                                final TaskContext taskContext,
                                final StringBuilder debugLog) {
-        final List<AiChatMessage> history = aiService.getMessages(chatId);
+        // The latest question onwards: the calls to finish are of its turn.
+        final List<AiChatMessage> history = aiDao.getLatestQuestionOnwards(chatId);
         int question = history.size() - 1;
         while (question >= 0 && history.get(question).getMessageType() != AiMessageType.USER_MESSAGE) {
             question--;

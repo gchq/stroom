@@ -111,7 +111,7 @@ class TestToolGroups {
         // Seen: groups turned on once stayed on for the rest of the chat, so a long chat was sent the definitions
         // of every group it had ever used.
         final AiDao aiDao = Mockito.mock(AiDao.class);
-        Mockito.when(aiDao.getMessages(1)).thenReturn(List.of(
+        StoredChats.stub(aiDao, 1, List.of(
                 message(1, 10, AiMessageType.USER_MESSAGE, "first"),
                 message(2, 10, AiMessageType.TOOL_CALL, "{\"callId\":\"a\",\"tool\":\"activate_indexing\"}"),
                 message(3, 20, AiMessageType.USER_MESSAGE, "second"),
@@ -188,7 +188,7 @@ class TestToolGroups {
         // The built-in sequences group's activator turns it on, and so does calling it in a recent question; MCP
         // tools named like its tool are grouped apart.
         final AiDao aiDao = Mockito.mock(AiDao.class);
-        Mockito.when(aiDao.getMessages(1)).thenReturn(List.of(
+        StoredChats.stub(aiDao, 1, List.of(
                 message(1, 10, AiMessageType.USER_MESSAGE, "first"),
                 message(2, 10, AiMessageType.TOOL_CALL,
                         "{\"callId\":\"a\",\"tool\":\"activate_sequences\"}")));

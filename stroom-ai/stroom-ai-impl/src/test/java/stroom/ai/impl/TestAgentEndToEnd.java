@@ -120,6 +120,7 @@ class TestAgentEndToEnd {
         Mockito.doAnswer(invocation -> stored.removeIf(m -> m.getId() == (int) invocation.getArgument(0)))
                 .when(aiService).deleteMessage(Mockito.anyInt());
         Mockito.when(aiService.getMessages(CHAT_ID)).thenAnswer(invocation -> List.copyOf(stored));
+        StoredChats.stub(aiDao, CHAT_ID, () -> List.copyOf(stored));
         Mockito.when(aiService.getMessagesSince(Mockito.eq(CHAT_ID), Mockito.anyInt())).thenReturn(List.of());
         final OpenAiStreamingChatModel streamingModel = streamingModel();
         Mockito.when(aiService.getStreamingChatModel(Mockito.any())).thenReturn(streamingModel);

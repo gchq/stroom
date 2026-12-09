@@ -422,7 +422,7 @@ class TestAgentModeTools {
     @Test
     void elasticHuntingStaysOnWhileTheChatsLatestQuestionsUseIt() {
         // The latest question called sequence_query, so its group is on as the next run starts.
-        Mockito.when(aiDao.getMessages(1)).thenReturn(List.of(
+        StoredChats.stub(aiDao, 1, List.of(
                 new AiChatMessage(1, 1, 0L, AiMessageType.USER_MESSAGE, null, "q", 10, 0),
                 new AiChatMessage(2, 1, 0L, AiMessageType.TOOL_CALL, null,
                         "{\"callId\":\"a\",\"tool\":\"sequence_query\"}", 10, 0)));
@@ -430,7 +430,7 @@ class TestAgentModeTools {
         assertThat(offered(firstRequest(1, "system"))).contains("sequence_query")
                 .doesNotContain(ACTIVATE_SEQUENCES);
         // Three questions on, it is off again.
-        Mockito.when(aiDao.getMessages(1)).thenReturn(List.of(
+        StoredChats.stub(aiDao, 1, List.of(
                 new AiChatMessage(1, 1, 0L, AiMessageType.USER_MESSAGE, null, "q", 10, 0),
                 new AiChatMessage(2, 1, 0L, AiMessageType.TOOL_CALL, null,
                         "{\"callId\":\"a\",\"tool\":\"sequence_query\"}", 10, 0),

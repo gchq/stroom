@@ -241,6 +241,7 @@ final class ModelEvaluationWorld {
         final AiService aiService = aiService();
         final AiDao aiDao = Mockito.mock(AiDao.class);
         Mockito.when(aiDao.getAgentMode(Mockito.anyInt())).thenReturn(AiAgentMode.AGENT);
+        StoredChats.stubAnyChat(aiDao, () -> List.copyOf(messages));
         final McpElicitations elicitations = Mockito.mock(McpElicitations.class);
         // A question for the user ends the run: the report shows what was asked.
         Mockito.when(elicitations.askUser(Mockito.anyInt(), Mockito.anyString(), Mockito.any(),

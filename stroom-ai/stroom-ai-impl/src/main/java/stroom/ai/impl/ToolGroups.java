@@ -350,16 +350,23 @@ final class ToolGroups {
 
         // The groups the chat's latest questions turned on, or called a tool of.
         private Set<String> usedRecently(final int chatId, final Function<String, Optional<String>> groupOf) {
-            final List<AiChatMessage> messages = aiDaoProvider.get().getMessages(chatId);
-            final List<Integer> questions = messages.stream()
+            // Only the text of the latest questions' calls is read, not every message of the chat.
+            final AiDao aiDao = aiDaoProvider.get();
+            final List<AiChatMessage> heads = aiDao.getMessageHeads(chatId);
+            final List<Integer> questions = heads.stream()
                     .filter(message -> message.getMessageType() == AiMessageType.USER_MESSAGE)
                     .map(AiChatMessage::getTurnId)
                     .distinct()
                     .toList();
             final Set<Integer> recent = Set.copyOf(questions.subList(
                     Math.max(0, questions.size() - QUESTIONS_KEPT), questions.size()));
+            final List<Integer> recentCalls = heads.stream()
+                    .filter(message -> message.getMessageType() == AiMessageType.TOOL_CALL
+                                       && recent.contains(message.getTurnId()))
+                    .map(AiChatMessage::getId)
+                    .toList();
             final Set<String> used = new HashSet<>();
-            for (final AiChatMessage message : messages) {
+            for (final AiChatMessage message : aiDao.getMessagesById(chatId, recentCalls)) {
                 if (message.getMessageType() == AiMessageType.TOOL_CALL && recent.contains(message.getTurnId())) {
                     final String tool = toolName(message.getMessage());
                     if (isActivationTool(tool)) {

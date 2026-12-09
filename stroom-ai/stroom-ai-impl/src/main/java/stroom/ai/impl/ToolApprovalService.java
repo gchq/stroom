@@ -40,6 +40,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /// Records the user's answers to requests to approve tool calls (APPROVAL_REQUEST messages of kind TOOL), and the
 /// approvals that last for the chat. Answers are written with a compare-and-set, so if the same request is
@@ -87,7 +88,7 @@ public class ToolApprovalService {
     /// @param chatId The chat.
     /// @return The chat's tool approval request that is waiting for an answer, if it has one.
     public Optional<AiChatMessage> pending(final int chatId) {
-        return aiService.getMessages(chatId).reversed().stream()
+        return aiDao.getMessagesOfTypes(chatId, Set.of(AiMessageType.APPROVAL_REQUEST)).reversed().stream()
                 .filter(message -> read(message)
                         .filter(request -> request.status() == Status.PENDING)
                         .isPresent())

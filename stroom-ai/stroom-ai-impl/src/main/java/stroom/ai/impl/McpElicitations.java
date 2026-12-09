@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -309,10 +310,7 @@ public class McpElicitations {
     /// @return How many forms were put aside.
     int supersedePending(final int chatId) {
         int count = 0;
-        for (final AiChatMessage message : aiDao.getMessages(chatId)) {
-            if (message.getMessageType() != AiMessageType.ELICITATION) {
-                continue;
-            }
+        for (final AiChatMessage message : aiDao.getMessagesOfTypes(chatId, Set.of(AiMessageType.ELICITATION))) {
             final ElicitationRecord record = read(message).orElse(null);
             // Only one answer counts, e.g. if the form is answered as the message is sent.
             if (record != null && record.status() == Status.PENDING
@@ -425,12 +423,8 @@ public class McpElicitations {
         if (runDao.getActive(chatId).isPresent()) {
             return isWaiting(chatId, AiChatRunStopReason.NEEDS_ANSWERS);
         }
-        final int latestQuestionId = aiDao.getMessages(chatId).stream()
-                .filter(message -> message.getMessageType() == AiMessageType.USER_MESSAGE)
-                .mapToInt(AiChatMessage::getId)
-                .max()
-                .orElse(Integer.MAX_VALUE);
-        return messageId > latestQuestionId;
+        final int latestQuestionId = aiDao.getLatestQuestionId(chatId);
+        return latestQuestionId > 0 && messageId > latestQuestionId;
     }
 
     /// @param result A form's answer, as [#askUser] gives it.
@@ -493,9 +487,8 @@ public class McpElicitations {
     // the first message sent to the chat's run after the form was shown (AskStroomAIService stores it, then puts
     // the form aside).
     private ElicitResult putAside(final int chatId, final int formId) {
-        final String sent = aiDao.getMessages(chatId).stream()
-                .filter(message -> message.getId() > formId
-                                   && message.getMessageType() == AiMessageType.STEER_MESSAGE)
+        final String sent = aiDao.getMessagesOfTypes(chatId, Set.of(AiMessageType.STEER_MESSAGE)).stream()
+                .filter(message -> message.getId() > formId)
                 .min(Comparator.comparingInt(AiChatMessage::getId))
                 .map(AiChatMessage::getMessage)
                 .orElse("");
@@ -574,7 +567,7 @@ public class McpElicitations {
     // turn's call an earlier one's id (found in review, 2026-11-27: an earlier turn's yes to "Delete feed A?" was
     // given to the next turn's call, never shown).
     private List<AiChatMessage> currentTurn(final int chatId) {
-        final List<AiChatMessage> all = aiDao.getMessages(chatId);
+        final List<AiChatMessage> all = aiDao.getLatestQuestionOnwards(chatId);
         int question = all.size() - 1;
         while (question >= 0 && all.get(question).getMessageType() != AiMessageType.USER_MESSAGE) {
             question--;

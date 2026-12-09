@@ -81,6 +81,7 @@ class TestStoredChatCompatibility {
     void setUp() {
         history = readFixture();
         Mockito.when(aiService.getMessages(CHAT_ID)).thenReturn(history);
+        StoredChats.stub(aiDao, CHAT_ID, history);
         Mockito.when(aiService.getChat(CHAT_ID)).thenReturn(new AiChat(CHAT_ID, 0L, 0L, "user-uuid", "Chat"));
         Mockito.when(aiDao.getAgentMode(CHAT_ID)).thenReturn(AiAgentMode.AGENT);
         // The table attached at the start has since reached its retention age.

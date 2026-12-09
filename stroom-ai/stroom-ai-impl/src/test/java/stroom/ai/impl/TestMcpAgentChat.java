@@ -1114,6 +1114,7 @@ class TestMcpAgentChat {
                         JsonUtil.writeValueAsString(new ToolApprovalRequest(ToolApprovalRequest.KIND,
                                 ToolApprovalRequest.Status.ANSWERED, "r", List.of(allowed, denied), true, false),
                                 false), 10, null)));
+        StoredChats.stub(aiDao, 7, () -> aiService.getMessages(7));
         final StubToolCallingModel model = new StubToolCallingModel(AiMessage.from("done"));
 
         agentChat.chat(model, null, 7, messages, toolset(client, searchTool()), 99, new AtomicBoolean(false),
@@ -1153,6 +1154,7 @@ class TestMcpAgentChat {
                         JsonUtil.writeValueAsString(new ToolApprovalRequest(ToolApprovalRequest.KIND,
                                 ToolApprovalRequest.Status.ANSWERED, "r", List.of(allowed), true, false),
                                 false), 10, null)));
+        StoredChats.stub(aiDao, 7, () -> aiService.getMessages(7));
 
         agentChat.chat(new StubToolCallingModel(AiMessage.from("done")), null, 7, messages,
                 new McpToolset(List.of(connection), List.of(), true), 99, new AtomicBoolean(false), taskContext, 1,
@@ -2395,6 +2397,7 @@ class TestMcpAgentChat {
     void earlierToolOutputInTheChatTaintsTheRun() {
         Mockito.when(aiService.getMessages(7)).thenReturn(List.of(
                 new AiChatMessage(1, 7, 0L, AiMessageType.TOOL_RESULT, null, "{}", 1, null)));
+        StoredChats.stub(aiDao, 7, () -> aiService.getMessages(7));
 
         agentChat.chat(new StubToolCallingModel(AiMessage.from("hi")), null, 7, messages, McpToolset.EMPTY, 99,
                 new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0, ContextBudget.UNKNOWN);
@@ -2407,6 +2410,7 @@ class TestMcpAgentChat {
         Mockito.when(aiService.getMessages(7)).thenReturn(List.of(
                 new AiChatMessage(1, 7, 0L, AiMessageType.TOOL_RESULT, null,
                         "{\"callId\":\"call-1\",\"tool\":\"fetch_events\",\"text\":\"events\"}", 1, null)));
+        StoredChats.stub(aiDao, 7, () -> aiService.getMessages(7));
         Mockito.when(builtInTools.readsUntrustedContent("fetch_events")).thenReturn(true);
 
         agentChat.chat(new StubToolCallingModel(AiMessage.from("hi")), null, 7, messages, McpToolset.EMPTY, 99,
@@ -2420,6 +2424,7 @@ class TestMcpAgentChat {
         Mockito.when(aiService.getMessages(7)).thenReturn(List.of(
                 new AiChatMessage(1, 7, 0L, AiMessageType.TOOL_RESULT, null,
                         "{\"callId\":\"call-1\",\"tool\":\"get_current_time\",\"text\":\"12:00\"}", 1, null)));
+        StoredChats.stub(aiDao, 7, () -> aiService.getMessages(7));
         Mockito.when(builtInTools.readsUntrustedContent("get_current_time")).thenReturn(false);
 
         agentChat.chat(new StubToolCallingModel(AiMessage.from("hi")), null, 7, messages, McpToolset.EMPTY, 99,
@@ -2437,6 +2442,7 @@ class TestMcpAgentChat {
         agentChat.setTabSnapshots(tabSnapshots);
         Mockito.when(aiService.getMessages(7)).thenReturn(List.of(
                 new AiChatMessage(1, 7, 0L, AiMessageType.USER_MESSAGE, 41, "What is this?", 1, null)));
+        StoredChats.stub(aiDao, 7, () -> aiService.getMessages(7));
 
         agentChat.chat(new StubToolCallingModel(AiMessage.from("hi")), null, 7, messages, McpToolset.EMPTY, 99,
                 new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0, ContextBudget.UNKNOWN);
@@ -2451,6 +2457,7 @@ class TestMcpAgentChat {
         agentChat.setTabSnapshots(tabSnapshots);
         Mockito.when(aiService.getMessages(7)).thenReturn(List.of(
                 new AiChatMessage(1, 7, 0L, AiMessageType.USER_MESSAGE, 42, "What is this?", 1, null)));
+        StoredChats.stub(aiDao, 7, () -> aiService.getMessages(7));
 
         agentChat.chat(new StubToolCallingModel(AiMessage.from("hi")), null, 7, messages, McpToolset.EMPTY, 99,
                 new AtomicBoolean(false), taskContext, 1, new StringBuilder(), 0, ContextBudget.UNKNOWN);

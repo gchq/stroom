@@ -76,7 +76,7 @@ class TestMcpElicitations {
             messages.put(message.getId(), message);
             return message;
         });
-        Mockito.when(aiDao.getMessages(CHAT_ID)).thenAnswer(inv -> messages.values().stream()
+        StoredChats.stub(aiDao, CHAT_ID, () -> messages.values().stream()
                 .sorted(Comparator.comparingInt(AiChatMessage::getId))
                 .toList());
         Mockito.when(aiDao.getMessagesSince(Mockito.anyInt(), Mockito.anyInt())).thenAnswer(inv ->
@@ -202,7 +202,7 @@ class TestMcpElicitations {
 
     @Test
     void aMessageSentInsteadPutsTheFormAsideAndTheToolCarriesOn() throws Exception {
-        Mockito.when(aiDao.getMessages(CHAT_ID)).thenAnswer(inv -> messages.values().stream()
+        StoredChats.stub(aiDao, CHAT_ID, () -> messages.values().stream()
                 .sorted(Comparator.comparingInt(AiChatMessage::getId))
                 .toList());
         final McpElicitations elicitations = elicitations(StroomDuration.ofMinutes(1), 5);

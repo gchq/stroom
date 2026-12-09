@@ -27,6 +27,8 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntPredicate;
+import java.util.function.Supplier;
 
 /// Has a mocked [AiDao] read a chat's messages from a list, as [stroom.ai.impl.dao.AiDaoImpl] reads them from the
 /// database: in full, without their text, or only those chosen.
@@ -40,34 +42,59 @@ final class StoredChats {
     /// @param chatId  The chat.
     /// @param history The chat's messages, in order.
     static void stub(final AiDao aiDao, final int chatId, final List<AiChatMessage> history) {
-        Mockito.when(aiDao.getMessages(chatId)).thenReturn(history);
-        Mockito.when(aiDao.getMessageHeads(chatId)).thenAnswer(invocation -> heads(history));
-        Mockito.when(aiDao.getMessagesById(ArgumentMatchers.eq(chatId), ArgumentMatchers.any()))
+        stub(aiDao, id -> id == chatId, () -> history);
+    }
+
+    /// @param aiDao   A mock.
+    /// @param chatId  The chat.
+    /// @param history The chat's messages as they stand when read, in order.
+    static void stub(final AiDao aiDao, final int chatId, final Supplier<List<AiChatMessage>> history) {
+        stub(aiDao, id -> id == chatId, history);
+    }
+
+    /// @param aiDao   A mock.
+    /// @param history The messages as they stand when read, in order, of whichever chat is asked for.
+    static void stubAnyChat(final AiDao aiDao, final Supplier<List<AiChatMessage>> history) {
+        stub(aiDao, id -> true, history);
+    }
+
+    private static void stub(final AiDao aiDao,
+                             final IntPredicate chat,
+                             final Supplier<List<AiChatMessage>> history) {
+        Mockito.when(aiDao.getMessages(intThat(chat))).thenAnswer(invocation -> history.get());
+        Mockito.when(aiDao.getMessageHeads(intThat(chat))).thenAnswer(invocation -> heads(history.get()));
+        Mockito.when(aiDao.getMessagesById(intThat(chat), ArgumentMatchers.any()))
                 .thenAnswer(invocation -> {
                     final Set<Integer> ids = new HashSet<>(NullSafe.collection(
                             invocation.<Collection<Integer>>getArgument(1)));
-                    return history.stream()
+                    return history.get().stream()
                             .filter(message -> ids.contains(message.getId()))
                             .toList();
                 });
-        Mockito.when(aiDao.getMessagesOfTypes(ArgumentMatchers.eq(chatId), ArgumentMatchers.any()))
+        Mockito.when(aiDao.getMessagesOfTypes(intThat(chat), ArgumentMatchers.any()))
                 .thenAnswer(invocation -> {
                     final Set<AiMessageType> types = NullSafe.set(invocation.getArgument(1));
-                    return history.stream()
+                    return history.get().stream()
                             .filter(message -> types.contains(message.getMessageType()))
                             .toList();
                 });
-        Mockito.when(aiDao.getLatestMessageId(chatId)).thenAnswer(invocation -> history.stream()
+        Mockito.when(aiDao.getLatestMessageId(intThat(chat))).thenAnswer(invocation -> history.get().stream()
                 .mapToInt(AiChatMessage::getId)
                 .max()
                 .orElse(0));
-        Mockito.when(aiDao.getLatestQuestionId(chatId)).thenAnswer(invocation -> latestQuestionId(history));
-        Mockito.when(aiDao.getLatestQuestionOnwards(chatId)).thenAnswer(invocation -> {
-            final int questionId = latestQuestionId(history);
-            return history.stream()
+        Mockito.when(aiDao.getLatestQuestionId(intThat(chat)))
+                .thenAnswer(invocation -> latestQuestionId(history.get()));
+        Mockito.when(aiDao.getLatestQuestionOnwards(intThat(chat))).thenAnswer(invocation -> {
+            final List<AiChatMessage> messages = history.get();
+            final int questionId = latestQuestionId(messages);
+            return messages.stream()
                     .filter(message -> message.getId() >= questionId)
                     .toList();
         });
+    }
+
+    private static int intThat(final IntPredicate chat) {
+        return ArgumentMatchers.intThat(chat::test);
     }
 
     /// @param history A chat's messages, in order.
