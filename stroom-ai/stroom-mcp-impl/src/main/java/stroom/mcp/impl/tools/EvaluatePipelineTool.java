@@ -179,7 +179,7 @@ class EvaluatePipelineTool extends AbstractBuiltInTool {
                              + "evaluation=true only if they want it kept.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, "UUID of the pipeline to evaluate.")
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Input streams to step (raw streams for an "
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema("Input streams to step (raw streams for an "
                                                                        + "events pipeline, Events streams for an "
                                                                        + "indexing or CEF one). By default the "
                                                                        + "inputs of its newest output, else the "

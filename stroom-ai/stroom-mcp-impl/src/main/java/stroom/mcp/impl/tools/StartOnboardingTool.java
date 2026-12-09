@@ -20,12 +20,10 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
-import stroom.ai.impl.tools.ToolDescription;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
-import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.ToolText;
@@ -160,12 +158,9 @@ class StartOnboardingTool extends AbstractBuiltInTool {
                         .addStringProperty(BUILD_ARG, "Build name; defaults to one made from the source name.")
                         .addProperty(FOLDERS_ARG, stringArraySchema("Folders the work will be promoted to, if "
                                                                     + "known."))
-                        .addProperty(STREAM_IDS_ARG, ArraySchema.builder()
-                                .items(new IntegerSchema(ToolDescription.of("A stream id.")))
-                                .description("Sample streams to read the data from, in place of its text (e.g. "
-                                             + "after upload_sample), so the text need not be sent again; the "
-                                             + "server reads them itself.")
-                                .build())
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema("Sample streams to read the data from, in "
+                                + "place of its text (e.g. after upload_sample), so the text need not be sent again; "
+                                + "the server reads them itself."))
                         .addEnumProperty(KIND_ARG, BuildRecords.BUILD_KINDS, "The kind of work, when it is not an "
                                                                              + "events pipeline: discovery (raw data "
                                                                              + "indexed as it is, for exploration), "
@@ -506,21 +501,38 @@ class StartOnboardingTool extends AbstractBuiltInTool {
         return "onboard-" + name.substring(0, Math.min(40, name.length()));
     }
 
-    /// The stream ids given: a list, one id, or ids in a string, separated by commas.
+    /// The stream ids given: a list, one id, or ids in a string, separated by commas. A list item may itself be
+    /// such a string, e.g. `["[1, 2]"]` (seen from a small model), and blank items are dropped.
     ///
     /// @param call The call.
     /// @param name The argument that gives them, e.g. `stream_ids`.
-    /// @return The ids, in the order given; empty if none are given.
-    /// @throws ToolRefusal if one is not a number.
+    /// @return The ids, in the order given, without repeats; empty if none are given.
+    /// @throws ToolRefusal if one is not a whole number, e.g. `1.7`, which was read as stream 1.
     static List<Long> streamIds(final ToolCall call, final String name) {
         final List<Long> ids = new ArrayList<>();
-        for (final String value : stringListArg(call, name)) {
-            try {
-                ids.add((long) Double.parseDouble(value.replace("[", "").replace("]", "").strip()));
-            } catch (final NumberFormatException e) {
-                throw new ToolRefusal(name + " are stream ids (numbers): '" + value + "' is not one");
+        for (final String item : stringListArg(call, name)) {
+            for (final String part : item.replace("[", "").replace("]", "").split(",")) {
+                final String value = part.strip();
+                if (!value.isEmpty()) {
+                    final long id = streamId(name, value);
+                    if (!ids.contains(id)) {
+                        ids.add(id);
+                    }
+                }
             }
         }
         return ids;
+    }
+
+    private static long streamId(final String name, final String value) {
+        try {
+            final double number = Double.parseDouble(value);
+            if (number == Math.rint(number) && Math.abs(number) < Long.MAX_VALUE) {
+                return (long) number;
+            }
+        } catch (final NumberFormatException e) {
+            // Not a number, so not a stream id.
+        }
+        throw new ToolRefusal(name + " are stream ids (whole numbers): '" + value + "' is not one");
     }
 }

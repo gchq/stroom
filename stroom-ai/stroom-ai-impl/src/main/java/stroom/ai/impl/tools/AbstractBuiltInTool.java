@@ -17,6 +17,7 @@
 package stroom.ai.impl.tools;
 
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
+import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.time.ToolTimeZone;
 import stroom.ai.impl.tools.time.UserTimeZones;
@@ -178,6 +179,29 @@ public abstract class AbstractBuiltInTool implements StroomTool {
         return ArraySchema.builder()
                 .items(StringSchema.builder().build())
                 .description(description)
+                .build();
+    }
+
+    /// A list of stream ids, as whole numbers: with string items a small model sent `[]`, blanks or `["[1, 2]"]`;
+    /// with integer items it sent the ids. Read it with a lenient parser all the same, as other clients send strings.
+    ///
+    /// @param description What the stream ids are.
+    /// @return The schema of an optional list of stream ids, which may be given empty.
+    public static ArraySchema streamIdsSchema(final String description) {
+        return ArraySchema.builder()
+                .items(new IntegerSchema(ToolDescription.of("A stream id.")))
+                .description(description)
+                .build();
+    }
+
+    /// @param description What the stream ids are.
+    /// @return The schema of a list of stream ids that holds at least one when given: for an argument that is
+    /// required, or that means nothing when empty.
+    public static ArraySchema nonEmptyStreamIdsSchema(final String description) {
+        return ArraySchema.builder()
+                .items(new IntegerSchema(ToolDescription.of("A stream id.")))
+                .description(description)
+                .minItems(1)
                 .build();
     }
 }

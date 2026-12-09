@@ -306,13 +306,17 @@ class TestCreateProcessorFilterTool {
     }
 
     @Test
-    void noScopeAndNoSampleIsRefusedAsBefore() {
+    void noScopeAndNoSampleIsRefusedSayingWhatIsMissing() {
+        // Seen (a local model): told "Give either stream_ids (the sample) or feed, not both" when it gave neither.
         translationInBuild(true);
 
         final ToolResult result = call(Map.of());
 
         assertThat(result.isError()).isTrue();
-        assertThat(result.text()).contains("Give either stream_ids (the sample) or feed");
+        assertThat(result.text())
+                .contains("Give stream_ids (the streams to process) or feed")
+                .contains("no survey sample")
+                .doesNotContain("not both");
     }
 
     @Test

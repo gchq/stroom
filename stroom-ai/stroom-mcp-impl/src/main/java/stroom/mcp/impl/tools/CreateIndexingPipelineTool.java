@@ -183,7 +183,7 @@ class CreateIndexingPipelineTool extends AbstractBuiltInTool {
                         .addStringProperty(INDEX_NAME_ARG, "Elasticsearch: the index or data stream name.")
                         .addStringProperty(CLUSTER_UUID_ARG, "Elasticsearch: the cluster, if the template does "
                                                              + "not already set one.")
-                        .addProperty(EVENTS_STREAM_IDS_ARG, stringArraySchema("Events streams this pipeline will "
+                        .addProperty(EVENTS_STREAM_IDS_ARG, streamIdsSchema("Events streams this pipeline will "
                                                                               + "index (stage 1's output, or an "
                                                                               + "existing Events feed's). Needed "
                                                                               + "when the build has no events "

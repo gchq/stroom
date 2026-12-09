@@ -233,7 +233,7 @@ class WriteDocumentationTool extends AbstractBuiltInTool {
                                                        + "CODE_TO_TOKEN': kept pending, and with the build's other "
                                                        + "changes one row of the doc's version control when the "
                                                        + "build is promoted.")
-                        .addProperty(STREAM_IDS_ARG, BuildTranslationXsltTool.streamIdsSchema(
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema(
                                 "The pipeline's sample streams (raw streams for an events pipeline, Events streams "
                                 + "for an indexing pipeline): the Field mapping section is generated from the "
                                 + "mapping kept with the XSLT, stepped over them. Required when the XSLT keeps a "

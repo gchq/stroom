@@ -183,7 +183,7 @@ class WaitForProcessingTool extends AbstractBuiltInTool {
                              + "pending ids only.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, "The pipeline that is processing.")
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Input streams to wait for."))
+                        .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Input streams to wait for."))
                         .addIntegerProperty(TIMEOUT_SECONDS_ARG, "The longest to wait, in seconds ("
                                                                  + MIN_TIMEOUT_SECONDS + " to " + MAX_TIMEOUT_SECONDS
                                                                  + "; default " + DEFAULT_TIMEOUT_SECONDS + ").")

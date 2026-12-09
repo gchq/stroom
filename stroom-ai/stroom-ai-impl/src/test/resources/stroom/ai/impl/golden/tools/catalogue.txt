@@ -2590,7 +2590,8 @@ The tool for processing across the cluster: what is failing and why, backlogs an
     "streams" : {
       "description" : "Stream (meta) ids the tasks process.",
       "items" : {
-        "type" : "string"
+        "description" : "A stream id.",
+        "type" : "integer"
       },
       "type" : "array"
     },

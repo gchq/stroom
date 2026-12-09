@@ -437,7 +437,7 @@ class CatalogueEventTypesTool extends AbstractBuiltInTool {
                         .addStringProperty(BUILD_ARG, CreateFeedTool.BUILD_DESCRIPTION)
                         .addStringProperty(SOURCE_ARG, "The source's name; the build's source notes' when it has "
                                                        + "them, else the build's name.")
-                        .addProperty(STREAM_IDS_ARG, BuildTranslationXsltTool.streamIdsSchema(
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema(
                                 "The sample streams; the build's when left out."))
                         .addProperty(SPLITTER_ARG, TranslationArgs.object("The Data Splitter spec the text is read "
                                                                           + "with; the build's saved one when left "

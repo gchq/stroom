@@ -166,7 +166,7 @@ class CheckEventsTool extends AbstractBuiltInTool {
                                                                + "document declares in xsi:schemaLocation or its "
                                                                + "Version, "
                                                                + "else the newest this Stroom holds.")
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Events streams processing wrote "
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema("Events streams processing wrote "
                                                                        + "(wait_for_processing lists them): the "
                                                                        + "server reads and checks their events "
                                                                        + "itself, up to " + MAX_RECORDS

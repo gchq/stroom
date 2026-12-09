@@ -122,7 +122,7 @@ class SummariseFixTool extends AbstractBuiltInTool {
                                                         + "differs.")
                         .addStringProperty(DRAFT_ARG, "The complete fixed XSLT or text converter; or give "
                                                       + "fixed_pipeline_uuid instead.")
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Raw streams to prove it on: the reported "
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema("Raw streams to prove it on: the reported "
                                                                        + "one plus recent production streams."))
                         .addProperty(EXPECTED_PATHS_ARG, stringArraySchema("Output field paths the fix should "
                                                                            + "change, e.g. "

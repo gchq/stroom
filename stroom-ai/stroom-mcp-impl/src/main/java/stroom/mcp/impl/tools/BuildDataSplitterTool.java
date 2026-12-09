@@ -199,7 +199,7 @@ class BuildDataSplitterTool extends AbstractBuiltInTool {
                                                         + "every line parsed.")
                         .addStringProperty(BUILD_ARG, "With save_as: the build; defaults to the one this session is "
                                                       + "on.")
-                        .addProperty(STREAM_IDS_ARG, BuildTranslationXsltTool.streamIdsSchema(
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema(
                                 DraftTranslationMappingTool.SAMPLE_STREAMS))
                         .addIntegerProperty(BUFFER_SIZE_ARG, "The Data Splitter's read buffer (bufferSize), in "
                                                              + "characters: only a record up to HALF of it is sure "

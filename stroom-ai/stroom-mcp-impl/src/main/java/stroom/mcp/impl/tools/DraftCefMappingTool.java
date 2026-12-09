@@ -210,7 +210,7 @@ class DraftCefMappingTool extends AbstractBuiltInTool {
                              + "reads, no topic (the template's). With pipeline_uuid it reviews an existing CEF "
                              + "pipeline instead, through every stage.")
                 .parameters(ObjectSchema.builder()
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Events streams (the events pipeline's "
+                        .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Events streams (the events pipeline's "
                                                                        + "output): the sample the mapping is "
                                                                        + "drafted from, or that an existing CEF "
                                                                        + "pipeline is stepped over to review it."))

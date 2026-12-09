@@ -24,8 +24,6 @@ import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolResult;
-import stroom.ai.impl.tools.ToolSchema.ArraySchema;
-import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -93,10 +91,7 @@ class SummariseStreamsTool extends AbstractBuiltInTool {
                              + "event-logging path is populated). Use it to document what a pipeline produces, to "
                              + "triage an Error stream, or to find fields rarely filled.")
                 .parameters(ObjectSchema.builder()
-                        .addProperty(STREAM_IDS_ARG, ArraySchema.builder()
-                                .items(new IntegerSchema(null))
-                                .description("Streams to summarise.")
-                                .build())
+                        .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Streams to summarise."))
                         .addEnumProperty(KIND_ARG, List.of(ERRORS, EVENTS), "errors: the error markers of Error "
                                 + "streams (or the Error children of raw or Events streams), grouped and triaged "
                                 + "as blocking, review or benign; events: what Events streams hold, by "

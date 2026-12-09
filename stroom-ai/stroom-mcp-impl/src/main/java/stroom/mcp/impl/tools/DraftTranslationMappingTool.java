@@ -207,7 +207,7 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                               + "environment or long_values they "
                                                               + "gave earlier for this build (the draft keeps what "
                                                               + "they first gave, and refuses others).")
-                        .addProperty(STREAM_IDS_ARG, BuildTranslationXsltTool.streamIdsSchema(SAMPLE_STREAMS))
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema(SAMPLE_STREAMS))
                         .addProperty(SPLITTER_ARG, TranslationArgs.object("The Data Splitter spec the text is read "
                                                                           + "with (build_data_splitter's spec), "
                                                                           + "when you settled on one, e.g. named "

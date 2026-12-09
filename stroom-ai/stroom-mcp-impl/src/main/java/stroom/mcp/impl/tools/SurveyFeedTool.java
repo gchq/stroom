@@ -27,11 +27,9 @@ import stroom.ai.impl.tools.LargeResults;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
-import stroom.ai.impl.tools.ToolDescription;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
-import stroom.ai.impl.tools.ToolSchema.ArraySchema;
 import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.documents.DocumentAccess;
@@ -447,7 +445,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(FEED_ARG, "The feed that already holds the raw data.")
                         .addStringProperty(STREAM_TYPE_ARG, "Stream type to sample.")
-                        .addProperty(STREAM_IDS_ARG, idsSchema("Survey exactly these streams instead of picking "
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema("Survey exactly these streams instead of picking "
                                                                + "from the feed: the sample streams an onboarding "
                                                                + "uploaded (one per file), to see every kind of "
                                                                + "event they hold and where. Not to pick an "
@@ -461,7 +459,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                                                              + "left out, the user chooses the sample in a form. "
                                                              + "Without build, fewer than 10 is confirmed by the "
                                                              + "user in a form.")
-                        .addProperty(SKIP_STREAM_IDS_ARG, idsSchema("Streams already read (streams_read from "
+                        .addProperty(SKIP_STREAM_IDS_ARG, streamIdsSchema("Streams already read (streams_read from "
                                                                     + "earlier calls): this call picks others."))
                         .addProperty(KNOWN_SIGNATURES_ARG, stringArraySchema("Shape signatures from earlier "
                                                                              + "calls; locations then only cover "
@@ -5124,13 +5122,6 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         return FeedSampling.keep(surveyDocuments.records(context.session()), kept.build(), kept.record(),
                 kept.state(), result, shapes, kept.examples());
-    }
-
-    private static ArraySchema idsSchema(final String description) {
-        return ArraySchema.builder()
-                .items(new IntegerSchema(ToolDescription.of("A stream id.")))
-                .description(description)
-                .build();
     }
 
     // Streams found as the user, stopping when the call's time is up.

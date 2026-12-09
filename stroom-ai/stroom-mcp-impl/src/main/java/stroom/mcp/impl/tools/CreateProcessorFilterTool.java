@@ -247,7 +247,7 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
                              + "wait_for_processing with its filter_id.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, "A pipeline the agent created.")
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Process exactly these streams (the "
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema("Process exactly these streams (the "
                                                                        + "sample). Left out with feed: the "
                                                                        + "build's survey sample (its streams, or "
                                                                        + "its period as a feed scope)."))
@@ -337,7 +337,13 @@ class CreateProcessorFilterTool extends AbstractBuiltInTool {
         final String createdBefore = sample.isPresent()
                 ? sample.get().createdBefore()
                 : stringArg(call, CREATED_BEFORE_ARG);
-        if (streamIds.isEmpty() == (feed == null)) {
+        if (streamIds.isEmpty() && feed == null) {
+            throw new ToolRefusal(indexesEvents(pipelineUuid)
+                    ? "Give stream_ids: the Events streams to index"
+                    : "Give stream_ids (the streams to process) or feed: the pipeline's build has no survey sample "
+                      + "to process instead");
+        }
+        if (!streamIds.isEmpty() && feed != null) {
             throw new ToolRefusal("Give either stream_ids (the sample) or feed, not both");
         }
         if (feed != null && indexesEvents(pipelineUuid)) {

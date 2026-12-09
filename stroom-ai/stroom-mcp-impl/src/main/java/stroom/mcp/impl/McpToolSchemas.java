@@ -94,6 +94,9 @@ final class McpToolSchemas {
                 if (array.items() != null) {
                     json.put("items", toJsonSchema(array.items()));
                 }
+                if (array.minItems() != null) {
+                    json.put("minItems", array.minItems());
+                }
             }
             case final StringSchema ignored -> json.put("type", "string");
             case final IntegerSchema ignored -> json.put("type", "integer");

@@ -131,7 +131,7 @@ class StepSampleTool extends AbstractBuiltInTool {
                              + "stepped (stepped_by_event_type, not_stepped).")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, PipelineStepping.PIPELINE_UUID_DESCRIPTION)
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Sample streams to step through, every "
+                        .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Sample streams to step through, every "
                                                                        + "record."))
                         .addProperty(DRAFT_CODE_ARG, ObjectSchema.builder()
                                 .description(PipelineStepping.DRAFT_CODE_DESCRIPTION)

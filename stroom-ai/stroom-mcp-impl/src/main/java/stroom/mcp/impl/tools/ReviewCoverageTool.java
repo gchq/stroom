@@ -223,7 +223,7 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                         .addIntegerProperty(MAX_STREAMS_ARG, "Error streams to read in this call (1 to "
                                                              + MAX_STREAMS + "; default " + DEFAULT_MAX_STREAMS
                                                              + ").")
-                        .addProperty(EVENTS_STREAM_IDS_ARG, stringArraySchema("Events streams the changed pipeline "
+                        .addProperty(EVENTS_STREAM_IDS_ARG, streamIdsSchema("Events streams the changed pipeline "
                                                                               + "wrote (e.g. after "
                                                                               + "reprocess_streams in a build), to "
                                                                               + "check the follow-on pipelines "
@@ -237,7 +237,7 @@ class ReviewCoverageTool extends AbstractBuiltInTool {
                                                                       + "process production streams: the follow-on "
                                                                       + "pipelines are checked against the Events "
                                                                       + "it gives, stepped over raw_stream_ids.")
-                        .addProperty(RAW_STREAM_IDS_ARG, stringArraySchema("With changed_pipeline_uuid: raw "
+                        .addProperty(RAW_STREAM_IDS_ARG, streamIdsSchema("With changed_pipeline_uuid: raw "
                                                                            + "streams to step it over. Left out: "
                                                                            + "the affected ones found, else the "
                                                                            + "feed's newest."))

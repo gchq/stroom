@@ -113,7 +113,7 @@ class ProposeContextLookupTool extends AbstractBuiltInTool {
                              + "reply gives the context loader's mapping (build_reference_xslt), the mapping "
                              + "entries (build_translation_xslt) and the reference (stream_type 'Context').")
                 .parameters(ObjectSchema.builder()
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Sample streams whose parts carry context "
+                        .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Sample streams whose parts carry context "
                                                                        + "data."))
                         .addStringProperty(ENTRIES_ARG, "XML context: the entries' element path below its root, "
                                                         + "e.g. 'Event' (default: the root's most common child). "

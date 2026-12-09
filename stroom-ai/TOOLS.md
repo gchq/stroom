@@ -94,6 +94,13 @@ Every tool implements `stroom.ai.impl.tools.StroomTool`. Its contract:
   `/mcp` never offers it.
 * **`boundsItsOutput()`**: the tool limits what it returns itself (a page of a file), so its result is never
   saved to the workspace in its place.
+* **Stream id lists** (every `stream_ids`, `*_stream_ids` and `processor_tasks streams`): integer items
+  (`AbstractBuiltInTool.streamIdsSchema`), with `minItems: 1` over `/mcp` where the argument is required
+  (`nonEmptyStreamIdsSchema`; langchain4j's schema can't say so, so the chat's model is not told). Seen 2026-12-10
+  with a local model: given string items it sent `[]`, blanks or `["[1, 2]"]`; given integer items, the ids. Read
+  leniently all the same (`StartOnboardingTool.streamIds`: numbers, numeric strings, `"1,2"`, `"[1, 2]"` alone or
+  as an item, blanks dropped), but an id that isn't a whole number (`1.7`, read as stream 1 before) is refused.
+  `TestMcpToolSchemas` fails if a tool's stream id list takes anything else.
 
 Where a tool is offered:
 
@@ -6700,7 +6707,9 @@ over the period would process streams the survey never read), a period whose eve
 over its ends (`created_after` the millisecond after the latest hours' start, which they leave out; `created_before`
 its end), allowed by the survey-window rule below as it starts with the survey's; the form and reply say `sample`
 (`the build's survey sample of feed ACME: 25 streams spread over the feed's life`). A build with samples of several
-feeds is refused, naming them; one with none is refused as before. The plan's `processed` step proposes the call with
+feeds is refused, naming them; one with none is refused saying what is missing (`Give stream_ids (the streams to
+process) or feed: ...`; an indexing pipeline: `Give stream_ids`), where it said "..., not both" (seen 2026-12-10 with a
+local model, which gave neither). The plan's `processed` step proposes the call with
 `pipeline_uuid` alone where the build has a sample (`BuildPlan.CallArgs.sample`, from the combined survey's
 `survey_sample`), else the sample streams:
 

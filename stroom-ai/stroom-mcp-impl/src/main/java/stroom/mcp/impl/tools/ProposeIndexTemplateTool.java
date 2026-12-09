@@ -208,7 +208,7 @@ class ProposeIndexTemplateTool extends AbstractBuiltInTool {
                                              + "Omitted: the one kept with the pipeline's indexing XSLT (what it "
                                              + "writes), else the one drafted in this session.")
                                 .build())
-                        .addProperty(EVENTS_STREAM_IDS_ARG, stringArraySchema("Events streams to check the template "
+                        .addProperty(EVENTS_STREAM_IDS_ARG, streamIdsSchema("Events streams to check the template "
                                                                               + "against (required)."))
                         .addStringProperty(EXAMPLE_TEMPLATE_ARG, "The user's example: the Elasticsearch index "
                                                                  + "template a sibling source's index uses (GET "

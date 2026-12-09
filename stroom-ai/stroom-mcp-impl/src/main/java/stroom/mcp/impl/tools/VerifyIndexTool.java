@@ -266,7 +266,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
                         .addStringProperty(BUILD_ARG, CreateFeedTool.BUILD_DESCRIPTION)
                         .addStringProperty(INDEX_UUID_ARG, "The index doc that was indexed into.")
                         .addStringProperty(BACKEND_ARG, "lucene or elasticsearch.")
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Events streams that were indexed."))
+                        .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Events streams that were indexed."))
                         .addIntegerProperty(EXPECTED_ARG, "Events records in those streams.")
                         .addProperty(FIELDS_ARG, stringArraySchema("The dashboard table's columns, which the user "
                                                                    + "chose: the index's field names (as the plan "

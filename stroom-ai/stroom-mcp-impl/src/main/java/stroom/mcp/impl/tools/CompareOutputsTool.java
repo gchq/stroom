@@ -92,7 +92,7 @@ class CompareOutputsTool extends AbstractBuiltInTool {
                              + "with examples. Use it to prove a change touches only the fields it should.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, PipelineStepping.PIPELINE_UUID_DESCRIPTION)
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Streams whose records to compare."))
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema("Streams whose records to compare."))
                         .addProperty(DRAFT_CODE_ARG, ObjectSchema.builder()
                                 .description(PipelineStepping.DRAFT_CODE_DESCRIPTION)
                                 .build())

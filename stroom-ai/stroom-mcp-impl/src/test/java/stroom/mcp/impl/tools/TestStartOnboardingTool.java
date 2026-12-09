@@ -17,18 +17,24 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.impl.AiAuditLog;
+import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.instructions.AgentInstructions;
 import stroom.util.json.JsonUtil;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 
@@ -297,5 +303,33 @@ class TestStartOnboardingTool {
         assertThat((Map<String, Object>) started.get("next")).containsEntry("step", "feed");
         assertThat(String.valueOf(((Map<String, Object>) ((Map<String, Object>) started.get("next")).get("call"))
                 .get("arguments"))).as("its feed takes Raw Reference").contains("Raw Reference");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "[1, 2]          | 1,2",
+            "[\"1\", \" \", \"2\"] | 1,2",
+            "[\"[1, 2]\"]      | 1,2",
+            "\"1, 2\"          | 1,2",
+            "\"[1, 2]\"        | 1,2",
+            "[3.0, 3]        | 3",
+            "[]              | ''"})
+    void streamIdsAreReadHoweverTheyAreGiven(final String given, final String expected) {
+        final List<Long> ids = StartOnboardingTool.streamIds(BuildToolCalls.call(StartOnboardingTool.NAME,
+                "{\"stream_ids\": " + given + "}"), StartOnboardingTool.STREAM_IDS_ARG);
+
+        assertThat(ids).containsExactlyElementsOf(expected.isEmpty()
+                ? List.of()
+                : Arrays.stream(expected.split(",")).map(Long::valueOf).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[1.7]", "[\"1.7\"]", "\"2, 3.5\"", "[\"abc\"]"})
+    void aStreamIdThatIsNotAWholeNumberIsRefused(final String given) {
+        // 1.7 was read as stream 1.
+        assertThatThrownBy(() -> StartOnboardingTool.streamIds(BuildToolCalls.call(StartOnboardingTool.NAME,
+                "{\"stream_ids\": " + given + "}"), StartOnboardingTool.STREAM_IDS_ARG))
+                .isInstanceOf(ToolRefusal.class)
+                .hasMessageContaining("stream ids (whole numbers)");
     }
 }

@@ -285,7 +285,7 @@ public class ProcessorTasksTool extends AbstractWorkspaceTool {
                         .addProperty(FEEDS_ARG, stringArraySchema("Feed names or UUIDs."))
                         .addProperty(NODES_ARG, stringArraySchema("Node names."))
                         .addProperty(FILTERS_ARG, stringArraySchema("Processor filter ids or UUIDs."))
-                        .addProperty(STREAMS_ARG, stringArraySchema("Stream (meta) ids the tasks process."))
+                        .addProperty(STREAMS_ARG, streamIdsSchema("Stream (meta) ids the tasks process."))
                         .addProperty(STATUSES_ARG, stringArraySchema("For list and summary: task statuses, any "
                                                                      + "of Created, Queued, Assigned, "
                                                                      + "Processing, Complete, Failed, "

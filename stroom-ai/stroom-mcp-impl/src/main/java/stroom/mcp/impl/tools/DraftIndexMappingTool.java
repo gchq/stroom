@@ -242,7 +242,7 @@ class DraftIndexMappingTool extends AbstractBuiltInTool {
                         .addStringProperty(INDEX_NAME_ARG, "Lucene index doc name, or ES index / data stream name.")
                         .addStringProperty(CONVENTION_ARG, "Convention profile the user chose "
                                                            + "(get_field_conventions); none for a discovery index.")
-                        .addProperty(EVENTS_STREAM_IDS_ARG, stringArraySchema("Events streams from stage 1, to see "
+                        .addProperty(EVENTS_STREAM_IDS_ARG, streamIdsSchema("Events streams from stage 1, to see "
                                                                               + "which event-logging paths are "
                                                                               + "actually populated. For a discovery "
                                                                               + "index: its raw streams, to find the "

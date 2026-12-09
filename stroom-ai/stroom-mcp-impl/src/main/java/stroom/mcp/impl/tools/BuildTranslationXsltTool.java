@@ -26,12 +26,9 @@ import stroom.ai.impl.tools.ToolArgs;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
-import stroom.ai.impl.tools.ToolDescription;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
-import stroom.ai.impl.tools.ToolSchema.ArraySchema;
-import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolText;
 import stroom.ai.impl.tools.catalogue.Catalogue;
@@ -554,15 +551,6 @@ class BuildTranslationXsltTool extends AbstractBuiltInTool {
         result.remove("xslt");
         result.put("xslt_chars", xslt.length());
         result.put("xslt_path", path);
-    }
-
-    /// @param description What the stream ids are.
-    /// @return The schema of a list of stream ids.
-    static ArraySchema streamIdsSchema(final String description) {
-        return ArraySchema.builder()
-                .items(new IntegerSchema(ToolDescription.of("A stream id.")))
-                .description(description)
-                .build();
     }
 
     private Map<String, Object> build(final ToolCall call, final ToolCallContext context) {

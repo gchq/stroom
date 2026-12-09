@@ -20,12 +20,10 @@ import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.ToolCall;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolDefinition;
-import stroom.ai.impl.tools.ToolDescription;
 import stroom.ai.impl.tools.ToolPermissions;
 import stroom.ai.impl.tools.ToolRefusal;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.ToolSchema.ArraySchema;
-import stroom.ai.impl.tools.ToolSchema.IntegerSchema;
 import stroom.ai.impl.tools.ToolSchema.ObjectSchema;
 import stroom.ai.impl.tools.ToolSchema.StringSchema;
 import stroom.ai.impl.tools.sample.JsonStringValues;
@@ -112,12 +110,9 @@ class ProfileSampleTool extends AbstractBuiltInTool {
                                              + "one file breaks on the others. Prefer this whenever the user has "
                                              + "more than one file.")
                                 .build())
-                        .addProperty(STREAM_IDS_ARG, ArraySchema.builder()
-                                .items(new IntegerSchema(ToolDescription.of("A stream id.")))
-                                .description("Sample streams to read the data from, in place of its text (e.g. "
-                                             + "after upload_sample), so the text need not be sent again; the "
-                                             + "server reads them itself.")
-                                .build())
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema("Sample streams to read the data from, in "
+                                + "place of its text (e.g. after upload_sample), so the text need not be sent again; "
+                                + "the server reads them itself."))
                         .build())
                 .build();
     }

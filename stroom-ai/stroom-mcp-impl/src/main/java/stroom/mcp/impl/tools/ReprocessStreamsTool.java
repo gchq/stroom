@@ -148,7 +148,7 @@ class ReprocessStreamsTool extends AbstractBuiltInTool {
                              + "production data is the user's.")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(PIPELINE_UUID_ARG, "A pipeline the agent built, after a change.")
-                        .addProperty(STREAM_IDS_ARG, stringArraySchema("Streams it already processed, to process "
+                        .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema("Streams it already processed, to process "
                                                                        + "again."))
                         .addStringProperty(CreateProcessorFilterTool.SOURCE_PIPELINE_UUID_ARG,
                                 CreateProcessorFilterTool.SOURCE_PIPELINE_DESCRIPTION)

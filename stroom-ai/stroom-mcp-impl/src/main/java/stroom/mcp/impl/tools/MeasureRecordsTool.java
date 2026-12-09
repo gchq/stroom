@@ -90,7 +90,7 @@ class MeasureRecordsTool extends AbstractBuiltInTool {
                              + "line, or a block ended by a blank line) isn't measured: its longest line understates "
                              + "it. Then build_data_splitter with buffer_size, and save it over the converter.")
                 .parameters(ObjectSchema.builder()
-                        .addProperty(STREAM_IDS_ARG, BuildTranslationXsltTool.streamIdsSchema(
+                        .addProperty(STREAM_IDS_ARG, nonEmptyStreamIdsSchema(
                                 "The raw streams to measure (1 to " + MAX_STREAMS + "): those the converter "
                                 + "reads, e.g. the sample streams, or the inputs of records it lost."))
                         .addStringProperty(QUOTE_ARG, "Only for delimited text whose quoted values may hold new "

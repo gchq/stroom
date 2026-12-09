@@ -217,7 +217,7 @@ class RebuildMappingTool extends AbstractBuiltInTool {
                              + "copy_pipeline, for a promoted one).")
                 .parameters(ObjectSchema.builder()
                         .addStringProperty(UUID_ARG, "The translation XSLT whose mapping to rebuild.")
-                        .addProperty(STREAM_IDS_ARG, BuildTranslationXsltTool.streamIdsSchema(
+                        .addProperty(STREAM_IDS_ARG, streamIdsSchema(
                                 "The raw streams to prove the rebuilt mapping on: both the XSLT and the one "
                                 + "regenerated from it are stepped over them, and the mapping is only saved when "
                                 + "every record's output is the same. Leave out for the pipeline's original sample "

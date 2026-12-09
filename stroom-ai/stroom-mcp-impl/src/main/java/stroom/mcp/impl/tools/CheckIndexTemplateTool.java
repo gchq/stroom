@@ -146,7 +146,7 @@ class CheckIndexTemplateTool extends AbstractBuiltInTool {
                                                          + "index's mapping (GET <index>/_mapping) as the example. "
                                                          + "Left out with reviewed=: the template that review showed, "
                                                          + "kept for the session (never retype it).")
-                        .addProperty(EVENTS_STREAM_IDS_ARG, stringArraySchema("Events streams to step the pipeline "
+                        .addProperty(EVENTS_STREAM_IDS_ARG, streamIdsSchema("Events streams to step the pipeline "
                                                                               + "over."))
                         .addProperty(COMPONENT_TEMPLATES_ARG, stringArraySchema("Only if the index template lists "
                                                                                 + "any in composed_of: those "

@@ -187,9 +187,11 @@ public sealed interface ToolSchema permits ToolSchema.ObjectSchema,
 
     /// A list of values.
     ///
-    /// @param about What the list is, or null.
-    /// @param items The schema of each item, or null.
-    record ArraySchema(ToolDescription about, ToolSchema items) implements ToolSchema {
+    /// @param about    What the list is, or null.
+    /// @param items    The schema of each item, or null.
+    /// @param minItems The fewest items it may hold when given (JSON Schema's `minItems`), or null for any number.
+    ///                 langchain4j's schema has no such limit, so only an MCP client is given it.
+    record ArraySchema(ToolDescription about, ToolSchema items, Integer minItems) implements ToolSchema {
 
         /// @return A builder for a list's schema.
         public static Builder builder() {
@@ -201,7 +203,8 @@ public sealed interface ToolSchema permits ToolSchema.ObjectSchema,
             return new ArraySchema(general(about),
                     items == null
                             ? null
-                            : items.withoutChatOnlyParts());
+                            : items.withoutChatOnlyParts(),
+                    minItems);
         }
 
         /// Builds an [ArraySchema].
@@ -209,6 +212,7 @@ public sealed interface ToolSchema permits ToolSchema.ObjectSchema,
 
             private ToolDescription about;
             private ToolSchema items;
+            private Integer minItems;
 
             private Builder() {
             }
@@ -233,9 +237,16 @@ public sealed interface ToolSchema permits ToolSchema.ObjectSchema,
                 return this;
             }
 
+            /// @param minItems The fewest items the list may hold when given.
+            /// @return This builder.
+            public Builder minItems(final int minItems) {
+                this.minItems = minItems;
+                return this;
+            }
+
             /// @return The schema.
             public ArraySchema build() {
-                return new ArraySchema(about, items);
+                return new ArraySchema(about, items, minItems);
             }
         }
     }
