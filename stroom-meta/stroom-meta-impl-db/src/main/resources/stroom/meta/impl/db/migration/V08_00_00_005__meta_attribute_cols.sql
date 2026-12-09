@@ -19,7 +19,8 @@ SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0;
 
 --
 -- The stream attributes held as one meta_val row per stream and meta_key become columns on meta, then meta_val and
--- meta_key are dropped. Each step can be run again, so an upgrade that fails part way through can be restarted.
+-- meta_key are dropped. Each step can be run again. If an upgrade fails part way through, Flyway records the
+-- failure in meta_schema_history; once that row is removed, the next start runs this script again from the top.
 --
 
 DROP PROCEDURE IF EXISTS meta_attribute_cols_add_columns;
