@@ -23,6 +23,7 @@ import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
 
 import event.logging.ExportEventAction;
+import event.logging.ImportEventAction;
 import event.logging.MultiObject;
 import event.logging.OtherObject;
 import event.logging.Outcome;
@@ -36,13 +37,16 @@ import java.net.URISyntaxException;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-/// Logs an audit event for each scheduled push of a Git repository.
-/// A push from the UI is logged by the REST resource instead.
-public class GitRepoPushEventLog {
+/// Logs audit events for pushes of a Git repository, from the UI or from the
+/// scheduled job, and for pulls from the UI.
+public class GitRepoEventLog {
 
-    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(GitRepoPushEventLog.class);
+    private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(GitRepoEventLog.class);
 
     static final String TYPE_ID = "GitRepoPush";
+
+    // The type the pull event had when it was logged automatically by the REST resource
+    static final String PULL_TYPE_ID = "GitRepoResourceImpl.pullFromGit";
 
     // Logged in place of a URL that can't be parsed, as it may hold a password
     static final String UNREADABLE_URL = "(URL not shown as it cannot be parsed)";
@@ -72,19 +76,21 @@ public class GitRepoPushEventLog {
     ///
     /// @param eventLoggingService Where to log the events.
     @Inject
-    public GitRepoPushEventLog(final StroomEventLoggingService eventLoggingService) {
+    public GitRepoEventLog(final StroomEventLoggingService eventLoggingService) {
         this.eventLoggingService = eventLoggingService;
     }
 
-    /// Logs a scheduled push of a Git repository.
+    /// Logs a push of a Git repository.
     ///
     /// @param gitRepoDoc The Git repository that was pushed.
+    /// @param scheduled  True if the scheduled job pushed it, false if a user did.
     /// @param commit     The ID of the commit that was pushed, or null if the
     ///                   push failed before a commit was pushed.
     /// @param e          Why the push failed, or null if it succeeded.
-    public void scheduledPush(final GitRepoDoc gitRepoDoc,
-                              @Nullable final String commit,
-                              @Nullable final Exception e) {
+    public void push(final GitRepoDoc gitRepoDoc,
+                     final boolean scheduled,
+                     @Nullable final String commit,
+                     @Nullable final Exception e) {
         try {
             final String url = removeUserInfo(gitRepoDoc.getUrl());
             final ExportEventAction.Builder<Void> action = ExportEventAction.builder()
@@ -109,8 +115,45 @@ public class GitRepoPushEventLog {
 
             eventLoggingService.log(
                     TYPE_ID,
-                    "Scheduled push of Git repo \"" + gitRepoDoc.getName() + "\" to " + url,
+                    (scheduled ? "Scheduled push" : "Push")
+                    + " of Git repo \"" + gitRepoDoc.getName() + "\" to " + url,
                     action.build());
+
+        } catch (final RuntimeException ex) {
+            LOGGER.error("Unable to create event!", ex);
+        }
+    }
+
+    /// Logs a pull of a Git repository from the UI.
+    ///
+    /// @param gitRepoDoc The Git repository that was pulled.
+    /// @param e          Why the pull failed, or null if it succeeded.
+    public void pull(final GitRepoDoc gitRepoDoc,
+                     @Nullable final Exception e) {
+        try {
+            final String url = removeUserInfo(gitRepoDoc.getUrl());
+            final ImportEventAction action = ImportEventAction.builder()
+                    .withSource(MultiObject.builder()
+                            .addResource(Resource.builder()
+                                    .withURL(url)
+                                    .build())
+                            .build())
+                    .withDestination(MultiObject.builder()
+                            .addObject(OtherObject.builder()
+                                    .withId(gitRepoDoc.getUuid())
+                                    .withType(gitRepoDoc.getType())
+                                    .withName(gitRepoDoc.getName())
+                                    .build())
+                            .build())
+                    .addData(EventLoggingUtil.createData("Branch", gitRepoDoc.getBranch()))
+                    .addData(EventLoggingUtil.createData("Path", gitRepoDoc.getPath()))
+                    .withOutcome(createOutcome(gitRepoDoc.getUrl(), e))
+                    .build();
+
+            eventLoggingService.log(
+                    PULL_TYPE_ID,
+                    "Pull of Git repo \"" + gitRepoDoc.getName() + "\" from " + url,
+                    action);
 
         } catch (final RuntimeException ex) {
             LOGGER.error("Unable to create event!", ex);

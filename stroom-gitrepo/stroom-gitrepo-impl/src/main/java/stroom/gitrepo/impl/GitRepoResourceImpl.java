@@ -67,6 +67,7 @@ class GitRepoResourceImpl implements GitRepoResource {
     private final Provider<GitRepoStore> gitRepoStoreProvider;
     private final Provider<DocumentResourceHelper> documentResourceHelperProvider;
     private final Provider<GitRepoStorageService> gitRepoStorageServiceProvider;
+    private final Provider<GitRepoEventLog> gitRepoEventLogProvider;
 
     /**
      * Injected constructor.
@@ -74,10 +75,12 @@ class GitRepoResourceImpl implements GitRepoResource {
     @Inject
     GitRepoResourceImpl(final Provider<GitRepoStore> gitRepoStoreProvider,
                         final Provider<DocumentResourceHelper> documentResourceHelperProvider,
-                        final Provider<GitRepoStorageService> gitRepoStorageServiceProvider) {
+                        final Provider<GitRepoStorageService> gitRepoStorageServiceProvider,
+                        final Provider<GitRepoEventLog> gitRepoEventLogProvider) {
         this.gitRepoStoreProvider = gitRepoStoreProvider;
         this.documentResourceHelperProvider = documentResourceHelperProvider;
         this.gitRepoStorageServiceProvider = gitRepoStorageServiceProvider;
+        this.gitRepoEventLogProvider = gitRepoEventLogProvider;
     }
 
     @Override
@@ -101,6 +104,9 @@ class GitRepoResourceImpl implements GitRepoResource {
      * @return a GitRepoResponse with all the messages about
      * whether it worked.
      */
+    // GitRepoStorageService logs the push, as the response hides any failure
+    // from automatic logging
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public GitRepoResponse pushToGit(final GitRepoPushDto gitRepoPushDto) {
         Objects.requireNonNull(gitRepoPushDto);
@@ -130,6 +136,8 @@ class GitRepoResourceImpl implements GitRepoResource {
      * @return a GitRepoRespose with all the messages about
      * whether it worked.
      */
+    // Logged here, as the response hides any failure from automatic logging
+    @AutoLogged(OperationType.MANUALLY_LOGGED)
     @Override
     public GitRepoResponse pullFromGit(final GitRepoDoc gitRepoDoc) {
         Objects.requireNonNull(gitRepoDoc);
@@ -138,8 +146,10 @@ class GitRepoResourceImpl implements GitRepoResource {
             LOGGER.info("Pulling from Git repo: {}", gitRepoDoc.getUrl());
             final List<Message> messages = gitRepoStorageServiceProvider.get()
                     .importDoc(gitRepoDoc, false);
+            gitRepoEventLogProvider.get().pull(gitRepoDoc, null);
             response = this.createResponse("Success: ", messages);
         } catch (final Exception e) {
+            gitRepoEventLogProvider.get().pull(gitRepoDoc, e);
             response = new GitRepoResponse(false, e.getMessage());
         }
         return response;

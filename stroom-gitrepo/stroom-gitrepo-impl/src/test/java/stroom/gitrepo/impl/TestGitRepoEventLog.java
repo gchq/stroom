@@ -22,6 +22,7 @@ import stroom.gitrepo.shared.GitRepoDoc;
 import event.logging.Data;
 import event.logging.EventAction;
 import event.logging.ExportEventAction;
+import event.logging.ImportEventAction;
 import event.logging.OtherObject;
 import event.logging.Outcome;
 import event.logging.Resource;
@@ -45,9 +46,9 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
-/// Tests the audit event for a scheduled Git push (gh-6200).
+/// Tests the audit events for Git pushes and pulls (gh-6200).
 @ExtendWith(MockitoExtension.class)
-class TestGitRepoPushEventLog {
+class TestGitRepoEventLog {
 
     private static final GitRepoDoc GIT_REPO_DOC = GitRepoDoc.builder()
             .uuid("repo-uuid")
@@ -64,7 +65,7 @@ class TestGitRepoPushEventLog {
     /// its password, the branch, the path and the commit.
     @Test
     void testSuccessfulPush() {
-        new GitRepoPushEventLog(eventLoggingService).scheduledPush(GIT_REPO_DOC, "abc123", null);
+        new GitRepoEventLog(eventLoggingService).push(GIT_REPO_DOC, true, "abc123", null);
 
         final ExportEventAction action = captureAction(
                 "Scheduled push of Git repo \"My repo\" to https://git.example.com/content.git");
@@ -91,8 +92,8 @@ class TestGitRepoPushEventLog {
     /// A failed push gives a failure event with the error message and no commit.
     @Test
     void testFailedPush() {
-        new GitRepoPushEventLog(eventLoggingService)
-                .scheduledPush(GIT_REPO_DOC, null, new RuntimeException("Remote refused"));
+        new GitRepoEventLog(eventLoggingService)
+                .push(GIT_REPO_DOC, true, null, new RuntimeException("Remote refused"));
 
         final ExportEventAction action = captureAction(
                 "Scheduled push of Git repo \"My repo\" to https://git.example.com/content.git");
@@ -102,6 +103,51 @@ class TestGitRepoPushEventLog {
         assertThat(action.getOutcome().getDescription()).isEqualTo("Remote refused");
     }
 
+    /// A push from the UI is described as a push, not a scheduled one.
+    @Test
+    void testPushFromUi() {
+        new GitRepoEventLog(eventLoggingService).push(GIT_REPO_DOC, false, "abc123", null);
+
+        final ExportEventAction action = captureAction(
+                "Push of Git repo \"My repo\" to https://git.example.com/content.git");
+
+        assertThat(action.getOutcome()).isNull();
+    }
+
+    /// A pull gives an import event from the URL, without its password, to the
+    /// repo, keeping the type it had when it was logged automatically.
+    @Test
+    void testSuccessfulPull() {
+        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, null);
+
+        final ImportEventAction action = capturePullAction();
+
+        assertThat(action.getSource().getObjects())
+                .singleElement()
+                .isInstanceOfSatisfying(Resource.class, resource ->
+                        assertThat(resource.getURL()).isEqualTo("https://git.example.com/content.git"));
+        assertThat(action.getDestination().getObjects())
+                .singleElement()
+                .isInstanceOfSatisfying(OtherObject.class, object -> {
+                    assertThat(object.getId()).isEqualTo("repo-uuid");
+                    assertThat(object.getName()).isEqualTo("My repo");
+                });
+        assertThat(action.getOutcome()).isNull();
+    }
+
+    /// A failed pull gives a failure event, without credentials in the error.
+    @Test
+    void testFailedPull() {
+        new GitRepoEventLog(eventLoggingService).pull(GIT_REPO_DOC, new RuntimeException(
+                "https://someone:secret@git.example.com/content.git: not authorized"));
+
+        final ImportEventAction action = capturePullAction();
+
+        assertThat(action.getOutcome().isSuccess()).isFalse();
+        assertThat(action.getOutcome().getDescription())
+                .isEqualTo("https://git.example.com/content.git: not authorized");
+    }
+
     /// An error logging the event must not stop the push job.
     @Test
     void testLoggingErrorIsNotThrown() {
@@ -109,8 +155,8 @@ class TestGitRepoPushEventLog {
                 .when(eventLoggingService)
                 .log(anyString(), anyString(), any(EventAction.class));
 
-        final GitRepoPushEventLog gitRepoPushEventLog = new GitRepoPushEventLog(eventLoggingService);
-        assertThatCode(() -> gitRepoPushEventLog.scheduledPush(GIT_REPO_DOC, "abc123", null))
+        final GitRepoEventLog gitRepoEventLog = new GitRepoEventLog(eventLoggingService);
+        assertThatCode(() -> gitRepoEventLog.push(GIT_REPO_DOC, true, "abc123", null))
                 .doesNotThrowAnyException();
     }
 
@@ -125,7 +171,7 @@ class TestGitRepoPushEventLog {
             "https://user@host/repo.git|https://host/repo.git",
             "https://user:p@ss@host/repo.git|https://host/repo.git",
             "https://user:p%40ss@host/repo.git|https://host/repo.git",
-            "https://user:a/b@host/repo.git|" + GitRepoPushEventLog.UNREADABLE_URL,
+            "https://user:a/b@host/repo.git|" + GitRepoEventLog.UNREADABLE_URL,
             "https://host/repo.git|https://host/repo.git",
             "https://host/path/with@sign.git|https://host/path/with@sign.git",
             "ssh://git@host:22/repo.git|ssh://host:22/repo.git",
@@ -134,7 +180,7 @@ class TestGitRepoPushEventLog {
             "|"
     }, delimiter = '|')
     void testRemoveUserInfo(final String url, final String expected) {
-        assertThat(GitRepoPushEventLog.removeUserInfo(url))
+        assertThat(GitRepoEventLog.removeUserInfo(url))
                 .isEqualTo(expected == null ? "" : expected)
                 .doesNotContain("pass")
                 .doesNotContain("p@ss")
@@ -159,7 +205,7 @@ class TestGitRepoPushEventLog {
             // A URL JGit can't parse is quoted whole
             "https://bob:a/bcdef@host/repo.git"
             + "|Invalid remote: https://bob:a/bcdef@host/repo.git"
-            + "|Invalid remote: " + GitRepoPushEventLog.UNREADABLE_URL,
+            + "|Invalid remote: " + GitRepoEventLog.UNREADABLE_URL,
             // The password on its own, and a password holding an '@'
             "https://bob:p@sswd@host/repo.git"
             + "|Failed for p@sswd at https://bob:p@sswd@host/repo.git now"
@@ -170,7 +216,7 @@ class TestGitRepoPushEventLog {
             + "|Redirected to https://mirror/repo.git"
     }, delimiter = '|')
     void testRemoveCredentials(final String url, final String message, final String expected) {
-        assertThat(GitRepoPushEventLog.removeCredentials(message, url))
+        assertThat(GitRepoEventLog.removeCredentials(message, url))
                 .isEqualTo(expected);
     }
 
@@ -178,29 +224,39 @@ class TestGitRepoPushEventLog {
     /// the event, so a long list of export messages can't fill the audit log.
     @Test
     void testFailureDescriptionIsShortened() {
-        final String longLine = "x".repeat(GitRepoPushEventLog.MAX_DESCRIPTION_LENGTH + 500);
-        final Outcome firstParagraph = GitRepoPushEventLog.createOutcome(null,
+        final String longLine = "x".repeat(GitRepoEventLog.MAX_DESCRIPTION_LENGTH + 500);
+        final Outcome firstParagraph = GitRepoEventLog.createOutcome(null,
                 new IOException("Error pushing to Git\n    Rejected\n\nAdditional information:\n    Exported 'a'"));
-        final Outcome capped = GitRepoPushEventLog.createOutcome(null, new IOException(longLine));
-        final Outcome noMessage = GitRepoPushEventLog.createOutcome(null, new IOException());
+        final Outcome capped = GitRepoEventLog.createOutcome(null, new IOException(longLine));
+        final Outcome noMessage = GitRepoEventLog.createOutcome(null, new IOException());
 
         assertThat(firstParagraph.isSuccess()).isFalse();
         assertThat(firstParagraph.getDescription()).isEqualTo("Error pushing to Git\n    Rejected");
         assertThat(capped.getDescription())
-                .hasSize(GitRepoPushEventLog.MAX_DESCRIPTION_LENGTH + 3)
+                .hasSize(GitRepoEventLog.MAX_DESCRIPTION_LENGTH + 3)
                 .endsWith("...");
         assertThat(noMessage.getDescription()).isEqualTo("IOException");
-        assertThat(GitRepoPushEventLog.createOutcome(null, null)).isNull();
+        assertThat(GitRepoEventLog.createOutcome(null, null)).isNull();
     }
 
     private ExportEventAction captureAction(final String expectedDescription) {
         final ArgumentCaptor<EventAction> actionCaptor = ArgumentCaptor.forClass(EventAction.class);
         verify(eventLoggingService).log(
-                eq(GitRepoPushEventLog.TYPE_ID),
+                eq(GitRepoEventLog.TYPE_ID),
                 eq(expectedDescription),
                 actionCaptor.capture());
         assertThat(actionCaptor.getValue()).isInstanceOf(ExportEventAction.class);
         return (ExportEventAction) actionCaptor.getValue();
+    }
+
+    private ImportEventAction capturePullAction() {
+        final ArgumentCaptor<EventAction> actionCaptor = ArgumentCaptor.forClass(EventAction.class);
+        verify(eventLoggingService).log(
+                eq(GitRepoEventLog.PULL_TYPE_ID),
+                eq("Pull of Git repo \"My repo\" from https://git.example.com/content.git"),
+                actionCaptor.capture());
+        assertThat(actionCaptor.getValue()).isInstanceOf(ImportEventAction.class);
+        return (ImportEventAction) actionCaptor.getValue();
     }
 
     private static Map<String, String> dataByName(final ExportEventAction action) {

@@ -128,8 +128,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
     private final HttpConfigResolver httpConfigResolver;
     private final HttpClientProviderCache httpClientProviderCache;
 
-    // Logs an audit event for each scheduled push
-    private final GitRepoPushEventLog gitRepoPushEventLog;
+    // Logs an audit event for each push
+    private final GitRepoEventLog gitRepoEventLog;
 
     /**
      * System temporary directory for SSH home and SSH directories. Not used.
@@ -194,7 +194,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                                      final StoredSecrets storedSecrets,
                                      final HttpConfigResolver httpConfigResolver,
                                      final HttpClientProviderCache httpClientProviderCache,
-                                     final GitRepoPushEventLog gitRepoPushEventLog) {
+                                     final GitRepoEventLog gitRepoEventLog) {
         this.explorerService = explorerService;
         this.explorerNodeService = explorerNodeService;
         this.importExportSerializer = importExportSerializer;
@@ -204,7 +204,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         this.storedSecrets = storedSecrets;
         this.httpConfigResolver = httpConfigResolver;
         this.httpClientProviderCache = httpClientProviderCache;
-        this.gitRepoPushEventLog = gitRepoPushEventLog;
+        this.gitRepoEventLog = gitRepoEventLog;
     }
 
     /**
@@ -232,9 +232,8 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
         try {
             return exportDocToGit(gitRepoDoc, commitMessage, calledFromUi, pushedCommit);
         } catch (final IOException | RuntimeException e) {
-            // A push from the UI is logged by the REST resource
-            if (!calledFromUi && pushedCommit.get() == null) {
-                gitRepoPushEventLog.scheduledPush(gitRepoDoc, null, e);
+            if (pushedCommit.get() == null) {
+                gitRepoEventLog.push(gitRepoDoc, !calledFromUi, null, e);
             }
             throw e;
         }
@@ -287,7 +286,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
 
     /// Exports the Git repository's content to a local clone, then commits
     /// and pushes any changes to the remote. Logs an audit event for a
-    /// scheduled push that pushes a commit.
+    /// push that pushes a commit.
     ///
     /// @param gitRepoDoc          The Git repository to push.
     /// @param commitMessage       The Git commit message.
@@ -356,10 +355,7 @@ public class GitRepoStorageServiceImpl implements GitRepoStorageService {
                     addMessage(messages, Severity.INFO, "Pushed to Git");
                     pushedCommit.set(gitCommit.getName());
 
-                    // A push from the UI is logged by the REST resource
-                    if (!calledFromUi) {
-                        gitRepoPushEventLog.scheduledPush(gitRepoDoc, gitCommit.getName(), null);
-                    }
+                    gitRepoEventLog.push(gitRepoDoc, !calledFromUi, gitCommit.getName(), null);
 
                     // Store the commit version
                     gitRepoDao.storeHash(gitRepoDoc.getUuid(), gitCommit.getName());
