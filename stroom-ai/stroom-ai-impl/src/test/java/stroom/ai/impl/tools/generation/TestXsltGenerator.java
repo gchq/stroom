@@ -16,11 +16,14 @@
 
 package stroom.ai.impl.tools.generation;
 
+import com.sun.management.ThreadMXBean;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XPathCompiler;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1288,6 +1291,51 @@ class TestXsltGenerator extends XsltRuns {
                 "dictionaries", "items");
         assertThat(map.get("items")).isEqualTo("items");
         assertThat(generate(mapping()).toMap()).doesNotContainKey("items");
+    }
+
+    @Test
+    @Timeout(120)
+    void findingDataRunsInAWideEventTypeTakesLittleMemory() {
+        // Seen on a preprod node (2026-12-09): an Azure Log Analytics translation, ~30 event types of 1,000-1,250
+        // Data each, ran a 6 GiB heap out of memory in chooseDataRuns, which copied every run of every rule's Data
+        // (cubic in the Data a rule writes). One rule of 600 Data stays within a test's heap, and the memory the
+        // run search takes over the inline layout (which has none) shows it.
+        final TranslationMapping modes = wideMapping(600, Map.of());
+        final TranslationMapping inline = wideMapping(600, Map.of("layout", "inline"));
+        assertThat(generate(inline).ok()).isTrue();
+        final long inlineBytes = allocatedBy(() -> generate(inline));
+        final long modesBytes = allocatedBy(() -> generate(modes));
+        assertThat(modesBytes - inlineBytes)
+                .as("bytes the data run search allocated, over the inline layout's %s", inlineBytes)
+                .isLessThan(100L * 1024 * 1024);
+    }
+
+    // One Alert rule writing many Data entries, each its own field.
+    private static TranslationMapping wideMapping(final int dataCount, final Map<String, Object> style) {
+        final List<Object> fields = new ArrayList<>();
+        fields.add(Map.of("path", "EventDetail/TypeId", "value", "Wide"));
+        fields.add(Map.of("path", "EventDetail/Alert/Type", "value", "Other"));
+        for (int i = 0; i < dataCount; i++) {
+            final String name = "Column" + i;
+            fields.add(Map.of("path", "EventDetail/Alert/Data", "data_name", name, "field", name));
+        }
+        final Map<String, Object> mapping = new LinkedHashMap<>();
+        mapping.put("input", "data_splitter");
+        mapping.put("unmatched", "skip");
+        mapping.put("common", BASE);
+        mapping.put("events", List.of(rule("wide", List.of(equalsCondition("action", "wide")), fields)));
+        if (!style.isEmpty()) {
+            mapping.put("style", style);
+        }
+        return TranslationMapping.fromJson(mapping);
+    }
+
+    // The bytes this thread allocated running it.
+    private static long allocatedBy(final Runnable runnable) {
+        final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        final long before = threads.getCurrentThreadAllocatedBytes();
+        runnable.run();
+        return threads.getCurrentThreadAllocatedBytes() - before;
     }
 
     // The epoch time's milliseconds as the generated XSLT works them out (Stroom's format-date, absent here, left out).
