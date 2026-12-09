@@ -30,6 +30,7 @@ import stroom.ai.shared.AskStroomAiRequest;
 import stroom.docref.DocRef;
 import stroom.util.json.JsonUtil;
 
+import com.sun.management.ThreadMXBean;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
@@ -41,8 +42,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
 
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -939,6 +942,46 @@ class TestContextAssembler {
 
     private static AiChatMessage message(final int id, final AiMessageType type, final Object record) {
         return new AiChatMessage(id, 1, 0L, type, null, JsonUtil.writeValueAsString(record, false), 1, null);
+    }
+
+    @Test
+    void estimatingUsageWhileARunWorksTakesLittleMemory() {
+        // Seen on a preprod node (2026-12-09): the chat's poll, every second while a run works, estimated the usage
+        // from every message of the chat, reading every tool result of the answered questions in full to write
+        // their one-line records, and the node ran out of memory. Ten answered questions of ten 200 KB results each.
+        final List<AiChatMessage> history = new ArrayList<>();
+        final String text = "x".repeat(200 * 1024);
+        int id = 1;
+        for (int turn = 1; turn <= 11; turn++) {
+            history.add(new AiChatMessage(id++, 1, turn * 1_000L, AiMessageType.USER_MESSAGE, null, "q", turn, 1));
+            for (int call = 0; call < 10 && turn <= 10; call++) {
+                final String callId = "c" + turn + "_" + call;
+                history.add(new AiChatMessage(id++, 1, turn * 1_000L, AiMessageType.TOOL_CALL, null,
+                        JsonUtil.writeValueAsString(new ToolCallRecord(callId, "fetch_events", "{}", null), false),
+                        turn, 10));
+                history.add(new AiChatMessage(id++, 1, turn * 1_000L, AiMessageType.TOOL_RESULT, null,
+                        JsonUtil.writeValueAsString(new ToolResultRecord(callId, "fetch_events", false, text, null,
+                                text.length(), 1, null), false), turn, text.length() / 4));
+            }
+            if (turn <= 10) {
+                history.add(new AiChatMessage(id++, 1, turn * 1_000L, AiMessageType.AI_RESPONSE, null, "a", turn, 1));
+            }
+        }
+        final stroom.ai.api.AiService aiService = Mockito.mock(stroom.ai.api.AiService.class);
+        final ContextUsageTracker tracker = Mockito.mock(ContextUsageTracker.class);
+        Mockito.when(aiService.getMessages(1)).thenReturn(history);
+        Mockito.when(tracker.getCorrection(1)).thenReturn(java.util.Optional.empty());
+        Mockito.when(tracker.getLastCall(1)).thenReturn(java.util.Optional.empty());
+        final ContextAssembler assembler = new ContextAssembler(() -> null, AiConfig::new, null, aiService,
+                Mockito.mock(AiDao.class), Mockito.mock(AiWorkspaceDao.class), tracker, null, null);
+        assembler.estimateUsage(1);
+
+        final ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        final long before = threads.getCurrentThreadAllocatedBytes();
+        assembler.estimateUsage(1);
+        assertThat(threads.getCurrentThreadAllocatedBytes() - before)
+                .as("bytes one estimate allocated")
+                .isLessThan(8L * 1024 * 1024);
     }
 
     @Test
