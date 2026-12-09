@@ -66,6 +66,7 @@ import jakarta.inject.Provider;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -321,6 +322,9 @@ class McpAgentChat {
         offerTools(run, messages);
         if (run.tools.isEmpty()) {
             LOGGER.debug(() -> "chat: no tools available for chatId=" + chatId + ", making a plain call");
+            // Calls waiting for the user's approval can't be made without tools: the rest of the turn is given
+            // without them.
+            run.conversation.addAll(TurnSteps.of(latestTurn(chatId), false).fromFirstWaiting(Map.of()));
             return plainCall(run);
         }
 
@@ -902,7 +906,9 @@ class McpAgentChat {
 
     /**
      * Finishes the tool calls of the current turn that were waiting for the user's approval when the run last
-     * stopped: those allowed are run, and the model is told about the rest.
+     * stopped: those allowed are run, and the model is told about the rest. The turn from the first step they were
+     * made in is then given (see {@link TurnSteps}), each step as the model made it, with its calls that had
+     * already run, as the turn given from the store stops before that step ({@link ContextAssembler#currentTurn}).
      */
     private void resumePending(final int chatId,
                                final List<ChatMessage> conversation,
@@ -912,28 +918,22 @@ class McpAgentChat {
                                final int workingMessageId,
                                final TaskContext taskContext,
                                final StringBuilder debugLog) {
-        // The latest question onwards: the calls to finish are of its turn.
-        final List<AiChatMessage> history = aiDao.getLatestQuestionOnwards(chatId);
-        int question = history.size() - 1;
-        while (question >= 0 && history.get(question).getMessageType() != AiMessageType.USER_MESSAGE) {
-            question--;
-        }
-        if (question < 0) {
+        // The calls to finish are of the latest question's turn.
+        final List<AiChatMessage> turn = latestTurn(chatId);
+        final TurnSteps steps = TurnSteps.of(turn, false);
+        final List<TurnSteps.Call> waiting = steps.waiting();
+        if (waiting.isEmpty()) {
             return;
         }
-        final List<AiChatMessage> turn = history.subList(question + 1, history.size());
         // The user's tool policies, and the chat's mode, may have changed since the calls were made.
         final ToolGrants grants = currentToolGrants.forCurrentUser();
         final boolean readOnlyMode = Objects.requireNonNullElse(aiDao.getAgentMode(chatId), AiAgentMode.AGENT)
                 .isReadOnly();
-        final Set<String> answered = new HashSet<>();
         // Calls that asked the user questions and stopped the run to wait for the answers (ask_user).
         final Set<String> askedTheUser = new HashSet<>();
         ToolApprovalRequest approval = null;
         for (final AiChatMessage message : turn) {
-            if (message.getMessageType() == AiMessageType.TOOL_RESULT) {
-                NullSafe.consume(read(message, ToolResultRecord.class), result -> answered.add(result.callId()));
-            } else if (message.getMessageType() == AiMessageType.ELICITATION) {
+            if (message.getMessageType() == AiMessageType.ELICITATION) {
                 // A call may ask several forms, each with an id of its own made from the call's.
                 NullSafe.consume(read(message, ElicitationRecord.class), record ->
                         NullSafe.consume(record.callId(), id -> askedTheUser.add(UserQuestions.toolCallId(id))));
@@ -945,57 +945,61 @@ class McpAgentChat {
             }
         }
         int callNo = 0;
-        for (final AiChatMessage message : turn) {
-            if (message.getMessageType() != AiMessageType.TOOL_CALL) {
-                continue;
-            }
-            final ToolCallRecord call = read(message, ToolCallRecord.class);
-            if (call == null || answered.contains(call.callId())) {
-                continue;
-            }
-            final ToolExecutionRequest request = ToolExecutionRequest.builder()
-                    .id(call.callId())
-                    .name(call.tool())
-                    .arguments(call.arguments())
-                    .build();
-            conversation.add(AiMessage.from(List.of(request)));
+        final Map<String, String> results = new HashMap<>();
+        for (final TurnSteps.Call call : waiting) {
+            final ToolCallRecord record = call.record();
+            final ToolExecutionRequest request = call.request();
             final PendingCall decided = approval == null
                     ? null
                     : approval.calls().stream()
-                            .filter(pendingCall -> call.callId().equals(pendingCall.callId()))
+                            .filter(pendingCall -> record.callId().equals(pendingCall.callId()))
                             .findFirst()
                             .orElse(null);
             final boolean unattended = consentGate.isUserAway(ToolSession.chat(chatId));
             final String result;
             final String notAllowed = notAllowed(chatId, readOnlyMode, grants, toolset, request, unattended);
-            // A call that asked the user questions is made again, and given their answer (or stops the run again if
-            // they still haven't answered).
+            // A call that asked the user questions is made again, and given their answer (or stops the run
+            // again if they still haven't answered).
             if (notAllowed != null) {
                 result = notAllowed;
-            } else if (askedTheUser.contains(call.callId())
+            } else if (askedTheUser.contains(record.callId())
                 || (decided != null && decided.decision() == Decision.ALLOWED)) {
-                LOGGER.debug(() -> "Running tool '" + call.tool() + "' as the user has answered, in chatId="
+                LOGGER.debug(() -> "Running tool '" + record.tool() + "' as the user has answered, in chatId="
                                    + chatId);
                 // Said on the working line as when the call was made, with what it gets to as it runs.
-                final String progress = toolCallProgressMessage(call.rationale(), request);
+                final String progress = toolCallProgressMessage(record.rationale(), request);
                 taskContext.info(() -> progress);
                 aiService.updateMessageText(workingMessageId, progress + "…");
                 final int thisCallNo = ++callNo;
                 result = runShowingProgress(toolset, request, workingMessageId, progress, () ->
-                        runAndRecord(chatId, message, request, tools, toolset, toolGroups, debugLog, thisCallNo,
-                                unattended));
+                        runAndRecord(chatId, call.message(), request, tools, toolset, toolGroups, debugLog,
+                                thisCallNo, unattended));
             } else if (decided != null && decided.decision() == Decision.DENIED) {
                 result = recordNotRun(chatId, request, "Not run: the user did not allow this call"
                                                        + (NullSafe.isNonBlankString(decided.note())
                         ? ". They said: " + decided.note()
                         : "."), unattended, "Denied by the user");
             } else {
-                result = recordNotRun(chatId, request, "Not run: it was not approved in time, or the run stopped "
-                                                       + "before it ran. Check the current state before trying it "
-                                                       + "again.", unattended, "Not approved");
+                result = recordNotRun(chatId, request, "Not run: it was not approved in time, or the run "
+                                                       + "stopped before it ran. Check the current state "
+                                                       + "before trying it again.", unattended,
+                        "Not approved");
             }
-            conversation.add(ToolExecutionResultMessage.from(request, result));
+            results.put(record.callId(), result);
         }
+        conversation.addAll(steps.fromFirstWaiting(results));
+    }
+
+    // The messages of the latest question's turn, after the question, or none if there is no question.
+    private List<AiChatMessage> latestTurn(final int chatId) {
+        final List<AiChatMessage> history = aiDao.getLatestQuestionOnwards(chatId);
+        int question = history.size() - 1;
+        while (question >= 0 && history.get(question).getMessageType() != AiMessageType.USER_MESSAGE) {
+            question--;
+        }
+        return question < 0
+                ? List.of()
+                : history.subList(question + 1, history.size());
     }
 
     private PendingCall pendingCall(final ToolExecutionRequest toolRequest,

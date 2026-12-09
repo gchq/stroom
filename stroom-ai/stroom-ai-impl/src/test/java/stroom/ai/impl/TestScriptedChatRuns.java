@@ -47,8 +47,10 @@ import stroom.task.api.TaskContext;
 import stroom.util.json.JsonUtil;
 
 import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
@@ -480,6 +482,75 @@ class TestScriptedChatRuns {
         assertMatchesReference("mcp-form-too-long",
                 "A form from an MCP server that Stroom can't show (its message is too long) is not shown: the user "
                 + "is warned, and the server is given an error rather than told the user declined.");
+    }
+
+    @Test
+    void aTurnCarriedOnAfterAFormIsGivenAsTheModelMadeIt() {
+        // Seen with a model server that keeps what it has read (llama.cpp): after each form the steps were given in
+        // a different shape from the one the model had made them in, so the server read the whole turn again.
+        final McpToolset toolset = mcpServer("stroom", trusted("stroom"), List.of(tool("search", READ_ONLY)),
+                request -> textResult("Found " + request.arguments().get("query") + ".", false));
+        ask("Which feeds had errors, and from where?");
+        final ScriptedChatModel.Reply lastStep = ScriptedChatModel.toolCalls("Checking with you first.",
+                ScriptedChatModel.call("call-6", "search", "{\"query\":\"sources\"}"),
+                ScriptedChatModel.call("call-7", "ask_user", "{\"questions\":[{\"question\":\"Which environment?\","
+                                                             + "\"options\":[\"Production\",\"Test\"]}]}"));
+        run(new ScriptedChatModel(
+                // Steps that say nothing, one call each, then one with two calls, then one that says something.
+                ScriptedChatModel.toolCalls(null, ScriptedChatModel.call("call-1", "search", "{\"query\":\"a\"}")),
+                ScriptedChatModel.toolCalls(null, ScriptedChatModel.call("call-2", "search", "{\"query\":\"b\"}")),
+                ScriptedChatModel.toolCalls(null,
+                        ScriptedChatModel.call("call-3", "search", "{\"query\":\"c\"}"),
+                        ScriptedChatModel.call("call-4", "search", "{\"query\":\"d\"}")),
+                ScriptedChatModel.toolCalls("Now the errors.",
+                        ScriptedChatModel.call("call-5", "search", "{\"query\":\"errors\"}")),
+                // A step whose first call is answered and whose second stops the run for a form.
+                lastStep), toolset);
+        final int firstRunRequests = requests.size();
+        answerForm("ACCEPT", Map.of("q1", "Production"));
+        run(new ScriptedChatModel(ScriptedChatModel.answer("FEED-7 had errors, in Production.")), toolset);
+
+        assertCarriedOnAsMade(firstRunRequests, lastStep, "call-6", "call-7");
+    }
+
+    @Test
+    void aTurnCarriedOnAfterApprovalIsGivenAsTheModelMadeIt() {
+        final McpToolset toolset = mcpServer("other", null, List.of(tool("create_feed", null)),
+                request -> textResult("Feed ACME created.", false));
+        final McpAgentChat chat = agentChat(withStandIns());
+        ask("Create the ACME feed.");
+        final ScriptedChatModel.Reply lastStep = ScriptedChatModel.toolCalls(null,
+                ScriptedChatModel.call("call-2", TRUSTED_TOOL, "{}"),
+                ScriptedChatModel.call("call-3", "create_feed", "{\"name\":\"ACME\"}"));
+        run(new ScriptedChatModel(
+                ScriptedChatModel.toolCalls(null, ScriptedChatModel.call("call-1", TRUSTED_TOOL, "{}")),
+                // A step whose first call runs and whose second waits for the user's approval.
+                lastStep), toolset, chat);
+        final int firstRunRequests = requests.size();
+        answerToolApproval(true, null);
+        run(new ScriptedChatModel(ScriptedChatModel.answer("The ACME feed is created.")), toolset, chat);
+
+        assertCarriedOnAsMade(firstRunRequests, lastStep, "call-2", "call-3");
+    }
+
+    // The request that carries on is the last one before the run stopped, then the step the model made as it made
+    // it (all its calls in one message, with what it said), then the step's results in the order of its calls.
+    private void assertCarriedOnAsMade(final int firstRunRequests,
+                                       final ScriptedChatModel.Reply lastStep,
+                                       final String... lastStepCallIds) {
+        final List<ChatMessage> live = requests.get(firstRunRequests - 1).messages();
+        final List<ChatMessage> carriedOn = requests.get(firstRunRequests).messages();
+        final AiMessage lastStepMessage = AiMessage.builder()
+                .text(lastStep.text())
+                .toolExecutionRequests(lastStep.calls())
+                .build();
+
+        assertThat(carriedOn).hasSize(live.size() + 1 + lastStepCallIds.length);
+        assertThat(carriedOn.subList(0, live.size())).containsExactlyElementsOf(live);
+        assertThat(carriedOn.get(live.size())).isEqualTo(lastStepMessage);
+        assertThat(carriedOn.subList(live.size() + 1, carriedOn.size()))
+                .extracting(message -> ((ToolExecutionResultMessage) message).id())
+                .containsExactly(lastStepCallIds);
     }
 
     // The user asks a question, as the chat stores it.

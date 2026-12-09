@@ -123,6 +123,9 @@ class TestStoredChatCompatibility {
                                   + ChatTranscripts.messages(withoutSystemPrompt(messages)) + "\n"
                                   + "== The current turn, rebuilt to carry on (ContextAssembler.currentTurn) ==\n"
                                   + ChatTranscripts.messages(ContextAssembler.currentTurn(history)) + "\n"
+                                  + "== The rest of the turn, once its waiting calls are finished "
+                                  + "(TurnSteps.fromFirstWaiting) ==\n"
+                                  + ChatTranscripts.messages(restOfTurn()) + "\n"
                                   + "== The digest of each turn (TurnDigests.digests: stored, or built) ==\n"
                                   + digests();
         GoldenFiles.assertMatches(REFERENCE_DIR + "model-context.txt", transcript);
@@ -203,6 +206,21 @@ class TestStoredChatCompatibility {
             readings.add("Exported as:\n" + AiActivityExport.body(message));
         }
         return readings;
+    }
+
+    // As a run carrying on gives the rest of the current turn, from the first step with a call waiting for the user,
+    // once it has finished those calls (here each given a stand-in result).
+    private List<ChatMessage> restOfTurn() {
+        final int question = history.reversed().stream()
+                .filter(message -> message.getMessageType() == AiMessageType.USER_MESSAGE)
+                .findFirst()
+                .map(history::indexOf)
+                .orElseThrow();
+        final TurnSteps steps = TurnSteps.of(history.subList(question + 1, history.size()), false);
+        final Map<String, String> results = steps.waiting().stream()
+                .collect(Collectors.toMap(call -> call.record().callId(),
+                        call -> "(The result of " + call.record().callId() + ", once finished.)"));
+        return steps.fromFirstWaiting(results);
     }
 
     // The system prompt has its own reference file, and nothing in it comes from the chat's rows.

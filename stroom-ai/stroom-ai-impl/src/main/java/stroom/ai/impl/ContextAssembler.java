@@ -41,11 +41,9 @@ import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.shared.NullSafe;
 
-import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
-import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -651,9 +649,9 @@ public class ContextAssembler {
                                                          + SkillInvocations.expand(PastedLists.abbreviate(
                                     msg.getMessage(), pastedInThis))));
                             // In a later turn, so its steering messages' pasted lists are given as notes.
-                            messages.addAll(turnSteps(history.stream()
+                            messages.addAll(TurnSteps.of(history.stream()
                                     .filter(message -> message.getTurnId() == unfinishedTurnId)
-                                    .toList(), true));
+                                    .toList(), true).answeredOnly());
                             continue;
                         }
                         // Say which tools were used for the answer, so the model knows what it has already
@@ -695,10 +693,12 @@ public class ContextAssembler {
 
     /**
      * @param history All the messages in the chat, in order.
-     * @return What has happened so far in answering the latest question: the tool calls that have results, and
-     * anything the user added, in order. Calls made together, with what the model said as it made them, are given
-     * as one step, as the model made them, so it can carry on where it was. Calls without results (waiting for
-     * approval) are left to the agent loop.
+     * @return What has happened so far in answering the latest question: the model's steps, and anything the user
+     * added, in order. Each step is given as the model made it (see {@link TurnSteps}): what it said with all the
+     * calls of one response, then their results, so it carries on where it was, and a model server that keeps what
+     * it has read reads only what is new. A step with a call waiting for the user (e.g. for their approval or a
+     * form's answers), and all that follows it, are left to the agent loop, which gives them once it has finished
+     * the waiting calls.
      */
     static List<ChatMessage> currentTurn(final List<AiChatMessage> history) {
         int question = history.size() - 1;
@@ -708,7 +708,7 @@ public class ContextAssembler {
         if (question < 0) {
             return new ArrayList<>();
         }
-        return turnSteps(history.subList(question + 1, history.size()), false);
+        return TurnSteps.of(history.subList(question + 1, history.size()), false).beforeFirstWaiting();
     }
 
     /// @param history    All the messages in the chat, in order, ending with the question being answered.
@@ -743,70 +743,6 @@ public class ContextAssembler {
         return atStepLimit || announced
                 ? turnId
                 : 0;
-    }
-
-    /// @param turn      The messages of a turn, in order.
-    /// @param laterTurn True if the turn is an earlier one being carried on, whose steering messages' pasted lists
-    ///                  are given as notes of where they were saved ([PastedLists#abbreviate]); false for the turn
-    ///                  being answered, whose are given in full.
-    /// @return The turn's tool calls that have results, and anything the user added, in order, for the model.
-    /// Calls made together, with what the model said as it made them, are given as one step.
-    private static List<ChatMessage> turnSteps(final List<AiChatMessage> turn, final boolean laterTurn) {
-        // Where the lists pasted in the next steering message were saved.
-        final List<String> pastedPaths = new ArrayList<>();
-        final List<ChatMessage> messages = new ArrayList<>();
-        final Map<String, ToolResultRecord> results = new HashMap<>();
-        for (final AiChatMessage message : turn) {
-            if (message.getMessageType() == AiMessageType.TOOL_RESULT) {
-                final ToolResultRecord result = readRecord(message, ToolResultRecord.class);
-                if (result != null) {
-                    results.put(result.callId(), result);
-                }
-            }
-        }
-        final Step step = new Step(messages);
-        for (final AiChatMessage message : turn) {
-            switch (message.getMessageType()) {
-                case STEER_MESSAGE -> {
-                    step.end();
-                    messages.add(new UserMessage(McpAgentChat.steerText(message, laterTurn
-                            ? PastedLists.abbreviate(message.getMessage(), pastedPaths)
-                            : message.getMessage())));
-                    pastedPaths.clear();
-                }
-                case ATTACHMENT -> {
-                    // A list pasted in a message that steered the run, saved before it.
-                    if (message.getAttachmentId() != null
-                        && NullSafe.string(message.getMessage()).startsWith(PastedLists.DESCRIPTION)) {
-                        pastedPaths.add(AskStroomAIService.attachmentPath(message.getAttachmentId()));
-                        step.end();
-                        messages.add(new UserMessage(McpAgentChat.ATTACHED_WHILE_WORKING + PastedLists.savedNote(
-                                message.getMessage(), AskStroomAIService.attachmentPath(message.getAttachmentId()))));
-                    }
-                }
-                case TOOL_CALL -> {
-                    final ToolCallRecord call = readRecord(message, ToolCallRecord.class);
-                    final ToolResultRecord result = NullSafe.get(call, ToolCallRecord::callId, results::get);
-                    if (result != null) {
-                        step.add(call, result);
-                    }
-                }
-                default -> {
-                    // Nothing else is sent.
-                }
-            }
-        }
-        step.end();
-        return messages;
-    }
-
-    private static <T> T readRecord(final AiChatMessage message, final Class<T> type) {
-        try {
-            return JsonUtil.readValue(message.getMessage(), type);
-        } catch (final RuntimeException e) {
-            LOGGER.debug(() -> "Unable to read message " + message.getId(), e);
-            return null;
-        }
     }
 
     /**
@@ -1482,52 +1418,5 @@ public class ContextAssembler {
             }
         }
         return sb.toString();
-    }
-
-
-    // --------------------------------------------------------------------------------
-
-
-    /// Gathers the calls of one of the model's steps (calls made together, with the same thing said), to add them
-    /// to the messages as the model made them: what it said with all its calls, then their results.
-    private static final class Step {
-
-        private final List<ChatMessage> messages;
-        private final List<ToolExecutionRequest> requests = new ArrayList<>();
-        private final List<String> results = new ArrayList<>();
-        private String rationale;
-
-        private Step(final List<ChatMessage> messages) {
-            this.messages = messages;
-        }
-
-        void add(final ToolCallRecord call, final ToolResultRecord result) {
-            if (!requests.isEmpty() && !Objects.equals(rationale, call.rationale())) {
-                end();
-            }
-            rationale = call.rationale();
-            requests.add(ToolExecutionRequest.builder()
-                    .id(call.callId())
-                    .name(call.tool())
-                    .arguments(call.arguments())
-                    .build());
-            // A table the chat showed the user isn't the model's to repeat (ToolOutputs.forModel).
-            results.add(ToolOutputs.forModel(NullSafe.string(result.text())));
-        }
-
-        void end() {
-            if (requests.isEmpty()) {
-                return;
-            }
-            messages.add(NullSafe.isNonBlankString(rationale)
-                    ? AiMessage.from(rationale, List.copyOf(requests))
-                    : AiMessage.from(List.copyOf(requests)));
-            for (int i = 0; i < requests.size(); i++) {
-                messages.add(ToolExecutionResultMessage.from(requests.get(i), results.get(i)));
-            }
-            requests.clear();
-            results.clear();
-            rationale = null;
-        }
     }
 }

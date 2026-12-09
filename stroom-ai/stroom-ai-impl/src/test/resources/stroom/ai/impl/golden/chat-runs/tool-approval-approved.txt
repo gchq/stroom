@@ -103,6 +103,7 @@ Tools offered: ask_user, memory, propose_query, read_turn, create_feed
 [1] USER
     Create the ACME feed.
 [2] AI
+    Creating the feed.
     Calls create_feed as call-1 with {"name":"ACME"}
 [3] TOOL RESULT for call-1 (create_feed)
     Feed ACME created.

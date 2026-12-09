@@ -118,6 +118,7 @@ Tools offered: ask_user, memory, propose_query, read_turn
 [1] USER
     Find the failed logons.
 [2] AI
+    A couple of questions first.
     Calls ask_user as call-1 with {"intro":"Before I search","questions":[{"question":"Which environment?","options":["Production","Test"],"recommended":"Production"},{"question":"How far back?","options":["24 hours","7 days"]}]}
 [3] TOOL RESULT for call-1 (ask_user)
     The user answered:

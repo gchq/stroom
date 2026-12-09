@@ -37,21 +37,19 @@ The chat's latest compaction:
     Filter 31 reads ACME and is enabled.
 [6] USER
     Create the ACME-EVENTS feed and a filter for it.
-[7] AI
-    Creating the feed, then its filter.
-    Calls create_feed as call-6 with {"name":"ACME-EVENTS"}
-[8] TOOL RESULT for call-6 (create_feed)
-    Feed ACME-EVENTS created.
-[9] USER
-    [Sent by the user while you were working] Leave the filter disabled.
 
 == The current turn, rebuilt to carry on (ContextAssembler.currentTurn) ==
+
+== The rest of the turn, once its waiting calls are finished (TurnSteps.fromFirstWaiting) ==
 [0] AI
     Creating the feed, then its filter.
     Calls create_feed as call-6 with {"name":"ACME-EVENTS"}
+    Calls create_filter as call-7 with {"feed":"ACME-EVENTS"}
 [1] TOOL RESULT for call-6 (create_feed)
     Feed ACME-EVENTS created.
-[2] USER
+[2] TOOL RESULT for call-7 (create_filter)
+    (The result of call-7, once finished.)
+[3] USER
     [Sent by the user while you were working] Leave the filter disabled.
 
 == The digest of each turn (TurnDigests.digests: stored, or built) ==
