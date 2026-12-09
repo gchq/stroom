@@ -19,7 +19,6 @@ package stroom.ai.impl.tools.draft;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.generation.XsltGenerator;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -143,7 +142,6 @@ class TestDraftSelectorKeys {
     }
 
     @Test
-    @Disabled("Out of scope here: the data-runs lane is rewriting XsltGenerator's tidyVariables")
     void aDataNameSpeltLikeAVariableIsWrittenAsItIs() {
         // Before: the '$id' Data's Name literal had the variable $id's selector put into it, mcp:data('*[@key='$id']',
         // ...), an XPath syntax error.
