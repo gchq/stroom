@@ -20,6 +20,7 @@ import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolSession;
 import stroom.ai.impl.tools.draft.DraftMapping;
 import stroom.ai.impl.tools.instructions.InstructionRules.RequiredImport;
+import stroom.ai.impl.tools.processing.AcceptedErrors;
 import stroom.ai.impl.tools.sample.SourceTypeRows;
 import stroom.ai.impl.tools.sample.SourceTypeScope;
 import stroom.ai.impl.tools.sample.SurveyDoc;
@@ -213,6 +214,13 @@ class TestDraftTranslationMappingTool {
         final Map<String, Object> draft = world.call(tool, Map.of("build", "vpn", "stream_ids", List.of(7)));
 
         assertThat(draft).containsKey("mapping").doesNotContainKey("error");
+        // With long values: drafted as before, the choice recorded with the draft.
+        longValues(21L, 25_000);
+        final Map<String, Object> withLongValues = world.call(tool, Map.of("build", "vpn", "stream_ids", List.of(21),
+                "long_values", "cut"));
+        assertThat(withLongValues).containsKey("mapping").doesNotContainKey("error").doesNotContainKey("drafted");
+        assertThat(world.world.records().longValues("vpn")).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "cut"));
         // Described in place, it is still never drafted: the failed read-back is a copy's alone.
         world.world.records().rememberStartFrom("vpn", Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline",
                 Map.of("name", "VPN-Events", "uuid", "p")));
@@ -242,6 +250,82 @@ class TestDraftTranslationMappingTool {
         assertThat(String.valueOf(refused.get("error"))).contains("describes 'VPN-Events' in place",
                 "couldn't be read back into a mapping (nothing in it reads as a mapping)", "a new version",
                 "catalogue_event_types build=vpn", "Nothing drafted").doesNotContain("its mapping is read from");
+    }
+
+    @Test
+    void aBuildStartedFromACopyRecordsTheLongValuesChoiceWithoutDrafting() {
+        // Seen in eval case 61 on Haiku (2026-12-10): stepping's review of the JSON parser's cut said to record the
+        // user's choice with draft_translation_mapping long_values=, which refused every call for a build started
+        // from a copy, so no step could be clean.
+        world.world.records().rememberStartFrom("vpn", Map.of("choice", ExistingTranslations.EXISTING, "pipeline",
+                Map.of("name", "VPN-Events", "uuid", "p")));
+        longValues(21L, 25_000);
+
+        final Map<String, Object> recorded = world.call(tool, Map.of("build", "vpn", "long_values", "cut",
+                "stream_ids", List.of(21), "source_name", "Azure", "system_name", "Azure AD", "environment", "Prod",
+                "user_changed", false));
+
+        assertThat(recorded).as("%s", recorded).doesNotContainKey("error").doesNotContainKey("mapping")
+                .containsEntry("not_used", List.of("source_name", "system_name", "environment"));
+        assertThat(String.valueOf(recorded.get("drafted"))).contains("Nothing", "starts from 'VPN-Events'",
+                "source_name, system_name, environment were not used", "step_sample", "benign");
+        assertThat(recorded.get("long_values")).asString().contains("choice=cut");
+        assertThat(world.world.records().longValues("vpn")).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "cut").containsEntry("longest", 25_000)
+                .containsEntry("fields", List.of("body")).containsEntry("how", "given"));
+        // Stepping's triage then takes the parser's Warning as the user accepted it, for the build's pipelines.
+        assertThat(LongValues.accepted(world.world.records(), "vpn")).hasValueSatisfying(entry -> {
+            assertThat(AcceptedErrors.match(List.of(entry), "jsonParser",
+                    "String value truncated to length 10000, original length: 31234")).isNotNull();
+            assertThat(entry.reason()).contains("the user chose to cut", "long_values=cut");
+        });
+
+        // The choice alone, with no sample: recorded the same, nothing read.
+        world.world.records().rememberStartFrom("vpn-2", Map.of("choice", ExistingTranslations.EXISTING,
+                "pipeline", Map.of("name", "VPN-Events", "uuid", "p")));
+        Mockito.clearInvocations(world.sampleStreamTexts);
+        final Map<String, Object> alone = world.call(tool, Map.of("build", "vpn-2", "long_values", "cut"));
+        assertThat(alone).as("%s", alone).doesNotContainKey("error").doesNotContainKey("not_used");
+        assertThat(world.world.records().longValues("vpn-2")).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "cut"));
+        Mockito.verifyNoInteractions(world.sampleStreamTexts);
+    }
+
+    @Test
+    void aBuildDescribingAPipelineInPlaceRecordsTheLongValuesChoiceWithoutDrafting() {
+        world.world.records().rememberStartFrom("vpn", Map.of("choice", InPlaceInduction.IN_PLACE, "pipeline",
+                Map.of("name", "VPN-Events", "uuid", "p")));
+        longValues(21L, 25_000);
+
+        // Kept whole: the sample measured, so the parser's limit is recorded past its longest value.
+        final Map<String, Object> whole = world.call(tool, Map.of("build", "vpn", "long_values", "whole",
+                "stream_ids", List.of(21)));
+
+        assertThat(whole).as("%s", whole).doesNotContainKey("error").doesNotContainKey("mapping");
+        assertThat(String.valueOf(whole.get("drafted"))).contains("describes 'VPN-Events' in place",
+                "update_pipeline");
+        assertThat(world.world.records().longValues("vpn")).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "whole").containsEntry("limit", 50_000).containsEntry("longest", 25_000));
+        assertThat(LongValues.cutLength(world.world.records(), "vpn")).isEqualTo(50_000);
+        assertThat(LongValues.accepted(world.world.records(), "vpn")).isEmpty();
+
+        // Another choice than the user's is still refused, unless they changed their mind.
+        assertThat(world.call(tool, Map.of("build", "vpn", "long_values", "cut")))
+                .extractingByKey("error").asString().contains("user_changed");
+    }
+
+    @Test
+    void longValuesKeptWholeWithNoSampleToMeasureSayHowToSetTheLimit() {
+        world.world.records().rememberStartFrom("vpn", Map.of("choice", ExistingTranslations.EXISTING, "pipeline",
+                Map.of("name", "VPN-Events", "uuid", "p")));
+
+        final Map<String, Object> whole = world.call(tool, Map.of("build", "vpn", "long_values", "whole"));
+
+        assertThat(whole).as("%s", whole).doesNotContainKey("error");
+        assertThat(JsonValues.strings(whole.get("notes"))).anySatisfy(note -> assertThat(note)
+                .contains("No value longer than the JSON parser keeps was measured", "stream_ids"));
+        assertThat(world.world.records().longValues("vpn")).hasValueSatisfying(kept -> assertThat(kept)
+                .containsEntry("choice", "whole").doesNotContainKey("limit"));
     }
 
     @Test

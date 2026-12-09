@@ -95,6 +95,14 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                               + "else.";
     static final String SCHEMA_VERSION_ARG = "schema_version";
     static final String CONTINUATION_LINES_ARG = "continuation_lines";
+    // The arguments only a draft uses: not used where a build started from an existing pipeline records only its
+    // long values choice.
+    private static final List<String> DRAFT_ONLY_ARGS = List.of(SOURCE_NAME_ARG, SYSTEM_NAME_ARG, ENVIRONMENT_ARG,
+            SPLITTER_ARG, SCHEMA_VERSION_ARG, TimeSources.TIME_SOURCE_ARG, TimeSources.DATE_SOURCE_ARG,
+            TimeSources.TIMEZONE_ARG, CONTINUATION_LINES_ARG);
+    // The formats Stroom's JSON parser reads.
+    private static final Set<Object> JSON_FORMATS = Set.of(SampleProfiler.JSON_ARRAY, SampleProfiler.JSON_LINES,
+            SampleProfiler.JSON_OBJECT);
     /// The question put to the user when records carry stack traces.
     static final String TRACE_QUESTION = "Records carry stack traces. How much of each should its Event keep?";
     /// The answers, by the lines of each trace they keep (0: all of it).
@@ -242,8 +250,10 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                                                              + "whole (its stringTruncateLength raised past them), "
                                                              + "cut, or leave_out (binary data written as its media "
                                                              + "type and length), as the user chose; recorded for "
-                                                             + "the build (stepping and processing follow it); "
-                                                             + "asked in a form when left out.")
+                                                             + "the build (stepping and processing follow it; in "
+                                                             + "a build started from an existing pipeline, only "
+                                                             + "recorded, nothing drafted); asked in a form when "
+                                                             + "left out.")
                         .addIntegerProperty(CONTINUATION_LINES_ARG, "Records with stack traces: the most lines of "
                                                                     + "each its Event keeps, as the user chose (0: "
                                                                     + "all of it); asked in a form when left out.")
@@ -280,7 +290,13 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
         final Object given = ToolArgs.raw(call, SAMPLES_ARG);
         final List<Long> streamIds = StartOnboardingTool.streamIds(call, STREAM_IDS_ARG);
         final String build = stringArg(call, BUILD_ARG);
-        refuseExistingStart(build);
+        final Optional<String> existingStart = existingStartRefusal(build);
+        if (existingStart.isPresent()) {
+            if (ToolArgs.raw(call, LongValues.ARG) == null) {
+                throw new ToolRefusal(existingStart.get());
+            }
+            return longValuesOnly(call, context, build, given, streamIds);
+        }
         if (given == null && streamIds.isEmpty()) {
             throw new ToolRefusal("Give the samples' text, or stream_ids of the uploaded sample streams");
         }
@@ -644,23 +660,16 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
     // anew, unless rebuild_mapping couldn't read the copy's XSLT back: its mapping is the one read back from that
     // pipeline's XSLT. Seen in eval cases 103 and 105 on Haiku: a
     // draft after the copy was read back replaced its mapping, and the records it didn't cover became Unknown events.
-    private void refuseExistingStart(final String build) {
-        if (build == null || buildRecords == null) {
-            return;
+    // The refusal; empty where the build is drafted.
+    private Optional<String> existingStartRefusal(final String build) {
+        final Optional<Map<String, Object>> startFrom = existingStart(build);
+        if (startFrom.isEmpty()) {
+            return Optional.empty();
         }
-        final Map<String, Object> startFrom = buildRecords.get().startFrom(build).orElse(null);
-        final boolean inPlace = InPlaceInduction.inPlace(startFrom);
-        if (!inPlace && (startFrom == null || !ExistingTranslations.EXISTING.equals(startFrom.get("choice")))) {
-            return;
-        }
-        if (!inPlace && buildRecords.get().readBackFailed(build).isPresent()) {
-            // rebuild_mapping couldn't read the copy's XSLT back: drafted anew instead (decided by the user,
-            // 2026-11-25).
-            return;
-        }
-        final String pipeline = ToolText.str(JsonValues.mapOrEmpty(startFrom.get("pipeline")).get("name"));
-        final Optional<String> notRead = InPlaceInduction.mappingNotRead(startFrom);
-        throw new ToolRefusal(notRead.isPresent()
+        final boolean inPlace = InPlaceInduction.inPlace(startFrom.get());
+        final String pipeline = existingPipeline(startFrom.get());
+        final Optional<String> notRead = InPlaceInduction.mappingNotRead(startFrom.get());
+        return Optional.of(notRead.isPresent()
                 ? "Build '" + build + "' describes '" + pipeline + "' in place, as the user chose: its XSLT "
                   + "couldn't be read back into a mapping (" + notRead.get() + "), so none is kept with it, and "
                   + "nothing is drafted in place. A translation drafted anew is a new version, in a build the user "
@@ -675,6 +684,113 @@ class DraftTranslationMappingTool extends AbstractBuiltInTool {
                   + "what it translates. Change the copy's mapping with build_translation_xslt uuid=<the copy's "
                   + "XSLT> changes=..., and its event types in catalogue_event_types build=" + build + ". Nothing "
                   + "drafted.");
+    }
+
+    // The build's start from an existing pipeline (copied, or described in place), where it is never drafted anew;
+    // empty for a build drafted (no such start, or a copy whose XSLT rebuild_mapping couldn't read back).
+    private Optional<Map<String, Object>> existingStart(final String build) {
+        if (build == null || buildRecords == null) {
+            return Optional.empty();
+        }
+        final Map<String, Object> startFrom = buildRecords.get().startFrom(build).orElse(null);
+        final boolean inPlace = InPlaceInduction.inPlace(startFrom);
+        if (!inPlace && (startFrom == null || !ExistingTranslations.EXISTING.equals(startFrom.get("choice")))) {
+            return Optional.empty();
+        }
+        if (!inPlace && buildRecords.get().readBackFailed(build).isPresent()) {
+            // rebuild_mapping couldn't read the copy's XSLT back: drafted anew instead (decided by the user,
+            // 2026-11-25).
+            return Optional.empty();
+        }
+        return Optional.of(startFrom);
+    }
+
+    private static String existingPipeline(final Map<String, Object> startFrom) {
+        return ToolText.str(JsonValues.mapOrEmpty(startFrom.get("pipeline")).get("name"));
+    }
+
+    // A build started from an existing pipeline is never drafted, but the user's choice for long values is kept for
+    // it as a draft keeps it ([LongValues#apply]): its stepping's review of the JSON parser's cut says to record the
+    // choice with this call. Seen in eval case 61 on Haiku (2026-12-10): the call was refused as a draft, the choice
+    // could never be kept, and the agent stepped hand-picked records without long values to get a clean step. The
+    // sample (stream_ids or samples), where given, is read only to measure its long values (the limit kept whole);
+    // the other draft arguments are not used.
+    private ToolResult longValuesOnly(final ToolCall call,
+                                      final ToolCallContext context,
+                                      final String build,
+                                      final Object given,
+                                      final List<Long> streamIds) {
+        final Map<String, Object> startFrom = existingStart(build).orElseThrow();
+        final Map<String, Object> result = sampleLongStrings(given, streamIds);
+        LongValues.apply(call, context, consent, buildRecords.get(), build, result, builds.catalogueNotes(build));
+        final String choice = String.valueOf(JsonValues.mapOrEmpty(result.get(LongValues.ARG)).get("choice"));
+        final List<Object> notes = new ArrayList<>(JsonValues.listOrEmpty(result.get("notes")));
+        final boolean readsWhole = LongValues.WHOLE.equals(choice) || LongValues.LEAVE_OUT.equals(choice);
+        final boolean noLimit = LongValues.cutLength(buildRecords.get(), build)
+                                <= JsonStringValues.DEFAULT_TRUNCATE_LENGTH;
+        if (readsWhole && noLimit) {
+            notes.add("No value longer than the JSON parser keeps was measured (no sample given, and none recorded "
+                      + "for the build), so no " + LongValues.PARSER_PROPERTY + " is recorded: call again with "
+                      + "stream_ids of the sample streams to measure them, or set it on the pipeline past the "
+                      + "longest value with update_pipeline set_properties.");
+        }
+        final String pipeline = existingPipeline(startFrom);
+        if (LongValues.LEAVE_OUT.equals(choice)) {
+            notes.add("The mapping read from '" + pipeline + "' is not changed: its entries reading the binary "
+                      + "fields write the value as it is until each is given transform leave_out.");
+        }
+        result.put("notes", notes);
+        final List<String> notUsed = DRAFT_ONLY_ARGS.stream()
+                .filter(arg -> ToolArgs.raw(call, arg) != null)
+                .toList();
+        if (!notUsed.isEmpty()) {
+            result.put("not_used", notUsed);
+        }
+        final String start = InPlaceInduction.inPlace(startFrom)
+                ? "describes '" + pipeline + "' in place"
+                : "starts from '" + pipeline + "'";
+        final String unused = notUsed.isEmpty()
+                ? ""
+                : "; " + String.join(", ", notUsed) + " were not used";
+        final String then = readsWhole
+                ? "Raise its pipeline's JSON parser past the longest value (update_pipeline on it sets the "
+                  + LongValues.PARSER_PROPERTY + " recorded), then step it again (step_sample)."
+                : "Step its pipeline again (step_sample): the JSON parser's cut is benign for the build now.";
+        result.put("drafted", "Nothing: build '" + build + "' " + start + ", as the user chose, so it is never "
+                              + "drafted anew. Only the long values choice was recorded for the build" + unused
+                              + ". " + then);
+        return JsonResults.of(plan.withNext(context, build, result));
+    }
+
+    // The long values of the sample given, measured as a draft measures them (its own records, and the events too
+    // long to sample); none where no sample is given, or it isn't JSON.
+    private Map<String, Object> sampleLongStrings(final Object given, final List<Long> streamIds) {
+        final Map<String, Object> result = new LinkedHashMap<>();
+        if (given == null && streamIds.isEmpty()) {
+            return result;
+        }
+        final SampleStreamTexts.Texts read = given == null
+                ? sampleStreamTexts.read(streamIds)
+                : null;
+        final Map<String, String> samples = read != null
+                ? read.texts()
+                : SampleTexts.asNamedSamples(given, null);
+        if (samples.isEmpty()) {
+            return result;
+        }
+        final Map<String, String> named = SampleTexts.asNamedSamples(SampleTexts.asRead(samples), null);
+        final Map<String, Object> info = DraftMapping.records(named, null).info();
+        if (!JSON_FORMATS.contains(info.get("format"))) {
+            return result;
+        }
+        final List<Map<String, Object>> longest = JsonStringValues.longStringsOf(info);
+        if (!longest.isEmpty()) {
+            result.put(JsonStringValues.LONG_STRINGS, longest);
+        }
+        if (read != null) {
+            skippedLongStrings(result, Map.of("input", "json"), read.skipped());
+        }
+        return result;
     }
 
     // A catalogue of event types still to confirm: the translation follows the catalogue, so the draft waits for it
