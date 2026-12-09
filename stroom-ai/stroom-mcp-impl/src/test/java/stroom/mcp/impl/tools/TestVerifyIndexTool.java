@@ -16,6 +16,8 @@
 
 package stroom.mcp.impl.tools;
 
+import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.tools.ToolCallContext;
 import stroom.ai.impl.tools.ToolResult;
 import stroom.ai.impl.tools.query.IndexSearches;
@@ -34,6 +36,7 @@ import stroom.util.shared.ResultPage;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -76,6 +79,13 @@ class TestVerifyIndexTool {
 
     private void index(final boolean inBuild) {
         world.elasticIndex("i", "ACME-ES", "ecs-acme-v1", null, inBuild);
+        world.world.docs.put("i", ((ElasticIndexDoc) world.world.docs.get("i")).copy().timeField("@timestamp")
+                .build());
+    }
+
+    // The build's index, ecs-acme-v1 on cluster ES_DEV.
+    private void onCluster() {
+        world.elasticIndex("i", "ACME-ES", "ecs-acme-v1", world.cluster("c", "ES_DEV"), true);
         world.world.docs.put("i", ((ElasticIndexDoc) world.world.docs.get("i")).copy().timeField("@timestamp")
                 .build());
     }
@@ -213,6 +223,43 @@ class TestVerifyIndexTool {
         assertThat(world.world.created).isEmpty();
         assertThat(((Map<?, ?>) verified.get("dashboard")).get("uuid")).isEqualTo("dash");
         assertThat(String.valueOf(verified.get("dashboard_name_ignored"))).startsWith("'ACME V1-VERIFY' not used");
+    }
+
+    @Test
+    void anIndexNotOnItsClusterYetIsRefusedSayingNothingWasIndexedIntoIt() {
+        // Seen: verify_index called before anything was indexed, its search failing with Elasticsearch's own "no
+        // such index"; the indexing pipeline writing to another name is said too.
+        onCluster();
+        world.processing.elastic("p1");
+        final List<String> lookedUp = new ArrayList<>();
+        tool.setIndexPresence((cluster, name) -> {
+            lookedUp.add(cluster.getUuid() + ":" + name);
+            return Presence.absent();
+        });
+
+        final ToolResult result = tool.execute(BuildToolCalls.call(VerifyIndexTool.NAME,
+                args(", \"pipeline_uuid\": \"p1\"")), IndexingWorld.noForms());
+
+        assertThat(result.isError()).isTrue();
+        assertThat(result.text()).isEqualTo("Nothing verified: index 'ecs-acme-v1' (Elastic Index 'ACME-ES') "
+                                            + "doesn't exist on cluster ES_DEV, so nothing has been indexed into "
+                                            + "it: Elasticsearch makes an index with its first document. The "
+                                            + "indexing pipeline writes to 'ecs-acme-v2', not to 'ecs-acme-v1', the "
+                                            + "index Elastic Index 'ACME-ES' names. Why none was indexed is in the "
+                                            + "indexing pipeline's Error streams (summarise_streams kind=errors).");
+        assertThat(lookedUp).containsExactly("c:ecs-acme-v1");
+        Mockito.verifyNoInteractions(indexSearches);
+    }
+
+    @Test
+    void anIndexOnItsClusterOrNotKnownToBeAbsentIsSearched() {
+        onCluster();
+        for (final State state : List.of(State.PRESENT, State.UNKNOWN)) {
+            tool.setIndexPresence((cluster, name) -> new Presence(state, List.of(), List.of(name), List.of(), 3L,
+                    null));
+
+            assertThat(call(args(""), agreeing()).get("passed")).as(state.name()).isEqualTo(true);
+        }
     }
 
     @Test

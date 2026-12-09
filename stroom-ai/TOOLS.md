@@ -10784,7 +10784,10 @@ with no searches; nothing is marked verified.
   reprocess: a pass is recorded for the indexing pipeline); missing arguments; `backend` other than the two;
   `expected_documents` or `retries` not a whole number
   in range; malformed `exact` or `time_range`; a search with no field or a condition dashboards don't take; an
-  index doc that can't be read; searches that would mislead (`MisleadingSearches`: on Elasticsearch, Stroom finds
+  index doc that can't be read; an Elasticsearch index that doesn't exist on its cluster (`ElasticIndexPresence`
+  says absent; 2026-12-09, seen: called before anything was indexed, failing with Elasticsearch's "no such index"),
+  saying nothing was indexed into it, the name the indexing pipeline (`pipeline_uuid`) writes to when it isn't the
+  doc's, and that the indexing Error streams say why (a presence not known goes on to the searches); searches that would mislead (`MisleadingSearches`: on Elasticsearch, Stroom finds
   nothing for STARTS_WITH and CONTAINS, nor a wildcard on an ip field, nor a field it doesn't list, and IS_NULL /
   IS_NOT_NULL match every document, so those are searched as MATCHES_REGEX `.+` on a string field (EQUALS `*` on
   another) / NOT_EQUALS `*`, by the index's field types, `searched_as` saying so; on Lucene, STARTS_WITH,

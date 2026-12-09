@@ -17,6 +17,9 @@
 package stroom.mcp.impl.tools;
 
 import stroom.ai.api.ElasticIgnoredFields;
+import stroom.ai.api.ElasticIndexPresence;
+import stroom.ai.api.ElasticIndexPresence.Presence;
+import stroom.ai.api.ElasticIndexPresence.State;
 import stroom.ai.impl.tools.AbstractBuiltInTool;
 import stroom.ai.impl.tools.JsonValues;
 import stroom.ai.impl.tools.ToolArgs;
@@ -119,6 +122,8 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     private Provider<EventsFreshness> freshnessProvider;
     // Reads the fields Elasticsearch dropped from an index's documents; none in tests that make the tool themselves.
     private ElasticIgnoredFields ignoredFields;
+    // Says whether an index name stands for anything on its cluster; none where Stroom has no Elasticsearch module.
+    private ElasticIndexPresence indexPresence;
 
     @Inject
     VerifyIndexTool(final IndexChecks checks,
@@ -162,6 +167,13 @@ class VerifyIndexTool extends AbstractBuiltInTool {
     @com.google.inject.Inject(optional = true)
     void setIgnoredFields(final ElasticIgnoredFields ignoredFields) {
         this.ignoredFields = ignoredFields;
+    }
+
+    /// @param indexPresence Says whether an index name stands for anything on its cluster; none where Stroom has no
+    ///                      Elasticsearch module.
+    @com.google.inject.Inject(optional = true)
+    void setIndexPresence(final ElasticIndexPresence indexPresence) {
+        this.indexPresence = indexPresence;
     }
 
     /// @param coverage Counts the streams verified of each feed of a build of several.
@@ -351,6 +363,7 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         final String docType = IndexingHelpers.INDEX_TYPE.get(backend);
         final DocRef asked = new DocRef(docType, indexUuid);
         final Index index = read(asked);
+        refuseIfAbsent(index, pipelineUuid);
         final DocRef source = new DocRef(docType, indexUuid, index.name());
         // The fields' types, as IS_NOT_NULL is searched for a non-empty value on an Elasticsearch string field.
         final Map<String, String> typed = index.elastic() == null
@@ -796,6 +809,51 @@ class VerifyIndexTool extends AbstractBuiltInTool {
         return documentAccess.read(ref, ElasticIndexDoc.class)
                 .map(doc -> new Index(doc.getName(), doc.getIndexName(), doc.getTimeField(), doc))
                 .orElseThrow(() -> unreadable(ref));
+    }
+
+    // Refuses an Elasticsearch index that doesn't exist on its cluster: nothing has been indexed into it, as
+    // Elasticsearch makes an index with its first document (seen: verify_index was offered, and called, before
+    // anything was indexed, and its search failed with Elasticsearch's own "no such index"). Not known (the cluster
+    // can't be reached, say) goes on to the searches, which say what is wrong.
+    private void refuseIfAbsent(final Index index, final String pipelineUuid) {
+        final DocRef cluster = NullSafe.get(index.elastic(), ElasticIndexDoc::getClusterRef);
+        if (indexPresence == null || cluster == null || NullSafe.isBlankString(index.indexName())) {
+            return;
+        }
+        final Presence presence;
+        try {
+            presence = indexPresence.check(cluster, ExistingIndexes.lookedUp(index.indexName()));
+        } catch (final RuntimeException e) {
+            return;
+        }
+        if (presence.state() != State.ABSENT) {
+            return;
+        }
+        final String writes = pipelineIndexName(pipelineUuid);
+        final String other = writes == null || IndexingHelpers.writesToIndex(writes, index.indexName())
+                ? ""
+                : " The indexing pipeline writes to '" + writes + "', not to '" + index.indexName() + "', the index "
+                  + "Elastic Index '" + index.name() + "' names.";
+        throw new ToolRefusal("Nothing verified: index '" + index.indexName() + "' (Elastic Index '" + index.name()
+                              + "') doesn't exist on cluster " + NullSafe.nonBlankStringElse(cluster.getName(),
+                cluster.getUuid()) + ", so nothing has been indexed into it: Elasticsearch makes an index with "
+                              + "its first document." + other + " Why none was indexed is in the indexing "
+                              + "pipeline's Error streams (summarise_streams kind=errors).");
+    }
+
+    // The index name an Elasticsearch indexing pipeline writes to, or null when none is given or it can't be read.
+    private String pipelineIndexName(final String pipelineUuid) {
+        if (pipelineUuid == null) {
+            return null;
+        }
+        try {
+            return new IndexTemplateAgreements(pipelineShapes, documentAccess).elasticDestination(pipelineUuid)
+                    .map(destination -> destination.get("index name"))
+                    .map(String::valueOf)
+                    .orElse(null);
+        } catch (final RuntimeException e) {
+            return null;
+        }
     }
 
     private static ToolRefusal unreadable(final DocRef ref) {
