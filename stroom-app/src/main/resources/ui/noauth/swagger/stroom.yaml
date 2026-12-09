@@ -19806,9 +19806,11 @@ components:
             \ 'contains (CS)', '>', '>=', '<', '<=', 'is null', 'is not null', 'matches\
             \ regex', 'matches regex (CS)', 'starts with', 'starts with (CS)', 'ends\
             \ with', 'ends with (CS)'"
-          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary'"
-          - "'=', '!=', 'in', 'in dictionary', 'matches regex'"
-          - "'=', '!='"
+          - "'=', '!=', '>', '>=', '<', '<=', 'between', 'in', 'in dictionary', 'is\
+            \ null', 'is not null'"
+          - "'=', '!=', 'in', 'in dictionary', 'matches regex', 'is null', 'is not\
+            \ null'"
+          - "'=', '!=', 'is null', 'is not null'"
           - "'=', '!=', 'in', 'in dictionary'"
           - "'=', '!=', 'in', 'in dictionary'"
           - "'=', '!=', 'in', 'in dictionary'"

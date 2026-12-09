@@ -19,10 +19,16 @@ package stroom.search.elastic.search;
 import stroom.ai.api.AiService;
 import stroom.ai.api.OpenAIModelStore;
 import stroom.openai.shared.OpenAIModelDoc;
+import stroom.query.api.ExpressionOperator;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.Coprocessors;
+import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.ResultStore;
+import stroom.query.common.v2.WhereCheck;
+import stroom.query.common.v2.WhereCheck.Outcome;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValDateTime;
@@ -155,6 +161,12 @@ public class ElasticSearchTaskHandler {
                 return;
             }
             final ElasticConnectionConfig connectionConfig = elasticCluster.getConnection();
+            try {
+                queryBuilder.setCheck(createCheck(elasticIndex, queryBuilder, coprocessors), coprocessors.getLeftOut());
+            } catch (final RuntimeException e) {
+                error(errorConsumer, e);
+                return;
+            }
 
             final CompletableFuture<Void> searchFuture = executeSearch(
                     taskContext,
@@ -179,6 +191,85 @@ public class ElasticSearchTaskHandler {
                 searchFuture.join();
             }
         }
+    }
+
+    /// Makes Stroom's check of each hit, of what the index only narrowed, which reads every value of a field that a
+    /// hit has more than once, as Elasticsearch finds a hit if any of them matches. A field that the check needs and
+    /// that has no values to give, as it is disabled or virtual, refuses the search. Package-private for testing.
+    ///
+    /// @param elasticIndex The index doc.
+    /// @param queryParams  The query, with the plan it was built by.
+    /// @param coprocessors The coprocessors of the search, told of the hits left out as the `where` was an error.
+    /// @return The check, or null if every hit is kept.
+    static WhereCheck createCheck(final ElasticIndexDoc elasticIndex,
+                                  final ElasticQueryParams queryParams,
+                                  final Coprocessors coprocessors) {
+        final IndexSearchPlan plan = queryParams.getPlan();
+        if (plan == null) {
+            return null;
+        }
+        final ExpressionOperator where = queryParams.getWhere();
+        final WhereCheck check = WhereCheck.create(
+                        where,
+                        plan::isChecked,
+                        new FieldIndex(),
+                        plan::fieldType,
+                        coprocessors.getExpressionContext().getDateTimeSettings(),
+                        new ExpressionPredicateFactory(),
+                        ConditionErrors.where(coprocessors, where))
+                .orElse(null);
+        if (check != null) {
+            final List<String> vectors = check.getFields().stream()
+                    .filter(field -> FieldType.DENSE_VECTOR.equals(plan.fieldType(field)))
+                    .toList();
+            if (!vectors.isEmpty()) {
+                throw new SearchException(LogUtil.message(
+                        "A nearest neighbour search of {} can't be checked by Stroom, so can't be in an 'or' or a " +
+                        "'not' with a condition that the index can only narrow",
+                        vectors.stream().map(name -> "'" + name + "'").collect(Collectors.joining(", "))));
+            }
+            final Set<String> unavailable = getUnavailableFieldNames(elasticIndex, Set.copyOf(check.getFields()));
+            if (!unavailable.isEmpty()) {
+                throw new SearchException(LogUtil.message(
+                        "The index can only narrow the conditions on {}, so Stroom checks each hit, but they have " +
+                        "no values to give, as they are disabled or virtual",
+                        unavailable.stream().sorted().map(name -> "'" + name + "'").collect(Collectors.joining(", "))));
+            }
+        }
+        return check;
+    }
+
+    /// Gives every value of a field of a hit, as Stroom reads it, for the check.
+    ///
+    /// @param searchHitMap   The fields of the hit.
+    /// @param fieldName      The name of the field.
+    /// @param dateFieldNames The names of the fields of dates.
+    /// @param ipFieldNames   The names of the fields of IP addresses.
+    /// @return The values, empty if it has none.
+    static List<Val> valuesOf(final Map<String, JsonData> searchHitMap,
+                              final String fieldName,
+                              final Set<String> dateFieldNames,
+                              final Set<String> ipFieldNames) {
+        final Object fieldValue = getFieldValue(searchHitMap, fieldName);
+        if (fieldValue == null) {
+            return List.of();
+        }
+        final Collection<?> values = fieldValue instanceof final Collection<?> collection
+                ? collection
+                : List.of(fieldValue);
+        final List<Val> vals = new ArrayList<>(values.size());
+        for (final Object value : values) {
+            if (value == null) {
+                vals.add(ValNull.INSTANCE);
+            } else if (dateFieldNames.contains(fieldName)) {
+                vals.add(toDateTime(fieldName, value));
+            } else if (ipFieldNames.contains(fieldName)) {
+                vals.add(toIp(value));
+            } else {
+                vals.add(Val.create(value));
+            }
+        }
+        return vals;
     }
 
     /// Works out which kNN-queried `dense_vector` fields have their hits reranked, from each field's settings.
@@ -338,6 +429,11 @@ public class ElasticSearchTaskHandler {
                 }
             }
 
+            // The fields of Stroom's check of each hit, which was refused if any of them has no values.
+            if (queryParams.getCheck() != null) {
+                fieldNames.addAll(queryParams.getCheck().getFields());
+            }
+
             // Insert fields representing the rerank score, if enabled.
             // Limit the returned fields to what the values consumers require, plus any knn query text fields.
             // These need to be added, as the original text field values are needed for computing relevance scores.
@@ -491,6 +587,18 @@ public class ElasticSearchTaskHandler {
                 }
 
                 hitCount.incrementAndGet();
+
+                // Only the hits that pass Stroom's check of what the index narrowed go on.
+                final WhereCheck check = queryParams.getCheck();
+                if (check != null) {
+                    final Outcome outcome = check.testAny(field ->
+                            valuesOf(searchHit.fields(), field, dateFieldNames, ipFieldNames));
+                    if (outcome == Outcome.LEFT_OUT) {
+                        continue;
+                    } else if (outcome == Outcome.NOT_CHECKED) {
+                        queryParams.countNotChecked("Hit " + searchHit.id());
+                    }
+                }
 
                 // Add highlights
                 if (elasticSearchConfigProvider.get().getHighlight()) {

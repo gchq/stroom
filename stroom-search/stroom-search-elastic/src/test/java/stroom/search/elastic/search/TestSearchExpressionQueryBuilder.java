@@ -21,6 +21,7 @@ import stroom.dictionary.api.WordListProvider;
 import stroom.docref.DocRef;
 import stroom.openai.shared.OpenAIModelDoc;
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
@@ -28,6 +29,7 @@ import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.MockIndexFieldCache;
 import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
@@ -47,6 +49,7 @@ import co.elastic.clients.elasticsearch._types.query_dsl.QueryStringQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.TermQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.UntypedRangeQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.WildcardQuery;
+import co.elastic.clients.elasticsearch._types.query_dsl.ZeroTermsQuery;
 import co.elastic.clients.json.JsonData;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.model.embedding.EmbeddingModel;
@@ -115,6 +118,8 @@ class TestSearchExpressionQueryBuilder {
             Condition.BETWEEN,
             Condition.IN,
             Condition.IN_DICTIONARY);
+    // Each field, but a virtual one, finds whether it has a value by whether it exists.
+    private static final Set<Condition> NULL_CONDITIONS = EnumSet.of(Condition.IS_NULL, Condition.IS_NOT_NULL);
     private static final Set<Condition> STRING_CONDITIONS = EnumSet.of(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
@@ -1613,19 +1618,26 @@ class TestSearchExpressionQueryBuilder {
     }
 
     static Stream<Arguments> scalarTypeUnsupportedConditionMatrix() {
-        return scalarCases().flatMap(scalarCase -> EnumSet.complementOf(EnumSet.copyOf(SCALAR_CONDITIONS))
+        return scalarCases().flatMap(scalarCase -> EnumSet.complementOf(supported(SCALAR_CONDITIONS))
                 .stream()
                 .map(condition -> Arguments.of(scalarCase, condition)));
     }
 
+    // The conditions of a kind of field, with is null and is not null.
+    private static EnumSet<Condition> supported(final Set<Condition> conditions) {
+        final EnumSet<Condition> supported = EnumSet.copyOf(conditions);
+        supported.addAll(NULL_CONDITIONS);
+        return supported;
+    }
+
     static Stream<Arguments> stringTypeUnsupportedConditionMatrix() {
         final Stream<Arguments> stringFields = Stream.of(TEXT_FIELD, KEYWORD_FIELD, WILDCARD_FIELD)
-                .flatMap(field -> EnumSet.complementOf(EnumSet.copyOf(STRING_CONDITIONS))
+                .flatMap(field -> EnumSet.complementOf(supported(STRING_CONDITIONS))
                         .stream()
                         .map(condition -> Arguments.of(field, condition)));
         // A boolean field is only compared with one of its two values, so IN, IN_DICTIONARY and MATCHES_REGEX
         // aren't supported
-        final Stream<Arguments> booleanField = EnumSet.complementOf(EnumSet.copyOf(BOOLEAN_CONDITIONS))
+        final Stream<Arguments> booleanField = EnumSet.complementOf(supported(BOOLEAN_CONDITIONS))
                 .stream()
                 .map(condition -> Arguments.of(BOOLEAN_FIELD, condition));
         return Stream.concat(stringFields, booleanField);
@@ -1830,6 +1842,170 @@ class TestSearchExpressionQueryBuilder {
                 .hasMessageContaining("Field 'port' has conflicting types");
     }
 
+    // --------------------------------------------------------------------------------
+    // Typed terms, as StroomQL writes, and Stroom's check
+    // --------------------------------------------------------------------------------
+
+    // A typed term on a keyword field compares its exact value, so a * or a quote is itself, and the index finds just
+    // the right rows.
+    @Test
+    void typedKeywordEqualsIsItsExactValue() {
+        final ExpressionTerm term = typed(KEYWORD_FIELD, Condition.EQUALS, "'a*'");
+
+        assertTerm(buildSingleTerm(term), KEYWORD_FIELD, "a*");
+        assertThat(createBuilder().plan().kind(term)).isEqualTo(IndexSearchPlan.Kind.EXACT);
+    }
+
+    @Test
+    void typedKeywordInIsItsExactValues() {
+        final ExpressionTerm term = typed(KEYWORD_FIELD, Condition.IN, "('a, b', '\"c\"')");
+
+        assertTerms(buildSingleTerm(term), KEYWORD_FIELD, "a, b", "\"c\"");
+        assertThat(createBuilder().plan().kind(term)).isEqualTo(IndexSearchPlan.Kind.EXACT);
+    }
+
+    // != finds the rows with no value too, so Stroom checks it.
+    @Test
+    void typedKeywordNotEqualsIsNarrowed() {
+        final ExpressionTerm term = typed(KEYWORD_FIELD, Condition.NOT_EQUALS, "'a'");
+
+        assertTerm(assertNegated(buildSingleTerm(term)), KEYWORD_FIELD, "a");
+        assertThat(createBuilder().plan().kind(term)).isEqualTo(IndexSearchPlan.Kind.NARROWED);
+    }
+
+    // An option that ignores case finds more rows, which Stroom checks.
+    @Test
+    void typedKeywordThatIgnoresCaseIsNarrowed() {
+        final ExpressionTerm term = ExpressionTerm.builder()
+                .field(KEYWORD_FIELD)
+                .condition(Condition.EQUALS)
+                .literal("'a'")
+                .options(Map.of(ElasticQueryOptionSets.CASE_INSENSITIVE, "true"))
+                .build();
+
+        assertThat(createBuilder().plan().kind(term)).isEqualTo(IndexSearchPlan.Kind.NARROWED);
+    }
+
+    // A text field finds the rows with the words of the text, which Stroom checks for the whole value.
+    @Test
+    void typedTextEqualsIsNarrowedByItsWords() {
+        final ExpressionTerm term = typed(TEXT_FIELD, Condition.EQUALS, "'Login failed: bob'");
+
+        final Query query = buildSingleTerm(term);
+        assertThat(query.isMatch()).isTrue();
+        assertThat(query.match().query().stringValue()).isEqualTo("Login failed: bob");
+        assertThat(createBuilder().plan().kind(term)).isEqualTo(IndexSearchPlan.Kind.NARROWED);
+    }
+
+    // Text of which the analyser makes no word, as a stop word, finds every row, which Stroom checks.
+    @Test
+    void typedTextWithNoWordsFindsEveryRow() {
+        final ExpressionTerm noWords = typed(TEXT_FIELD, Condition.EQUALS, "'::'");
+
+        assertThat(buildSingleTerm(noWords).match().zeroTermsQuery()).isEqualTo(ZeroTermsQuery.All);
+        assertThat(createBuilder().plan().kind(noWords)).isEqualTo(IndexSearchPlan.Kind.NARROWED);
+    }
+
+    // != on a text field finds fewer than the right rows, so is left to Stroom's check, and the index finds every
+    // row for it.
+    @Test
+    void typedTextNotEqualsIsLeftToTheCheck() {
+        final ExpressionTerm notEqual = typed(TEXT_FIELD, Condition.NOT_EQUALS, "'bob'");
+
+        assertThat(createBuilder().plan().kind(notEqual)).isEqualTo(IndexSearchPlan.Kind.CHECKED);
+        assertThat(buildQuery(and(notEqual)).isMatchAll()).isTrue();
+    }
+
+    // An empty value is a value, which only an empty keyword has.
+    @Test
+    void typedEmptyKeywordIsItsExactValue() {
+        assertTerm(buildSingleTerm(typed(KEYWORD_FIELD, Condition.EQUALS, "''")), KEYWORD_FIELD, "");
+    }
+
+    // A normalizer changes the indexed values, so a term finds more rows than its exact value.
+    @Test
+    void typedKeywordWithANormalizerIsNarrowed() {
+        addField("user", FieldType.KEYWORD, "keyword", Map.of("normalizer", "lowercase"));
+
+        assertThat(createBuilder().plan().kind(typed("user", Condition.EQUALS, "'Bob'")))
+                .isEqualTo(IndexSearchPlan.Kind.NARROWED);
+        assertThat(createBuilder().plan().kind(typed("user", Condition.NOT_EQUALS, "'Bob'")))
+                .isEqualTo(IndexSearchPlan.Kind.CHECKED);
+    }
+
+    // A value longer than ignore_above isn't indexed, so a term of it is left to the check, as is is not null.
+    @Test
+    void typedKeywordLongerThanIgnoreAboveIsLeftToTheCheck() {
+        addField("path", FieldType.KEYWORD, "keyword", Map.of("ignore_above", "5"));
+        final IndexSearchPlan plan = createBuilder().plan();
+
+        assertThat(plan.kind(typed("path", Condition.EQUALS, "'abcde'"))).isEqualTo(IndexSearchPlan.Kind.EXACT);
+        assertThat(plan.kind(typed("path", Condition.EQUALS, "'abcdef'"))).isEqualTo(IndexSearchPlan.Kind.CHECKED);
+        assertThat(plan.kind(ExpressionTerm.builder().field("path").condition(Condition.IS_NULL).build()))
+                .isEqualTo(IndexSearchPlan.Kind.NARROWED);
+        assertThat(plan.kind(ExpressionTerm.builder().field("path").condition(Condition.IS_NOT_NULL).build()))
+                .isEqualTo(IndexSearchPlan.Kind.CHECKED);
+    }
+
+    // A constant keyword is searched by its exact values, and a version by them too, but narrowed, as Elasticsearch
+    // compares versions by their precedence.
+    @Test
+    void typedConstantKeywordAndVersionAreTermQueries() {
+        addField("kind", FieldType.KEYWORD, "constant_keyword");
+        final ExpressionTerm constant = typed("kind", Condition.IN, "('a, b', 'NOT x')");
+        final ExpressionTerm version = typed(VERSION_FIELD, Condition.EQUALS, "'abc'");
+
+        assertTerms(buildSingleTerm(constant), "kind", "a, b", "NOT x");
+        assertThat(createBuilder().plan().kind(constant)).isEqualTo(IndexSearchPlan.Kind.EXACT);
+        assertTerm(buildSingleTerm(version), VERSION_FIELD, "abc");
+        assertThat(createBuilder().plan().kind(version)).isEqualTo(IndexSearchPlan.Kind.NARROWED);
+    }
+
+    // Is null has no meaning for a virtual field, which has only groups.
+    @Test
+    void isNullOnAVirtualFieldIsRefused() {
+        givenVirtualField();
+
+        assertThatThrownBy(() -> buildSingleTerm(ExpressionTerm.builder()
+                .field(VIRTUAL_FIELD)
+                .condition(Condition.IS_NULL)
+                .build()))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("can't be compared with null");
+    }
+
+    // Is null finds the rows where the field doesn't exist, exactly.
+    @Test
+    void isNullIsWhetherTheFieldExists() {
+        final ExpressionTerm isNull = ExpressionTerm.builder()
+                .field(KEYWORD_FIELD)
+                .condition(Condition.IS_NULL)
+                .build();
+        final ExpressionTerm isNotNull = ExpressionTerm.builder()
+                .field(LONG_FIELD)
+                .condition(Condition.IS_NOT_NULL)
+                .build();
+
+        assertThat(assertNegated(buildSingleTerm(isNull)).exists().field()).isEqualTo(KEYWORD_FIELD);
+        assertThat(buildSingleTerm(isNotNull).exists().field()).isEqualTo(LONG_FIELD);
+        assertThat(createBuilder().plan().kind(isNull)).isEqualTo(IndexSearchPlan.Kind.EXACT);
+    }
+
+    // A condition item is left to Stroom's check, not refused.
+    @Test
+    void conditionItemIsLeftToTheCheck() {
+        final ExpressionOperator where = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder().expression("lowerCase(tag) = 'a'").build())
+                .addTerm(typed(LONG_FIELD, Condition.EQUALS, "5"))
+                .build();
+
+        assertTerm(singleMust(buildQuery(where)), LONG_FIELD, 5L);
+    }
+
+    private static ExpressionTerm typed(final String field, final Condition condition, final String literal) {
+        return ExpressionTerm.builder().field(field).condition(condition).literal(literal).build();
+    }
+
     private void givenVirtualField() {
         givenVirtualField(
                 new ElasticVirtualFieldGroup("web", ExpressionOperator.builder()
@@ -1854,10 +2030,18 @@ class TestSearchExpressionQueryBuilder {
     // --------------------------------------------------------------------------------
 
     private void addField(final String name, final FieldType fieldType, final String nativeType) {
+        addField(name, fieldType, nativeType, null);
+    }
+
+    private void addField(final String name,
+                          final FieldType fieldType,
+                          final String nativeType,
+                          final Map<String, String> mappingParameters) {
         indexFieldCache.put(name, ElasticIndexField.builder()
                 .fldName(name)
                 .fldType(fieldType)
                 .nativeType(nativeType)
+                .mappingParameters(mappingParameters)
                 .build());
     }
 

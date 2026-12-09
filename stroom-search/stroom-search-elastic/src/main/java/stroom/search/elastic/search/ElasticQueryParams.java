@@ -16,6 +16,12 @@
 
 package stroom.search.elastic.search;
 
+import stroom.query.api.ExpressionOperator;
+import stroom.query.common.v2.IndexSearchPlan;
+import stroom.query.common.v2.LeftOutLog;
+import stroom.query.common.v2.WhereCheck;
+import stroom.query.language.functions.ref.LeftOut;
+
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 
 import java.util.HashMap;
@@ -25,6 +31,10 @@ public class ElasticQueryParams {
 
     private Query query;
     private final Map<String, String> knnFieldQueries;
+    private IndexSearchPlan plan;
+    private ExpressionOperator where;
+    private WhereCheck check;
+    private LeftOut leftOut;
 
     public ElasticQueryParams() {
         this.knnFieldQueries = new HashMap<>();
@@ -36,6 +46,50 @@ public class ElasticQueryParams {
 
     public void setQuery(final Query query) {
         this.query = query;
+    }
+
+    /// Sets what the index searches exactly, narrows or leaves to Stroom's check, and the `where` it is of.
+    ///
+    /// @param plan  The plan.
+    /// @param where The `where`, or null for none.
+    public void setPlan(final IndexSearchPlan plan, final ExpressionOperator where) {
+        this.plan = plan;
+        this.where = where;
+    }
+
+    /// @return What the index searches exactly, narrows or leaves to Stroom's check, or null if not known.
+    public IndexSearchPlan getPlan() {
+        return plan;
+    }
+
+    /// @return The `where` of the plan, or null for none.
+    public ExpressionOperator getWhere() {
+        return where;
+    }
+
+    /// Sets Stroom's check of each hit, of what the index only narrowed.
+    ///
+    /// @param check   The check, or null if every hit is kept.
+    /// @param leftOut The counts of the search, which a hit kept unchecked is counted in, or null to log it.
+    public void setCheck(final WhereCheck check, final LeftOut leftOut) {
+        this.check = check;
+        this.leftOut = leftOut;
+    }
+
+    /// Counts a hit kept without the check, as its fields have too many values to check.
+    ///
+    /// @param example The hit, as an example of those counted.
+    public void countNotChecked(final String example) {
+        if (leftOut != null) {
+            leftOut.add(WhereCheck.TOO_MANY_VALUES, example);
+        } else {
+            LeftOutLog.add(WhereCheck.TOO_MANY_VALUES, example);
+        }
+    }
+
+    /// @return Stroom's check of each hit, or null if every hit is kept.
+    public WhereCheck getCheck() {
+        return check;
     }
 
     public Map<String, String> getKnnFieldQueries() {

@@ -21,16 +21,24 @@ import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
+import stroom.query.language.functions.ValNull;
+import stroom.util.shared.NullSafe;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -44,16 +52,39 @@ import java.util.function.Predicate;
 /// condition under `not` mustn't search by that part, as `not` of more rows is fewer, and leaves it to the check.
 public final class WhereCheck {
 
+    /// The reason that a source counts a row kept without the check, as its fields have so many values that the
+    /// choices of them are too many to try.
+    public static final String TOO_MANY_VALUES = "Rows kept without Stroom's check of the where, as their fields " +
+                                                 "have too many values to check";
+
+    // The most tests of the values of a row whose fields have more than one value.
+    private static final int MAX_TESTS = 1_000;
+
     private final ExpressionOperator checked;
     private final List<String> fields;
+    private final FieldIndex fieldIndex;
     private final Predicate<Val[]> predicate;
+    private final Function<String, FieldType> fieldTypes;
+    private final DateTimeSettings dateTimeSettings;
+    private final ExpressionPredicateFactory expressionPredicateFactory;
+    // What tests one term or condition item of the checked parts, made when it is first needed.
+    private final Map<ExpressionItem, Predicate<Val[]>> itemPredicates = new ConcurrentHashMap<>();
+    private final Map<ExpressionItem, List<String>> itemFields = new ConcurrentHashMap<>();
 
     private WhereCheck(final ExpressionOperator checked,
                        final List<String> fields,
-                       final Predicate<Val[]> predicate) {
+                       final FieldIndex fieldIndex,
+                       final Predicate<Val[]> predicate,
+                       final Function<String, FieldType> fieldTypes,
+                       final DateTimeSettings dateTimeSettings,
+                       final ExpressionPredicateFactory expressionPredicateFactory) {
         this.checked = checked;
         this.fields = fields;
+        this.fieldIndex = fieldIndex;
         this.predicate = predicate;
+        this.fieldTypes = fieldTypes;
+        this.dateTimeSettings = dateTimeSettings;
+        this.expressionPredicateFactory = expressionPredicateFactory;
     }
 
     /// Gives the parts of a `where` that Stroom checks: each part at its top-level `and` with a condition that the
@@ -115,7 +146,14 @@ public final class WhereCheck {
                 field -> new RowValueFunctionFactory(fieldIndex.getPos(field), fieldTypes.apply(field)),
                 dateTimeSettings,
                 errors);
-        return predicate.map(p -> new WhereCheck(checked.get(), fields, p));
+        return predicate.map(p -> new WhereCheck(
+                checked.get(),
+                fields,
+                fieldIndex,
+                p,
+                fieldTypes,
+                dateTimeSettings,
+                expressionPredicateFactory));
     }
 
     /// Gives the fields whose values the check needs, which a source must fetch for each row it finds.
@@ -139,6 +177,156 @@ public final class WhereCheck {
     /// @return True if it is kept.
     public boolean test(final Val[] values) {
         return predicate.test(values);
+    }
+
+    /// Tells whether a row that the source found is kept, where a field can have more than one value, as an index
+    /// finds a row if any of them matches. A term is true if it is for any value of its field, but `!=` and
+    /// `is null`, which are true only if it is for none, as `not` of any part is; a condition item is true if it is
+    /// for any choice of one value of each of its fields. A term of a field with no value is null, as a row's is. A
+    /// row whose fields each have at most one value is checked as by [#test].
+    ///
+    /// A row whose values would take more than a thousand tests isn't checked, and is kept, for the source to count
+    /// as [#TOO_MANY_VALUES]. An error in a part of a row with more than one value of a field is read as false, and
+    /// not reported.
+    ///
+    /// @param values The values of each field of [#getFields], by its name, each list empty or missing for none.
+    /// @return Whether the row is kept, left out, or kept unchecked.
+    public Outcome testAny(final Function<String, List<Val>> values) {
+        final Map<String, List<Val>> byField = new HashMap<>();
+        boolean several = false;
+        for (final String field : fields) {
+            final List<Val> fieldValues = NullSafe.list(values.apply(field)).stream()
+                    .filter(val -> val != null && !val.type().isNull())
+                    .toList();
+            byField.put(field, fieldValues);
+            several |= fieldValues.size() > 1;
+        }
+        if (!several) {
+            final Val[] row = new Val[fieldIndex.size()];
+            Arrays.fill(row, ValNull.INSTANCE);
+            byField.forEach((field, fieldValues) -> {
+                final Integer pos = fieldIndex.getPos(field);
+                if (pos != null && !fieldValues.isEmpty()) {
+                    row[pos] = fieldValues.getFirst();
+                }
+            });
+            return predicate.test(row)
+                    ? Outcome.KEPT
+                    : Outcome.LEFT_OUT;
+        }
+        final int[] tests = new int[1];
+        final Boolean holds = holds(checked, byField, tests);
+        if (tests[0] > MAX_TESTS) {
+            return Outcome.NOT_CHECKED;
+        }
+        return Boolean.TRUE.equals(holds)
+                ? Outcome.KEPT
+                : Outcome.LEFT_OUT;
+    }
+
+    // Whether a part holds for a row with more than one value of a field: true, false, or null if not known, as for
+    // a term of a field with no value, read as and, or and not read null. Stops once the tests are too many.
+    private Boolean holds(final ExpressionItem item, final Map<String, List<Val>> values, final int[] tests) {
+        if (tests[0] > MAX_TESTS) {
+            return null;
+        }
+        if (item instanceof final ExpressionOperator operator) {
+            final List<ExpressionItem> children = operator.getEnabledChildren();
+            if (children.isEmpty()) {
+                return true;
+            }
+            final boolean and = operator.op() == null || Op.AND.equals(operator.op());
+            boolean unknown = false;
+            boolean any = false;
+            for (final ExpressionItem child : children) {
+                final Boolean holds = holds(child, values, tests);
+                if (holds == null) {
+                    unknown = true;
+                } else if (holds != and) {
+                    any = true;
+                    break;
+                }
+            }
+            // And is false if a part is, or is null if one is; or is true if a part is; not is not of or.
+            final Boolean result;
+            if (any) {
+                result = !and;
+            } else {
+                result = unknown
+                        ? null
+                        : Boolean.valueOf(and);
+            }
+            if (Op.NOT.equals(operator.op()) && result != null) {
+                return !result;
+            }
+            return result;
+        }
+        if (item instanceof final ExpressionTerm term) {
+            final List<Val> fieldValues = NullSafe.list(values.get(NullSafe.get(term.getField(), String::trim)));
+            final Condition condition = term.getCondition();
+            if (Condition.IS_NULL.equals(condition)) {
+                return fieldValues.isEmpty();
+            } else if (Condition.IS_NOT_NULL.equals(condition)) {
+                return !fieldValues.isEmpty();
+            } else if (fieldValues.isEmpty()) {
+                return null;
+            } else if (Condition.NOT_EQUALS.equals(condition)) {
+                return !anyHolds(term.copy().condition(Condition.EQUALS).build(), values, tests);
+            }
+            return anyHolds(term, values, tests);
+        }
+        return anyHolds(item, values, tests);
+    }
+
+    // Whether a term or a condition item holds for any choice of one value of each of its fields.
+    private boolean anyHolds(final ExpressionItem item, final Map<String, List<Val>> values, final int[] tests) {
+        final Predicate<Val[]> itemPredicate = itemPredicates.computeIfAbsent(item, this::itemPredicate);
+        final List<String> itemFieldNames = itemFields.computeIfAbsent(item, k ->
+                fields(ExpressionOperator.builder().addItem(k).build(), dateTimeSettings));
+        final List<List<Val>> choices = new ArrayList<>(itemFieldNames.size());
+        for (final String field : itemFieldNames) {
+            final List<Val> fieldValues = NullSafe.list(values.get(field));
+            choices.add(fieldValues.isEmpty()
+                    ? List.of(ValNull.INSTANCE)
+                    : fieldValues);
+        }
+        final int[] chosen = new int[itemFieldNames.size()];
+        while (tests[0] <= MAX_TESTS) {
+            tests[0]++;
+            final Val[] row = new Val[fieldIndex.size()];
+            Arrays.fill(row, ValNull.INSTANCE);
+            for (int i = 0; i < itemFieldNames.size(); i++) {
+                final Integer pos = fieldIndex.getPos(itemFieldNames.get(i));
+                if (pos != null) {
+                    row[pos] = choices.get(i).get(chosen[i]);
+                }
+            }
+            if (itemPredicate.test(row)) {
+                return true;
+            }
+            // The next choice of values, as a counter whose digits are the values of each field.
+            int i = 0;
+            while (i < chosen.length && ++chosen[i] == choices.get(i).size()) {
+                chosen[i] = 0;
+                i++;
+            }
+            if (i == chosen.length) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // What tests a term or a condition item alone, an error of which is false and not reported, as another value
+    // of the row can still make the part hold.
+    private Predicate<Val[]> itemPredicate(final ExpressionItem item) {
+        return expressionPredicateFactory.createOptional(
+                        ExpressionOperator.builder().addItem(item).build(),
+                        field -> new RowValueFunctionFactory(fieldIndex.getPos(field), fieldTypes.apply(field)),
+                        dateTimeSettings,
+                        message -> {
+                        })
+                .orElse(row -> true);
     }
 
     /// Gives the fields whose values a check of some parts of a `where` needs: those of each term, and those that the
@@ -199,5 +387,18 @@ public final class WhereCheck {
             }
         }
         return false;
+    }
+
+    // --------------------------------------------------------------------------------
+
+
+    /// What becomes of a row that a source found, once it is checked.
+    public enum Outcome {
+        /// The row passes the check.
+        KEPT,
+        /// The row fails the check, or the check is null or an error for it.
+        LEFT_OUT,
+        /// The row isn't checked, as its fields have too many values, and is kept.
+        NOT_CHECKED
     }
 }

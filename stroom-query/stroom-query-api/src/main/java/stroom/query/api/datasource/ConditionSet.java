@@ -140,17 +140,23 @@ public enum ConditionSet {
             Condition.LESS_THAN_OR_EQUAL_TO,
             Condition.BETWEEN,
             Condition.IN,
-            Condition.IN_DICTIONARY),
+            Condition.IN_DICTIONARY,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     ELASTIC_TEXT(
             Condition.EQUALS,
             Condition.NOT_EQUALS,
             Condition.IN,
             Condition.IN_DICTIONARY,
-            Condition.MATCHES_REGEX),
+            Condition.MATCHES_REGEX,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     // A boolean field has only two values, so is only compared with one of them
     ELASTIC_BOOLEAN(
             Condition.EQUALS,
-            Condition.NOT_EQUALS),
+            Condition.NOT_EQUALS,
+            Condition.IS_NULL,
+            Condition.IS_NOT_NULL),
     // A virtual field's values are the names of its groups, so it is only matched against group names
     ELASTIC_VIRTUAL(
             Condition.EQUALS,

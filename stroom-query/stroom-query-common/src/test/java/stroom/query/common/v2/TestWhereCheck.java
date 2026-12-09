@@ -17,12 +17,14 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.FieldType;
+import stroom.query.common.v2.WhereCheck.Outcome;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValLong;
@@ -35,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -127,6 +130,70 @@ class TestWhereCheck {
 
         assertThat(check.test(bad)).isFalse();
         assertThat(errors).hasSize(1);
+    }
+
+    // A term is true for a field with several values if it is for any of them, as an index finds it.
+    @Test
+    void aTermHoldsForAnyValue() {
+        final WhereCheck check = check(and(typed(NAME, Condition.EQUALS, "'pear'")), new ArrayList<>()).orElseThrow();
+
+        assertThat(check.testAny(values(List.of("apple", "pear")))).isEqualTo(Outcome.KEPT);
+        assertThat(check.testAny(values(List.of("apple", "plum")))).isEqualTo(Outcome.LEFT_OUT);
+    }
+
+    // != and not are true only if no value makes the part true, as an index finds none equal.
+    @Test
+    void notEqualAndNotHoldForNoValue() {
+        final WhereCheck notEqual = check(and(typed(NAME, Condition.NOT_EQUALS, "'pear'")), new ArrayList<>())
+                .orElseThrow();
+        final WhereCheck not = check(and(not(typed(NAME, Condition.EQUALS, "'pear'"))), new ArrayList<>())
+                .orElseThrow();
+
+        assertThat(notEqual.testAny(values(List.of("apple", "pear")))).isEqualTo(Outcome.LEFT_OUT);
+        assertThat(notEqual.testAny(values(List.of("apple", "plum")))).isEqualTo(Outcome.KEPT);
+        assertThat(not.testAny(values(List.of("apple", "pear")))).isEqualTo(Outcome.LEFT_OUT);
+        assertThat(not.testAny(values(List.of("apple", "plum")))).isEqualTo(Outcome.KEPT);
+    }
+
+    // A term of a field with no value is null, which and leaves out, and or passes by its other part.
+    @Test
+    void aTermOfAFieldWithNoValueIsNull() {
+        final WhereCheck check = check(and(or(
+                typed(NAME, Condition.EQUALS, "'pear'"),
+                typed(COUNT, Condition.NOT_EQUALS, "5"))), new ArrayList<>()).orElseThrow();
+
+        assertThat(check.testAny(field -> NAME.equals(field)
+                ? List.of(ValString.create("apple"), ValString.create("pear"))
+                : List.of())).isEqualTo(Outcome.KEPT);
+        assertThat(check.testAny(field -> NAME.equals(field)
+                ? List.of(ValString.create("apple"), ValString.create("plum"))
+                : List.of())).isEqualTo(Outcome.LEFT_OUT);
+    }
+
+    // A row whose values take too many tests is kept unchecked, for the source to count.
+    @Test
+    void aRowWithTooManyValuesIsNotChecked() {
+        final WhereCheck check = check(and(or(
+                typed(NAME, Condition.EQUALS, "'z'"),
+                ExpressionCondition.builder().expression("Name = 'y' and Count = 0").build())), new ArrayList<>())
+                .orElseThrow();
+        final List<Val> names = new ArrayList<>();
+        final List<Val> counts = new ArrayList<>();
+        for (int i = 1; i <= 40; i++) {
+            names.add(ValString.create("n" + i));
+            counts.add(ValLong.create(i));
+        }
+
+        assertThat(check.testAny(field -> NAME.equals(field)
+                ? names
+                : counts)).isEqualTo(Outcome.NOT_CHECKED);
+    }
+
+    // The values of a row whose name has several values.
+    private static Function<String, List<Val>> values(final List<String> names) {
+        return field -> NAME.equals(field)
+                ? names.stream().map(name -> (Val) ValString.create(name)).toList()
+                : List.of();
     }
 
     private static Optional<WhereCheck> check(final ExpressionOperator where, final List<String> errors) {

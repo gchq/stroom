@@ -30,7 +30,9 @@ import stroom.query.common.v2.ConditionEvaluator;
 import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.IndexFieldCache;
 import stroom.query.common.v2.IndexSearchPlan;
+import stroom.query.common.v2.LeftOutLog;
 import stroom.query.common.v2.WhereCheck;
+import stroom.query.common.v2.WhereCheck.Outcome;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValNull;
@@ -51,7 +53,6 @@ import org.apache.lucene.search.TopDocs;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -63,8 +64,6 @@ import java.util.Optional;
 class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LuceneMemoryIndex.class);
-    // The most choices of the values of fields that an event has more than once that are checked.
-    private static final int MAX_ROWS = 1_000;
 
     private final SearchExpressionQueryBuilderFactory searchExpressionQueryBuilderFactory;
     private final Map<String, Analyzer> analyzerMap = new HashMap<>();
@@ -76,10 +75,8 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
     private final Map<ExpressionCondition, Optional<ConditionEvaluator>> conditionEvaluators =
             new IdentityHashMap<>();
     private final FieldFactory fieldFactory;
-    // Stroom's check of what the index can't search exactly, made once until the fields change, and the positions of
-    // its fields in a row.
+    // Stroom's check of what the index can't search exactly, made once until the fields change.
     private Optional<WhereCheck> cachedCheck;
-    private FieldIndex checkFieldIndex;
     // Whether the check can't be made, so the rule matches no event.
     private boolean checkRefused;
 
@@ -159,8 +156,15 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
         if (!matchQuery(searchRequest, expression, Objects.requireNonNullElseGet(memoryIndex, MemoryIndex::new))) {
             return false;
         }
-        return check.map(whereCheck -> passes(whereCheck, values))
-                .orElse(true);
+        if (check.isEmpty()) {
+            return true;
+        }
+        // An event whose fields have too many values to check is kept, and logged.
+        final Outcome outcome = check.get().testAny(values::get);
+        if (outcome == Outcome.NOT_CHECKED) {
+            LeftOutLog.add(WhereCheck.TOO_MANY_VALUES, String.valueOf(expression));
+        }
+        return outcome != Outcome.LEFT_OUT;
     }
 
     // Stroom's check of the parts of the rule's expression that the index can't search exactly, made once until the
@@ -169,12 +173,11 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
         if (cachedCheck == null && !checkRefused) {
             final ExpressionOperator expression = searchRequest.getQuery().getExpression();
             final IndexSearchPlan plan = createBuilder(searchRequest).plan();
-            checkFieldIndex = new FieldIndex();
             try {
                 cachedCheck = WhereCheck.create(
                         expression,
                         plan::isChecked,
-                        checkFieldIndex,
+                        new FieldIndex(),
                         field -> NullSafe.get(cachedFields.get(field),
                                 indexField -> indexField.map(IndexField::getFldType).orElse(null)),
                         searchRequest.getDateTimeSettings(),
@@ -190,43 +193,6 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
             }
         }
         return Objects.requireNonNullElse(cachedCheck, Optional.empty());
-    }
-
-    // Whether an event passes the check: if it does for any of its values of a field that it has more than once, as
-    // the index finds an event if any of them matches, trying at most MAX_ROWS of them.
-    private boolean passes(final WhereCheck whereCheck, final Map<String, List<Val>> values) {
-        final List<String> fields = whereCheck.getFields();
-        final List<List<Val>> choices = new ArrayList<>(fields.size());
-        for (final String field : fields) {
-            final List<Val> fieldValues = values.get(field);
-            choices.add(fieldValues == null || fieldValues.isEmpty()
-                    ? List.of(ValNull.INSTANCE)
-                    : fieldValues);
-        }
-        final int[] chosen = new int[fields.size()];
-        for (int tried = 0; tried < MAX_ROWS; tried++) {
-            final Val[] row = new Val[checkFieldIndex.size()];
-            Arrays.fill(row, ValNull.INSTANCE);
-            for (int i = 0; i < fields.size(); i++) {
-                final Integer pos = checkFieldIndex.getPos(fields.get(i));
-                if (pos != null) {
-                    row[pos] = choices.get(i).get(chosen[i]);
-                }
-            }
-            if (whereCheck.test(row)) {
-                return true;
-            }
-            // The next choice of values, as a counter whose digits are the values of each field.
-            int i = 0;
-            while (i < chosen.length && ++chosen[i] == choices.get(i).size()) {
-                chosen[i] = 0;
-                i++;
-            }
-            if (i == chosen.length) {
-                return false;
-            }
-        }
-        return false;
     }
 
     // Adds the fields of the enabled condition items of a part of an expression to those collected from each event.

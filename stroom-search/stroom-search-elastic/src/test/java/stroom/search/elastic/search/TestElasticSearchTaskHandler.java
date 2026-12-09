@@ -19,9 +19,21 @@ package stroom.search.elastic.search;
 import stroom.ai.api.OpenAIModelStore;
 import stroom.docref.DocRef;
 import stroom.openai.shared.OpenAIModelDoc;
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
+import stroom.query.common.v2.ConditionErrors;
+import stroom.query.common.v2.Coprocessors;
+import stroom.query.common.v2.ExpressionPredicateFactory;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.ResultStore;
+import stroom.query.common.v2.WhereCheck;
+import stroom.query.language.functions.ExpressionContext;
 import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValBoolean;
@@ -34,6 +46,7 @@ import stroom.query.language.functions.ValNull;
 import stroom.query.language.functions.ValString;
 import stroom.query.language.functions.ValuesConsumer;
 import stroom.query.language.functions.ref.ErrorConsumer;
+import stroom.query.language.functions.ref.LeftOut;
 import stroom.search.elastic.search.ElasticSearchTaskHandler.RerankTarget;
 import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
@@ -66,6 +79,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -884,6 +898,138 @@ class TestElasticSearchTaskHandler {
 
         assertThat(ElasticSearchTaskHandler.getDateFieldNames(index))
                 .containsExactly("time");
+    }
+
+    // --------------------------------------------------------------------------------
+    // Stroom's check of each hit
+    // --------------------------------------------------------------------------------
+
+    // A hit is kept if the check passes for any value of a field it has more than once, as Elasticsearch finds a hit
+    // if any of them matches; the row shows them all.
+    @Test
+    void testProcessResultBatch_checkPassesForAnyValueOfAField() {
+        final ElasticQueryParams queryParams = new ElasticQueryParams();
+        queryParams.setCheck(check("lowerCase(tags) = 'b'"), null);
+        final List<Hit<ObjectNode>> hits = List.of(
+                hit("1", """
+                        {"tags": ["A", "B"]}"""),
+                hit("2", """
+                        {"tags": ["a", "c"]}"""),
+                hit("3", """
+                        {"other": ["b"]}"""));
+        final AtomicLong hitCount = new AtomicLong();
+
+        handler(false).processResultBatch(fieldIndex("tags"), Set.of(), Set.of(), List.of(), queryParams,
+                resultStore, valuesConsumer, errorConsumer, hitCount, hits);
+
+        assertThat(captureRows(1).getFirst()).containsExactly(ValString.create("A, B"));
+        assertThat(hitCount).hasValue(3);
+    }
+
+    // The check reads each value as its field's type, as the row does.
+    @Test
+    void testValuesOf_eachValueAsItsType() {
+        final Map<String, JsonData> fields = fields("""
+                {"time": ["1704067200000", "1704067200001"], "ip": ["10.0.0.1"], "n": [7], "none": []}""");
+
+        assertThat(ElasticSearchTaskHandler.valuesOf(fields, "time", Set.of("time"), Set.of()))
+                .containsExactly(ValDateTime.ofStored(1704067200000L, 0), ValDateTime.ofStored(1704067200001L, 0));
+        assertThat(ElasticSearchTaskHandler.valuesOf(fields, "ip", Set.of(), Set.of("ip")))
+                .containsExactly(ElasticSearchTaskHandler.toIp("10.0.0.1"));
+        assertThat(ElasticSearchTaskHandler.valuesOf(fields, "n", Set.of(), Set.of()))
+                .containsExactly(ValLong.create(7));
+        assertThat(ElasticSearchTaskHandler.valuesOf(fields, "missing", Set.of(), Set.of())).isEmpty();
+    }
+
+    // A field that the check needs and that has no values, as it is disabled, refuses the search.
+    @Test
+    void testCreateCheck_refusedForAFieldWithNoValues() {
+        final ElasticIndexDoc doc = elasticIndexDoc().copy()
+                .fields(List.of(field("port", FieldType.LONG, null)))
+                .fieldSettings(List.of(ElasticIndexFieldSettings.builder("port").enabled(false).build()))
+                .build();
+        final ElasticQueryParams queryParams = new ElasticQueryParams();
+        final ExpressionOperator where = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder().expression("port * 2 = 4").build())
+                .build();
+        queryParams.setPlan(IndexSearchPlan.create(name -> null, (field, text) -> true), where);
+        final Coprocessors coprocessors = mock(Coprocessors.class);
+        when(coprocessors.getExpressionContext()).thenReturn(ExpressionContext.builder()
+                .dateTimeSettings(DateTimeSettings.builder().build())
+                .build());
+
+        assertThatThrownBy(() -> ElasticSearchTaskHandler.createCheck(doc, queryParams, coprocessors))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("'port'");
+    }
+
+    // A hit whose fields have too many values to check is kept and counted.
+    @Test
+    void testProcessResultBatch_hitWithTooManyValuesIsKeptAndCounted() {
+        final ElasticQueryParams queryParams = new ElasticQueryParams();
+        final List<String> reasons = new ArrayList<>();
+        queryParams.setCheck(check("tags = 'z' and ids = 0"), new LeftOut((reason, example) -> reasons.add(reason)));
+        final StringBuilder json = new StringBuilder("{\"tags\": [");
+        for (int i = 0; i < 40; i++) {
+            json.append(i == 0 ? "" : ", ").append("\"t").append(i).append("\"");
+        }
+        json.append("], \"ids\": [");
+        for (int i = 0; i < 40; i++) {
+            json.append(i == 0 ? "" : ", ").append(i + 1);
+        }
+        json.append("]}");
+
+        handler(false).processResultBatch(fieldIndex("tags"), Set.of(), Set.of(), List.of(), queryParams,
+                resultStore, valuesConsumer, errorConsumer, new AtomicLong(), List.of(hit("1", json.toString())));
+
+        assertThat(captureRows(1)).hasSize(1);
+        assertThat(reasons).containsExactly(WhereCheck.TOO_MANY_VALUES);
+    }
+
+    // A nearest neighbour search that Stroom would have to check refuses the search.
+    @Test
+    void testCreateCheck_refusedForADenseVector() {
+        final ElasticQueryParams queryParams = new ElasticQueryParams();
+        final ExpressionOperator where = ExpressionOperator.builder()
+                .op(Op.OR)
+                .addTerm(ExpressionTerm.builder().field("vec").condition(Condition.EQUALS).value("cats").build())
+                .addItem(ExpressionCondition.builder().expression("lowerCase(tag) = 'a'").build())
+                .build();
+        queryParams.setPlan(IndexSearchPlan.create(
+                name -> "vec".equals(name)
+                        ? field("vec", FieldType.DENSE_VECTOR, null)
+                        : null,
+                (field, text) -> true), where);
+        final Coprocessors coprocessors = mock(Coprocessors.class);
+        when(coprocessors.getExpressionContext()).thenReturn(ExpressionContext.builder()
+                .dateTimeSettings(DateTimeSettings.builder().build())
+                .build());
+
+        assertThatThrownBy(() -> ElasticSearchTaskHandler.createCheck(elasticIndexDoc(), queryParams, coprocessors))
+                .isInstanceOf(SearchException.class)
+                .hasMessageContaining("'vec'");
+    }
+
+    // Without a plan, as for a query built by another means, every hit is kept.
+    @Test
+    void testCreateCheck_noneWithoutAPlan() {
+        assertThat(ElasticSearchTaskHandler.createCheck(elasticIndexDoc(), new ElasticQueryParams(), null)).isNull();
+    }
+
+    private static WhereCheck check(final String condition) {
+        final ExpressionOperator where = ExpressionOperator.builder()
+                .addItem(ExpressionCondition.builder().expression(condition).build())
+                .build();
+        final IndexSearchPlan plan = IndexSearchPlan.create(name -> null, (field, text) -> true);
+        return WhereCheck.create(
+                        where,
+                        plan::isChecked,
+                        new FieldIndex(),
+                        plan::fieldType,
+                        DateTimeSettings.builder().build(),
+                        new ExpressionPredicateFactory(),
+                        ConditionErrors.logged(condition))
+                .orElseThrow();
     }
 
     private List<Val[]> captureRows(final int expectedCount) {

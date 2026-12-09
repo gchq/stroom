@@ -50,11 +50,14 @@ public final class IndexSearchPlan {
 
     private final Function<String, IndexField> fields;
     private final BiPredicate<IndexField, String> analysesToWords;
+    private final Function<ExpressionTerm, Kind> ownKinds;
 
     private IndexSearchPlan(final Function<String, IndexField> fields,
-                            final BiPredicate<IndexField, String> analysesToWords) {
+                            final BiPredicate<IndexField, String> analysesToWords,
+                            final Function<ExpressionTerm, Kind> ownKinds) {
         this.fields = fields;
         this.analysesToWords = analysesToWords;
+        this.ownKinds = ownKinds;
     }
 
     /// Makes the plan of an index.
@@ -65,7 +68,22 @@ public final class IndexSearchPlan {
     /// @return The plan.
     public static IndexSearchPlan create(final Function<String, IndexField> fields,
                                          final BiPredicate<IndexField, String> analysesToWords) {
-        return new IndexSearchPlan(fields, analysesToWords);
+        return new IndexSearchPlan(fields, analysesToWords, term -> null);
+    }
+
+    /// Makes the plan of an index that searches some terms its own way, as Elasticsearch finds a row with no value
+    /// of a field, and reads the rest as Lucene does.
+    ///
+    /// @param fields          Gives the index's field of a name, or null if it has none.
+    /// @param analysesToWords Says whether the analyser of an analysed field makes at least one word of some text,
+    ///                        so that a term of it finds the rows whose value is that text.
+    /// @param ownKinds        Says what the index does with a term that it searches its own way, or null for one it
+    ///                        searches as Lucene does.
+    /// @return The plan.
+    public static IndexSearchPlan create(final Function<String, IndexField> fields,
+                                         final BiPredicate<IndexField, String> analysesToWords,
+                                         final Function<ExpressionTerm, Kind> ownKinds) {
+        return new IndexSearchPlan(fields, analysesToWords, ownKinds);
     }
 
     /// Gives what the index searches for a `where`: the parts that it searches exactly or narrows, with each part
@@ -211,6 +229,10 @@ public final class IndexSearchPlan {
     }
 
     private Kind termKind(final ExpressionTerm term) {
+        final Kind own = ownKinds.apply(term);
+        if (own != null) {
+            return own;
+        }
         final Condition condition = term.getCondition();
         if (isNullTerm(term)) {
             // An index can't find what a row hasn't got.
@@ -296,11 +318,20 @@ public final class IndexSearchPlan {
         return builder.build();
     }
 
-    private static boolean isNullTerm(final ExpressionTerm term) {
+    /// Says whether a term is `is null` or `is not null`.
+    ///
+    /// @param term The term.
+    /// @return True if it is.
+    public static boolean isNullTerm(final ExpressionTerm term) {
         return Condition.IS_NULL.equals(term.getCondition()) || Condition.IS_NOT_NULL.equals(term.getCondition());
     }
 
-    private static Kind exactUnlessNotEqual(final Condition condition) {
+    /// Gives the kind of a condition that an index searches exactly, other than `!=`, which finds the rows with
+    /// no value too, so narrows.
+    ///
+    /// @param condition The condition.
+    /// @return The kind.
+    public static Kind exactUnlessNotEqual(final Condition condition) {
         // != finds the rows with no value too, which Stroom leaves out.
         return Condition.NOT_EQUALS.equals(condition)
                 ? Kind.NARROWED

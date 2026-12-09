@@ -1357,6 +1357,45 @@ content can change its meaning, so the branch isn't run against real content unt
        missing, so is kept unchecked and counted, not left out; the refusal reads the fields of a condition from its
        text, as the check does; and a term of `is null` without a literal never refuses a search, as a dashboard's
        was searched by the index before.
+   - **Solr and Elasticsearch, 4g**, decided 2026-12-09: a field of either can have more than one value, as an
+     Elasticsearch array or nested object, or a Solr multi-valued field, and the index finds a row if any matches, so
+     Stroom checks each hit at the source, where it has every value, and keeps it if the check passes for any of
+     them, as a streaming rule does; a value that an extraction pipeline gives is checked as the row shows it. Solr
+     is read by its own type: `string` is exact with case, numbers and dates are exact, and any other text type is
+     narrowed by its words; and its old faults are fixed, tested by the text of its query, as there is no Solr in the
+     tests. Built in two tasks: 4g1 the shared check and Elasticsearch, 4g2 Solr.
+   - **How 4g1 was built**, 2026-12-09:
+     - **The check of every value.** `WhereCheck.testAny` keeps a row if its checked parts are true for any choice of
+       one value of each field, trying at most a thousand choices, and the memory index of streaming rules uses it.
+     - **Elasticsearch's plan.** `IndexSearchPlan` takes what a source searches its own way. A typed term on a
+       `keyword` or `wildcard` field is searched for its exact values, so a `*` or a quote is itself and not a
+       pattern, and is exact, but for `!=`, which is narrowed, and an option that ignores case or is fuzzy, which
+       narrows `=` and `in`. A typed `=` or `in` on a `text` field is a `match` of its values, read as text and not
+       as query syntax, with the term's phrase and fuzziness options, and narrows; its other conditions are left
+       to Stroom. `is null` and `is not null` are searched exactly by whether the
+       field exists, typed or not, so are no longer dropped (issue 5914), and Elasticsearch's fields offer them. A
+       virtual field and a dense vector are searched as Elasticsearch means them. A condition item is checked, and
+       no longer refused.
+     - **The check of a hit.** The handler makes the check once for the search, asks Elasticsearch for its fields,
+       and tests each hit with every value of each field, read as its type as the row's are, before the hit is
+       given to the tables; a hit left out is still counted as found. A search whose check needs a field that is
+       disabled or virtual, so has no values, is refused with the fields.
+     - **What waits.** The statistics of a field's values use the plan's search with no check, so count the rows the
+       index narrowed to. A field's mapping parameters are read from the cluster with the index; if they can't be,
+       a keyword is taken to have no normalizer and no `ignore_above`.
+     - **After review**, 2026-12-09, decided: on a field with more than one value, `!=`, `is null` and `not` hold only
+       if no value makes their part true, as an index and SQL's `not in` read them, and a term otherwise holds if it
+       does for any value; a term of a field with no value is null, as a row's is; a row whose values would take
+       more than a thousand tests is kept and counted, as `TOO_MANY_VALUES`, in the search's warnings or a streaming
+       rule's log. A row whose fields each have at most one value is checked as before, with its errors reported;
+       an error in a row with more values is false and not reported. Fixed: a typed keyword value is searched
+       before an empty one is dropped, so `= ''` finds the empty values; a keyword with a `normalizer` narrows, and
+       one with `ignore_above` leaves a longer value and `is not null` to the check, and narrows `is null`; a typed
+       `match` with no words finds every row; `constant_keyword` and `version` fields are searched by term queries,
+       a version narrowed, as Elasticsearch compares versions by precedence; a long typed `in` is `terms` queries; a
+       nearest neighbour search that Stroom would have to check refuses the search; `is null` on a virtual field
+       is refused with the reason; and the value picker leaves out of its scope a time term that Elasticsearch
+       didn't search.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of

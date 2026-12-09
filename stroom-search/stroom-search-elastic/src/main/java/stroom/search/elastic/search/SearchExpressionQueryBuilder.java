@@ -27,12 +27,15 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
 import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.StroomQLLiterals;
 import stroom.query.api.datasource.DenseVectorFieldConfig;
 import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.api.datasource.QueryOptionUtil;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
+import stroom.query.common.v2.TypedTerms;
 import stroom.search.elastic.shared.ElasticDenseVectorSettings;
 import stroom.search.elastic.shared.ElasticIndexDoc;
 import stroom.search.elastic.shared.ElasticIndexField;
@@ -49,6 +52,7 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Operator;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch._types.query_dsl.QueryBuilders;
 import co.elastic.clients.elasticsearch._types.query_dsl.UntypedRangeQuery;
+import co.elastic.clients.elasticsearch._types.query_dsl.ZeroTermsQuery;
 import co.elastic.clients.json.JsonData;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import jakarta.inject.Provider;
@@ -62,6 +66,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -79,6 +84,9 @@ public class SearchExpressionQueryBuilder {
     private static final BigInteger UNSIGNED_LONG_MAX = BigInteger.ONE.shiftLeft(Long.SIZE).subtract(BigInteger.ONE);
     private static final Pattern WILDCARD_PATTERN = Pattern.compile(".*[*?].*");
     private static final Pattern QUOTED_PATTERN = Pattern.compile("^\"(.+)\"$");
+    // The mapping parameters of a keyword field that make a term of it find other rows than its exact value.
+    private static final String IGNORE_ABOVE = "ignore_above";
+    private static final String NORMALIZER = "normalizer";
     // The most values Elasticsearch accepts in one `terms` query by default (`index.max_terms_count`)
     static final int MAX_TERMS_COUNT = 65_536;
     private static final Pattern IPV4_ADDRESS_PATTERN =
@@ -98,6 +106,7 @@ public class SearchExpressionQueryBuilder {
     private Map<String, ElasticIndexField> mappedFields;
     // How many virtual field groups are being built, whose fields need not be enabled
     private int virtualGroupDepth;
+    private IndexSearchPlan plan;
 
     public SearchExpressionQueryBuilder(
             final Provider<AiService> aiServiceProvider,
@@ -116,14 +125,125 @@ public class SearchExpressionQueryBuilder {
     public ElasticQueryParams buildQuery(final ExpressionOperator expression) {
         Query query = null;
         if (expression != null) {
-            query = getQuery(expression, List.of());
+            // The parts that the index can't search are left to Stroom's check, and found for every row here.
+            final Optional<ExpressionOperator> searched = plan().searched(expression);
+            if (searched.isPresent()) {
+                query = getQuery(searched.get(), List.of());
+            }
         }
         if (query == null) {
             query = MatchAllQuery.of(q -> q)._toQuery();
         }
 
         elasticQueryParams.setQuery(query);
+        elasticQueryParams.setPlan(plan(), expression);
         return elasticQueryParams;
+    }
+
+    /// Gives the plan of what this index searches exactly, narrows, or leaves to Stroom's check.
+    ///
+    /// @return The plan.
+    public IndexSearchPlan plan() {
+        if (plan == null) {
+            plan = IndexSearchPlan.create(
+                    this::resolveField,
+                    (field, text) -> true,
+                    this::ownKind);
+        }
+        return plan;
+    }
+
+    // What Elasticsearch does with a term that it searches its own way, or null for one it searches as Lucene does,
+    // as a number. A virtual field and a dense vector are searched as Elasticsearch means them, and is null by
+    // whether the field exists. A typed term on a keyword field is searched for its exact value, unless an option
+    // ignores case or is fuzzy, which finds more, and one on a text field finds the rows with its words, if the
+    // field's analyser makes any of the text.
+    private IndexSearchPlan.Kind ownKind(final ExpressionTerm term) {
+        final String fieldName = NullSafe.get(term.getField(), String::trim);
+        final IndexField indexField = NullSafe.isBlankString(fieldName)
+                ? null
+                : resolveField(fieldName);
+        if (!(indexField instanceof final ElasticIndexField field)) {
+            return null;
+        }
+        final Integer ignoreAbove = ignoreAbove(field);
+        if (IndexSearchPlan.isNullTerm(term) && ignoreAbove != null) {
+            // A value longer than the limit isn't indexed, so a row that has only such values seems to have none.
+            return Condition.IS_NULL.equals(term.getCondition())
+                    ? IndexSearchPlan.Kind.NARROWED
+                    : IndexSearchPlan.Kind.CHECKED;
+        }
+        if (field.isVirtual()
+            || Kind.DenseVector.jsonValue().equals(field.getNativeType())
+            || IndexSearchPlan.isNullTerm(term)) {
+            return IndexSearchPlan.Kind.EXACT;
+        }
+        final FieldType type = field.getFldType();
+        if (!TypedTerms.isTyped(term) || (type != FieldType.TEXT && type != FieldType.KEYWORD)) {
+            return null;
+        }
+        if (!StroomQLLiterals.values(term.getLiteral()).stream().allMatch(StroomQLLiterals::isText)) {
+            // Text compared with another type is an error for each row, which Stroom reports.
+            return IndexSearchPlan.Kind.CHECKED;
+        }
+        final Condition condition = term.getCondition();
+        final boolean equality = Condition.EQUALS.equals(condition) || Condition.IN.equals(condition);
+        if (isTypedKeywordType(field.getNativeType())) {
+            final Map<String, String> options = QueryOptionUtil.resolve(
+                    ElasticQueryOptionSets.get(field.getNativeType()),
+                    term.getOptions());
+            if (ignoreAbove != null
+                && term.getValues().stream()
+                        .anyMatch(value -> value.codePointCount(0, value.length()) > ignoreAbove)) {
+                // A value longer than the limit isn't indexed, so isn't found.
+                return IndexSearchPlan.Kind.CHECKED;
+            }
+            // A version is compared by its precedence, and a normalizer changes the indexed values, so either finds
+            // more rows than the exact value.
+            final boolean exactValues = !Kind.Version.jsonValue().equals(field.getNativeType())
+                                        && !hasMappingParameter(field, NORMALIZER);
+            if (exactValues && getCaseInsensitive(options) == null && getFuzziness(options) == null) {
+                if (equality) {
+                    return IndexSearchPlan.Kind.EXACT;
+                }
+                // != finds the rows with no value too; the order of text isn't the index's.
+                return Condition.NOT_EQUALS.equals(condition)
+                        ? IndexSearchPlan.Kind.NARROWED
+                        : IndexSearchPlan.Kind.CHECKED;
+            }
+            return equality
+                    ? IndexSearchPlan.Kind.NARROWED
+                    : IndexSearchPlan.Kind.CHECKED;
+        }
+        // A text field finds the rows with the words of the text, and every row if its analyser makes none.
+        return equality
+                ? IndexSearchPlan.Kind.NARROWED
+                : IndexSearchPlan.Kind.CHECKED;
+    }
+
+    // Whether a typed term on a field of a native type is searched for its values as they are, by term queries.
+    private static boolean isTypedKeywordType(final String nativeType) {
+        return ElasticQueryOptionSets.isTermLevelStringType(nativeType)
+               || Kind.ConstantKeyword.jsonValue().equals(nativeType)
+               || Kind.Version.jsonValue().equals(nativeType);
+    }
+
+    // The length past which a keyword field doesn't index a value, or null if it has none.
+    private static Integer ignoreAbove(final ElasticIndexField field) {
+        final String ignoreAbove = NullSafe.get(field.getMappingParameters(),
+                parameters -> parameters.get(IGNORE_ABOVE));
+        try {
+            return ignoreAbove == null
+                    ? null
+                    : Integer.valueOf(ignoreAbove.trim());
+        } catch (final NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static boolean hasMappingParameter(final ElasticIndexField field, final String parameter) {
+        return Boolean.TRUE.equals(NullSafe.get(field.getMappingParameters(),
+                parameters -> parameters.containsKey(parameter)));
     }
 
     /**
@@ -302,6 +422,10 @@ public class SearchExpressionQueryBuilder {
             throw new SearchException("Field not found in index: " + field);
         }
         checkFieldUsable(elasticIndexField);
+        if (elasticIndexField.isVirtual() && IndexSearchPlan.isNullTerm(expressionTerm)) {
+            throw new SearchException("Virtual field '" + field + "' has no values, only groups of conditions, so " +
+                                      "can't be compared with null");
+        }
         if (elasticIndexField.isVirtual()) {
             return buildVirtualFieldQuery(field, condition, value, docRef, enclosingPaths);
         }
@@ -318,6 +442,14 @@ public class SearchExpressionQueryBuilder {
         // through query construction so that the leaf query can be wrapped in one Elasticsearch `nested`
         // query per remaining level of nesting.
         final List<String> nestedPaths = getRemainingNestedPaths(getNestedPaths(fieldName), enclosingPaths);
+
+        // Is null finds the rows where the field doesn't exist, as Elasticsearch holds no value of a null.
+        if (IndexSearchPlan.isNullTerm(expressionTerm)) {
+            final Query exists = wrapInNested(nestedPaths, QueryBuilders.exists(q -> q.field(fieldName)));
+            return Condition.IS_NULL.equals(condition)
+                    ? negate(exists)
+                    : exists;
+        }
 
         // A boolean field is only compared with one of its two values
         if (Kind.Boolean.jsonValue().equals(elasticIndexField.getNativeType())
@@ -336,12 +468,36 @@ public class SearchExpressionQueryBuilder {
             }
             return buildDictionaryQuery(condition, fieldName, docRef, elasticIndexField, nestedPaths, options);
         }
+        // A typed term on a keyword field compares its exact values, with no wildcards or quotes, even an empty
+        // one.
+        final boolean typed = TypedTerms.isTyped(expressionTerm);
+        if (typed
+            && isTypedKeywordType(elasticIndexField.getNativeType())
+            && (Condition.EQUALS.equals(condition)
+                || Condition.NOT_EQUALS.equals(condition)
+                || Condition.IN.equals(condition))) {
+            return buildTypedKeywordQuery(condition, expressionTerm.getValues(), fieldName, nestedPaths, options);
+        }
+        // One on a text field finds the rows with the words of its values, read as text and not query syntax, which
+        // Stroom checks; the plan leaves its other conditions to the check alone.
+        if (typed
+            && FieldType.TEXT.equals(elasticIndexField.getFldType())
+            && !isTypedKeywordType(elasticIndexField.getNativeType())
+            && (Condition.EQUALS.equals(condition) || Condition.IN.equals(condition))) {
+            final List<Query> queries = expressionTerm.getValues().stream()
+                    .map(text -> buildTypedTextQuery(fieldName, text, options))
+                    .toList();
+            return wrapInNested(nestedPaths, queries.size() == 1
+                    ? queries.getFirst()
+                    : BoolQuery.of(q -> q.should(queries))._toQuery());
+        }
+
         if (value == null || value.isEmpty()) {
             return null;
         }
 
         // Special case: if the expression is a wildcard, use the `exists` query
-        if (value.equals("*")) {
+        if (!typed && value.equals("*")) {
             if (Condition.EQUALS.equals(condition)) {
                 return wrapInNested(nestedPaths, QueryBuilders.exists(q -> q.field(fieldName)));
             } else if (Condition.NOT_EQUALS.equals(condition)) {
@@ -480,6 +636,70 @@ public class SearchExpressionQueryBuilder {
                 .field(fieldName)
                 .value(value)
                 .caseInsensitive(caseInsensitive));
+    }
+
+    /// Creates the query of a typed term on a `keyword` or `wildcard` field: its values, each matched whole as it is
+    /// written, so `*` and quotes are themselves.
+    private Query buildTypedKeywordQuery(final Condition condition,
+                                         final List<String> values,
+                                         final String fieldName,
+                                         final List<String> nestedPaths,
+                                         final Map<String, String> options) {
+        final Boolean caseInsensitive = getCaseInsensitive(options);
+        final List<Query> queries = new ArrayList<>();
+        if (values.size() > 1 && caseInsensitive == null && getFuzziness(options) == null) {
+            // Exact values are matched by terms queries, as few as Elasticsearch allows.
+            for (int from = 0; from < values.size(); from += MAX_TERMS_COUNT) {
+                final List<FieldValue> chunk = values.subList(from, Math.min(from + MAX_TERMS_COUNT, values.size()))
+                        .stream()
+                        .map(FieldValue::of)
+                        .toList();
+                queries.add(QueryBuilders.terms(q -> q
+                        .field(fieldName)
+                        .terms(t -> t.value(chunk))));
+            }
+        } else {
+            values.forEach(value -> queries.add(buildKeywordValueQuery(fieldName, value, options, caseInsensitive)));
+        }
+        final Query query = queries.size() == 1
+                ? queries.getFirst()
+                : BoolQuery.of(q -> q.should(queries))._toQuery();
+        final Query wrapped = wrapInNested(nestedPaths, query);
+        return Condition.NOT_EQUALS.equals(condition)
+                ? negate(wrapped)
+                : wrapped;
+    }
+
+    /// Creates the query of a value of a typed term on a text field: the rows with its words, as a phrase if the
+    /// term's options say so, and fuzzily if they set a fuzziness, each of which finds the rows whose value is the
+    /// text, and every row if the field's analyser makes no word of it, as of a stop word.
+    private Query buildTypedTextQuery(final String fieldName,
+                                      final String text,
+                                      final Map<String, String> options) {
+        if (ElasticQueryOptionSets.MATCH_MODE_PHRASE.equals(options.get(ElasticQueryOptionSets.MATCH_MODE))) {
+            return QueryBuilders.matchPhrase(q -> q
+                    .field(fieldName)
+                    .query(text)
+                    .slop(QueryOptionUtil.getInteger(options, ElasticQueryOptionSets.PHRASE_SLOP))
+                    .zeroTermsQuery(ZeroTermsQuery.All));
+        }
+        final Operator operator = ElasticQueryOptionSets.OPERATOR_AND.equals(
+                options.get(ElasticQueryOptionSets.DEFAULT_OPERATOR))
+                ? Operator.And
+                : null;
+        final String fuzziness = getFuzziness(options);
+        return QueryBuilders.match(q -> q
+                .field(fieldName)
+                .query(text)
+                .operator(operator)
+                .zeroTermsQuery(ZeroTermsQuery.All)
+                .fuzziness(fuzziness)
+                .prefixLength(fuzziness == null
+                        ? null
+                        : QueryOptionUtil.getInteger(options, ElasticQueryOptionSets.FUZZY_PREFIX_LENGTH))
+                .maxExpansions(fuzziness == null
+                        ? null
+                        : QueryOptionUtil.getInteger(options, ElasticQueryOptionSets.FUZZY_MAX_EXPANSIONS)));
     }
 
     /// Finds a field by name. The index doc's own fields and settings come first, as they are read afresh with the

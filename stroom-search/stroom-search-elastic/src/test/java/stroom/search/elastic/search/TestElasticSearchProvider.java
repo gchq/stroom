@@ -371,8 +371,8 @@ class TestElasticSearchProvider {
     }
 
     @Test
-    void testGetDataSourceFields_booleanOnlyOfferedEqualsAndNotEquals() throws IOException {
-        // A boolean field has only two values, so is only compared with one of them
+    void testGetDataSourceFields_booleanOnlyOfferedEqualsNotEqualsAndNull() throws IOException {
+        // A boolean field has only two values, so is only compared with one of them, or found to have none
         givenMapping("""
                 {
                   "Flag": { "type": "boolean" }
@@ -384,7 +384,7 @@ class TestElasticSearchProvider {
                 .extracting(QueryField::getFldName, QueryField::getFldType, QueryField::getConditionSet)
                 .containsExactly(tuple("Flag", FieldType.BOOLEAN, ConditionSet.ELASTIC_BOOLEAN));
         assertThat(fields.getFirst().getConditionSet().getConditionList())
-                .containsExactly(Condition.EQUALS, Condition.NOT_EQUALS);
+                .containsExactly(Condition.EQUALS, Condition.NOT_EQUALS, Condition.IS_NULL, Condition.IS_NOT_NULL);
     }
 
     @Test
