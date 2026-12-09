@@ -82,7 +82,7 @@ class TestShapes {
                 .collect(Collectors.joining("\n")));
         final Shapes shapes = new Shapes();
         shapes.useKindFields(List.of("action"));
-        shapes.keepListing(2, 3);
+        shapes.keepListing(2, 3, 2_000);
         for (int i = 0; i < 40; i++) {
             shapes.add(json, i, 1L);
         }
@@ -93,6 +93,42 @@ class TestShapes {
         assertThat(shapes.listing("fields:action,message | action=a1")).hasSize(2)
                 .anySatisfy(text -> assertThat(text).contains("ViewedBy:u17"));
         assertThat(shapes.listing("no such shape")).isEmpty();
+    }
+
+    @Test
+    void recordsKeptAsListingItemsStayUnderTheMostLeavingRoomForShapesFirstSeenLate() {
+        // 400 shapes read in turn, ten records each, every record listing items; then a rare shape's one record; then
+        // 500 shapes of one record each.
+        final List<String> lines = new ArrayList<>();
+        for (int round = 0; round < 10; round++) {
+            for (int shape = 0; shape < 400; shape++) {
+                lines.add(listingRecord("c" + shape, round));
+            }
+        }
+        lines.add(listingRecord("rare", 0));
+        for (int shape = 0; shape < 500; shape++) {
+            lines.add(listingRecord("late" + shape, 0));
+        }
+        final RecordSplitter.Chunk json = RecordSplitter.split(String.join("\n", lines));
+        final Shapes shapes = new Shapes();
+        shapes.useKindFields(List.of("action"));
+        shapes.keepListing(5, 500, 2_000);
+        for (int i = 0; i < lines.size(); i++) {
+            shapes.add(json, i, 1L);
+        }
+
+        assertThat(shapes.listingKept()).isEqualTo(2_000);
+        assertThat(shapes.shapes().keySet().stream().mapToInt(signature -> shapes.listing(signature).size()).sum())
+                .isEqualTo(2_000);
+        // Each common shape kept fewer than its five past three quarters of the most, none past its fifth.
+        assertThat(shapes.listing("fields:action,message | action=c0")).hasSize(4);
+        assertThat(shapes.listing("fields:action,message | action=c399")).hasSize(3);
+        // The rare shape, and the late ones, kept their first while the quarter left for them lasted.
+        assertThat(shapes.listing("fields:action,message | action=rare")).singleElement()
+                .satisfies(text -> assertThat(text).contains("ViewedBy:rare"));
+        assertThat(shapes.listing("fields:action,message | action=late0")).hasSize(1);
+        assertThat(shapes.listing("fields:action,message | action=late498")).hasSize(1);
+        assertThat(shapes.listing("fields:action,message | action=late499")).isEmpty();
     }
 
     @Test
@@ -825,5 +861,11 @@ class TestShapes {
             lines.add(ToolJson.dumps(record));
         }
         return String.join("\n", lines) + "\n";
+    }
+
+    // A JSON record of the action whose message lists word:value items.
+    private static String listingRecord(final String action, final int n) {
+        return "{\"action\": \"" + action + "\", \"message\": \"Case is Viewed: ViewedBy:" + action + "-" + n
+               + ", CaseID:T-" + n + "\"}";
     }
 }

@@ -142,11 +142,13 @@ public final class Shapes {
     private long atStream = -1;
     private int atPart = -1;
     private Map<String, Object> atFields = Map.of();
-    // The records that may list word:value items (UnreadItems#mayListItems) kept by signature, how many each shape
-    // keeps whatever the others keep (0 to keep none), and how many more all shapes keep together, and have kept.
+    // The records that may list word:value items (UnreadItems#mayListItems) kept by signature, and keepListing's
+    // limits (each 0 to keep none), with how many are kept in all and past each shape's first.
     private final Map<String, List<String>> listing = new HashMap<>();
     private int listingEach;
     private int listingMore;
+    private int listingMost;
+    private int listingKept;
     private int listingMoreKept;
 
     /// Shapes with none known, keeping two examples each.
@@ -218,14 +220,29 @@ public final class Shapes {
     }
 
     /// Keeps, from now on, the records each shape counts that may list word:value items
-    /// ([UnreadItems#mayListItems]): its first `each`, and past them any while all shapes together have kept fewer
-    /// than `more` past their first. So a shape's rare records are looked at, not only its examples ([#listing]).
+    /// ([UnreadItems#mayListItems]), so a shape's rare records are looked at, not only its examples ([#listing]);
+    /// never more than `most` in all, however many shapes there are (a feed has shown some 15,000), the deeper a
+    /// shape's record the more room left for other shapes' first:
+    ///
+    /// - a shape's first, while fewer than `most` are kept in all;
+    /// - its second to its `each`th, while fewer than three quarters of `most` are;
+    /// - any past its `each`th, while fewer than half of `most` are, and fewer than `more` past their `each` are.
+    ///
+    /// So a quarter of `most` is left for shapes first seen late, each keeping one; a shape seen once `most` are kept
+    /// keeps none (its examples are still looked at).
     ///
     /// @param each The records each shape keeps first.
-    /// @param more The records all shapes keep past their first together.
-    public void keepListing(final int each, final int more) {
+    /// @param more The most records all shapes keep past their first `each` together.
+    /// @param most The most records kept in all.
+    public void keepListing(final int each, final int more, final int most) {
         this.listingEach = each;
         this.listingMore = more;
+        this.listingMost = most;
+    }
+
+    /// @return How many records [#keepListing] keeps in all.
+    public int listingKept() {
+        return listingKept;
     }
 
     /// @param signature A shape's signature.
@@ -894,12 +911,24 @@ public final class Shapes {
         if (listingEach <= 0 || !UnreadItems.mayListItems(text)) {
             return;
         }
-        final List<String> kept = listing.computeIfAbsent(signature, k -> new ArrayList<>());
-        if (kept.size() < listingEach) {
-            kept.add(text);
-        } else if (listingMoreKept < listingMore) {
-            kept.add(text);
-            listingMoreKept++;
+        final List<String> kept = listing.get(signature);
+        final int had = kept == null
+                ? 0
+                : kept.size();
+        final boolean keep;
+        if (had == 0) {
+            keep = listingKept < listingMost;
+        } else if (had < listingEach) {
+            keep = listingKept < listingMost * 3 / 4;
+        } else {
+            keep = listingKept < listingMost / 2 && listingMoreKept < listingMore;
+            if (keep) {
+                listingMoreKept++;
+            }
+        }
+        if (keep) {
+            listing.computeIfAbsent(signature, k -> new ArrayList<>()).add(text);
+            listingKept++;
         }
     }
 

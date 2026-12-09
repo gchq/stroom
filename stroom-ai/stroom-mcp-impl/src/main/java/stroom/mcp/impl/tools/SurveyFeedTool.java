@@ -163,10 +163,11 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
     private static final int MORE_EXAMPLES = 2;
     private static final int SHAPES_WITH_MORE = 20;
     private static final int MORE_EXAMPLE_CHARS = 300;
-    // The records that may list word:value items each shape keeps for the unread_items note first, and the most all
-    // keep past them together (Shapes#keepListing).
+    // The records that may list word:value items each shape keeps for the unread_items note first, the most all keep
+    // past them together, and the most kept in all, however many shapes (Shapes#keepListing).
     private static final int LISTING_EACH = 5;
     private static final int LISTING_MORE = UnreadItems.MAX_VALUES;
+    private static final int LISTING_MOST = 2_000;
     // Formats of one record a line, read from a window as from the head; not XML, a JSON document, or records of
     // several lines, whose records a window can't be started in.
     // Lines of mixed formats too (seen in testing: a NetScaler stream read to its 10,000th record was never offered
@@ -946,7 +947,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
                     : ""));
         }
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
-        shapes.keepListing(LISTING_EACH, LISTING_MORE);
+        shapes.keepListing(LISTING_EACH, LISTING_MORE, LISTING_MOST);
         // Fields an earlier call found no kind fields (each record's own values): records aren't signed by them.
         shapes.notKinds(state == null
                 ? null
@@ -2572,7 +2573,7 @@ class SurveyFeedTool extends AbstractBuiltInTool implements FeedParts {
         }
         known.removeAll(surveyed.dropped());
         final Shapes shapes = new Shapes(new ArrayList<>(known), request.examples());
-        shapes.keepListing(LISTING_EACH, LISTING_MORE);
+        shapes.keepListing(LISTING_EACH, LISTING_MORE, LISTING_MOST);
         shapes.notKinds(state == null
                 ? null
                 : JsonValues.strings(state.get(SurveyDoc.NOT_KINDS)));
