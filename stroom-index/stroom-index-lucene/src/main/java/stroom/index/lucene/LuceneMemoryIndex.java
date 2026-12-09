@@ -25,8 +25,13 @@ import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionUtil;
 import stroom.query.api.SearchRequest;
 import stroom.query.api.datasource.IndexField;
+import stroom.query.common.v2.ConditionErrors;
 import stroom.query.common.v2.ConditionEvaluator;
+import stroom.query.common.v2.ExpressionPredicateFactory;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
+import stroom.query.common.v2.WhereCheck;
+import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 import stroom.query.language.functions.ValNull;
 import stroom.search.extraction.FieldValue;
@@ -34,6 +39,7 @@ import stroom.search.impl.SearchException;
 import stroom.util.logging.LambdaLogger;
 import stroom.util.logging.LambdaLoggerFactory;
 import stroom.util.logging.LogUtil;
+import stroom.util.shared.NullSafe;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
@@ -44,6 +50,8 @@ import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.TopDocs;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -55,6 +63,8 @@ import java.util.Optional;
 class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
 
     private static final LambdaLogger LOGGER = LambdaLoggerFactory.getLogger(LuceneMemoryIndex.class);
+    // The most choices of the values of fields that an event has more than once that are checked.
+    private static final int MAX_ROWS = 1_000;
 
     private final SearchExpressionQueryBuilderFactory searchExpressionQueryBuilderFactory;
     private final Map<String, Analyzer> analyzerMap = new HashMap<>();
@@ -66,6 +76,12 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
     private final Map<ExpressionCondition, Optional<ConditionEvaluator>> conditionEvaluators =
             new IdentityHashMap<>();
     private final FieldFactory fieldFactory;
+    // Stroom's check of what the index can't search exactly, made once until the fields change, and the positions of
+    // its fields in a row.
+    private Optional<WhereCheck> cachedCheck;
+    private FieldIndex checkFieldIndex;
+    // Whether the check can't be made, so the rule matches no event.
+    private boolean checkRefused;
 
     @Inject
     public LuceneMemoryIndex(final SearchExpressionQueryBuilderFactory searchExpressionQueryBuilderFactory,
@@ -86,15 +102,9 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
         }
 
         final ExpressionOperator expression = searchRequest.getQuery().getExpression();
-        // OPTIMISATION: If we have no fields in the expression then match, unless it has a condition item, which
-        // need not use a field, as isWeekend(now()) doesn't.
-        if (cachedFields.isEmpty() && !hasCondition(expression)) {
-            return true;
-        }
-        // A condition item is worked out from the values of the event, so they are kept if there is one.
-        final Map<String, Val> values = hasCondition(expression)
-                ? new HashMap<>()
-                : null;
+        // The values of the event, for Stroom's check of what the index can't search exactly, each of a field that
+        // the event has more than once.
+        final Map<String, List<Val>> values = new HashMap<>();
         MemoryIndex memoryIndex = null;
         for (final FieldValue fieldValue : fieldValues) {
             final IndexField indexField = fieldValue.field();
@@ -107,15 +117,15 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
                 if (!Objects.equals(cachedField.orElse(null), indexField)) {
                     // We are adding a field.
                     cachedFields.put(indexField.getFldName(), Optional.of(indexField));
-                    // Since we changed the fields we will need to recreate the query.
+                    // Since we changed the fields we will need to recreate the query and the check.
                     cachedQueries.clear();
+                    cachedCheck = null;
+                    checkRefused = false;
                 }
-                // A condition sees the first value of a field that the event has more than once, and null for a value
-                // that couldn't be read as the type of the field.
-                if (values != null && !values.containsKey(indexField.getFldName())) {
-                    values.put(indexField.getFldName(),
-                            Objects.requireNonNullElse(fieldValue.value(), ValNull.INSTANCE));
-                }
+                // The check sees each value of a field that the event has more than once, as the index does, and null
+                // for a value that couldn't be read as the type of the field.
+                values.computeIfAbsent(indexField.getFldName(), k -> new ArrayList<>())
+                        .add(Objects.requireNonNullElse(fieldValue.value(), ValNull.INSTANCE));
 
                 // If the field is indexed then add it to the in memory index, unless its value couldn't be read.
                 if (luceneIndexField.isIndexed() && fieldValue.value() != null) {
@@ -132,61 +142,91 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
             }
         }
 
-        if (values != null) {
-            return matchItem(searchRequest, expression, memoryIndex, values);
+        final Optional<WhereCheck> check = getCheck(searchRequest);
+        if (checkRefused) {
+            return false;
         }
-
-        // OPTIMISATION: If there was no memory index created then return false as we cannot match.
-        if (memoryIndex == null) {
+        // OPTIMISATION: An expression with no field and nothing to check, as none at all, matches every event.
+        if (cachedFields.isEmpty() && check.isEmpty()) {
+            return true;
+        }
+        // OPTIMISATION: With nothing indexed for the event and nothing to check, the old terms can't match.
+        if (memoryIndex == null && check.isEmpty()) {
             return false;
         }
 
-        // See if this set of fields matches the rule expression.
-        return matchQuery(searchRequest, expression, memoryIndex);
+        // The index finds at least the right events, as a narrowed part, as one left to the check, finds every event.
+        if (!matchQuery(searchRequest, expression, Objects.requireNonNullElseGet(memoryIndex, MemoryIndex::new))) {
+            return false;
+        }
+        return check.map(whereCheck -> passes(whereCheck, values))
+                .orElse(true);
     }
 
-    // Matches a part of an expression that has a condition item: each part with none by its Lucene query, each
-    // condition item by working it out from the values of the event, and the logic between them here.
-    private boolean matchItem(final SearchRequest searchRequest,
-                              final ExpressionItem item,
-                              final MemoryIndex memoryIndex,
-                              final Map<String, Val> values) {
-        if (!hasCondition(item)) {
-            // With nothing indexed for the event, a part can still match, as not Feed = 'X' does.
-            return matchQuery(searchRequest, item, Objects.requireNonNullElseGet(memoryIndex, MemoryIndex::new));
-        }
-        return switch (item) {
-            case final ExpressionCondition condition -> matchCondition(searchRequest, condition, values);
-            case final ExpressionOperator operator -> {
-                final List<ExpressionItem> children = operator.getEnabledChildren();
-                yield switch (operator.op()) {
-                    case AND -> children.stream()
-                            .allMatch(child -> matchItem(searchRequest, child, memoryIndex, values));
-                    case OR -> children.isEmpty() || children.stream()
-                            .anyMatch(child -> matchItem(searchRequest, child, memoryIndex, values));
-                    // As the Lucene query reads not, of each of its children: none of them matches.
-                    case NOT -> children.stream()
-                            .noneMatch(child -> matchItem(searchRequest, child, memoryIndex, values));
-                };
+    // Stroom's check of the parts of the rule's expression that the index can't search exactly, made once until the
+    // fields change, or empty if it searches them all.
+    private Optional<WhereCheck> getCheck(final SearchRequest searchRequest) {
+        if (cachedCheck == null && !checkRefused) {
+            final ExpressionOperator expression = searchRequest.getQuery().getExpression();
+            final IndexSearchPlan plan = createBuilder(searchRequest).plan();
+            checkFieldIndex = new FieldIndex();
+            try {
+                cachedCheck = WhereCheck.create(
+                        expression,
+                        plan::isChecked,
+                        checkFieldIndex,
+                        field -> NullSafe.get(cachedFields.get(field),
+                                indexField -> indexField.map(IndexField::getFldType).orElse(null)),
+                        searchRequest.getDateTimeSettings(),
+                        new ExpressionPredicateFactory(),
+                        ConditionErrors.logged(String.valueOf(expression)));
+            } catch (final RuntimeException e) {
+                LOGGER.warn(() -> LogUtil.message(
+                        "The expression of rule {} can't be checked, so it matches no event: {}",
+                        searchRequest.getQuery(),
+                        e.getMessage()));
+                cachedCheck = null;
+                checkRefused = true;
             }
-            default -> false;
-        };
+        }
+        return Objects.requireNonNullElse(cachedCheck, Optional.empty());
     }
 
-    private boolean matchCondition(final SearchRequest searchRequest,
-                                   final ExpressionCondition condition,
-                                   final Map<String, Val> values) {
-        final Optional<ConditionEvaluator> optionalEvaluator = evaluator(searchRequest, condition);
-        if (optionalEvaluator.isEmpty()) {
-            return false;
+    // Whether an event passes the check: if it does for any of its values of a field that it has more than once, as
+    // the index finds an event if any of them matches, trying at most MAX_ROWS of them.
+    private boolean passes(final WhereCheck whereCheck, final Map<String, List<Val>> values) {
+        final List<String> fields = whereCheck.getFields();
+        final List<List<Val>> choices = new ArrayList<>(fields.size());
+        for (final String field : fields) {
+            final List<Val> fieldValues = values.get(field);
+            choices.add(fieldValues == null || fieldValues.isEmpty()
+                    ? List.of(ValNull.INSTANCE)
+                    : fieldValues);
         }
-        final ConditionEvaluator evaluator = optionalEvaluator.get();
-        final List<String> fields = evaluator.getFields();
-        final Val[] row = new Val[fields.size()];
-        for (int i = 0; i < row.length; i++) {
-            row[i] = values.getOrDefault(fields.get(i), ValNull.INSTANCE);
+        final int[] chosen = new int[fields.size()];
+        for (int tried = 0; tried < MAX_ROWS; tried++) {
+            final Val[] row = new Val[checkFieldIndex.size()];
+            Arrays.fill(row, ValNull.INSTANCE);
+            for (int i = 0; i < fields.size(); i++) {
+                final Integer pos = checkFieldIndex.getPos(fields.get(i));
+                if (pos != null) {
+                    row[pos] = choices.get(i).get(chosen[i]);
+                }
+            }
+            if (whereCheck.test(row)) {
+                return true;
+            }
+            // The next choice of values, as a counter whose digits are the values of each field.
+            int i = 0;
+            while (i < chosen.length && ++chosen[i] == choices.get(i).size()) {
+                chosen[i] = 0;
+                i++;
+            }
+            if (i == chosen.length) {
+                return false;
+            }
         }
-        return evaluator.test(row);
+        return false;
     }
 
     // Adds the fields of the enabled condition items of a part of an expression to those collected from each event.
@@ -219,19 +259,6 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
         });
     }
 
-    // Whether a part of an expression has an enabled condition item.
-    private static boolean hasCondition(final ExpressionItem item) {
-        return switch (item) {
-            case null -> false;
-            case final ExpressionCondition condition -> condition.enabled();
-            case final ExpressionOperator operator -> operator.enabled()
-                                                       && operator.getEnabledChildren()
-                                                               .stream()
-                                                               .anyMatch(LuceneMemoryIndex::hasCondition);
-            default -> false;
-        };
-    }
-
     private boolean matchQuery(final SearchRequest searchRequest,
                                final ExpressionItem item,
                                final MemoryIndex memoryIndex) {
@@ -259,13 +286,7 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
             // We will cache the query until the fields change.
             SearchExpressionQuery query = cachedQueries.get(item);
             if (query == null) {
-                final IndexFieldCache indexFieldCache = (key, fieldName) -> cachedFields.get(fieldName).orElse(null);
-                final SearchExpressionQueryBuilder searchExpressionQueryBuilder =
-                        searchExpressionQueryBuilderFactory.create(
-                                searchRequest.getQuery().getDataSource(),
-                                indexFieldCache,
-                                searchRequest.getDateTimeSettings());
-                query = searchExpressionQueryBuilder.buildQuery(item instanceof final ExpressionOperator operator
+                query = createBuilder(searchRequest).buildQuery(item instanceof final ExpressionOperator operator
                         ? operator
                         : ExpressionOperator.builder().addItem(item).build());
                 cachedQueries.put(item, query);
@@ -275,6 +296,16 @@ class LuceneMemoryIndex implements stroom.search.extraction.MemoryIndex {
             LOGGER.error(e::getMessage, e);
             throw e;
         }
+    }
+
+    // A builder of queries of the fields of the events seen so far.
+    private SearchExpressionQueryBuilder createBuilder(final SearchRequest searchRequest) {
+        final IndexFieldCache indexFieldCache = (key, fieldName) -> NullSafe.get(cachedFields.get(fieldName),
+                field -> field.orElse(null));
+        return searchExpressionQueryBuilderFactory.create(
+                searchRequest.getQuery().getDataSource(),
+                indexFieldCache,
+                searchRequest.getDateTimeSettings());
     }
 
     private Analyzer getAnalyser(final LuceneIndexField indexField) {

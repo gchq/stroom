@@ -23,10 +23,18 @@ import stroom.docref.DocRef;
 import stroom.index.shared.LuceneIndexField;
 import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
 import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
 import stroom.query.api.datasource.AnalyzerType;
+import stroom.query.api.datasource.FieldType;
 import stroom.query.common.v2.MockIndexFieldCache;
 
+import org.apache.lucene.analysis.core.KeywordAnalyzer;
+import org.apache.lucene.document.Field.Store;
+import org.apache.lucene.document.StringField;
+import org.apache.lucene.index.memory.MemoryIndex;
+import org.apache.lucene.search.Query;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -114,5 +122,143 @@ public class TestSearchExpressionQueryBuilder {
         System.out.println(query2.toString());
 
         assertThat(query2.getQuery()).isEqualTo(query1.getQuery());
+    }
+
+    // Every double below a value is found, the negative ones too, as the lowest double isn't Double.MIN_VALUE.
+    @Test
+    void lessThanFindsNegativeDoubles() {
+        final String query = build(LuceneIndexField.builder().fldName("Size").fldType(FieldType.DOUBLE).build(),
+                ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field("Size")
+                                .condition(Condition.LESS_THAN)
+                                .literal("0")
+                                .build())
+                        .build());
+
+        assertThat(query).contains("-Infinity");
+    }
+
+    // Not of an or, which is a query of only negated clauses, is given every row to take them from, as Lucene finds
+    // nothing for such a query.
+    @Test
+    void notOfAnOrFindsTheRowsOfNeither() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.KEYWORD),
+                ExpressionOperator.builder()
+                        .addOperator(ExpressionOperator.builder()
+                                .op(Op.NOT)
+                                .addOperator(ExpressionOperator.builder()
+                                        .op(Op.OR)
+                                        .addTerm(ExpressionTerm.equals("Name", "a"))
+                                        .addTerm(ExpressionTerm.equals("Name", "b"))
+                                        .build())
+                                .build())
+                        .build());
+
+        assertThat(query).contains("*:*");
+    }
+
+    // A typed = on an analysed field is narrowed by the words of its text, which Stroom then checks.
+    @Test
+    void typedEqualsOnAnAnalysedFieldIsSearchedByItsWords() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.ALPHA_NUMERIC),
+                ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field("Name")
+                                .condition(Condition.EQUALS)
+                                .literal("'apple pie'")
+                                .build())
+                        .build());
+
+        assertThat(query).contains("apple").contains("pie");
+    }
+
+    // A typed != on an analysed field can't be searched by the index, as not of the rows with a word is fewer rows
+    // than the right ones, so every row is found for Stroom to check.
+    @Test
+    void typedNotEqualsOnAnAnalysedFieldIsLeftToStroom() {
+        final String query = build(LuceneIndexField.createField("Name", AnalyzerType.ALPHA_NUMERIC),
+                ExpressionOperator.builder()
+                        .addTerm(ExpressionTerm.builder()
+                                .field("Name")
+                                .condition(Condition.NOT_EQUALS)
+                                .literal("'apple'")
+                                .build())
+                        .build());
+
+        assertThat(query).isEqualTo("*:*");
+    }
+
+    // Not of several children is none of them, with a child that is a not unwrapped, as not of not X is X, and a
+    // child that is an and negated whole.
+    @Test
+    void notOfSeveralChildrenIsNoneOfThem() {
+        final LuceneIndexField field = LuceneIndexField.createField("Name", AnalyzerType.KEYWORD);
+        // Not (not a, b) is a and not b.
+        final ExpressionOperator notOfNot = ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addOperator(ExpressionOperator.builder()
+                                .op(Op.NOT)
+                                .addTerm(ExpressionTerm.equals("Name", "a"))
+                                .build())
+                        .addTerm(ExpressionTerm.equals("Name", "b"))
+                        .build())
+                .build();
+        assertThat(matches(field, notOfNot, "a")).isTrue();
+        assertThat(matches(field, notOfNot, "b")).isFalse();
+        assertThat(matches(field, notOfNot, "c")).isFalse();
+
+        // Not (a and b, c) leaves out a only with b, and c.
+        final ExpressionOperator notOfAnd = ExpressionOperator.builder()
+                .addOperator(ExpressionOperator.builder()
+                        .op(Op.NOT)
+                        .addOperator(ExpressionOperator.builder()
+                                .addTerm(ExpressionTerm.equals("Name", "a"))
+                                .addTerm(ExpressionTerm.equals("Name", "b"))
+                                .build())
+                        .addTerm(ExpressionTerm.equals("Name", "c"))
+                        .build())
+                .build();
+        assertThat(matches(field, notOfAnd, "a")).isTrue();
+        assertThat(matches(field, notOfAnd, "a", "b")).isFalse();
+        assertThat(matches(field, notOfAnd, "c")).isFalse();
+        assertThat(matches(field, notOfAnd, "d")).isTrue();
+    }
+
+    // Whether a document with the given values of a field matches a where.
+    private static boolean matches(final LuceneIndexField field,
+                                   final ExpressionOperator where,
+                                   final String... values) {
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        indexFieldCache.put(field.getFldName(), field);
+        final Query query = new SearchExpressionQueryBuilder(
+                new DocRef("test", "test"),
+                indexFieldCache,
+                null,
+                DateTimeSettings.builder().build().withoutReferenceTime(),
+                null)
+                .buildQuery(where)
+                .getQuery();
+        final MemoryIndex memoryIndex = new MemoryIndex();
+        for (final String value : values) {
+            memoryIndex.addField(new StringField(field.getFldName(), value, Store.NO), new KeywordAnalyzer());
+        }
+        return memoryIndex.search(query) > 0;
+    }
+
+    // The query that a where is searched by, of an index with one field.
+    private static String build(final LuceneIndexField field, final ExpressionOperator where) {
+        final MockIndexFieldCache indexFieldCache = new MockIndexFieldCache();
+        indexFieldCache.put(field.getFldName(), field);
+        return new SearchExpressionQueryBuilder(
+                new DocRef("test", "test"),
+                indexFieldCache,
+                null,
+                DateTimeSettings.builder().build().withoutReferenceTime(),
+                null)
+                .buildQuery(where)
+                .getQuery()
+                .toString();
     }
 }

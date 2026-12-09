@@ -23,6 +23,7 @@ import stroom.query.api.DateTimeSettings;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.QueryKey;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 
 public interface LuceneProvider {
 
@@ -33,6 +34,14 @@ public interface LuceneProvider {
                                                   QueryKey queryKey);
 
     HighlightProvider createHighlightProvider();
+
+    /// Makes the plan of what an index searches exactly, what it narrows, which Stroom checks, and what it leaves to
+    /// Stroom's check alone.
+    ///
+    /// @param indexDocRef     The index.
+    /// @param indexFieldCache The fields of the index.
+    /// @return The plan.
+    IndexSearchPlan createSearchPlan(DocRef indexDocRef, IndexFieldCache indexFieldCache);
 
     IndexShardWriter createIndexShardWriter(IndexShard indexShard,
                                             int maxDocumentCount);

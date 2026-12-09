@@ -1,0 +1,343 @@
+/*
+ * Copyright 2026 Crown Copyright
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package stroom.query.common.v2;
+
+import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
+import stroom.query.api.ExpressionItem;
+import stroom.query.api.ExpressionOperator;
+import stroom.query.api.ExpressionOperator.Op;
+import stroom.query.api.ExpressionTerm;
+import stroom.query.api.ExpressionTerm.Condition;
+import stroom.query.api.StroomQLLiterals;
+import stroom.query.api.datasource.AnalyzerType;
+import stroom.query.api.datasource.FieldType;
+import stroom.query.api.datasource.IndexField;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+
+/// What an index, as Lucene's, does with each part of a `where`: searches it exactly, narrows it, finding at least
+/// the right rows, which Stroom then checks, or leaves it to Stroom's check alone, searching every row for it.
+///
+/// Only a typed term, one with a literal, a condition item and `is null` are narrowed or checked. A term without a
+/// literal keeps the meaning it has always had in the index, as `=` that finds the words of an analysed field, so is
+/// searched as it was and isn't checked.
+public final class IndexSearchPlan {
+
+    // Text that an analyser reads as the same words in a row as in a term: ASCII letters and digits, by single spaces.
+    private static final Pattern PLAIN_WORDS = Pattern.compile("[A-Za-z0-9]+( [A-Za-z0-9]+)*");
+    private static final Pattern WILDCARD_OR_SPACE = Pattern.compile("[*?,\\s]");
+    // A datetime written with part of a millisecond, which an index of milliseconds can't search.
+    private static final Pattern PART_OF_A_MILLISECOND = Pattern.compile("\\.\\d{4,}");
+
+    private final Function<String, IndexField> fields;
+    private final BiPredicate<IndexField, String> analysesToWords;
+
+    private IndexSearchPlan(final Function<String, IndexField> fields,
+                            final BiPredicate<IndexField, String> analysesToWords) {
+        this.fields = fields;
+        this.analysesToWords = analysesToWords;
+    }
+
+    /// Makes the plan of an index.
+    ///
+    /// @param fields          Gives the index's field of a name, or null if it has none.
+    /// @param analysesToWords Says whether the analyser of an analysed field makes at least one word of some text,
+    ///                        so that a term of it finds the rows whose value is that text.
+    /// @return The plan.
+    public static IndexSearchPlan create(final Function<String, IndexField> fields,
+                                         final BiPredicate<IndexField, String> analysesToWords) {
+        return new IndexSearchPlan(fields, analysesToWords);
+    }
+
+    /// Gives what the index searches for a `where`: the parts that it searches exactly or narrows, with each part
+    /// that it leaves to Stroom's check alone taken out, as it finds every row for that part.
+    ///
+    /// @param where The `where`, or null for none.
+    /// @return What is searched, or empty if every row is.
+    public Optional<ExpressionOperator> searched(final ExpressionOperator where) {
+        if (where == null) {
+            return Optional.empty();
+        }
+        return searchedItem(where).map(item -> item instanceof final ExpressionOperator operator
+                ? operator
+                : ExpressionOperator.builder().addItem(item).build());
+    }
+
+    /// Says whether Stroom must check an item, as the index only narrows it or leaves it to the check, for
+    /// [WhereCheck].
+    ///
+    /// @param item The item of a `where`.
+    /// @return True if it must be checked.
+    public boolean isChecked(final ExpressionItem item) {
+        return kind(item) != Kind.EXACT;
+    }
+
+    /// Gives the type of a field of the index, which Stroom's check reads its values as.
+    ///
+    /// @param field The name of the field.
+    /// @return The type, or null if the index has no such field.
+    public FieldType fieldType(final String field) {
+        final IndexField indexField = field == null
+                ? null
+                : fields.apply(field);
+        return indexField == null
+                ? null
+                : indexField.getFldType();
+    }
+
+    /// Says whether the index stores the values of a field, so that a row can give them without extraction.
+    ///
+    /// @param field The name of the field.
+    /// @return True if it stores them.
+    public boolean isStored(final String field) {
+        final IndexField indexField = field == null
+                ? null
+                : fields.apply(field);
+        return indexField != null && indexField.isStored();
+    }
+
+    /// Gives the fields whose values Stroom's check needs that a row can't give, as the index doesn't store them and
+    /// they aren't extracted, so that a search is refused before it starts.
+    ///
+    /// A term of `is null` without a literal doesn't refuse a search, as one saved in a dashboard was searched by
+    /// the index before Stroom checked it, so its row is kept unchecked if its value can't be had.
+    ///
+    /// @param where            The `where`.
+    /// @param extracted        Whether the values of each row are extracted by a pipeline, which gives any field.
+    /// @param dateTimeSettings The time zone of the query, which a condition is read in.
+    /// @return The fields, empty if none.
+    public List<String> unfetchable(final ExpressionOperator where,
+                                    final boolean extracted,
+                                    final DateTimeSettings dateTimeSettings) {
+        if (extracted || where == null) {
+            return List.of();
+        }
+        final ExpressionOperator withoutIsNull = withoutIsNull(where);
+        return WhereCheck.checkedParts(withoutIsNull, this::isChecked)
+                .map(checked -> WhereCheck.fields(checked, dateTimeSettings))
+                .orElse(List.of())
+                .stream()
+                .distinct()
+                .filter(field -> {
+                    final IndexField indexField = fields.apply(field);
+                    return indexField != null && !indexField.isStored();
+                })
+                .toList();
+    }
+
+    /// Says what the index does with an item.
+    ///
+    /// @param item The item.
+    /// @return Whether it searches it exactly, narrows it, or leaves it to the check.
+    public Kind kind(final ExpressionItem item) {
+        if (item == null || !item.enabled()) {
+            return Kind.EXACT;
+        }
+        return switch (item) {
+            case final ExpressionTerm term -> termKind(term);
+            case final ExpressionCondition condition -> Kind.CHECKED;
+            case final ExpressionOperator operator -> operatorKind(operator);
+            default -> Kind.EXACT;
+        };
+    }
+
+    private Optional<ExpressionItem> searchedItem(final ExpressionItem item) {
+        if (!item.enabled()) {
+            return Optional.empty();
+        }
+        if (item instanceof final ExpressionOperator operator) {
+            if (Op.AND.equals(operator.op())) {
+                // An and of what is left; a part that every row passes is no part.
+                final ExpressionOperator.Builder builder = ExpressionOperator.builder().op(Op.AND);
+                boolean any = false;
+                for (final ExpressionItem child : operator.getEnabledChildren()) {
+                    final Optional<ExpressionItem> searched = searchedItem(child);
+                    if (searched.isPresent()) {
+                        builder.addItem(searched.get());
+                        any = true;
+                    }
+                }
+                return any
+                        ? Optional.of(builder.build())
+                        : Optional.empty();
+            }
+            // An or with a part left to the check, or a not of anything not searched exactly, finds every row.
+            return kind(operator) == Kind.CHECKED
+                    ? Optional.empty()
+                    : Optional.of(operator);
+        }
+        return kind(item) == Kind.CHECKED
+                ? Optional.empty()
+                : Optional.of(item);
+    }
+
+    private Kind operatorKind(final ExpressionOperator operator) {
+        final List<ExpressionItem> children = operator.getEnabledChildren();
+        Kind kind = Kind.EXACT;
+        for (final ExpressionItem child : children) {
+            kind = kind.or(kind(child));
+        }
+        if (Op.NOT.equals(operator.op())) {
+            if (kind != Kind.EXACT) {
+                // Not of more rows is fewer, so a narrowed part under not can't be searched.
+                return Kind.CHECKED;
+            }
+            // Not of a typed part finds the rows with no value too, which Stroom leaves out.
+            return children.stream().anyMatch(IndexSearchPlan::hasTyped)
+                    ? Kind.NARROWED
+                    : Kind.EXACT;
+        }
+        // And and or are as their least exact part.
+        return kind;
+    }
+
+    private Kind termKind(final ExpressionTerm term) {
+        final Condition condition = term.getCondition();
+        if (isNullTerm(term)) {
+            // An index can't find what a row hasn't got.
+            return Kind.CHECKED;
+        }
+        if (!TypedTerms.isTyped(term)) {
+            return Kind.EXACT;
+        }
+        final IndexField field = term.getField() == null
+                ? null
+                : fields.apply(term.getField().trim());
+        if (field == null) {
+            // A field the index hasn't got finds nothing, as Stroom does, but its != finds every row, which Stroom
+            // leaves out as null.
+            return exactUnlessNotEqual(condition);
+        }
+        final List<String> values = StroomQLLiterals.values(term.getLiteral());
+        final boolean allText = values.stream().allMatch(StroomQLLiterals::isText);
+        final boolean anyText = values.stream().anyMatch(StroomQLLiterals::isText);
+        final FieldType type = field.getFldType();
+        if (type == FieldType.TEXT || type == FieldType.KEYWORD) {
+            return allText
+                    ? textKind(field, condition, values)
+                    : Kind.CHECKED;
+        } else if (anyText) {
+            // Text compared with another type is an error for each row, which Stroom reports.
+            return Kind.CHECKED;
+        }
+        return switch (type) {
+            case ID, INTEGER, LONG, DOUBLE, BOOLEAN, DURATION, DAY, IPV4_ADDRESS -> exactUnlessNotEqual(condition);
+            case DATE -> values.stream().anyMatch(value -> PART_OF_A_MILLISECOND.matcher(value).find())
+                    ? Kind.CHECKED
+                    : exactUnlessNotEqual(condition);
+            // A float or a decimal is searched by the nearest float or double, so only = and in narrow.
+            case FLOAT, DECIMAL -> Condition.EQUALS.equals(condition) || Condition.IN.equals(condition)
+                    ? Kind.NARROWED
+                    : Kind.CHECKED;
+            default -> Kind.CHECKED;
+        };
+    }
+
+    private Kind textKind(final IndexField field, final Condition condition, final List<String> literals) {
+        final boolean equality = Condition.EQUALS.equals(condition) || Condition.IN.equals(condition);
+        final boolean notEqual = Condition.NOT_EQUALS.equals(condition);
+        if (!equality && !notEqual) {
+            // The order of text in an index isn't that of its code points, nor kept by an analyser.
+            return Kind.CHECKED;
+        }
+        final List<String> texts = literals.stream().map(StroomQLLiterals::text).toList();
+        if (field.getAnalyzerType() == null || AnalyzerType.KEYWORD.equals(field.getAnalyzerType())) {
+            // The index trims text and splits in at commas and spaces, and reads * and ? as wildcards.
+            final boolean plain = texts.stream()
+                    .allMatch(text -> !text.isEmpty() && !WILDCARD_OR_SPACE.matcher(text).find());
+            if (field.isCaseSensitive() && plain) {
+                return equality
+                        ? Kind.EXACT
+                        : Kind.NARROWED;
+            }
+            // Text that ignores case is lowered, so finds more; a wildcard finds more too.
+            return equality && texts.stream().allMatch(text -> !text.isBlank() && !text.contains(","))
+                    ? Kind.NARROWED
+                    : Kind.CHECKED;
+        }
+        // An analysed field finds the rows with the words of the text, which those whose value is the text have, if
+        // the words of the term are read as the row's are. Not of that is fewer rows than the right ones.
+        if (equality && texts.stream().allMatch(text -> PLAIN_WORDS.matcher(text).matches()
+                                                         && analysesToWords.test(field, text))) {
+            return Kind.NARROWED;
+        }
+        return Kind.CHECKED;
+    }
+
+    // A where without its terms of is null and is not null, which are checked if their values can be had.
+    private static ExpressionOperator withoutIsNull(final ExpressionOperator operator) {
+        final ExpressionOperator.Builder builder = operator.copy().children(List.of());
+        for (final ExpressionItem child : operator.getChildren()) {
+            if (child instanceof final ExpressionOperator childOperator) {
+                builder.addOperator(withoutIsNull(childOperator));
+            } else if (!(child instanceof final ExpressionTerm term && isNullTerm(term))) {
+                builder.addItem(child);
+            }
+        }
+        return builder.build();
+    }
+
+    private static boolean isNullTerm(final ExpressionTerm term) {
+        return Condition.IS_NULL.equals(term.getCondition()) || Condition.IS_NOT_NULL.equals(term.getCondition());
+    }
+
+    private static Kind exactUnlessNotEqual(final Condition condition) {
+        // != finds the rows with no value too, which Stroom leaves out.
+        return Condition.NOT_EQUALS.equals(condition)
+                ? Kind.NARROWED
+                : Kind.EXACT;
+    }
+
+    private static boolean hasTyped(final ExpressionItem item) {
+        if (item == null || !item.enabled()) {
+            return false;
+        }
+        return switch (item) {
+            case final ExpressionTerm term -> TypedTerms.isTyped(term);
+            case final ExpressionCondition condition -> true;
+            case final ExpressionOperator operator -> operator.getEnabledChildren()
+                    .stream()
+                    .anyMatch(IndexSearchPlan::hasTyped);
+            default -> false;
+        };
+    }
+
+    /// What an index does with a part of a `where`.
+    public enum Kind {
+        /// It finds just the right rows.
+        EXACT,
+        /// It finds at least the right rows, which Stroom checks.
+        NARROWED,
+        /// It finds every row, which Stroom checks.
+        CHECKED;
+
+        /// Gives the less exact of two kinds, which a part of both of them is.
+        ///
+        /// @param other The other kind.
+        /// @return The less exact.
+        Kind or(final Kind other) {
+            return this.ordinal() >= other.ordinal()
+                    ? this
+                    : other;
+        }
+    }
+}

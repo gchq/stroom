@@ -422,13 +422,13 @@ public class ExpressionPredicateFactory {
                 yield OrPredicate.create(predicates);
             }
             case NOT -> {
-                if (predicates.size() > 1) {
-                    throw new MatchException("Unexpected number of child terms in NOT");
-                }
                 if (predicates.isEmpty()) {
                     yield Optional.of(matchNone());
                 }
-                yield NotPredicate.create(predicates.getFirst());
+                // Not of several children is none of them, as an index reads it.
+                yield predicates.size() == 1
+                        ? NotPredicate.create(predicates.getFirst())
+                        : NotPredicate.create(OrPredicate.create(predicates));
             }
         };
     }

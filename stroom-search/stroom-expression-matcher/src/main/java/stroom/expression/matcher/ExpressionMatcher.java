@@ -161,10 +161,10 @@ public class ExpressionMatcher {
         }
         final List<ExpressionItem> enabledChildren = operator.getEnabledChildren();
         if (Op.NOT.equals(operator.op())) {
-            if (enabledChildren.size() != 1) {
-                return FALSE;
-            }
-            final Val value = truth(matchItem(attributeMap, enabledChildren.getFirst()));
+            // Not of several children is none of them, as an index reads it.
+            final Val value = enabledChildren.size() == 1
+                    ? truth(matchItem(attributeMap, enabledChildren.getFirst()))
+                    : matchOperator(attributeMap, operator.copy().op(Op.OR).build());
             if (!(value instanceof ValBoolean)) {
                 return value;
             }

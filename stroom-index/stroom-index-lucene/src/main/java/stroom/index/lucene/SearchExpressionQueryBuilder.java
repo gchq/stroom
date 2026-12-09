@@ -33,6 +33,7 @@ import stroom.query.api.datasource.FieldType;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.DateExpressionParser;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.TypedFieldKeys;
 import stroom.query.common.v2.TypedFieldKeys.KeyRange;
 import stroom.query.common.v2.TypedFieldKeys.TermKeys;
@@ -41,6 +42,7 @@ import stroom.search.impl.SearchException;
 
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import org.apache.lucene.analysis.Analyzer;
+import org.apache.lucene.analysis.TokenStream;
 import org.apache.lucene.document.DoubleField;
 import org.apache.lucene.document.FloatField;
 import org.apache.lucene.document.InetAddressPoint;
@@ -60,6 +62,7 @@ import org.apache.lucene.search.Query;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.WildcardQuery;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
@@ -68,6 +71,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -108,7 +112,11 @@ class SearchExpressionQueryBuilder {
         if (expression != null) {
             // Build a query.
             terms = new HashSet<>();
-            query = getQuery(expression, terms);
+            // The parts that the index can't search are left to Stroom's check, and found for every row here.
+            final Optional<ExpressionOperator> searched = plan().searched(expression);
+            if (searched.isPresent()) {
+                query = getQuery(searched.get(), terms);
+            }
         }
 
         if (query == null) {
@@ -125,6 +133,72 @@ class SearchExpressionQueryBuilder {
             }
         }
         return new SearchExpressionQuery(query, terms);
+    }
+
+    /// Gives the plan of what this index searches exactly, narrows, or leaves to Stroom's check.
+    ///
+    /// @return The plan.
+    IndexSearchPlan plan() {
+        return IndexSearchPlan.create(field -> indexFieldCache.get(indexDocRef, field),
+                SearchExpressionQueryBuilder::analysesToWords);
+    }
+
+    /// Says whether the analyser of a field makes at least one word of some text, so that a term of the text finds
+    /// the rows whose value is that text.
+    ///
+    /// @param field The field.
+    /// @param text  The text.
+    /// @return True if it makes a word, and false if it makes none or can't be made.
+    static boolean analysesToWords(final IndexField field, final String text) {
+        try (final Analyzer analyzer = AnalyzerFactory.create(field.getAnalyzerType(), field.isCaseSensitive());
+                final TokenStream tokenStream = analyzer.tokenStream(field.getFldName(), text)) {
+            tokenStream.reset();
+            final boolean any = tokenStream.incrementToken();
+            tokenStream.end();
+            return any;
+        } catch (final IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    // What a query that is only a negation negates, every row less the rows of one or more queries, as the not of a
+    // single child or the negation of a term are, or null if it is anything else. The negation of several queries is
+    // the rows of none of them, so what it negates is the rows of any of them.
+    private static Query negatedOf(final Query query) {
+        if (!(query instanceof final BooleanQuery booleanQuery)) {
+            return null;
+        }
+        final List<Query> negated = new ArrayList<>();
+        for (final BooleanClause clause : booleanQuery.clauses()) {
+            if (Occur.MUST_NOT.equals(clause.occur())) {
+                negated.add(clause.query());
+            } else if (!(clause.query() instanceof MatchAllDocsQuery)) {
+                return null;
+            }
+        }
+        if (negated.isEmpty()) {
+            return null;
+        } else if (negated.size() == 1) {
+            return negated.getFirst();
+        }
+        final Builder builder = new Builder();
+        negated.forEach(q -> builder.add(q, Occur.SHOULD));
+        return builder.build();
+    }
+
+    // A query of only negated clauses finds nothing in Lucene, so is given every row to take them from.
+    private static Query withPositiveClause(final BooleanQuery query) {
+        for (final BooleanClause clause : query.clauses()) {
+            if (!Occur.MUST_NOT.equals(clause.occur())) {
+                return query;
+            }
+        }
+        final Builder builder = new Builder();
+        builder.add(new MatchAllDocsQuery(), Occur.MUST);
+        for (final BooleanClause clause : query.clauses()) {
+            builder.add(clause);
+        }
+        return builder.build();
     }
 
     private boolean hasInclusiveClauses(final Query query) {
@@ -173,7 +247,7 @@ class SearchExpressionQueryBuilder {
                             if (Occur.MUST_NOT.equals(occur)) {
                                 final Builder builder = new Builder();
                                 builder.add(child, occur);
-                                return builder.build();
+                                return withPositiveClause(builder.build());
                             }
 
                             return child;
@@ -210,29 +284,11 @@ class SearchExpressionQueryBuilder {
                                         builder.add(child, occur);
                                     }
                                 } else if (Occur.MUST_NOT.equals(occur)) {
-                                    // Remove double negation.
-                                    if (child instanceof final BooleanQuery innerBoolean) {
-                                        final Builder orTermsBuilder = new Builder();
-                                        for (final BooleanClause clause : innerBoolean.clauses()) {
-                                            if (Occur.MUST_NOT.equals(clause.occur())) {
-                                                builder.add(clause.query(), Occur.MUST);
-                                            } else if (Occur.MUST.equals(clause.occur())) {
-                                                builder.add(clause.query(), Occur.MUST_NOT);
-                                            } else {
-                                                orTermsBuilder.add(clause);
-                                            }
-                                        }
-
-                                        final BooleanQuery orTerms = orTermsBuilder.build();
-                                        if (!orTerms.clauses().isEmpty()) {
-                                            if (orTerms.clauses().size() == 1) {
-                                                // Collapse single term.
-                                                builder.add(orTerms.clauses().getFirst().query(), occur);
-                                            } else {
-                                                builder.add(orTerms, occur);
-                                            }
-                                        }
-
+                                    // Not of several children is none of them. A child that is only a
+                                    // negation is unwrapped, as not of not X is X, and any other is negated whole.
+                                    final Query negated = negatedOf(child);
+                                    if (negated != null) {
+                                        builder.add(negated, Occur.MUST);
                                     } else {
                                         builder.add(child, occur);
                                     }
@@ -240,7 +296,7 @@ class SearchExpressionQueryBuilder {
                                     builder.add(child, occur);
                                 }
                             }
-                            return builder.build();
+                            return withPositiveClause(builder.build());
                         }
                     }
                 }
@@ -401,18 +457,19 @@ class SearchExpressionQueryBuilder {
                 }
                 case GREATER_THAN -> {
                     return FloatField.newRangeQuery(fieldName,
-                            getFloat(fieldName, value) + Float.MIN_VALUE,
-                            Float.MAX_VALUE);
+                            Math.nextUp(getFloat(fieldName, value)),
+                            Float.POSITIVE_INFINITY);
                 }
                 case GREATER_THAN_OR_EQUAL_TO -> {
-                    return FloatField.newRangeQuery(fieldName, getFloat(fieldName, value), Float.MAX_VALUE);
+                    return FloatField.newRangeQuery(fieldName, getFloat(fieldName, value), Float.POSITIVE_INFINITY);
                 }
                 case LESS_THAN -> {
-                    return FloatField.newRangeQuery(fieldName, Float.MIN_VALUE, getFloat(fieldName, value)
-                                                                                - Float.MIN_VALUE);
+                    return FloatField.newRangeQuery(fieldName,
+                            Float.NEGATIVE_INFINITY,
+                            Math.nextDown(getFloat(fieldName, value)));
                 }
                 case LESS_THAN_OR_EQUAL_TO -> {
-                    return FloatField.newRangeQuery(fieldName, Float.MIN_VALUE, getFloat(fieldName, value));
+                    return FloatField.newRangeQuery(fieldName, Float.NEGATIVE_INFINITY, getFloat(fieldName, value));
                 }
                 case BETWEEN -> {
                     final float[] between = getFloats(fieldName, value);
@@ -448,22 +505,22 @@ class SearchExpressionQueryBuilder {
                 }
                 case GREATER_THAN -> {
                     return DoubleField.newRangeQuery(fieldName,
-                            getDouble(fieldName, value) + Double.MIN_VALUE,
-                            Double.MAX_VALUE);
+                            Math.nextUp(getDouble(fieldName, value)),
+                            Double.POSITIVE_INFINITY);
                 }
                 case GREATER_THAN_OR_EQUAL_TO -> {
                     return DoubleField.newRangeQuery(fieldName,
                             getDouble(fieldName, value),
-                            Double.MAX_VALUE);
+                            Double.POSITIVE_INFINITY);
                 }
                 case LESS_THAN -> {
                     return DoubleField.newRangeQuery(fieldName,
-                            Double.MIN_VALUE,
-                            getDouble(fieldName, value) - Double.MIN_VALUE);
+                            Double.NEGATIVE_INFINITY,
+                            Math.nextDown(getDouble(fieldName, value)));
                 }
                 case LESS_THAN_OR_EQUAL_TO -> {
                     return DoubleField.newRangeQuery(fieldName,
-                            Double.MIN_VALUE,
+                            Double.NEGATIVE_INFINITY,
                             getDouble(fieldName, value));
                 }
                 case BETWEEN -> {

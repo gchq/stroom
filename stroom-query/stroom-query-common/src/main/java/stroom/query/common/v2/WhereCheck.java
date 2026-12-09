@@ -17,6 +17,7 @@
 package stroom.query.common.v2;
 
 import stroom.query.api.DateTimeSettings;
+import stroom.query.api.ExpressionCondition;
 import stroom.query.api.ExpressionItem;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.ExpressionOperator.Op;
@@ -26,8 +27,10 @@ import stroom.query.language.functions.FieldIndex;
 import stroom.query.language.functions.Val;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -42,10 +45,14 @@ import java.util.function.Predicate;
 public final class WhereCheck {
 
     private final ExpressionOperator checked;
+    private final List<String> fields;
     private final Predicate<Val[]> predicate;
 
-    private WhereCheck(final ExpressionOperator checked, final Predicate<Val[]> predicate) {
+    private WhereCheck(final ExpressionOperator checked,
+                       final List<String> fields,
+                       final Predicate<Val[]> predicate) {
         this.checked = checked;
+        this.fields = fields;
         this.predicate = predicate;
     }
 
@@ -99,7 +106,8 @@ public final class WhereCheck {
         if (checked.isEmpty()) {
             return Optional.empty();
         }
-        for (final String field : ExpressionUtil.fields(checked.get())) {
+        final List<String> fields = fields(checked.get(), dateTimeSettings);
+        for (final String field : fields) {
             fieldIndex.create(field);
         }
         final Optional<Predicate<Val[]>> predicate = expressionPredicateFactory.createOptional(
@@ -107,14 +115,14 @@ public final class WhereCheck {
                 field -> new RowValueFunctionFactory(fieldIndex.getPos(field), fieldTypes.apply(field)),
                 dateTimeSettings,
                 errors);
-        return predicate.map(p -> new WhereCheck(checked.get(), p));
+        return predicate.map(p -> new WhereCheck(checked.get(), fields, p));
     }
 
     /// Gives the fields whose values the check needs, which a source must fetch for each row it finds.
     ///
     /// @return The fields.
     public List<String> getFields() {
-        return ExpressionUtil.fields(checked);
+        return fields;
     }
 
     /// Gives the parts of the `where` that are checked.
@@ -131,6 +139,37 @@ public final class WhereCheck {
     /// @return True if it is kept.
     public boolean test(final Val[] values) {
         return predicate.test(values);
+    }
+
+    /// Gives the fields whose values a check of some parts of a `where` needs: those of each term, and those that the
+    /// text of each condition uses, which the fields a condition holds might not all be.
+    ///
+    /// @param checked          The parts that are checked.
+    /// @param dateTimeSettings The time zone of the query, which a condition is read in.
+    /// @return The fields.
+    public static List<String> fields(final ExpressionOperator checked, final DateTimeSettings dateTimeSettings) {
+        final Set<String> fields = new LinkedHashSet<>(ExpressionUtil.fields(checked));
+        addConditionFields(checked, dateTimeSettings, fields);
+        return List.copyOf(fields);
+    }
+
+    private static void addConditionFields(final ExpressionItem item,
+                                           final DateTimeSettings dateTimeSettings,
+                                           final Set<String> fields) {
+        if (!item.enabled()) {
+            return;
+        }
+        if (item instanceof final ExpressionCondition condition) {
+            try {
+                fields.addAll(ConditionEvaluator.create(condition, dateTimeSettings).getFields());
+            } catch (final IllegalArgumentException e) {
+                // A condition that can't be read is refused when the check is made.
+            }
+        } else if (item instanceof final ExpressionOperator operator) {
+            for (final ExpressionItem child : operator.getEnabledChildren()) {
+                addConditionFields(child, dateTimeSettings, fields);
+            }
+        }
     }
 
     // The parts of an item at its top-level and, with an and inside an and taken apart too.

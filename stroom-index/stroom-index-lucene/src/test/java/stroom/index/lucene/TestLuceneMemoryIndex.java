@@ -241,14 +241,35 @@ class TestLuceneMemoryIndex {
         assertThat(index().match(rule, event)).isTrue();
     }
 
+    // An event matches if the check passes for any of the values of a field it has more than once, as the index
+    // finds it if any of them matches.
     @Test
-    void conditionSeesTheFirstValueOfAFieldThatTheEventHasMoreThanOnce() {
+    void conditionPassesForAnyValueOfAFieldThatTheEventHasMoreThanOnce() {
         final SearchRequest rule = rule(ExpressionOperator.builder().addItem(USER_IS_BOB).build());
-        final List<FieldValue> event = List.of(
+        final List<FieldValue> bobFirst = List.of(
                 new FieldValue(LuceneIndexField.createField("UserId"), ValString.create("bob")),
                 new FieldValue(LuceneIndexField.createField("UserId"), ValString.create("jo")));
+        final List<FieldValue> bobSecond = List.of(
+                new FieldValue(LuceneIndexField.createField("UserId"), ValString.create("jo")),
+                new FieldValue(LuceneIndexField.createField("UserId"), ValString.create("bob")));
+        final List<FieldValue> noBob = List.of(
+                new FieldValue(LuceneIndexField.createField("UserId"), ValString.create("jo")),
+                new FieldValue(LuceneIndexField.createField("UserId"), ValString.create("al")));
+        final LuceneMemoryIndex index = index();
 
-        assertThat(index().match(rule, event)).isTrue();
+        assertThat(index.match(rule, bobFirst)).isTrue();
+        assertThat(index.match(rule, bobSecond)).isTrue();
+        assertThat(index.match(rule, noBob)).isFalse();
+    }
+
+    // A typed != on a field that no event has yet is checked, so an event without it isn't found.
+    @Test
+    void typedNotEqualsOnAFieldNotYetSeenFindsNoEventWithoutIt() {
+        final SearchRequest rule = rule(ExpressionOperator.builder()
+                .addTerm(ExpressionTerm.builder().field("Port").condition(Condition.NOT_EQUALS).literal("5").build())
+                .build());
+
+        assertThat(index().match(rule, event("A", "a"))).isFalse();
     }
 
     @Test
@@ -305,12 +326,12 @@ class TestLuceneMemoryIndex {
         assertThat(index.match(rule, event("B", "bob"))).isFalse();
     }
 
-    /// Runs the table of cases of data sources, `sources.md`, against Lucene, with the text field indexed by each
-    /// analyser, with case and without where the analyser has the choice. Lucene can only narrow a condition on text
-    /// that an analyser splits or changes, so it must find at least the rows of each case. Events of streaming rules
-    /// are matched by Lucene in the same way, in memory.
+    /// Runs the table of cases of data sources, `sources.md`, against Lucene in memory, as events of streaming rules
+    /// are matched, with the text field indexed by each analyser, with case and without where the analyser has the
+    /// choice. Lucene can only narrow a condition on text that an analyser splits or changes, and Stroom checks what
+    /// it narrows, from the event's values, so each case finds just its rows.
     ///
-    /// Each case finds at least its rows, for each analyser of the text field.
+    /// Each case finds just its rows, for each analyser of the text field.
     ///
     /// @return The tests of each analyser.
     @TestFactory
@@ -337,7 +358,7 @@ class TestLuceneMemoryIndex {
         final LuceneMemoryIndex index = new LuceneMemoryIndex(
                 new SearchExpressionQueryBuilderFactory(null, SearchConfig::new, () -> null),
                 FieldFactory::new);
-        SourceCases.assertFindsAtLeast(sourceCase,
+        SourceCases.assertFindsExactly(sourceCase,
                 SourceCases.matching(rows, row -> index.match(request, fieldValues(row, text))));
     }
 

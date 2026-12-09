@@ -1310,6 +1310,53 @@ content can change its meaning, so the branch isn't run against real content unt
        never finishes, so logs what is left out as it happens. A table's `having` count is of the rows read for
        the page shown, and says so. A warning doesn't make a scheduled rule's run fail. A typed term with no field
        is refused with `Field not set`.
+   - **Lucene and streaming rules, 4f**, decided 2026-12-09: a condition item in a Lucene `where` is checked by
+     Stroom on the rows that the rest finds, and no longer refused; a `not` with several children is none of them,
+     as Lucene read it, everywhere, so `ExpressionMatcher` and the expressions in memory read it so now, and SQL in
+     4h; a field that Stroom checks has the value that extraction gives, or the one the index stores if extraction
+     gives none, and a row that has neither is kept as the index found it, unchecked, and counted in a warning; a
+     StroomQL query that looks for a word in an analysed field uses `contains` until stage 5 brings `has`, as a
+     typed `=` compares the whole value now.
+   - **How 4f was built**, 2026-12-09:
+     - **The plan of an index.** `IndexSearchPlan` says, for each part of a `where`, whether the index searches it
+       exactly, narrows it, finding at least the right rows, or leaves it to Stroom, finding every row for it. Only a
+       typed term, a condition item and `is null` are narrowed or left; a term without a literal is searched as it
+       always was. Text in a Keyword field with case is exact for `=` and `in`, unless it has a wildcard, a space or
+       a comma, which the index reads its own way; text that ignores case, and plain words that an analysed field's
+       analyser keeps, narrow `=` and `in`; any other condition on text, and text with other characters, as `crème`,
+       is left to Stroom. Numbers, datetimes to the millisecond, durations, days and IP addresses are exact, but
+       `!=` finds the rows with no value too, so narrows; a float or a decimal narrows `=` and `in` and leaves the
+       rest. A `not` of anything narrowed is left to Stroom, and of a typed part narrows; an `or` with a part left
+       to Stroom is left whole. Both Lucene builders take out of the query what is left to Stroom, so the parts
+       left are found for every row.
+     - **Lucene bugs found by the cases.** A query of only negated clauses inside another found nothing, so
+       `not (Count = 5 or Count = 10)` found no rows; each such query is given every row now. `<` and `<=` on a
+       float or a double found no negative values, as the lowest bound was `Double.MIN_VALUE`, the smallest positive
+       double, and `>` didn't leave out the value itself; both are fixed in both builders, for untyped terms too.
+       `is null` found the rows with a value, and is left to Stroom.
+     - **The check of a search.** The node's search makes the plan, and `ExtractionDecorator` checks each row as it
+       is given to the coprocessors, whether its values were only read from the index or extracted. The fields of
+       the check are read or extracted for each row. A search whose checked fields the index doesn't store, and
+       whose tables don't extract, is refused before it starts, with the fields. The test index's extraction
+       pipeline now gives `UserId` and `Description`, so its searches are checked.
+     - **Streaming rules.** The memory index searches what the plan leaves to Lucene and checks the rest from the
+       event's values, so a rule finds just the right events for every analyser, and condition items are worked out
+       by the same check. Every case of the sources table passes in it, for each analyser.
+     - **What waits.** A table that doesn't extract, in a search where another does, reads only stored values for
+       the check. The time of a datetime field is checked to the millisecond, the precision of the index. A part
+       that Stroom checks and that holds a term without a literal reads that term as expressions in memory do,
+       which can differ from the index for an analysed field. A node's search checks the value a row shows of a field
+       that a document has more than once, the first stored, as rows hold one value of each field until stage 7.
+     - **After review**, 2026-12-09, decided: a `not` with several children is none of them in receipt rules,
+       retention rules, content auto-creation and explorer filters too, where it matched nothing before, said in a
+       change entry and to be in BREAKING_CHANGES in 4i; a streaming rule's check passes if it passes for any value
+       of a field that the event has more than once, as the index finds it if any matches. Fixed: the builders
+       unwrapped the not of a not into every row negated, and spread a `not` into the parts of an `and`, which is
+       now negated whole; a typed `!=` on a field that no event or index has is narrowed, not exact, as the index
+       finds every row for it; an extracted row whose pipeline gives no `EventId` keeps a field it has no value of
+       missing, so is kept unchecked and counted, not left out; the refusal reads the fields of a condition from its
+       text, as the check does; and a term of `is null` without a literal never refuses a search, as a dashboard's
+       was searched by the index before.
    - **The test of the sources, 4a**, built 2026-12-08: the table `sources.md` has nine rows of a text, a long, a
      double and a datetime field, with case, accents, a blank, a `*`, words in another order and nulls, and 43
      conditions as StroomQL writes them, each with the rows it finds. `SourceCases`, in the test fixtures of

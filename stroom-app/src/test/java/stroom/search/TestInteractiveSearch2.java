@@ -44,6 +44,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestInteractiveSearch2 extends AbstractSearchTest2 {
 
@@ -83,7 +84,7 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
     void positiveCaseInsensitiveTest() {
         final String queryString = """
                 from "Test index"
-                where UserId = 'user5' and Description = 'e0567'
+                where UserId = 'user5' and Description contains 'e0567'
                 and EventTime >= 2000-01-01T00:00:00.000Z
                 and EventTime <= 2016-01-02T00:00:00.000Z
                 select
@@ -132,23 +133,44 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
     }
 
     /// A where condition that isn't a field compared with a value is a condition item, which an index can't search
-    /// by, so the search ends with the reason, and not with every row or none.
+    /// by, so Stroom checks it on each row that the rest of the where finds, from the values that the extraction
+    /// pipeline gives, here of `User`.
     @Test
-    void whereConditionItemIsRefusedByAnIndexWithTheReason() {
-        assertThat(searchErrors("""
+    void whereConditionItemIsCheckedByStroom() {
+        test("""
+                from "Test index"
+                where lowerCase(User) = 'user5' and Description contains 'e0567'
+                and EventTime >= 2000-01-01T00:00:00.000Z
+                and EventTime <= 2016-01-02T00:00:00.000Z
+                select
+                 StreamId as "Stream Id",
+                 EventId as "Event Id",
+                 EventTime as "Event Time"
+                """, 5);
+        test("""
+                from "Test index"
+                where lowerCase(User) = 'nobody' and Description contains 'e0567'
+                select StreamId as "Stream Id"
+                """, 0);
+    }
+
+    /// A condition that Stroom checks needs the values of its fields, so a search whose rows aren't extracted, of a
+    /// field that the index doesn't store, is refused before it starts, with the reason.
+    @Test
+    void whereConditionItemOfAFieldThatCantBeFetchedIsRefused() {
+        assertThatThrownBy(() -> searchErrors("""
                 from "Test index"
                 where lowerCase(UserId) = 'user5'
                 select StreamId
                 """))
-                .anyMatch(message -> message.contains("The condition 'lowerCase(UserId) = 'user5'' isn't a field "
-                                                      + "compared with a value"));
+                .hasMessageContaining("The index can only narrow the conditions on 'UserId'");
     }
 
     // A query of the 5 events of user5 with the description e0567, whose second column is given.
     private static String query(final String conditions, final String secondColumn) {
         return """
                 from "Test index"
-                where UserId = 'user5' and Description = 'e0567'
+                where UserId = 'user5' and Description contains 'e0567'
                 and EventTime >= 2000-01-01T00:00:00.000Z
                 and EventTime <= 2016-01-02T00:00:00.000Z
                 %s
@@ -166,7 +188,7 @@ class TestInteractiveSearch2 extends AbstractSearchTest2 {
     void testHavingEquals() {
         final String queryString = """
                 from "Test index"
-                where UserId = 'user5' and Description = 'e0567'
+                where UserId = 'user5' and Description contains 'e0567'
                 and EventTime >= 2000-01-01T00:00:00.000Z
                 and EventTime <= 2016-01-02T00:00:00.000Z
                 eval my_num = 3

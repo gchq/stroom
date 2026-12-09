@@ -16,6 +16,7 @@
 
 package stroom.search.impl;
 
+import stroom.docref.DocRef;
 import stroom.index.impl.IndexShardDao;
 import stroom.index.impl.IndexShardSearchConfig;
 import stroom.index.impl.IndexStore;
@@ -28,6 +29,7 @@ import stroom.index.shared.LuceneVersionUtil;
 import stroom.query.api.ExpressionOperator;
 import stroom.query.api.datasource.IndexField;
 import stroom.query.common.v2.IndexFieldCache;
+import stroom.query.common.v2.IndexSearchPlan;
 import stroom.query.common.v2.SearchProgressLog;
 import stroom.query.common.v2.SearchProgressLog.SearchPhase;
 import stroom.query.language.functions.FieldIndex;
@@ -86,6 +88,16 @@ public class LuceneSearcher {
         this.luceneProviderFactory = luceneProviderFactory;
         this.indexFieldCache = indexFieldCache;
         this.taskContextFactory = taskContextFactory;
+    }
+
+    /// Makes the plan of what an index searches exactly, what it narrows, and what it leaves to Stroom's check.
+    ///
+    /// @param indexDocRef The index.
+    /// @return The plan.
+    public IndexSearchPlan createSearchPlan(final DocRef indexDocRef) {
+        return luceneProviderFactory
+                .get(LuceneVersionUtil.CURRENT_LUCENE_VERSION)
+                .createSearchPlan(indexDocRef, indexFieldCache);
     }
 
     @SuppressWarnings("unchecked")
